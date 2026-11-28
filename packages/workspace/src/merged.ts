@@ -38,6 +38,7 @@ import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { repoOf } from "./land";
 import { fetchedFile, type ListedWorktree, type WorkspaceHost } from "./local-host";
+import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
 import { pinFetchSettings } from "./repository";
 import { gitAnsweredNo, isStrictlyInside, NO_HOOKS } from "./worktree";
@@ -147,7 +148,7 @@ export async function workMerged(options: WorkMergedOptions): Promise<MergedProo
     if (cut === undefined) return kept("no-cut-point", `nothing records where ${branch} was cut, so its own commits can't be told`);
     const own = Number(await git(["rev-list", "--count", `${cut}..${tip}`]).catch(() => "NaN"));
     if (Number.isNaN(own)) return kept("no-cut-point", `${branch}'s cut point ${cut.slice(0, 12)} can't be read`);
-    if (own === 0) return kept("no-own-commit", `no commit of its own past where it was cut`);
+    if (own === 0) return kept("no-own-commit", `no commit of its own since it was cut at ${cut.slice(0, 12)}`);
 
     // GitHub, when named: what is open, and what merged.
     let listed: ListedPullRequest[] | undefined;
@@ -379,7 +380,9 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
       continue;
     }
     if (options.dryRun === true) {
+      // What `remove` would refuse, read without taking its locks.
       if (worktree.dirty === true) keep("uncommitted-work", `${provenBy(proof)}, but it holds uncommitted changes`, proof);
+      else if (existsSync(worktreeLockPath(worktree.cwd))) keep("in-use", `${provenBy(proof)}, but a run is working in it`, proof);
       else swept.push({ worktree, outcome: "would-remove", code: "proven", reason: provenBy(proof), proof });
       continue;
     }
