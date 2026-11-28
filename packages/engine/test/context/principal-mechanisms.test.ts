@@ -34,6 +34,7 @@ import type { Principal } from "../../src/context/principal";
 import { claimRequestRecord, resolveCallerRequestId } from "../../src/context/request-principal";
 import { createInitialRequestRecord } from "../../src/context/initial-request-record";
 import { RequestOwnerMismatchError } from "../../src/context/binding-errors";
+import { UnattributedOrgError } from "../../src/context/org-attribution";
 import { callerReachesRequest } from "../../src/routes/route-utils";
 import { recentTimes } from "../transports/scheduled/recent-times";
 
@@ -190,8 +191,9 @@ async function plantRequest(
   stores: StoreRegistry,
   id: string,
   sessionId: string,
-  fields: { source?: string; userId?: string; orgId?: string | null; at?: number } = {}
+  fields: { source?: string; userId?: string; orgId?: string | null; at?: number; endedAt?: number } = {}
 ) {
+  const at = fields.at ?? Date.now();
   const record = createInitialRequestRecord(
     {
       requestId: id,
@@ -203,9 +205,11 @@ async function plantRequest(
       ...(fields.orgId === null ? {} : { orgId: fields.orgId ?? ORG }),
       ...(fields.source !== undefined ? { source: fields.source } : {})
     },
-    fields.at ?? Date.now()
+    at
   );
-  await stores.request.set(id, { ...record, status: "completed", finalizedAtMs: Date.now() }, "absent");
+  // `endedAt`: when its run wrote it last (its final status); by default never written again.
+  const endedAt = fields.endedAt ?? at;
+  await stores.request.set(id, { ...record, status: "completed", finalizedAtMs: Date.now(), completedAtMs: endedAt, updatedAt: endedAt }, "absent");
 }
 
 /** A person's run in `sessionId`: what an HTTP turn in a session from before kinds carries. */
@@ -309,10 +313,11 @@ describe("backfill", () => {
     await plantSession(stores, "target", { principalKind: "person" });
     // Person: an HTTP start, and one from before `source` (read as `http`).
     await plantSession(stores, "l-http", { lineageId: "lin_http" });
-    // The birth request is written just before the session; a later turn's doesn't count.
+    // The birth request is written just before the session and its run ends
+    // after it; a later turn's doesn't count, however soon it comes.
     const born = (await stores.session.get("l-http"))!.createdAt;
     await plantRequest(stores, "r-http-2", "l-http", { source: "internal", at: born + 5 });
-    await plantRequest(stores, "r-http", "l-http", { source: "http", at: born - 5 });
+    await plantRequest(stores, "r-http", "l-http", { source: "http", at: born - 5, endedAt: born + 1_000 });
     await plantSession(stores, "l-legacy");
     await plantRequest(stores, "r-legacy", "l-legacy");
     expect(await admit(personIn("l-http"), "target")).toBeDefined();
@@ -365,33 +370,28 @@ describe("backfill", () => {
 });
 
 describe("pre-org request retry", () => {
-  it("lets the owner retrying a request id whose record predates orgs reuse it, and nobody else", async () => {
+  it("refuses the owner reusing a request id whose record predates orgs as needing migration, and anyone else as another's", async () => {
     const stores = createInMemoryStores();
+    // Its session has an organization, but nothing says the record was written in
+    // this incarnation of it: the id may have been deleted and taken again, in
+    // another organization. So the record is no one's until it is migrated.
     await plantSession(stores, "s-old");
     await plantRequest(stores, "req-old", "s-old", { orgId: null });
+    const stored = await stores.request.get("req-old");
     const alice = { userId: "alice", orgId: ORG };
+    // The owner's dispatch keeps the id, so the claim is where it is refused.
     expect(await resolveCallerRequestId(stores, "req-old", alice)).toBe("req-old");
     expect(await resolveCallerRequestId(stores, "req-old", { userId: "bob", orgId: ORG })).not.toBe("req-old");
-    const flow = notes;
     const retry = createInitialRequestRecord(
       { requestId: "req-old", flowKind: "notes", flowId: "notes", actionName: "run", userId: "alice", orgId: ORG, sessionId: "s-old" },
       Date.now()
     );
-    await expect(claimRequestRecord(stores, flow, retry)).resolves.toMatchObject({ id: "req-old" });
-    await expect(claimRequestRecord(stores, flow, { ...retry, userId: "bob" })).rejects.toBeInstanceOf(RequestOwnerMismatchError);
-  });
-
-  it("is no one's once the id is taken again: the replacement session's organization proves nothing about it", async () => {
-    const stores = createInMemoryStores();
-    await plantSession(stores, "s-old");
-    const original = (await stores.session.get("s-old"))!;
-    await plantRequest(stores, "req-old", "s-old", { orgId: null, at: original.createdAt + 5 });
-    // The original session is deleted; the same user takes the id again, in another organization.
-    await stores.session.delete("s-old");
-    await stores.session.set("s-old", { ...original, orgId: "globex", createdAt: original.createdAt + 60_000, version: 0 }, "any");
-    const replacement = { userId: "alice", orgId: "globex" };
-    const record = (await stores.request.get("req-old"))!;
-    expect(await callerReachesRequest(stores, record, undefined, replacement)).toBe(false);
-    expect(await resolveCallerRequestId(stores, "req-old", replacement)).not.toBe("req-old");
+    const refused = claimRequestRecord(stores, notes, retry);
+    await expect(refused).rejects.toBeInstanceOf(UnattributedOrgError);
+    await expect(refused).rejects.toMatchObject({ reason: "migration-required" });
+    await expect(claimRequestRecord(stores, notes, { ...retry, userId: "bob" })).rejects.toBeInstanceOf(RequestOwnerMismatchError);
+    expect(await stores.request.get("req-old")).toEqual(stored);
+    // The request routes' own check owns it to nobody.
+    expect(callerReachesRequest(stored!, undefined, alice)).toBe(false);
   });
 });

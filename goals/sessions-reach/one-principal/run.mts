@@ -33,7 +33,13 @@ import {
   runAction,
   type StoreRegistry
 } from "@flow-state-dev/engine";
-import { createInboundTransportHost, createInMemoryStores, RequestOwnerMismatchError, type Principal } from "@flow-state-dev/engine/host";
+import {
+  createInboundTransportHost,
+  createInMemoryStores,
+  RequestOwnerMismatchError,
+  UnattributedOrgError,
+  type Principal
+} from "@flow-state-dev/engine/host";
 import { admitNamedSession } from "../../../packages/engine/src/context/named-session.ts";
 import { claimRequestRecord, resolveCallerRequestId } from "../../../packages/engine/src/context/request-principal.ts";
 import { createInitialRequestRecord } from "../../../packages/engine/src/context/initial-request-record.ts";
@@ -55,6 +61,7 @@ import {
 stripIntentOverrides();
 
 const PRINCIPAL = "packages/engine/src/context/principal.ts";
+const REQUEST_PRINCIPAL = "packages/engine/src/context/request-principal.ts";
 const SHARED = "packages/engine/src/stores/shared.ts";
 const SCOPE_KEYS = "packages/engine/src/stores/scope-keys.ts";
 const RESOLVED_BY = String.raw`return resolvedBy !== undefined && target !== undefined && resolvedBy === target;`;
@@ -75,7 +82,11 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   ],
   // The session store writes whatever kind a whole-record write carries.
   "kind-not-sticky": [
-    { module: SHARED, from: String.raw`if \(kept === undefined \|\| value\.principalKind === kept\) return value;`, to: "return value;" }
+    {
+      module: SHARED,
+      from: String.raw`if \(was !== undefined && kept\[field\] !== was\)`,
+      to: `if (field !== "principalKind" && was !== undefined && kept[field] !== was)`
+    }
   ],
   // A session with no readable birth request reads as a person's.
   "backfill-as-person": [
@@ -93,9 +104,13 @@ const CONTROLS: Record<string, ModulePatch[]> = {
       to: "return true;"
     }
   ],
-  // The request-id claim compares a pre-org record as it was stored.
-  "claim-exact-raw": [
-    { module: PRINCIPAL, from: String.raw`if \(record\.orgId != null \|\| record\.sessionId == null\) return record;`, to: "return record;" }
+  // The request-id claim lets an owner take over their own pre-org record.
+  "claim-owns-pre-org": [
+    {
+      module: REQUEST_PRINCIPAL,
+      from: String.raw`if \(isOwnUnattributed\(record, caller\)\) throw new UnattributedOrgError\("reusing this request id"\);`,
+      to: "if (isOwnUnattributed(record, caller)) return;"
+    }
   ]
 };
 
@@ -288,7 +303,7 @@ async function plantRequest(
   id: string,
   sessionId: string,
   at: number,
-  fields: { source?: string | null; orgId?: string | null } = {}
+  fields: { source?: string | null; orgId?: string | null; endedAt?: number } = {}
 ) {
   const built = createInitialRequestRecord(
     {
@@ -305,7 +320,9 @@ async function plantRequest(
   );
   const { source, ...unsourced } = built;
   const record = fields.source === null ? (unsourced as typeof built) : { ...built, source };
-  await stores.request.set(id, { ...record, status: "completed", finalizedAtMs: at }, "absent");
+  // `endedAt`: when its run wrote it last (its final status); by default never written again.
+  const endedAt = fields.endedAt ?? at;
+  await stores.request.set(id, { ...record, status: "completed", completedAtMs: endedAt, finalizedAtMs: endedAt, updatedAt: endedAt }, "absent");
 }
 
 /** A person's run in `sessionId`: what an HTTP turn in a session from before kinds carries. */
@@ -408,12 +425,13 @@ await runGoal(async (failures, tell) => {
       await plantSession(stores, "target", born, { principalKind: "person" });
       const unknown = await admit(personIn("target"), UNKNOWN);
 
-      // A person's: an HTTP birth (its record written just before the session), and one from before `source`.
+      // A person's: an HTTP birth (its record written just before the session,
+      // its final status after), and one from before `source`.
       await plantSession(stores, "l-http", born, { lineageId: "lin_http" });
-      await plantRequest(stores, "r-http", "l-http", born - 5, { source: "http" });
+      await plantRequest(stores, "r-http", "l-http", born - 5, { source: "http", endedAt: born + 1_000 });
       await plantRequest(stores, "r-http-2", "l-http", born + 5, { source: "internal" });
       await plantSession(stores, "l-legacy", born);
-      await plantRequest(stores, "r-legacy", "l-legacy", born - 5, { source: null });
+      await plantRequest(stores, "r-legacy", "l-legacy", born - 5, { source: null, endedAt: born + 1_000 });
       // A dispatched child the parent can be proven for, by the lineage it inherited.
       await plantSession(stores, "l-child", born, { parentSessionId: "l-http", lineageId: "lin_http" });
       await plantRequest(stores, "r-child", "l-child", born, { source: "internal" });
@@ -454,15 +472,17 @@ await runGoal(async (failures, tell) => {
       evidence.push(`backfill: ${persons.length} person sessions reached the target; ${sources.length + 5} unproven ones read as missing`);
     }
 
-    // pre-org · an owner retrying a request id whose record predates orgs reuses it, and nobody else does.
+    // pre-org · an owner retrying a request id whose record predates orgs is told it needs
+    // migrating, never given its session's org; nobody else gets the id.
     {
       const stores = createInMemoryStores();
       await plantSession(stores, "s-old", Date.now());
       await plantRequest(stores, "req-old", "s-old", Date.now(), { orgId: null });
+      const stored = JSON.stringify(await stores.request.get("req-old"));
       const owner = { userId: PERSON, orgId: ORG };
       const other = { userId: fixture.otherPerson, orgId: ORG };
       const ownerId = await resolveCallerRequestId(stores, "req-old", owner);
-      if (ownerId !== "req-old") failures.push(`pre-org:owner-reuses · the owner was given ${ownerId}`);
+      if (ownerId !== "req-old") failures.push(`pre-org:owner-refused · the owner was given ${ownerId}, so the claim never refuses it`);
       if ((await resolveCallerRequestId(stores, "req-old", other)) === "req-old") failures.push("pre-org:other-refused · another user was given the id");
       const retry = createInitialRequestRecord(
         { requestId: "req-old", flowKind: "notes", flowId: "notes", actionName: "run", ...owner, sessionId: "s-old" },
@@ -470,17 +490,18 @@ await runGoal(async (failures, tell) => {
       );
       try {
         const claimed = await claimRequestRecord(stores, notes, retry);
-        if (claimed.id !== "req-old") failures.push(`pre-org:owner-reuses · the claim kept ${claimed.id}`);
+        failures.push(`pre-org:owner-refused · the owner's claim took the record over (${claimed.orgId ?? "no org"})`);
       } catch (error) {
-        failures.push(`pre-org:owner-reuses · the owner's claim was refused: ${String(error)}`);
+        if (!(error instanceof UnattributedOrgError)) failures.push(`pre-org:owner-refused · refused with ${String(error)}`);
       }
+      if (JSON.stringify(await stores.request.get("req-old")) !== stored) failures.push("pre-org:owner-refused · the stored record changed");
       try {
         await claimRequestRecord(stores, notes, { ...retry, userId: other.userId });
         failures.push("pre-org:other-refused · another user's claim was accepted");
       } catch (error) {
         if (!(error instanceof RequestOwnerMismatchError)) failures.push(`pre-org:other-refused · refused with ${String(error)}`);
       }
-      evidence.push(`pre-org: the owner kept ${ownerId}`);
+      evidence.push(`pre-org: the owner kept ${ownerId} and was refused migration-required at the claim`);
     }
 
     return { failures, evidence: evidence.join("\n") };
