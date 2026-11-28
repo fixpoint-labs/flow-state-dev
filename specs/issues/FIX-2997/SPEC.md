@@ -124,7 +124,7 @@ package whose options move. This issue publishes the epic's shared story.
 | `enforcesAccess` | `coding-harness` · `enforcesReadOnly` | Replaces it: one declaration, not two |
 | The narrowest-level helper | none | The one place every runner composes a level |
 | The level on the place | `workspace` · `PlaceRequest`, `WorkspacePlace` | Extends the host's request and record |
-| The host's commit under `contained` | `harness-manager` · `commits.ts`; `workspace` · `land.ts`'s hook-free git | Composed from both |
+| The host's commit under `contained` | `workspace` · `NO_HOOKS` host git (`worktree.ts`, as `land.ts` uses it); `harness-manager` · the manager's turn-end step. `commits.ts` only reads commits back | Composed from both; no write path in `commits.ts` |
 
 | The debt | |
 |---|---|
