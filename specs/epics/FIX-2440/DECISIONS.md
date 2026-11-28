@@ -35,7 +35,7 @@ folder" joins that same setting.
 | **Because** | (b) is one value with three levels (`read-only`, `contained`, `full`), set on the place, that each harness and bash provider turns into a setting it already has. Every mapping exists today: Claude Code's `claudeCodeContainmentSandbox`, Codex's `sandboxMode`, Cursor's `sandboxOptions` with `probeCursorSandbox`, and the bash providers. The bash tools are already the place's execution side: `createSandboxPlace` wraps a `Sandbox` as a `Place`, and FIX-2935 moved their folders onto the workspace. (a) leaves the eight places and lets our own harness pick a ninth. (c) breaks a deliberate line: `Place` is "deliberately not a `Sandbox`" (`workspace/src/types.ts`), so a memory place and the projection never run a command |
 | **Locks in** | FIX-2900's `access` gains `contained`, and its fail-closed rule covers it. Apps set `access`, not vendor options. Running a harness inside a bash container stays a later question (D4) |
 
-**My recommendation: (b).** It is your framing on this issue, built from pieces we already ship.
+**Jake chose (b) on 2026-11-28; [FIX-2997](https://linear.app/fixpoint-labs/issue/FIX-2997) builds it.** My recommendation was (b). It is your framing on this issue, built from pieces we already ship.
 It adds one value and one table of mappings, and it stops the next harness from inventing its own.
 
 **What would change my mind:** if FIX-1930 picks a container per run as the secrets boundary.
@@ -123,15 +123,14 @@ through a hook the vendor package gives `host.remove`, so the workspace never im
 
 ![Who owns what: eight rules by seven issues and every child, each rule with exactly one owner, and the closure checking five of them](figures/ownership.svg)
 
-Each rule has one owner. A *uses* cell is a place a child must not decide again. FIX-XXX is the
-access-setting issue, filed once D1 is signed; its id replaces FIX-XXX here in the same step.
+Each rule has one owner. A *uses* cell is a place a child must not decide again.
 
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | One access vocabulary: FIX-2900's `access` with `read-only`, `contained` and `full`. No second policy, mark or option | FIX-XXX · FIX-2900 defined the base | Every spec review |
-| ER-2 | The place sets the ceiling. A run's feed may narrow it, never widen it | FIX-XXX | Containment spec review |
-| ER-3 | A consumer that does not declare a level gets no run under it | FIX-XXX (extends FIX-2900 D1) | The closure, leg b |
-| ER-4 | Vendor sandbox options are set only in each vendor's mapping from `access`. Apps, labs and harness values set `access` | FIX-XXX | The closure, leg a |
+| ER-1 | One access vocabulary: FIX-2900's `access` with `read-only`, `contained` and `full`. No second policy, mark or option | FIX-2997 · FIX-2900 defined the base | Every spec review |
+| ER-2 | The place sets the ceiling. A run's feed may narrow it, never widen it | FIX-2997 | Containment spec review |
+| ER-3 | A consumer that does not declare a level gets no run under it | FIX-2997 (extends FIX-2900 D1) | The closure, leg b |
+| ER-4 | Vendor sandbox options are set only in each vendor's mapping from `access`. Apps, labs and harness values set `access` | FIX-2997 | The closure, leg a |
 | ER-5 | A worktree is removed only through `host.remove` and the worktrees record. The workspace imports no vendor package | FIX-2904 | FIX-2251's and FIX-2252's specs |
 | ER-6 | Removing a worktree stops the host-owned processes in it first | FIX-2251 | The closure, leg c |
 | ER-7 | A `run` folder goes when its request ends; a request never removes a reused scope's folder | FIX-1287 | The closure, leg c |
@@ -141,9 +140,9 @@ access-setting issue, filed once D1 is signed; its id replaces FIX-XXX here in t
 
 | Seam | Between | Rule |
 |---|---|---|
-| The access type and the declaration | FIX-2900 (#5803) and FIX-XXX | FIX-XXX starts after #5803 merges and extends it. It does not reshape it while it is open |
-| Codex under `contained` | FIX-XXX and [FIX-2504](https://linear.app/fixpoint-labs/issue/FIX-2504) (FIX-2369) | Codex's sandbox keeps `.git` read-only, so a contained Codex run can't commit. The containment spec picks: Codex does not declare `contained`, or the host commits. Not decided here |
-| The core harness type | FIX-XXX and [FIX-2929](https://linear.app/fixpoint-labs/issue/FIX-2929) (FIX-2927) | FIX-2929 puts FIX-2900's vocabulary on the core type; FIX-XXX extends that type, never a copy |
+| The access type and the declaration | FIX-2900 (#5803) and FIX-2997 | FIX-2997 starts after #5803 merges and extends it. It does not reshape it while it is open |
+| Codex under `contained` | FIX-2997 and [FIX-2504](https://linear.app/fixpoint-labs/issue/FIX-2504) (FIX-2369) | Codex's sandbox keeps `.git` read-only, so a contained Codex run can't commit. The containment spec picks: Codex does not declare `contained`, or the host commits. Not decided here |
+| The core harness type | FIX-2997 and [FIX-2929](https://linear.app/fixpoint-labs/issue/FIX-2929) (FIX-2927) | FIX-2929 puts FIX-2900's vocabulary on the core type; FIX-2997 extends that type, never a copy |
 | `host.remove` | FIX-2904, FIX-2251, FIX-2252 | FIX-2904 lands the remover; the other two hook into it, one hook each |
 | The preview's server | FIX-2905 and FIX-2251 | FIX-2905 builds the preview; FIX-2251 serves it. Neither starts a process the other's way |
 | Where a worktree branches from | FIX-2905 and every child that cuts a worktree | Every worktree branches from `main`, never from the preview branch; FIX-2905's build leaves out and names a branch holding preview-only commits. The access setting does not touch this |

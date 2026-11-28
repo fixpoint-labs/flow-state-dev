@@ -59,7 +59,7 @@ Everything inside the box is one vocabulary and one lifecycle. The fence is hone
 ([D2](DECISIONS.md#d2), ER-8).
 
 **Docs:** the harness runs reference teaches access as a property of the place, with one table of
-what each harness does at each level. The containment child (`FIX-XXX · one access setting on the
+what each harness does at each level. The containment child (`FIX-2997 · one access setting on the
 place`) publishes it; each other child documents its own command or option.
 
 ## The set · as of 2026-11-28
@@ -71,7 +71,7 @@ Live state is in [Linear](https://linear.app/fixpoint-labs/issue/FIX-2440) and o
 | [FIX-2439](https://linear.app/fixpoint-labs/issue/FIX-2439) | The worktrees resource | The record every removal reads | **Done** |
 | [FIX-2904](https://linear.app/fixpoint-labs/issue/FIX-2904) | One command removes worktrees whose work merged | The disk, on proof | spec approved · merged [#5619](https://github.com/fixpoint-labs/flow-state-dev/pull/5619) · build starting, first |
 | [FIX-2905](https://linear.app/fixpoint-labs/issue/FIX-2905) | One preview of every in-flight branch | Seeing the runs together. The weakest fit: it adds a view, not a rule | spec approved · merged [#5620](https://github.com/fixpoint-labs/flow-state-dev/pull/5620) · build stacked on FIX-2904 |
-| FIX-XXX · one access setting on the place | `contained` joins FIX-2900's `access`; the place declares it; every harness and bash provider maps it or refuses | The substance. Filed once D1 is signed | spec · not filed |
+| [FIX-2997](https://linear.app/fixpoint-labs/issue/FIX-2997) · one access setting on the place | `contained` joins FIX-2900's `access`; the place declares it; every harness and bash provider maps it or refuses | The substance. D1 chose it | spec |
 | [FIX-2251](https://linear.app/fixpoint-labs/issue/FIX-2251) | The host owns long-running processes tied to a worktree; a live-checkout opt-out | Removal must stop them; the preview needs one | spec |
 | [FIX-2252](https://linear.app/fixpoint-labs/issue/FIX-2252) | Narrowed: removing a worktree takes the vendor state kept for its path | FIX-2904 took the merged case; idle and cap stay deferred | spec |
 | [FIX-1287](https://linear.app/fixpoint-labs/issue/FIX-1287) | A `run` bash folder goes when its request ends | Still open on `main`: release stops the sandbox, nothing removes the folder | **direct** (bug) |
@@ -90,7 +90,7 @@ flowchart LR
   W -->|"proof of merge"| V["FIX-2905 · preview"]
   W -->|"the one remover"| S["FIX-2251 · host processes"]
   W -->|"the one remover"| T["FIX-2252 · vendor state"]
-  X["FIX-2900 · #5803 access feed"] -.-> N["FIX-XXX · one access setting"]
+  X["FIX-2900 · #5803 access feed"] -.-> N["FIX-2997 · one access setting"]
   Y["FIX-2935 · folder rule"] -.-> B["FIX-1287 · run folders"]
   V & S & T & N & B --> Z["FIX-2996 · closure"]
   classDef done stroke-width:2px
