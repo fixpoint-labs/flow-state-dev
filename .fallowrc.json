@@ -20,6 +20,9 @@
     "scripts/codemod/*.ts",
     ".omp/extensions/*.ts",
     ".omp/test/*.mjs",
+    // Claude Code hook scripts, run by path from .claude/settings.json. Hidden, so only
+    // seen when a script names a path under .claude/ (wt:preview's root).
+    ".claude/helpers/*.cjs",
 
     "packages/*/test/**/*.{test,spec}.{ts,tsx}",
     "packages/*/test/**/*.type-test.ts",
