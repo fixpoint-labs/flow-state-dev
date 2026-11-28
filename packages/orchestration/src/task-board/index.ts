@@ -691,7 +691,9 @@ export function taskBoard<
   // `TaskBoardHandle.capability`). Inference-only callers get the precise key;
   // explicit-generic callers (`taskBoard<In, Out>(…)`) fall back to `string`.
   // `collection?: TCollection` captures the collection's declared scope the
-  // same way, so only a session-scoped board's capability has the reach.
+  // same way, so only a session-scoped board's capability has the reach. An
+  // explicit-generic caller names it too (`taskBoard<In, Out, "work", typeof ledger>`):
+  // TypeScript infers no type argument once any is written.
   config: TaskBoardConfig<TInput, TOutput> & { name: TName; collection?: TCollection }
 ): TaskBoardHandle<TInput, TOutput, TName, TaskBoardReach<TCollection>> {
   const {

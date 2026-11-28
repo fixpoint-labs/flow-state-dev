@@ -49,3 +49,35 @@ void factory.acrossSessions();
 // ── The reach takes a session, and nothing else names one ──────────────────
 // @ts-expect-error the target is a session id, never a bare string.
 void own.at("chat");
+
+// ── Explicit payload generics keep the reach when they name the collection ──
+// TypeScript infers no type argument once any is written, so `taskBoard<In, Out>(…)`
+// can't see the collection's scope: name the collection's type after the board's name.
+const typedLedger = defineTaskCollection({ id: "typed", scope: "session" });
+const typedBoard = taskBoard<{ csv: string }, { count: number }, "typed", typeof typedLedger>({
+  name: "typed",
+  collection: typedLedger,
+  workers: {},
+});
+declare const typed: AccessorOf<typeof typedBoard.capability>;
+void typed.at({ session: "chat" }).createTask({ goal: "export", input: { csv: "a.csv" } });
+void typed.acrossSessions().list();
+// @ts-expect-error the payload type still checks through the reach.
+void typed.at({ session: "chat" }).createTask({ goal: "export", input: { csv: 1 } });
+const typedUserLedger = defineTaskCollection({ id: "typed-user", scope: "user" });
+const typedUserBoard = taskBoard<{ csv: string }, { count: number }, "typed-user", typeof typedUserLedger>({
+  name: "typed-user",
+  collection: typedUserLedger,
+  workers: {},
+});
+declare const typedUser: AccessorOf<typeof typedUserBoard.capability>;
+// @ts-expect-error a user-scoped board, typed explicitly, still has no session to name.
+void typedUser.at({ session: "chat" });
+const typedFactoryBoard = taskBoard<{ csv: string }, { count: number }>({
+  name: "typed-ext",
+  collection: (_ctx) => ({}) as TaskCollectionRef<{ csv: string }, { count: number }>,
+  workers: {},
+});
+declare const typedFactory: AccessorOf<typeof typedFactoryBoard.capability>;
+// @ts-expect-error a factory board, typed explicitly, still has no session to name.
+void typedFactory.at({ session: "chat" });

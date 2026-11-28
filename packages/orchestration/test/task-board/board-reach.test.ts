@@ -68,7 +68,7 @@ async function boot() {
     expect(result.error).toBeUndefined();
     return (result.output as { out: unknown }).out;
   };
-  return { inSession };
+  return { inSession, stores };
 }
 
 const goals = (tasks: Array<{ goal?: string }>) => tasks.map((task) => task.goal).sort();
@@ -93,6 +93,18 @@ describe("ctx.cap.<board>.at({ session })", () => {
     expect(status).toEqual({ ok: "completed" });
     const own = await env.inSession(coder, "coder-1", async (ctx) => (await ctx.cap.work.listTasks()).length);
     expect(own).toEqual({ ok: 0 });
+  });
+
+  it("tells the named session's board watchers about a row filed there from another session", async () => {
+    const env = await boot();
+    await env.inSession(launch, "chat", async (ctx) => ctx.cap.work.createTask({ id: "t1", goal: "export the CSV" }));
+    // What a view of the launch chat's board watches: its ledger's scope topic, narrowed to the board.
+    const heard: Array<{ kind: string; ids?: readonly string[] }> = [];
+    env.stores.bus.subscribe({ scope: "session", id: "chat", tenantId: "", resource: "work" }, (notice) => heard.push(notice));
+
+    await env.inSession(coder, "coder-1", async (ctx) => ctx.cap.work.at({ session: "chat" }).createTask({ id: "t2", goal: "a sub-task" }));
+
+    expect(heard.filter((notice) => notice.kind === "board" && notice.ids?.includes("t2"))).toHaveLength(1);
   });
 
   it("answers another user's session as one nobody holds, and writes nothing there", async () => {
