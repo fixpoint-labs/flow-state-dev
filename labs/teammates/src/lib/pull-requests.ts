@@ -34,7 +34,7 @@ const GITHUB_HOST = "github.com";
  * link comes from what a run's tools returned, which an agent can steer, so a
  * `javascript:` link or another site's never reaches an `href`.
  */
-export function safePullRequestUrl(url: string): string | null {
+function safePullRequestUrl(url: string): string | null {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "https:" && parsed.hostname === GITHUB_HOST ? parsed.href : null;
@@ -55,7 +55,7 @@ export const isOpenPullRequest = (pr: Pick<TeammatePullRequest, "state">): boole
  * ones first (those whose task waits on you leading), then merged or closed
  * ones, each group in its tasks' order.
  */
-export function teammatePullRequests(tasks: readonly CodingBoardTask[], recorded: ReadonlyMap<string, readonly SessionPullRequest[]>): TeammatePullRequest[] {
+function teammatePullRequests(tasks: readonly CodingBoardTask[], recorded: ReadonlyMap<string, readonly SessionPullRequest[]>): TeammatePullRequest[] {
   const seen = new Set<string>();
   const found: TeammatePullRequest[] = [];
   for (const task of tasks) {
