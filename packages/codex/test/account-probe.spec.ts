@@ -47,7 +47,7 @@ describe("probeCodexAccount", () => {
     codexAnswers(null, "Logged in using ChatGPT\n");
     const env = { PATH: "/usr/bin", HOME: "/home/me", CODEX_HOME: "/codex" };
 
-    expect(await probeCodexAccount({ env })).toEqual({ status: "account", source: "login" });
+    expect(await probeCodexAccount({ env })).toEqual({ status: "account", source: "login", credential: "login" });
 
     expect(findCodexProgram).toHaveBeenCalledWith(env);
     const [file, args, options] = execFile.mock.calls[0]!;
@@ -129,7 +129,7 @@ describe("probeCodexAccount", () => {
 
 describe("checkCodexReadiness", () => {
   it("is ready on a key, without starting Codex", async () => {
-    expect(await checkCodexReadiness({ env: { CODEX_API_KEY: "k" } })).toEqual({ ready: true });
+    expect(await checkCodexReadiness({ env: { CODEX_API_KEY: "k" } })).toEqual({ ready: true, credential: "api-key" });
     expect(execFile).not.toHaveBeenCalled();
   });
 
@@ -142,8 +142,20 @@ describe("checkCodexReadiness", () => {
     });
   });
 
-  it("is ready on a login `codex login status` accepts", async () => {
-    codexAnswers(null, "Logged in using ChatGPT\n");
+  it("is ready on a login when Codex says it is signed in with ChatGPT (on stderr, as the CLI writes it)", async () => {
+    codexAnswers(null, "", "Logged in using ChatGPT\n");
+    expect(await checkCodexReadiness({ env: {} })).toEqual({ ready: true, credential: "login" });
+  });
+
+  it("is ready on an API key when the saved login is a key, and keeps no part of the key", async () => {
+    codexAnswers(null, "", "API key configured - sk-proj-***abcd\nAuthentication is checked when you send a request.\n");
+    const answer = await checkCodexReadiness({ env: {} });
+    expect(answer).toEqual({ ready: true, credential: "api-key" });
+    expect(JSON.stringify(answer)).not.toContain("sk-");
+  });
+
+  it("names no credential when Codex is signed in some way it doesn't call a key or ChatGPT", async () => {
+    codexAnswers(null, "", "Logged in using workload identity\n");
     expect(await checkCodexReadiness({ env: {} })).toEqual({ ready: true });
   });
 

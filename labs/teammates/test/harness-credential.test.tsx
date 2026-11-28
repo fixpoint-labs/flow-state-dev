@@ -1,0 +1,71 @@
+// @vitest-environment happy-dom
+/**
+ * The harnesses list says, for each harness that can run, what its runs sign
+ * in with: a login (with the account, when the harness names one) or an API
+ * key. A harness that can't tell says nothing extra rather than a guess, and
+ * one that isn't ready says nothing about a credential at all. Each case fails
+ * if the wrong kind shows, if an account shows on a key, or if a guess shows
+ * for an unknown.
+ */
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { HarnessesPill } from "../src/components/HarnessesPill";
+import type { HarnessReadinessChipRow } from "../src/components/flow-state/harness-readiness";
+
+afterEach(cleanup);
+
+const chip = (harness: string, label: string, fields: Partial<HarnessReadinessChipRow> = {}): HarnessReadinessChipRow => ({
+  harness,
+  label,
+  ready: true,
+  reason: null,
+  remedy: null,
+  unanswered: false,
+  credential: null,
+  account: null,
+  ...fields,
+});
+
+/** What the entry for `harness` says. */
+const entryText = (harness: string) => document.querySelector(`[data-harness="${harness}"]`)?.textContent ?? "";
+
+describe("the harnesses list, credential", () => {
+  it("shows Login with the account for a login, and API key for a key", () => {
+    render(
+      <HarnessesPill
+        rows={[
+          chip("claude-code", "Claude Code", { credential: "login", account: "me@example.com" }),
+          chip("codex", "Codex", { credential: "api-key" }),
+        ]}
+      />,
+    );
+    expect(entryText("claude-code")).toContain("Login · me@example.com");
+    expect(entryText("codex")).toContain("API key");
+    expect(entryText("codex")).not.toContain("Login");
+  });
+
+  it("shows Login alone when the login names no account", () => {
+    render(<HarnessesPill rows={[chip("cursor", "Cursor", { credential: "login" })]} />);
+    expect(screen.getByText("Login")).toBeTruthy();
+  });
+
+  it("shows nothing extra when the harness can't tell, or isn't ready", () => {
+    render(
+      <HarnessesPill
+        rows={[
+          chip("codex", "Codex"),
+          chip("cursor", "Cursor", { ready: false, reason: "no sign-in", remedy: "Set CURSOR_API_KEY" }),
+        ]}
+      />,
+    );
+    for (const harness of ["codex", "cursor"]) {
+      expect(entryText(harness)).not.toMatch(/Login|API key/);
+    }
+  });
+
+  it("reads rows from a view that predates the field, as unknown", () => {
+    const { credential: _c, account: _a, ...legacy } = chip("codex", "Codex");
+    render(<HarnessesPill rows={[legacy]} />);
+    expect(entryText("codex")).not.toMatch(/Login|API key/);
+  });
+});

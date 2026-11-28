@@ -1,0 +1,17 @@
+---
+"@flow-state-dev/core": minor
+"@flow-state-dev/claude-code": minor
+"@flow-state-dev/codex": minor
+"@flow-state-dev/cursor": minor
+"@flow-state-dev/harness-manager": minor
+---
+
+A harness's readiness now says what its runs sign in with.
+
+- **core:** a ready `HarnessReadiness` carries `credential` (`"login"` or `"api-key"`, the new `HarnessCredential` type) when the harness can tell, and for a login `account`, who is signed in (an email or a plan name) when the harness reports it. Absent means unknown. Neither field ever holds a key or token value.
+- **claude-code:** `checkClaudeCodeReadiness` answers `api-key` when Claude Code names a key source (it takes a key over a sign-in), else `login` with the signed-in email, or the plan when there is no email. It is read from the same account probe, over the environment a run gets.
+- **codex:** `checkCodexReadiness` answers `api-key` for `CODEX_API_KEY` or a key saved with `codex login --with-api-key`, and `login` for a ChatGPT sign-in. A saved login Codex calls neither stays unknown. `probeCodexAccount`'s saved-login answer carries the same `credential`.
+- **cursor:** `checkCursorReadiness` answers `api-key` for `CURSOR_API_KEY`, else `login` with the stored login's email when the SDK reports one. `cursorSignIn`'s `login` answer carries `email`.
+- **harness-manager:** each readiness view row has `credential` and `account`, `null` when unknown or not ready. The rows are this machine's and every caller the flow signs in reads them, account included. `formatHarnessReadiness` (the start log and coordinator context) is unchanged.
+
+Docs: the harness readiness sections of packages/{claude-code,codex,cursor,harness-manager}/README.md and the harness pages under apps/docs (what `credential` and `account` mean, and that `account` reaches every caller of the readiness view).

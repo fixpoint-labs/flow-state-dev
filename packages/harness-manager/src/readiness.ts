@@ -60,6 +60,15 @@ export const harnessReadinessViewSchema = z.object({
   remedy: z.string().nullable(),
   /** The check got no answer, so nothing is known either way. */
   unanswered: z.boolean(),
+  /** What a run signs in with: a `login` or an `api-key`. `null` when not ready, or when the harness can't tell. */
+  credential: z.enum(["login", "api-key"]).nullable(),
+  /**
+   * Who a login is signed in as (an email or a plan name), when the harness
+   * reports it. `null` otherwise. Machine state like the rest of the entry, so
+   * every caller the flow signs in reads it: a host serving more than the
+   * machine's owner leaves it out of what it shows.
+   */
+  account: z.string().nullable(),
   /** When the check finished, in epoch ms. */
   checkedAt: z.number(),
 });
@@ -200,7 +209,19 @@ async function checkWithin(check: HarnessReadinessCheck, timeoutMs: number): Pro
 
 /** A row from one check's answer. */
 function rowOf(harness: string, label: string, answer: HarnessReadiness, checkedAt: number): HarnessReadinessView {
-  if (answer.ready) return { harness, label, ready: true, reason: null, remedy: null, unanswered: false, checkedAt };
+  if (answer.ready) {
+    return {
+      harness,
+      label,
+      ready: true,
+      reason: null,
+      remedy: null,
+      unanswered: false,
+      credential: answer.credential ?? null,
+      account: answer.account ?? null,
+      checkedAt,
+    };
+  }
   return {
     harness,
     label,
@@ -208,6 +229,8 @@ function rowOf(harness: string, label: string, answer: HarnessReadiness, checked
     reason: answer.reason,
     remedy: answer.remedy ?? null,
     unanswered: answer.unanswered === true,
+    credential: null,
+    account: null,
     checkedAt,
   };
 }

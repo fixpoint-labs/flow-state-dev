@@ -91,6 +91,22 @@ describe("harnessReadiness — the kept read", () => {
     expect(slow).toMatchObject({ ready: false, unanswered: true, reason: "The check did not answer within 0.02 s", remedy: null });
   });
 
+  it("keeps what each ready harness signs in with, and the signed-in account, unknown as null", async () => {
+    const readiness = harnessReadiness({
+      claude: { check: scripted([{ ready: true, credential: "login", account: "me@example.com" }]).check },
+      codex: { check: scripted([{ ready: true, credential: "api-key" }]).check },
+      cursor: { check: scripted([READY]).check },
+      other: { check: scripted([SIGNED_OUT]).check },
+    });
+    const kept = (await readiness.read()).map(({ harness, credential, account }) => ({ harness, credential, account }));
+    expect(kept).toEqual([
+      { harness: "claude", credential: "login", account: "me@example.com" },
+      { harness: "codex", credential: "api-key", account: null },
+      { harness: "cursor", credential: null, account: null },
+      { harness: "other", credential: null, account: null },
+    ]);
+  });
+
   it("refuses an empty host: there is nothing to read", () => {
     expect(() => harnessReadiness({})).toThrow(/no harness/);
   });
