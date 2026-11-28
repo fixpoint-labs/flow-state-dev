@@ -134,6 +134,7 @@ async function seedRequest(
     userId: string;
     orgId?: string;
     sessionId?: string;
+    tenantId?: string;
     status?: RequestRecord["status"];
   }
 ): Promise<void> {
@@ -146,6 +147,7 @@ async function seedRequest(
     userId: init.userId,
     ...(init.orgId === undefined ? {} : { orgId: init.orgId }),
     ...(init.sessionId === undefined ? {} : { sessionId: init.sessionId }),
+    ...(init.tenantId === undefined ? {} : { tenantId: init.tenantId }),
     input: {},
     status: init.status ?? "completed",
     startedAtMs: now,
@@ -506,6 +508,89 @@ describe("C4 · the organization boundary on the management surface", () => {
     // An app where every flow is on the default resolver: the route guard
     // checks nothing and no principal reaches the handlers, so each request
     // route and listing has to refuse a pre-org record on its own.
+    // The refusal names the record, so it is spent only on a caller in the
+    // record's tenant: anyone else hears what an unused id gets, on the
+    // stored record and on an in-flight entry alike.
+    describe("a pre-org request in another tenant", () => {
+      const TENANT = "t_acme";
+      /** Status, stream and abort for `requestId`, as `as` in `tenant` (no header when undefined). */
+      async function probe(router: Router, flowKind: string, requestId: string, as: { user?: string; org?: string }, tenant: string | undefined) {
+        const answers: Record<string, { status: number; body: string }> = {};
+        for (const [name, method, tail] of [
+          ["status", "GET", "status"],
+          ["stream", "GET", "stream"],
+          ["abort", "POST", "abort"]
+        ] as const) {
+          const path = [flowKind, "requests", requestId, tail];
+          const response = await router[method](
+            new Request(`http://localhost/api/flows/${path.join("/")}`, {
+              method,
+              headers: {
+                "content-type": "application/json",
+                ...(tenant === undefined ? {} : { "x-tenant-id": tenant }),
+                ...(as.user === undefined ? {} : { "x-verified-user": as.user }),
+                ...(as.org === undefined ? {} : { "x-verified-org": as.org })
+              }
+            }),
+            { params: { path } }
+          );
+          answers[name] = { status: response.status, body: (await response.text()).replaceAll(requestId, "<id>") };
+        }
+        return answers;
+      }
+
+      async function seedPreOrg(stores: StoreRegistry, flowKind: string, userId: string) {
+        await seedRequest(stores, { id: "r-old", flowKind, userId, tenantId: TENANT, status: "interrupted" });
+        const now = Date.now();
+        await stores.activeRequests.register({
+          requestId: "r-live", flowKind, flowId: flowKind, actionName: "run", userId, tenantId: TENANT,
+          source: "http", startedAt: now, lastHeartbeatAt: now
+        });
+        return stores.request.get("r-old");
+      }
+
+      it.each([
+        ["another tenant", "t_globex"],
+        ["no tenant header", undefined]
+      ] as const)("answers the same user in %s on an authenticating flow as an unused id", async (_label, tenant) => {
+        const { router, stores } = buildRouterWithHostResolver([twoAxisFlow()]);
+        const stored = await seedPreOrg(stores, "secure", "dana");
+        const dana = { user: "dana", org: "acme" };
+        const unused = await probe(router, "secure", "unused", dana, tenant);
+        expect({
+          record: await probe(router, "secure", "r-old", dana, tenant),
+          live: await probe(router, "secure", "r-live", dana, tenant)
+        }).toEqual({ record: unused, live: unused });
+        expect(await stores.request.get("r-old")).toEqual(stored);
+      });
+
+      it("answers an anonymous caller in another tenant, in a mixed app, as an unused id on the open flow", async () => {
+        const { router, stores } = buildRouter([twoAxisFlow(), openFlow()]);
+        const stored = await seedPreOrg(stores, "open", "u1");
+        const unused = await probe(router, "open", "unused", {}, "t_globex");
+        expect({
+          record: await probe(router, "open", "r-old", {}, "t_globex"),
+          live: await probe(router, "open", "r-live", {}, "t_globex")
+        }).toEqual({ record: unused, live: unused });
+        expect(await stores.request.get("r-old")).toEqual(stored);
+      });
+
+      it("still tells the same user in the record's tenant it needs migrating", async () => {
+        const { router, stores } = buildRouterWithHostResolver([twoAxisFlow()]);
+        const stored = await seedPreOrg(stores, "secure", "dana");
+        const dana = { user: "dana", org: "acme" };
+        for (const requestId of ["r-old", "r-live"]) {
+          const answers = await probe(router, "secure", requestId, dana, TENANT);
+          expect(Object.values(answers).map((a) => [a.status, (JSON.parse(a.body) as { error?: string }).error])).toEqual([
+            [409, "migration-required"],
+            [409, "migration-required"],
+            [409, "migration-required"]
+          ]);
+        }
+        expect(await stores.request.get("r-old")).toEqual(stored);
+      });
+    });
+
     it("refuses a pre-org request on every request route and listing of an app where nothing authenticates", async () => {
       const { router, stores } = buildRouter([openFlow()]);
       await seedSession(stores, { id: "s-old", flowKind: "open", userId: "u1", orgId: DEFAULT_ORG_ID });
