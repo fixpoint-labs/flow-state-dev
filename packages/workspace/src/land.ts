@@ -66,7 +66,9 @@ export interface LandTarget {
    * (the run renamed it, or moved its work to a branch of its own), the
    * branch the checkout has checked out is landed instead, but only when it
    * holds commits over this one, and no pull request open from it is someone
-   * else's (see {@link ownPullRequests}). Absent: a gone branch is refused.
+   * else's (see {@link ownPullRequests}). A merge takes it only when the run's
+   * branch was renamed to it, as its reflog says, and refuses it
+   * `moved-branch` otherwise. Absent: a gone branch is refused.
    */
   readonly baseCommit?: string | null;
   /**
@@ -244,7 +246,7 @@ export async function existingPullRequest(
  *
  * @throws WorkspaceRefusedError `branch-gone`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
  *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `push-failed`, `pull-request-failed`, `pull-request-gone`,
- *   `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
+ *   `moved-branch`, `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
  *   `merge-failed`, each saying what happened.
  */
 export async function landRun(host: LandHost, target: LandTarget, request: LandRequest): Promise<Landed> {
@@ -257,6 +259,7 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   const { branch, moved } = await branchToLand(git, target);
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
+  if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
   return request.kind === "merge"
     ? await merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }))
     : await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left);
@@ -285,6 +288,32 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
     `The run's branch "${target.branch}" no longer exists, and the checkout in ${target.cwd} is ` +
       (head === undefined ? "on no branch" : `on "${head}", which holds no commits over the run's base`) +
       `, so there is nothing to land.`,
+  );
+}
+
+// FIX-2991.
+/**
+ * Refuse a merge from `branch`, the one the checkout is on, unless the run's
+ * own branch was renamed to it: its reflog holds `Branch: renamed` entries
+ * leading from `target.branch` to `branch`. A merge asks GitHub nothing, so
+ * this is all git can say: a branch the checkout was moved onto, someone
+ * else's or one cut from the run's work, looks the same, and merging it would
+ * land whatever else it holds.
+ */
+async function refuseUnrenamed(git: Git, target: LandTarget, branch: string): Promise<void> {
+  const log = await git(target.cwd, ["reflog", "show", "--format=%gs", `refs/heads/${branch}`, "--"]).catch(() => "");
+  // Newest first: walk them oldest first, following the name from the run's branch.
+  let name = target.branch;
+  for (const entry of log.split("\n").reverse()) {
+    const rename = /^Branch: renamed refs\/heads\/(.+) to refs\/heads\/(.+)$/.exec(entry);
+    if (rename !== null && rename[1] === name) name = rename[2]!;
+  }
+  if (name === branch) return;
+  throw new WorkspaceRefusedError(
+    "moved-branch",
+    `The run's branch "${target.branch}" no longer exists, and its checkout is on "${branch}", which wasn't renamed from it, ` +
+      `so it may hold someone else's work and nothing was merged. ` +
+      `If it is the run's, rename it back to "${target.branch}" and merge again, or open a pull request instead.`,
   );
 }
 
