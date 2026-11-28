@@ -13,8 +13,8 @@
  * - the rows it returned, against the seed's own `startsWith`, and, for a
  *   corpus of awkward keys, against the filesystem store's rows.
  *
- * Run: pnpm tsx goals/sessions-reach/indexed-key-segments/run.mts
- *      GOAL_FIXTURE=alternate.json pnpm tsx goals/sessions-reach/indexed-key-segments/run.mts
+ * Run: pnpm tsx goals/sessions-reach/indexed-key-prefix/run.mts
+ *      GOAL_FIXTURE=alternate.json pnpm tsx goals/sessions-reach/indexed-key-prefix/run.mts
  */
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -86,7 +86,7 @@ type Backend = {
 // --- Postgres --------------------------------------------------------------
 
 async function postgresBackend(collationNote: string[]): Promise<Backend> {
-  const server = await startPostgres({ slug: "indexed-key-segments" });
+  const server = await startPostgres({ slug: "indexed-key-prefix" });
   // A database in a language collation, as production runs: there the primary
   // key on `resource_key` cannot answer a byte-order range, so only the
   // byte-order index can. When the server can't make one, run on its default
@@ -301,7 +301,7 @@ async function gradeBackend(backend: Backend, failures: string[], tell: Tell): P
 }
 
 await runGoal(async (failures, tell) => {
-  const dir = goalTmpDir("indexed-key-segments");
+  const dir = goalTmpDir("indexed-key-prefix");
   const notes: string[] = [];
 
   // (c) the filesystem store's rows for the awkward corpus: what the SQL stores must match.

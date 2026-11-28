@@ -235,6 +235,12 @@ export type ViewDependencies = {
    * worked out here, from storage ownership, never from the handle that read it.
    */
   resource(scope: "session" | "user" | "org", name: string, reach: StorageReach): void;
+  /**
+   * A session-scoped resource read in session `sessionId`, the running one or
+   * another the run named (`ctx.resources.at`): heard on that session's
+   * topic, and a lineage-shared reach also on the owner's user topic.
+   */
+  sessionResource(sessionId: string, name: string, reach: StorageReach): void;
   /** A session itself read (its items, metadata, window, journal or record): heard on its every change. */
   session(sessionId: string): void;
   // FIX-2725 D1, amended by FIX-2773.
@@ -288,6 +294,12 @@ export type ViewDependencies = {
   ): void;
 };
 
+/** A resource read by accessor: a collection's root is its prefix with no trailing slash, as a notice names it. */
+const resourceRead = (name: string, reach: StorageReach): ResourceRead => ({
+  resource: name,
+  root: "key" in reach ? reach.key : reach.prefix.replace(/\/+$/, "")
+});
+
 /**
  * The dependency surface over one run's recorder, for the running session
  * `sessionId`. `sharesLineage` says whether a session reach touches any
@@ -298,16 +310,20 @@ export function createViewDependencies(
   sessionId: string,
   sharesLineage: (reach: StorageReach) => boolean
 ): ViewDependencies {
+  const sessionResource: ViewDependencies["sessionResource"] = (id, name, reach) => {
+    const what = resourceRead(name, reach);
+    record({ scope: "session", sessionId: id, what });
+    if (sharesLineage(reach)) record({ scope: "user", what });
+  };
   return {
     state(scope) {
       record(scope === "session" ? { scope, sessionId, what: "state" } : { scope, what: "state" });
     },
     resource(scope, name, reach) {
-      // A collection's root is its prefix with no trailing slash, as a notice names it.
-      const what = { resource: name, root: "key" in reach ? reach.key : reach.prefix.replace(/\/+$/, "") };
-      record(scope === "session" ? { scope, sessionId, what } : { scope, what });
-      if (scope === "session" && sharesLineage(reach)) record({ scope: "user", what });
+      if (scope === "session") sessionResource(sessionId, name, reach);
+      else record({ scope, what: resourceRead(name, reach) });
     },
+    sessionResource,
     session(id) {
       record({ scope: "session", sessionId: id, what: "session" });
     },

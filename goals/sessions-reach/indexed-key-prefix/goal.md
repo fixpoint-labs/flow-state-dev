@@ -10,7 +10,7 @@
 - **collation / index** (Postgres): `resource_key` keeps the database default collation on `resource_state`, `resource_content` and `resource_index` (no `ORDER BY resource_key` changes); `idx_resource_state_key` and `idx_resource_content_key` are built and valid; `idx_resource_*_scope` are gone.
 **Anti-game:** The plan is read from the database (`EXPLAIN ANALYZE`, `EXPLAIN QUERY PLAN`) for the exact statement and binds the store sent, captured off the executor (Postgres) and off better-sqlite3's statement `all` (SQLite). It never asserts on SQL text: a query that names no function can still scan. Rows are graded against the fixture, not against the store's own output. Every graded list is floored with `tell.over`.
 **Model:** n/a
-**Run:** `pnpm tsx goals/sessions-reach/indexed-key-segments/run.mts` (needs `initdb`/`pg_ctl` on the machine, or `FSD_DB_URL`)
+**Run:** `pnpm tsx goals/sessions-reach/indexed-key-prefix/run.mts` (needs `initdb`/`pg_ctl` on the machine, or `FSD_DB_URL`)
 **Controls:** none named. The control is today's `main`: check out its `store-postgres/src/{content-store,resource-state-store,schema}.ts` and `store-sqlite/src/{content-store,resource-state-store}.ts` over the branch and run. It must FAIL every `plan:*` leg on both stores and the `index:*` legs, and no `rows:*`, `same-as-filesystem:*` or `collation:*` leg.
 
 ## Verdict log
