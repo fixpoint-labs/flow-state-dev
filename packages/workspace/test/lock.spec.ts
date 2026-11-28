@@ -2,6 +2,7 @@
  * The lock on disk that keeps two hosts — or two processes — sharing a root
  * from provisioning one place or one clone at the same time.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -142,5 +143,67 @@ describe("a holder that refreshes its lock as its work goes", () => {
     const taker = tryAcquireLock(path, unrefreshed);
     expect(taker).toBeDefined();
     releaseLock(taker!);
+  });
+});
+
+// FIX-2995.
+describe("a holder whose process is gone", () => {
+  // Long enough that only a liveness judgement, never the age rule, can free
+  // the lock inside one of these tests.
+  const patient: LockBounds = { waitMs: 300, pollMs: 10, staleAfterMs: 60 * 60_000 };
+  const deadPid = (): number => spawnSync(process.execPath, ["-e", ""]).pid!;
+  /** A lock this process really wrote, then rewritten as `edit` says. */
+  const leftBehind = async (edit: (record: Record<string, unknown>) => void): Promise<void> => {
+    const lease = await acquireLock(path, patient, { owner: "task-1#1" });
+    const record = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    releaseLock(lease);
+    edit(record);
+    writeFileSync(path, JSON.stringify(record));
+  };
+
+  it("has its lock taken at once when the process that wrote it has exited on this host", async () => {
+    // A server stopped mid-run: its lock is fresh, its process is gone.
+    await leftBehind((record) => {
+      record.pid = deadPid();
+    });
+    const lease = await acquireLock(path, patient);
+    expect(JSON.parse(readFileSync(path, "utf8")).token).toBe(lease.token);
+    releaseLock(lease);
+  });
+
+  it("has its lock taken when its pid now names a different process, since pids are reused", async () => {
+    await leftBehind((record) => {
+      record.pid = process.pid;
+      record.started = "a start time no live process has";
+    });
+    const lease = tryAcquireLock(path, patient);
+    expect(lease).toBeDefined();
+    releaseLock(lease!);
+  });
+
+  it("keeps waiting on a holder whose process is alive", async () => {
+    await leftBehind(() => undefined);
+    await expect(acquireLock(path, patient)).rejects.toThrow(/still held/);
+  });
+
+  it("keeps waiting on a lock written on another host, whose pids say nothing here", async () => {
+    await leftBehind((record) => {
+      record.pid = deadPid();
+      record.host = "some-other-host";
+    });
+    await expect(acquireLock(path, patient)).rejects.toThrow(/still held/);
+  });
+
+  it("keeps waiting on a lock in the old shape, which names no host", async () => {
+    writeFileSync(path, JSON.stringify({ owner: "old", token: "old", pid: deadPid(), at: Date.now() }));
+    expect(tryAcquireLock(path, patient)).toBeUndefined();
+  });
+
+  it("tells a waiter who holds the lock, once, so a run can say what it is waiting on", async () => {
+    const first = await acquireLock(path, patient, { owner: "task-1#1" });
+    const seen: unknown[] = [];
+    await expect(acquireLock(path, patient, { onHeld: (holder) => seen.push(holder) })).rejects.toThrow(/still held/);
+    expect(seen).toEqual([expect.objectContaining({ owner: "task-1#1", pid: process.pid })]);
+    releaseLock(first);
   });
 });

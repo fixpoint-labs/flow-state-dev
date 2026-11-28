@@ -95,7 +95,7 @@ export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullR
 export { acquireLock, refreshLock, releaseLock, sleep, tryAcquireLock } from "./lock";
 export { privateTempRoot } from "./private-temp";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
-export type { AcquireOptions, LockBounds, LockLease } from "./lock";
+export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget } from "./land";
