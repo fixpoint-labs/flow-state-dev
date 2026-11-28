@@ -497,9 +497,9 @@ export function coderWorkerFlow(
        */
       const trusted = (name: string, block: BlockDefinition<any, any>) =>
         sequencer({ name, inputSchema: taskWorkerInputSchema.passthrough() }).step(
-          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; partition?: string } }, ctx: never) => {
+          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; session?: string } }, ctx: never) => {
             const claim = task.claim;
-            const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.partition, task.taskId);
+            const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.session, task.taskId);
             const stored = ledger?.get(task.taskId);
             const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
             return { ...task, input: trustedCodingInput((task.input ?? {}) as Record<string, unknown>, stamped, resolved) };

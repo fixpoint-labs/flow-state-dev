@@ -171,13 +171,15 @@ function host(options: { taskChainLimit?: number; durable?: boolean } = {}) {
     if (created.status >= 300) throw new Error(`creating ${workerId}'s session failed: ${JSON.stringify(created.body)}`);
     return created.body.session!.id;
   };
-  /** Every row of `userId`'s plan ledger, read from the store. */
+  /** Every row of `userId`'s plan boards, read from the store, each with the session whose board it is on (`partition`). */
   const steps = async (userId: string): Promise<Array<Task & { partition: string }>> => {
     const runtime = await h.state.getRuntime();
-    const entries = await runtime.stores.resourceState.getByPrefix("user", `${userId}:~org:${ORG}`, "plan/");
-    return Object.entries(entries)
-      .map(([key, value]) => ({ ...(value.state as Task), partition: key.split("/")[1]! }))
-      .sort((a, b) => a.createdAt - b.createdAt);
+    const out: Array<Task & { partition: string }> = [];
+    for (const record of await runtime.stores.session.list({ userId, orgId: ORG, parentage: "all" } as never)) {
+      const entries = await runtime.stores.resourceState.getByPrefix("session", record.id, "plan/");
+      for (const value of Object.values(entries)) out.push({ ...(value.state as Task), partition: record.id });
+    }
+    return out.sort((a, b) => a.createdAt - b.createdAt);
   };
   /** Every session the store holds. */
   const sessions = async () => (await (await h.state.getRuntime()).stores.session.list({})) as Array<{ id: string; state: Record<string, unknown> }>;

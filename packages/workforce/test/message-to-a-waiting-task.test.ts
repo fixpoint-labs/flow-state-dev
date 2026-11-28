@@ -19,12 +19,10 @@ import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 
 let ledger: TaskCollectionRef | undefined;
 
-vi.mock("@flow-state-dev/orchestration/internal", async (original) => ({
-  ...(await original<typeof import("@flow-state-dev/orchestration/internal")>()),
-  findTaskPartitions: async () => ["alice"]
-}));
 vi.mock("../src/conversation-board/ledger", async (original) => ({
   ...(await original<typeof import("../src/conversation-board/ledger")>()),
+  // The one conversation whose board holds the task, as the read across sessions finds it.
+  sessionsHoldingTask: async () => ["alice-conversation"],
   conversationLedgerAt: async () => ledger
 }));
 

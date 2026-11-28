@@ -19,8 +19,7 @@ import { requireRequestHost, type ListedSession, type RequestSessions, type Sess
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { inboxItems } from "@flow-state-dev/orchestration/inbox";
 import { z } from "zod";
-import { conversationLedgerAt, conversationLedgerResources } from "../conversation-board/ledger";
-import { filingSessionIdOf } from "../conversation-board/filing-session";
+import { boardTasksIn, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
 import { criteriaState, deriveWorkerSessionId, workerConversations } from "./derive-session-id";
 import type { WorkerInstallation } from "./installation";
 import { readRosterEntries, rosterResources } from "./roster-view";
@@ -143,12 +142,11 @@ function sessionsOf(ctx: BlockContext): RequestSessions {
 /**
  * The tasks of session `sessionId`'s board that wait on the user: a failed
  * one, and one with a hold open for the user (`inboxItems`' rule). Read from
- * the conversation ledger at the session's partition, heard on its board
- * notices, the session named in the running one's place.
+ * that session's board alone, across the user's sessions (`boardTasksIn`), and
+ * heard on the owner's change topic.
  */
-async function waitingTasksOf(ctx: BlockContext, sessionId: string, lineageId: string): Promise<Array<z.infer<typeof waitingSchema>>> {
-  const ledger = await conversationLedgerAt(ctx, await filingSessionIdOf({ identity: { id: sessionId }, lineageId }), { readFor: sessionId });
-  const tasks = ledger?.list() ?? [];
+async function waitingTasksOf(ctx: BlockContext, sessionId: string): Promise<Array<z.infer<typeof waitingSchema>>> {
+  const tasks = await boardTasksIn(ctx, CONVERSATION_LEDGER_ID, sessionId);
   const held = new Set(
     inboxItems({
       rows: tasks.map((task) => ({ ...task, board: sessionId })),
@@ -208,7 +206,7 @@ export function defineWorkerSessionsView(installation: WorkerInstallation): Work
             running: runningIn.has(session.id),
             state: { ...session.state },
             isDefault,
-            waiting: await waitingTasksOf(ctx, session.id, session.lineageId)
+            waiting: await waitingTasksOf(ctx, session.id)
           }))
         );
       }

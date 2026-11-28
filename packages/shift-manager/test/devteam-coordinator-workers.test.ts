@@ -168,7 +168,7 @@ describe("DevTeam's triage coordinator", () => {
     expect(record.value).toMatchObject({ by: "everyone", delegates: [{ worker: "eng.em", outcome: "delivered" }] });
     // The board of the EM session the routed task reached holds the coder's task only the EM files, and
     // its answer lands here under its name.
-    const filed = Object.values(await lab.stored("user", "tasks/")).filter((row: any) => row.input?.issue === issue);
+    const filed = Object.values(await lab.stored("sessions", "tasks/")).filter((row: any) => row.input?.issue === issue);
     expect(filed).toEqual([expect.objectContaining({ goal: "the cart badge is off by one", assignee: "eng.coder" })]);
     const answers = items.filter((item) => item.type === "message" && item.agentName === "eng.em").map(textOf);
     expect(answers).toEqual(["Filed."]);

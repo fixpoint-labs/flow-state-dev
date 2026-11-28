@@ -18,7 +18,6 @@
  * block name (`coordinator-judgment`), from the script a test hands in.
  */
 import { defineFlow, handler } from "@flow-state-dev/core";
-import { encodeUserSegment } from "@flow-state-dev/core/types";
 import type { FlowInstance, GeneratorModel } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores, runAction, type StoreRegistry } from "@flow-state-dev/engine";
 import type { SchedulerAdapter } from "@flow-state-dev/engine/host";
@@ -30,6 +29,7 @@ import { z } from "zod";
 import { defineAgentWorkerFlow, type AgentWorkerFlowOptions } from "../src/agent-worker-flow";
 import { owesStartAfterRelease } from "../src/conversation-board/board";
 import { conversationLedgerAt, conversationLedgerResources } from "../src/conversation-board/ledger";
+import { sessionIdOfFiling } from "../src/conversation-board/filing-session";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
 import { workerMessagesResources } from "../src/messages/message-log";
@@ -116,9 +116,9 @@ function taskerFlow(installation: WorkerInstallation, runs: TaskRun[], holds: Re
       // The row this run works, read where its task session says it is: the
       // conversation that filed it, the task it was opened for.
       const state = ctx.session.state as Record<string, unknown>;
-      const partition = state.filingSessionId as string;
+      const filing = state.filingSessionId as string;
       const taskId = state.taskId as string;
-      const tasks = await conversationLedgerAt(ctx as never, partition);
+      const tasks = await conversationLedgerAt(ctx as never, sessionIdOfFiling(filing));
       const held = tasks?.get(taskId);
       const attempt = held?.attempts ?? 0;
       runs.push({
@@ -450,18 +450,19 @@ export function bootBoardHost(options: BoardHostOptions = {}) {
       orgId,
       sessionId,
       stores: runtime.stores,
-      runtimeConfig: { ...runtime.runtimeConfig }
+      runtimeConfig: { ...runtime.runtimeConfig },
     })) as { output?: any; error?: { message?: string } | unknown; status?: string; requestId?: string };
   };
 
-  /** Tasks stored for one user, by the partition each is filed in. */
+  /** Tasks stored for one user, by the session whose board each is on (`partition`: that session's id). */
   const tasksUnder = async (userId: string, orgId: string): Promise<Array<Task & { partition: string }>> => {
     const runtime = await state.getRuntime();
-    const entries = await runtime.stores.resourceState.getByPrefix("user", `${userId}:~org:${orgId}`, "tasks/");
-    return Object.entries(entries).map(([key, value]) => ({
-      ...(value.state as Task),
-      partition: key.split("/")[1]!
-    }));
+    const out: Array<Task & { partition: string }> = [];
+    for (const record of await runtime.stores.session.list({ userId, orgId, parentage: "all" } as never)) {
+      const entries = await runtime.stores.resourceState.getByPrefix("session", record.id, "tasks/");
+      for (const value of Object.values(entries)) out.push({ ...(value.state as Task), partition: record.id });
+    }
+    return out;
   };
 
   /** Stored tasks for the scopes this host has written, each tagged with that scope. */
@@ -511,12 +512,12 @@ export function bootBoardHost(options: BoardHostOptions = {}) {
     }
   };
 
-  /** Every task of `userId`'s conversation ledger, by partition: read from the store, not through the board. */
+  /** Every task of `userId`'s conversation boards, by session: read from the store, not through the board. */
   const rows = async (userId: string) => tasksUnder(userId, ORG);
 
-  /** One row, by the partition it was filed in. */
-  const row = async (userId: string, partition: string, taskId: string) =>
-    (await rows(userId)).find((r) => r.partition === encodeUserSegment(partition) && r.id === taskId);
+  /** One row, by the conversation that filed it: its session id, or its `filingSessionId`. */
+  const row = async (userId: string, filing: string, taskId: string) =>
+    (await rows(userId)).find((r) => r.partition === sessionIdOfFiling(filing) && r.id === taskId);
 
   /** A conversation's `filingSessionId`, as its `listDelegates` answers it. */
   const filingOf = async (userId: string, sessionId: string): Promise<string> => {
@@ -582,11 +583,10 @@ export function bootBoardHost(options: BoardHostOptions = {}) {
   };
 
   /** Write a stored row as a crash would leave it: a test's stand-in for a write that landed with nothing after it. */
-  const writeRow = async (userId: string, partition: string, task: Task) => {
+  const writeRow = async (userId: string, filing: string, task: Task) => {
     noteScope(userId);
     const store = (await state.getRuntime()).stores.resourceState;
-    const key = `tasks/${encodeUserSegment(partition)}/${task.id}`;
-    await store.set("user", `${userId}:~org:${ORG}`, key, task as never, "any" as never);
+    await store.set("session", sessionIdOfFiling(filing), `tasks/${task.id}`, task as never, "any" as never);
   };
 
   /** Hire or fire a worker on `userId`'s roster. */

@@ -6,28 +6,28 @@
  * Orchestration owns the tool and the rule for offering it
  * (`createReportProgress`): a task turn holding a running row. This module
  * answers the one thing orchestration can't: where the held row lives. An
- * inline plan step's row is on the session's plan ledger, at the partition its
- * drain claimed it on; a dispatched task is on the conversation ledger
- * at the partition the task session was born for, its readonly
+ * inline plan step's row is on the session's plan board, the session its
+ * drain's claim names; a dispatched task is on the board of the
+ * conversation the task session was born for, its readonly
  * `filingSessionId`. Both are read from server-set state, never from input.
  */
 import { defineCapability } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createReportProgress } from "@flow-state-dev/orchestration";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
-import { boardAboveOf } from "./board-above";
+import { boardSessionFromBirthState } from "./birth-state-board";
 import { conversationLedgerAt, conversationLedgerResources } from "./ledger";
 import { PLAN_LEDGER_ID, planLedgerAt, planLedgerResources } from "./plan";
 
 const progress = createReportProgress({
   resolve: async (ctx: BlockContext) => {
-    // An inline step: the plan drain's claim names its ledger and partition.
+    // An inline step: the plan drain's claim names its ledger and its board's session.
     const claim = currentWorkerClaim(ctx);
-    if (claim?.collectionId === PLAN_LEDGER_ID && claim.partition !== undefined) {
-      return planLedgerAt(ctx, claim.partition);
+    if (claim?.collectionId === PLAN_LEDGER_ID && claim.session !== undefined) {
+      return planLedgerAt(ctx, claim.session);
     }
-    // A dispatched task: the board this session's task is on (`./board-above`).
-    const filing = boardAboveOf(ctx);
+    // A dispatched task: the board this session's task is on (`./birth-state-board`).
+    const filing = boardSessionFromBirthState(ctx);
     return filing !== undefined ? conversationLedgerAt(ctx, filing) : undefined;
   }
 });

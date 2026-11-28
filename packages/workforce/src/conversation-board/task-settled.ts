@@ -247,7 +247,7 @@ async function reportFailure(ctx: BlockContext, notice: TaskNotice): Promise<voi
     ctx,
     row,
     { attempt: notice.attempt, error: notice.error ?? "" },
-    { boardId: CONVERSATION_LEDGER_ID, partition: await filingSessionIdOf(ctx.session) },
+    { boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id },
     "conversation-task-report"
   );
   if (outcome === "not-taken") {

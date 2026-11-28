@@ -355,7 +355,7 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
       const conv = await host.conversation("alice", "pm");
       const filing = await host.filingOf("alice", conv);
       const base = (id: string, createdAt: number) =>
-        ({ ...recorded(id, "eng.tasker", id), status: "pending", session: "ongoing", attempts: 1, startedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
+        ({ ...recorded(id, "eng.tasker", id), filer: { sessionId: conv }, status: "pending", session: "ongoing", attempts: 1, startedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
       // A runs in the delegate's ongoing session; its worker died, so its lease lapsed.
       await host.writeRow("alice", filing, { ...base("task_running", 1000), status: "in_progress", claimedBy: "conversation-tasks", leaseUntil: Date.now() - 1_000 } as Task);
       // B ran once in the same session before, and was cancelled.
@@ -382,7 +382,7 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
       const filing = await host.filingOf("alice", conv);
       // Two rows that each ran once in the delegate's ongoing session, and were cancelled.
       const ran = (id: string, createdAt: number): Task =>
-        ({ ...recorded(id, "eng.tasker", id), session: "ongoing", status: "cancelled", attempts: 1, startedAt: createdAt, completedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
+        ({ ...recorded(id, "eng.tasker", id), filer: { sessionId: conv }, session: "ongoing", status: "cancelled", attempts: 1, startedAt: createdAt, completedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
       await host.writeRow("alice", filing, ran("task_first", 1000));
       await host.writeRow("alice", filing, ran("task_second", 2000));
       // A third row holds the session while both are retried.

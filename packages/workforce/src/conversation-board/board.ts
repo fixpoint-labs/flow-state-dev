@@ -102,7 +102,7 @@ import {
   nextHoldDue,
   NOTICE_DUE_MS,
   noticeDueAt,
-  filerResolver,
+  taskFiler,
   resendNowPatch,
 } from "@flow-state-dev/orchestration/internal";
 import { taskToolActions, currentWorkerClaim, taskBoard } from "@flow-state-dev/orchestration/task-board";
@@ -492,7 +492,7 @@ function taskSessionKey(taskId: string, worker: string): string {
  * server-written at filing, never input.
  */
 async function sessionSettingOf(ctx: BlockContext, taskId: string): Promise<Pick<Task, "session" | "targetSessionId">> {
-  const ref = await conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+  const ref = await conversationLedgerAt(ctx);
   const row = ref?.get(taskId);
   return {
     ...(row?.session !== undefined ? { session: row.session } : {}),
@@ -506,7 +506,7 @@ async function sessionSettingOf(ctx: BlockContext, taskId: string): Promise<Pick
  * the task's title, else its goal, read off its own board.
  */
 async function handedTitleOf(ctx: BlockContext, taskId: string): Promise<Record<string, string>> {
-  const ref = await conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+  const ref = await conversationLedgerAt(ctx);
   const task = ref?.get(taskId);
   const title = task?.title ?? task?.goal;
   return typeof title === "string" && title.length > 0 ? { [TASK_TITLE_STATE_KEY]: title } : {};
@@ -558,7 +558,7 @@ function legacyProjectOf(state: unknown, row: Pick<Task, "input">): ProjectAddre
  * follow-up any other would be refused.
  */
 async function handedProjectOf(ctx: BlockContext, taskId: string): Promise<string | undefined> {
-  const ref = await conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+  const ref = await conversationLedgerAt(ctx);
   const row = ref?.get(taskId);
   if (isStamped(row)) return filedProjectOf(row);
   return filingProjectOf(stateBeforeWorkProject(ctx.session.state));
@@ -625,7 +625,7 @@ function isStartable(task: Task, rows: readonly Task[]): boolean {
  * never handed to the dispatcher. The test host's quiet check reads this,
  * so it does not keep a second copy of the start rule.
  *
- * @param tasks One board's tasks: one partition of one scope.
+ * @param tasks One board's tasks: one session's board.
  */
 export function owesStartAfterRelease(tasks: readonly Task[], now = Date.now()): boolean {
   const lookup = (id: string): Task | undefined => tasks.find((task) => task.id === id);
@@ -648,7 +648,7 @@ export function owesStartAfterRelease(tasks: readonly Task[], now = Date.now()):
  */
 const heldElsewhere = new Map<string, ReadonlySet<string>>();
 
-const heldKeyOf = (collection: TaskCollectionRef): string => `${collection.collectionId}\u0000${collection.partition ?? ""}`;
+const heldKeyOf = (collection: TaskCollectionRef): string => `${collection.collectionId}\u0000${collection.session ?? ""}`;
 
 /** Keep what a board's pass just read: the sessions held elsewhere, or none. */
 function noteHeldElsewhere(collection: TaskCollectionRef, held: ReadonlySet<string>): void {
@@ -1055,17 +1055,17 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       by: async (task) => ({ key: taskSessionKey(task.taskId, task.assignee) })
     },
     state: async (task, ctx) => {
-      const partition = await filingSessionIdOf(ctx.session);
+      const filing = await filingSessionIdOf(ctx.session);
       const workstream = filingWorkstreamOf(ctx.session.state);
       // The session's project, or, in a delegate's ongoing session, the held task's (FIX-2161).
       const project = (await filingProjectStampOf(ctx)) ?? undefined;
       return {
         [WORKER_ID_STATE_KEY]: task.assignee,
-        [FILING_SESSION_STATE_KEY]: partition,
+        [FILING_SESSION_STATE_KEY]: filing,
         [FILING_FLOW_STATE_KEY]: options.flowKind,
         ...filingWorkerOf(ctx.session.state),
         [TASK_ID_STATE_KEY]: task.taskId,
-        [TASK_CHAIN_STATE_KEY]: chainOfFiling(ctx, partition, task.taskId).birth,
+        [TASK_CHAIN_STATE_KEY]: chainOfFiling(ctx, filing, task.taskId).birth,
         ...carriedHopState(ctx.session.state),
         [TASK_FLOW_STATE_KEY]: options.flowKind,
         ...(workstream === undefined ? {} : { [FILING_WORKSTREAM_STATE_KEY]: workstream }),
@@ -1102,7 +1102,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     resources: { ...conversationLedgerResources },
     execute: async (_input, ctx) => {
       await afterTaskCheck(ctx, async () => {
-        const own = await conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+        const own = await conversationLedgerAt(ctx);
         const owed = (own?.list() ?? []).filter((row) => noticeDueAt(row) !== undefined);
         if (own === undefined || owed.length === 0) return;
         for (const row of owed) {
@@ -1183,7 +1183,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     // filed from one) passes the project down the same way. A workstream's
     // session, by id, is never created.
     state: async (task, ctx) => {
-      const partition = await filingSessionIdOf(ctx.session);
+      const filing = await filingSessionIdOf(ctx.session);
       // Always written: a hand-over that resolves no flow is refused by name, so no session is born without `taskFlow`.
       const flow = handedFlowOrRefuse(await handedFlowOf(ctx, task.taskId, task.assignee), task.taskId, task.assignee);
       // The delegate's ongoing session for the conversation works no one
@@ -1195,7 +1195,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       if ((await sessionSettingOf(ctx, task.taskId)).session === "ongoing") {
         return {
           [WORKER_ID_STATE_KEY]: task.assignee,
-          [FILING_SESSION_STATE_KEY]: partition,
+          [FILING_SESSION_STATE_KEY]: filing,
           [FILING_FLOW_STATE_KEY]: options.flowKind,
           ...filingWorkerOf(ctx.session.state),
           ...carriedHopState(ctx.session.state),
@@ -1210,12 +1210,12 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       const project = await handedProjectOf(ctx, taskId);
       return {
         [WORKER_ID_STATE_KEY]: task.assignee,
-        [FILING_SESSION_STATE_KEY]: partition,
+        [FILING_SESSION_STATE_KEY]: filing,
         [FILING_FLOW_STATE_KEY]: options.flowKind,
         ...filingWorkerOf(ctx.session.state),
         [TASK_ID_STATE_KEY]: taskId,
         ...(await handedTitleOf(ctx, taskId)),
-        [TASK_CHAIN_STATE_KEY]: chainOfFiling(ctx, partition, taskId).birth,
+        [TASK_CHAIN_STATE_KEY]: chainOfFiling(ctx, filing, taskId).birth,
         // The filer's worker-message hop count and chain (FIX-1989): a
         // message from the task counts on in the exchange of the turn that
         // filed it. Never the task chain's.
@@ -1264,17 +1264,17 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
   const reserveFiling = async (
     ctx: BlockContext,
     ledger: TaskCollectionRef,
-    partition: string,
+    filing: string,
     init: TaskInit,
     opensSession: boolean
   ): Promise<{ id: string; markAdded: () => Promise<void> }> => {
     const id = init.id ?? newTaskId();
-    const chain = chainOfFiling(ctx, partition, id);
+    const chain = chainOfFiling(ctx, filing, id);
     if (opensSession && chain.depth > MAX_TASK_DEPTH) {
       // The board one past the deepest takes no task.
       throw new TaskCapExceededError({ cap: "total", limit: MAX_TASK_DEPTH, attempted: chain.depth, collectionId: ledger.collectionId });
     }
-    const entry = chainEntryKey(partition, id);
+    const entry = chainEntryKey(filing, id);
     const top = chain.top;
     if (top !== undefined) {
       await reserveInChain(ctx, {
@@ -1296,7 +1296,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
    * caller write reaches a notice marker or a split marker. A write that ends
    * a split task cancels its open pieces, down the chain.
    */
-  const guarded = (ctx: BlockContext, ref: TaskCollectionRef, partition: string): TaskCollectionRef => {
+  const guarded = (ctx: BlockContext, ref: TaskCollectionRef, filing: string): TaskCollectionRef => {
     // The worker itself is no delegate: its step is a plan row (`withSteps`,
     // which takes such a filing before it reaches here), never a child session
     // of itself (FIX-2076).
@@ -1457,9 +1457,9 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       if (added.status !== "held" && isStartable(added, ref.list())) await triggerPass(ctx);
       return added;
     };
-    const createTask: TaskCollectionRef["createTask"] = async (filing) => {
+    const createTask: TaskCollectionRef["createTask"] = async (asFiled) => {
       // A caller never writes the session a target resolved to.
-      const { targetSessionId: _resolved, ...asked } = filing;
+      const { targetSessionId: _resolved, ...asked } = asFiled;
       const init = heldAsTurnSays(ctx, asked);
       checkFiling(init);
       // On a turn routing a message, a filing whose result goes to the
@@ -1468,7 +1468,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       if (init.resultTo === "conversation" && options.routes?.routing(ctx) === true) return writeTaskLine(ctx, await options.routes.file(ctx, init));
       const { init: targeted, checked } = await checkedFor(await withTarget(init));
       await refuseUnderCancelledTask();
-      return writeTaskLine(ctx, await fileReserved(targeted, await reserveFiling(ctx, ref, partition, targeted, true), checked));
+      return writeTaskLine(ctx, await fileReserved(targeted, await reserveFiling(ctx, ref, filing, targeted, true), checked));
     };
     /**
      * The options a write on this board presents: a claim the running
@@ -1476,9 +1476,9 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
      * asks nothing of this one, so it is left off.
      */
     const ownClaim = (guards: unknown): unknown => {
-      const claim = (guards as { claim?: { partition?: string; collectionId?: string } } | undefined)?.claim;
+      const claim = (guards as { claim?: { session?: string; collectionId?: string } } | undefined)?.claim;
       // A step's claim, held by its inline turn (FIX-2076), is on another ledger too.
-      return claim !== undefined && (claim.partition !== partition || claim.collectionId !== ref.collectionId)
+      return claim !== undefined && (claim.session !== ref.session || claim.collectionId !== ref.collectionId)
         ? { ...(guards as object), claim: undefined }
         : guards;
     };
@@ -1493,7 +1493,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         // A top task ended here takes its chain's count with it.
         const after = ref.get(id);
         if (taskChainOf(ctx) === undefined && after !== undefined && isTerminalStatus(after.status) && before?.status !== after.status) {
-          await deleteChain(ctx, { partition, taskId: id });
+          await deleteChain(ctx, { partition: filing, taskId: id });
         }
         return outcome;
       };
@@ -1637,7 +1637,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         assertDepsFileable(batch, (id) => ref.get(id));
         await refuseUnderCancelledTask();
         const reserved: Array<{ id: string; markAdded: () => Promise<void> }> = [];
-        for (const init of batch) reserved.push(await reserveFiling(ctx, ref, partition, init, true));
+        for (const init of batch) reserved.push(await reserveFiling(ctx, ref, filing, init, true));
         const added: Task[] = [];
         for (const [i, init] of batch.entries()) added.push(await fileReserved(init, reserved[i]!, checked.get(init.id)));
         return added;
@@ -1673,7 +1673,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     ctx: BlockContext<PlanRequestState>,
     board: TaskCollectionRef,
     plan: TaskCollectionRef,
-    partition: string,
+    filing: string,
     self: string,
     routesSelf: boolean
   ): TaskCollectionRef => {
@@ -1767,7 +1767,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       // A step in a session of its own runs through the worker's own `work` entry, so its input is checked against the worker's own flow (FIX-2894).
       const checked = await newSessionStepInput(init);
       // A step in a session of its own is one board deeper (FIX-2082 D2).
-      return fileReservedStep(init, await reserveFiling(ctx, plan, partition, init, init.session === "new"), checked);
+      return fileReservedStep(init, await reserveFiling(ctx, plan, filing, init, init.session === "new"), checked);
     };
     /**
      * Each ledger resolves `deps` only among its own rows, so a dep on the
@@ -1844,7 +1844,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         const stepInputs: Array<CheckedInput | undefined> = [];
         for (const init of stepInits) stepInputs.push(await newSessionStepInput(init));
         const reserved: Array<{ id: string; markAdded: () => Promise<void> }> = [];
-        for (const init of stepInits) reserved.push(await reserveFiling(ctx, plan, partition, init, init.session === "new"));
+        for (const init of stepInits) reserved.push(await reserveFiling(ctx, plan, filing, init, init.session === "new"));
         const tasks = await board.createTasks(batch.filter((init) => !isStepFiling(init)));
         const steps: Task[] = [];
         for (const [i, init] of stepInits.entries()) steps.push(await fileReservedStep(init, reserved[i]!, stepInputs[i]));
@@ -1937,8 +1937,8 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
    * works steps. `undefined` while the caller may file nothing.
    */
   const reachBoard = async (ctx: BlockContext, routesSelf: boolean, touch = true): Promise<TaskCollectionRef | undefined> => {
-    const partition = await filingSessionIdOf(ctx.session);
-    const ref = await conversationLedgerAt(ctx, partition);
+    const filing = await filingSessionIdOf(ctx.session);
+    const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) return undefined;
     // A touch runs the pass when something is startable or past due (FIX-2078):
     // the pass pays it, one at a time. A touch resends nothing itself. Don't
@@ -1952,10 +1952,10 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     // delegates takes a task now, so an action answers `no_delegation_board`.
     // A turn of a worker that works steps files them whatever its delegates.
     if (!(await (routesSelf ? turnFiles(ctx) : files(ctx)))) return undefined;
-    const board = guarded(ctx, ref, partition);
+    const board = guarded(ctx, ref, filing);
     const self = verifiedWorkerOf(ctx.session);
-    const plan = planning.wired() && self !== undefined ? await planLedgerAt(ctx, partition) : undefined;
-    return plan === undefined || self === undefined ? board : withSteps(ctx, board, plan, partition, self, routesSelf);
+    const plan = planning.wired() && self !== undefined ? await planLedgerAt(ctx) : undefined;
+    return plan === undefined || self === undefined ? board : withSteps(ctx, board, plan, filing, self, routesSelf);
   };
 
   /** Every action on the board reaches it here: a caller's move, which files no step for the worker. */
@@ -1970,17 +1970,16 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
 
   /** The repairs a pass runs before its drain, and again after (`payBoardDebts`). */
   const delivery = conversationDelivery(CONVERSATION_LEDGER_ID);
-  const planDelivery = conversationDelivery(PLAN_LEDGER_ID);
-  const repairs = async (ctx: BlockContext, ref: TaskCollectionRef, partition: string, resend = true): Promise<number | undefined> => {
+  const repairs = async (ctx: BlockContext, ref: TaskCollectionRef, filing: string, resend = true): Promise<number | undefined> => {
     const debts = await payBoardDebts(ctx, ref, {
       noticeEntry: delivery.noticeEntry!,
       onUndeliverable: delivery.onUndeliverable!,
-      filerOf: filerResolver(delivery, ref.partition),
+      filerOf: taskFiler,
       resend
     });
     const rows = ref.list();
     // Reports stored before FIX-2078 (BP-030), once each.
-    await sendLegacyReports(ctx, ref, rows, { boardId: CONVERSATION_LEDGER_ID, partition }, "conversation-board-report");
+    await sendLegacyReports(ctx, ref, rows, { boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id }, "conversation-board-report");
     let next = debts.nextDue;
     const later = (at: number) => {
       next = next === undefined ? at : Math.min(next, at);
@@ -2006,17 +2005,17 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       notePassStarted(ctx);
       const wake = await requestHostOf(ctx)?.wakes?.read(DISPATCH_ENTRY);
       await ctx.request.patchState({ passWake: wake === undefined ? undefined : { dueAt: wake.dueAt, landBy: wake.landBy, version: wake.version }, passRounds: 0 });
-      const partition = await filingSessionIdOf(ctx.session);
-      const ref = await conversationLedgerAt(ctx, partition);
-      if (ref !== undefined) await repairs(ctx, ref, partition);
+      const filing = await filingSessionIdOf(ctx.session);
+      const ref = await conversationLedgerAt(ctx);
+      if (ref !== undefined) await repairs(ctx, ref, filing);
       // A step handed to a session of its own resumes the drain that waits on
       // it from here (FIX-2082 D2): the plan ledger owes no notice, only that.
-      const plan = planning.wired() ? await planLedgerAt(ctx, partition) : undefined;
+      const plan = planning.wired() ? await planLedgerAt(ctx) : undefined;
       // A resume it couldn't pay (the drain still parking reads `busy`) stays
       // owed: the settle keeps its due time, or nothing would retry it before
       // the wait's deadline.
       if (plan !== undefined) {
-        const planDebts = await payBoardDebts(ctx, plan, { filerOf: filerResolver(planDelivery, plan.partition), resend: false });
+        const planDebts = await payBoardDebts(ctx, plan, { filerOf: taskFiler, resend: false });
         if (planDebts.nextDue !== undefined) await ctx.request.patchState({ passPlanDue: planDebts.nextDue });
       }
       // The messages this session sent that haven't landed (FIX-2240), in
@@ -2044,12 +2043,12 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     resources: { ...conversationLedgerResources, ...taskChainResources, ...routedSessionResources },
     requestStateSchema: passStateSchema,
     execute: async (_input, ctx) => {
-      const partition = await filingSessionIdOf(ctx.session);
-      const ref = await conversationLedgerAt(ctx, partition);
+      const filing = await filingSessionIdOf(ctx.session);
+      const ref = await conversationLedgerAt(ctx);
       if (ref === undefined) return { again: false };
-      const nextDue = await repairs(ctx, ref, partition, false);
+      const nextDue = await repairs(ctx, ref, filing, false);
       const top = taskChainOf(ctx)?.top;
-      if (top !== undefined) await markAddedInChain(ctx, top, ref.list().map((row) => chainEntryKey(partition, row.id)));
+      if (top !== undefined) await markAddedInChain(ctx, top, ref.list().map((row) => chainEntryKey(filing, row.id)));
       const rounds = (ctx.request.state.passRounds ?? 0) + 1;
       await ctx.request.patchState({ passRounds: rounds });
       const again = hasStartable(ref) && rounds < MAX_PASS_ROUNDS;
@@ -2154,7 +2153,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
    *   full board): the message wasn't handed on.
    */
   const fileRouted = async (ctx: BlockContext, filing: TaskInit & { id: string }): Promise<"filed" | "exists"> => {
-    const ref = await conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+    const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) throw new Error("this conversation keeps no board to hand the message on through");
     if (ref.get(filing.id) !== undefined) return "exists";
     // What a model asked beside the message is a caller's, as on any filing:

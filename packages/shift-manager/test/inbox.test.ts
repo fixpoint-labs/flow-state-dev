@@ -13,7 +13,7 @@ import { readEveryCollectionPage, type Client } from "@flow-state-dev/client";
 import { createInboxClient, inboxItems, suspensionHoldId, taskActionName, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { reconcileInbox, taskTruthOf, suspensionTruthOf, taskItemId, type InboxTruth } from "@flow-state-dev/orchestration/inbox/check";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
-import { COORDINATOR_FLOW, sessionIdOfFiling } from "@flow-state-dev/workforce";
+import { COORDINATOR_FLOW } from "@flow-state-dev/workforce";
 import { boardTaskOf, inboxViewRef, type InboxSuspensionDetail } from "@flow-state-dev/workforce/browser";
 import { connect } from "../src/lib/connection";
 import type { BoardTaskView } from "../src/lib/boards";
@@ -40,18 +40,11 @@ async function labWithState() {
 
 type Item = InboxItem<InboxSuspensionDetail>;
 
-/**
- * The conversation a conversation-ledger row belongs to: its topic is
- * `<partition>/<taskId>`, the partition the conversation's `filingSessionId`
- * percent-encoded into one segment.
- */
-const conversationOfTopic = (topic: string): string => sessionIdOfFiling(decodeURIComponent(topic.split("/")[0] ?? ""));
-
-/** Every board row the user's ledger holds, read through `sessionId`'s flow, not through the inbox view. */
+/** Every row of conversation `sessionId`'s own board, read through its session, not through the inbox view. */
 async function boardRows(client: Client, sessionId: string): Promise<BoardTaskView[]> {
   const rows = await readEveryCollectionPage(client.resources, sessionId, CONVERSATION_BOARD_COLLECTION, { limit: 200 });
   return rows.map((row) => {
-    const holder = conversationOfTopic(row.topic);
+    const holder = sessionId;
     return boardTaskOf(conversationBoardRef(holder), holder, row.topic, row.clientData);
   });
 }

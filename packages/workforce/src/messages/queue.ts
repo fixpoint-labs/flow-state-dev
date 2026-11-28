@@ -30,9 +30,9 @@
 import { requestHostOf, canHoldWait, MAX_WAIT_DEPTH, parkOnWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WaitGateBinding } from "@flow-state-dev/core/internal";
-import { findTaskPartitions, hasOpenHold, tasksInSession } from "@flow-state-dev/orchestration/internal";
+import { hasOpenHold, tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { externalHoldOf } from "@flow-state-dev/orchestration/tasks";
-import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "../conversation-board/ledger";
+import { CONVERSATION_LEDGER_ID, conversationLedgerAt, sessionsHoldingTask } from "../conversation-board/ledger";
 import { TASK_ID_STATE_KEY } from "../workers/keys";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
 
@@ -46,8 +46,8 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
   const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
   if (typeof taskId !== "string" || taskId.length === 0) return null;
   const sessionId = ctx.session.identity.id;
-  for (const partition of await findTaskPartitions(ctx, CONVERSATION_LEDGER_ID, taskId)) {
-    const ledger = await conversationLedgerAt(ctx, partition);
+  for (const board of await sessionsHoldingTask(ctx, CONVERSATION_LEDGER_ID, taskId)) {
+    const ledger = await conversationLedgerAt(ctx, board);
     if (ledger === undefined) continue;
     const held = tasksInSession(ledger, sessionId).find(hasOpenHold);
     if (held !== undefined) return { board: ledger.collectionId, taskId: held.id };
@@ -78,8 +78,8 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
   if (typeof taskId !== "string" || taskId.length === 0) return false;
   const sessionId = ctx.session.identity.id;
   const key = `message:${row.id}`;
-  for (const partition of await findTaskPartitions(ctx, CONVERSATION_LEDGER_ID, taskId)) {
-    const ledger = await conversationLedgerAt(ctx, partition);
+  for (const board of await sessionsHoldingTask(ctx, CONVERSATION_LEDGER_ID, taskId)) {
+    const ledger = await conversationLedgerAt(ctx, board);
     if (ledger?.answer === undefined) continue;
     for (const task of tasksInSession(ledger, sessionId)) {
       if ((task.steers ?? []).some((steer) => steer.id === key)) return true;

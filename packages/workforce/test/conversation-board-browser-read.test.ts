@@ -1,12 +1,10 @@
 /**
- * A browser reads its user's conversation boards through the collection
- * read route: every conversation's rows at once, each under its
- * conversation's partition, and none of another user's. An app's task list
- * and task screen read this way, since an action's answer never reaches a
- * page's resource reads.
+ * A browser reads a conversation's board through the collection read route
+ * on that conversation's session: its own rows, and none of another
+ * conversation's or another user's. A screen of every conversation's board
+ * reads them through a view, across the user's sessions.
  */
 import { describe, expect, it } from "vitest";
-import { sessionIdOfFiling } from "../src/browser";
 import { bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
 /** GET the `tasks` collection through `sessionId`, as `userId`'s browser does. */
@@ -28,7 +26,7 @@ async function file(host: BoardHost, userId: string, conv: string, goal: string)
 }
 
 describe("a browser reading its user's conversation boards", () => {
-  it("reads every conversation's rows at once, each keyed under the conversation that filed it", async () => {
+  it("reads the conversation's own board through its session, and none of another conversation's", async () => {
     const host = bootBoardHost();
     try {
       const first = await host.conversation("alice", "desk");
@@ -37,12 +35,13 @@ describe("a browser reading its user's conversation boards", () => {
       const b = await file(host, "alice", second, "Write the notes");
       await host.settled();
 
-      const read = await readTasks(host, "alice", first);
-      expect(read.status).toBe(200);
-      const holders = Object.fromEntries(
-        read.items.map((item) => [item.clientData.id, sessionIdOfFiling(decodeURIComponent(item.topic.split("/")[0]!))])
-      );
-      expect(holders).toEqual({ [a]: first, [b]: second });
+      const ids = async (session: string) => {
+        const read = await readTasks(host, "alice", session);
+        expect(read.status).toBe(200);
+        return read.items.map((item) => item.clientData.id);
+      };
+      expect(await ids(first)).toEqual([a]);
+      expect(await ids(second)).toEqual([b]);
     } finally {
       await host.dispose();
     }

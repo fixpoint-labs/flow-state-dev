@@ -217,7 +217,7 @@ import { requestHostOf } from "@flow-state-dev/core/internal";
 export interface ModeRunContext {
   /**
    * The board's discriminator — see `RunLocation.epic`. A fixed board's id, or
-   * for a board read from the claim, its ledger id and partition digest
+   * for a board read from the claim, its ledger id and board-session digest
    * (`runBoardSegment`).
    */
   epic: string;
@@ -480,18 +480,18 @@ export interface ModeSpec {
 }
 
 /**
- * Finds a board by the ledger id and partition a task's claim names, or
+ * Finds a board by the ledger id and the board session a task's claim names, or
  * answers `undefined` for a board this manager may not read. Typed as
  * orchestration's `taskLedgers` resolver, so one function can serve both.
  *
  * Resolve against `ctx`, at the running user's scope, never from a
- * process-wide map: the ledger id and partition arrive on the manager's input,
+ * process-wide map: the ledger id and board session arrive on the manager's input,
  * and the row the returned ref holds is what the attempt fence then checks.
  */
 export type HarnessLedgers = (
   ledgerId: string,
   ctx: BlockContext,
-  partition: string | undefined,
+  session: string | undefined,
 ) => Promise<TaskCollectionRef | undefined>;
 
 /** What a {@link HarnessJudge}'s block is handed: the task, the run's answer, its commits, and what they changed. */
@@ -579,12 +579,12 @@ export interface ManagerOptions {
    *
    * A worker that takes tasks from many boards (each conversation keeps its
    * own) has no single board to name. With this, the manager reads the ledger
-   * id and partition from the claim the entry adapter hands it on its input
+   * id and board session from the claim the entry adapter hands it on its input
    * (`claim`, next to the task's fields) and resolves the board through this
    * function. It never trusts that claim by itself: every read and write goes
-   * through the attempt fence against the row at that ledger and partition.
+   * through the attempt fence against the row at that ledger and session.
    *
-   * A task whose claim names {@link boardCollectionId} with no partition is
+   * A task whose claim names {@link boardCollectionId} with no board session is
    * that fixed board's row and runs exactly as it does without this option.
    * On every other board, two things differ: a refused run fails the row for
    * good instead of cancelling it, and the {@link judge} may read the answer.
@@ -901,7 +901,7 @@ function parseHarnessFeature(input: unknown) {
 // BP-031.
 /**
  * The board a task was claimed on, as the trusted entry adapter hands it to
- * the manager: the gate's verified ticket's ledger id and partition, and its
+ * the manager: the gate's verified ticket's ledger id and board session, and its
  * incarnation when the adapter passes it.
  *
  * **Server-supplied, and still never trusted by itself**. The adapter
@@ -913,7 +913,7 @@ function parseHarnessFeature(input: unknown) {
  */
 export const harnessClaimSchema = z.object({
   collectionId: z.string().min(1),
-  partition: z.string().min(1).optional(),
+  session: z.string().min(1).optional(),
   incarnationId: z.string().optional(),
 });
 
@@ -925,7 +925,7 @@ export const harnessManagerInputSchema = taskWorkerInputSchema.extend({
 /** A board read from the claim, as the manager records it on its state. */
 const stateClaimSchema = z.object({
   collectionId: z.string(),
-  partition: z.string().nullable(),
+  session: z.string().nullable(),
   incarnationId: z.string().nullable(),
 });
 type StateClaim = z.infer<typeof stateClaimSchema>;
@@ -2197,14 +2197,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   /**
    * The board a claim names, through the host's resolver, or `undefined` when
    * the resolver does not answer for it or answers with another ledger or
-   * partition than the claim names. Every read of a board read from the claim
+   * board session than the claim names. Every read of a board read from the claim
    * goes through here.
    */
   const claimLedger = async (ctx: BlockContext, claim: StateClaim): Promise<TaskCollectionRef | undefined> => {
-    const partition = claim.partition ?? undefined;
-    const resolved = await ledgers?.(claim.collectionId, ctx, partition);
+    const session = claim.session ?? undefined;
+    const resolved = await ledgers?.(claim.collectionId, ctx, session);
     if (resolved === undefined) return undefined;
-    if (resolved.collectionId !== claim.collectionId || resolved.partition !== partition) return undefined;
+    if (resolved.collectionId !== claim.collectionId || resolved.session !== session) return undefined;
     return resolved;
   };
 
@@ -2254,7 +2254,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (board === undefined) {
       throw new Error(
         `[harness-manager] the board this run was claimed on (ledger "${claim.collectionId}"` +
-          `${claim.partition === null ? "" : `, partition "${claim.partition}"`}) no longer resolves.`,
+          `${claim.session === null ? "" : `, session "${claim.session}"`}) no longer resolves.`,
       );
     }
     return board;
@@ -2263,7 +2263,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   /**
    * The attempt identity every run-record write is fenced against. On a board
    * read from the claim, the fence reads the row through the resolver at the
-   * claim's ledger and partition, and compares its incarnation too.
+   * claim's ledger and board session, and compares its incarnation too.
    *
    * Every caller holds a block or harness-callback context, both a
    * `BlockContext`, which is what the row resolver reads through.
@@ -2287,7 +2287,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   /**
    * The board this task was claimed on, from the claim on the manager's input:
    * `null` for the fixed board (no claim, or a claim naming it with no
-   * partition), the claim otherwise. Refused when this manager cannot read
+   * board session), the claim otherwise. Refused when this manager cannot read
    * the board the input names.
    */
   const claimFrom = (input: z.infer<typeof harnessManagerInputSchema>): StateClaim | null => {
@@ -2301,7 +2301,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       }
       return null;
     }
-    if (named.partition === undefined && named.collectionId === boardCollectionId) return null;
+    if (named.session === undefined && named.collectionId === boardCollectionId) return null;
     if (ledgers === undefined) {
       throw new Error(
         `[harness-manager] task ${input.taskId} was claimed on ledger "${named.collectionId}", and ` +
@@ -2310,7 +2310,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }
     return {
       collectionId: named.collectionId,
-      partition: named.partition ?? null,
+      session: named.session ?? null,
       incarnationId: named.incarnationId ?? null,
     };
   };
@@ -2551,7 +2551,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     execute: async (input, ctx) => {
       // **Which board, from the claim, checked against the row before
       // anything else.** The claim on the input is the entry adapter's copy of
-      // the gate's ticket; the row at that ledger and partition is the
+      // the gate's ticket; the row at that ledger and board session is the
       // authority. It must be this task, on this attempt, still running, and
       // of the claim's incarnation when it names one; the incarnation found is
       // kept, so every later write is fenced against it too.
@@ -2560,7 +2560,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (board === undefined) {
         throw new Error(
           `[harness-manager] task ${input.taskId} was claimed on ledger "${claim!.collectionId}", ` +
-            `which this manager's resolver does not answer for at that partition.`,
+            `which this manager's resolver does not answer for at that session.`,
         );
       }
       // **The claim this run holds: its attempt AND its turn** (FIX-2133 D3).
@@ -2580,7 +2580,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         claim = { ...claim, incarnationId: claim.incarnationId ?? row.incarnationId ?? null };
         assertDerivedIdentity("the claim's ledger id", claim.collectionId);
       }
-      const epic = claim === null ? boardCollectionId! : runBoardSegment(claim.collectionId, claim.partition ?? undefined);
+      const epic = claim === null ? boardCollectionId! : runBoardSegment(claim.collectionId, claim.session ?? undefined);
       // On state before anything can refuse, so a refusal settles under this
       // attempt's own claim.
       await ctx.sequencer!.patchState({
@@ -2600,7 +2600,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // this manager's phase, with its task id standing in for the issue
       // (encoded by `taskIssueSegment` when the grammar refuses it). So
       // does a feature row on a board read from the claim: such a board mints
-      // its own task ids, unique in their partition, so there the task id
+      // its own task ids, unique on their board, so there the task id
       // keeps two rows with one payload out of one tree, as the derived id
       // does on a fixed board.
       const payload = taskPayload(input, claim === null, trackerIssueOf);
@@ -5082,7 +5082,7 @@ function heldTicket(
   }
   const row = board.get(input.taskId);
   if (row === undefined) throw new HarnessAttemptSuperseded("the run was opened (its task is gone)");
-  return ticketForClaim(board.collectionId, row, board.partition);
+  return ticketForClaim(board.collectionId, row, board.session);
 }
 
 // FIX-2578.

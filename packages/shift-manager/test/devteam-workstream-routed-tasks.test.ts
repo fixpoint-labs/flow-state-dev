@@ -261,7 +261,7 @@ async function handOn(lead: Lead, coderRuns: ReturnType<typeof gate>, options: {
     .sessionId!;
   const pc = (await createWorkforceClient(client).ensureWorkerSession({ worker: "project-coordinator", projectId: STOREFRONT })).id;
   await runAction(client, "coordinator", pc, "respond", { message: FIRST_ASK });
-  const rows = async () => Object.values(await lab!.stored("user", "tasks/")) as StoredTask[];
+  const rows = async () => Object.values(await lab!.stored("sessions", "tasks/")) as StoredTask[];
   const routedRow = async (body?: string) =>
     (await rows()).find((r) => r.sealed?.messageRequestId !== undefined && (body === undefined || r.sealed.body === body));
   const coderRow = async () => (await rows()).find((r) => r.sealed?.messageRequestId === undefined);

@@ -420,9 +420,6 @@ async function bootPerSession(sameFlow = false, isolated = false) {
       sessionId,
       stores,
       runtimeConfig: { ...runtime.runtimeConfig },
-      // A person's conversation: its task sessions reach its board, as a person's own run does.
-      principalKind: "person",
-      source: "http",
     });
 
   /** The row as stored: `<ledger>/<task id>`, in the filing session's own cell. The user only names whose test line it is. */

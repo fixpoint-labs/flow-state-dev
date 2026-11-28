@@ -379,9 +379,11 @@ export function bootHost(options: HostOptions = {}) {
    */
   const routedRows = async (userId: string): Promise<any[]> => {
     const runtime = await state.getRuntime();
-    const entries = await runtime.stores.resourceState.getByPrefix("user", `${userId}:~org:${ORG}`, "tasks/");
-    return Object.values(entries)
-      .map((value) => value.state as any)
+    const rows: any[] = [];
+    for (const record of await runtime.stores.session.list({ userId, orgId: ORG, parentage: "all" } as never)) {
+      rows.push(...Object.values(await runtime.stores.resourceState.getByPrefix("session", record.id, "tasks/")).map((value) => value.state as any));
+    }
+    return rows
       .filter((row) => typeof row?.sealed?.messageRequestId === "string")
       .sort((a, b) => a.createdAt - b.createdAt);
   };

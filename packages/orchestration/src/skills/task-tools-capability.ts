@@ -1107,6 +1107,16 @@ function tasksShowing(board: readonly Task[], ids: readonly string[]): Task[] | 
 export const taskListOutputSchema = z.array(listedTaskSchema);
 
 /**
+ * A whole board's rows, as a read across sessions handed them
+ * (`ctx.cap.<name>.acrossSessions().list({ where: { session } })`), the way
+ * {@link taskListEntriesFor} answers an unfiltered list: for a user view,
+ * which reads another session's board without a ref to it.
+ */
+export function taskListEntriesOfBoard(board: readonly Task[]): z.infer<typeof taskListOutputSchema> {
+  return listedTaskEntries(board, board, true);
+}
+
+/**
  * One board's rows as its task-list view answers them: the rows
  * `listTasks_<suffix>` lists, from the same code, keyed by task id. A board
  * notice for this board, on an unfiltered list, answers just the rows its

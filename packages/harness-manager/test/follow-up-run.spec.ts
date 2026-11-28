@@ -13,7 +13,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -91,9 +90,8 @@ async function boot() {
   const created = await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const conversation = created.body.session.id as string;
-  const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
   const stored = async (taskId: string) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     return Object.values(entries).map((entry) => entry.state as Record<string, any>).find((task) => task.id === taskId)!;
   };
   /** File a task in the conversation, and answer its stored task once it has ended. */

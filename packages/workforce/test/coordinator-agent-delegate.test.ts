@@ -26,6 +26,7 @@ import { defineCoordinatorFlow } from "../src/coordinator/coordinator-flow";
 import { WORKER_TASK_ENTRY } from "../src/worker-task-entry";
 import { hireWorkforce } from "../src/workers/register";
 import { createWorkerInstallation } from "../src/workers/installation";
+import { storedBoardEntries } from "./board-rows";
 
 /** A catalog tool that waits until its run is cancelled. */
 const wait = handler({
@@ -117,8 +118,8 @@ async function postToOtto(answer: MockGeneratorInstance, message: string, desk: 
       .map((item) => ({ agentName: item.agentName, text: (item.content ?? []).map((p: any) => p.text ?? "").join("") }));
   /** The conversation's routed tasks, read from the store. */
   const postRows = async (): Promise<any[]> =>
-    Object.values(await runtime.stores.resourceState.getByPrefix("user", "alice:~org:acme", "tasks/"))
-      .map((value) => value.state as any)
+    (await storedBoardEntries(runtime.stores, "alice", "acme", "tasks/"))
+      .map((row) => row.state as any)
       .filter((row) => typeof row?.sealed?.messageRequestId === "string");
   /** The rounds still open in the conversation. */
   const rounds = async (): Promise<any[]> =>

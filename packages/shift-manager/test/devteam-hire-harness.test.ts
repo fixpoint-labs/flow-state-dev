@@ -137,7 +137,7 @@ async function settled(lab: Lab, sessionId: string): Promise<Record<string, any>
     const tasks = ((await act(lab, sessionId, LIST_TASKS_ACTION, {})).output?.tasks ?? []) as Array<Record<string, any>>;
     return ["completed", "errored", "cancelled", "failed"].includes(tasks[0]?.status) ? tasks[0] : undefined;
   }, "the task to settle", 30_000);
-  return (Object.values(await lab.stored("user", "tasks/")) as Array<Record<string, any>>).find((row) => row.id === listed.id)!;
+  return (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((row) => row.id === listed.id)!;
 }
 
 describe("hiring a coder on a harness (FIX-2486)", () => {

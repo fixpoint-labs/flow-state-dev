@@ -37,7 +37,7 @@ const probe = handler({
     if (input.op === "file-and-note") {
       // The `work` entry's note, for a task some host claimed without taking the record.
       await board.createTask({ id: input.taskId, goal: "a routed task for the workstream", assignee: "eng.em", targetSessionId: WORKSTREAM_SESSION });
-      await noteRoutedSession(ctx, WORKSTREAM_SESSION, { partition: input.partition, taskId: input.taskId });
+      await noteRoutedSession(ctx, WORKSTREAM_SESSION, { session: input.partition, taskId: input.taskId });
       const records = (ctx.resources as Record<string, { getOptional(key: string): Promise<{ state: { taskId: string } } | undefined> }>).workforceRoutedSessions!;
       return { holds: (await records.getOptional(encodeURIComponent(WORKSTREAM_SESSION)))?.state.taskId ?? null };
     }
@@ -71,12 +71,12 @@ describe("a session two conversations route to", () => {
     };
     // An earlier routed task held the session and has ended: the record names
     // it, so both boards read a record either may take over.
-    expect(await act("conv-0", { partition: "conv-0-board", taskId: "routed-0", op: "file" })).toBe("routed-0");
-    await act("conv-0", { partition: "conv-0-board", taskId: "routed-0", op: "end" });
+    expect(await act("conv-0", { partition: "conv-0", taskId: "routed-0", op: "file" })).toBe("routed-0");
+    await act("conv-0", { partition: "conv-0", taskId: "routed-0", op: "end" });
 
     const [first, second] = await Promise.all([
-      act("conv-1", { partition: "conv-1-board", taskId: "routed-1", op: "file-together" }),
-      act("conv-2", { partition: "conv-2-board", taskId: "routed-2", op: "file-together" })
+      act("conv-1", { partition: "conv-1", taskId: "routed-1", op: "file-together" }),
+      act("conv-2", { partition: "conv-2", taskId: "routed-2", op: "file-together" })
     ]);
     // Exactly one board may start its task there; the other's waits.
     expect([first, second].filter((held) => held !== null)).toHaveLength(1);
@@ -84,12 +84,12 @@ describe("a session two conversations route to", () => {
     expect([first, second]).toEqual(winner === "1" ? ["routed-1", null] : [null, "routed-2"]);
 
     // Asked again, the loser still waits, and the winner still holds it.
-    expect(await act(`conv-${loser}`, { partition: `conv-${loser}-board`, taskId: `routed-${loser}`, op: "hold" })).toBeNull();
-    expect(await act(`conv-${winner}`, { partition: `conv-${winner}-board`, taskId: `routed-${winner}`, op: "hold" })).toBe(`routed-${winner}`);
+    expect(await act(`conv-${loser}`, { partition: `conv-${loser}`, taskId: `routed-${loser}`, op: "hold" })).toBeNull();
+    expect(await act(`conv-${winner}`, { partition: `conv-${winner}`, taskId: `routed-${winner}`, op: "hold" })).toBe(`routed-${winner}`);
 
     // The winner's task ends: the loser's board takes the session.
-    await act(`conv-${winner}`, { partition: `conv-${winner}-board`, taskId: `routed-${winner}`, op: "end" });
-    expect(await act(`conv-${loser}`, { partition: `conv-${loser}-board`, taskId: `routed-${loser}`, op: "hold" })).toBe(`routed-${loser}`);
+    await act(`conv-${winner}`, { partition: `conv-${winner}`, taskId: `routed-${winner}`, op: "end" });
+    expect(await act(`conv-${loser}`, { partition: `conv-${loser}`, taskId: `routed-${loser}`, op: "hold" })).toBe(`routed-${loser}`);
   });
 
   it("is taken over by the work entry's note when the task its record names has ended, and never while that task is open", async () => {
@@ -100,12 +100,12 @@ describe("a session two conversations route to", () => {
       return (result.output as { holds: string | null }).holds;
     };
     // An earlier routed task held the session and has ended.
-    expect(await act("conv-0", { partition: "conv-0-board", taskId: "routed-0", op: "file" })).toBe("routed-0");
-    await act("conv-0", { partition: "conv-0-board", taskId: "routed-0", op: "end" });
+    expect(await act("conv-0", { partition: "conv-0", taskId: "routed-0", op: "file" })).toBe("routed-0");
+    await act("conv-0", { partition: "conv-0", taskId: "routed-0", op: "end" });
     // A task let in by a host that didn't take the record: its note takes the record over.
-    expect(await act("conv-3", { partition: "conv-3-board", taskId: "routed-3", op: "file-and-note" })).toBe("routed-3");
+    expect(await act("conv-3", { partition: "conv-3", taskId: "routed-3", op: "file-and-note" })).toBe("routed-3");
     // Another's note while that task is open leaves the record naming it, and a claim still waits.
-    expect(await act("conv-4", { partition: "conv-4-board", taskId: "routed-4", op: "file-and-note" })).toBe("routed-3");
-    expect(await act("conv-4", { partition: "conv-4-board", taskId: "routed-4", op: "hold" })).toBeNull();
+    expect(await act("conv-4", { partition: "conv-4", taskId: "routed-4", op: "file-and-note" })).toBe("routed-3");
+    expect(await act("conv-4", { partition: "conv-4", taskId: "routed-4", op: "hold" })).toBeNull();
   });
 });

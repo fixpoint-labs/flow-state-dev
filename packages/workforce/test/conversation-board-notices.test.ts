@@ -481,9 +481,12 @@ describe("a notice that can't land (BR-28)", () => {
       const filing = await host.filingOf("alice", conv);
       const filed = await file(host, "alice", conv, { goal: "outlives it [slow:150]", assignee: "eng.tasker" });
       for (let i = 0; i < 100 && host.runs.length === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
-      await (await host.state.getRuntime()).stores.session.delete(conv);
+      const stores = (await host.state.getRuntime()).stores;
+      await stores.session.delete(conv);
       await host.settled();
-      const row = await host.row("alice", filing, filed.taskId!);
+      // The deleted conversation's record is gone, so its board is read from the store directly.
+      void filing;
+      const row = (await stores.resourceState.get("session", conv, `tasks/${filed.taskId!}`))?.state as Task | undefined;
       expect(row?.status).toBe("completed");
       expect(row?.metadata?.["noticeOwed:1:completed"]).toBeNull();
       const said = (await host.messages(host.runs[0]!.sessionId)).map((message) => message.text);

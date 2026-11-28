@@ -406,7 +406,7 @@ describe("the claim on the manager's input is checked, never trusted", () => {
     // The gate verified A's dispatch; the input's claim says B.
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a", {
       collectionId: CONVERSATIONS,
-      partition: "conv-b",
+      session: "conv-b",
       incarnationId: rowA.incarnationId!,
     });
     expect(lab.seen).toHaveLength(0);

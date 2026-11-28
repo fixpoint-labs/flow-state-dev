@@ -16,7 +16,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
-import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { observedPullRequestsCollection, planKeySegment } from "@flow-state-dev/core/harness";
 import { declaredIndexes } from "@flow-state-dev/core/types";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
@@ -135,10 +134,10 @@ describe("the coding board view", () => {
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const conversation = created.body.session.id as string;
 
-    // Empty, and heard on the conversation's board notices.
+    // Empty, and heard on the owner's change topic for the boards, so a task filed later is heard.
     const empty = await board("alice", conversation);
     expect(empty.output).toEqual([]);
-    expect(empty.hears).toContainEqual({ topic: { scope: "session", id: conversation, resource: "tasks" }, kinds: ["board"] });
+    expect(empty.hears.some((hearing) => typeof hearing.topic.resource === "string" && hearing.topic.resource.startsWith("/sessions/") && hearing.topic.resource.endsWith("/tasks/**"))).toBe(true);
 
     const filed = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal: "Fix the build", assignee: "core.codex", held: true } });
     expect(filed.status, JSON.stringify(filed.body)).toBe(202);
@@ -154,23 +153,22 @@ describe("the coding board view", () => {
 
     // A past run that reported another harness shows that harness, and its review, whatever the
     // worker's setting is now and whether the worker is still on the roster.
-    const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
-    const stored = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const stored = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key, record] = Object.entries(stored).find(([, value]) => (value.state as { id?: string }).id === task.id)!;
     const ranOn = (harness: string) => ({ requests: [{ requestId: "req_past", settled: [], live: null, harness, harnessModel: null, model: null, writer: "w1", admittedAt: 1, recovered: null }] });
-    await stores.resourceState.set("user", userKey, key, { ...(record.state as object), status: "completed", output: { review: "accepted" }, spend: ranOn("claude") } as never, "any");
+    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), status: "completed", output: { review: "accepted" }, spend: ranOn("claude") } as never, "any");
     const [past] = (await board("alice", conversation)).output;
     expect(past).toMatchObject({ harness: "claude", review: "accepted" });
-    await stores.resourceState.set("user", userKey, key, { ...(record.state as object), assignee: "core.gone", status: "completed", output: { review: "deadline" }, spend: ranOn("claude") } as never, "any");
+    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), assignee: "core.gone", status: "completed", output: { review: "deadline" }, spend: ranOn("claude") } as never, "any");
     const [gone] = (await board("alice", conversation)).output;
     expect(gone).toMatchObject({ harness: "claude", review: "deadline" });
 
     // A task with a run names the flow its run's session runs on, so a screen reads that run's own
     // stream without looking the session up; a run whose session is gone names none.
     const runIn = (sessionId: string) => ({ ...(record.state as object), status: "in_progress", run: { sessionId, requestId: "req_now", attempt: 1 } });
-    await stores.resourceState.set("user", userKey, key, runIn(conversation) as never, "any");
+    await stores.resourceState.set("session", conversation, key, runIn(conversation) as never, "any");
     expect((await board("alice", conversation)).output[0]).toMatchObject({ runFlow: "agent" });
-    await stores.resourceState.set("user", userKey, key, runIn("sess_gone") as never, "any");
+    await stores.resourceState.set("session", conversation, key, runIn("sess_gone") as never, "any");
     expect((await board("alice", conversation)).output[0]).toMatchObject({ runFlow: null });
   });
 });
@@ -186,9 +184,8 @@ describe("the coding board view, for one open task", () => {
       expect(filing.status, JSON.stringify(filing.body)).toBe(202);
       for (let i = 0; i < 100 && (await stores.request.get(filing.body.request.id))?.status === "in_progress"; i += 1) await new Promise((r) => setTimeout(r, 10));
     }
-    const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
-    const entries = Object.entries(await stores.resourceState.getByPrefix("user", userKey, "tasks/")).map(([key, record]) => ({ key, entry: record.state as { id: string } }));
-    const write = (key: string, entry: object) => stores.resourceState.set("user", userKey, key, entry as never, "any");
+    const entries = Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/")).map(([key, record]) => ({ key, entry: record.state as { id: string } }));
+    const write = (key: string, entry: object) => stores.resourceState.set("session", conversation, key, entry as never, "any");
     const read = async (input: Record<string, unknown> = {}) => {
       const answer = await post(["harnesses", "views", "codingBoard"], { userId: "alice", input: { sessionId: conversation, ...input } });
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);

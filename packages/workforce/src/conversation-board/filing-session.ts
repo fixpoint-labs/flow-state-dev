@@ -2,8 +2,8 @@
 /**
  * A conversation's `filingSessionId`: its id plus its incarnation, from data
  * only the server writes. One function, because three things must agree on it:
- * the delegate sessions a conversation's deliveries open, the
- * partition its task board keeps its rows in, and the task sessions its board
+ * the delegate sessions a conversation's deliveries open, the chains its
+ * tasks are counted in, and the task sessions its board
  * hands work to. Any two spellings would drift.
  *
  * And the workstream a session works for, and the project, which a task

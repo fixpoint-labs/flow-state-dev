@@ -4,9 +4,8 @@
  * its own request, in order, each seeing the one before.
  *
  * - **The ledger.** A step is a row on the session's *plan ledger*, apart from
- *   its tasks for delegates (`./ledger`): durable, at the owner's user scope,
- *   partitioned by the session's `filingSessionId` like the conversation
- *   ledger, so a retry of the request finds the rows it left open and works
+ *   its tasks for delegates (`./ledger`): durable, a board per session like
+ *   the conversation ledger, so a retry of the request finds the rows it left open and works
  *   them. A step owes no notice: nobody else is waiting on it.
  * - **The board.** A plan board (`mode: "plan"`) over that ledger, one row at
  *   a time, whose one worker is the worker's own turn, handed the row's brief
@@ -48,17 +47,14 @@ import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { taskBoard, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
   defineTaskCollection,
-  getOrCreateTaskCollection,
   isTerminalStatus,
-  resolveResourceCollection,
   type Task,
   type TaskCollectionRef,
   type TaskWorkerInput
 } from "@flow-state-dev/orchestration/tasks";
 import { taskLedgerResources } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
-import { filingSessionIdOf } from "./filing-session";
-import { CONVERSATION_BOARD_CLIENT_FIELDS, conversationPartition } from "./ledger";
+import { CONVERSATION_BOARD_CLIENT_FIELDS, ledgerIn } from "./ledger";
 import { conversationDelivery } from "./delivery";
 import { taskMessage } from "./task-message";
 import { requestHostOf } from "@flow-state-dev/core/internal";
@@ -71,16 +67,15 @@ export const PLAN_LEDGER_ID = "plan";
 // FIX-2082.
 /**
  * The plan ledger's one declaration. A browser may read it as it reads the
- * conversation ledger: the user's own rows, each under its session's partition,
- * so a screen lists a worker's steps beside the tasks it dispatched. A step's
+ * conversation ledger: each session's own board, read across the user's
+ * sessions, so a screen lists a worker's steps beside the tasks it dispatched. A step's
  * ending owes no notice: the drain that waits on it is resumed by
  * it, through the worker's board pass, as a conversation's are.
  */
 const planLedger = Object.assign(
   defineTaskCollection({
     id: PLAN_LEDGER_ID,
-    scope: "user",
-    partitionBy: conversationPartition,
+    scope: "session",
     delivery: { ...conversationDelivery(PLAN_LEDGER_ID), notices: false }
   }),
   { client: { state: { read: true }, expose: CONVERSATION_BOARD_CLIENT_FIELDS } }
@@ -90,18 +85,16 @@ const planLedger = Object.assign(
 export const planLedgerResources = taskLedgerResources(planLedger);
 
 /**
- * The plan ledger at `partition`, or `undefined` when the running flow doesn't
- * declare it.
+ * Session `session`'s plan board, the running session's own when omitted, or
+ * `undefined` when the running flow doesn't declare it.
  */
-export async function planLedgerAt(ctx: BlockContext, partition: string): Promise<TaskCollectionRef | undefined> {
-  const collection = resolveResourceCollection(ctx, PLAN_LEDGER_ID);
-  if (collection === undefined) return undefined;
-  return getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: PLAN_LEDGER_ID, collection, partition });
+export async function planLedgerAt(ctx: BlockContext, session?: string): Promise<TaskCollectionRef | undefined> {
+  return ledgerIn(ctx, PLAN_LEDGER_ID, session);
 }
 
 /** The running session's own plan ledger. */
 async function ownPlanLedger(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
-  return planLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+  return planLedgerAt(ctx);
 }
 
 /** How many attempts a step gets: one. A step that fails is the answering turn's to handle. */

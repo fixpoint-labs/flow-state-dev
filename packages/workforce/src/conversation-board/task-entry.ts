@@ -4,9 +4,9 @@
  * task as one turn of the worker, behind the claim gate, and the notice its
  * ending owes, sent to the conversation that filed it.
  *
- * - **Where it takes tasks from.** Any conversation's board, read off the
- *   conversation ledger at the partition the hand-over names, at the running
- *   user's scope only. Every check a board's gate runs (row, attempt, identity,
+ * - **Where it takes tasks from.** Any conversation's board, read on the
+ *   session the hand-over names, reached by naming it (`ctx.resources.at`, the
+ *   running owner's sessions only). Every check a board's gate runs (row, attempt, identity,
  *   status, assignee, lease, run link) runs on the ledger the hand-over names.
  *   A session takes tasks only from the conversation it was opened for, and a
  *   workstream's session the routed tasks filed for it there.
@@ -82,11 +82,11 @@ import { taskBriefMetadata } from "./task-brief";
 
 
 /**
- * The partition a task session's tasks are on: the conversation it was opened
- * for, as its board's hand-over named it at birth (a readonly field). The
- * conversation ledger's partition is that same value.
+ * The conversation a task session was opened for, as its board's hand-over
+ * named it at birth (a readonly field): its `filingSessionId`, whose session
+ * holds the board the task is on.
  */
-function filingPartitionOf(ctx: BlockContext): string | undefined {
+function filingOf(ctx: BlockContext): string | undefined {
   const filing = ctx.session.state[FILING_SESSION_STATE_KEY];
   return typeof filing === "string" ? filing : undefined;
 }
@@ -114,14 +114,14 @@ function filingFlowOf(ctx: BlockContext): string | undefined {
 
 /**
  * The claim the gate verified for the task a `block` entry runs: the ledger
- * the row was read from, and its partition (a conversation's
- * `filingSessionId`; absent on an unpartitioned list). Server-supplied, from
- * the ticket the gate minted off the verified row, never from the dispatch or
- * the task's input.
+ * the row was read from, and the session whose board holds it (absent on a
+ * ledger with no board per session). Server-supplied, from the ticket the
+ * gate minted off the verified row, never from the dispatch or the task's
+ * input.
  */
 export interface WorkerTaskClaim {
   readonly collectionId: string;
-  readonly partition?: string;
+  readonly session?: string;
   /** The row's identity nonce as of the claim, when the row carries one. */
   readonly incarnationId?: string;
 }
@@ -162,36 +162,36 @@ export type WorkerTaskEntryOptions = {
 /**
  * The ledger resolver a `work` entry's gate uses for a conversation's board,
  * and the one a harness manager takes for boards it resolves per claim: the
- * conversation ledger at `partition`, at the running user's scope, for the
- * conversation the running session was opened for, or, for a worker's step
- * filed `session: "new"`, the plan ledger at that same
- * partition; or, for another conversation's ledger, only when the row it names
- * was filed for this very session (a routed task for a workstream, whose
- * filing resolved its session: `Task.targetSessionId`, server-written).
- * `undefined` for any other ledger, a missing partition, or any other
- * conversation's row.
+ * conversation board of session `session`, when it is the conversation the
+ * running session was opened for, or, for a worker's step filed
+ * `session: "new"`, that session's plan board; or, for another
+ * conversation's board, only when the row it names was filed for this very
+ * session (a routed task for a workstream, whose filing resolved its session:
+ * `Task.targetSessionId`, server-written). `undefined` for any other ledger,
+ * a missing session, or any other conversation's row.
  *
  * @param ledgerId The ledger the claim names.
  * @param ctx The running block's context. Its flow must declare the
  *   conversation ledger (`workerTaskEntry` installs it).
- * @param partition The partition the claim names.
+ * @param session The session whose board the claim names.
  * @param taskId The row the claim names.
  */
 export async function conversationLedgers(
   ledgerId: string,
   ctx: BlockContext,
-  partition: string | undefined,
+  session: string | undefined,
   taskId?: string
 ): Promise<TaskCollectionRef | undefined> {
   if (ledgerId !== CONVERSATION_LEDGER_ID && ledgerId !== PLAN_LEDGER_ID) return undefined;
-  if (partition === undefined) return undefined;
+  if (session === undefined) return undefined;
   // A task session works only the conversation it was opened for.
-  if (filingPartitionOf(ctx) === partition) {
-    return checkedHandle(ctx, ledgerId === PLAN_LEDGER_ID ? await planLedgerAt(ctx, partition) : await conversationLedgerAt(ctx, partition));
+  const filing = filingOf(ctx);
+  if (filing !== undefined && sessionIdOfFiling(filing) === session) {
+    return checkedHandle(ctx, ledgerId === PLAN_LEDGER_ID ? await planLedgerAt(ctx, session) : await conversationLedgerAt(ctx, session));
   }
   // A workstream's session works the routed tasks filed for it, and no other row there.
   if (ledgerId !== CONVERSATION_LEDGER_ID || taskId === undefined) return undefined;
-  const ref = await conversationLedgerAt(ctx, partition);
+  const ref = await conversationLedgerAt(ctx, session);
   const row = ref?.get(taskId);
   return row !== undefined && row.targetSessionId === ctx.session.identity.id ? checkedHandle(ctx, ref) : undefined;
 }
@@ -221,7 +221,7 @@ function checkedHandle(ctx: BlockContext, ref: TaskCollectionRef | undefined): T
 /**
  * In a session no conversation owns (a workstream's), name the conversation
  * whose task the gate just let in, from the claim it verified, so the
- * requests that follow find that task on its board (`./board-above`), and
+ * requests that follow find that task on its board (`./birth-state-board`), and
  * record the task as the one this session works, so no other conversation's
  * board starts one here while it is open (`./routed-session`). A session
  * opened for a conversation names it at birth, and writes nothing.
@@ -233,12 +233,12 @@ const noteRoutedFrom = handler({
   resources: { ...routedSessionResources },
   sessionStateSchema: workerSessionStateSchema.pick({ [ROUTED_FROM_STATE_KEY]: true }),
   execute: async (_task: unknown, ctx) => {
-    if (filingPartitionOf(ctx) !== undefined) return {};
+    if (filingOf(ctx) !== undefined) return {};
     const claim = currentWorkerClaim(ctx);
-    const partition = claim?.collectionId === CONVERSATION_LEDGER_ID ? claim.partition : undefined;
-    if (partition === undefined) return {};
-    await noteRoutedSession(ctx, ctx.session.identity.id, { partition, taskId: claim!.taskId });
-    if (ctx.session.state[ROUTED_FROM_STATE_KEY] !== partition) await ctx.session.patchState({ [ROUTED_FROM_STATE_KEY]: partition });
+    const session = claim?.collectionId === CONVERSATION_LEDGER_ID ? claim.session : undefined;
+    if (session === undefined) return {};
+    await noteRoutedSession(ctx, ctx.session.identity.id, { session, taskId: claim!.taskId });
+    if (ctx.session.state[ROUTED_FROM_STATE_KEY] !== session) await ctx.session.patchState({ [ROUTED_FROM_STATE_KEY]: session });
     return {};
   }
 });
@@ -258,7 +258,7 @@ const startAtFiledHop = handler({
   execute: async (_task: unknown, ctx) => {
     const claim = currentWorkerClaim(ctx);
     if (claim === undefined) return {};
-    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.partition, claim.taskId);
+    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.session, claim.taskId);
     const mark = hopMarkOf(ledger?.get(claim.taskId)?.metadata?.[FILED_HOP]);
     if (mark !== undefined) await startTurnAtHop(ctx, mark.hop, mark.chain);
     return {};
@@ -277,7 +277,7 @@ function verifiedClaimOf(ctx: BlockContext, entry: string): WorkerTaskClaim {
   }
   return {
     collectionId: ticket.collectionId,
-    ...(ticket.partition === undefined ? {} : { partition: ticket.partition }),
+    ...(ticket.session === undefined ? {} : { session: ticket.session }),
     ...(ticket.incarnationId === undefined ? {} : { incarnationId: ticket.incarnationId })
   };
 }
@@ -298,13 +298,13 @@ function verifiedClaimOf(ctx: BlockContext, entry: string): WorkerTaskClaim {
 export async function filingConversationBoard(
   ctx: BlockContext
 ): Promise<{ tasks: TaskCollectionRef; runEntry: string; filingFlow: string; filingSession: string } | undefined> {
-  const partition = filingPartitionOf(ctx);
+  const filing = filingOf(ctx);
   const filingFlow = filingFlowOf(ctx);
-  if (partition === undefined || filingFlow === undefined) return undefined;
-  const tasks = checkedHandle(ctx, await conversationLedgerAt(ctx, partition));
+  if (filing === undefined || filingFlow === undefined) return undefined;
+  const tasks = checkedHandle(ctx, await conversationLedgerAt(ctx, sessionIdOfFiling(filing)));
   return tasks === undefined
     ? undefined
-    : { tasks, runEntry: DISPATCH_ENTRY, filingFlow, filingSession: sessionIdOfFiling(partition) };
+    : { tasks, runEntry: DISPATCH_ENTRY, filingFlow, filingSession: sessionIdOfFiling(filing) };
 }
 
 /**
@@ -361,7 +361,7 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     // A request resumed after its task's claim ended (the task was cancelled while it waited on the user) holds
     // no claim: nothing is claimed here, so there is nothing to hold to a flow, and the turn only winds down.
     if (claim === undefined) return task;
-    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.partition, claim.taskId);
+    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.session, claim.taskId);
     const stored = ledger?.get(task.taskId);
     if (stored === undefined) {
       throw new Error(`input_refused: task "${task.taskId}" isn't on the board its claim names, so its input can't be read. Nothing ran.`);
