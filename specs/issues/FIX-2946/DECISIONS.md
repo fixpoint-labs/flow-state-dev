@@ -12,9 +12,10 @@ them. That is D1. D2 is how the rows already stored get to their new home.
 flowchart TD
   I["FIX-2946"] --> D1["D1 · only a durable session-scoped board offers at and acrossSessions"]
   D1 -.->|"rejected"| X1["a factory board offers them through its factory"]
-  I --> D2["D2 · old rows move at each start, before the first request"]
-  D2 -.->|"rejected"| X2["read old partitions on every board read"]
-  D2 -.->|"rejected"| X3["move each conversation on its first open, sweep the rest"]
+  I --> D2["D2 · no mover: old rows are abandoned, hosts reset"]
+  D2 -.->|"withdrawn"| X2["move old rows at each start"]
+  I --> D3["D3 · a read across sessions can name one session"]
+  D3 -.->|"rejected"| X3["a view uses ctx.resources.at"]
 ```
 
 Solid edges are what you sign. Dashed edges lost.
@@ -36,27 +37,44 @@ It comes down to the owner check: through a factory, nothing proves the rows rea
 grows a session argument, and the owner check runs before it is called.
 
 <a name="d2"></a>
-## D2 · Rows stored by today's partitioned ledgers move into their conversation's copy at start, before the first request is served, on every start of the release that carries the mover; the mover is workforce's and goes after that release
+## D2 · No mover: rows stored by the partitioned ledgers are abandoned, and hosts reset that data before launch
+
+*Amended by the owner after approval (2026-11-28). The approved D2, a resumable mover run at each
+start with a start check after it, is withdrawn.*
 
 | | |
 |---|---|
-| **Instead of** | Read the old partitions on every board read until nothing is left in them · or move each conversation's rows the first time it is opened, with a background sweep for the rest |
-| **Because** | Reading old partitions keeps `partition.ts`, its index and the forced `flowIsolation: false` alive, which is what the epic deletes ([epic D2](../../epics/FIX-2941/DECISIONS.md#d2)). Moving on first open puts that same partition check in every board read until the sweep ends, so the code still can't go; and the sweep needs a scheduler not every host has, or runs at start, which is this choice. A pass at start moves everything, and a key parser lives only in the mover. It follows `upgrade-kept-turns.ts`, the existing run-at-start upgrade step |
-| **Locks in** | Each start walks the old rows, so a large store's first start is slow; once moved, a start finds none. **Resumable:** a row is written into its copy before the old one is removed, and a row already in its copy is skipped, so a pass stopped midway is re-run safely. **Rolling deploy:** a new instance never writes a partitioned row. One an old instance writes during the deploy is moved by the next start and unseen by new instances until then; the upgrade note asks hosts to drain old workers first. **Nothing stays unseen silently:** FIX-2950 removes the mover but leaves a start check that refuses to serve while any partitioned row remains, naming the release whose start moves it. That also catches a host that skips the mover's release. A row found in both places keeps its later update and reports the other. **Placement:** a row moves only into a session that exists, whose user, org and tenant are the cell the row was read from, and whose current lineage is the one in the partition's filing id. Session ids are reusable after a delete, by another user of the tenant or by a recreate with a new lineage, so the id alone would hand the old tasks to the new session. Any other row stays where it is and is reported, never dropped (BP-030). The same rule holds for every row the pass places, FIX-2947's and FIX-2948's included |
+| **Instead of** | A one-time mover run at start, before the first request, with a start check that refuses to serve while a partitioned row remains · reading old partitions on every board read |
+| **Because** | The owner's words: "No migration required, we can just refuse. I'm fine to reset data where necessary. I'm trying to prevent migration bloat that isn't necessary yet until we fully launch and have users." Nothing is launched, so no user's data is at stake, and a mover is code that only serves data a reset removes |
+| **Locks in** | The partition code goes, as the epic's D2 needs. A ledger declared with `partitionBy`, and a task dispatch that names a partition, are refused by name (BP-030), never read as something else. The upgrade backfill that read partitioned rows (`backfillBoardWakes`) goes with them. FIX-2947's and FIX-2948's stored rows follow the same rule: nothing moves them. FIX-2950 (remove the mover) has nothing left to remove |
 
-![D2: move old rows at start before serving, chosen, beside reading old partitions on every read. Decides it: whether partition code can be deleted. Price: a slow first start on a large store, and a row an old instance writes mid-deploy waits for the next start. Locks in a resumable mover run at each start for one release, then a start check that refuses to serve while a partitioned row remains; flips if a deployment can't afford the pass at start](figures/d2-move-once.svg)
+**What would change my mind:** a launched deployment with users' boards. Then a mover comes back,
+as the approved D2 described it.
 
-It comes down to deleting partitions: reading them, now or until a sweep ends, keeps their code.
+<a name="d3"></a>
+## D3 · A read across sessions can name one session: `acrossSessions().<name>.list({ where: { session } })`
 
-**What would change my mind:** a deployment whose store is too large to walk at start. Then the
-mover runs as a command the operator starts, and serving waits for it.
+*Added after approval (2026-11-28), on the implementer's escalation.*
+
+| | |
+|---|---|
+| **Instead of** | Letting a view use `ctx.resources.at` to read · keeping these screens on user scope |
+| **Because** | Three screens show one conversation, not all of them: the coding board, the worker sessions view and the Inbox's per-conversation rows. `ctx.resources.at` refuses a view (FIX-2942's rule), and reading every session's board to keep one is a list-then-discard read, which BP-033 rules out |
+| **Locks in** | The filter is a narrowing of FIX-2945's owner join, in the store's query, in every store; each row is still admitted per session, so a session the caller can't reach answers an empty page, never an error. It combines with `key` and `index`, and the sealed cursor binds it. A board reads it as `ctx.cap.<name>.acrossSessions().list({ where: { session } })` |
+
+**What would change my mind:** the predicate needing a query shape other than the join.
 
 ## Decided, not asked
 
-- **`ctx.task` is set by the task entry from the claimed row**, server-side, with the task's id
-  and the session whose board it sits on. Never from the envelope's input (BP-031). It is the one
-  convergence point for "which board is my task on": every settle, progress write and message
-  target reads it.
+- **`ctx.cap.<name>.task()` is set by the claim gate from the claimed row**, server-side, with
+  the task's id and the session whose board it sits on. Never from the envelope's input (BP-031).
+  It is the one convergence point for "which board is my task on" in a claimed turn. *Amended
+  after approval:* it lives on the board's capability, not as an engine-level `ctx.task`, because
+  orchestration can't add fields to the engine's context and the engine doesn't know what a task
+  is. A turn that holds no claim (a notice of a piece's ending, a steer, a held-task lookup, a
+  cascade, delivery, progress) reads the session's birth state through
+  `boardSessionFromBirthState`, which FIX-2947 deletes together with the state it reads:
+  stamping every unclaimed turn here would build half of FIX-2947 inside this issue.
 - **The task tools take no `board` argument.** Searched the workers and kits for a turn that files
   on two boards: none. Filing writes the session's own copy; working and settling reach the task's
   board. A second board in one turn gets its argument when a real case appears (the epic's default).

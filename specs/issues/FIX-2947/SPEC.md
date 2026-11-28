@@ -65,6 +65,12 @@ flowchart LR
 The child keeps its parent's id and is handed the work. The task row carries what was fixed at
 filing. The rest is read from the parent by name.
 
+This PR also deletes workforce's `boardSessionFromBirthState` (`conversation-board/birth-state-board.ts`),
+together with the filing-session and routed-from state it reads. FIX-2946 kept it for turns that
+hold no claim (a notice of a piece's ending, a steer, a held-task lookup, a cascade, delivery,
+progress), where the board's `ctx.cap.<name>.task()` has no claim to read; those turns name their
+board the way this issue's children do instead.
+
 **Docs:** the glossary retires *lineage*, *shared to lineage*, *filing session*, *task chain record*
 and *routed session* in this PR. The changeset says what replaced each. The task-board guide's
 *splitting work* section follows at release.
