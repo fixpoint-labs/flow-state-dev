@@ -20,7 +20,7 @@ import { terminalAtMs } from "../stores/request-ended-at";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import { principalOwnsRequest } from "../context/request-principal";
+import { principalOwns } from "../context/principal";
 import type { SessionCreateRefusedError } from "../context/session-birth";
 import type { ResolvedPrincipal } from "../transports/types";
 import { ownerKeyAdmits } from "../resources/owner-private";
@@ -198,10 +198,11 @@ export function unknownRequestStreamResponse(
 /**
  * Whether the caller may act on `record` through a request-control route
  * (retry, continue, resume, abort). With a principal, the record must be that
- * principal's in the caller's tenant (`principalOwnsRequest`: user, tenant,
- * and organization when the record carries one). Without one, nothing in the
- * app authenticates, so there is no user to compare and the tenant is the only
- * boundary.
+ * principal's in the caller's tenant (`principalOwns`: user, organization
+ * and tenant, exact, so a record with no organization is no one's; the route
+ * guard has already told its owner it needs migrating). Without one, nothing
+ * in the app authenticates, so there is no user to compare and the tenant is
+ * the only boundary.
  *
  * Another user's or another tenant's request is answered as a missing one
  * ({@link unknownRequestResponse}), and each handler asks this before any
@@ -220,7 +221,28 @@ export function callerReachesRequest(
   principal: ResolvedPrincipal | undefined
 ): boolean {
   if (principal === undefined) return tenantMatches(record.tenantId, tenantId);
-  return principalOwnsRequest(record, { userId: principal.userId, orgId: principal.orgId, tenantId });
+  return principalOwns(record, { userId: principal.userId, orgId: principal.orgId, tenantId });
+}
+
+/**
+ * The `409 migration-required` for a request record stored before
+ * organizations were required, or `undefined` for one that names its
+ * organization. Each request route asks it right after
+ * {@link callerReachesRequest}: where some flow authenticates, the route guard
+ * has refused such a record already, but where nothing does the guard checks
+ * nothing, and this is the refusal. Its session's organization is never read
+ * for it: nothing says which incarnation of the session wrote it.
+ */
+export function unattributedRequestResponse(record: OrgAttributedRecord): Response | undefined {
+  return isOrgAttributed(record) ? undefined : unattributedOrgResponse();
+}
+
+/** The `409 migration-required` body for a record with no organization. */
+export function unattributedOrgResponse(): Response {
+  return jsonResponse(409, {
+    error: "migration-required",
+    message: new UnattributedOrgError("this route").message
+  });
 }
 
 /**
@@ -791,11 +813,6 @@ export function refuseUnattributedRecord(
   if (!owner.ok && owner.reason === "migration-required") {
     return jsonResponse(409, { error: "migration-required", message: owner.detail });
   }
-  if (!isOrgAttributed(record)) {
-    return jsonResponse(409, {
-      error: "migration-required",
-      message: new UnattributedOrgError("this route").message
-    });
-  }
+  if (!isOrgAttributed(record)) return unattributedOrgResponse();
   return undefined;
 }

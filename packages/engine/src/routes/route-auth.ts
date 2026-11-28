@@ -23,18 +23,15 @@ import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { PrincipalResolutionError } from "../transports/errors";
 import { isDefaultBodyUserIdPrincipalResolver } from "../transports/auth/defaultBodyUserIdPrincipalResolver";
 import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import {
-  isOrgAttributed,
-  UnattributedOrgError,
-  type OrgAttributedRecord
-} from "../context/org-attribution";
+import { isOrgAttributed, type OrgAttributedRecord } from "../context/org-attribution";
 import { sessionKeyOfBlobOwner, userBlobKeeper } from "../blobs/attachments";
 import type { BlobUploader } from "../blobs/types";
-import { resolveSessionStorageKey, toBareSessionId } from "../stores/scope-keys";
+import { resolveSessionStorageKey, tenantMatches, toBareSessionId } from "../stores/scope-keys";
 import {
   jsonResponse,
   loadTenantSession,
   refuseUnattributedRecord,
+  unattributedOrgResponse,
   unknownBlobResponse,
   unknownRequestResponse,
   unknownRequestStreamResponse,
@@ -265,6 +262,9 @@ export function routeSubject(route: ParsedFlowRoute): RouteSubject {
     case "list_sessions":
     case "active_requests":
     case "transcribe":
+    // The store's size: no rows to scope, so authentication only, behind the
+    // debug gate its handler checks first.
+    case "debug_storage":
       return { kind: "host" };
 
     // An upload has no owner yet: it is held for the caller who sent it, so
@@ -338,13 +338,7 @@ function ownerFlowOf(
   // be authenticated against the right resolver before the refusal is spent
   // on them (see `pendingDenial` in `authorizeManagementRoute`).
   if (!isOrgAttributed(record)) {
-    return {
-      flow,
-      denied: jsonResponse(409, {
-        error: "migration-required",
-        message: new UnattributedOrgError("this route").message
-      })
-    };
+    return { flow, denied: unattributedOrgResponse() };
   }
   if (owner.ok || write !== undefined) return { flow };
   const denied = refuseUnattributedRecord(ctx.registry, record);
@@ -428,6 +422,13 @@ export async function authorizeManagementRoute(
    * authenticated or facing a route that authenticates nobody.
    */
   let pendingDenial: Response | undefined;
+  /**
+   * The tenant of the request record or in-flight entry a request route
+   * addresses. The held refusal names that record, so it is spent only on a
+   * caller in its tenant; anyone else hears what an unused id gets
+   * (`spendHeld`).
+   */
+  let requestTenant: string | null | undefined;
   /** The route reads a file a user's own scope keeps: every refusal is an unknown file's 404. */
   let userKept = false;
 
@@ -481,9 +482,14 @@ export async function authorizeManagementRoute(
       const record = await ctx.stores.request.get(effective.requestId);
       if (record !== undefined) {
         checked = { request: record };
+        // A record written before organizations were stamped is refused
+        // `migration-required` to its owner on every request route (BR-14),
+        // never read with its session's organization: nothing says it was
+        // written in that incarnation of the session.
         const resolved = ownerFlowOf(ctx, record, () => hiddenRequestResponse(request, route, ctx.registry, effective.requestId));
         if (resolved.denied !== undefined) pendingDenial = resolved.denied;
         governing = resolved.flow;
+        requestTenant = record.tenantId;
         owner = record.userId;
         ownerOrgId = record.orgId;
         sessionId = record.sessionId;
@@ -512,6 +518,7 @@ export async function authorizeManagementRoute(
       const resolved = ownerFlowOf(ctx, active, () => hiddenRequestResponse(request, route, ctx.registry, effective.requestId));
       if (resolved.denied !== undefined) pendingDenial = resolved.denied;
       governing = resolved.flow;
+      requestTenant = active.tenantId;
       owner = active.userId;
       ownerOrgId = active.orgId;
       sessionId = active.sessionId;
@@ -529,6 +536,17 @@ export async function authorizeManagementRoute(
       break;
   }
 
+  /**
+   * The held refusal, or, for a request record in another tenant than the
+   * caller's (or the caller names none), the unused id's answer: the refusal
+   * says the record exists, and the handler's tenant compare never runs once
+   * the guard has answered.
+   */
+  const spendHeld = (held: Response): RouteAuthResult =>
+    subject.kind === "request" && !tenantMatches(requestTenant ?? undefined, ctx.tenantId)
+      ? { denied: hiddenRequestResponse(request, route, ctx.registry, subject.requestId) }
+      : { denied: held };
+
   // The same precedence `pickPrincipalResolver` applies for the host, on the
   // instance resolved above: a record whose owner cannot be resolved falls to
   // the host resolver, exactly as an unregistered kind always did.
@@ -536,7 +554,7 @@ export async function authorizeManagementRoute(
   if (isDefaultBodyUserIdPrincipalResolver(resolver)) {
     // Nothing authenticates this record, so there is no identity to withhold
     // the refusal for and no oracle to open: spend it here.
-    if (pendingDenial !== undefined) return { denied: pendingDenial };
+    if (pendingDenial !== undefined) return spendHeld(pendingDenial);
 
     // An app with no resolver still has an organization: the framework default
     // (D3) is what every record it writes is stamped with, so that — not
@@ -633,7 +651,7 @@ export async function authorizeManagementRoute(
   // The caller has now proven who they are, so the held refusal costs nothing
   // to give. Before the owner and organization checks: a record that cannot be
   // admitted at all is answered as such rather than as somebody else's.
-  if (pendingDenial !== undefined) return { denied: pendingDenial };
+  if (pendingDenial !== undefined) return spendHeld(pendingDenial);
 
   // Another person's kept file is no file at all, as another session's is.
   if (subject.kind === "blob" && owner !== undefined && principal.userId !== owner) {

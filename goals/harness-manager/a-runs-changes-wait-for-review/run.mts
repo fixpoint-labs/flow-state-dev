@@ -34,10 +34,9 @@
 // Traces off before anything reads the flag: a resume must run no completed step again without them.
 process.env.FSDEV_TRACE_OBSERVABILITY = "0";
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
@@ -46,14 +45,14 @@ import { runAction } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { createInboxClient, taskActionName, type InboxItem } from "@flow-state-dev/orchestration/inbox";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, runGoal, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, runPatchedGoal, goalTmpDir, loadFixture, runGoal, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { commitAll, createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
 import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
-import { createLabReader } from "../../../packages/shift-manager/src/lib/reads.ts";
+import { inboxViewRef } from "@flow-state-dev/workforce/browser";
 import { CONVERSATION_BOARD_COLLECTION } from "../../../packages/shift-manager/src/lib/boards.ts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 
@@ -97,17 +96,12 @@ if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
 }
 if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
   const { patches, must, legs } = CONTROLS[CONTROL]!;
-  console.error(describePatches(patches, REPO_ROOT));
-  const mark = join(SCRATCH, `patched-${RUN_STAMP}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url)], {
-    stdio: ["inherit", "pipe", "pipe"],
-    env: { ...process.env, GOAL_LEGS: process.env.GOAL_LEGS ?? legs, ...modulePatchEnv(patches, REPO_ROOT, mark) },
-    encoding: "utf8",
+  const { output: out } = runPatchedGoal({
+    patches,
+    scratch: SCRATCH,
+    env: { GOAL_LEGS: process.env.GOAL_LEGS ?? legs },
+    capture: {}
   });
-  process.stdout.write(child.stdout ?? "");
-  process.stderr.write(child.stderr ?? "");
-  assertPatched(patches, REPO_ROOT, mark);
-  const out = `${child.stdout ?? ""}${child.stderr ?? ""}`;
   const failedOn = must.filter((assertion) => /^FAIL/m.test(out) && out.includes(`${assertion} —`));
   console.log(
     failedOn.length > 0
@@ -299,10 +293,8 @@ async function open(setup: Setup, reopen?: { conversation: string; taskId: strin
   const id = taskId;
 
   const inbox = async (): Promise<InboxItem<unknown>[]> => {
-    const snapshot = await createLabReader(client).read();
-    if (!("inbox" in snapshot) || snapshot.inbox === undefined) throw new Error(`Shift Manager's read came back ${show(snapshot)}`);
-    if (!snapshot.inbox.ok) throw new Error(`Shift Manager's Inbox didn't load: ${snapshot.inbox.failure.message}`);
-    return snapshot.inbox.value as InboxItem<unknown>[];
+    // Shift Manager's Inbox: the inbox view's items, as `useInbox` reads them.
+    return (await client.view(inboxViewRef, {})).value.items as InboxItem<unknown>[];
   };
   const itemOf = async () => (await inbox()).find((item) => item.task?.taskId === id);
   const task = async () => {

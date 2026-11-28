@@ -23,7 +23,6 @@ import { birthSession, SessionCreateRefusedError } from "../context/session-birt
 import { mapLimit } from "@flow-state-dev/core/helpers";
 import { resolveRecordOwner } from "../context/record-owner";
 import { pinRejectsCaller, unknownFlowMessage } from "../context/instance-pin";
-import { isOrgAttributed } from "../context/org-attribution";
 import { readonlyStateFilter } from "../context/readonly-state-filter";
 import {
   asObject,
@@ -52,12 +51,13 @@ import {
 import { sessionRequestScope } from "../context/session-request-scope";
 import { toClientSession } from "./client-session";
 import { sessionBlobOwner } from "../blobs/attachments";
+import { publishSessionResourcesGone } from "../bus/publish-writes";
 import { latestRequestStatus } from "./session-request-status";
 import { isRequestPublicReentryAllowed } from "./public-reentry";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import {
   flowAuthenticates,
-  admitListedSession,
+  admitSession,
   type InstanceCallerResolver
 } from "./instance-caller";
 
@@ -300,9 +300,9 @@ export async function handleListSessions(
   // OTHER organization predates the upgrade and is refused by the addressed
   // read, so it is withheld here for the same reason (BR-10) — the store query
   // above could not scope it, because there was no principal to scope it by.
+  // `admitSession` refuses the unattributed rows itself, before this rule is asked.
   const hostRuleAdmits = (s: SessionRecord): boolean =>
     flowVisible(s) &&
-    isOrgAttributed(s) &&
     (allowed === undefined || s.orgId === DEFAULT_ORG_ID);
 
   // Everything above is the host-level rule. A row owned by an instance with a
@@ -318,7 +318,7 @@ export async function handleListSessions(
   const admission = { registry: ctx.registry, callerFor: ctx.callerFor, tenantId: ctx.tenantId, hostRule: hostRuleAdmits };
   const visible: SessionRecord[] = [];
   for (const s of sessions) {
-    if (await admitListedSession(admission, s)) visible.push(s);
+    if (await admitSession(admission, s)) visible.push(s);
   }
 
   // Each visible row's latest request status, only when asked:
@@ -503,7 +503,9 @@ export async function handleCreateSession(
         principal: { userId, orgId, ...(ctx.tenantId !== undefined ? { tenantId: ctx.tenantId } : {}) },
         ...(callerState !== undefined ? { state: callerState } : {}),
         fromCaller: true,
-        via: "create"
+        via: "create",
+        // FIX-2942: this door is a person's, whoever its resolver names.
+        principalKind: "person"
       },
       build
     );
@@ -549,6 +551,17 @@ export async function handleDeleteSession(
     // Its attachments go with it (FIX-824).
     ctx.stores.blobs?.deleteOwner(sessionBlobOwner(sessionKey))
   ]);
+  // Its entries are gone from every read across its owner's sessions now,
+  // whether or not the record's delete below succeeds.
+  if (ctx.stores.bus !== undefined) {
+    publishSessionResourcesGone(ctx.stores.bus, {
+      id: route.sessionId,
+      userId: existing.userId ?? undefined,
+      orgId: existing.orgId ?? undefined,
+      tenantId: existing.tenantId ?? undefined,
+      flowId: existing.flowId ?? existing.flowKind
+    });
+  }
   await ctx.stores.session.delete(sessionKey);
   return emptyResponse(204);
 }

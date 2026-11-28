@@ -34,6 +34,8 @@
  *   coding door kept before lines became steers onto its task as a steer.
  * - `runOwnerClaimOrder`, for a board kept per organization: a run belongs to
  *   the member who started it, and another member's drain leaves it alone.
+ * - `followUpChainClaimOrder`, for any other board a manager drains: a task
+ *   waits, unclaimed, while another task of its follow-up chain runs.
  * - `ModeSpec` (a mode: its name, instructions and done check) and the run-context types its hooks are handed: the
  *   shared base, plus the prompt side and the completion side.
  * - The construction-time guards a host should run at
@@ -258,6 +260,9 @@ export {
   type RunOwner,
 } from "./run-owner";
 
+// ── One task of a follow-up chain runs at a time ────────────────────────────
+export { followUpChainClaimOrder } from "./follow-up-chain";
+
 // ── The run record ──────────────────────────────────────────────────────────
 //
 // **Read, not write.** `openRunRecord`, `writeRunRecord` and `collectionRef` are the
@@ -286,10 +291,15 @@ export {
  */
 export { runBoardSegment } from "./workspace";
 /**
- * The issue a task's own id stands in for, on a board that mints its ids: a
- * session door's `runOf` keys a row's run with it, as the manager did.
+ * The issue a task's own id stands in for, on a board that mints its ids.
  */
 export { taskIssueSegment } from "./workspace";
+/**
+ * The issue a task's run is keyed by on a board that mints its ids: its
+ * follow-up root's id, encoded. A session door's `runOf` keys a task's run
+ * with it, as the manager does, so a follow-up reads its root's run.
+ */
+export { runIssueSegment } from "./workspace";
 /**
  * The directory a run writes its question into, which no repository may
  * commit: what every provision hands the workspace host. A host asks the same
@@ -340,6 +350,7 @@ export {
 
 // ── The ask marker ──────────────────────────────────────────────────────────
 export { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, askMarkerPath, readAskMarker } from "./ask";
+export type { ReplyDraft, ReviewReplyPoster } from "./replies";
 
 // ── Construction-time guards a host runs at its own door ─────────────────────
 export {

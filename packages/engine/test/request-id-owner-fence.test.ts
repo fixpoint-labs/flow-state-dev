@@ -20,8 +20,9 @@ import {
 import {
   createInMemoryStores
 } from "../src/host";
-import { createInboundTransportHost, RequestOwnerMismatchError } from "../src/host";
+import { createInboundTransportHost, RequestOwnerMismatchError, UnattributedOrgError } from "../src/host";
 import { createInitialRequestRecord } from "../src/context/initial-request-record";
+import { resolveSessionStorageKey } from "../src/stores/scope-keys";
 import type { FlowRunner } from "../src/transports/runner";
 import type { StoreRegistry } from "../src/stores/types";
 
@@ -279,5 +280,83 @@ describe("a request id another principal holds, dispatched at the host", () => {
     await expect(handle.accepted).resolves.toBeUndefined();
     await handle.finished;
     expect((await stores.request.get(REQUEST_ID))?.userId).toBe("alice");
+  });
+});
+
+describe("the owner's own request id from before organizations, dispatched at the host", () => {
+  /** Alice's completed request under the shared id, left as a release before organizations stored it. */
+  async function alicesPreOrg(stores: StoreRegistry, status: "completed" | "in_progress" = "completed") {
+    const record = await aliceCompletes(stores);
+    await stores.request.set(REQUEST_ID, { ...record, status, orgId: undefined }, "any");
+    return (await stores.request.get(REQUEST_ID))!;
+  }
+
+  // Refused before this dispatch wrote anything (`isRefusedAdmission`), so
+  // nothing settles the record under the id: settling an unfinished one would
+  // mark the legacy record failed.
+  it.each([
+    ["an in-process run", "run", "completed"],
+    ["a run queued behind its session", "runQueued", "completed"],
+    ["an in-process run", "run", "in_progress"],
+    ["a run queued behind its session", "runQueued", "in_progress"]
+  ] as const)("is refused as needing migration on %s (%s), leaving the %s record and no in-flight entry", async (_label, action, status) => {
+    const stores = createInMemoryStores();
+    const before = await alicesPreOrg(stores, status);
+
+    const handle = dispatchAs(buildHost(stores), "alice", action, "alice again");
+    await expect(handle.accepted).rejects.toBeInstanceOf(UnattributedOrgError);
+    await handle.finished.catch(() => undefined);
+
+    expect(await stores.request.get(REQUEST_ID)).toEqual(before);
+    expect(await stores.activeRequests.get(REQUEST_ID)).toBeUndefined();
+  });
+
+  it("is refused on an external queue before the job is enqueued", async () => {
+    const stores = createInMemoryStores();
+    const before = await alicesPreOrg(stores);
+    const runner = externalRunner();
+
+    const handle = dispatchAs(buildHost(stores, runner), "alice", "run", "alice again");
+    await expect(handle.accepted).rejects.toBeInstanceOf(UnattributedOrgError);
+
+    expect(runner.dispatch).not.toHaveBeenCalled();
+    expect(await stores.request.get(REQUEST_ID)).toEqual(before);
+    expect(await stores.activeRequests.get(REQUEST_ID)).toBeUndefined();
+  });
+
+  // The same error class, raised for a session from before organizations, is
+  // the run's own refusal after this dispatch wrote its stub. Counting it as
+  // a refused admission must not leave that stub `in_progress`.
+  it.each([
+    ["an in-process run", "run"],
+    ["a run queued behind its session", "runQueued"]
+  ] as const)("settles the stub a run into a session from before organizations wrote, on %s", async (_label, action) => {
+    const stores = createInMemoryStores();
+    const now = Date.now();
+    await stores.session.set(
+      resolveSessionStorageKey("s_alice", TENANT),
+      { id: "s_alice", flowKind: FLOW, flowId: FLOW, userId: "alice", tenantId: TENANT, state: {}, version: 0, createdAt: now, updatedAt: now, journal: [] },
+      "any"
+    );
+    const requestId = "req_into_old_session";
+
+    const handle = buildHost(stores).dispatch({
+      source: "http",
+      flowKind: FLOW,
+      action,
+      input: { text: "into an old session" },
+      sessionId: "s_alice",
+      requestId,
+      tenantId: TENANT,
+      orgId: ORG,
+      principal: { userId: "alice", orgId: ORG }
+    });
+    const [accepted, finished] = await Promise.allSettled([handle.accepted, handle.finished]);
+    const refusal = finished.status === "rejected" ? finished.reason : accepted.status === "rejected" ? accepted.reason : undefined;
+    expect(refusal).toBeInstanceOf(UnattributedOrgError);
+
+    const record = await stores.request.get(requestId);
+    expect({ written: record !== undefined, status: record?.status }).not.toMatchObject({ status: "in_progress" });
+    expect(await stores.activeRequests.get(requestId)).toBeUndefined();
   });
 });
