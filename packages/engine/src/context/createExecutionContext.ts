@@ -98,7 +98,7 @@ import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../exe
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
 import { readDispatchStamp } from "../execution/dispatch-metadata";
-import { principalOwns, withRequestOrg, type Principal } from "./principal";
+import type { Principal } from "./principal";
 import { resolveSessionKindRecord } from "./session-kind";
 import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { ownTaskOf, waitedByOf } from "../durability/wait-chain";
@@ -164,11 +164,10 @@ import { createInitialRequestRecord } from "./initial-request-record";
 import {
   FlowInstanceBindingMismatchError,
   OrgBindingMismatchError,
-  RequestOwnerMismatchError,
   TenantBindingMismatchError,
   UserBindingMismatchError
 } from "./binding-errors";
-import { claimRequestRecord } from "./request-principal";
+import { assertRequestOwner, claimRequestRecord } from "./request-principal";
 import { refuseInstancePin } from "./instance-pin";
 import { requestInSessionScope, sessionRequestScope } from "./session-request-scope";
 import { recordRequestStop } from "../execution/record-request-stop";
@@ -866,12 +865,10 @@ export async function createExecutionContext<
     );
   }
   // A request id is an address: another user's record under it is never
-  // adopted, however the id reached this run.
-  if (
-    loadedRequest !== undefined &&
-    !principalOwns(await withRequestOrg(stores, loadedRequest), { userId, orgId: options.orgId, tenantId: options.tenantId })
-  ) {
-    throw new RequestOwnerMismatchError(requestId);
+  // adopted, however the id reached this run, and nor is the caller's own
+  // from before organizations (BR-14).
+  if (loadedRequest !== undefined) {
+    assertRequestOwner(loadedRequest, { userId, orgId: options.orgId, tenantId: options.tenantId }, requestId);
   }
 
   // FIX-2942: who this run is, as its door set it and carried unchanged: the

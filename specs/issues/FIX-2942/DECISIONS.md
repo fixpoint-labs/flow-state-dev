@@ -4,7 +4,7 @@
 
 The epic already decided the reach, its admission and its notice (ER-1 to ER-3), and the owner
 decided that a write across sessions is a plain write (epic [Q1](../../epics/FIX-2941/DECISIONS.md#q1)).
-Two calls are this issue's own.
+Three calls are this issue's own; D3 came from the owner after implementation began.
 
 ## The tree
 
@@ -15,6 +15,9 @@ flowchart TD
   D1 -.->|"rejected"| X2["refuse only plain writes from the webhook source"]
   I --> D2["D2 · a turn started by a write is a wake on the owner's entry"]
   D2 -.->|"rejected"| X3["start a turn per write"]
+  I --> D3["D3 · a request record from before orgs is refused, never given its session's org · no migration"]
+  D3 -.->|"rejected"| X4["normalise it at read with its session's org"]
+  D3 -.->|"rejected"| X5["build a migration that attributes it"]
 ```
 
 Solid edges are what you sign. Dashed edges lost.
@@ -49,6 +52,15 @@ that read becomes a third exception, bound to a server-held session the same way
 
 It comes down to a burst: a turn per write is fifty turns for fifty endings.
 
+<a name="d3"></a>
+## D3 · A request record from before orgs is refused at every entry point and never borrows its session's org; no migration is built
+
+| | |
+|---|---|
+| **Instead of** | Normalise it at read with its session's org (what the admission slice shipped, with a timestamp check that the session was born no later than the record) · or build a migration that attributes old records |
+| **Because** | An old record does not say which incarnation of its session wrote it. A session id can be deleted and taken again, possibly in another org, and Codex showed three ways the timestamp guess fails; the worst puts one person's old request under another org. The owner, Nov 28: "No migration required, we can just refuse. I'm fine to reset data where necessary. I'm trying to prevent migration bloat that isn't necessary yet until we fully launch and have users." |
+| **Locks in** | FIX-1442's BR-14 answer everywhere: the owner (same user and tenant) gets `409 migration-required` from every request route, and from an action that reuses the id (the HTTP route keeps the owner's id so the claim can refuse it; `UnattributedOrgError` below it); anyone else gets the unknown-id answer, and the listings withhold it. Such data is reset, not migrated. Flips when there are users whose data must survive: then a migration, not a read-time guess |
+
 ## Decided, not asked
 
 - **Admission is ER-1's, on one principal set at the door** (owner direction, Nov 27).
@@ -62,10 +74,8 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
   `principalOwnsRequest`'s compare, which counts a record with no org as owned, the org check a
   block-side rule added to make up for that, and the user and org compares in
   `ownResolverVerdict` and the view host rule. A no-org session is refused before it, by
-  `isOrgAttributed`, as the routes already do. The request-id claim (`resolveCallerRequestId`,
-  `claimRequestRecord`) keeps its BP-030 tolerance by normalising at read: a request record from
-  before orgs takes its session's org, then meets the same exact comparison, so an owner's retry
-  of a pre-org id reuses it.
+  `isOrgAttributed`, as the routes already do. A request record from before orgs is refused,
+  never given its session's org ([D3](#d3)).
 - **An own-resolver target matches on the resolver.** It admits a run when its resolver's identity
   equals the principal's `resolvedBy`: the resolver plus the host settings applied to its answer,
   the key the HTTP list already resolves once per. That is the HTTP list's answer, on a value that
@@ -184,5 +194,9 @@ These are inputs, not instructions.
 - **Amendment (Nov 28): single resources are reachable too.** The owner directed that
   `ctx.resources.at({ session })` reach another session's single resources as well as its
   collections; the entry [above](#single-resources) records the async handle and why.
+- **Amendment (Nov 28), owner decision.** D3: a request record from before orgs is refused at
+  every entry point rather than read with its session's org, and no migration is built. Codex
+  showed three ways the incarnation timestamp check fails. The borrowing and its incarnation
+  check are removed; the "Pre-org request retry" check row now asserts the refusal.
 
 **Open: none.**
