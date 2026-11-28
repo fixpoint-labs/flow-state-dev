@@ -116,7 +116,8 @@ through a hook the vendor package gives `host.remove`, so the workspace never im
 
 ![Who owns what: eight rules by seven issues and every child, each rule with exactly one owner, and the closure checking five of them](figures/ownership.svg)
 
-Each rule has one owner. A *uses* cell is a place a child must not decide again.
+Each rule has one owner. A *uses* cell is a place a child must not decide again. FIX-XXX is the
+access-setting issue, filed once D1 is signed; its id replaces FIX-XXX here in the same step.
 
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|

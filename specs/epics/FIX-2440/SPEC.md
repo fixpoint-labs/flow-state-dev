@@ -78,8 +78,8 @@ Live state is in [Linear](https://linear.app/fixpoint-labs/issue/FIX-2440) and o
 | [FIX-2996](https://linear.app/fixpoint-labs/issue/FIX-2996) | The closure run above | Proves the whole | **closure · required** |
 | FIX-2066 · FIX-1382 | Harness runs in bash's containers · a provider per worker with mount modes | Held out: see [D4](DECISIONS.md#d4) | **held** |
 
-1 done · 2 approved and building · 4 to spec or fix · 2 held. Is seven really six? FIX-2905 is the one I'd
-cut; it stays because it is specced, approved and consumes FIX-2904's proof. The specs still to
+Seven issues and a closure: 1 done · 2 approved and building · 4 to spec or fix · 1 closure, plus 2 held
+outside the set. Could the seven be six? FIX-2905 is the one I'd cut; it stays because it is specced, approved and consumes FIX-2904's proof. The specs still to
 write go up as one spec-set PR after this one merges.
 
 ## How the issues flow into each other
