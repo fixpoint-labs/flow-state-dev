@@ -74,6 +74,7 @@ import {
   type UpsertableCollection,
   type ClaudeCodeWorkRecorder,
 } from "./work-recorder";
+import { CLAUDE_CODE_ACCESS, claudeCodeAccessOptions } from "./access";
 import { harnessEnv, OBSERVED_PLAN, OBSERVED_PLAN_LIST } from "@flow-state-dev/core/harness";
 import {
   CLAUDE_CODE_FILE_OPS,
@@ -649,19 +650,22 @@ export interface ClaudeCodeAgentOptions {
    * stream, so a slow hook slows the run and a throwing one fails it.
    */
   onSession?: HarnessSessionHook;
-  // FIX-2900.
+  // FIX-2900, FIX-2997.
   /**
-   * What this run may do, resolved once per run, a resumed one included.
-   * Absent, or `"full"`, is this block's options as they are. `"read-only"`
-   * runs the SDK with its `tools` ceiling at `Read`, `Grep` and `Glob`, in
-   * `dontAsk` mode, with no `onToolApproval` seam, no relayed MCP tools and no
-   * MCP server but none (`strictMcpConfig`, the account's connectors off), no
-   * setting sources (`settingSources: []`, so no checkout settings file, hook
-   * or `.mcp.json` server loads) and every hook off. On `"read-only"` that
-   * wins over anything these options set. The block declares
-   * `enforcesReadOnly` for it.
+   * How far this run reaches, resolved once per run, a resumed one included.
+   * `undefined` (or no resolver) is this block's options as they are. Each
+   * level wins over anything these options set (`claudeCodeAccessOptions`).
+   * `"read-only"` runs the SDK with its `tools` ceiling at `Read`, `Grep` and
+   * `Glob`, in `dontAsk` mode, with no `onToolApproval` seam, no relayed MCP
+   * tools and no MCP server but none (`strictMcpConfig`, the account's
+   * connectors off), no setting sources and every hook off. `"contained"`
+   * runs in the containment sandbox on the working directory alone, failing
+   * rather than unsandboxed, with no relocation tool, no setting sources and a
+   * hook that refuses a file tool's write outside the directory; it needs
+   * `cwd`. `"full"` runs with no sandbox. The block lists all three in
+   * `enforcesAccess`.
    */
-  access?: HarnessResolver<HarnessAccess>;
+  access?: HarnessResolver<HarnessAccess | undefined>;
   /**
    * Called with each subscription usage window Claude Code reports during the
    * run (its `rate_limit_event`), so a host can record how much of the
@@ -1095,8 +1099,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           : "";
 
       const runModel = (typeof model === "function" ? await model(ctx) : model) || undefined;
-      // FIX-2900: once per run, beside the directory and the session it continues.
-      const readOnly = resolveAccess !== undefined && (await resolveAccess(ctx)) === "read-only";
+      // FIX-2900, FIX-2997: once per run, beside the directory and the session it continues.
+      const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
+      const readOnly = level === "read-only";
 
       const sandboxSettings =
         typeof sandbox === "function"
@@ -1118,7 +1123,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // for that wait, by the SDK's interrupt or the host's own stop, and a stop
       // that lands after it is the wait, not a failure: no error item for it.
       let heldACall = false;
-      const queryOptions: ClaudeCodeQueryOptions = {
+      let queryOptions: ClaudeCodeQueryOptions = {
         model: runModel,
         // The one place the default is decided, so every path that reaches the
         // SDK (in-session, detached, resumed, through a capability) gets it.
@@ -1279,7 +1284,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           ];
           handedServers = new Set(Object.keys(handedTools));
         }
-        if (readOnly) Object.assign(queryOptions, readOnlyQueryOptions(runSettings));
+        // The level's limits, over everything the block built (`./access`).
+        queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, () => mcpQueryOptions({}, runSettings));
         try {
           // The loop runs as its own promise so it can be RACED against the
           // block's own signal (FIX-1301) rather than awaited outright — the
@@ -1703,7 +1709,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         await closeMcpTools(handedTools);
       }
     },
-  }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesReadOnly: true as const });
+  }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesAccess: CLAUDE_CODE_ACCESS });
 }
 
 /**
@@ -1823,31 +1829,6 @@ function mcpQueryOptions(
 }
 
 /** Every relayed tool by the name the run calls it: `mcp__<server>__<tool>`. */
-// FIX-2900.
-/** The tools a read-only run is offered, and allowed without asking: reading ones only. */
-const READ_ONLY_TOOLS = ["Read", "Grep", "Glob"];
-
-// FIX-2900.
-/**
- * The SDK options a read-only run takes over the ones the block built: the
- * `tools` ceiling (`allowedTools` alone is widened by a checkout's own
- * `permissions.allow` under `dontAsk`), `dontAsk` so nothing off the list is
- * asked about, the strict MCP set `mcpTools: {}` sets, no setting sources so
- * no checkout settings file, hook or `.mcp.json` server loads, and every hook
- * off in the host's own layer too.
- */
-function readOnlyQueryOptions(hostSettings: Record<string, unknown>): Partial<ClaudeCodeQueryOptions> {
-  const mcp = mcpQueryOptions({}, hostSettings);
-  return {
-    ...mcp,
-    tools: [...READ_ONLY_TOOLS],
-    allowedTools: [...READ_ONLY_TOOLS],
-    permissionMode: "dontAsk",
-    settingSources: [],
-    settings: { ...mcp.settings, disableAllHooks: true },
-  };
-}
-
 function relayedToolNames(tools: ClaudeCodeMcpTools): string[] {
   return Object.entries(tools).flatMap(([server, entry]) =>
     entry.tools.map((tool) => `mcp__${server}__${tool.name}`),

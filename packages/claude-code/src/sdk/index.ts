@@ -79,10 +79,9 @@ export { CLAUDE_CODE_HARNESS, readClaudeCodeUsage, type ReadClaudeCodeUsageOptio
 // FIX-2928: Claude Code as a harness value, for the harness kit's `harnesses` slot.
 export { claudeCodeHarness, type ClaudeCodeHarnessOptions } from "./harness";
 
-export {
-  createClaudeCodeWorkspaceCapability,
-  claudeCodeContainmentSandbox,
-} from "./workspace";
+export { createClaudeCodeWorkspaceCapability } from "./workspace";
+// FIX-2997: the contained mapping's pieces, beside the mapping itself.
+export { claudeCodeContainmentSandbox, RELOCATION_TOOLS } from "./access";
 export type {
   ClaudeCodeWorkspaceCapabilityOptions,
   ClaudeCodeWorkspaceCollectionSpec,
