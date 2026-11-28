@@ -31,6 +31,7 @@ import { spawn } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import path from "node:path";
+import { signalProcessGroup, stopProcessGroups } from "@flow-state-dev/workspace";
 import type { Sandbox, CommandResult } from "../types";
 import {
   assertCommandWithinWorkspace,
@@ -72,9 +73,6 @@ const DEFAULT_EXEC_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 /** Exit code for a deadline overrun — the `timeout(1)` convention, as in the MOAT adapter. */
 const TIMEOUT_EXIT_CODE = 124;
-/** How long `stop()` lets process groups exit on SIGTERM before it sends SIGKILL. */
-const STOP_GRACE_MS = 2_000;
-const STOP_POLL_MS = 50;
 
 /**
  * Creates a sandbox backed by the local filesystem.
@@ -177,7 +175,7 @@ export function createLocalFsSandbox(
       // Forget groups that have emptied, so the set stays bounded and a
       // recycled id is never signalled.
       for (const pgid of startedGroups) {
-        if (!signalGroup(pgid, 0)) startedGroups.delete(pgid);
+        if (!signalProcessGroup(pgid, 0)) startedGroups.delete(pgid);
       }
       return runBash(runnable, cwd, childEnv, execTimeoutMs, (pgid) => startedGroups.add(pgid));
     },
@@ -195,32 +193,15 @@ export function createLocalFsSandbox(
 
     /**
      * End every process group this sandbox's commands started: SIGTERM,
-     * then SIGKILL for any group still there after `STOP_GRACE_MS`.
+     * then SIGKILL for any group still there after the grace
+     * (`stopProcessGroups`, the stop `@flow-state-dev/workspace` shares).
      */
     async stop(): Promise<void> {
-      let live = [...startedGroups].filter((pgid) => signalGroup(pgid, "SIGTERM"));
+      const started = [...startedGroups];
       startedGroups.clear();
-      const deadline = Date.now() + STOP_GRACE_MS;
-      while (live.length > 0 && Date.now() < deadline) {
-        await new Promise<void>((r) => setTimeout(r, STOP_POLL_MS).unref());
-        live = live.filter((pgid) => signalGroup(pgid, 0));
-      }
-      for (const pgid of live) signalGroup(pgid, "SIGKILL");
+      await stopProcessGroups(started);
     },
   };
-}
-
-/**
- * Send `signal` to process group `pgid` (`0` only probes). Returns false
- * when the group no longer exists.
- */
-function signalGroup(pgid: number, signal: NodeJS.Signals | 0): boolean {
-  try {
-    process.kill(-pgid, signal);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

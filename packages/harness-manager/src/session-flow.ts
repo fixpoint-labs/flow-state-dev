@@ -138,6 +138,7 @@ import {
   releaseLock,
   WORKTREES,
   worktreesCollection,
+  type HostProcess,
   type LockLease,
   type PlaceSetup,
   type WorktreeCollection,
@@ -327,6 +328,12 @@ export interface HarnessSessionPlace {
   readonly tenantId?: string;
   readonly sessionId: string;
   /**
+   * The session's user, from its verified principal, when it has one. A host
+   * that lets one user work in its live checkout reads it here, never from
+   * the request.
+   */
+  readonly userId?: string;
+  /**
    * The issue the session was born with, when it names one. A host that
    * names branches leads the session's branch with it, so the branch says
    * what it is for and a tracker can link it.
@@ -391,6 +398,25 @@ export interface HarnessSessionWorkspace {
    * keeps what provision wrote.
    */
   recordCheckout?(place: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by?: WorktreeOwner }): Promise<unknown>;
+  /**
+   * The processes the host runs in the session's working directory
+   * (`WorkspaceHost.processes`), named in each turn's brief with their
+   * address, since a run starts none of its own. Optional: without it, the
+   * brief names none.
+   */
+  processes?(place: HarnessSessionPlace): Promise<readonly Pick<HostProcess, "name" | "port">[]>;
+}
+
+/** The brief's section naming what the host runs where the session works, or `undefined` for nothing. */
+function processesBriefSection(running: readonly Pick<HostProcess, "name" | "port">[]): string | undefined {
+  if (running.length === 0) return undefined;
+  return [
+    "# What runs where you work",
+    "",
+    "The host runs these in your working directory and keeps them running between turns. Use them; don't start your own:",
+    "",
+    ...running.map((one) => (one.port === null ? `- \`${one.name}\`` : `- \`${one.name}\`, at http://127.0.0.1:${one.port}`)),
+  ].join("\n");
 }
 
 /** The session a start attaches to, when it attaches (`{ worktreeOf }`). */
@@ -508,6 +534,7 @@ function placeOf(kind: string, ctx: Pick<SessionContext, "session">): HarnessSes
     flowKind: kind,
     sessionId: identity.id,
     ...(identity.tenantId !== undefined ? { tenantId: identity.tenantId } : {}),
+    ...(identity.userId !== undefined ? { userId: identity.userId } : {}),
     ...(issue !== undefined ? { issue } : {}),
   };
 }
@@ -1068,8 +1095,9 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   // ends with the checks `verify` runs after it, from the same list.
   const specOptions = issueSpecOptions(options.issueSpec);
   const checksInBrief = options.verify?.inBrief === true ? options.verify : undefined;
+  const processesOf = options.workspace.processes?.bind(options.workspace);
   const withBrief =
-    specOptions === undefined && checksInBrief === undefined
+    specOptions === undefined && checksInBrief === undefined && processesOf === undefined
       ? undefined
       : sessionHandler({
           name: "turn-brief",
@@ -1091,6 +1119,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
                   ? await checksInBrief.commands({ place: workPlaceOf(options.kind, ctx), cwd: turnCwd })
                   : checksInBrief.commands;
               const section = commandChecksBriefSection(commands, false);
+              if (section !== undefined) prompt = `${prompt}\n\n${section}`;
+            }
+            if (processesOf !== undefined) {
+              const section = processesBriefSection(await processesOf(workPlaceOf(options.kind, ctx)));
               if (section !== undefined) prompt = `${prompt}\n\n${section}`;
             }
             return { prompt };

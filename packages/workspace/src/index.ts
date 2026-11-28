@@ -13,7 +13,10 @@
  * (`./local-host`) turns a run source's answer (`./run-source`) into that
  * place: a branch of a repository, or a set of kept files, and reads the
  * same files without making one (`./source-read`), and can run the
- * operator's setup command in each checkout it makes (`./setup`). Every git process
+ * operator's setup command in each checkout it makes (`./setup`). It runs the
+ * long-running processes an app declares in its worktrees, until they are
+ * stopped or the worktree is removed (`./processes`, stopped through
+ * `./process-group`, which the local bash sandbox shares). Every git process
  * the package starts goes through `./exec` (a project's check commands too,
  * `./checkout-commands`), each with an allowlisted environment (`./child-env`), and the git that cuts and hands
  * back a run's worktree lives in `./worktree`.
@@ -99,6 +102,9 @@ export type { CheckoutSnapshot } from "./worktrees";
 export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullRequest, WorktreeRecording, WorktreeResourceState, WorktreeStatus } from "./worktrees";
 export { acquireLock, refreshLock, releaseLock, sleep, tryAcquireLock } from "./lock";
 export { privateTempRoot } from "./private-temp";
+export { signalProcessGroup, STOP_GRACE_MS, stopProcessGroups } from "./process-group";
+export { declaredProcesses } from "./processes";
+export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
 export type { AcquireOptions, LockBounds, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";

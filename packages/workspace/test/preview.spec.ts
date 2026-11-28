@@ -9,7 +9,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { localWorkspaceHost } from "../src/local-host";
+import { releaseLock } from "../src/lock";
+import { occupyWorktree } from "../src/occupancy";
 import { buildPreview, previewStatus, type PreviewOptions } from "../src/preview";
+import { WorkspaceRefusedError } from "../src/refused";
 import { createRemote, git, tempDir } from "./git-fixtures";
 
 let root: string;
@@ -277,5 +280,24 @@ describe("the status", () => {
     git(primary, "add", "hand.txt");
     git(primary, "commit", "-q", "-m", "hand");
     expect(await previewStatus(options())).toMatchObject({ moved: ["export"], unseen: ["login"], handled: true });
+  });
+});
+
+describe("a live checkout's hold on the primary", () => {
+  it("refuses the build while a run holds the primary in use, and leaves it on its branch", async () => {
+    feature("export");
+    const lease = await occupyWorktree(primary);
+    try {
+      const refusal = await buildPreview(options()).catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(WorkspaceRefusedError);
+      expect((refusal as WorkspaceRefusedError).reason).toBe("checkout-in-use");
+      expect(git(primary, "branch", "--show-current")).toBe("main");
+    } finally {
+      releaseLock(lease);
+    }
+    // Let go, the build goes ahead.
+    await buildPreview(options());
+    expect(git(primary, "branch", "--show-current")).toBe("preview/u");
   });
 });
