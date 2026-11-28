@@ -46,7 +46,7 @@ worktree, so the control fails there.
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue, [FIX-2996](https://linear.app/fixpoint-labs/issue/FIX-2996), on one `main` commit after every active child merges |
-| **Signal** | **a:** `rg 'sandboxMode\|sandboxOptions\|ContainmentSandbox' apps labs packages/shift-manager` and the three `harness.ts` files find only each vendor's mapping from `access`. **b:** one place at `contained`, then `read-only`, then `full`; Claude Code, Codex, Cursor and the bash tools each try one write inside and one outside. `contained`: inside lands, outside refused. `read-only`: nothing changes. An undeclared level: no run. **c:** a `run` bash request leaves no folder; removing a worktree with a host-owned server stops it and leaves no Cursor store; FIX-2904's and FIX-2905's own checks pass |
+| **Signal** | **a:** `rg 'sandboxMode\|sandboxOptions\|ContainmentSandbox' apps labs packages/shift-manager` and the three `harness.ts` files find only each vendor's mapping from `access`. **b:** one place at `contained`, then `read-only`, then `full`; Claude Code, Codex, Cursor and the bash tools each try one write inside and one outside. `contained`: inside lands, outside refused. `read-only`: nothing changes. An undeclared level: no run. Unset `access`: Codex still refuses an outside write and an HTTPS request; only an explicit `full` lets them through. **c:** a `run` bash request leaves no folder, and a second tenant's live `run` folder survives a restart's sweep; removing a worktree with a host-owned server stops it and leaves no Cursor store; FIX-2904's and FIX-2905's own checks pass |
 | **Anti-game** | Leg b reads the disk, not the run's report. The checks run on the merged tree, with harnesses signed in on one host |
 | **Control that must fail** | Today's `main`: leg a finds the overrides in Kitchen Sink, Shift Manager and the coding lab; leg b has no setting; leg c finds the run folder |
 
@@ -151,11 +151,11 @@ one more knob beside the vendor ones, which leg a exists to catch.
 1. **[D1](DECISIONS.md#d1) · The place carries the setting; each consumer enforces it with what
    it already has (option b).** If wrong: we priced a container path we didn't need, or skipped
    one FIX-1930 then needs.
-2. **[D2](DECISIONS.md#d2) · Default `full` everywhere; Codex loses its `workspace-write`
-   default.** If wrong: a host that relied on Codex's sandbox runs it open until it sets
-   `contained`.
+2. **[D2](DECISIONS.md#d2) · An unset `access` keeps each harness's options as they are today;
+   `full` is a host's explicit opt-in.** If wrong: unset means something different per harness
+   until an app names a level.
 
-**Open: D1 and D2**, both for Jake. Engineering calls D3 to D5 are in [DECISIONS.md](DECISIONS.md).
+**D1 signed by Jake (b), built by FIX-2997. Open: D2**, for Jake. Engineering calls D3 to D5 are in [DECISIONS.md](DECISIONS.md).
 
 Epic · 7 issues and a closure · Workforce: Shift Manager · parent FIX-2927 · goal 4, keep the
 foundation honest

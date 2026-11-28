@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 432" role="img" aria-label="D2, the default for the one access setting. Chosen: full everywhere. Instead of: contained by default, or each vendor keeps its own default. It comes down to the first row, what one setting means: under full and under contained it means the same on every harness; under per-vendor defaults it means three things. The price row: under full, Codex loses its sandbox by default; under contained, Claude Code and Cursor gain one against the FIX-2808 call, and Codex still cannot commit; per-vendor changes nothing. The tie row: an app overrides any default in one line. Locks in: contained is an explicit choice. Flips if: a hosted deployment runs harness mode before FIX-1930."
+<svg viewBox="0 0 940 432" role="img" aria-label="D2, the default for the one access setting: what a run gets when nobody sets access. Chosen: each harness keeps the options it has today. Instead of: contained everywhere, or full everywhere. It comes down to the first row: unchanged means nothing widens and full is a named opt-in; contained everywhere means the same sandbox on every harness; full everywhere has one meaning but opens Codex up. The price row: unchanged changes nothing and Codex commits through the host; contained gives Claude Code and Cursor a sandbox against the FIX-2808 call; full takes away the sandbox Codex has today, so it can read and post anywhere. The tie row: an app overrides any default in one line. Locks in: widening is an explicit choice; full gives Codex danger-full-access, as Kitchen Sink sets today. Flips if: a hosted deployment runs harness mode before FIX-1930."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -42,54 +42,54 @@
   <text class="t-q" x="32" y="52">What does a run get when nobody sets access?</text>
   <rect class="chosen" x="196" y="76" width="228" height="46" rx="5"/>
   <text class="t-tag c-code" x="210" y="93">CHOSEN</text>
-  <text class="t-h c-code" x="210" y="112">Full everywhere</text>
+  <text class="t-h c-code" x="210" y="112">Unchanged per harness</text>
   <rect class="lost" x="440" y="76" width="228" height="46" rx="5"/>
   <text class="t-tag c-mute" x="454" y="93">INSTEAD OF</text>
   <text class="t-h c-lost" x="454" y="112">Contained everywhere</text>
   <rect class="lost" x="684" y="76" width="228" height="46" rx="5"/>
   <text class="t-tag c-mute" x="698" y="93">INSTEAD OF</text>
-  <text class="t-h c-lost" x="698" y="112">Each vendor&#x27;s own</text>
+  <text class="t-h c-lost" x="698" y="112">Full everywhere</text>
   <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
   <rect class="bar" x="16" y="134" width="4" height="62"/>
   <text class="t-lbl" x="32" y="156">WHAT ONE SETTING</text>
   <text class="t-lbl" x="32" y="169">MEANS</text>
   <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
   <text class="mark plus" x="210" y="162">+</text>
-  <text class="t-b" x="228" y="161">The same on every harness</text>
-  <text class="t-s" x="228" y="179">contained is a choice</text>
+  <text class="t-b" x="228" y="161">Nothing widens</text>
+  <text class="t-s" x="228" y="179">full is a named opt-in</text>
   <text class="mark plus" x="454" y="162">+</text>
   <text class="t-b" x="472" y="161">The same on every harness</text>
   <text class="t-s" x="472" y="179">a sandbox by default</text>
   <text class="mark minus" x="698" y="162">−</text>
-  <text class="t-b" x="716" y="161">Three things</text>
-  <text class="t-s" x="716" y="179">two mechanisms again</text>
+  <text class="t-b" x="716" y="161">One meaning</text>
+  <text class="t-s" x="716" y="179">but Codex opens up</text>
   <text class="t-lbl" x="32" y="222">WHAT CHANGES</text>
-  <text class="mark minus" x="210" y="228">−</text>
-  <text class="t-b" x="228" y="227">Codex loses its sandbox</text>
-  <text class="t-s" x="228" y="245">and its commits work (FIX-2504)</text>
+  <text class="mark plus" x="210" y="228">+</text>
+  <text class="t-b" x="228" y="227">Nothing changes</text>
+  <text class="t-s" x="228" y="245">Codex commits via the host</text>
   <text class="mark minus" x="454" y="228">−</text>
   <text class="t-b" x="472" y="227">Claude Code, Cursor gain one</text>
   <text class="t-s" x="472" y="245">against the FIX-2808 call</text>
-  <text class="mark plus" x="698" y="228">+</text>
-  <text class="t-b" x="716" y="227">Nothing</text>
-  <text class="t-s" x="716" y="245">Codex still can&#x27;t commit</text>
+  <text class="mark minus" x="698" y="228">−</text>
+  <text class="t-b" x="716" y="227">Codex loses its sandbox</text>
+  <text class="t-s" x="716" y="245">reads and posts anywhere</text>
   <line class="row" x1="16" y1="262" x2="924" y2="262"/>
   <text class="t-lbl" x="32" y="288">AN APP THAT</text>
   <text class="t-lbl" x="32" y="301">DISAGREES</text>
   <text class="mark tie" x="210" y="294">=</text>
   <text class="t-b" x="228" y="293">One line</text>
-  <text class="t-s" x="228" y="311">sets contained</text>
+  <text class="t-s" x="228" y="311">sets full</text>
   <text class="mark tie" x="454" y="294">=</text>
   <text class="t-b" x="472" y="293">One line</text>
   <text class="t-s" x="472" y="311">sets full</text>
   <text class="mark tie" x="698" y="294">=</text>
   <text class="t-b" x="716" y="293">One line</text>
-  <text class="t-s" x="716" y="311">sets either</text>
+  <text class="t-s" x="716" y="311">sets contained</text>
   <line class="row" x1="16" y1="328" x2="924" y2="328"/>
   <rect class="foot" x="16" y="342" width="446" height="74" rx="5"/>
   <text class="t-lbl" x="32" y="363">LOCKS IN</text>
-  <text class="t-b" x="32" y="383">Contained is an explicit choice</text>
-  <text class="t-s" x="32" y="401">Shift Manager&#x27;s dev team sets it where it set Codex&#x27;s sandbox</text>
+  <text class="t-b" x="32" y="383">Widening is an explicit choice</text>
+  <text class="t-s" x="32" y="401">full gives Codex danger-full-access, as Kitchen Sink sets today</text>
   <rect class="foot" x="478" y="342" width="446" height="74" rx="5"/>
   <text class="t-lbl" x="494" y="363">FLIPS IF</text>
   <text class="t-b" x="494" y="383">Hosted harness mode ships before FIX-1930</text>

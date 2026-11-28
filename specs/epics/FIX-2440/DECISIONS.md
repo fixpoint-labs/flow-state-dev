@@ -51,35 +51,38 @@ It comes down to how many places say how far a run reaches. Only (b) and (c) get
 (c) pays for it by making every place run commands.
 
 <a name="d2"></a>
-## D2 · The default: open everywhere, as Claude Code and Cursor are today, or contained everywhere?
+## D2 · The default: what a run gets when nobody sets `access`
 
-**Plain terms.** One setting needs one default. Today Claude Code and Cursor run open, and Codex
-runs in its own sandbox, where it can edit but can't commit, so its tasks never finish
-(FIX-2504). Kitchen Sink already runs Codex open to get around that.
+**Plain terms.** One setting needs a default for when nobody sets it. Today Claude Code and
+Cursor run with no sandbox, and Codex runs in `workspace-write`: it can edit its folder, can't
+write outside it, has no network, and can't commit (FIX-2504). Kitchen Sink opts Codex into
+`danger-full-access` on purpose to get commits working.
 
 | | |
 |---|---|
-| **Instead of** | `contained` by default · or each vendor keeps its own default under the new setting |
-| **Because** | You decided on FIX-2808 that the real boundary is FIX-1930 and that there is no sandbox-by-default work. `full` is that decision, applied to all three. Keeping per-vendor defaults is two mechanisms again: the same setting would mean different things per harness |
-| **Locks in** | Codex runs open by default, like the other two. An app that wants a sandbox sets `contained`, and gets it on every harness or no run |
+| **Instead of** | `full` everywhere · `contained` everywhere |
+| **Because** | You decided on FIX-2808 that there is no sandbox-by-default work and FIX-1930 is the real boundary. That rules out adding a sandbox by default. It does not mean removing the one Codex already has. `full` everywhere would turn Codex into `danger-full-access` on every host that never asked for it (the package default, the Teammates and Claude Code-style labs), so text a run reads could make it write outside its folder and send a host file over HTTPS. The security review on this PR found that, and it holds on `main` |
+| **Locks in** | Unset `access` keeps each harness's options byte for byte, as FIX-2900 already does for its `full`. Widening is a host's explicit choice: `full` gives Codex `danger-full-access`, the opt-in Kitchen Sink already makes. `contained` gives every harness a sandbox or no run |
 
-**My recommendation: `full`.** It matches your FIX-2808 call, fixes Codex's stuck commits by
-default, and makes `contained` an explicit choice that means the same on every harness.
+**My recommendation: unchanged per harness.** No host loses a sandbox it has today, and none
+gains one. A contained Codex that has to commit uses the host-commit seam below, not a wider
+default.
 
-**What would change my mind:** if a hosted deployment runs harness mode before FIX-1930 lands.
-Then `contained` is the safer default there, and we pay for Codex's commit problem first.
+**What would change my mind:** a hosted deployment running harness mode before FIX-1930 lands.
+Then `contained` becomes the safer default, and Codex's commit problem has to be solved first.
 
-**What being wrong costs: low.** It is a default an app overrides in one line. The one host that
-set Codex's sandbox on purpose, Shift Manager's dev team, sets `contained` explicitly.
+**What being wrong costs: low.** It's a default an app overrides in one line. The cost is that
+unset means a different thing per harness until an app names a level, which is the price of not
+widening anyone.
 
 **An open PR goes the other way.** [#5796](https://github.com/fixpoint-labs/flow-state-dev/pull/5796)
-turns Cursor's sandbox on by default. Under `full`, it closes unmerged: Cursor gets its sandbox at
-`contained`, through the mapping (ER-4). If you want Cursor sandboxed by default now, D2 names
-Cursor as the one exception and says why.
+turns Cursor's sandbox on by default. That is adding a sandbox by default, against FIX-2808. My
+recommendation is to close it unmerged and let Cursor get its sandbox at `contained` through the
+mapping (ER-4). If you want Cursor sandboxed by default now, D2 names Cursor as the exception.
 
-![D2: full everywhere, chosen, beside contained everywhere and each vendor's own default. Decides it: what one setting means. Price: Codex loses its sandbox by default. Flips if hosted harness mode ships before FIX-1930](figures/d2-default-full.svg)
+![D2: unchanged per harness, chosen, beside contained everywhere and full everywhere. Decides it: whether a default widens anyone. Price: nothing changes, and Codex commits through the host. Flips if hosted harness mode ships before FIX-1930](figures/d2-default.svg)
 
-It comes down to what one setting means: per-vendor defaults make it mean three things.
+It comes down to not widening anyone: `full` by default would take away the one sandbox we have.
 
 ## Decided, not asked
 
@@ -89,7 +92,10 @@ It comes down to what one setting means: per-vendor defaults make it mean three 
 The issue asked whether bash folders should become rows in the worktrees record, so that one
 sweeper removes everything. No: a bash folder has no branch, no pull request and no merge to
 prove, and `session`, `user` and `org` folders are kept on purpose. A `run` folder goes when its
-request ends, plus a sweep of orphaned `run/` folders at start (FIX-1287). A worktree goes through
+request ends, plus a sweep at start of `run` folders whose full scope key (tenant, request id,
+incarnation, built as `scopeFolder` builds it) belongs to a dead request (FIX-1287). The sweep
+never lists `.fsdev/workspaces/run/` and deletes what this process doesn't know: every tenant
+shares that parent. A worktree goes through
 `host.remove` (FIX-2904). What they share is where the folder lives (`scopeFolder`, FIX-2935).
 
 <a name="d4"></a>
@@ -133,8 +139,8 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 | ER-4 | Vendor sandbox options are set only in each vendor's mapping from `access`. Apps, labs and harness values set `access` | FIX-2997 | The closure, leg a |
 | ER-5 | A worktree is removed only through `host.remove` and the worktrees record. The workspace imports no vendor package | FIX-2904 | FIX-2251's and FIX-2252's specs |
 | ER-6 | Removing a worktree stops the host-owned processes in it first | FIX-2251 | The closure, leg c |
-| ER-7 | A `run` folder goes when its request ends; a request never removes a reused scope's folder | FIX-1287 | The closure, leg c |
-| ER-8 | `contained` confines writes and commands. No doc or option says it keeps host secrets from the run; that is FIX-1930 | Every child | The closure and docs review |
+| ER-7 | A `run` folder goes when its request ends; a request never removes a reused scope's folder, and the start-up sweep removes only a dead request's own scope key, never another tenant's folder | FIX-1287 | The closure, leg c |
+| ER-8 | No default widens a harness: unset `access` keeps today's options, and `full` is named by the host. `contained` confines writes and commands. No doc or option says it keeps host secrets from the run; that is FIX-1930 | Every child | The closure and docs review |
 
 ## Coordination seams
 
