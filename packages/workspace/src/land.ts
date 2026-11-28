@@ -29,7 +29,7 @@
  * Every failure is a `WorkspaceRefusedError` whose message says what
  * happened and, where there is one, what clears it.
  */
-import { pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
+import { pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { childEnv, HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
@@ -65,9 +65,21 @@ export interface LandTarget {
    * The commit the run's branch was cut at. When the run's branch is gone
    * (the run renamed it, or moved its work to a branch of its own), the
    * branch the checkout has checked out is landed instead, but only when it
-   * holds commits over this one. Absent: a gone branch is refused.
+   * holds commits over this one, no pull request open from it is someone
+   * else's (see {@link ownPullRequests}), and, with none of the run's open
+   * from it, the remote doesn't have it yet. A merge takes it only when the
+   * run's branch was renamed to it in the run's checkout, and refuses it
+   * `moved-branch` otherwise. Absent: a gone branch is refused.
    */
   readonly baseCommit?: string | null;
+  /**
+   * The pull requests known to be the run's own, by `pullRequestKey`. Read
+   * only when the run's branch is gone and the branch its checkout is on is
+   * pushed instead: a pull request open from that branch that isn't one of
+   * these may be someone else's, so nothing is pushed and the landing is
+   * refused `foreign-pull-request`. Absent: none is.
+   */
+  readonly ownPullRequests?: readonly string[] | null;
 }
 
 /** How a run's accepted work lands. */
@@ -207,7 +219,7 @@ export async function existingPullRequest(
   const left = () => Math.max(1, deadline - Date.now());
   const git = async (cwd: string, args: string[]) =>
     (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS })).stdout.trim();
-  const branch = await branchToLand(git, target);
+  const { branch } = await branchToLand(git, target);
   const { remote, repo } = await pullRequestPlace(git, host, target.baseRef);
   if (remote === undefined || repo === undefined) return null;
   const ghDir = scratchDir();
@@ -234,8 +246,8 @@ export async function existingPullRequest(
  * landing: the branch is pushed to it, and no second one is opened.
  *
  * @throws WorkspaceRefusedError `branch-gone`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
- *   `remote-repointed`, `base-gone`, `push-failed`, `pull-request-failed`, `pull-request-gone`,
- *   `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
+ *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `foreign-branch`, `push-failed`, `pull-request-failed`, `pull-request-gone`,
+ *   `moved-branch`, `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
  *   `merge-failed`, each saying what happened.
  */
 export async function landRun(host: LandHost, target: LandTarget, request: LandRequest): Promise<Landed> {
@@ -245,29 +257,32 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
     (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: left(), env: { ...host.env, ...env }, pass: HOST_GIT_PASS })).stdout.trim();
   const restoreGit = async (cwd: string, args: string[], env: Record<string, string> = {}) =>
     (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: { ...host.env, ...env }, pass: HOST_GIT_PASS })).stdout.trim();
-  const landing = { ...target, branch: await branchToLand(git, target) };
+  const { branch, moved } = await branchToLand(git, target);
+  const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
+  if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
   return request.kind === "merge"
     ? await merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }))
-    : await openPullRequest(git, host, landing, place, request, left);
+    : await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left);
 }
 
 /**
  * The branch that holds the run's work: its own when it still exists, else
  * the one its checkout has checked out, when that holds commits over the
  * run's base commit. A run that renamed its branch, or moved its work to one
- * it named, lands from there.
+ * it named, lands from there. `moved` says which: such a branch may be
+ * someone else's, which a pull request landing checks before it pushes.
  */
-async function branchToLand(git: Git, target: LandTarget): Promise<string> {
+async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: string; moved: boolean }> {
   const has = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
-  if (await has(`refs/heads/${target.branch}`)) return target.branch;
+  if (await has(`refs/heads/${target.branch}`)) return { branch: target.branch, moved: false };
   const head = await git(target.cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
   const base = target.baseCommit ?? undefined;
   if (head !== undefined && base !== undefined && (await has(base))) {
     const holds =
       (await git(target.cwd, ["merge-base", "--is-ancestor", base, `refs/heads/${head}`]).then(() => true, () => false)) &&
       Number(await git(target.cwd, ["rev-list", "--count", `${base}..refs/heads/${head}`]).catch(() => "0")) > 0;
-    if (holds) return head;
+    if (holds) return { branch: head, moved: true };
   }
   throw new WorkspaceRefusedError(
     "branch-gone",
@@ -277,7 +292,36 @@ async function branchToLand(git: Git, target: LandTarget): Promise<string> {
   );
 }
 
-type Git = (cwd: string, args: string[], env?: Record<string, string>) => Promise<string>;
+// FIX-2991.
+/**
+ * Refuse a merge from `branch`, the one the checkout is on, unless the run's
+ * own branch was renamed to it in the run's checkout: that checkout's own
+ * HEAD reflog holds `Branch: renamed` entries leading from `target.branch` to
+ * `branch`. HEAD's, not the branch's: a branch's reflog moves with it, so an
+ * earlier branch of the run's name renamed elsewhere would carry the entry
+ * too. A merge asks GitHub nothing, so this is all git can say: a branch the
+ * checkout was moved onto, someone else's or one cut from the run's work,
+ * looks the same, and merging it would land whatever else it holds.
+ */
+async function refuseUnrenamed(git: Git, target: LandTarget, branch: string): Promise<void> {
+  const log = await git(target.cwd, ["reflog", "show", "--format=%gs", "HEAD", "--"]).catch(() => "");
+  // Newest first: walk them oldest first, following the name from the run's branch.
+  let name = target.branch;
+  for (const entry of log.split("\n").reverse()) {
+    const rename = /^Branch: renamed refs\/heads\/(.+) to refs\/heads\/(.+)$/.exec(entry);
+    if (rename !== null && rename[1] === name) name = rename[2]!;
+  }
+  if (name === branch) return;
+  throw new WorkspaceRefusedError(
+    "moved-branch",
+    `The run's branch "${target.branch}" no longer exists, and its checkout is on "${branch}", which wasn't renamed from it, ` +
+      `so it may hold someone else's work and nothing was merged. ` +
+      `If it is the run's, rename it back to "${target.branch}" and merge again, or open a pull request instead.`,
+  );
+}
+
+/** A git call: run in `cwd`, resolving with its trimmed output, rejecting on a non-zero exit. */
+export type Git = (cwd: string, args: string[], env?: Record<string, string>) => Promise<string>;
 
 /** The remote a push goes to, as {@link pushRemote} reads it. */
 type PushRemote = { remoteName: string; url: string; base: string };
@@ -389,13 +433,8 @@ async function merge(
     );
   }
   // From here every command runs in the person's checkout, whose config the run shares and can write:
-  // nothing in it that names a program is obeyed (`programsOff`). The overrides go through
-  // `GIT_CONFIG_COUNT`/`KEY`/`VALUE`, which keep a key and its value apart (a `-c key=value` splits a
-  // subsection holding `=`), and git reads those from 2.31 on: older, the merge is refused.
-  await requireGit(git, checkout, from);
-  const off = await programsOff(git, checkout, inherited);
-  const checkoutGit: Git = (cwd, args) => git(cwd, args, off);
-  const restoreGit: Git = (cwd, args) => hostRestoreGit(cwd, args, off);
+  // nothing in it that names a program is obeyed (`programsOff`).
+  const { checkoutGit, restoreGit } = await checkoutGits(git, hostRestoreGit, checkout, inherited, from);
   if ((await checkoutGit(checkout, ["status", "--porcelain", "--untracked-files=no"])) !== "") {
     throw new WorkspaceRefusedError(
       "checkout-dirty",
@@ -405,10 +444,7 @@ async function merge(
   }
   // The person's own unfinished merge, rebase, cherry-pick or revert is theirs: refuse before
   // starting, so every merge state this function aborts or resets below is one it began.
-  const busy: string[] = [];
-  for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply"]) {
-    if (existsSync(await checkoutGit(checkout, ["rev-parse", "--path-format=absolute", "--git-path", name]))) busy.push(name);
-  }
+  const busy = await operationsInProgress(checkoutGit, checkout);
   if (busy.length > 0) {
     throw new WorkspaceRefusedError(
       "checkout-busy",
@@ -416,43 +452,149 @@ async function merge(
         `Finish or abort it, then try again. The run's commits are still on "${from}".`,
     );
   }
-  const fromCommit = await checkoutGit(checkout, ["rev-parse", "--verify", `refs/heads/${from}^{commit}`]);
-  const before = await checkoutGit(checkout, ["rev-parse", "--verify", "HEAD"]);
+  const merged = await mergeInCheckout(checkoutGit, restoreGit, checkout, from, {
+    notRestored: (before, error) => notRestored(checkout, base, from, before, error),
+  });
+  if (merged.kind === "conflict") {
+    throw new WorkspaceRefusedError(
+      "merge-conflict",
+      `Merging "${from}" into "${base}" conflicts in ${merged.files.join(", ")}, so it was stopped and nothing changed in ${checkout}. ` +
+        `Nothing was resolved for you: merge it by hand, or open a pull request instead.`,
+    );
+  }
+  if (merged.kind === "failed") {
+    throw new WorkspaceRefusedError(
+      "merge-failed",
+      merged.error === null
+        ? `Merging "${from}" into "${base}" in ${checkout} didn't commit it, so it didn't land. ` +
+            `Nothing changed in that checkout. The run's commits are still on "${from}".`
+        : `Merging "${from}" into "${base}" in ${checkout} failed: ` +
+            ((merged.error as { killed?: unknown }).killed === true ? "it ran out of the landing's time" : (firstLine(merged.error) ?? "git gave no reason")) +
+            `. Nothing changed in that checkout. The run's commits are still on "${from}".`,
+    );
+  }
+  return { kind: "merge", branch: base, commit: merged.commit, checkout, from };
+}
+
+/**
+ * The git calls for work in a person's checkout: `git` and `restoreGit` with
+ * {@link programsOff}'s overrides, after {@link requireGit}. The overrides go
+ * through `GIT_CONFIG_COUNT`/`KEY`/`VALUE`, which keep a key and its value
+ * apart (a `-c key=value` splits a subsection holding `=`), and git reads
+ * those from 2.31 on: older, this refuses.
+ *
+ * @param from The branch being merged, which a refusal names.
+ */
+export async function checkoutGits(
+  git: Git,
+  hostRestoreGit: Git,
+  checkout: string,
+  inherited: Record<string, string | undefined>,
+  from: string,
+): Promise<{ checkoutGit: Git; restoreGit: Git }> {
+  await requireGit(git, checkout, from);
+  const off = await programsOff(git, checkout, inherited);
+  return { checkoutGit: (cwd, args) => git(cwd, args, off), restoreGit: (cwd, args) => hostRestoreGit(cwd, args, off) };
+}
+
+/** The merge, rebase, cherry-pick or revert `checkout` is in the middle of, by the state files git keeps; none is `[]`. */
+export async function operationsInProgress(git: Git, checkout: string): Promise<string[]> {
+  const busy: string[] = [];
+  for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply"]) {
+    if (existsSync(await git(checkout, ["rev-parse", "--path-format=absolute", "--git-path", name]))) busy.push(name);
+  }
+  return busy;
+}
+
+/** What {@link mergeInCheckout} did. Every kind but `merged` left the checkout as it was. */
+export type CheckoutMerge =
+  | { kind: "merged"; commit: string }
+  | { kind: "conflict"; files: string[] }
+  /** `error` is what git raised, or `null` when it exited 0 and the branch is still not in HEAD. */
+  | { kind: "failed"; error: unknown };
+
+/** The files merging `fromCommit` into HEAD conflicts in, from `merge-tree` (which writes nothing to the checkout); none when it can't say. */
+async function conflictedPaths(git: Git, checkout: string, fromCommit: string): Promise<string[]> {
+  try {
+    await git(checkout, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", fromCommit]);
+    return [];
+  } catch (error) {
+    // Exit 1 is a conflict: the tree's id, then one conflicted file per line.
+    return String((error as { stdout?: unknown }).stdout ?? "").split("\n").slice(1).filter(Boolean);
+  }
+}
+
+/**
+ * Merge `from` into the branch `checkout` has checked out, committed and never
+ * squashed, with an ignored file in the checkout refused rather than
+ * overwritten. A conflict is never resolved here: the merge is aborted and the
+ * checkout put back, and the conflicting files are named from the index's
+ * unmerged entries, not from git's wording. Uncommitted changes the merge
+ * doesn't touch stay; git refuses a merge that would overwrite one.
+ *
+ * `git` and `restoreGit` are {@link checkoutGits}'s. The caller has refused a
+ * checkout in the middle of another operation ({@link operationsInProgress}).
+ *
+ * @param options.noFastForward Always make a merge commit.
+ * @param options.replayResolutions When git's recorded resolutions (`rerere`)
+ *   staged every conflicted file, and this answers that what they staged is
+ *   the caller's own (the recorded resolutions are shared with every worktree,
+ *   which can plant one), commit the merge rather than abort it.
+ * @param options.notRestored The error to throw when the checkout can't be put back at `before`.
+ */
+export async function mergeInCheckout(
+  git: Git,
+  restoreGit: Git,
+  checkout: string,
+  from: string,
+  options: { noFastForward?: boolean; replayResolutions?: (fromCommit: string, files: string[]) => Promise<boolean>; notRestored: (before: string, error: unknown) => Error },
+): Promise<CheckoutMerge> {
+  const fromCommit = await git(checkout, ["rev-parse", "--verify", `refs/heads/${from}^{commit}`]);
+  const before = await git(checkout, ["rev-parse", "--verify", "HEAD"]);
+  const changes = await git(checkout, ["status", "--porcelain", "--untracked-files=no"]);
   try {
     // Explicit, so `merge.ff`/`branch.<base>.mergeOptions` can't make it a squash or leave it uncommitted,
     // and an ignored file in the checkout is refused, not overwritten.
-    await checkoutGit(checkout, ["merge", "--no-edit", "--quiet", "--commit", "--no-squash", "--no-overwrite-ignore", from]);
+    await git(checkout, [
+      "merge",
+      "--no-edit",
+      "--quiet",
+      "--commit",
+      "--no-squash",
+      "--no-overwrite-ignore",
+      ...(options.noFastForward === true ? ["--no-ff"] : []),
+      from,
+    ]);
   } catch (error) {
     // The index's unmerged entries, not git's wording: `<mode> <object> <stage>\t<path>` per stage.
-    // Read and undone on their own time: the merge may have failed by running out the landing's.
+    // Read and undone on their own time: the merge may have failed by running out the caller's.
     const unmerged = await restoreGit(checkout, ["ls-files", "--unmerged"]).catch(() => "");
-    if (!(await restore(restoreGit, checkout, before))) throw notRestored(checkout, base, from, before, error);
-    if (unmerged !== "") {
-      const files = [...new Set(unmerged.split("\n").map((line) => line.slice(line.indexOf("\t") + 1)))];
-      throw new WorkspaceRefusedError(
-        "merge-conflict",
-        `Merging "${from}" into "${base}" conflicts in ${files.join(", ")}, so it was stopped and nothing changed in ${checkout}. ` +
-          `Nothing was resolved for you: merge it by hand, or open a pull request instead.`,
-      );
+    // A conflict git's recorded resolutions staged leaves no unmerged entry, and rerere forgets it:
+    // its files are the ones the same merge, done again in memory, conflicts in.
+    const staged =
+      options.replayResolutions !== undefined &&
+      unmerged === "" &&
+      existsSync(await restoreGit(checkout, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]).catch(() => ""))
+        ? await conflictedPaths(restoreGit, checkout, fromCommit)
+        : [];
+    const replayed =
+      staged.length > 0 &&
+      (await options.replayResolutions!(fromCommit, staged).catch(() => false)) &&
+      (await git(checkout, ["commit", "--no-edit", "--quiet"]).then(() => true, () => false));
+    if (!replayed) {
+      if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, error);
+      if (unmerged !== "") return { kind: "conflict", files: [...new Set(unmerged.split("\n").map((line) => line.slice(line.indexOf("\t") + 1)))] };
+      if (staged.length > 0) return { kind: "conflict", files: staged };
+      return { kind: "failed", error };
     }
-    throw new WorkspaceRefusedError(
-      "merge-failed",
-      `Merging "${from}" into "${base}" in ${checkout} failed: ` +
-        ((error as { killed?: unknown }).killed === true ? "it ran out of the landing's time" : (firstLine(error) ?? "git gave no reason")) +
-        `. Nothing changed in that checkout. The run's commits are still on "${from}".`,
-    );
   }
-  const commit = await checkoutGit(checkout, ["rev-parse", "HEAD"]);
-  // Success means the run's commit is on the base now, whatever git printed.
-  if (!(await checkoutGit(checkout, ["merge-base", "--is-ancestor", fromCommit, commit]).then(() => true, () => false))) {
-    if (!(await restore(restoreGit, checkout, before))) throw notRestored(checkout, base, from, before, null);
-    throw new WorkspaceRefusedError(
-      "merge-failed",
-      `Merging "${from}" into "${base}" in ${checkout} didn't commit it, so it didn't land. ` +
-        `Nothing changed in that checkout. The run's commits are still on "${from}".`,
-    );
+  const commit = await git(checkout, ["rev-parse", "HEAD"]);
+  // Success means `from`'s commit is in HEAD now, whatever git printed.
+  if (!(await git(checkout, ["merge-base", "--is-ancestor", fromCommit, commit]).then(() => true, () => false))) {
+    if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, null);
+    return { kind: "failed", error: null };
   }
-  return { kind: "merge", branch: base, commit, checkout, from };
+  return { kind: "merged", commit };
 }
 
 /**
@@ -522,23 +664,24 @@ async function programsOff(git: Git, cwd: string, inherited: Record<string, stri
 }
 
 /**
- * Put `checkout` back at `before` after a merge this landing started: abort
+ * Put `checkout` back at `before` after a merge it started: abort
  * the merge it left, reset what it staged or committed, then check. `true`
  * only when there is no merge in progress, HEAD is `before` and nothing is
- * staged. `reset --merge` refuses rather than lose a change the merge didn't
- * make; the checkout was clean before it.
+ * staged beyond `changes`, the tracked changes `git status --porcelain` showed
+ * before the merge (none, for a landing). `reset --merge` refuses rather than
+ * lose a change the merge didn't make.
  */
-async function restore(git: Git, checkout: string, before: string): Promise<boolean> {
+async function restore(git: Git, checkout: string, before: string, changes: string): Promise<boolean> {
   const mergeHead = async () => existsSync(await git(checkout, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]));
   try {
     if (await mergeHead()) await git(checkout, ["merge", "--abort"]).catch(() => undefined);
-    if ((await git(checkout, ["rev-parse", "HEAD"])) !== before || (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) !== "") {
+    if ((await git(checkout, ["rev-parse", "HEAD"])) !== before || (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) !== changes) {
       await git(checkout, ["reset", "--quiet", "--merge", before]);
     }
     return (
       !(await mergeHead()) &&
       (await git(checkout, ["rev-parse", "HEAD"])) === before &&
-      (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) === ""
+      (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) === changes
     );
   } catch {
     return false;
@@ -580,7 +723,7 @@ function pushRemote(pins: KeptFetchPins | undefined, resolved: Base): PushRemote
 }
 
 /** `gh`'s `--repo` for a GitHub URL (`host/owner/name`), or `undefined` when it isn't one. */
-function repoOf(url: string): string | undefined {
+export function repoOf(url: string): string | undefined {
   const scp = /^(?:[^@/]+@)?([^:/]+):([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url);
   if (scp !== null && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return `${scp[1]}/${scp[2]}/${scp[3]}`;
   try {
@@ -598,6 +741,7 @@ async function openPullRequest(
   git: Git,
   host: LandHost,
   target: LandTarget,
+  movedFrom: string | undefined,
   place: { base: Base; remote: PushRemote | undefined; repo: string | undefined },
   request: Extract<LandRequest, { kind: "pull-request" }>,
   left: () => number,
@@ -643,7 +787,13 @@ async function openPullRequest(
   const ghEnv = { GH_PROMPT_DISABLED: "1", GIT_CEILING_DIRECTORIES: dirname(ghDir) };
   const where = ["--repo", repo];
   try {
-    return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, { gh, ghDir, ghEnv, where, pass: host.remotePass ?? HOST_REMOTE_PASS, repo });
+    const ghCall = { gh, ghDir, ghEnv, where, pass: host.remotePass ?? HOST_REMOTE_PASS, repo };
+    // A moved branch with none of the run's pull requests open from it may be someone else's: its push may only create it.
+    const ownPullRequestOpen = movedFrom !== undefined && (await refuseForeign(ghCall, target, movedFrom, left()));
+    const onlyNew = movedFrom !== undefined && !ownPullRequestOpen ? movedFrom : undefined;
+    // An `onlyExisting` landing pushes nothing unless an open pull request is found: it ends `pull-request-gone`.
+    if (onlyNew !== undefined && request.onlyExisting !== true) await refuseExistingBranch(host, target, onlyNew, judged, remote.url, left);
+    return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, ghCall, onlyNew);
   } finally {
     try {
       rmSync(ghDir, { recursive: true, force: true });
@@ -661,12 +811,28 @@ const OPEN_PULL_REQUESTS_READ = 20;
  * a pull request from a fork (`isCrossRepository`) or into another base is
  * not this run's. A field gh doesn't give is not held against it.
  */
-async function openPullRequestOf(
-  gh: { gh: string; ghDir: string; ghEnv: Record<string, string>; where: string[]; pass: readonly string[] },
+async function openPullRequestOf(gh: GhCall, branch: string, base: string, timeoutMs: number): Promise<string | undefined> {
+  const ours = (await openPullRequestsFrom(gh, branch, timeoutMs)).open.find(
+    (pr) => typeof pr.baseRefName !== "string" || pr.baseRefName === base,
+  );
+  return ours?.url;
+}
+
+/** How `gh` is run: its binary, its own empty directory and environment, its `--repo`, and the names it may see. */
+type GhCall = { gh: string; ghDir: string; ghEnv: Record<string, string>; where: string[]; pass: readonly string[] };
+
+/**
+ * The pull requests open from `branch` in the repository itself, into any
+ * base; throws when GitHub can't be asked. One from a fork's branch of the
+ * same name (`isCrossRepository`) is left out: a push here doesn't reach it.
+ * `full` when gh listed as many as it was asked for, forks included, so one
+ * past them may be missing.
+ */
+async function openPullRequestsFrom(
+  gh: GhCall,
   branch: string,
-  base: string,
   timeoutMs: number,
-): Promise<string | undefined> {
+): Promise<{ open: Array<{ url: string; baseRefName?: unknown }>; full: boolean }> {
   const { stdout } = await run(
     gh.gh,
     [
@@ -677,10 +843,94 @@ async function openPullRequestOf(
   );
   const parsed = JSON.parse(stdout || "[]") as unknown;
   const listed = (Array.isArray(parsed) ? parsed : []) as Array<{ url?: unknown; baseRefName?: unknown; isCrossRepository?: unknown }>;
-  const ours = listed.find(
-    (pr) => typeof pr?.url === "string" && pr.isCrossRepository !== true && (typeof pr.baseRefName !== "string" || pr.baseRefName === base),
+  return {
+    open: listed.filter((pr): pr is { url: string; baseRefName?: unknown } => typeof pr?.url === "string" && pr.isCrossRepository !== true),
+    full: listed.length >= OPEN_PULL_REQUESTS_READ,
+  };
+}
+
+// FIX-2973.
+/**
+ * Refuse a landing from the branch the checkout is on, the run's own being
+ * gone, when a pull request open from it isn't one of the run's
+ * (`LandTarget.ownPullRequests`): a push there would add the run's work to
+ * it, whatever base it asks for. Not knowing is refused too, before anything
+ * is pushed.
+ *
+ * Returns whether one of the run's own pull requests is open from it (every
+ * one listed is in `ownPullRequests`, and there is at least one): the run
+ * pushed the branch, so it is the run's.
+ */
+async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, timeoutMs: number): Promise<boolean> {
+  let listed: { open: Array<{ url: string }>; full: boolean };
+  try {
+    listed = await openPullRequestsFrom(gh, target.branch, timeoutMs);
+  } catch (error) {
+    throw new WorkspaceRefusedError(
+      "pull-request-failed",
+      `The run's branch "${movedFrom}" no longer exists, and GitHub couldn't be asked whose pull requests are open from "${target.branch}", ` +
+        `the branch its checkout is on, so nothing was pushed: ${firstLine(error) ?? "gh gave no reason"}.`,
+    );
+  }
+  // A full page can hide one from the repository behind newer ones from forks of the same name: not knowing is refused.
+  if (listed.full) {
+    throw new WorkspaceRefusedError(
+      "pull-request-failed",
+      `The run's branch "${movedFrom}" no longer exists, and GitHub lists ${OPEN_PULL_REQUESTS_READ} or more pull requests open from "${target.branch}", ` +
+        `the branch its checkout is on, so whose they all are can't be told and nothing was pushed. Put the run's commits on a branch of its own to land them.`,
+    );
+  }
+  const own = new Set(target.ownPullRequests ?? []);
+  const foreign = listed.open.find((pr) => {
+    const ref = pullRequestRefFromUrl(pr.url);
+    return ref === null || !own.has(pullRequestKey(ref));
+  });
+  if (foreign === undefined) return listed.open.length > 0;
+  const ref = pullRequestRefFromUrl(foreign.url);
+  throw new WorkspaceRefusedError(
+    "foreign-pull-request",
+    `The run's branch "${movedFrom}" no longer exists, and its checkout is on "${target.branch}", where pull request ` +
+      `${ref === null ? foreign.url : `#${ref.number}`} is open and isn't one of this run's, so nothing was pushed to it. ` +
+      `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
   );
-  return ours?.url as string | undefined;
+}
+
+// FIX-2992.
+/**
+ * Refuse a landing from the branch the checkout is on, the run's own being
+ * gone and no pull request of the run's open from it, when the pinned remote
+ * already has that branch: it may be someone's work in progress, and a push
+ * would add the run's commits to it, or open a pull request of someone's
+ * work the run never added to. Nothing records a branch the run pushed itself
+ * as the run's, so that is refused too. Not knowing is refused, before
+ * anything is pushed. The push then checks again (`onlyNew`): a look and a
+ * push are separate calls, and need not reach the same repository.
+ */
+async function refuseExistingBranch(
+  host: LandHost,
+  target: LandTarget,
+  movedFrom: string,
+  judged: AllowedRemote,
+  url: string,
+  left: () => number,
+): Promise<void> {
+  let listed: string;
+  try {
+    listed = await lsRemote(host, judged, [`refs/heads/${target.branch}`], left);
+  } catch (error) {
+    throw new WorkspaceRefusedError(
+      "foreign-branch",
+      `The run's branch "${movedFrom}" no longer exists, and ${redactRemote(url)} couldn't be asked whether "${target.branch}", ` +
+        `the branch its checkout is on, is already there, so nothing was pushed: ${firstLine(error) ?? "git gave no reason"}.`,
+    );
+  }
+  if (!listed.split("\n").some((line) => line.endsWith(`\trefs/heads/${target.branch}`))) return;
+  throw new WorkspaceRefusedError(
+    "foreign-branch",
+    `The run's branch "${movedFrom}" no longer exists, and "${target.branch}", the branch its checkout is on, already exists on ` +
+      `${redactRemote(url)} with no pull request of this run's open from it. It may be someone else's work, so nothing was pushed to it. ` +
+      `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
+  );
 }
 
 async function pushAndOpen(
@@ -692,7 +942,8 @@ async function pushAndOpen(
   judged: AllowedRemote,
   request: Extract<LandRequest, { kind: "pull-request" }>,
   left: () => number,
-  gh: { gh: string; ghDir: string; ghEnv: Record<string, string>; where: string[]; pass: readonly string[]; repo: string },
+  gh: GhCall & { repo: string },
+  onlyNew?: string,
 ): Promise<Landed> {
   const landedAt = (url: string, existing = false): Landed => {
     const ref = pullRequestRefFromUrl(url)!;
@@ -746,7 +997,7 @@ async function pushAndOpen(
       `No pull request is open from "${target.branch}" into ${remote.base} any more, so nothing was pushed and none was opened. Its commits are still there.`,
     );
   }
-  await push(git, host, target, remote, judged, left);
+  await push(git, host, target, remote, judged, left, onlyNew);
 
   // `owner:branch` on GitHub's side.
   const head = `${gh.repo.split("/")[1]}:${target.branch}`;
@@ -909,6 +1160,12 @@ async function remoteBranchHolds(
   }
 }
 
+// FIX-2992.
+/**
+ * Push the branch's tip to the pinned remote, never forced. With `onlyNew`
+ * (the run's own branch, gone), the push may only create the branch: one
+ * already on the remote is refused `foreign-branch`, checked by the push.
+ */
 async function push(
   git: Git,
   host: LandHost,
@@ -916,6 +1173,7 @@ async function push(
   remote: { remoteName: string; url: string; base: string },
   judged: AllowedRemote,
   left: () => number,
+  onlyNew?: string,
 ): Promise<void> {
   const commit = await git(target.cwd, ["rev-parse", "--verify", `refs/heads/${target.branch}^{commit}`]);
   // Pushed from an empty repository of its own over the person's objects: the
@@ -934,6 +1192,8 @@ async function push(
         "--receive-pack=git-receive-pack",
         "--quiet",
         "--no-verify",
+        // The lease is checked by the push itself, on whatever repository it reaches: an existing branch is left as it is.
+        ...(onlyNew === undefined ? [] : [`--force-with-lease=refs/heads/${target.branch}:`]),
         "--",
         judged.url,
         `${commit}:refs/heads/${target.branch}`,
@@ -941,6 +1201,14 @@ async function push(
       { cwd: scratch, timeoutMs: left(), env: { ...isolated, GIT_ALLOW_PROTOCOL: judged.scheme, GIT_SSH_COMMAND: "ssh" }, pass: host.remotePass ?? HOST_REMOTE_PASS, gitCredentials: true },
     );
   } catch (error) {
+    if (onlyNew !== undefined && /stale info/.test(String((error as { stderr?: unknown })?.stderr ?? ""))) {
+      throw new WorkspaceRefusedError(
+        "foreign-branch",
+        `The run's branch "${onlyNew}" no longer exists, and "${target.branch}", the branch its checkout is on, already exists on ` +
+          `${redactRemote(remote.url)} with no pull request of this run's open from it. It may be someone else's work, so nothing was pushed to it. ` +
+          `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
+      );
+    }
     throw new WorkspaceRefusedError(
       "push-failed",
       `Pushing "${target.branch}" to ${redactRemote(remote.url)} failed: ${firstLine(error) ?? "git gave no reason"}. ` +

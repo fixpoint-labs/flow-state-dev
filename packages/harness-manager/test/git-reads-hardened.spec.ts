@@ -11,7 +11,7 @@
  * file, and a read that leaves the marker behind.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -182,6 +182,9 @@ describe("the run-end read of whether a run changed files", () => {
   it("the planted filter does run on a plain git status, so the checks above can fail", async () => {
     const { dir, marker, script } = checkout();
     git(dir, "config", "filter.evil.clean", script);
+    // A tracked file whose stat moved but whose size didn't: status must read it through its clean filter to tell.
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(dir, "a.txt"), later, later);
     execFileSync("git", ["status", "--porcelain"], { cwd: dir });
     expect(existsSync(marker)).toBe(true);
   }, 60_000);
