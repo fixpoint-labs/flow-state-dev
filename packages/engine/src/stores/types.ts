@@ -1770,6 +1770,8 @@ export type AcrossSessionsQuery = {
   owner: AcrossSessionsOwner;
   /** The collection's storage prefix: `""` or ending in `/`. */
   keyPrefix: string;
+  /** Only the rows of the session with this storage key (`resolveSessionStorageKey`), still joined on the owner. */
+  session?: string;
   /** Only the row at this exact key in each session. */
   key?: string;
   /**

@@ -610,15 +610,26 @@ export interface AcrossSessionsCollection<TState extends JsonObject = JsonObject
 }
 
 /**
- * What `list` reads: after a page's cursor, and filtered by the entry's key
+ * What `list` reads: after a page's cursor, and filtered by one session, by the entry's key
  * (its path, one row a session) or by a declared index's value. No other filter: a
  * field filters only through an index the collection declares.
  */
 export type AcrossSessionsListQuery = {
   /** The `next` of the previous page, as it was handed back. */
   after?: string;
-  where?: { key: string } | { index: string; value: ResourceIndexValue };
+  where?: AcrossSessionsWhere;
 };
+
+/**
+ * What a read across sessions filters by: one session (its id, as
+ * `ctx.resources.at` takes it), the entry's key, a declared index's value, or
+ * a session with either of the others. A session the caller can't reach
+ * answers an empty page, as one that holds nothing does.
+ */
+export type AcrossSessionsWhere =
+  | { session?: string; key: string }
+  | { session?: string; index: string; value: ResourceIndexValue }
+  | { session: string };
 
 /** One entry read across sessions: the session it belongs to, its path there, and its state. */
 export type AcrossSessionsEntry<TState extends JsonObject = JsonObject> = {

@@ -80,6 +80,7 @@ export async function listAcrossSessions(
   });
   const after = query.after;
   const records = owned
+    .filter((record) => query.session === undefined || record.id === query.session)
     .filter((record) => after === undefined || compareByCodePoint(record.id, after.sessionKey) >= 0)
     .sort((a, b) => compareByCodePoint(a.id, b.id));
   const rows: AcrossSessionsStoredRow[] = [];
