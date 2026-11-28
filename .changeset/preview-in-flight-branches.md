@@ -11,6 +11,7 @@ One preview of every in-flight branch, in the repository's primary checkout (FIX
 - **One writer.** A second build while one runs is refused, naming who holds it and since when. A rebuild is refused while the preview holds a commit no listed branch and no build made. `--preview --status` reports the last build against the branches now, and changes nothing.
 - The branch the primary was on when the preview turns on is added to `preview.branch`, so it stays in flight with no checkout holding it.
 - Only green check results are kept by tip; a red or timed-out one runs again next build.
-- From code: `buildPreview` and `previewStatus`, with `PreviewBoot`, `PreviewOptions`, `PreviewReport`, `PreviewLeftOut`, `PreviewLeftOutReason` and `PreviewStatus`; and `remoteDefaultBranch(repository)`, the local branch the remote's `origin/HEAD` names, or `undefined`.
+- From code: `buildPreview` and `previewStatus`, with `PreviewBoot`, `PreviewOptions`, `PreviewReport`, `PreviewLeftOut`, `PreviewLeftOutReason` and `PreviewStatus`; and `remoteDefaultBranch(root, repository)`, the pinned remote's default branch as the remote names it now (`origin/main`), or `undefined` when the repository pins no remote; it throws when the remote doesn't answer. It never reads `origin/HEAD`, which any worktree can repoint.
+- A conflict git's recorded resolutions replay is committed only when each file holds what a merge made on the preview holds; a resolution planted in the shared `rr-cache` leaves the branch out as a conflict.
 
 Docs: packages/workspace/README.md (the preview: `buildPreview`, `previewStatus` and their types; `remoteDefaultBranch`) and packages/fsdev/README.md (`fsdev worktrees --preview` and its options)

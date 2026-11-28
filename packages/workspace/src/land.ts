@@ -481,6 +481,17 @@ export type CheckoutMerge =
   /** `error` is what git raised, or `null` when it exited 0 and the branch is still not in HEAD. */
   | { kind: "failed"; error: unknown };
 
+/** The files merging `fromCommit` into HEAD conflicts in, from `merge-tree` (which writes nothing to the checkout); none when it can't say. */
+async function conflictedPaths(git: Git, checkout: string, fromCommit: string): Promise<string[]> {
+  try {
+    await git(checkout, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", fromCommit]);
+    return [];
+  } catch (error) {
+    // Exit 1 is a conflict: the tree's id, then one conflicted file per line.
+    return String((error as { stdout?: unknown }).stdout ?? "").split("\n").slice(1).filter(Boolean);
+  }
+}
+
 /**
  * Merge `from` into the branch `checkout` has checked out, committed and never
  * squashed, with an ignored file in the checkout refused rather than
@@ -494,7 +505,9 @@ export type CheckoutMerge =
  *
  * @param options.noFastForward Always make a merge commit.
  * @param options.replayResolutions When git's recorded resolutions (`rerere`)
- *   staged every conflicted file, commit the merge rather than abort it.
+ *   staged every conflicted file, and this answers that what they staged is
+ *   the caller's own (the recorded resolutions are shared with every worktree,
+ *   which can plant one), commit the merge rather than abort it.
  * @param options.notRestored The error to throw when the checkout can't be put back at `before`.
  */
 export async function mergeInCheckout(
@@ -502,7 +515,7 @@ export async function mergeInCheckout(
   restoreGit: Git,
   checkout: string,
   from: string,
-  options: { noFastForward?: boolean; replayResolutions?: boolean; notRestored: (before: string, error: unknown) => Error },
+  options: { noFastForward?: boolean; replayResolutions?: (fromCommit: string, files: string[]) => Promise<boolean>; notRestored: (before: string, error: unknown) => Error },
 ): Promise<CheckoutMerge> {
   const fromCommit = await git(checkout, ["rev-parse", "--verify", `refs/heads/${from}^{commit}`]);
   const before = await git(checkout, ["rev-parse", "--verify", "HEAD"]);
@@ -524,14 +537,22 @@ export async function mergeInCheckout(
     // The index's unmerged entries, not git's wording: `<mode> <object> <stage>\t<path>` per stage.
     // Read and undone on their own time: the merge may have failed by running out the caller's.
     const unmerged = await restoreGit(checkout, ["ls-files", "--unmerged"]).catch(() => "");
-    const replayed =
-      options.replayResolutions === true &&
+    // A conflict git's recorded resolutions staged leaves no unmerged entry, and rerere forgets it:
+    // its files are the ones the same merge, done again in memory, conflicts in.
+    const staged =
+      options.replayResolutions !== undefined &&
       unmerged === "" &&
-      existsSync(await restoreGit(checkout, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]).catch(() => "")) &&
+      existsSync(await restoreGit(checkout, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]).catch(() => ""))
+        ? await conflictedPaths(restoreGit, checkout, fromCommit)
+        : [];
+    const replayed =
+      staged.length > 0 &&
+      (await options.replayResolutions!(fromCommit, staged).catch(() => false)) &&
       (await git(checkout, ["commit", "--no-edit", "--quiet"]).then(() => true, () => false));
     if (!replayed) {
       if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, error);
       if (unmerged !== "") return { kind: "conflict", files: [...new Set(unmerged.split("\n").map((line) => line.slice(line.indexOf("\t") + 1)))] };
+      if (staged.length > 0) return { kind: "conflict", files: staged };
       return { kind: "failed", error };
     }
   }

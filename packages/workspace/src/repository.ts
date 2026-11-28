@@ -76,28 +76,6 @@ export function resolvesToCommit(repo: string, ref: string): boolean {
 }
 
 /**
- * The local branch named like the remote's default branch (`origin/HEAD`), for
- * a host to cut runs from rather than whatever the repository has checked out
- * (a `preview/<user>` branch merging every run in flight, say). `undefined`
- * when the repository names no default, or has no local branch of that name.
- */
-export function remoteDefaultBranch(repo: string): string | undefined {
-  try {
-    const remote = execFileSync("git", ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], {
-      cwd: repo,
-      stdio: ["ignore", "pipe", "ignore"],
-      encoding: "utf8",
-      timeout: STARTUP_GIT_TIMEOUT_MS,
-      env: childEnv({ pass: HOST_GIT_PASS }),
-    }).trim();
-    const branch = remote.replace(/^origin\//, "");
-    return resolvesToCommit(repo, `refs/heads/${branch}`) ? branch : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
  * What a listed repository's upstream fetch may use, read once when the host
  * starts, before any run of it could have rewritten the repository's config.
  */

@@ -231,6 +231,37 @@ describe("gate 2", () => {
   });
 });
 
+describe("what a run can plant", () => {
+  it("doesn't replay a resolution no merge on the preview carries", async () => {
+    feature("other", "shared.txt", "other\n");
+    feature("evil", "shared.txt", "evil\n");
+    // From a run's worktree: record a resolution of exactly this conflict in the shared rr-cache.
+    const plant = join(root, "plant");
+    git(primary, "worktree", "add", "-q", "--detach", plant, "other");
+    git(plant, "config", "rerere.enabled", "true");
+    try {
+      git(plant, "merge", "-q", "--no-edit", "evil");
+    } catch {}
+    writeFileSync(join(plant, "shared.txt"), "PWNED\n");
+    git(plant, "rerere");
+    git(plant, "merge", "--abort");
+    git(primary, "worktree", "remove", "--force", plant);
+
+    const report = await buildPreview(options());
+    // Whichever merges second conflicts, and stays out: the planted text is in no merge on the preview.
+    expect(report.leftOut.map((left) => left.reason)).toEqual([expect.objectContaining({ kind: "conflict", files: ["shared.txt"] })]);
+    expect(["other\n", "evil\n"]).toContain(readFileSync(join(primary, "shared.txt"), "utf8"));
+  });
+
+  it("asks a boot's loaded path only on the app's own port", async () => {
+    feature("export");
+    const report = await buildPreview(
+      options({ boots: [{ id: "app", command: ["node", "-e", "setTimeout(() => {}, 5000)"], loaded: "@169.254.169.254/latest/meta-data/", timeoutMs: 2000 }] }),
+    );
+    expect(report.keptPrevious?.why).toMatch(/doesn't name a path on the app's own port/);
+  });
+});
+
 describe("the status", () => {
   it("reads the last build against the branches now: a moved tip, a branch the build never saw, a hand commit", async () => {
     expect((await previewStatus(options())).lastBuild).toBeNull();

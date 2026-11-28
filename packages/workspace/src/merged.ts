@@ -319,23 +319,72 @@ export async function mergeTarget(
   if ("reason" in shape) return { commit: null, defaultRef: `no default branch: ${[...unread, shape.message].join("; ")}`, github };
   const scratch = scratchDir();
   try {
-    const env = { GIT_DIR: scratch, GIT_ALLOW_PROTOCOL: shape.scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" };
-    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs, env, pass: HOST_GIT_PASS });
-    const { stdout } = await run("git", [...remoteCallConfig(shape.scheme, pins.credentialHelpers), "ls-remote", "--symref", "--", shape.url, "HEAD"], {
-      cwd: scratch,
-      timeoutMs,
-      env,
-      pass: HOST_REMOTE_PASS,
-      gitCredentials: true,
-    });
-    const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(stdout)?.[1];
-    const commit = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\tHEAD$/m.exec(stdout)?.[1];
+    const { branch, commit } = await askRemoteHead(scratch, shape, pins.credentialHelpers, timeoutMs);
     if (branch === undefined || commit === undefined) {
       return { commit: null, defaultRef: `no default branch: ${[...unread, `${remote} names none`].join("; ")}`, github };
     }
     return judged(commit, `${remote}/${branch}`, github);
   } catch (error) {
     return { commit: null, defaultRef: `no default branch: ${[...unread, `${remote} could not be read (${firstLine(error)})`].join("; ")}`, github };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The remote's own `HEAD`, asked with `ls-remote --symref` from the empty
+ * repository `scratch`, so nothing in the repository's shared config (which
+ * every run can write) is read.
+ */
+async function askRemoteHead(
+  scratch: string,
+  shape: Exclude<ReturnType<typeof checkRemoteShape>, { reason: unknown }>,
+  credentialHelpers: ReadonlyArray<readonly [string, string]>,
+  timeoutMs: number,
+): Promise<{ branch: string | undefined; commit: string | undefined }> {
+  const env = { GIT_DIR: scratch, GIT_ALLOW_PROTOCOL: shape.scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" };
+  await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs, env, pass: HOST_GIT_PASS });
+  const { stdout } = await run("git", [...remoteCallConfig(shape.scheme, credentialHelpers), "ls-remote", "--symref", "--", shape.url, "HEAD"], {
+    cwd: scratch,
+    timeoutMs,
+    env,
+    pass: HOST_REMOTE_PASS,
+    gitCredentials: true,
+  });
+  return {
+    branch: /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(stdout)?.[1],
+    commit: /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\tHEAD$/m.exec(stdout)?.[1],
+  };
+}
+
+/**
+ * The base a host cuts runs from, rather than whatever the repository has
+ * checked out (a `preview/<user>` branch merging every run in flight, say):
+ * the pinned remote's default branch, as the remote names it now, spelled
+ * `<remote>/<branch>`, so the host fetches it fresh before each cut and never
+ * reads a tracking ref a run can move. `refs/remotes/origin/HEAD` is not read:
+ * any worktree can repoint or delete it.
+ *
+ * `undefined` when the repository pins no single remote (`origin`, or the only
+ * one): there is nothing to fetch, and the host keeps cutting from `HEAD`.
+ *
+ * @throws When the repository pins a remote that doesn't name its default
+ *   branch: starting on `HEAD` then would cut from whatever is checked out.
+ */
+export async function remoteDefaultBranch(root: string, repository: string, options: { timeoutMs?: number } = {}): Promise<string | undefined> {
+  const pins = pinFetchSettings(root, repository);
+  const names = [...pins.remotes.keys()];
+  const remote = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
+  if (remote === undefined) return undefined;
+  const shape = checkRemoteShape(pins.remotes.get(remote)!);
+  if ("reason" in shape) throw new Error(`${repository}: the ${remote} remote can't be asked for its default branch (${shape.message}).`);
+  const scratch = scratchDir();
+  try {
+    const { branch } = await askRemoteHead(scratch, shape, pins.credentialHelpers, options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS);
+    if (branch === undefined) throw new Error("it names no default branch");
+    return `${remote}/${branch}`;
+  } catch (error) {
+    throw new Error(`${repository}: the ${remote} remote didn't name its default branch (${firstLine(error) ?? "no reason given"}), so there is no base to cut runs from.`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

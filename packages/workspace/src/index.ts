@@ -72,7 +72,7 @@ export {
 } from "./checkout-commands";
 export type { CheckoutCommandResult, RunCheckoutCommandsOptions } from "./checkout-commands";
 export { BRANCH_PULL_REQUESTS_TIMEOUT_MS, pullRequestHead, readPullRequest, recordBranchPullRequests } from "./branch-pull-requests";
-export { mergeTarget, removeMergedWorktrees, workMerged } from "./merged";
+export { mergeTarget, remoteDefaultBranch, removeMergedWorktrees, workMerged } from "./merged";
 export type { MergedProof, MergeTarget, RemoveMergedOptions, RemoveMergedReport, SweptWorktree, UnmergedCode, WorkMergedOptions } from "./merged";
 export type {
   BranchPullRequestsContext,
@@ -101,7 +101,7 @@ export { acquireLock, refreshLock, releaseLock, sleep, tryAcquireLock } from "./
 export { privateTempRoot } from "./private-temp";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
 export type { AcquireOptions, LockBounds, LockLease } from "./lock";
-export { identityFromCommonDir, remoteDefaultBranch, repositoryIdentity, resolvesToCommit } from "./repository";
+export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget } from "./land";
 export { buildPreview, previewStatus } from "./preview";

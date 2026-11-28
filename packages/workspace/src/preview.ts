@@ -286,7 +286,7 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
   const mergeOne = async (name: string) =>
     await mergeInCheckout(git, restoreGit, primary, name, {
       noFastForward: true,
-      replayResolutions: true,
+      replayResolutions: (fromCommit, files) => resolvedByHand(git, primary, own, fromCommit, files),
       notRestored: (before, error) =>
         new WorkspaceRefusedError(
           "merge-failed",
@@ -402,10 +402,33 @@ export async function previewStatus(options: PreviewOptions): Promise<PreviewSta
   };
 }
 
-/** The host's own git: no hooks, no credential, each call bounded. */
+/** The host's own git: no hooks, no fsmonitor program, no credential, each call bounded. */
 function hostGit(): Git {
   return async (cwd, args, env = {}) =>
-    (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: PREVIEW_GIT_TIMEOUT_MS, env, pass: HOST_GIT_PASS })).stdout.trim();
+    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: PREVIEW_GIT_TIMEOUT_MS, env, pass: HOST_GIT_PASS })).stdout.trim();
+}
+
+/**
+ * Whether what git's recorded resolutions staged is the person's: each file
+ * they resolved holds exactly what it holds in a merge made on the preview of
+ * this branch (at its tip now, or an earlier one). The recorded resolutions
+ * live in the git directory every worktree shares, so a run could plant one;
+ * a resolution no merge on the preview carries is not replayed.
+ */
+async function resolvedByHand(git: Git, primary: string, own: ReadonlySet<string>, fromCommit: string, paths: readonly string[]): Promise<boolean> {
+  const ok = (args: string[]) => git(primary, args).then(() => true, () => false);
+  const earlier: string[] = [];
+  for (const merge of own) {
+    const theirs = await git(primary, ["rev-parse", "--verify", "--quiet", `${merge}^2`]).catch(() => "");
+    if (theirs !== "" && (await ok(["merge-base", "--is-ancestor", theirs, fromCommit]))) earlier.push(merge);
+  }
+  for (const path of paths) {
+    const staged = await git(primary, ["rev-parse", `:${path}`]);
+    let found = false;
+    for (const merge of earlier) if ((await git(primary, ["rev-parse", `${merge}:${path}`]).catch(() => "")) === staged) found = true;
+    if (!found) return false;
+  }
+  return true;
 }
 
 /**
@@ -523,6 +546,12 @@ async function bootOne(checkout: string, boot: PreviewBoot): Promise<string | nu
   const fill = (text: string) => text.replaceAll("{port}", String(port)).replaceAll("{scratch}", scratch);
   const [program, ...args] = boot.command.map(fill) as [string, ...string[]];
   const timeoutMs = boot.timeoutMs ?? PREVIEW_BOOT_TIMEOUT_MS;
+  // Only the app on this port: a `loaded` that would point the request anywhere else (`@host/…`) isn't asked.
+  const url = new URL(`http://127.0.0.1:${port}${boot.loaded}`);
+  if (url.hostname !== "127.0.0.1" || url.port !== String(port) || !boot.loaded.startsWith("/")) {
+    await rm(scratch, { recursive: true, force: true });
+    return `its loaded path "${boot.loaded}" doesn't name a path on the app's own port`;
+  }
   const stop = new AbortController();
   let ended: Awaited<ReturnType<typeof runToEnd>> | undefined;
   const running = runToEnd(program, args, {
@@ -535,7 +564,7 @@ async function bootOne(checkout: string, boot: PreviewBoot): Promise<string | nu
   try {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline && ended === undefined) {
-      const answer = await fetch(`http://127.0.0.1:${port}${boot.loaded}`, { signal: AbortSignal.timeout(2_000) }).catch(() => null);
+      const answer = await fetch(url, { signal: AbortSignal.timeout(2_000), redirect: "manual" }).catch(() => null);
       // Only while its own process still runs: another listening on the port in the meantime isn't it.
       if (answer?.ok === true && ended === undefined) return null;
       await new Promise((done) => setTimeout(done, 100));
