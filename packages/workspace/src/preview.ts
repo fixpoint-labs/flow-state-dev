@@ -91,8 +91,8 @@ export interface PreviewBoot {
 
 /** Options for {@link buildPreview} and {@link previewStatus}. */
 export interface PreviewOptions {
-  /** The host whose worktrees are in flight (`list`) and whose fetch gives the base (`baseTip`). `primary` must be a repository it lists. */
-  host: Pick<WorkspaceHost, "list"> & { baseTip: NonNullable<WorkspaceHost["baseTip"]> };
+  /** The host whose worktrees are in flight (`list`) and whose fetch gives the base (`baseTip`; a host without one builds nothing: `base-unreadable`). `primary` must be a repository it lists. */
+  host: Pick<WorkspaceHost, "list" | "baseTip">;
   /** The repository's primary checkout, where the preview lives. */
   primary: string;
   /** Whose preview: the branch is `preview/<user>`. */
@@ -219,7 +219,8 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
     throw new WorkspaceRefusedError("checkout-busy", `${primary} is in the middle of ${busy.join(", ")}; nothing was changed. Finish or abort it, then build again.`);
   }
   const baseRef = options.baseRef ?? "main";
-  const base = await options.host.baseTip({ cwd: primary, baseRef });
+  // A host with no fetch has no fresh base to give: the build has nothing to start from.
+  const base = options.host.baseTip === undefined ? undefined : await options.host.baseTip({ cwd: primary, baseRef });
   if (base === undefined) {
     throw new WorkspaceRefusedError("base-unreadable", `"${baseRef}" could not be fetched for ${primary}, so there is no fresh base to build on. Nothing was changed.`);
   }

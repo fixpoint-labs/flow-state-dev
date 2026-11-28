@@ -243,13 +243,14 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
     if (options.preview === true) {
       const primary = options.primary === undefined ? primaryOf(process.cwd()) : resolve(options.primary);
       // The one proof of merged, as --remove-merged asks it: a merged branch is not in flight.
-      const target = await mergeTarget(root, primary);
+      const target = await mergeTarget(root, primary, options.gh === undefined ? {} : { gh: options.gh });
       const github = target.github === null ? null : { repository: target.github, ...(options.gh !== undefined ? { gh: options.gh } : {}) };
       const notBooted: string[] = [];
       const previewOptions: PreviewOptions = {
         host,
         primary,
-        merged: async (branch) => (await workMerged({ repository: primary, branch, defaultRef: target.defaultRef, github })).merged,
+        // Only against a trusted tip of the default branch; with none, no branch is proved merged and all stay in flight.
+        merged: async (branch) => target.commit !== null && (await workMerged({ repository: primary, branch, defaultRef: target.commit, github })).merged,
         user: options.user ?? userInfo().username,
         ...(options.base === undefined ? {} : { baseRef: options.base }),
         ...(options.checks === undefined ? {} : { checks: checkCommandsFrom(options.checks, "--checks") ?? [] }),
