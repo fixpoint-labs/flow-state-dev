@@ -57,7 +57,7 @@ anti-game rule:
 | **A schedule naming a person** reaches that person's host-rule targets, and reads an own-resolver target as missing | `GOAL_CONTROL=schedule-as-machine` fails the first half; `GOAL_CONTROL=schedule-person-unscoped` (its person matches own-resolver targets too) fails the second |
 | **Sticky kind:** a stale whole-record write carrying `person` onto a machine's session leaves it a machine's, and it still reaches nothing | `GOAL_CONTROL=kind-not-sticky` |
 | **Backfill:** a pre-`kind` session reads as its first request's kind; one with no readable request, or whose parent is missing, recreated or past the depth bound, reads as a machine's | `GOAL_CONTROL=backfill-as-person` (no readable request reads as person) and `GOAL_CONTROL=parent-by-bare-id` (inherits from a recreated parent) |
-| **Pre-org request retry:** an owner retrying a request id whose record predates orgs reuses it and is not refused | `GOAL_CONTROL=claim-exact-raw` (compares the stored record without normalising it) |
+| **Pre-org request retry:** an owner retrying a request id whose record predates orgs is refused `migration-required` at the claim, with the record left as stored; anyone else is refused as another principal's ([D3](DECISIONS.md#d3)) | `GOAL_CONTROL=claim-owns-pre-org` (the claim lets the owner take over their own pre-org record) |
 
 ## What changes
 
@@ -92,6 +92,15 @@ own-session verbs, each returning a Promise, and `readState()` for the state
 ([amendment](DECISIONS.md#single-resources)). The owner's reason: leaving single resources out was
 "an odd inconsistency and an annoying limitation". `acrossSessions()` stays collections-only: it
 pages rows across sessions.
+
+**A view reads another session through `at` too, and writes nothing there**
+([amendment](DECISIONS.md#views)). A view (session, user or org) names a session and reads its
+collections and single resources, admitted exactly as an action is: a user or org view, which has
+no session of its own, by its principal alone. Each read is recorded as the view's own resource
+reads are, so the view hears a change to what it read on that session's topic. A write through the
+handle refuses `read_only`, as every write in a view does. The owner's reason: refusing `at` in a
+view protected nothing, since `at` runs the same owner admission everywhere, so the refusal was an
+arbitrary limit.
 
 **Docs:** this issue carries the epic's shared story. Its changeset says "a scope is how many
 copies exist; the owner decides who may look; name a session to reach its copy", and its PR
@@ -142,9 +151,9 @@ reach. A session with no org is refused before it, by `isOrgAttributed`, as the 
 do.
 
 The request-id claim (`resolveCallerRequestId`, `claimRequestRecord`) uses the same exact
-comparison and keeps its BP-030 tolerance by normalising at read: a request record written before
-orgs were stamped takes its session's org, then is compared. An owner retrying such an id reuses
-it; nobody else gains it, since user and tenant still compare exactly.
+comparison. A request record written before orgs were stamped is never given its session's org:
+it is refused at every entry point, its owner with `409 migration-required` and anyone else as an
+unknown id, and no migration is built ([D3](DECISIONS.md#d3)).
 
 **Own-resolver targets.** A target whose flow has its own resolver admits the run when that
 resolver's identity equals the principal's `resolvedBy`, then the owner comparison runs on the

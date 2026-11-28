@@ -574,6 +574,83 @@ describe("landing a run whose work moved off its branch", () => {
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
+  // FIX-2992: a branch with no pull request open can still be someone's work in progress. Pushing
+  // there adds the run's commits to it with the host's credentials, and opens a pull request of it.
+  it("refuses, pushing nothing, when the branch its checkout is on already exists on the remote with no pull request open", async () => {
+    const foreignTip = upstream.commit("teammates/wip", "theirs.txt", "someone else's work in progress\n");
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "fetch", "-q", "origin", "teammates/wip");
+    git(place.cwd, "checkout", "-q", "-b", "teammates/wip", "FETCH_HEAD");
+    writeFileSync(join(place.cwd, "more.txt"), "the run's work, on their branch\n");
+    git(place.cwd, "add", "more.txt");
+    git(place.cwd, "commit", "-q", "-m", "More");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({
+      reason: "foreign-branch",
+      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*"teammates\/wip".*already exists on/s),
+    });
+    expect(upstream.rev("refs/heads/teammates/wip")).toBe(foreignTip);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
+  // Nothing records a branch the run pushed itself as the run's, so it is refused like anyone's;
+  // a pull request the run opened from it is recorded, and lands (below).
+  it("refuses a branch the run renamed and pushed itself when no pull request of the run's is open from it", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    git(place.cwd, "push", "-q", "origin", "short-name");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({ reason: "foreign-branch" });
+    expect(upstream.rev("refs/heads/short-name")).toBe(commit);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
+  // The run pushed it and opened a pull request, closed since: that is pull-request-gone, which the manager recovers from.
+  it("ends an onlyExisting landing from a branch the run moved to and pushed in pull-request-gone, when its pull request closed", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    git(place.cwd, "push", "-q", "origin", "short-name");
+
+    await expect(
+      h.land!(
+        { cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit, ownPullRequests: [OWN_5027] },
+        { kind: "pull-request", title: "t", body: "b", gh, onlyExisting: true },
+      ),
+    ).rejects.toMatchObject({ reason: "pull-request-gone" });
+    expect(upstream.rev("refs/heads/short-name")).toBe(commit);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
+  // The push itself checks the branch is new: global config can aim a separate look at another repository.
+  it("refuses, leaving the branch as it was, when global config sends the push somewhere other than a look would go", async () => {
+    const foreignTip = upstream.commit("teammates/wip", "theirs.txt", "someone else's work in progress\n");
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "fetch", "-q", "origin", "teammates/wip");
+    git(place.cwd, "checkout", "-q", "-b", "teammates/wip", "FETCH_HEAD");
+    writeFileSync(join(place.cwd, "more.txt"), "the run's work, on their branch\n");
+    git(place.cwd, "add", "more.txt");
+    git(place.cwd, "commit", "-q", "-m", "More");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+    // Reads go to an empty repository, which has no such branch; pushes go to the real one.
+    const decoy = createRemote("decoy");
+    const config = join(tempDir("land-global"), "gitconfig");
+    writeFileSync(config, `[url "${decoy.url}"]\n\tinsteadOf = ${upstream.url}\n[url "${upstream.url}"]\n\tpushInsteadOf = ${upstream.url}\n`);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", config);
+    // With the remote's name gone from the shared config, nothing compares its live URL to the pin.
+    git(repo, "remote", "remove", "origin");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({ reason: "foreign-branch" });
+    expect(upstream.rev("refs/heads/teammates/wip")).toBe(foreignTip);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
   // A full page can hide an older pull request from the repository behind newer ones from forks of the same name.
   it("refuses, pushing nothing, when GitHub lists a full page of pull requests from that branch: one past it may be someone else's", async () => {
     const { h, place } = await runWithCommit();

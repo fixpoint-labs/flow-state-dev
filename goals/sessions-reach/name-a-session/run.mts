@@ -2,7 +2,8 @@
  * Goal check — name a session: a block in one session reads, lists and writes
  * another of its owner's sessions' resources by naming it,
  * `ctx.resources.at({ session }).<name>`, its collections and its single
- * resources alike (FIX-2942). The rows, the assertions
+ * resources alike (FIX-2942), and a view reads one the same way and hears a
+ * change there. The rows, the assertions
  * and what each control fails are in goal.md.
  *
  * **Model-free.** A real `createFlowState` host on in-memory stores, its door
@@ -23,11 +24,12 @@ import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { defineFlow, defineResource, defineResourceCollection, handler } from "@flow-state-dev/core";
+import { defineFlow, defineResource, defineResourceCollection, defineView, handler } from "@flow-state-dev/core";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import type { InboundTransportHost } from "@flow-state-dev/engine/host";
 import { dispatchInternalAs } from "../../../packages/engine/src/durability/dispatch-internal.ts";
+import { hearsNotice, type ViewHearing } from "../../../packages/contracts/src/types/view-hearing.ts";
 import {
   REPO_ROOT,
   RUN_STAMP,
@@ -63,6 +65,14 @@ const CONTROLS: Record<string, ModulePatch[]> = {
       module: WAKES,
       from: String.raw`const base = \x60\$\{key\.tenantId \?\? ""\}\\u0000\$\{key\.sessionId\}\\u0000\$\{key\.entry\}\x60;`,
       to: 'const base = `${key.tenantId ?? ""}\\u0000${key.sessionId}\\u0000${key.entry}\\u0000${key.dueAt ?? ""}`;'
+    }
+  ],
+  // A view's read through `at` is not recorded: the view never hears a change in the session it named.
+  "view-at-unrecorded": [
+    {
+      module: NAMED_SESSION_RESOURCES,
+      from: String.raw`recordNamedRead\?\.\(named, accessor, storageReachOf\(`,
+      to: "void (named, accessor, storageReachOf("
     }
   ],
   // The fence reads the webhook source only, not the origin a delivery's owner runs carry.
@@ -172,9 +182,41 @@ const inboxChanged = handler({
   }
 });
 
+/** A user view, with no session of its own, reading the session it names; its answer or refusal, as bytes. */
+const peek = handler({
+  name: "name-a-session-peek",
+  inputSchema: z.object({ target: z.string() }),
+  outputSchema: z.object({ answer: z.string() }),
+  execute: async ({ target }, ctx) => {
+    const named = (ctx.resources as any).at({ session: target });
+    try {
+      const notes = (await named.notes.list()).map((r: { state: { text: string } }) => r.state.text).sort();
+      return { answer: JSON.stringify({ ok: { notes, theme: (await named.prefs.readState()).theme } }) };
+    } catch (error) {
+      return { answer: JSON.stringify({ error: (error as Error).name, message: (error as Error).message }) };
+    }
+  }
+});
+/** A user view that tries to write the session it names. */
+const scribble = handler({
+  name: "name-a-session-scribble",
+  inputSchema: z.object({ target: z.string() }),
+  outputSchema: z.object({}),
+  execute: async ({ target }, ctx) => {
+    await (ctx.resources as any).at({ session: target }).notes.create("from-a-view", { text: "from a view" });
+    return {};
+  }
+});
+
 const actions = { probe, seed };
 const internal = { actions: { probe: { block: probe }, inboxChanged: { block: inboxChanged } } };
-const alpha = defineFlow({ kind: "alpha", actions, internal, resources: { notes, inbox, prefs } })();
+const alpha = defineFlow({
+  kind: "alpha",
+  actions,
+  internal,
+  resources: { notes, inbox, prefs },
+  views: { peek: defineView({ scope: "user", block: peek }), scribble: defineView({ scope: "user", block: scribble }) }
+})();
 const beta = defineFlow({ kind: "beta", actions, internal, resources: { notes, inbox, prefs } })();
 /** A flow with a resolver of its own: a principal from the host's door is not one it produced. */
 const vault = defineFlow({
@@ -307,7 +349,30 @@ async function boot() {
     theme: ((await stores.resourceState.get("session", sessionId, "prefs"))?.state as { theme?: string } | undefined)?.theme ?? null,
     content: (await stores.content.get("session", sessionId, "prefs")) ?? null
   });
-  return { runAt, reach, reachFromDelivery, reachAsMachine, hear, plant, storedNotes, storedPrefs, dispose: () => state.dispose() };
+  /** Run alpha's user view `viewName` on `target` as alice, through the view route at the door: its status and body. */
+  const router = (await state.getRouter()) as never as { POST: (request: Request, context: { params: { path: string[] } }) => Promise<Response> };
+  const view = async (viewName: string, target: string) => {
+    const path = ["alpha", "views", viewName];
+    const response = await router.POST(
+      new Request(`http://localhost/api/flows/${path.join("/")}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-user": PERSON, "x-org": ORG },
+        body: JSON.stringify({ input: { target } })
+      }),
+      { params: { path } }
+    );
+    return { status: response.status, body: await response.text() };
+  };
+  /** Every notice on `sessionId`'s topic from now on, as the socket would send it on that wire topic. */
+  const hearAll = (sessionId: string) => {
+    const heard: Array<{ topic: { scope: "session"; id: string; resource?: string }; kind: string }> = [];
+    stores.bus!.subscribe({ scope: "session", id: sessionId, tenantId: "" }, (notice) => {
+      const resource = notice.topic.resource !== undefined ? { resource: notice.topic.resource } : {};
+      heard.push({ topic: { scope: "session", id: sessionId, ...resource }, kind: notice.kind });
+    });
+    return heard;
+  };
+  return { runAt, reach, reachFromDelivery, reachAsMachine, hear, hearAll, view, plant, storedNotes, storedPrefs, dispose: () => state.dispose() };
 }
 
 // ── the rows ────────────────────────────────────────────────────────────────
@@ -460,6 +525,42 @@ await runGoal(async (failures, tell) => {
       const prefsInB = await env.storedPrefs("b");
       if (prefsInB.theme !== "dark" || prefsInB.content !== "set by a") failures.push(`webhook:the-owner-run-is-refused · b's prefs hold ${JSON.stringify(prefsInB)} after the refused write`);
       evidence.push(`webhook: refused with ${[...said][0]}`);
+    }
+
+    // view · a user view reads b through `at`, hears a write there, answers a refused session as missing, and writes nothing.
+    {
+      type Answer = { output: { answer: string }; topics: Array<{ scope: string; id?: string }>; hears: ViewHearing[] };
+      const peek = async (target: string): Promise<Answer> => {
+        const got = await env.view("peek", target);
+        if (got.status !== 200) throw new Error(`setup: the view on ${target} answered ${got.status} ${got.body.slice(0, 200)}`);
+        return JSON.parse(got.body) as Answer;
+      };
+      const before = await peek("b");
+      const expected = ok({ notes: ["theirs", "written"], theme: "dark" });
+      if (before.output.answer !== expected) failures.push(`view:read · the view read ${before.output.answer}`);
+      // The write lands in b from b's own run; the view hears it on b's topic, by its own hearing.
+      const onB = env.hearAll("b");
+      await env.reach("b", "write", "b", "beta");
+      await sleep(50);
+      const told = onB.filter((notice) => hearsNotice(before.hears, notice as never));
+      if (told.length === 0) failures.push(`view:told · b's topic carried ${onB.length} notices, none the view hears (it hears ${JSON.stringify(before.hears)})`);
+      const after = await peek("b");
+      if (after.output.answer === before.output.answer) failures.push(`view:told · the view read the same after the write: ${after.output.answer}`);
+      // A session the caller can't reach answers as an id nobody holds, and its topic is never named.
+      const unknown = (await peek(UNKNOWN)).output.answer;
+      if (!unknown.includes("SessionNotFoundError")) failures.push(`view:refusal · an unknown id read as ${unknown}`);
+      for (const target of ["bob-s", "other-org", "vault-s"]) {
+        const refused = await peek(target);
+        if (refused.output.answer !== unknown) failures.push(`view:refusal · ${target} answered ${refused.output.answer.slice(0, 160)}, an unknown id ${unknown}`);
+        if (refused.topics.some((topic) => topic.scope === "session" && topic.id === target)) failures.push(`view:refusal · the answer names ${target}'s topic`);
+      }
+      // A write through `at` in a view refuses as every write in a view does, and nothing lands.
+      const rowsBefore = await env.storedNotes("b");
+      const wrote = await env.view("scribble", "b");
+      if (wrote.status !== 409 || !wrote.body.includes("read_only")) failures.push(`view:write-refused · the write answered ${wrote.status} ${wrote.body.slice(0, 160)}`);
+      const rowsAfter = await env.storedNotes("b");
+      if (JSON.stringify(rowsAfter) !== JSON.stringify(rowsBefore)) failures.push(`view:write-refused · b holds ${JSON.stringify(rowsAfter)} after the view's write`);
+      evidence.push(`view: read ${before.output.answer}; told by ${told.length} of ${onB.length} notices on b; then read ${after.output.answer}; write answered ${wrote.status}`);
     }
 
     return { failures, evidence: evidence.join("\n") };

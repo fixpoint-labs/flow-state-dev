@@ -26,7 +26,7 @@ import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { noteWakeOwed } from "../durability/request-wakes";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { isCollectionConfig } from "../resources/is-collection-config";
-import { resolveOwnershipFlag, type OwnershipBuckets } from "../resources/lineage-scope";
+import { resolveOwnershipFlag, storageReachOf, type OwnershipBuckets, type StorageReach } from "../resources/lineage-scope";
 import { ownKeyRecord } from "../resources/own-key-record";
 import { resourceStorageKeys } from "../resources/storage-keys";
 import { DEFAULT_STALE_SWEEP_THRESHOLD_MS } from "../runtime-config";
@@ -132,8 +132,13 @@ export type NamedSessionAtInputs = {
   readonly accessorScope: Record<string, "session" | "user" | "org">;
   /** The ownership buckets a session key routes by. */
   readonly scopeBuckets: Pick<Record<ContentScopeType, OwnershipBuckets>, "session">;
-  /** Whether the run is a view, which reaches no other session. */
-  readonly inView: boolean;
+  /**
+   * In a view, what records each read of a named session's resources, by its
+   * session, accessor and storage reach, so the view hears a change there.
+   * Absent outside a view. A view writes nothing: its stores refuse every
+   * write (`read_only`), a named session's as its own.
+   */
+  readonly recordNamedRead?: (session: string, accessor: string, reach: StorageReach) => void;
   /** The run's own `ctx.resources`, which naming its own session answers with. */
   readonly flatResourcesRegistry: ResourceRegistry<Record<string, AnyResourceRef>>;
   /** The code that serves the run's own resources, handed a named session's cell. */
@@ -238,6 +243,12 @@ export type NamedSessionAt = {
  * publishes on the named session's topics and, for a collection or single
  * resource with a `wakeEntry`, owes a wake on that session's entry before it
  * is written.
+ *
+ * A view reaches another session too, admitted the same way (a user or org
+ * view, with no session of its own, by its principal alone), for reads only:
+ * its stores refuse every write with `read_only`. Each read is recorded
+ * (`recordNamedRead`) once the session is admitted, so the view hears a
+ * change there on that session's topic.
  */
 export function createNamedSessionAt(
   inputs: NamedSessionAtInputs
@@ -260,7 +271,8 @@ export function createNamedSessionAt(
     makeResourceChangeHandler,
     recordResourceLoad,
     resolveTemplateOutsideSession,
-    buildProjectedResourceContext
+    buildProjectedResourceContext,
+    recordNamedRead
   } = inputs;
   const { principal: namedPrincipal, fence: namedFence } = namedReach({ options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy });
   /** Each session-scoped declaration's storage key, by accessor. */
@@ -280,7 +292,7 @@ export function createNamedSessionAt(
   const admitReach = (target: string): Promise<NamedReach | undefined> => {
     const reach = (async (): Promise<NamedReach | undefined> => {
       const flows = options.requestHost?.flows;
-      if (flows === undefined || noSession) return undefined;
+      if (flows === undefined) return undefined;
       const record = await admitNamedSession(
         { stores, registry: flows, hostResolver: options.effectiveRuntimeConfig?.hostResolver, principal: namedPrincipal, sessionId },
         target
@@ -467,16 +479,18 @@ export function createNamedSessionAt(
   };
   const atSession = (target: { readonly session: string }): ResourceRegistry<Record<string, AnyResourceRef>> => {
     const named = target?.session;
-    if (inputs.inView) {
-      throw new Error("A view reads its own resources: `ctx.resources.at` is not available in a view.");
-    }
     // Naming the run's own session answers with its own resources, through the one cache it already holds.
-    if (named === sessionId) return ownSessionAt();
-    /** The named session's resources, or the refusal every verb shares. */
-    const open = async (): Promise<NamedRegistry> => {
+    if (!noSession && named === sessionId) return ownSessionAt();
+    /**
+     * The named session's resources for a verb on `accessor`, or the refusal
+     * every verb shares. In a view, the read is recorded once the session is
+     * admitted: a session refused, or no one's, never has its topic named.
+     */
+    const open = async (accessor: string): Promise<NamedRegistry> => {
       fenceNamedReach(namedFence, named);
       const reached = typeof named === "string" ? await reachNamed(named) : undefined;
       if (reached === undefined) throw new SessionNotFoundError();
+      recordNamedRead?.(named, accessor, storageReachOf(sessionResourceConfigs[accessor]!, storageKeys[accessor] ?? accessor));
       return reached;
     };
     const handles: Record<string, NamedHandle> = Object.create(null);
@@ -486,10 +500,16 @@ export function createNamedSessionAt(
         const path = storageKeys[accessor] ?? accessor;
         /** The single resource there, its key loaded: what each verb of its handle acts on. */
         const single = async (): Promise<ResourceRef<JsonObject>> => {
-          const reached = await open();
+          const reached = await open(accessor);
           await reached.load(path);
-          // A template it renders through is read from this session too.
-          if (config.contentTemplateRef !== undefined) await reached.load(config.contentTemplateRef);
+          // A template it renders through is read from this session too. Recorded here
+          // whether or not the session holds it (one made there later shadows the rest);
+          // the fallback to the run's user and org records each scope it searches
+          // (`resolveTemplateOutsideSession`), as the run's own resolver does.
+          if (config.contentTemplateRef !== undefined) {
+            await reached.load(config.contentTemplateRef);
+            recordNamedRead?.(named, config.contentTemplateRef, { key: config.contentTemplateRef });
+          }
           return reached.registry[accessor] as ResourceRef<JsonObject>;
         };
         handles[accessor] = asyncSingleResource(path, config, single);
@@ -497,7 +517,7 @@ export function createNamedSessionAt(
         continue;
       }
       const via = async (): Promise<ResourceCollectionRef<JsonObject>> =>
-        (await open()).registry[accessor] as ResourceCollectionRef<JsonObject>;
+        (await open(accessor)).registry[accessor] as ResourceCollectionRef<JsonObject>;
       handles[accessor] = {
         pattern: config.pattern,
         scope: "session",

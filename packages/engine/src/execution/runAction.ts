@@ -97,11 +97,10 @@ import {
 import { beginRequestAttempt, hasLiveRequestAttempt, type RequestAttempt } from "./request-attempts";
 import {
   assertSessionAdmitted,
-  FlowInstanceBindingMismatchError,
-  RequestOwnerMismatchError
+  FlowInstanceBindingMismatchError
 } from "../context/binding-errors";
-import { claimRequestRecord } from "../context/request-principal";
-import { principalOwns, withRequestOrg, type PrincipalKind } from "../context/principal";
+import { assertRequestOwner, claimRequestRecord } from "../context/request-principal";
+import { principalOwns, type PrincipalKind } from "../context/principal";
 import { createInitialRequestRecord } from "../context/initial-request-record";
 import { foreignRecordRefusal, ownsRecord } from "../context/record-owner";
 import { isTerminalRequestStatus } from "../stores/subscribe-helpers";
@@ -534,7 +533,7 @@ async function settleFreshRequestSetupFailure(options: {
       current !== undefined &&
       (isTerminalRequestStatus(current.status) ||
         !ownsRecord(options.flow, current) ||
-        !principalOwns(await withRequestOrg(options.stores, current), {
+        !principalOwns(current, {
           userId: options.userId,
           orgId: options.orgId,
           tenantId: options.tenantId
@@ -1379,16 +1378,14 @@ async function runActionAttempt<
     );
   }
   // And to THIS caller: a request id is an address, so another user's record
-  // under it is never adopted, heartbeated or written by this run.
-  if (
-    admittedRequest !== undefined &&
-    !principalOwns(await withRequestOrg(options.stores, admittedRequest), {
-      userId: options.userId,
-      orgId: options.orgId,
-      tenantId: options.tenantId
-    })
-  ) {
-    throw new RequestOwnerMismatchError(requestId);
+  // under it is never adopted, heartbeated or written by this run, and nor is
+  // the caller's own from before organizations (BR-14).
+  if (admittedRequest !== undefined) {
+    assertRequestOwner(
+      admittedRequest,
+      { userId: options.userId, orgId: options.orgId, tenantId: options.tenantId },
+      requestId
+    );
   }
   // A fresh id is claimed here, before anything is registered or
   // acknowledged: two callers racing on one unused id both read nothing
