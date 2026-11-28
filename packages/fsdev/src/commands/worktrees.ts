@@ -149,7 +149,7 @@ async function bootsFrom(path: string): Promise<{ boots: PreviewBoot[]; notBoote
 }
 
 /** The build's report, one line per fact, as the person reads it. */
-export function formatPreview(report: PreviewReport): string {
+function formatPreview(report: PreviewReport): string {
   const short = (commit: string | null) => (commit ?? "gone").slice(0, 7);
   const why = (left: PreviewReport["leftOut"][number]): string => {
     const reason = left.reason;
