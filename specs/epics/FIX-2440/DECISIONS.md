@@ -72,6 +72,11 @@ Then `contained` is the safer default there, and we pay for Codex's commit probl
 **What being wrong costs: low.** It is a default an app overrides in one line. The one host that
 set Codex's sandbox on purpose, Shift Manager's dev team, sets `contained` explicitly.
 
+**An open PR goes the other way.** [#5796](https://github.com/fixpoint-labs/flow-state-dev/pull/5796)
+turns Cursor's sandbox on by default. Under `full`, it closes unmerged: Cursor gets its sandbox at
+`contained`, through the mapping (ER-4). If you want Cursor sandboxed by default now, D2 names
+Cursor as the one exception and says why.
+
 ![D2: full everywhere, chosen, beside contained everywhere and each vendor's own default. Decides it: what one setting means. Price: Codex loses its sandbox by default. Flips if hosted harness mode ships before FIX-1930](figures/d2-default-full.svg)
 
 It comes down to what one setting means: per-vendor defaults make it mean three things.
@@ -104,6 +109,8 @@ FIX-2904 took the merged case and deferred idle time and disk caps with a named 
 ([FIX-2904 D2](../../issues/FIX-2904/DECISIONS.md#d2)). What is left in FIX-2252 that nobody
 owns is Cursor's agent store, kept per worktree path and never read again. FIX-2252 removes it
 through a hook the vendor package gives `host.remove`, so the workspace never imports a vendor.
+
+### Process notes
 
 - **Spec-set mode.** FIX-2904 and FIX-2905 are approved (their specs merged) and building, outside the spec set. The containment issue, FIX-2251,
   FIX-2252 and the closure plan go up as one spec-set PR after this merges. FIX-1287 is a bug and
