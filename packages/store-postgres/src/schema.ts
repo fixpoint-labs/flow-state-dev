@@ -359,6 +359,9 @@ ALTER TABLE IF EXISTS schedule_index ADD COLUMN IF NOT EXISTS org_id TEXT;
  * column is re-keyed. Idempotent: a table that has `resolved_by` is left
  * alone, and a fresh database, where the table is created with the key, skips
  * it.
+ *
+ * A nullable `resolved_by` outside the primary key never shipped (only
+ * unreleased branch commits had it), so this handles main's no-column layout only.
  */
 const WAKES_RESOLVER_KEY_MIGRATION = `
 DO $$
@@ -899,6 +902,19 @@ function getSchemaDDL(): {
     ],
     concurrentIndexes: CONCURRENT_INDEXES
   };
+}
+
+/**
+ * The names of the tables this store creates, read off its own DDL so a table
+ * added there is counted without a second list to keep. What
+ * `storageSize` sums.
+ */
+export function storeTableNames(): string[] {
+  return getSchemaDDL().tables.map((ddl) => {
+    const name = /CREATE TABLE IF NOT EXISTS (\w+)/.exec(ddl)?.[1];
+    if (name === undefined) throw new Error(`store-postgres: table DDL names no table: ${ddl.trim().slice(0, 60)}`);
+    return name;
+  });
 }
 
 /**
