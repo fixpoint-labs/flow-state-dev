@@ -13,6 +13,7 @@ import {
 } from "../execution/request-recovery";
 import {
   callerReachesRequest,
+  unattributedRequestResponse,
   jsonResponse,
   JsonMediaTypeError,
   legacySessionlessResponse,
@@ -28,6 +29,8 @@ import { isRequestPublicReentryAllowed } from "./public-reentry";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import type { RuntimeConfig } from "../runtime-config";
 import { ownResolverVerdict, type InstanceCallerResolver } from "./instance-caller";
+import { principalOwns } from "../context/principal";
+import { isOrgAttributed } from "../context/org-attribution";
 
 type RecoveryRouteContext = {
   registry: FlowRegistry;
@@ -68,6 +71,8 @@ export async function handleRetryRequest(
   ) {
     return unknownRequestResponse(route.requestId);
   }
+  const unattributed = unattributedRequestResponse(originalRecord);
+  if (unattributed !== undefined) return unattributed;
 
   // Only allow retrying interrupted or failed requests
   if (originalRecord.status === "in_progress") {
@@ -193,6 +198,8 @@ export async function handleContinueRequest(
   ) {
     return unknownRequestResponse(route.requestId);
   }
+  const unattributed = unattributedRequestResponse(originalRecord);
+  if (unattributed !== undefined) return unattributed;
 
   const continueFlow = ctx.registry.get(route.flowKind);
   if (continueFlow === undefined || !ownsRecord(continueFlow, originalRecord)) {
@@ -317,17 +324,18 @@ type ListedRecord = OwnedRecord & {
  */
 async function listingAdmits(ctx: ListingRouteContext, row: ListedRecord): Promise<boolean> {
   if (!tenantMatches(row.tenantId ?? undefined, ctx.tenantId)) return false;
+  // A row with no organization at all is a legacy row and is withheld from
+  // everyone (BR-14), on every verdict below: an open app's listing included,
+  // where no principal and no anonymous allow-list would otherwise stop it.
+  if (!isOrgAttributed(row)) return false;
   const own = await ownResolverVerdict(ctx.registry, ctx.callerFor, row);
   if (own !== undefined) return own;
   const callerId = ctx.principal?.userId;
   // Both axes, for the reason BR-8 gives on the addressed routes: one person
   // in two organizations passes the user check while looking at the other
-  // organization's work. A row with no organization at all is a legacy row
-  // and is withheld rather than attributed to the caller (BR-14) —
-  // `row.orgId === callerOrgId` does that by construction, since an
-  // authenticated caller's org is never undefined.
+  // organization's work.
   if (callerId !== undefined) {
-    return row.userId === callerId && row.orgId === ctx.principal?.orgId;
+    return principalOwns(row, { userId: callerId, orgId: ctx.principal?.orgId, tenantId: ctx.tenantId });
   }
   const allowed = ctx.anonymousFlowIds;
   if (allowed === undefined) return true;

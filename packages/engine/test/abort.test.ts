@@ -476,7 +476,7 @@ describe("handleAbortRequest", () => {
     })({ id: "chat" });
     const record = (tenantId: string | undefined, at: number): RequestRecord =>
       createInitialRequestRecord(
-        { requestId: REUSED, flowKind: "chat", flowId: "chat", actionName: "run", userId: "user_1", tenantId },
+        { requestId: REUSED, flowKind: "chat", flowId: "chat", actionName: "run", userId: "user_1", orgId: DEFAULT_ORG_ID, tenantId },
         at
       );
 
@@ -1425,6 +1425,7 @@ describe("runAction — cross-process abort delivery", () => {
         flowKind: "xproc-preset",
         actionName: "run",
         userId: "u_xproc",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status: "in_progress",
         startedAtMs: now
@@ -1501,6 +1502,7 @@ describe("runAction — cross-process abort delivery", () => {
         flowKind: "xproc-prereg",
         actionName: "run",
         userId: "u_xproc",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status: "in_progress",
         startedAtMs: now
@@ -1836,6 +1838,7 @@ describe("runAction — cross-process abort delivery", () => {
         flowKind: "xproc-admission-await",
         actionName: "run",
         userId: "u_xproc",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status: "in_progress",
         startedAtMs: now
@@ -1896,6 +1899,7 @@ describe("handleAbortRequest — conditional write", () => {
         flowKind: "cond-flow",
         actionName: "run",
         userId: "u_cond",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status,
         startedAtMs: now

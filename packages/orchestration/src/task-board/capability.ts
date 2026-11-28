@@ -39,10 +39,12 @@
  * backed read after a mid-drain add sees fresh state.
  */
 import { defineCapability, type DefinedCapability } from "@flow-state-dev/core";
-import type {
-  BlockContext,
-  MaybePromise,
-  StateRef,
+import {
+  getPatternPrefix,
+  type AcrossSessionsCollection,
+  type BlockContext,
+  type MaybePromise,
+  type StateRef,
 } from "@flow-state-dev/core/types";
 import {
   getOrCreateTaskCollection,
@@ -172,6 +174,69 @@ export type TaskBoardCapabilityAccessor<TInput = unknown, TOutput = unknown> = {
   countTasks: (filter?: TaskFilter) => Promise<number>;
 };
 
+/** The session `ctx.cap.<name>.at` names: its id, as `ctx.resources.at` takes it. */
+export type TaskBoardSessionTarget = { readonly session: string };
+
+/** One row of a board read across sessions: the session whose board holds it, and the row as stored. */
+export type TaskBoardAcrossSessionsEntry<TInput = unknown, TOutput = unknown> = {
+  /** The session's id, as `ctx.cap.<name>.at({ session })` takes it. */
+  readonly session: string;
+  readonly task: Readonly<Task<TInput, TOutput>>;
+};
+
+/** One page of {@link TaskBoardAcrossSessions.list}. */
+export type TaskBoardAcrossSessionsPage<TInput = unknown, TOutput = unknown> = {
+  readonly entries: readonly TaskBoardAcrossSessionsEntry<TInput, TOutput>[];
+  /** An opaque cursor, while more rows may remain. A page can be short, even empty, while it is set. */
+  readonly next?: string;
+};
+
+/** A board read across every session its owner has: one store query a page. Read-only. */
+export interface TaskBoardAcrossSessions<TInput = unknown, TOutput = unknown> {
+  /**
+   * One page of every session's rows, ordered by session, then by task id.
+   * Pass the previous page's `next` as `after` for the next one. `where.taskId`
+   * reads the one row with that id in each session that holds one, answered by
+   * the row's key in the store's query.
+   */
+  list(query?: { after?: string; where?: { taskId: string } }): Promise<TaskBoardAcrossSessionsPage<TInput, TOutput>>;
+}
+
+/**
+ * What a board kept per session adds to its accessor: another session's board
+ * by naming it, and every session's at once. Only a board on a durable,
+ * session-scoped collection has them (`TaskBoardReach`).
+ */
+export type TaskBoardSessionReach<TInput = unknown, TOutput = unknown> = {
+  /**
+   * The board in another of the owner's sessions, as that session's own
+   * accessor reads and writes it. A session the owner doesn't hold answers
+   * every verb as one nobody holds (`SessionNotFoundError`), as
+   * `ctx.resources.at` does. Naming the running session answers its own board.
+   */
+  at: (target: TaskBoardSessionTarget) => TaskBoardCapabilityAccessor<TInput, TOutput>;
+  /** The board in every session the owner has, read-only (`ctx.resources.acrossSessions()`). */
+  acrossSessions: () => TaskBoardAcrossSessions<TInput, TOutput>;
+};
+
+/**
+ * Whether a board on `TCollection` reaches other sessions' boards: only a
+ * `defineTaskCollection` whose scope is declared literally `"session"`. A
+ * user- or org-scoped ledger is one board for the owner, a request, sequencer
+ * or factory board has none in another session the board could find, and a
+ * scope the type doesn't name is not proven to be per session.
+ */
+export type TaskBoardReach<TCollection> = TCollection extends DefinedTaskCollection<infer TScope>
+  ? [TScope] extends ["session"]
+    ? true
+    : false
+  : false;
+
+/** What `ctx.cap.<name>` reads for a board: the board's accessor, with the reach when the board has it. */
+export type TaskBoardAccessor<TInput = unknown, TOutput = unknown, TReach extends boolean = false> = TReach extends true
+  ? TaskBoardCapabilityAccessor<TInput, TOutput> & TaskBoardSessionReach<TInput, TOutput>
+  : TaskBoardCapabilityAccessor<TInput, TOutput>;
+
 /**
  * Build the accessor over a per-call `resolve`. Not memoized: each method
  * re-resolves so a read after a mid-drain add sees fresh state — the freshness
@@ -256,20 +321,30 @@ export function createTaskBoardCapability<
 
   if (options.backing === "resource") {
     const { resourceKey, resourceCapability, ledger } = options;
+    const accessorIn = (ctx: BlockContext, session?: string): TaskBoardCapabilityAccessor<TInput, TOutput> =>
+      buildTaskBoardAccessor<TInput, TOutput>(() =>
+        resolveResourceTaskCollection<TInput, TOutput>(ctx, {
+          boardName,
+          resourceKey,
+          collectionId,
+          ledger,
+          ...(session !== undefined ? { session } : {}),
+        })
+      );
+    // Only a board kept per session has another session's board to name (`TaskBoardReach`).
+    const reaches = ledger.scope === "session";
     return defineCapability({
       name: capabilityName,
       // Compose the internal resource-declaring capability so any block that
       // lists `board.capability` also installs the durable collection.
       uses: [resourceCapability],
       fns: (ctx: BlockContext): TaskBoardCapabilityAccessor<TInput, TOutput> =>
-        buildTaskBoardAccessor<TInput, TOutput>(() =>
-          resolveResourceTaskCollection<TInput, TOutput>(ctx, {
-            boardName,
-            resourceKey,
-            collectionId,
-            ledger,
-          })
-        ),
+        reaches
+          ? Object.assign(accessorIn(ctx), {
+              at: (target: TaskBoardSessionTarget) => accessorIn(ctx, target.session),
+              acrossSessions: () => boardAcrossSessions<TInput, TOutput>(ctx, resourceKey, ledger),
+            } satisfies TaskBoardSessionReach<TInput, TOutput>)
+          : accessorIn(ctx),
     });
   }
 
@@ -305,4 +380,35 @@ export function createTaskBoardCapability<
         });
       }),
   });
+}
+
+/**
+ * A session-scoped board read across the owner's sessions, over
+ * `ctx.resources.acrossSessions()`: the engine's one query a page, owner join
+ * and admission, and in a view the owner's change topic. A row's key is
+ * `<collection prefix>/<task id>`, so `where.taskId` is the row's key filter,
+ * answered in the store's query.
+ */
+function boardAcrossSessions<TInput, TOutput>(
+  ctx: BlockContext,
+  resourceKey: string,
+  ledger: DefinedTaskCollection
+): TaskBoardAcrossSessions<TInput, TOutput> {
+  const prefix = getPatternPrefix(ledger.pattern);
+  return {
+    list: async (query) => {
+      const collection = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[resourceKey];
+      if (collection === undefined) {
+        throw new Error(`[task-board] this flow does not install the board's collection "${resourceKey}" in session scope.`);
+      }
+      const page = await collection.list({
+        ...(query?.after !== undefined ? { after: query.after } : {}),
+        ...(query?.where !== undefined ? { where: { key: `${prefix}/${query.where.taskId}` } } : {}),
+      });
+      return {
+        entries: page.entries.map((entry) => ({ session: entry.session, task: entry.value as unknown as Task<TInput, TOutput> })),
+        ...(page.next !== undefined ? { next: page.next } : {}),
+      };
+    },
+  };
 }

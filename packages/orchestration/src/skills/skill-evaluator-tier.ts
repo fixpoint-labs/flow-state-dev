@@ -19,7 +19,7 @@
 import { z } from "zod";
 import { handler, sequencer } from "@flow-state-dev/core";
 import type { EvaluatorDefinition } from "@flow-state-dev/core";
-import { resolveResourceCollection } from "../tasks";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { resolveSkillsCollection } from "./partition";
 import { listOfferedSkills } from "./skill-catalog";
 import {
@@ -53,7 +53,7 @@ export function createSkillEvaluatorTier(opts: SkillEvaluatorTierOptions) {
   const allowedSet = opts.allowed ? new Set(opts.allowed) : undefined;
   const blockName = opts.evaluator.name;
 
-  const offered = (ctx: Parameters<typeof resolveResourceCollection>[0]) =>
+  const offered = (ctx: BlockContext) =>
     listOfferedSkills(
       resolveSkillsCollection(ctx, opts.collectionKey),
       opts.maxSkillsInClassifier,
