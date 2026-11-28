@@ -50,7 +50,9 @@ earns its cost.
   plus the names the declaration passes, never the server's whole environment.
 - **The port** is free, picked by the host, and given to the command as `PORT`.
 - **The live checkout** is opt-in on the project's checkout mapping (FIX-1906) and on Kitchen
-  Sink's worktree helper. It takes the in-use lock on the checkout. FIX-2905's preview build
+  Sink's worktree helper. The opt-in names the one user allowed into it, read from the server-set
+  identity (BP-031); every other user in the org and tenant still gets a worktree. It takes the
+  in-use lock on the checkout, which stays a mutex, not the access check. FIX-2905's preview build
   refuses while it is held, and the session refuses while the checkout is on the preview branch.
   `host.remove` refuses a live checkout.
 - **No preview server.** FIX-2905 D1 chose one preview, served by the app already running.

@@ -39,7 +39,7 @@ The check reads the port and the process table, not the host's own listing.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workspace/host-owned-process/`, new · model-free, a tiny HTTP server as the declared command · run by the implementer at completion · verdict on the implementation PR |
-| **Signal** | The port answers after the turn that asked ends, and after a host restart; `--stop` closes it; removal closes it and no process of its group is left; a live-checkout session refuses while the primary is on the preview branch, and the preview build refuses while that session holds the checkout |
+| **Signal** | The port answers after the turn that asked ends, and after a host restart; `--stop` closes it; removal closes it and no process of its group is left; a live-checkout session refuses while the primary is on the preview branch; a second user's session in the same org gets a worktree and leaves the primary tree unchanged; and the preview build refuses while that session holds the checkout |
 | **Input** | A scratch repository with a worktree. A server that ignores SIGTERM must still be gone after removal |
 | **Anti-game** | Never the registry's answer: probe the port and the process group |
 | **Control that must fail** | `GOAL_CONTROL=no-stop`: removal skips the stop. Must FAIL on `stopped-before-removal`. Today's `main` fails on `outlives-turn` |
