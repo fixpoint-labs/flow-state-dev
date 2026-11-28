@@ -102,7 +102,7 @@ import { principalOwns, withRequestOrg, type Principal } from "./principal";
 import { resolveSessionKindRecord } from "./session-kind";
 import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { ownTaskOf, waitedByOf } from "../durability/wait-chain";
-import { createNamedSessionAt, isNamedReachable, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
+import { createNamedSessionAt, isReachableCollection, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
 import { createAcrossSessions } from "./across-sessions";
 import { changeTopicResource } from "../bus/owner-topic";
 
@@ -740,7 +740,7 @@ export async function createExecutionContext<
   // drops its session declarations below, since a user view reads them there.
   const acrossSessionConfigs: Record<string, ResourceCollectionConfig> = Object.create(null);
   for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
-    if (isNamedReachable(config)) acrossSessionConfigs[accessor] = config;
+    if (isReachableCollection(config)) acrossSessionConfigs[accessor] = config;
   }
 
   // FIX-2623: a user or org view has no session, so it installs none of the
@@ -3127,14 +3127,17 @@ export async function createExecutionContext<
     { scope: "user" as const, read: readUserResourceContent },
     { scope: "org" as const, read: readProjectResourceContent }
   ];
-  templateResolverRef.current = (ref: string): string | null => {
-    for (const { scope, read } of templateScopes) {
-      viewDependencies?.resource(scope, ref, { key: ref });
-      const content = read()[ref];
-      if (typeof content === "string") return content;
-    }
-    return null;
-  };
+  const resolveTemplateIn =
+    (scopes: typeof templateScopes) =>
+    (ref: string): string | null => {
+      for (const { scope, read } of scopes) {
+        viewDependencies?.resource(scope, ref, { key: ref });
+        const content = read()[ref];
+        if (typeof content === "string") return content;
+      }
+      return null;
+    };
+  templateResolverRef.current = resolveTemplateIn(templateScopes);
 
 
 
@@ -3618,7 +3621,8 @@ export async function createExecutionContext<
     makeLazyLoad,
     makeResourceChangeHandler,
     recordResourceLoad,
-    templateResolverRef,
+    // A named session's template looks there first, then in the run's user and org.
+    resolveTemplateOutsideSession: resolveTemplateIn(templateScopes.filter(({ scope }) => scope !== "session")),
     buildProjectedResourceContext
   });
   (flatResourcesRegistry as { at: unknown }).at = namedAt.at;

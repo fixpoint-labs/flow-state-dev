@@ -129,6 +129,16 @@ describe("defineResourceCollection", () => {
     ).toBe("filesChanged");
   });
 
+  it("a single resource takes the same wakeEntry option, on the same terms", () => {
+    expect(() => defineResource({ scope: "user", wakeEntry: "prefsChanged", stateSchema: z.object({}) })).toThrow(
+      "wakeEntry only on a session-scoped resource"
+    );
+    expect(() => defineResource({ scope: "session", wakeEntry: "", stateSchema: z.object({}) })).toThrow(
+      "wakeEntry only on a session-scoped resource"
+    );
+    expect(defineResource({ scope: "session", wakeEntry: "prefsChanged", stateSchema: z.object({}) }).wakeEntry).toBe("prefsChanged");
+  });
+
   it("allows sharedToLineage:true on session-scoped collections", () => {
     expect(() =>
       defineResourceCollection({
