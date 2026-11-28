@@ -179,3 +179,6 @@ export const APPS = [
 
 /** Every app's boot, for `pnpm wt:preview` (`fsdev worktrees --preview --boot`). */
 export const PREVIEW_BOOTS = APPS.flatMap((app) => (app.preview === undefined ? [] : [app.preview]));
+
+/** The apps the preview never boots, so its output can say they were not boot-checked. */
+export const PREVIEW_NOT_BOOTED = APPS.filter((app) => app.preview === undefined).map((app) => app.id);

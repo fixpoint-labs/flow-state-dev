@@ -141,11 +141,11 @@ function primaryOf(cwd: string): string {
   return listed.split("\n")[0]!.slice("worktree ".length);
 }
 
-/** The boots a module declares, as its `PREVIEW_BOOTS` export. */
-async function bootsFrom(path: string): Promise<PreviewBoot[]> {
-  const loaded = (await import(pathToFileURL(resolve(path)).href)) as { PREVIEW_BOOTS?: unknown };
+/** The boots a module declares, as its `PREVIEW_BOOTS` export, and the apps it names as never booted (`PREVIEW_NOT_BOOTED`). */
+async function bootsFrom(path: string): Promise<{ boots: PreviewBoot[]; notBooted: string[] }> {
+  const loaded = (await import(pathToFileURL(resolve(path)).href)) as { PREVIEW_BOOTS?: unknown; PREVIEW_NOT_BOOTED?: unknown };
   if (!Array.isArray(loaded.PREVIEW_BOOTS)) throw new Error(`${path} has no PREVIEW_BOOTS array to boot.`);
-  return loaded.PREVIEW_BOOTS as PreviewBoot[];
+  return { boots: loaded.PREVIEW_BOOTS as PreviewBoot[], notBooted: Array.isArray(loaded.PREVIEW_NOT_BOOTED) ? (loaded.PREVIEW_NOT_BOOTED as string[]) : [] };
 }
 
 /** The build's report, one line per fact, as the person reads it. */
@@ -229,6 +229,7 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       // The one proof of merged, as --remove-merged asks it: a merged branch is not in flight.
       const target = await mergeTarget(root, primary);
       const github = target.github === null ? null : { repository: target.github, ...(options.gh !== undefined ? { gh: options.gh } : {}) };
+      const declared = options.boot === undefined ? undefined : await bootsFrom(options.boot);
       const previewOptions: PreviewOptions = {
         host,
         primary,
@@ -236,7 +237,7 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
         user: options.user ?? userInfo().username,
         ...(options.base === undefined ? {} : { baseRef: options.base }),
         ...(options.checks === undefined ? {} : { checks: checkCommandsFrom(options.checks, "--checks") ?? [] }),
-        ...(options.boot === undefined ? {} : { boots: await bootsFrom(options.boot) }),
+        ...(declared === undefined ? {} : { boots: declared.boots }),
         ...(options.optIn === undefined ? {} : { optIn: options.optIn }),
         holder: `fsdev worktrees --preview (pid ${process.pid})`,
       };
@@ -247,6 +248,9 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       }
       const report = await buildPreview(previewOptions);
       console.log(options.json === true ? JSON.stringify(report, null, 2) : formatPreview(report));
+      if (options.json !== true && declared !== undefined && declared.notBooted.length > 0) {
+        console.log(`not boot-checked: ${declared.notBooted.join(", ")} (a boot would write what the running app reads)`);
+      }
       return EXIT_SUCCESS;
     }
     if (options.removeMerged === true) {
