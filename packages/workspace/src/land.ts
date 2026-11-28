@@ -657,11 +657,12 @@ async function openPullRequest(
   const where = ["--repo", repo];
   try {
     const ghCall = { gh, ghDir, ghEnv, where, pass: host.remotePass ?? HOST_REMOTE_PASS, repo };
-    if (movedFrom !== undefined && !(await refuseForeign(ghCall, target, movedFrom, left()))) {
-      // An `onlyExisting` landing pushes nothing unless an open pull request is found: it ends `pull-request-gone`.
-      if (request.onlyExisting !== true) await refuseExistingBranch(host, target, movedFrom, judged, remote.url, left);
-    }
-    return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, ghCall);
+    // A moved branch with none of the run's pull requests open from it may be someone else's: its push may only create it.
+    const ownPullRequestOpen = movedFrom !== undefined && (await refuseForeign(ghCall, target, movedFrom, left()));
+    const onlyNew = movedFrom !== undefined && !ownPullRequestOpen ? movedFrom : undefined;
+    // An `onlyExisting` landing pushes nothing unless an open pull request is found: it ends `pull-request-gone`.
+    if (onlyNew !== undefined && request.onlyExisting !== true) await refuseExistingBranch(host, target, onlyNew, judged, remote.url, left);
+    return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, ghCall, onlyNew);
   } finally {
     try {
       rmSync(ghDir, { recursive: true, force: true });
@@ -725,8 +726,9 @@ async function openPullRequestsFrom(
  * it, whatever base it asks for. Not knowing is refused too, before anything
  * is pushed.
  *
- * Returns whether one of the run's own pull requests is open from it: the
- * run pushed the branch, so it is the run's.
+ * Returns whether one of the run's own pull requests is open from it (every
+ * one listed is in `ownPullRequests`, and there is at least one): the run
+ * pushed the branch, so it is the run's.
  */
 async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, timeoutMs: number): Promise<boolean> {
   let listed: { open: Array<{ url: string }>; full: boolean };
@@ -767,9 +769,11 @@ async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, 
  * Refuse a landing from the branch the checkout is on, the run's own being
  * gone and no pull request of the run's open from it, when the pinned remote
  * already has that branch: it may be someone's work in progress, and a push
- * would add the run's commits to it. Nothing records a branch the run pushed
- * itself as the run's, so that is refused too. Not knowing is refused, before
- * anything is pushed.
+ * would add the run's commits to it, or open a pull request of someone's
+ * work the run never added to. Nothing records a branch the run pushed itself
+ * as the run's, so that is refused too. Not knowing is refused, before
+ * anything is pushed. The push then checks again (`onlyNew`): a look and a
+ * push are separate calls, and need not reach the same repository.
  */
 async function refuseExistingBranch(
   host: LandHost,
@@ -808,6 +812,7 @@ async function pushAndOpen(
   request: Extract<LandRequest, { kind: "pull-request" }>,
   left: () => number,
   gh: GhCall & { repo: string },
+  onlyNew?: string,
 ): Promise<Landed> {
   const landedAt = (url: string, existing = false): Landed => {
     const ref = pullRequestRefFromUrl(url)!;
@@ -861,7 +866,7 @@ async function pushAndOpen(
       `No pull request is open from "${target.branch}" into ${remote.base} any more, so nothing was pushed and none was opened. Its commits are still there.`,
     );
   }
-  await push(git, host, target, remote, judged, left);
+  await push(git, host, target, remote, judged, left, onlyNew);
 
   // `owner:branch` on GitHub's side.
   const head = `${gh.repo.split("/")[1]}:${target.branch}`;
@@ -1024,6 +1029,12 @@ async function remoteBranchHolds(
   }
 }
 
+// FIX-2992.
+/**
+ * Push the branch's tip to the pinned remote, never forced. With `onlyNew`
+ * (the run's own branch, gone), the push may only create the branch: one
+ * already on the remote is refused `foreign-branch`, checked by the push.
+ */
 async function push(
   git: Git,
   host: LandHost,
@@ -1031,6 +1042,7 @@ async function push(
   remote: { remoteName: string; url: string; base: string },
   judged: AllowedRemote,
   left: () => number,
+  onlyNew?: string,
 ): Promise<void> {
   const commit = await git(target.cwd, ["rev-parse", "--verify", `refs/heads/${target.branch}^{commit}`]);
   // Pushed from an empty repository of its own over the person's objects: the
@@ -1049,6 +1061,8 @@ async function push(
         "--receive-pack=git-receive-pack",
         "--quiet",
         "--no-verify",
+        // The lease is checked by the push itself, on whatever repository it reaches: an existing branch is left as it is.
+        ...(onlyNew === undefined ? [] : [`--force-with-lease=refs/heads/${target.branch}:`]),
         "--",
         judged.url,
         `${commit}:refs/heads/${target.branch}`,
@@ -1056,6 +1070,14 @@ async function push(
       { cwd: scratch, timeoutMs: left(), env: { ...isolated, GIT_ALLOW_PROTOCOL: judged.scheme, GIT_SSH_COMMAND: "ssh" }, pass: host.remotePass ?? HOST_REMOTE_PASS, gitCredentials: true },
     );
   } catch (error) {
+    if (onlyNew !== undefined && /stale info/.test(String((error as { stderr?: unknown })?.stderr ?? ""))) {
+      throw new WorkspaceRefusedError(
+        "foreign-branch",
+        `The run's branch "${onlyNew}" no longer exists, and "${target.branch}", the branch its checkout is on, already exists on ` +
+          `${redactRemote(remote.url)} with no pull request of this run's open from it. It may be someone else's work, so nothing was pushed to it. ` +
+          `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
+      );
+    }
     throw new WorkspaceRefusedError(
       "push-failed",
       `Pushing "${target.branch}" to ${redactRemote(remote.url)} failed: ${firstLine(error) ?? "git gave no reason"}. ` +

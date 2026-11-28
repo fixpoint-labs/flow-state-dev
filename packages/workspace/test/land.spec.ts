@@ -10,7 +10,7 @@
  */
 import { pullRequestKey } from "@flow-state-dev/core/harness";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError } from "../src/local-host";
@@ -626,19 +626,28 @@ describe("landing a run whose work moved off its branch", () => {
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
-  it("refuses, pushing nothing, when the remote can't be asked whether the branch its checkout is on exists there", async () => {
+  // The push itself checks the branch is new: global config can aim a separate look at another repository.
+  it("refuses, leaving the branch as it was, when global config sends the push somewhere other than a look would go", async () => {
+    const foreignTip = upstream.commit("teammates/wip", "theirs.txt", "someone else's work in progress\n");
     const { h, place } = await runWithCommit();
-    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
-    renameSync(upstream.bare, `${upstream.bare}.away`);
+    git(place.cwd, "fetch", "-q", "origin", "teammates/wip");
+    git(place.cwd, "checkout", "-q", "-b", "teammates/wip", "FETCH_HEAD");
+    writeFileSync(join(place.cwd, "more.txt"), "the run's work, on their branch\n");
+    git(place.cwd, "add", "more.txt");
+    git(place.cwd, "commit", "-q", "-m", "More");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+    // Reads go to an empty repository, which has no such branch; pushes go to the real one.
+    const decoy = createRemote("decoy");
+    const config = join(tempDir("land-global"), "gitconfig");
+    writeFileSync(config, `[url "${decoy.url}"]\n\tinsteadOf = ${upstream.url}\n[url "${upstream.url}"]\n\tpushInsteadOf = ${upstream.url}\n`);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", config);
+    // With the remote's name gone from the shared config, nothing compares its live URL to the pin.
+    git(repo, "remote", "remove", "origin");
 
-    try {
-      await expect(
-        h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
-      ).rejects.toMatchObject({ reason: "foreign-branch", message: expect.stringContaining("couldn't be asked") });
-    } finally {
-      renameSync(`${upstream.bare}.away`, upstream.bare);
-    }
-    expect(() => upstream.rev("refs/heads/short-name")).toThrow();
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({ reason: "foreign-branch" });
+    expect(upstream.rev("refs/heads/teammates/wip")).toBe(foreignTip);
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
