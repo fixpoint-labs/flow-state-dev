@@ -319,7 +319,8 @@ async function refuseUnrenamed(git: Git, target: LandTarget, branch: string): Pr
   );
 }
 
-type Git = (cwd: string, args: string[], env?: Record<string, string>) => Promise<string>;
+/** A git call: run in `cwd`, resolving with its trimmed output, rejecting on a non-zero exit. */
+export type Git = (cwd: string, args: string[], env?: Record<string, string>) => Promise<string>;
 
 /** The remote a push goes to, as {@link pushRemote} reads it. */
 type PushRemote = { remoteName: string; url: string; base: string };
@@ -431,13 +432,8 @@ async function merge(
     );
   }
   // From here every command runs in the person's checkout, whose config the run shares and can write:
-  // nothing in it that names a program is obeyed (`programsOff`). The overrides go through
-  // `GIT_CONFIG_COUNT`/`KEY`/`VALUE`, which keep a key and its value apart (a `-c key=value` splits a
-  // subsection holding `=`), and git reads those from 2.31 on: older, the merge is refused.
-  await requireGit(git, checkout, from);
-  const off = await programsOff(git, checkout, inherited);
-  const checkoutGit: Git = (cwd, args) => git(cwd, args, off);
-  const restoreGit: Git = (cwd, args) => hostRestoreGit(cwd, args, off);
+  // nothing in it that names a program is obeyed (`programsOff`).
+  const { checkoutGit, restoreGit } = await checkoutGits(git, hostRestoreGit, checkout, inherited, from);
   if ((await checkoutGit(checkout, ["status", "--porcelain", "--untracked-files=no"])) !== "") {
     throw new WorkspaceRefusedError(
       "checkout-dirty",
@@ -447,10 +443,7 @@ async function merge(
   }
   // The person's own unfinished merge, rebase, cherry-pick or revert is theirs: refuse before
   // starting, so every merge state this function aborts or resets below is one it began.
-  const busy: string[] = [];
-  for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply"]) {
-    if (existsSync(await checkoutGit(checkout, ["rev-parse", "--path-format=absolute", "--git-path", name]))) busy.push(name);
-  }
+  const busy = await operationsInProgress(checkoutGit, checkout);
   if (busy.length > 0) {
     throw new WorkspaceRefusedError(
       "checkout-busy",
@@ -458,43 +451,149 @@ async function merge(
         `Finish or abort it, then try again. The run's commits are still on "${from}".`,
     );
   }
-  const fromCommit = await checkoutGit(checkout, ["rev-parse", "--verify", `refs/heads/${from}^{commit}`]);
-  const before = await checkoutGit(checkout, ["rev-parse", "--verify", "HEAD"]);
+  const merged = await mergeInCheckout(checkoutGit, restoreGit, checkout, from, {
+    notRestored: (before, error) => notRestored(checkout, base, from, before, error),
+  });
+  if (merged.kind === "conflict") {
+    throw new WorkspaceRefusedError(
+      "merge-conflict",
+      `Merging "${from}" into "${base}" conflicts in ${merged.files.join(", ")}, so it was stopped and nothing changed in ${checkout}. ` +
+        `Nothing was resolved for you: merge it by hand, or open a pull request instead.`,
+    );
+  }
+  if (merged.kind === "failed") {
+    throw new WorkspaceRefusedError(
+      "merge-failed",
+      merged.error === null
+        ? `Merging "${from}" into "${base}" in ${checkout} didn't commit it, so it didn't land. ` +
+            `Nothing changed in that checkout. The run's commits are still on "${from}".`
+        : `Merging "${from}" into "${base}" in ${checkout} failed: ` +
+            ((merged.error as { killed?: unknown }).killed === true ? "it ran out of the landing's time" : (firstLine(merged.error) ?? "git gave no reason")) +
+            `. Nothing changed in that checkout. The run's commits are still on "${from}".`,
+    );
+  }
+  return { kind: "merge", branch: base, commit: merged.commit, checkout, from };
+}
+
+/**
+ * The git calls for work in a person's checkout: `git` and `restoreGit` with
+ * {@link programsOff}'s overrides, after {@link requireGit}. The overrides go
+ * through `GIT_CONFIG_COUNT`/`KEY`/`VALUE`, which keep a key and its value
+ * apart (a `-c key=value` splits a subsection holding `=`), and git reads
+ * those from 2.31 on: older, this refuses.
+ *
+ * @param from The branch being merged, which a refusal names.
+ */
+export async function checkoutGits(
+  git: Git,
+  hostRestoreGit: Git,
+  checkout: string,
+  inherited: Record<string, string | undefined>,
+  from: string,
+): Promise<{ checkoutGit: Git; restoreGit: Git }> {
+  await requireGit(git, checkout, from);
+  const off = await programsOff(git, checkout, inherited);
+  return { checkoutGit: (cwd, args) => git(cwd, args, off), restoreGit: (cwd, args) => hostRestoreGit(cwd, args, off) };
+}
+
+/** The merge, rebase, cherry-pick or revert `checkout` is in the middle of, by the state files git keeps; none is `[]`. */
+export async function operationsInProgress(git: Git, checkout: string): Promise<string[]> {
+  const busy: string[] = [];
+  for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply"]) {
+    if (existsSync(await git(checkout, ["rev-parse", "--path-format=absolute", "--git-path", name]))) busy.push(name);
+  }
+  return busy;
+}
+
+/** What {@link mergeInCheckout} did. Every kind but `merged` left the checkout as it was. */
+export type CheckoutMerge =
+  | { kind: "merged"; commit: string }
+  | { kind: "conflict"; files: string[] }
+  /** `error` is what git raised, or `null` when it exited 0 and the branch is still not in HEAD. */
+  | { kind: "failed"; error: unknown };
+
+/** The files merging `fromCommit` into HEAD conflicts in, from `merge-tree` (which writes nothing to the checkout); none when it can't say. */
+async function conflictedPaths(git: Git, checkout: string, fromCommit: string): Promise<string[]> {
+  try {
+    await git(checkout, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", fromCommit]);
+    return [];
+  } catch (error) {
+    // Exit 1 is a conflict: the tree's id, then one conflicted file per line.
+    return String((error as { stdout?: unknown }).stdout ?? "").split("\n").slice(1).filter(Boolean);
+  }
+}
+
+/**
+ * Merge `from` into the branch `checkout` has checked out, committed and never
+ * squashed, with an ignored file in the checkout refused rather than
+ * overwritten. A conflict is never resolved here: the merge is aborted and the
+ * checkout put back, and the conflicting files are named from the index's
+ * unmerged entries, not from git's wording. Uncommitted changes the merge
+ * doesn't touch stay; git refuses a merge that would overwrite one.
+ *
+ * `git` and `restoreGit` are {@link checkoutGits}'s. The caller has refused a
+ * checkout in the middle of another operation ({@link operationsInProgress}).
+ *
+ * @param options.noFastForward Always make a merge commit.
+ * @param options.replayResolutions When git's recorded resolutions (`rerere`)
+ *   staged every conflicted file, and this answers that what they staged is
+ *   the caller's own (the recorded resolutions are shared with every worktree,
+ *   which can plant one), commit the merge rather than abort it.
+ * @param options.notRestored The error to throw when the checkout can't be put back at `before`.
+ */
+export async function mergeInCheckout(
+  git: Git,
+  restoreGit: Git,
+  checkout: string,
+  from: string,
+  options: { noFastForward?: boolean; replayResolutions?: (fromCommit: string, files: string[]) => Promise<boolean>; notRestored: (before: string, error: unknown) => Error },
+): Promise<CheckoutMerge> {
+  const fromCommit = await git(checkout, ["rev-parse", "--verify", `refs/heads/${from}^{commit}`]);
+  const before = await git(checkout, ["rev-parse", "--verify", "HEAD"]);
+  const changes = await git(checkout, ["status", "--porcelain", "--untracked-files=no"]);
   try {
     // Explicit, so `merge.ff`/`branch.<base>.mergeOptions` can't make it a squash or leave it uncommitted,
     // and an ignored file in the checkout is refused, not overwritten.
-    await checkoutGit(checkout, ["merge", "--no-edit", "--quiet", "--commit", "--no-squash", "--no-overwrite-ignore", from]);
+    await git(checkout, [
+      "merge",
+      "--no-edit",
+      "--quiet",
+      "--commit",
+      "--no-squash",
+      "--no-overwrite-ignore",
+      ...(options.noFastForward === true ? ["--no-ff"] : []),
+      from,
+    ]);
   } catch (error) {
     // The index's unmerged entries, not git's wording: `<mode> <object> <stage>\t<path>` per stage.
-    // Read and undone on their own time: the merge may have failed by running out the landing's.
+    // Read and undone on their own time: the merge may have failed by running out the caller's.
     const unmerged = await restoreGit(checkout, ["ls-files", "--unmerged"]).catch(() => "");
-    if (!(await restore(restoreGit, checkout, before))) throw notRestored(checkout, base, from, before, error);
-    if (unmerged !== "") {
-      const files = [...new Set(unmerged.split("\n").map((line) => line.slice(line.indexOf("\t") + 1)))];
-      throw new WorkspaceRefusedError(
-        "merge-conflict",
-        `Merging "${from}" into "${base}" conflicts in ${files.join(", ")}, so it was stopped and nothing changed in ${checkout}. ` +
-          `Nothing was resolved for you: merge it by hand, or open a pull request instead.`,
-      );
+    // A conflict git's recorded resolutions staged leaves no unmerged entry, and rerere forgets it:
+    // its files are the ones the same merge, done again in memory, conflicts in.
+    const staged =
+      options.replayResolutions !== undefined &&
+      unmerged === "" &&
+      existsSync(await restoreGit(checkout, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]).catch(() => ""))
+        ? await conflictedPaths(restoreGit, checkout, fromCommit)
+        : [];
+    const replayed =
+      staged.length > 0 &&
+      (await options.replayResolutions!(fromCommit, staged).catch(() => false)) &&
+      (await git(checkout, ["commit", "--no-edit", "--quiet"]).then(() => true, () => false));
+    if (!replayed) {
+      if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, error);
+      if (unmerged !== "") return { kind: "conflict", files: [...new Set(unmerged.split("\n").map((line) => line.slice(line.indexOf("\t") + 1)))] };
+      if (staged.length > 0) return { kind: "conflict", files: staged };
+      return { kind: "failed", error };
     }
-    throw new WorkspaceRefusedError(
-      "merge-failed",
-      `Merging "${from}" into "${base}" in ${checkout} failed: ` +
-        ((error as { killed?: unknown }).killed === true ? "it ran out of the landing's time" : (firstLine(error) ?? "git gave no reason")) +
-        `. Nothing changed in that checkout. The run's commits are still on "${from}".`,
-    );
   }
-  const commit = await checkoutGit(checkout, ["rev-parse", "HEAD"]);
-  // Success means the run's commit is on the base now, whatever git printed.
-  if (!(await checkoutGit(checkout, ["merge-base", "--is-ancestor", fromCommit, commit]).then(() => true, () => false))) {
-    if (!(await restore(restoreGit, checkout, before))) throw notRestored(checkout, base, from, before, null);
-    throw new WorkspaceRefusedError(
-      "merge-failed",
-      `Merging "${from}" into "${base}" in ${checkout} didn't commit it, so it didn't land. ` +
-        `Nothing changed in that checkout. The run's commits are still on "${from}".`,
-    );
+  const commit = await git(checkout, ["rev-parse", "HEAD"]);
+  // Success means `from`'s commit is in HEAD now, whatever git printed.
+  if (!(await git(checkout, ["merge-base", "--is-ancestor", fromCommit, commit]).then(() => true, () => false))) {
+    if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, null);
+    return { kind: "failed", error: null };
   }
-  return { kind: "merge", branch: base, commit, checkout, from };
+  return { kind: "merged", commit };
 }
 
 /**
@@ -564,23 +663,24 @@ async function programsOff(git: Git, cwd: string, inherited: Record<string, stri
 }
 
 /**
- * Put `checkout` back at `before` after a merge this landing started: abort
+ * Put `checkout` back at `before` after a merge it started: abort
  * the merge it left, reset what it staged or committed, then check. `true`
  * only when there is no merge in progress, HEAD is `before` and nothing is
- * staged. `reset --merge` refuses rather than lose a change the merge didn't
- * make; the checkout was clean before it.
+ * staged beyond `changes`, the tracked changes `git status --porcelain` showed
+ * before the merge (none, for a landing). `reset --merge` refuses rather than
+ * lose a change the merge didn't make.
  */
-async function restore(git: Git, checkout: string, before: string): Promise<boolean> {
+async function restore(git: Git, checkout: string, before: string, changes: string): Promise<boolean> {
   const mergeHead = async () => existsSync(await git(checkout, ["rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]));
   try {
     if (await mergeHead()) await git(checkout, ["merge", "--abort"]).catch(() => undefined);
-    if ((await git(checkout, ["rev-parse", "HEAD"])) !== before || (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) !== "") {
+    if ((await git(checkout, ["rev-parse", "HEAD"])) !== before || (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) !== changes) {
       await git(checkout, ["reset", "--quiet", "--merge", before]);
     }
     return (
       !(await mergeHead()) &&
       (await git(checkout, ["rev-parse", "HEAD"])) === before &&
-      (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) === ""
+      (await git(checkout, ["status", "--porcelain", "--untracked-files=no"])) === changes
     );
   } catch {
     return false;
@@ -622,7 +722,7 @@ function pushRemote(pins: KeptFetchPins | undefined, resolved: Base): PushRemote
 }
 
 /** `gh`'s `--repo` for a GitHub URL (`host/owner/name`), or `undefined` when it isn't one. */
-function repoOf(url: string): string | undefined {
+export function repoOf(url: string): string | undefined {
   const scp = /^(?:[^@/]+@)?([^:/]+):([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url);
   if (scp !== null && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return `${scp[1]}/${scp[2]}/${scp[3]}`;
   try {

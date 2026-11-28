@@ -1,7 +1,8 @@
 /**
  * Goal check — name a session: a block in one session reads, lists and writes
  * another of its owner's sessions' resources by naming it,
- * `ctx.resources.at({ session }).<name>` (FIX-2942). The rows, the assertions
+ * `ctx.resources.at({ session }).<name>`, its collections and its single
+ * resources alike (FIX-2942). The rows, the assertions
  * and what each control fails are in goal.md.
  *
  * **Model-free.** A real `createFlowState` host on in-memory stores, its door
@@ -22,7 +23,7 @@ import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
+import { defineFlow, defineResource, defineResourceCollection, handler } from "@flow-state-dev/core";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import type { InboundTransportHost } from "@flow-state-dev/engine/host";
@@ -107,8 +108,10 @@ const row = z.object({ text: z.string() });
 const notes = defineResourceCollection({ pattern: "notes/*", scope: "session", stateSchema: row, client: {} });
 /** An inbox whose writes from another session start a turn of `inboxChanged` there. */
 const inbox = defineResourceCollection({ pattern: "inbox/*", scope: "session", stateSchema: row, wakeEntry: "inboxChanged" });
+/** A single resource every flow declares: each session has its own state and content. */
+const prefs = defineResource({ scope: "session", stateSchema: z.object({ theme: z.string().default("light") }), client: {} });
 
-type Verb = "read" | "list" | "write" | "burst";
+type Verb = "read" | "list" | "write" | "burst" | "read-single" | "write-single";
 /** What each `probe` run got back, in order: the block's own answer, as bytes. */
 const answers: string[] = [];
 /** Each turn of `inboxChanged`: the session it ran in and how many rows it read. */
@@ -116,7 +119,7 @@ const turns: Array<{ session: string; rows: number }> = [];
 
 const probe = handler({
   name: "name-a-session-probe",
-  inputSchema: z.object({ target: z.string(), verb: z.enum(["read", "list", "write", "burst"]), text: z.string().optional() }),
+  inputSchema: z.object({ target: z.string(), verb: z.enum(["read", "list", "write", "burst", "read-single", "write-single"]), text: z.string().optional() }),
   outputSchema: z.object({}),
   execute: async ({ target, verb, text }, ctx) => {
     const named = (ctx.resources as any).at({ session: target });
@@ -127,6 +130,12 @@ const probe = handler({
       burst: async () => {
         for (let i = 0; i < BURST; i += 1) await named.inbox.create(`m${i}`, { text: `ending ${i}` });
         return BURST;
+      },
+      "read-single": async () => ({ theme: (await named.prefs.readState()).theme, content: await named.prefs.readContent() }),
+      "write-single": async () => {
+        await named.prefs.patchState({ theme: text ?? "dark" });
+        await named.prefs.writeContent(`set by ${ctx.session.identity.id}`);
+        return (await named.prefs.readState()).theme;
       }
     };
     try {
@@ -144,6 +153,7 @@ const seed = handler({
   outputSchema: z.object({}),
   execute: async ({ text }, ctx) => {
     await (ctx.resources as any).notes.create("n1", { text });
+    await (ctx.resources as any).prefs.patchState({ theme: text });
     return {};
   }
 });
@@ -164,13 +174,13 @@ const inboxChanged = handler({
 
 const actions = { probe, seed };
 const internal = { actions: { probe: { block: probe }, inboxChanged: { block: inboxChanged } } };
-const alpha = defineFlow({ kind: "alpha", actions, internal, resources: { notes, inbox } })();
-const beta = defineFlow({ kind: "beta", actions, internal, resources: { notes, inbox } })();
+const alpha = defineFlow({ kind: "alpha", actions, internal, resources: { notes, inbox, prefs } })();
+const beta = defineFlow({ kind: "beta", actions, internal, resources: { notes, inbox, prefs } })();
 /** A flow with a resolver of its own: a principal from the host's door is not one it produced. */
 const vault = defineFlow({
   kind: "vault",
   actions,
-  resources: { notes, inbox },
+  resources: { notes, inbox, prefs },
   authentication: {
     resolvePrincipal: (context: { request?: Request }) => {
       const user = context.request?.headers.get("x-verified-user");
@@ -287,11 +297,17 @@ async function boot() {
       "absent"
     );
     await stores.resourceState.set("session", key, "notes/n1", { text: `planted ${id}` } as never, "any");
+    await stores.resourceState.set("session", key, "prefs", { theme: `planted ${id}` } as never, "any");
   };
   /** The stored rows of `sessionId`'s notes. */
   const storedNotes = async (sessionId: string) =>
     Object.values(await stores.resourceState.getByPrefix("session", sessionId, "notes/")).map((r) => (r.state as { text: string }).text).sort();
-  return { runAt, reach, reachFromDelivery, reachAsMachine, hear, plant, storedNotes, dispose: () => state.dispose() };
+  /** The stored state and content of `sessionId`'s prefs. */
+  const storedPrefs = async (sessionId: string) => ({
+    theme: ((await stores.resourceState.get("session", sessionId, "prefs"))?.state as { theme?: string } | undefined)?.theme ?? null,
+    content: (await stores.content.get("session", sessionId, "prefs")) ?? null
+  });
+  return { runAt, reach, reachFromDelivery, reachAsMachine, hear, plant, storedNotes, storedPrefs, dispose: () => state.dispose() };
 }
 
 // ── the rows ────────────────────────────────────────────────────────────────
@@ -343,6 +359,24 @@ await runGoal(async (failures, tell) => {
       evidence.push(`burst: ${BURST} writes, ${inB.length} turn(s) of inboxChanged in b, reading ${inB[0]?.rows ?? 0} rows`);
     }
 
+    // single · B's single resource read and written through the async handle, by alpha's definition; B's own run reads the write.
+    {
+      const read = await env.reach("b", "read-single");
+      if (read !== ok({ theme: "theirs", content: null })) failures.push(`single:read · read ${read}`);
+      const onB = env.hear("b");
+      const onA = env.hear("a");
+      const wrote = await env.reach("b", "write-single", "a");
+      if (wrote !== ok("dark")) failures.push(`single:write · wrote ${wrote}`);
+      const own = await env.reach("b", "read-single", "b", "beta");
+      if (own !== ok({ theme: "dark", content: "set by a" })) failures.push(`single:write · B's own run reads ${own}`);
+      const mine = await env.storedPrefs("a");
+      if (mine.theme !== "mine" || mine.content !== null) failures.push(`single:write · A's own prefs became ${JSON.stringify(mine)}`);
+      // One notice for the state write and one for the content write, each on B's topic.
+      if (onB.length !== 2) failures.push(`single:one-notice-per-write · B's topic heard ${onB.length} notices for two writes`);
+      if (onA.length !== 0) failures.push(`single:one-notice-per-write · A's topic heard ${onA.length} of B's writes`);
+      evidence.push(`single: read ${read}, wrote ${wrote}, B's own run read ${own}; B heard ${onB.length}, A heard ${onA.length}`);
+    }
+
     // refusal · each case answers read, list and write exactly as an id nobody holds, and nothing lands.
     {
       const verbs = tell.over("refusal · verbs", ["read", "list", "write"] as const);
@@ -375,9 +409,40 @@ await runGoal(async (failures, tell) => {
       evidence.push(`refusal: ${cases.length} cases and a machine's run, ${verbs.length} verbs each, answered ${unknown.read}`);
     }
 
+    // single · each refusal case answers a single resource's read and write exactly as an id nobody holds, and nothing lands.
+    {
+      const verbs = tell.over("single · verbs", ["read-single", "write-single"] as const);
+      const unknown: Record<string, string> = {};
+      for (const verb of verbs) unknown[verb] = await env.reach(UNKNOWN, verb);
+      if (!unknown["read-single"]!.includes("SessionNotFoundError")) failures.push(`single · an unknown id read as ${unknown["read-single"]}`);
+      const cases: Array<[string, string, string]> = [
+        ["other-user", "bob-s", "bob's"],
+        ["other-org", "other-org", "elsewhere"],
+        ["other-tenant", "other-tenant", "planted other-tenant"],
+        ["no-org", "no-org", "planted no-org"],
+        ["own-resolver", "vault-s", "vaulted"]
+      ];
+      for (const [name, target] of tell.over("single · cases", cases)) {
+        for (const verb of verbs) {
+          const got = await env.reach(target, verb);
+          if (got !== unknown[verb]) failures.push(`single:${name} · ${verb} answered ${got.slice(0, 160)}, an unknown id ${unknown[verb]}`);
+        }
+      }
+      for (const verb of verbs) {
+        const got = await env.reachAsMachine("b", verb);
+        const missing = await env.reachAsMachine(UNKNOWN, verb);
+        if (got !== missing) failures.push(`single:machine · ${verb} answered ${got.slice(0, 160)}, an unknown id ${missing}`);
+      }
+      for (const [, target, seeded] of cases) {
+        const stored = await env.storedPrefs(target);
+        if (stored.theme !== seeded || stored.content !== null) failures.push(`single · ${target}'s prefs hold ${JSON.stringify(stored)} after the refused writes`);
+      }
+      evidence.push(`single refusal: ${cases.length} cases and a machine's run, ${verbs.length} verbs each, answered ${unknown["read-single"]}`);
+    }
+
     // webhook · an owner run a delivery fired is refused alike on every verb, naming the rule; its own session is its own.
     {
-      const verbs = tell.over("webhook · verbs", ["read", "list", "write"] as const);
+      const verbs = tell.over("webhook · verbs", ["read", "list", "write", "read-single", "write-single"] as const);
       const said = new Set<string>();
       for (const verb of verbs) {
         const got = await env.reachFromDelivery("b", verb);
@@ -392,6 +457,8 @@ await runGoal(async (failures, tell) => {
       if (own !== ok(["mine"])) failures.push(`webhook:own-session · its own session listed ${own}`);
       const rowsInB = await env.storedNotes("b");
       if (rowsInB.length !== 2) failures.push(`webhook:the-owner-run-is-refused · b holds ${JSON.stringify(rowsInB)} after the refused write`);
+      const prefsInB = await env.storedPrefs("b");
+      if (prefsInB.theme !== "dark" || prefsInB.content !== "set by a") failures.push(`webhook:the-owner-run-is-refused · b's prefs hold ${JSON.stringify(prefsInB)} after the refused write`);
       evidence.push(`webhook: refused with ${[...said][0]}`);
     }
 
