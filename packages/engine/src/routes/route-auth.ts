@@ -23,11 +23,7 @@ import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { PrincipalResolutionError } from "../transports/errors";
 import { isDefaultBodyUserIdPrincipalResolver } from "../transports/auth/defaultBodyUserIdPrincipalResolver";
 import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import {
-  isOrgAttributed,
-  UnattributedOrgError,
-  type OrgAttributedRecord
-} from "../context/org-attribution";
+import { isOrgAttributed, type OrgAttributedRecord } from "../context/org-attribution";
 import { sessionKeyOfBlobOwner, userBlobKeeper } from "../blobs/attachments";
 import type { BlobUploader } from "../blobs/types";
 import { resolveSessionStorageKey, toBareSessionId } from "../stores/scope-keys";
@@ -35,6 +31,7 @@ import {
   jsonResponse,
   loadTenantSession,
   refuseUnattributedRecord,
+  unattributedOrgResponse,
   unknownBlobResponse,
   unknownRequestResponse,
   unknownRequestStreamResponse,
@@ -341,13 +338,7 @@ function ownerFlowOf(
   // be authenticated against the right resolver before the refusal is spent
   // on them (see `pendingDenial` in `authorizeManagementRoute`).
   if (!isOrgAttributed(record)) {
-    return {
-      flow,
-      denied: jsonResponse(409, {
-        error: "migration-required",
-        message: new UnattributedOrgError("this route").message
-      })
-    };
+    return { flow, denied: unattributedOrgResponse() };
   }
   if (owner.ok || write !== undefined) return { flow };
   const denied = refuseUnattributedRecord(ctx.registry, record);

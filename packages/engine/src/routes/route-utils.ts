@@ -225,6 +225,27 @@ export function callerReachesRequest(
 }
 
 /**
+ * The `409 migration-required` for a request record stored before
+ * organizations were required, or `undefined` for one that names its
+ * organization. Each request route asks it right after
+ * {@link callerReachesRequest}: where some flow authenticates, the route guard
+ * has refused such a record already, but where nothing does the guard checks
+ * nothing, and this is the refusal. Its session's organization is never read
+ * for it: nothing says which incarnation of the session wrote it.
+ */
+export function unattributedRequestResponse(record: OrgAttributedRecord): Response | undefined {
+  return isOrgAttributed(record) ? undefined : unattributedOrgResponse();
+}
+
+/** The `409 migration-required` body for a record with no organization. */
+export function unattributedOrgResponse(): Response {
+  return jsonResponse(409, {
+    error: "migration-required",
+    message: new UnattributedOrgError("this route").message
+  });
+}
+
+/**
  * Whether `session`, a handler's own read of the session its route addresses,
  * is the session the owner check admitted the caller to
  * (`RouteAuthResult.session`). The check found none (`null`): then no session
@@ -792,11 +813,6 @@ export function refuseUnattributedRecord(
   if (!owner.ok && owner.reason === "migration-required") {
     return jsonResponse(409, { error: "migration-required", message: owner.detail });
   }
-  if (!isOrgAttributed(record)) {
-    return jsonResponse(409, {
-      error: "migration-required",
-      message: new UnattributedOrgError("this route").message
-    });
-  }
+  if (!isOrgAttributed(record)) return unattributedOrgResponse();
   return undefined;
 }

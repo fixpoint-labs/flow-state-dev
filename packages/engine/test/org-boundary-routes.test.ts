@@ -502,6 +502,62 @@ describe("C4 · the organization boundary on the management surface", () => {
       expect(((await abort.json()) as { error?: string }).error).toBe("migration-required");
       expect((await stores.request.get("r-old"))?.status).toBe("interrupted");
     });
+
+    // An app where every flow is on the default resolver: the route guard
+    // checks nothing and no principal reaches the handlers, so each request
+    // route and listing has to refuse a pre-org record on its own.
+    it("refuses a pre-org request on every request route and listing of an app where nothing authenticates", async () => {
+      const { router, stores } = buildRouter([openFlow()]);
+      await seedSession(stores, { id: "s-old", flowKind: "open", userId: "u1", orgId: DEFAULT_ORG_ID });
+      await seedRequest(stores, { id: "r-old", flowKind: "open", userId: "u1", sessionId: "s-old", status: "interrupted" });
+      await seedRequest(stores, { id: "r-new", flowKind: "open", userId: "u1", orgId: DEFAULT_ORG_ID, sessionId: "s-old", status: "interrupted" });
+      const now = Date.now();
+      for (const [requestId, orgId] of [["r-old", undefined], ["r-new", DEFAULT_ORG_ID]] as const) {
+        await stores.activeRequests.register({
+          requestId, flowKind: "open", flowId: "open", actionName: "run", sessionId: "s-old", userId: "u1",
+          ...(orgId === undefined ? {} : { orgId }), source: "http", startedAt: now, lastHeartbeatAt: now
+        });
+      }
+      const stored = await stores.request.get("r-old");
+      const send = (method: "GET" | "POST", path: string[], body?: unknown) =>
+        router[method](
+          new Request(`http://localhost/api/flows/${path.join("/")}`, {
+            method,
+            headers: { "content-type": "application/json" },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) })
+          }),
+          { params: { path } }
+        );
+
+      // The attributed request beside it is served, so each route reaches the record.
+      expect((await send("GET", ["open", "requests", "r-new", "status"])).status).toBe(200);
+      const routes: Array<[string, () => Promise<Response>]> = [
+        ["status", () => send("GET", ["open", "requests", "r-old", "status"])],
+        ["stream", () => send("GET", ["open", "requests", "r-old", "stream"])],
+        ["abort", () => send("POST", ["open", "requests", "r-old", "abort"])],
+        ["retry", () => send("POST", ["open", "sessions", "s-old", "requests", "r-old", "retry"], {})],
+        ["continue", () => send("POST", ["open", "sessions", "s-old", "requests", "r-old", "continue"], {})],
+        ["resume", () => send("POST", ["open", "requests", "r-old", "resume"], { suspensionId: "s1", action: "approve" })],
+        ["answer", () => send("POST", ["open", "requests", "r-old", "answer"], { suspensionId: "s1", action: "approve" })]
+      ];
+      const answers: Array<{ name: string; status: number; error?: string }> = [];
+      for (const [name, route] of routes) {
+        const response = await route();
+        const text = await response.text();
+        answers.push({ name, status: response.status, error: text.startsWith("{") ? (JSON.parse(text) as { error?: string }).error : undefined });
+      }
+      expect(answers).toEqual(routes.map(([name]) => ({ name, status: 409, error: "migration-required" })));
+      expect(await stores.request.get("r-old")).toEqual(stored);
+
+      const active = (await (await send("GET", ["active-requests"])).json()) as { entries: { requestId: string }[] };
+      const interrupted = (await (await send("GET", ["users", "u1", "interrupted-requests"])).json()) as {
+        interrupted: { requestId: string }[];
+      };
+      expect({
+        active: active.entries.map((r) => r.requestId).sort(),
+        interrupted: interrupted.interrupted.map((r) => r.requestId).sort()
+      }).toEqual({ active: ["r-new"], interrupted: ["r-new"] });
+    });
   });
 
   describe("BR-8/BR-13 · the sweep that mutates", () => {

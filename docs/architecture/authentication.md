@@ -162,7 +162,9 @@ runs, wakes, schedules and webhooks carry it unchanged (the envelope, the
   answer) and from an action that reuses its id: the HTTP action route keeps
   the owner's id and the request-id claim refuses it (`assertRequestOwner`,
   `UnattributedOrgError`), with nothing written. Anyone else gets the
-  unknown-id answer, and the request listings withhold it. No migration is
+  unknown-id answer, and the request listings withhold it. Where nothing
+  authenticates, the guard checks nothing, so each request route and listing
+  refuses it itself (`unattributedRequestResponse`). No migration is
   built; such data is reset.
 
 ---
