@@ -766,11 +766,15 @@ function hasStartable(collection: TaskCollectionRef, id?: string, heldToo = fals
 }
 
 /**
- * A touch that starts what the board owes: the pass, when a row is startable
- * now (a follow-up whose session just freed included). Never fails the caller.
+ * A task's ending, heard on its board: the pass, when a row is startable now
+ * (a follow-up whose session just freed included). Never fails the caller.
+ *
+ * A write's trigger, not a touch: the ending was written in the task's own
+ * session, after a pass running here may have read the board, so it must not
+ * be skipped while that pass runs.
  */
 export async function wakeIfStartable(ctx: BlockContext, collection: TaskCollectionRef): Promise<void> {
-  if (hasStartable(collection)) await triggerPass(ctx, { touch: true });
+  if (hasStartable(collection)) await triggerPass(ctx);
 }
 
 // FIX-2078.

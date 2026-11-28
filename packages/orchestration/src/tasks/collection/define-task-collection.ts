@@ -216,6 +216,12 @@ export function defineTaskCollection<
     ...(options.maxInstances !== undefined
       ? { maxInstances: options.maxInstances }
       : {}),
+    // A board kept per session is loaded on its first read, not when a request
+    // starts: a run reads the board when it first uses it, so a write that
+    // lands between the request's start and that read is in what it reads. A
+    // board that skips a trigger while the run it sent has not yet started
+    // relies on that: the run it is skipped behind reads the write.
+    ...(options.scope === "session" ? { prefetchMode: "lazy" as const } : {}),
   });
 
   return Object.assign(collection, {

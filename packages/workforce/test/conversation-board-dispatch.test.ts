@@ -371,6 +371,37 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
     }
   });
 
+  it("starts a retried row whose write landed while the pass a touch sent was still starting", async () => {
+    let release!: () => void;
+    const busy = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const host = bootBoardHost({ holds: new Map([["busy", busy]]) });
+    try {
+      const conv = await host.conversation("alice", "pm");
+      const filing = await host.filingOf("alice", conv);
+      const base = (id: string, createdAt: number) =>
+        ({ ...recorded(id, "eng.tasker", id), filer: { sessionId: conv }, attempts: 1, startedAt: createdAt, createdAt, updatedAt: createdAt }) as Task;
+      // A dead run's row: the retry's own touch of the board sends a pass for it, before the retry writes.
+      // Its rerun holds, so no ending of it sends another pass.
+      await host.writeRow("alice", filing, { ...base("task_dead", 1000), goal: "[hold:busy] task_dead", session: "ongoing", status: "in_progress", claimedBy: "conversation-tasks", leaseUntil: Date.now() - 1_000 } as Task);
+      // In a session of its own, so nothing on the board holds it back once retried.
+      await host.writeRow("alice", filing, { ...base("task_retried", 2000), session: "new", status: "cancelled", completedAt: 2000 } as Task);
+
+      expect(await act(host, conv, "retryTask_tasks", { id: "task_retried" })).toEqual({ ok: true });
+      // The retry's trigger is skipped behind that pass, so the pass must read the board after the retry wrote it.
+      for (let i = 0; i < 300 && (await host.row("alice", filing, "task_retried"))?.status !== "completed"; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(await host.row("alice", filing, "task_retried")).toMatchObject({ status: "completed", attempts: 2 });
+      release();
+      await host.settled();
+    } finally {
+      release();
+      await host.dispose();
+    }
+  });
+
   it("runs two retried tasks of one ongoing session in turn, neither waiting on the other forever", async () => {
     let release!: () => void;
     const busy = new Promise<void>((resolve) => {
