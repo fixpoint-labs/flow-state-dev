@@ -23,7 +23,7 @@
  * remove. Each folder's path is rebuilt from its entry with `scopeFolder`, so
  * the sweep removes exactly what a request with that key would have used.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { onRequestEnded } from "@flow-state-dev/core/internal";
@@ -45,6 +45,9 @@ import {
  * it removes the folder.
  */
 const LEASE_BOUNDS: LockBounds = { waitMs: 60_000, pollMs: 50, staleAfterMs: 60_000, heartbeatMs: 10_000 };
+
+/** The sweep holds a lease only while it removes one folder, so it never refreshes it. */
+const SWEEP_BOUNDS: LockBounds = { waitMs: 0, pollMs: 50, staleAfterMs: LEASE_BOUNDS.staleAfterMs };
 
 /** What a ledger entry records: the request's scope key, and whether it is parked. */
 interface LedgerEntry {
@@ -80,7 +83,11 @@ function ledgerDirectory(root: string): string {
  * keys never share an entry.
  */
 function ledgerPath(root: string, principal: ScopePrincipal): string {
-  const key = frameComponents(scopeComponents("request", principal));
+  return ledgerPathOf(root, entryFor(principal));
+}
+
+function ledgerPathOf(root: string, entry: LedgerEntry): string {
+  const key = frameComponents(scopeComponents("request", principalOf(entry)));
   return path.join(ledgerDirectory(root), `${createHash("sha256").update(key).digest("hex")}.json`);
 }
 
@@ -92,15 +99,20 @@ function entryFor(principal: ScopePrincipal): LedgerEntry {
   };
 }
 
-/** The folder an entry names, built as the request that wrote it built it. */
-function folderOf(root: string, entry: LedgerEntry): string {
-  return scopeFolder(root, "request", {
+/** The principal an entry stands for, as far as the request scope reads one. */
+function principalOf(entry: LedgerEntry): ScopePrincipal {
+  return {
     requestId: entry.requestId,
     requestIncarnation: entry.requestIncarnation,
     tenantId: entry.tenantId,
     // Not a component of the request scope; present only to fill the type.
     sessionId: "",
-  });
+  };
+}
+
+/** The folder an entry names, built as the request that wrote it built it. */
+function folderOf(root: string, entry: LedgerEntry): string {
+  return scopeFolder(root, "request", principalOf(entry));
 }
 
 const leasePath = (folder: string): string => `${folder}.lock`;
@@ -123,7 +135,7 @@ async function readEntry(file: string): Promise<LedgerEntry | undefined> {
 
 async function writeEntry(file: string, entry: LedgerEntry): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
+  const temp = `${file}.${randomUUID()}.tmp`;
   await fs.writeFile(temp, JSON.stringify(entry));
   await fs.rename(temp, file);
 }
@@ -257,8 +269,8 @@ export async function sweepRunFolders(root: string): Promise<string[]> {
     const folder = folderOf(root, seen);
     // The ledger name must be this key's own, or the entry is not one a
     // request wrote: never remove a folder an entry merely claims.
-    if (ledgerPath(root, { ...seen, sessionId: "" }) !== ledger) continue;
-    const lease = tryAcquireLock(leasePath(folder), LEASE_BOUNDS, { owner: "bash run workspace sweep" });
+    if (ledgerPathOf(root, seen) !== ledger) continue;
+    const lease = tryAcquireLock(leasePath(folder), SWEEP_BOUNDS, { owner: "bash run workspace sweep" });
     if (!lease) continue;
     // Read again under the lease: the request may have ended, or parked,
     // between the first read and taking it.
