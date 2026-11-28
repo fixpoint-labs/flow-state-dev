@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronRightIcon, ClockIcon, TerminalIcon } from "lucide-react";
+import { ChevronRightIcon, ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -44,6 +44,9 @@ const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open]))
 
 /** The panel's own tabs' names, in {@link PANEL_TABS}' order. */
 const PANEL_LABELS: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull Requests", routines: "Routines" };
+
+/** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
+const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
 
 /**
  * Newest first: by when it ended, else when it first started, else when it
@@ -264,6 +267,7 @@ export function TeammatePanel({
       <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 border-b border-border px-4" onKeyDown={onPanelTabKey}>
         {visibleTabs.map((id) => {
           const selected = panelTab === id;
+          const Icon = PANEL_ICONS[id];
           return (
             <button
               key={id}
@@ -282,6 +286,7 @@ export function TeammatePanel({
                 selected ? "border-brand font-semibold text-foreground" : "border-transparent text-text-2 hover:text-foreground",
               )}
             >
+              <Icon aria-hidden data-tab-icon={id} className="size-3.5 shrink-0" />
               {PANEL_LABELS[id]}{" "}
               <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id]}</span>
               {/* A tab you are not on holds something waiting on you: the highlighter's dot. */}

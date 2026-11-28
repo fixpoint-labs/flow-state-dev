@@ -71,6 +71,22 @@ describe("a teammate's panel tabs", () => {
     expect(screen.queryByRole("tablist", { name: "Task status" })).toBeNull();
   });
 
+  it("draws an icon on each tab, hidden from its name, which stays the label and count", async () => {
+    renderPanel();
+    await waitFor(() => expect(top("Pull Requests").textContent).toMatch(/2$/), POPUP_READ);
+    for (const [name, icon] of [["Tasks 2", "tasks"], ["Pull Requests 2", "pull-requests"], ["Routines 1", "routines"]] as const) {
+      // The attention dot names itself, as it did before the icons.
+      const tab = panelTabs().getByRole("tab", { name: new RegExp(`^${name}( needs you)?$`) });
+      const svg = tab.querySelector(`svg[data-tab-icon="${icon}"]`);
+      expect(svg, name).not.toBeNull();
+      expect(svg!.getAttribute("aria-hidden")).toBe("true");
+      // The label comes after the icon, and the dot keeps its place at the tab's top right.
+      expect(tab.firstElementChild).toBe(svg);
+    }
+    fireEvent.click(top("Routines"));
+    expect(top("Tasks").querySelector("[data-attention]")?.className).toContain("absolute top-2.5 -right-2");
+  });
+
   it("shows each tab's own content, and moves between them with the arrow keys", async () => {
     renderPanel();
     await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
