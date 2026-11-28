@@ -67,6 +67,14 @@ export const KITCHEN_SINK_ENV = {
  * @property {"next"|"spa"} kind
  * @property {string} [devtoolUserId]  The one user the app runs as, for the DevTool to open it as. An `spa` app declares its own in the pages it serves, which the DevTool reads; a Next app's pages carry none.
  * @property {{ dev: Step[], serve: Step[] }} run  Steps in order; the last one is the long-lived server.
+ * @property {PreviewBoot} [preview]  How `fsdev worktrees --preview` boots the app on a merged tree, on a free port, to check it loads. None for an app whose boot would write what its running server reads (Kitchen Sink's `next dev` build folder, Shift Manager's pages): the preview says it was not boot-checked.
+ *
+ * @typedef {object} PreviewBoot  `@flow-state-dev/workspace`'s `PreviewBoot`: `{port}` and `{scratch}` (an empty folder for its store) are filled in.
+ * @property {string} id
+ * @property {string[]} command
+ * @property {string} [cwd]  Relative to the checkout.
+ * @property {Record<string,string>} [env]
+ * @property {string} loaded  The path whose 2xx answer says it loaded.
  */
 
 /** @type {HostedApp[]} */
@@ -131,6 +139,14 @@ export const APPS = [
         serve: [server],
       };
     })(),
+    // The server alone, on its built pages, with a store of its own: the running server's store is never opened.
+    preview: {
+      id: "teammates",
+      command: [TSX, FSDEV, "dev", "--app", "@flow-state-dev/teammates", "--port", "{port}", "--no-open"],
+      cwd: "labs/teammates",
+      env: { TEAMMATES_STORE: "{scratch}/teammates.sqlite" },
+      loaded: "/",
+    },
   },
   {
     id: "claude-code-style",
@@ -152,5 +168,14 @@ export const APPS = [
       const watch = { cmd: vite, args: ["build"], cwd: lab, background: true, rebuildOnChange: join(lab, "dist-client") };
       return { dev: [pages, watch, recordingServer("claude-code-style", server)], serve: [server] };
     })(),
+    preview: {
+      id: "claude-code-style",
+      command: [TSX, FSDEV, "dev", "--config", "labs/claude-code-style/fsdev.config.mts", "--app", "@flow-state-dev/claude-code-style", "--port", "{port}", "--no-open"],
+      env: { CLAUDE_CODE_STYLE_DATA: "{scratch}" },
+      loaded: "/",
+    },
   },
 ];
+
+/** Every app's boot, for `pnpm wt:preview` (`fsdev worktrees --preview --boot`). */
+export const PREVIEW_BOOTS = APPS.flatMap((app) => (app.preview === undefined ? [] : [app.preview]));
