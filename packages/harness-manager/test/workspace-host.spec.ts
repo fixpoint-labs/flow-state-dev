@@ -474,7 +474,7 @@ describe("the repository a run started on (BR-19)", () => {
 describe("a run in a repository is fed its checkout's git dirs", () => {
   // A sandboxed harness (Codex) writes only what it is told it may: without
   // these, git in the worktree checkout cannot write its index or objects.
-  it.each(["repo", "mapped"] as const)("for a %s source: its own git dir and the common objects, refs and logs, never the common dir", async (source) => {
+  it.each(["repo", "mapped"] as const)("for a %s source: its own git dir, objects and its branch's folder, never the common dir or refs whole", async (source) => {
     const run = lab({ script: ["git-dirs"], source });
     await run.act("seed");
     await run.act("drain");
@@ -483,13 +483,16 @@ describe("a run in a repository is fed its checkout's git dirs", () => {
     const { cwd, gitDirs } = JSON.parse(run.seen[0]!) as { cwd: string; gitDirs: string[] };
     const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
     const common = realpathSync(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
-    expect(gitDirs).toEqual([
+    // The branch the host named, read from the record rather than the checkout.
+    const folder = String((await run.record()).branch).split("/").slice(0, -1).join("/");
+    expect(folder).not.toBe("");
+    expect(gitDirs.slice(0, 4)).toEqual([
       realpathSync(git("rev-parse", "--absolute-git-dir")),
       join(common, "objects"),
-      join(common, "refs"),
-      join(common, "logs"),
+      join(common, "refs", "heads", folder),
+      join(common, "logs", "refs", "heads", folder),
     ]);
-    expect(gitDirs).not.toContain(common);
+    for (const wide of [common, join(common, "refs"), join(common, "refs", "heads"), join(common, "logs")]) expect(gitDirs).not.toContain(wide);
   }, 60_000);
 });
 

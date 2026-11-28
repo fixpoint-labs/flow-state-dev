@@ -3069,6 +3069,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
+      // Where the checkout's git lives, for a later talk turn's git dirs.
+      if (place.repo !== undefined) {
+        await fenced(
+          writeRunRecord(ctx, identityOf(ctx, ctx.sequencer?.state), { repository: place.repo.clone }),
+          "the run's repository was recorded",
+        );
+      }
       // A checkout rebuilt or started over on another machine has no vendor
       // conversation to continue: that lives on the machine it ran on.
       if (place.origin === "held" || place.origin === "base") {
@@ -3674,11 +3681,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     cwd: (ctx) => managerState(ctx.sequencer?.state).workspacePath,
     // The fence's directory is the checkout itself.
     worktree: (ctx) => managerState(ctx.sequencer?.state).workspacePath,
-    // The checkout's git dirs outside it, found from the repository the host
-    // cut it from, never from the checkout's own `.git` (the run writes that).
+    // The checkout's git dirs outside it, from the repository the host cut it
+    // from and the branch it named, never from the checkout's own `.git` (the
+    // run writes that).
     gitDirs: (ctx) => {
       const place = ctx.sequencer?.state.place as WorkspacePlace | null | undefined;
-      return place?.repo == null ? [] : checkoutGitDirs(place.repo.clone, place.cwd);
+      return place?.repo == null ? [] : checkoutGitDirs({ repository: place.repo.clone, checkout: place.cwd, branch: place.repo.branch });
     },
     // Which session this attempt continues. `null` on attempt 1, and on every
     // attempt after one whose harness named no session — a resume the vendor

@@ -23,6 +23,7 @@ import {
   type HarnessSessionWorkspace,
 } from "@flow-state-dev/harness-manager";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
+import { checkoutGitDirs } from "@flow-state-dev/workspace";
 
 import { goalControl } from "./goal-control";
 import { readHarnessCommands, readHarnessWorkspace } from "./harness-workspace";
@@ -46,6 +47,9 @@ const workspace: HarnessSessionWorkspace = {
     return { path: made.path, ...(made.setup === undefined ? {} : { setup: made.setup }) };
   },
   locate: (place) => locateSessionWorktree(repository(), place),
+  // What a sandboxed harness (Codex) may write for git to work in the worktree.
+  gitDirs: (place) =>
+    checkoutGitDirs({ repository: repository(), checkout: locateSessionWorktree(repository(), place), branch: sessionBranch(place) }),
   // No branch leaves the turn-end check out, so goal leg **b** can be seen to fail.
   branch: (place) => (goalControl() === "no-backstop" || !readHarnessWorkspace().ok ? null : sessionBranch(place)),
 };

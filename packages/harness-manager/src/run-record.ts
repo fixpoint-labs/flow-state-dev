@@ -226,6 +226,14 @@ export const runRecordStateSchema = z.object({
    * row asks the source.
    */
   remote: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The repository on this machine the checkout is a worktree of (the
+   * place's `repo.clone`), written each time the checkout is provisioned. A
+   * talk turn reads it to find the checkout's git dirs from the host's side.
+   * `null` on a row written before this field existed, or for a files-only run.
+   */
+  repository: z.string().nullable().default(null),
   /** The branch {@link remote}'s run branch was cut from, recorded with it. */
   baseRef: z.string().nullable().default(null),
   // BP-030.

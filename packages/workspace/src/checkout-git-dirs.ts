@@ -8,25 +8,36 @@
  * write only its working directory leaves it unable to add, commit, fetch or
  * push.
  *
- * Only those four are named, never the common dir itself: its `config` and
- * `hooks` are what git obeys when a person or the host later runs git in the
- * primary checkout, so a run that could write them could run code outside its
- * sandbox. What that leaves unwritable: `packed-refs` (deleting a ref fails;
- * an update warns and goes on) and `config` (`push -u` pushes but records no
- * upstream).
+ * What is named, and why no wider:
+ *
+ * - The worktree's own administrative directory.
+ * - `objects`: content-addressed and append-only, so writing it moves no ref.
+ * - The FOLDER holding the run's branch under `refs/heads` (and its reflogs):
+ *   `teammates/` for `teammates/abc123`. Git takes a ref's lock as a sibling
+ *   file (`<branch>.lock`), so naming the branch's file alone fails every
+ *   commit. A branch with no folder (`main`) gets none: its folder is
+ *   `refs/heads`, every branch the repository has.
+ * - One remote's tracking refs (`refs/remotes/<origin, or the only remote>`)
+ *   and their reflogs, which fetch and push update.
+ *
+ * Never the common dir itself: its `config` and `hooks` are what git obeys
+ * when a person or the host later runs git in the primary checkout, so a run
+ * that could write them could run code outside its sandbox. Nor `refs` whole:
+ * that would let a run move `main`. What that leaves unwritable: `packed-refs`
+ * (deleting a ref fails; an update warns and goes on), `refs/stash` (stash
+ * fails), a new branch outside the run's folder, and `config` (`push -u`
+ * pushes but records no upstream). Another run's branch in the same folder IS
+ * writable.
  *
  * Read from the filesystem, never by starting git, and decided by what the
- * HOST knows: the repository it cut the worktree from, and the checkout's
- * path. The checkout's own `.git` file is never read, because the run writes
- * it: the administrative directory is the one whose `gitdir` back-pointer names
- * this checkout.
+ * HOST knows: the repository it cut the worktree from, the checkout's path and
+ * the run's branch. The checkout's own `.git` file is never read, because the
+ * run writes it: the administrative directory is the one whose `gitdir`
+ * back-pointer names this checkout.
  */
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isStrictlyInside } from "./worktree";
-
-/** What a run's git writes in the common git dir. */
-const COMMON_WRITES = ["objects", "refs", "logs"] as const;
 
 const isDirectory = (path: string): boolean => {
   try {
@@ -113,21 +124,58 @@ function adminDirOf(common: string, checkout: string): string | undefined {
 }
 
 /**
- * The directories outside `checkout` that git writes when a run adds,
- * commits, fetches, rebases or pushes in it: the worktree's own administrative
- * directory, and the common git dir's `objects`, `refs` and `logs` that exist.
- * Never the common dir's `config` or `hooks`.
+ * The folder under `refs/heads` holding `branch`, relative to it, or
+ * `undefined` for a branch with none or a name that is not a plain ref path.
+ */
+function branchFolder(branch: string): string | undefined {
+  const segments = branch.split("/");
+  if (segments.length < 2 || segments.some((segment) => segment === "" || segment === "." || segment === "..")) return undefined;
+  return segments.slice(0, -1).join("/");
+}
+
+/** The remote whose tracking refs a run updates: `origin`, or the only remote, as the host picks one. */
+function trackedRemote(common: string): string | undefined {
+  const remotes = join(common, "refs", "remotes");
+  let names: string[];
+  try {
+    names = readdirSync(remotes).filter((name) => isDirectory(join(remotes, name)));
+  } catch {
+    return undefined;
+  }
+  return names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
+}
+
+/** Where `checkoutGitDirs` looks: what the host knows about a run's checkout. */
+export interface CheckoutGitDirsRequest {
+  /** The repository the host cut the worktree from (a place's `repo.clone`). */
+  repository: string;
+  /** The run's checkout (a place's `cwd`). */
+  checkout: string;
+  /** The run's branch as the host named it (`teammates/abc123`), never as read from the checkout. */
+  branch: string;
+}
+
+/**
+ * The directories outside `checkout` that git writes when a run commits,
+ * fetches, rebases, merges or pushes on its branch: the worktree's own
+ * administrative directory, `objects`, the run's branch folder under
+ * `refs/heads` and one remote's tracking refs, each with its reflogs. Only the
+ * ones that exist. Never the common dir's `config`, `hooks`, or `refs` whole.
  *
  * Empty when `checkout` is not a linked worktree of `repository` that can be
  * found from the host's side. Real paths, as a sandbox compares them.
- *
- * @param repository The repository the host cut the worktree from (a place's `repo.clone`).
- * @param checkout The run's checkout (a place's `cwd`).
  */
-export function checkoutGitDirs(repository: string, checkout: string): string[] {
-  const common = commonDirOf(repository);
+export function checkoutGitDirs(request: CheckoutGitDirsRequest): string[] {
+  const common = commonDirOf(request.repository);
   if (common === undefined) return [];
-  const admin = adminDirOf(common, checkout);
+  const admin = adminDirOf(common, request.checkout);
   if (admin === undefined || !isStrictlyInside(admin, join(common, "worktrees"))) return [];
-  return [admin, ...COMMON_WRITES.map((name) => join(common, name)).filter(isDirectory)];
+  const folder = branchFolder(request.branch);
+  const remote = trackedRemote(common);
+  const refDirs = [
+    ...(folder === undefined ? [] : [join("refs", "heads", folder)]),
+    ...(remote === undefined ? [] : [join("refs", "remotes", remote)]),
+  ];
+  const named = [join(common, "objects"), ...refDirs.flatMap((dir) => [join(common, dir), join(common, "logs", dir)])];
+  return [admin, ...named.filter((dir) => isStrictlyInside(dir, common) && isDirectory(dir))];
 }
