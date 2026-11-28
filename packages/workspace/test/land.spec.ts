@@ -10,7 +10,7 @@
  */
 import { pullRequestKey } from "@flow-state-dev/core/harness";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError } from "../src/local-host";
@@ -571,6 +571,58 @@ describe("landing a run whose work moved off its branch", () => {
       message: expect.stringMatching(/"fsd\/run-1" no longer exists.*#6001.*"teammates\/other-feature"/s),
     });
     expect(upstream.rev("refs/heads/teammates/other-feature")).toBe(foreignTip);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
+  // FIX-2992: a branch with no pull request open can still be someone's work in progress. Pushing
+  // there adds the run's commits to it with the host's credentials, and opens a pull request of it.
+  it("refuses, pushing nothing, when the branch its checkout is on already exists on the remote with no pull request open", async () => {
+    const foreignTip = upstream.commit("teammates/wip", "theirs.txt", "someone else's work in progress\n");
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "fetch", "-q", "origin", "teammates/wip");
+    git(place.cwd, "checkout", "-q", "-b", "teammates/wip", "FETCH_HEAD");
+    writeFileSync(join(place.cwd, "more.txt"), "the run's work, on their branch\n");
+    git(place.cwd, "add", "more.txt");
+    git(place.cwd, "commit", "-q", "-m", "More");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({
+      reason: "foreign-branch",
+      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*"teammates\/wip".*already exists on/s),
+    });
+    expect(upstream.rev("refs/heads/teammates/wip")).toBe(foreignTip);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
+  // Nothing records a branch the run pushed itself as the run's, so it is refused like anyone's;
+  // a pull request the run opened from it is recorded, and lands (below).
+  it("refuses a branch the run renamed and pushed itself when no pull request of the run's is open from it", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    git(place.cwd, "push", "-q", "origin", "short-name");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({ reason: "foreign-branch" });
+    expect(upstream.rev("refs/heads/short-name")).toBe(commit);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
+  it("refuses, pushing nothing, when the remote can't be asked whether the branch its checkout is on exists there", async () => {
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    renameSync(upstream.bare, `${upstream.bare}.away`);
+
+    try {
+      await expect(
+        h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
+      ).rejects.toMatchObject({ reason: "foreign-branch", message: expect.stringContaining("couldn't be asked") });
+    } finally {
+      renameSync(`${upstream.bare}.away`, upstream.bare);
+    }
+    expect(() => upstream.rev("refs/heads/short-name")).toThrow();
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 

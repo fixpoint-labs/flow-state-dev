@@ -65,8 +65,9 @@ export interface LandTarget {
    * The commit the run's branch was cut at. When the run's branch is gone
    * (the run renamed it, or moved its work to a branch of its own), the
    * branch the checkout has checked out is landed instead, but only when it
-   * holds commits over this one, and no pull request open from it is someone
-   * else's (see {@link ownPullRequests}). Absent: a gone branch is refused.
+   * holds commits over this one, no pull request open from it is someone
+   * else's (see {@link ownPullRequests}), and, with none of the run's open
+   * from it, the remote doesn't have it yet. Absent: a gone branch is refused.
    */
   readonly baseCommit?: string | null;
   /**
@@ -243,7 +244,7 @@ export async function existingPullRequest(
  * landing: the branch is pushed to it, and no second one is opened.
  *
  * @throws WorkspaceRefusedError `branch-gone`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
- *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `push-failed`, `pull-request-failed`, `pull-request-gone`,
+ *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `foreign-branch`, `push-failed`, `pull-request-failed`, `pull-request-gone`,
  *   `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
  *   `merge-failed`, each saying what happened.
  */
@@ -656,7 +657,9 @@ async function openPullRequest(
   const where = ["--repo", repo];
   try {
     const ghCall = { gh, ghDir, ghEnv, where, pass: host.remotePass ?? HOST_REMOTE_PASS, repo };
-    if (movedFrom !== undefined) await refuseForeign(ghCall, target, movedFrom, left());
+    if (movedFrom !== undefined && !(await refuseForeign(ghCall, target, movedFrom, left()))) {
+      await refuseExistingBranch(host, target, movedFrom, judged, remote.url, left);
+    }
     return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, ghCall);
   } finally {
     try {
@@ -720,8 +723,11 @@ async function openPullRequestsFrom(
  * (`LandTarget.ownPullRequests`): a push there would add the run's work to
  * it, whatever base it asks for. Not knowing is refused too, before anything
  * is pushed.
+ *
+ * Returns whether one of the run's own pull requests is open from it: the
+ * run pushed the branch, so it is the run's.
  */
-async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, timeoutMs: number): Promise<void> {
+async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, timeoutMs: number): Promise<boolean> {
   let listed: { open: Array<{ url: string }>; full: boolean };
   try {
     listed = await openPullRequestsFrom(gh, target.branch, timeoutMs);
@@ -745,12 +751,48 @@ async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, 
     const ref = pullRequestRefFromUrl(pr.url);
     return ref === null || !own.has(pullRequestKey(ref));
   });
-  if (foreign === undefined) return;
+  if (foreign === undefined) return listed.open.length > 0;
   const ref = pullRequestRefFromUrl(foreign.url);
   throw new WorkspaceRefusedError(
     "foreign-pull-request",
     `The run's branch "${movedFrom}" no longer exists, and its checkout is on "${target.branch}", where pull request ` +
       `${ref === null ? foreign.url : `#${ref.number}`} is open and isn't one of this run's, so nothing was pushed to it. ` +
+      `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
+  );
+}
+
+// FIX-2992.
+/**
+ * Refuse a landing from the branch the checkout is on, the run's own being
+ * gone and no pull request of the run's open from it, when the pinned remote
+ * already has that branch: it may be someone's work in progress, and a push
+ * would add the run's commits to it. Nothing records a branch the run pushed
+ * itself as the run's, so that is refused too. Not knowing is refused, before
+ * anything is pushed.
+ */
+async function refuseExistingBranch(
+  host: LandHost,
+  target: LandTarget,
+  movedFrom: string,
+  judged: AllowedRemote,
+  url: string,
+  left: () => number,
+): Promise<void> {
+  let listed: string;
+  try {
+    listed = await lsRemote(host, judged, [`refs/heads/${target.branch}`], left);
+  } catch (error) {
+    throw new WorkspaceRefusedError(
+      "foreign-branch",
+      `The run's branch "${movedFrom}" no longer exists, and ${redactRemote(url)} couldn't be asked whether "${target.branch}", ` +
+        `the branch its checkout is on, is already there, so nothing was pushed: ${firstLine(error) ?? "git gave no reason"}.`,
+    );
+  }
+  if (!listed.split("\n").some((line) => line.endsWith(`\trefs/heads/${target.branch}`))) return;
+  throw new WorkspaceRefusedError(
+    "foreign-branch",
+    `The run's branch "${movedFrom}" no longer exists, and "${target.branch}", the branch its checkout is on, already exists on ` +
+      `${redactRemote(url)} with no pull request of this run's open from it. It may be someone else's work, so nothing was pushed to it. ` +
       `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
   );
 }
