@@ -803,8 +803,8 @@ describe("the socket session · an owner's change topic", () => {
     if (answer.transport !== "websocket") throw new Error("expected a websocket answer");
     return answer.ticket;
   }
-  /** A change-topic notice for `notes`, as a session write publishes it. */
-  const ownerNotice = (userId: string, orgId: string, tenantId?: string) => ({
+  /** A resource notice on the owner's bus topic, as a session write publishes it. */
+  const sampleResourceNotice = (userId: string, orgId: string, tenantId?: string) => ({
     topic: ownerTopic({ userId, orgId, tenantId }, "demo"),
     kind: "resource" as const,
     ids: ["notes/1"]
@@ -815,7 +815,7 @@ describe("the socket session · an owner's change topic", () => {
     const { router, delivery } = app({ bus });
     const ws = socket(delivery!);
     ws.send({ type: "subscribe", ticket: await ticketFor(router) });
-    await bus.publish({ ...ownerNotice("alice", "acme"), partition: "s-new" });
+    await bus.publish({ ...sampleResourceNotice("alice", "acme"), partition: "s-new" });
     await flush();
     const notices = ws.notices() as Array<{ topic: unknown; kind: string; partition?: string; ids?: unknown }>;
     expect(notices).toHaveLength(1);
@@ -830,9 +830,9 @@ describe("the socket session · an owner's change topic", () => {
     const { router, delivery } = app({ bus });
     const ws = socket(delivery!);
     ws.send({ type: "subscribe", ticket: await ticketFor(router) });
-    await bus.publish({ ...ownerNotice("alice", "globex"), partition: "s-other-org" });
-    await bus.publish({ ...ownerNotice("bob", "acme"), partition: "s-bob" });
-    await bus.publish({ ...ownerNotice("alice", "acme", "t9"), partition: "s-other-tenant" });
+    await bus.publish({ ...sampleResourceNotice("alice", "globex"), partition: "s-other-org" });
+    await bus.publish({ ...sampleResourceNotice("bob", "acme"), partition: "s-bob" });
+    await bus.publish({ ...sampleResourceNotice("alice", "acme", "t9"), partition: "s-other-tenant" });
     await flush();
     expect(ws.notices()).toEqual([]);
   });

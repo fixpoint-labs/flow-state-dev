@@ -80,6 +80,14 @@ describe("the sidebar", () => {
     expect(within(sidebar()).queryByRole("button", { name: /^Hire into / })).toBeNull();
   });
 
+  it("shows an id-derived role label only when it is not the same words as the name", async () => {
+    renderApp();
+    await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
+    expect(teammate("Lead").querySelector("[data-role]")).toBeTruthy();
+    expect(teammate("researcher").querySelector("[data-role]")).toBeNull();
+    expect(teammate("writer").querySelector("[data-role]")).toBeNull();
+  });
+
   it("collapses to a rail that still lists and opens every teammate, and a wide window remembers it", async () => {
     fakeWindow(false);
     renderApp();
