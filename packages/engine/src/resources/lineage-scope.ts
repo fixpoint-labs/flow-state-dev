@@ -183,6 +183,16 @@ export function resolveOwnershipFlag(
 export type StorageReach = { key: string } | { prefix: string };
 
 /**
+ * What a handle over `config` can reach: a collection's prefix (`""` for a
+ * pattern with none), else the single resource's own `storageKey`.
+ */
+export function storageReachOf(config: Parameters<typeof isCollectionConfig>[0], storageKey: string): StorageReach {
+  if (!isCollectionConfig(config)) return { key: storageKey };
+  const prefix = getPatternPrefix(config.pattern);
+  return { prefix: prefix === "" ? "" : `${prefix}/` };
+}
+
+/**
  * Whether any key `reach` can reach is owned by a declaration flagged in
  * `buckets`: the exact owner of a key, or, for a prefix, any flagged single or
  * prefix inside it, or the owner of the prefix itself. Ownership is the same

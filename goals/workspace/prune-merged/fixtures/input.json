@@ -1,0 +1,19 @@
+{
+  "repository": "widgets",
+  "order": ["fast-forward", "squash", "fresh", "merge-commit", "stack-base", "stacked-fresh", "rebase", "merge-then-more", "squash-then-more", "uncommitted", "in-use", "own-dir"],
+  "branches": {
+    "merge-commit": "feat/export-csv",
+    "squash": "fix/login-redirect",
+    "rebase": "chore/bump-deps",
+    "stack-base": "feat/billing-api",
+    "stacked-fresh": "feat/billing-ui",
+    "fresh": "fix/typo-in-footer",
+    "merge-then-more": "feat/search-index",
+    "squash-then-more": "fix/rate-limit",
+    "fast-forward": "docs/readme-intro",
+    "uncommitted": "feat/dark-mode",
+    "in-use": "feat/notifications",
+    "own-dir": "refactor/session-store"
+  },
+  "pullRequests": { "squash": 5601, "rebase": 5602, "squash-then-more": 5603 }
+}

@@ -43,9 +43,19 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
      * `partitionBy` names for the running context.
      */
     partition?: string;
+    /**
+     * Another session whose board to read and write (`ctx.cap.<name>.at`):
+     * the ledger is resolved through `ctx.resources.at({ session })`, so the
+     * engine admits that session as it admits every reach. Omitted, the
+     * running session's own.
+     */
+    session?: string;
   }
 ): Promise<TaskCollectionRef<TInput, TOutput>> {
-  const collection = resolveResourceCollection(ctx, opts.resourceKey);
+  // Another session's registry is looked up by the same accessor key, `get` and `list`; it has no `acrossSessions`.
+  const resources =
+    opts.session === undefined ? ctx.resources : (ctx.resources.at({ session: opts.session }) as BlockContext["resources"]);
+  const collection = resolveResourceCollection({ resources }, opts.resourceKey);
   if (collection === undefined) {
     throw new Error(
       `[task-board] durable board "${opts.boardName}" could not resolve its resource ` +
