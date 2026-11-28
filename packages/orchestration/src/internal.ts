@@ -61,7 +61,7 @@ export { cancelAndResume } from "./tasks/helpers/user-stop";
 export { checkWaitable, toolCallOf, type WaitableOptions, type WaitableRefusal } from "./tasks/helpers/wait-on-task";
 
 // A delegated row's ending: its delivery, its notice, and the pass a filer runs itself.
-export { TASK_SETTLED_ENTRY, filerOfRow } from "./tasks/notice/delivery";
+export { TASK_SETTLED_ENTRY, taskFiler } from "./tasks/notice/delivery";
 export {
   owedNotices,
   owesAnyNotice,

@@ -144,12 +144,12 @@ describe("a task entry served by a ledger kept per session (taskLedgers)", () =>
 
   it("refuses a dispatch an older release sent, naming a partition, by name", async () => {
     const h = await harness();
-    const row = await h.row("conv-a");
+    const filed = await h.row("conv-a");
     const result = await runAction({
       orgId: DEFAULT_ORG_ID,
       flow: bySession(h),
       actionName: "work",
-      input: { boardId: LEDGER, assignee: "work", taskId: "t1", attempt: row.attempts, createdAt: row.createdAt, partition: "conv-a#0", payload: {} },
+      input: { boardId: LEDGER, assignee: "work", taskId: "t1", attempt: filed.attempts, createdAt: filed.createdAt, partition: "conv-a#0", payload: {} },
       userId: USER_ID,
       sessionId: "s_child_old",
       stores: createInMemoryStores(),

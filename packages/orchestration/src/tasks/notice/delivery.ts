@@ -93,7 +93,7 @@ export function undeliverableRecord(notice: Pick<TaskNotice, "attempt" | "ending
  * Who filed a row: `Task.filer`'s session. The one rule a cascade's notice
  * suppression and a notice's naming both use.
  */
-export function filerOfRow(row: Task): string | undefined {
+export function taskFiler(row: Task): string | undefined {
   return row.filer?.sessionId;
 }
 
@@ -163,7 +163,7 @@ export function createDelivery(
   board: { readonly collectionId: string; readonly session?: string }
 ): DeliveryHooks {
   const passEntry = declared.passEntry ?? TASK_SETTLED_ENTRY;
-  const filerOf = filerOfRow;
+  const filerOf = taskFiler;
   const addressOf = (filer: string): NoticeAddress | undefined =>
     declared.address !== undefined ? declared.address(ctx, filer) : { session: { id: filer } };
 

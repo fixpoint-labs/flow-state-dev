@@ -44,7 +44,7 @@ import type { TaskCollectionRef } from "../collection/types";
 import { readCommittedTask } from "../collection/read-committed";
 import { decideTake, requestStates } from "../helpers/request-states";
 import { cancelledDependents, clearNotice, deferredNoticePatch, isNoticeOwed, noticeTakenBy, type TaskNotice } from "./task-notice";
-import { filerOfRow, TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
+import { taskFiler, TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
 import { delegatingBoardsOf, payBoardDebts, settlePassWake, type BoardDebts } from "./pass";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
@@ -134,7 +134,7 @@ export async function withCascadeNamed(
     // What it cancelled before failing is named below; the rest waits for the next touch.
   }
   const { cancelled: _sent, ...rest } = notice;
-  const named = cancelledDependents(row, board.ref.list(), filerOfRow);
+  const named = cancelledDependents(row, board.ref.list(), taskFiler);
   return named.length > 0 ? { ...rest, cancelled: named } : rest;
 }
 
@@ -216,7 +216,7 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
           const debts = await payBoardDebts(ctx, ref, {
             ...(delivery.noticeEntry !== undefined ? { noticeEntry: delivery.noticeEntry } : {}),
             ...(delivery.onUndeliverable !== undefined ? { onUndeliverable: delivery.onUndeliverable } : {}),
-            filerOf: filerOfRow
+            filerOf: taskFiler
           });
           if (debts.nextDue !== undefined) nextDue = nextDue === undefined ? debts.nextDue : Math.min(nextDue, debts.nextDue);
         }
