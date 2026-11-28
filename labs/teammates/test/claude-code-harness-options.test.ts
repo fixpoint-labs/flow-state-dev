@@ -52,7 +52,7 @@ describe("the host's Claude Code harness", () => {
     expect(seen.agent?.allowedTools).toEqual(["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Skill"]);
     expect(seen.agent?.permissionMode).toBe("acceptEdits");
     expect(seen.agent?.settingSources).toEqual(["project"]);
-    expect(seen.agent?.settings).toEqual({ disableAllHooks: true, disableSkillShellExecution: true });
+    expect(seen.agent?.settings).toEqual({ disableAllHooks: true });
     expect(seen.agent?.env).not.toHaveProperty("LAB_SERVER_ONLY_SECRET");
   });
 });

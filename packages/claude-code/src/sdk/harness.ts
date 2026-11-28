@@ -5,9 +5,9 @@
  * Each run gets only Claude Code's environment (`harnessEnv` over
  * `CLAUDE_CODE_PASS`), records its work, may read, write, edit and run
  * commands (a host can add tools with `extraAllowedTools`), and reads the
- * working folder's own settings with every hook and inline skill shell command
- * off: a turn could write a hook into `.claude/settings.json` that would run by
- * itself on the next one. `acceptEdits` is its permission mode; with
+ * working folder's own settings with every hook off: a turn could write a hook
+ * into `.claude/settings.json` that would run by itself on the next one.
+ * `acceptEdits` is its permission mode; with
  * `plan: true` the value is `claude-code-plan`, in `plan` mode, for workers
  * that only plan.
  *
@@ -42,6 +42,12 @@ export interface ClaudeCodeHarnessOptions {
    * on a custom agent block instead of this harness.
    */
   extraAllowedTools?: string[];
+  /**
+   * When true, shell snippets embedded in skill files do not run. Defaults to
+   * false so harness runs match an interactive Claude Code session; set true when
+   * `Skill` is pre-approved but those snippets should stay fenced off from Bash.
+   */
+  disableSkillShellExecution?: boolean;
 }
 
 /**
@@ -69,7 +75,10 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         allowedTools,
         permissionMode: plan ? "plan" : "acceptEdits",
         settingSources: ["project"],
-        settings: { disableAllHooks: true, disableSkillShellExecution: true },
+        settings: {
+          disableAllHooks: true,
+          ...(options.disableSkillShellExecution === true ? { disableSkillShellExecution: true } : {}),
+        },
       }),
     readiness: (check) => checkClaudeCodeReadiness({ env: env(), ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CLAUDE_CODE_PASS,
