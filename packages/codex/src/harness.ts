@@ -4,7 +4,11 @@
  *
  * Each run, and each readiness check, usage read and model list, gets only
  * Codex's own environment (`harnessEnv` over `CODEX_PASS`). A run works in
- * `workspace-write` sandbox mode unless the options say otherwise.
+ * `workspace-write` sandbox mode with network on, unless the options say
+ * otherwise: a coding run fetches and pushes, as a Claude Code or Cursor run
+ * (neither sandboxed) does. The sandbox may also write the git dirs its runner
+ * feeds (`gitDirs`), so git works in a worktree checkout whose index, objects
+ * and refs live in the primary repository's git dir.
  */
 import { harnessEnv, type Harness } from "@flow-state-dev/core/harness";
 import { checkCodexReadiness } from "./account-probe";
@@ -14,7 +18,7 @@ import { listCodexModels } from "./model-list";
 import { readCodexUsage } from "./usage";
 
 /** What `codexHarness` takes: the Codex block's options, less what each run feeds it. */
-export type CodexHarnessOptions = Omit<CodexAgentOptions, "cwd" | "resume" | "onSession" | "onActivity" | "onEvent">;
+export type CodexHarnessOptions = Omit<CodexAgentOptions, "cwd" | "resume" | "writableDirectories" | "onSession" | "onActivity" | "onEvent">;
 
 /** How long the readiness check waits for Codex's account to answer. */
 const READINESS_TIMEOUT_MS = 30_000;
@@ -33,10 +37,11 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
       codexAgent({
         name: "codex",
         ...options,
-        thread: { sandboxMode: "workspace-write", ...options.thread },
+        thread: { sandboxMode: "workspace-write", networkAccessEnabled: true, ...options.thread },
         client: { ...options.client, env: env() },
         cwd: feeds.cwd,
         resume: feeds.resume,
+        ...(feeds.gitDirs === undefined ? {} : { writableDirectories: feeds.gitDirs }),
         onSession: feeds.onSession,
         ...(feeds.onActivity === undefined ? {} : { onActivity: feeds.onActivity }),
         ...(feeds.onEvent === undefined ? {} : { onEvent: feeds.onEvent }),

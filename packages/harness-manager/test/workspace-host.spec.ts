@@ -14,7 +14,7 @@
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import { afterAll, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -63,8 +63,9 @@ afterAll(() => {
  * - `where` — records the name of the directory it was handed, then finishes.
  * - `write-step` — confirms a coding session, writes `step-<n>.md` (n counts the
  *   steps), then finishes: what a steer's extra step leaves behind.
+ * - `git-dirs` — records the checkout and the git dirs it was fed, then finishes.
  */
-type Step = "write" | "write-ask" | "write-throw" | "switch-throw" | "dirty-side-throw" | "read" | "where" | "write-step";
+type Step = "write" | "write-ask" | "write-throw" | "switch-throw" | "dirty-side-throw" | "read" | "where" | "write-step" | "git-dirs";
 
 function stubHarness(script: Step[], seen: string[], switchSource: () => void) {
   return (feeds: HarnessFeeds): HarnessBlock =>
@@ -80,7 +81,9 @@ function stubHarness(script: Step[], seen: string[], switchSource: () => void) {
             ? readFileSync(join(cwd, "which.txt"), "utf8").trim()
             : step === "where"
               ? basename(cwd)
-              : step,
+              : step === "git-dirs"
+                ? JSON.stringify({ cwd, gitDirs: (await feeds.gitDirs?.(ctx as never)) ?? null })
+                : step,
         );
         if (step === "write-step") {
           await feeds.onSession("sess_steps", ctx as never);
@@ -465,6 +468,28 @@ describe("the repository a run started on (BR-19)", () => {
     // The run's branch is in the checkout itself, and the run worked in its checkout/ worktree.
     expect(execFileSync("git", ["branch", "--list", record.branch], { cwd: run.remoteA, encoding: "utf8" })).not.toBe("");
     expect(basename(record.workspacePath)).toBe("checkout");
+  }, 60_000);
+});
+
+describe("a run in a repository is fed its checkout's git dirs", () => {
+  // A sandboxed harness (Codex) writes only what it is told it may: without
+  // these, git in the worktree checkout cannot write its index or objects.
+  it.each(["repo", "mapped"] as const)("for a %s source: its own git dir and the common objects, refs and logs, never the common dir", async (source) => {
+    const run = lab({ script: ["git-dirs"], source });
+    await run.act("seed");
+    await run.act("drain");
+    await run.settled("completed");
+
+    const { cwd, gitDirs } = JSON.parse(run.seen[0]!) as { cwd: string; gitDirs: string[] };
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const common = realpathSync(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
+    expect(gitDirs).toEqual([
+      realpathSync(git("rev-parse", "--absolute-git-dir")),
+      join(common, "objects"),
+      join(common, "refs"),
+      join(common, "logs"),
+    ]);
+    expect(gitDirs).not.toContain(common);
   }, 60_000);
 });
 

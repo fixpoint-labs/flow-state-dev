@@ -738,6 +738,14 @@ export interface HarnessFeeds {
    */
   readonly worktree: HarnessResolver<string>;
   /**
+   * The git directories outside the working directory that git writes when
+   * the run commits, fetches or pushes there: a worktree checkout's own git
+   * dir and its repository's objects, refs and logs, never its config or
+   * hooks. For a sandbox that names what a run may write; empty, or absent,
+   * when there are none to add. Filled by the task runner.
+   */
+  readonly gitDirs?: HarnessResolver<readonly string[]>;
+  /**
    * The model this run uses, or `undefined` for the harness's own default.
    * Filled by the session runner (the session's pick); a task run leaves it
    * unset.

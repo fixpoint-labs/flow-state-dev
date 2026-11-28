@@ -100,6 +100,7 @@ import {
 import { z } from "zod";
 import {
   CHECKOUT_CLEANUP_TIMEOUT_MS,
+  checkoutGitDirs,
   GIT_TIMEOUT_MS,
   HeldWorkMismatchError,
   WorkspaceRefusedError,
@@ -3673,6 +3674,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     cwd: (ctx) => managerState(ctx.sequencer?.state).workspacePath,
     // The fence's directory is the checkout itself.
     worktree: (ctx) => managerState(ctx.sequencer?.state).workspacePath,
+    // The checkout's git dirs outside it, found from the repository the host
+    // cut it from, never from the checkout's own `.git` (the run writes that).
+    gitDirs: (ctx) => {
+      const place = ctx.sequencer?.state.place as WorkspacePlace | null | undefined;
+      return place?.repo == null ? [] : checkoutGitDirs(place.repo.clone, place.cwd);
+    },
     // Which session this attempt continues. `null` on attempt 1, and on every
     // attempt after one whose harness named no session — a resume the vendor
     // refused, above all — so a dead id is not re-sent forever.

@@ -102,6 +102,7 @@ export { privateTempRoot } from "./private-temp";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
 export type { AcquireOptions, LockBounds, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
+export { checkoutGitDirs } from "./checkout-git-dirs";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget } from "./land";
 export { buildPreview, previewStatus } from "./preview";

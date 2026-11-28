@@ -115,6 +115,13 @@ export interface CodexAgentOptions {
    * model resuming any conversation it has seen into the current checkout.
    */
   resume?: HarnessResolver<string | null | undefined>;
+  /**
+   * More directories the run may write, resolved once per invocation beside
+   * `cwd` and added after `thread.additionalDirectories`. For the ones that
+   * depend on the run, such as a worktree checkout's git dirs. Same fence as
+   * `cwd`: a resolver, never the input.
+   */
+  writableDirectories?: HarnessResolver<readonly string[] | undefined>;
   // LAB-152 §9.
   /**
    * The write side of {@link resume}: called once, with the thread id, the
@@ -265,6 +272,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
   const {
     cwd: resolveCwd,
     resume: resolveResume,
+    writableDirectories: resolveWritableDirectories,
     onSession,
     onActivity,
     onEvent,
@@ -363,11 +371,14 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const resumeId = resumeIdRaw === undefined || resumeIdRaw === "" ? null : resumeIdRaw;
       // The model, resolved once beside them. Unset, `thread.model` (or Codex's default) stands.
       const runModel = (typeof model === "function" ? await model(ctx) : model) || threadOptions?.model;
+      const runDirectories = resolveWritableDirectories === undefined ? [] : ((await resolveWritableDirectories(ctx)) ?? []);
+      const additionalDirectories = [...new Set([...(threadOptions?.additionalDirectories ?? []), ...runDirectories])];
 
       const client = await resolveCodexClient(ctx);
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...threadOptions,
+        ...(additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
       };

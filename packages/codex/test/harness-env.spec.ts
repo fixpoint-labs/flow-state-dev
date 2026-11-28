@@ -29,10 +29,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("a Codex run from codexHarness()", () => {
-  it("writes its workspace and gets only Codex's pass list, never a server secret", () => {
+  it("writes its workspace with network on, and gets only Codex's pass list, never a server secret", () => {
     codexHarness().agent(feeds as never);
     const [built] = seen.options;
-    expect(built!.thread).toEqual({ sandboxMode: "workspace-write" });
+    // Network on: a coding run fetches and pushes, as an unsandboxed Claude Code or Cursor run can.
+    expect(built!.thread).toEqual({ sandboxMode: "workspace-write", networkAccessEnabled: true });
     expect(built!.client?.env).toBeDefined();
     expect(Object.keys(built!.client.env)).not.toContain(SECRET);
     expect(built!.client.env).toEqual(harnessEnv({ pass: CODEX_PASS }));
@@ -43,5 +44,16 @@ describe("a Codex run from codexHarness()", () => {
   it("hands the run the manager's event feed, so a busy Codex run is never taken for a silent one", () => {
     codexHarness().agent(feeds as never);
     expect(seen.options[0]!.onEvent).toBe(feeds.onEvent);
+  });
+
+  it("may also write the git dirs its runner feeds, so git works in a worktree checkout", () => {
+    const gitDirs = () => ["/repo/.git/worktrees/run", "/repo/.git/objects"];
+    codexHarness().agent({ ...feeds, gitDirs } as never);
+    expect(seen.options[0]!.writableDirectories).toBe(gitDirs);
+  });
+
+  it("can still be built with network off", () => {
+    codexHarness({ thread: { networkAccessEnabled: false } }).agent(feeds as never);
+    expect(seen.options[0]!.thread).toEqual({ sandboxMode: "workspace-write", networkAccessEnabled: false });
   });
 });

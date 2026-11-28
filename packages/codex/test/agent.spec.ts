@@ -141,6 +141,28 @@ describe("codexAgent — what it hands the SDK", () => {
     });
   });
 
+  it("adds the run's writable directories after the thread's own, resolved per run", async () => {
+    const { resolve, rec } = scripted(OK_STREAM);
+    const block = codexAgent({
+      ...GATE_OFF,
+      resolveCodexClient: resolve,
+      cwd: () => "/work/checkout",
+      writableDirectories: () => ["/repo/.git/worktrees/checkout", "/shared"],
+      thread: { additionalDirectories: ["/shared"] },
+    });
+    await testBlock(block, { input: { prompt: "commit it" } });
+
+    expect(rec.started[0]!.additionalDirectories).toEqual(["/shared", "/repo/.git/worktrees/checkout"]);
+  });
+
+  it("names no additional directories when there are none", async () => {
+    const { resolve, rec } = scripted(OK_STREAM);
+    const block = codexAgent({ ...GATE_OFF, resolveCodexClient: resolve, writableDirectories: () => [] });
+    await testBlock(block, { input: { prompt: "go" } });
+
+    expect(rec.started[0]).not.toHaveProperty("additionalDirectories");
+  });
+
   it("hands the turn the block's own signal", async () => {
     const { resolve, rec } = scripted(OK_STREAM);
     const block = codexAgent({ ...GATE_OFF, resolveCodexClient: resolve });
