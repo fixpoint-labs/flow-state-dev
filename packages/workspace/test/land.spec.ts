@@ -784,6 +784,73 @@ describe("landing a run whose work moved off its branch", () => {
     expect(upstream.rev("refs/heads/teammates/tidy-task-list")).toBe(remoteTip);
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
+
+  // FIX-2991: a merge asks GitHub nothing, so git is all it has to tell the run's own branch
+  // from one the checkout was moved onto. A rename leaves its mark in the branch's reflog; a
+  // checkout of someone else's branch leaves none, and merging it would land their work too.
+  it("merges the branch the run renamed its own to", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    git(place.cwd, "branch", "-m", "short-name", "shorter");
+
+    const landed = await h.land!(
+      { cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", baseCommit: place.repo!.baseCommit },
+      { kind: "merge" },
+    );
+
+    git(repo, "merge-base", "--is-ancestor", commit, "refs/heads/main");
+    expect(landed).toMatchObject({ kind: "merge", branch: "main", from: "shorter" });
+  });
+
+  it("refuses to merge someone else's branch its checkout is on, and leaves the base as it was", async () => {
+    const foreignTip = upstream.commit("teammates/other-feature", "theirs.txt", "someone else's work\n");
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "fetch", "-q", "origin", "teammates/other-feature");
+    git(place.cwd, "checkout", "-q", "-b", "teammates/other-feature", "FETCH_HEAD");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+    const before = git(repo, "rev-parse", "main");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", baseCommit: place.repo!.baseCommit }, { kind: "merge" }),
+    ).rejects.toMatchObject({
+      reason: "moved-branch",
+      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*"teammates\/other-feature".*nothing was merged/s),
+    });
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(() => git(repo, "merge-base", "--is-ancestor", foreignTip, "refs/heads/main")).toThrow();
+  });
+
+  // A branch the run cut from its own work and then deleted the original looks, to git, like any
+  // other branch the checkout was moved onto: it is refused too, and the message says how to land it.
+  it("refuses a branch the run cut from its own work, since git can't tell it from someone else's", async () => {
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "checkout", "-q", "-b", "my-copy");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", baseCommit: place.repo!.baseCommit }, { kind: "merge" }),
+    ).rejects.toMatchObject({ reason: "moved-branch", message: expect.stringContaining("rename") });
+  });
+
+  // A rename is the run's only when it happened in the run's own checkout: an earlier branch of the
+  // same name, renamed to someone else's elsewhere, carries that rename in its reflog for good.
+  it("refuses a branch renamed from an earlier branch of the run's name, outside the run's checkout", async () => {
+    git(repo, "checkout", "-q", "-b", "fsd/run-1");
+    writeFileSync(join(repo, "theirs.txt"), "an earlier branch's work\n");
+    git(repo, "add", "theirs.txt");
+    git(repo, "commit", "-q", "-m", "Theirs");
+    git(repo, "branch", "-m", "fsd/run-1", "teammates/old-run");
+    git(repo, "checkout", "-q", "main");
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "checkout", "-q", "teammates/old-run");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+    const before = git(repo, "rev-parse", "main");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", baseCommit: place.repo!.baseCommit }, { kind: "merge" }),
+    ).rejects.toMatchObject({ reason: "moved-branch" });
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
 });
 
 // FIX-2858.
