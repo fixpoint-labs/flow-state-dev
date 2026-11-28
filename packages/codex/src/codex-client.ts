@@ -15,6 +15,7 @@
  * real SDK — the shape `claude-code/sdk/sdk-client.ts` already uses.
  */
 import { CodexSdkNotInstalledError } from "./errors";
+import { deepMerge } from "@flow-state-dev/core/helpers";
 import { readInstalledSdkVersion, type InstalledSdkVersion } from "@flow-state-dev/core/internal";
 import type {
   CodexClientOptions,
@@ -51,7 +52,7 @@ export function createDefaultResolveCodexClient(
   clientOptions: CodexClientOptions = {},
   importSdk: CodexSdkImporter = defaultImporter,
 ): ResolveCodexClient {
-  return async (): Promise<ResolvedCodexClient> => {
+  return async (_ctx, overrides): Promise<ResolvedCodexClient> => {
     let mod: { Codex?: unknown };
     try {
       mod = await importSdk();
@@ -69,6 +70,8 @@ export function createDefaultResolveCodexClient(
       );
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
-    return new Ctor(clientOptions);
+    // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
+    return new Ctor(overrides?.config === undefined ? clientOptions : { ...clientOptions, config: deepMerge(clientOptions.config ?? {}, overrides.config) });
   };
 }
+

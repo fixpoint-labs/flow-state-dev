@@ -69,6 +69,7 @@ import {
 import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit";
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
+import { CODEX_ACCESS, codexAccessOptions } from "./access";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -129,16 +130,19 @@ export interface CodexAgentOptions {
    * no dead id is ever written back over a good one.
    */
   onSession?: HarnessSessionHook;
-  // FIX-2900.
+  // FIX-2900, FIX-2997.
   /**
-   * What this run may do, resolved once per run, before the thread starts or
-   * resumes. Absent, or `"full"`, is {@link thread} as it is. `"read-only"`
-   * runs the thread in Codex's `read-only` sandbox with `approvalPolicy:
-   * "never"` and no network, over whatever {@link thread} sets: its shell can
-   * read the checkout and refuses every write and network call. The block
-   * declares `enforcesReadOnly` for it.
+   * How far this run reaches, resolved once per run, before the thread starts
+   * or resumes. `undefined` (or no resolver) is {@link thread} and
+   * {@link client} as they are. Each level is Codex's own sandbox, over
+   * whatever {@link thread} sets (`codexAccessOptions`): `"read-only"` the
+   * read-only sandbox with no approval and no network; `"contained"`
+   * `workspace-write` with no approval, no `additionalDirectories`, and /tmp
+   * kept out through the client's config (a `resolveCodexClient` of the host's
+   * is handed that config and must apply it); `"full"` `danger-full-access`
+   * with no approval. The block lists all three in `enforcesAccess`.
    */
-  access?: HarnessResolver<HarnessAccess>;
+  access?: HarnessResolver<HarnessAccess | undefined>;
   // FIX-2290.
   /**
    * Called with each assistant message and each tool call the run starts,
@@ -227,14 +231,6 @@ export const INTERNAL_CODEX_SDK_VERSION_READER = Symbol("codex.internal.readInst
 interface InternalTestSeams {
   [INTERNAL_CODEX_SDK_VERSION_READER]?: InstalledSdkVersionReader;
 }
-
-// FIX-2900.
-/** The thread options a read-only run takes over the host's: Codex's read-only sandbox, never asking, no network. */
-const READ_ONLY_THREAD = {
-  sandboxMode: "read-only",
-  approvalPolicy: "never",
-  networkAccessEnabled: false,
-} as const satisfies CodexThreadOptions;
 
 /** Option-group keys the block owns and therefore refuses to forward. */
 const REFUSED_THREAD_KEYS = ["workingDirectory", "signal"] as const;
@@ -384,15 +380,14 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       // The model, resolved once beside them. Unset, `thread.model` (or Codex's default) stands.
       const runModel = (typeof model === "function" ? await model(ctx) : model) || threadOptions?.model;
 
-      const client = await resolveCodexClient(ctx);
+      // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
+      const access = codexAccessOptions(resolveAccess === undefined ? undefined : await resolveAccess(ctx), threadOptions);
+      const client = access.client === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, access.client);
       const dispatchedAt = Date.now();
-      // FIX-2900: resolved beside them; on read-only, Codex's own sandbox wins over the host's thread options.
-      const readOnly = resolveAccess !== undefined && (await resolveAccess(ctx)) === "read-only";
       const threadArgs = {
-        ...threadOptions,
+        ...access.thread,
         ...(runModel !== undefined ? { model: runModel } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
-        ...(readOnly ? READ_ONLY_THREAD : {}),
       };
       const thread =
         resumeId === null
@@ -579,7 +574,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
         if (images !== undefined) await removeTurnImages(images.folder);
       }
     },
-  }), { accepts: CODEX_ACCEPTS, enforcesReadOnly: true as const });
+  }), { accepts: CODEX_ACCEPTS, enforcesAccess: CODEX_ACCESS });
 }
 
 async function openPlanWriter(ctx: HarnessCallbackContext, threadId: string): Promise<PlanWriter | null> {
