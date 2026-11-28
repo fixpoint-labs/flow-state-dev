@@ -794,9 +794,17 @@ export const ENTRIES = [
   },
   {
     term: "Harness access",
-    means: "What one harness run may do, as its host decides per run: `full` (the harness's own options, unchanged) or `read-only` (read the working folder, and nothing that writes, runs a changing command or reaches the network). Core's `HarnessAccess`, fed through the `access` feed beside `cwd` and `resume`, never on the run input. A harness declares `enforcesReadOnly` on its block when it holds a `read-only` run with its vendor's own limit; a host that needs one runs no harness without it. The harness manager feeds `read-only` to the turn that answers a person on a task whose pull request merged or closed. Not \"mode\": a coding run's Mode is another term.",
-    decision: "FIX-2900 (one read-only vocabulary, also for FIX-2878's plan runs and FIX-2599)",
-    retires: [],
+    means: "How far one harness run reaches: `read-only` (read the working folder, and nothing that writes, runs a changing command or reaches the network), `contained` (read and write inside the working folder through the file tool and the shell, and write nothing outside it; not a secrets boundary) or `full` (wherever the harness's process reaches). Core's `HarnessAccess`, set on the place (a workspace host's `access`, or one place's request), fed through the `access` feed beside `cwd` and `resume`, never on the run input. Unset is no level: the harness runs its own options, unchanged. A run only narrows its place: core's `narrowestAccess` composes the place's level with a harness value's own `access` and a turn's ask, and an ask of `full` narrows nothing, so only the place names `full`. A harness lists the levels it holds with its vendor's own limit in `enforcesAccess` on its block; a host runs no harness under a level it doesn't list. The harness manager asks `read-only` on the turn that answers a person on a task whose pull request merged or closed, and under `contained` makes the turn's commit itself, since the git directory is outside the place. Not \"mode\": a coding run's Mode is another term.",
+    decision: "FIX-2900 (one read-only vocabulary, also for FIX-2878's plan runs and FIX-2599); FIX-2997 (the level is the place's, three levels, a run only narrows it)",
+    // Code and goals only: the published pages that still name the old declaration are rewritten at release.
+    retires: [
+      {
+        id: "enforces-read-only",
+        check: "sweep",
+        files: new RegExp(`${CODE.source}|^goals\\/.*\\.(mts|ts)$`),
+        pattern: /\benforcesReadOnly\b/,
+      },
+    ],
   },
   {
     term: "Mode",
