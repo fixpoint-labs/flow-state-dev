@@ -2,15 +2,15 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Five decisions are the sign-off surface. D3, D4 and D5 are the owner's answers, recorded as theirs; nothing here is approved by the author. D1 and D2 are open.
+Five decisions are the sign-off surface. All five are the owner's answers, recorded as theirs. The goal and the debt in `SPEC.md` still await the owner; nothing here is approved by the author.
 
 ## The tree
 
 ```mermaid
 flowchart TD
-  I["FIX-2905"] --> D1["D1 · one preview, every in-flight branch merged · open"]
+  I["FIX-2905"] --> D1["D1 · one preview, every in-flight branch merged · owner answered"]
   D1 -.->|"rejected"| X1["a server per worktree<br/>an install and a port each"]
-  I --> D2["D2 · a conflicting branch is left out and named · open"]
+  I --> D2["D2 · a conflicting branch is left out and named · owner answered"]
   D2 -.->|"rejected"| X2["stop the build<br/>one conflict hides every feature"]
   I --> D3["D3 · the preview lives in the primary checkout · owner answered"]
   D3 -.->|"rejected"| X3["a clone with no remote<br/>a second install, server and ports"]
@@ -23,7 +23,7 @@ flowchart TD
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 <a name="d1"></a>
-## D1 · One preview with every in-flight branch merged, instead of a server per worktree · open
+## D1 · One preview with every in-flight branch merged, instead of a server per worktree · owner answered
 
 | | |
 |---|---|
@@ -38,7 +38,7 @@ It comes down to three features in flight: one install and one port, against thr
 **What would change my mind:** previews are mostly of one feature at a time. Then FIX-2251's per-worktree server is the one to build.
 
 <a name="d2"></a>
-## D2 · A branch that conflicts is left out and named, and the rest still show · open
+## D2 · A branch that conflicts is left out and named, and the rest still show · owner answered
 
 | | |
 |---|---|
@@ -150,4 +150,4 @@ Read on 2026-11-27 in this branch merged with `origin/main`. "Run" means run, "r
 - **Draft** (`4442897a84`): a clone with no remote, one gate (merges cleanly), a script of its own. Analysed 2026-11-23; D1 and D2 held.
 - **Owner's review:** D3 flipped to the primary checkout; checks at the tip plus a boot of the combination; one function in `workspace`; one writer. This amendment redrew D3, added D4 and D5, and replaced the experiment.
 
-**Open:** D1 and D2.
+**Open:** none among the decisions; the goal and the debt await the owner.

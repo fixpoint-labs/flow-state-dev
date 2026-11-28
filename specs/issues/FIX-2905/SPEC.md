@@ -125,12 +125,9 @@ The tool never asks an app to reload: it knows no apps, and the package imports 
 
 **[The debt](#whats-already-here-and-the-debt), net up, small.** If wrong: a boot declaration nobody keeps true.
 
-Open, for you:
+Still awaiting the owner: the goal and the debt. No decision is open.
 
-1. **[D1](DECISIONS.md#d1) · One preview with every in-flight branch merged, instead of a server per worktree.** If wrong: the person wanted each feature alone.
-2. **[D2](DECISIONS.md#d2) · A branch that conflicts is left out and named, and the rest show.** If wrong: the preview quietly lacks a feature.
-
-Answered by the owner, recorded as theirs: **[D3](DECISIONS.md#d3)**, the primary checkout; **[D4](DECISIONS.md#d4)**, checks at the tip plus a boot of the combination, and the tool never installs (a lockfile branch comes in on merge or by opt-in); **[D5](DECISIONS.md#d5)**, one tool writes the preview branch; and one function in `workspace`.
+Answered by the owner, recorded as theirs: **[D1](DECISIONS.md#d1)**, one preview with every in-flight branch merged; **[D2](DECISIONS.md#d2)**, a conflicting branch left out and named; **[D3](DECISIONS.md#d3)**, the primary checkout; **[D4](DECISIONS.md#d4)**, checks at the tip plus a boot of the combination, and the tool never installs (a lockfile branch comes in on merge or by opt-in); **[D5](DECISIONS.md#d5)**, one tool writes the preview branch; and one function in `workspace`.
 
 **Seen while verifying:** with the primary on the preview, a Teammates run is cut from it and a merge-landing lands on it. Pinning the base fixes the first; the second means landing by pull request only while it is.
 
