@@ -220,11 +220,11 @@ async function endRunFolder(ledger: string, suspended: boolean): Promise<void> {
   if (!record) return;
   try {
     if (suspended) {
-      try {
-        await writeEntry(ledger, { ...record.entry, suspended: true });
-      } finally {
-        releaseLock(record.lease);
-      }
+      // The mark is what keeps the sweep off a parked folder once the lease
+      // goes, so the lease goes only after the mark is written. A failed write
+      // keeps the lease (and the folder) until this process exits.
+      await writeEntry(ledger, { ...record.entry, suspended: true });
+      releaseLock(record.lease);
       return;
     }
     await removeFolder(record.folder, ledger, record.lease);

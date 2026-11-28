@@ -1101,6 +1101,11 @@ function getIdentity(ctx: BlockContext): ScopeIdentity {
  * it from the registry. Errors are logged, never thrown — `onFinished`
  * fires after the response is on its way back to the client and a throw
  * here would only show up in server logs.
+ *
+ * A `run` workspace's folder is not removed here when the request has a
+ * request-end hook: that hook removes it after the request's background work,
+ * which may still use the folder after `onFinished`. Only a context without
+ * one (not built by the engine) has its folder removed here.
  */
 export async function releaseBashSandbox(
   provider: SandboxProvider,
