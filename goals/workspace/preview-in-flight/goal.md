@@ -12,3 +12,4 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-11-28 | a96a5528 | n/a | PASS | 27 of 27 held, and again with `GOAL_ORDER=reverse`. `GOAL_CONTROL=no-boot` FAILS exactly p5:one-of-pair (both of the pair in), p5:culprit-named and p5:tree-boots, exit 1. git 2.x, Node 22, Linux. |
