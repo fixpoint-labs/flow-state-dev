@@ -6,7 +6,7 @@
  * share a name, which is why the transcripts decide. Every assertion reads
  * the disk.
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -87,6 +87,21 @@ describe("claudeCodeStateRemover", () => {
     expect(await claudeCodeStateRemover({ env: { HOME: home } })({ cwd: deep })).toEqual([]);
     expect(existsSync(ours)).toBe(false);
     expect(existsSync(theirs)).toBe(true);
+  });
+
+  it("names a folder it can't read, and still judges the other candidates", async () => {
+    const deep = join(base, ...Array.from({ length: 9 }, (_, i) => `segment-number-0${i}-abcdefghij`));
+    const unreadable = join(projects(), `${nameOf(deep).slice(0, 200)}-aaaaaa`);
+    const ours = join(projects(), `${nameOf(deep).slice(0, 200)}-bbbbbb`);
+    mkdirSync(unreadable, { recursive: true });
+    // A dangling link: reading what it points at throws.
+    symlinkSync(join(base, "gone"), join(unreadable, "dangling"));
+    transcript(ours, "s1", [deep]);
+
+    const left = await claudeCodeStateRemover({ env: { HOME: home } })({ cwd: deep });
+
+    expect(left).toEqual([{ path: unreadable, reason: expect.stringContaining("could not be read") }]);
+    expect(existsSync(ours)).toBe(false);
   });
 
   it("looks in CLAUDE_CONFIG_DIR when the runs are given one", async () => {

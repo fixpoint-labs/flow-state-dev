@@ -52,17 +52,18 @@ export function cursorStateRemover(options: CursorStateRemoverOptions = {}): Wor
     const link = await cursorShortLink(cwd);
     const left: LeftBehind[] = [];
     if (existsSync(projects)) {
-      let stateRoot: (workspace: string) => string;
+      let stateRoot: ((workspace: string) => string) | undefined;
       try {
         const sdk = await importSdk();
         if (typeof sdk.getDefaultSdkStateRoot !== "function") throw new Error("it exports no getDefaultSdkStateRoot");
         stateRoot = sdk.getDefaultSdkStateRoot as (workspace: string) => string;
       } catch (error) {
-        return [{ path: projects, reason: `Cursor's SDK could not be loaded to name the store it kept for ${cwd}: ${(error as Error).message}` }];
+        // The link needs no SDK to go, so the removal still takes it below.
+        left.push({ path: projects, reason: `Cursor's SDK could not be loaded to name the store it kept for ${cwd}: ${(error as Error).message}` });
       }
-      for (const workspace of link === undefined ? [cwd] : [cwd, link]) {
+      for (const workspace of stateRoot === undefined ? [] : link === undefined ? [cwd] : [cwd, link]) {
         // The SDK answers under this process's home; a run's own `HOME` holds the same path below it.
-        const named = stateRoot(workspace);
+        const named = stateRoot!(workspace);
         const below = relative(homedir(), named);
         const store = below.startsWith("..") || isAbsolute(below) ? named : join(home, below);
         left.push(...removeStore(store));

@@ -99,6 +99,24 @@ describe.skipIf(process.platform === "win32")("cursorStateRemover", () => {
     expect(lstatSync(otherLink).isSymbolicLink()).toBe(true);
   });
 
+  it("still takes a deep path's short link when the SDK can't be loaded, and names the store", async () => {
+    const deep = join(base, "r".repeat(100), "u".repeat(100), "k".repeat(60));
+    mkdirSync(deep, { recursive: true });
+    const link = await cursorWorkingDirectory(deep);
+    seedAgent(link, home, "agent-6666");
+    rmSync(deep, { recursive: true });
+
+    const left = await cursorStateRemover({
+      env: { HOME: home },
+      importSdk: async () => {
+        throw new Error("Cannot find module '@cursor/sdk'");
+      },
+    })({ cwd: deep });
+
+    expect(left).toEqual([{ path: join(home, ".cursor", "projects"), reason: expect.stringContaining("could not be loaded") }]);
+    expect(() => lstatSync(link)).toThrow();
+  });
+
   it("names Cursor's state as left behind when the SDK can't be loaded to say where it is", async () => {
     seedAgent(join(base, "runs", "y"), home, "agent-5555");
     const left = await cursorStateRemover({

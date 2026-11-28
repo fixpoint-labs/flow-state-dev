@@ -52,7 +52,13 @@ export function claudeCodeStateRemover(options: ClaudeCodeStateRemoverOptions = 
     const left: LeftBehind[] = [];
     for (const candidate of candidates) {
       const folder = join(projects, candidate);
-      const cwds = workingDirectories(folder);
+      let cwds: Set<string>;
+      try {
+        cwds = workingDirectories(folder);
+      } catch (error) {
+        left.push({ path: folder, reason: `Claude Code's project folder for ${cwd} could not be read: ${(error as Error).message}` });
+        continue;
+      }
       const ours = (dir: string) => dir === cwd || dir.startsWith(`${cwd}${sep}`);
       if (cwds.size > 0 && ![...cwds].some(ours)) continue; // another path's folder, which only shares the name
       if (cwds.size === 0 || ![...cwds].every(ours)) {
