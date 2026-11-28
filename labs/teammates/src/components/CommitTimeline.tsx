@@ -67,7 +67,7 @@ function mergesLabel(commits: readonly TimelineCommit[]): string {
 }
 
 /** How long ago, coarsely: "just now", "4m ago", "3h ago", "2d ago". */
-export function ago(at: string, now: number): string {
+function ago(at: string, now: number): string {
   const ms = now - Date.parse(at);
   if (Number.isNaN(ms)) return "";
   const minutes = Math.floor(ms / 60_000);
