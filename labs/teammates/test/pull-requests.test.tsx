@@ -30,9 +30,9 @@ describe("teammatePullRequests", () => {
         ],
       ],
     ]);
-  const rows = teammatePullRequests([{ ...task, run: { sessionId: "run-1", requestId: "q1", attempt: 1 } }], recorded);
-    expect(rows.map((r) => r.number)).toEqual([7, 9]);
-    expect(rows[1]?.state).toBe("merged");
+  const pulls = teammatePullRequests([{ ...task, run: { sessionId: "run-1", requestId: "q1", attempt: 1 } }], recorded);
+    expect(pulls.map((r) => r.number)).toEqual([7, 9]);
+    expect(pulls[1]?.state).toBe("merged");
   });
 
   it("knows when every recorded pull request has ended", () => {
@@ -80,8 +80,8 @@ describe("the Pull Requests tab", () => {
     const panel = await screen.findByRole("complementary");
     fireEvent.click(within(panel).getByRole("tab", { name: /Pull Requests/ }));
     await waitFor(() => expect(within(panel).getByRole("list", { name: "Merged or closed pull requests" })).toBeTruthy());
-    const row = within(panel).getByRole("listitem");
-    expect(within(row).getByText("merged")).toBeTruthy();
+    const item = within(panel).getByRole("listitem");
+    expect(within(item).getByText("merged")).toBeTruthy();
     expect(within(panel).queryByRole("list", { name: "Open pull requests" })).toBeNull();
   });
 });
