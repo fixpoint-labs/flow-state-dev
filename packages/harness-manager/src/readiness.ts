@@ -64,9 +64,9 @@ export const harnessReadinessViewSchema = z.object({
   credential: z.enum(["login", "api-key"]).nullable(),
   /**
    * Who a login is signed in as (an email or a plan name), when the harness
-   * reports it. `null` otherwise. Machine state like the rest of the entry, so
-   * every caller the flow signs in reads it: a host serving more than the
-   * machine's owner leaves it out of what it shows.
+   * reports it. `null` otherwise. The in-process read always has it; the view
+   * gives it out only when the host opts in ({@link HarnessReadinessViewOptions}),
+   * since every caller the flow signs in reads the view.
    */
   account: z.string().nullable(),
   /** When the check finished, in epoch ms. */
@@ -268,6 +268,16 @@ export type HarnessReadinessViewDefinition = ViewDefinition<
   "user"
 >;
 
+/** Options for {@link harnessReadinessView}. */
+export interface HarnessReadinessViewOptions {
+  /**
+   * Give each entry's `account` (an email or plan) to callers. Default false:
+   * every caller the flow signs in reads the view, so only a host whose one
+   * user is the machine's owner turns it on. The credential kind is always given.
+   */
+  exposeAccount?: boolean;
+}
+
 // FIX-2624.
 /**
  * The readiness read, as a user-scope view a host installs on a flow:
@@ -278,8 +288,12 @@ export type HarnessReadinessViewDefinition = ViewDefinition<
  * {@link HarnessReadinessView} per harness, keyed by harness. The rows are this
  * machine's, the same for every caller the flow signs in; the view reads no
  * resource, so its answer names no topic. Zero-model.
+ *
+ * Each entry's `account` is `null` unless `options.exposeAccount` is set: it
+ * names whoever this machine is signed in as, and every caller reads the view.
  */
-export function harnessReadinessView(readiness: HarnessReadinessRead): HarnessReadinessViewDefinition {
+export function harnessReadinessView(readiness: HarnessReadinessRead, options: HarnessReadinessViewOptions = {}): HarnessReadinessViewDefinition {
+  const shown = options.exposeAccount === true ? (entry: HarnessReadinessView) => entry : (entry: HarnessReadinessView) => ({ ...entry, account: null });
   return defineView({
     scope: "user",
     key: (readiness) => readiness.harness,
@@ -290,7 +304,7 @@ export function harnessReadinessView(readiness: HarnessReadinessRead): HarnessRe
       name: "harness-readiness",
       inputSchema: readinessViewInputSchema,
       outputSchema: readinessViewOutputSchema,
-      execute: async (input) => readiness.read({ refresh: input.refresh === true }),
+      execute: async (input) => (await readiness.read({ refresh: input.refresh === true })).map(shown),
     }),
   }) as HarnessReadinessViewDefinition;
 }

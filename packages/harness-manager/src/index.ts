@@ -343,6 +343,7 @@ export {
   type HarnessReadinessOptions,
   type HarnessReadinessRead,
   type HarnessReadinessView,
+  type HarnessReadinessViewOptions,
   type HarnessReadinessViewDefinition,
   type HarnessReadinessSlot,
   type ReadReadinessOptions,
