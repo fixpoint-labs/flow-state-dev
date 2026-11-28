@@ -179,6 +179,7 @@ import {
   runPrincipal,
   type RequestIdentityContext,
 } from "./run-owner";
+import { chainTaskRunning } from "./follow-up-chain";
 
 export type { RequestIdentityContext } from "./run-owner";
 import { issueSpecOptions, readIssueSpecSection, type IssueSpecOption } from "./issue-spec";
@@ -2587,14 +2588,17 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const rootOf = (id: string) => followUpRootId({ id, followUpOf: board.get(id)?.followUpOf }, (other) => board.get(other));
       const rootId = rootOf(input.taskId);
       // **One task of a chain runs at a time**: two would share one checkout and
-      // one coding session. A board's one-open-task start test keeps a follow-up
-      // waiting while its root runs; on a board without one, this attempt fails
-      // and the board's retry tries again later.
-      const running = board.list().find((task) => task.id !== input.taskId && task.status === "in_progress" && rootOf(task.id) === rootId);
+      // one coding session. The claim keeps a task waiting, unclaimed and
+      // uncharged, while another task of its chain runs: Workforce's one-open-task
+      // start test, or `followUpChainClaimOrder` (`./follow-up-chain`). This is the
+      // backstop for a board wired with neither: it refuses after the claim, so
+      // the attempt is spent, and it is refused before anything is opened.
+      const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "in_progress", input: input.input }, board.list());
       if (running !== undefined) {
         throw new HarnessAttemptFailed(
           `[harness-manager] task ${input.taskId} continues the run of ${rootId}, and ${running.id} is still running ` +
-            `in it. Refusing: the two would share one checkout and one coding session.`,
+            `in it. Refusing: the two would share one checkout and one coding session. Wire the board's claim ` +
+            `order with \`followUpChainClaimOrder()\` so a follow-up waits for its chain unclaimed.`,
         );
       }
       const issue = payload === undefined || claim !== null ? taskIssueSegment(rootId) : payload.issue;
@@ -4385,8 +4389,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       try {
         if (host.land === undefined) throw new WorkspaceRefusedError("land-unsupported", "this host can't push or merge a run's branch");
         // The base commit lets the host land the branch the checkout is on when
-        // the run moved its work off its own (FIX-2658).
-        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit };
+        // the run moved its work off its own (FIX-2658). A pull request open from that
+        // branch is pushed to only when an accept on this task landed on it (FIX-2973): one seen
+        // on the branch or opened by the coding session may be someone else's, as above.
+        const ownPullRequests = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
+        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests };
         const landed =
           how === "merge"
             ? await host.land(target, { kind: "merge" })
