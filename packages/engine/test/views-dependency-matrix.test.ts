@@ -253,6 +253,18 @@ actions.across_user = handler({
     return { ok: true };
   }
 });
+// Another session's resources, named: heard on that session's topic, a lineage-shared key also on the owner's.
+const readAt = (name: string, scope: "session" | "user", read: (registry: any) => Promise<string>) =>
+  defineView({
+    scope,
+    block: handler({ name, inputSchema: z.object({}), outputSchema: out, resources, execute: async (_input, ctx) => ({ v: await read((ctx.resources as any).at({ session: "b" })) }) })
+  });
+views.at_session = readAt("read-at-single", "session", async (b) => String((await b.dSession.readState()).v));
+views.at_lineage = readAt("read-at-lineage", "session", async (b) => String((await b.dLineage.readState()).v));
+views.at_collection = readAt("read-at-collection", "session", async (b) =>
+  ((await b.across.list()) as Array<{ path: string; state: { v: string } }>).map((entry) => `${entry.path}=${entry.state.v}`).join(",")
+);
+views.at_user = readAt("read-at-from-user-view", "user", async (b) => String((await b.dSession.readState()).v));
 actions.say = handler({ name: "say", inputSchema: z.object({ v: z.string() }), resources, execute: (input) => ({ said: (input as { v: string }).v }) });
 
 function cap(scope: string): string {
@@ -302,7 +314,7 @@ function admitted(answer: ViewAnswer, heard: readonly ChangeNotice[]): ChangeNot
   return heard.filter((notice) => hearsNotice(answer.hears, notice as WireNotice));
 }
 
-async function cell(viewName: string, actionName: string, writer: string, writeFirst = true, recreate = false) {
+async function cell(viewName: string, actionName: string, writer: string, writeFirst = true, recreate = false, viewSession: string | null = "a") {
   const bus = createInMemoryBus();
   const stores = { ...createInMemoryStores(), bus };
   await seed(stores, "root");
@@ -335,8 +347,8 @@ async function cell(viewName: string, actionName: string, writer: string, writeF
   };
   if (writeFirst) await write("1");
   // The caller as a person's door resolves them, and the registry that admits each session a read across sessions joins.
-  const caller = { principalKind: "person" as const, flows: registry };
-  const before = await runView({ flow, viewName, input: {}, userId: "u_1", orgId: DEFAULT_ORG_ID, sessionId: "a", stores, ...caller });
+  const caller = { principalKind: "person" as const, flows: registry, ...(viewSession !== null ? { sessionId: viewSession } : {}) };
+  const before = await runView({ flow, viewName, input: {}, userId: "u_1", orgId: DEFAULT_ORG_ID, stores, ...caller });
   const heard: ChangeNotice[] = [];
   for (const t of before.topics) {
     // A change topic hears the owner topic's notices its pattern covers, as the socket matches them, on its own wire topic.
@@ -352,7 +364,7 @@ async function cell(viewName: string, actionName: string, writer: string, writeF
     bus.subscribe(busTopic, (notice) => heard.push(notice));
   }
   await write("2");
-  const after = await runView({ flow, viewName, input: {}, userId: "u_1", orgId: DEFAULT_ORG_ID, sessionId: "a", stores, ...caller });
+  const after = await runView({ flow, viewName, input: {}, userId: "u_1", orgId: DEFAULT_ORG_ID, stores, ...caller });
   return { before, after, heard };
 }
 
@@ -375,6 +387,20 @@ describe("a view hears a change through every read path, at every scope", () => 
     expect(heard, JSON.stringify(before.topics)).not.toEqual([]);
     expect(admitted(before, heard), JSON.stringify(before.hears)).not.toEqual([]);
   });
+
+  for (const [view, action, writer, viewSession] of [
+    ["at_session", "direct_session", "b", "a"],
+    ["at_collection", "across_user", "b", "a"],
+    ["at_lineage", "direct_lineage", "root", "a"],
+    ["at_user", "direct_session", "b", null]
+  ] as const) {
+    it(`another session named (${view}), written there by ${writer}`, async () => {
+      const { before, after, heard } = await cell(view, action, writer, true, false, viewSession);
+      expect(after.output).not.toEqual(before.output);
+      expect(heard, JSON.stringify(before.topics)).not.toEqual([]);
+      expect(admitted(before, heard), JSON.stringify(before.hears)).not.toEqual([]);
+    });
+  }
 
   it("overlapping collections × lineage", async () => {
     const { before, after, heard } = await cell("overlap_lineage", "overlap_lineage", "b");
