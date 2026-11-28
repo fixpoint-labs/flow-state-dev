@@ -8,6 +8,12 @@
  * is working in, a place being provisioned, a branch holding the only copy of
  * a commit unless forced).
  *
+ * `--remove-merged` removes every worktree whose work has merged, through the
+ * same `remove`, and keeps the rest, each named with its reason
+ * (`removeMergedWorktrees`, which holds the proof). Branches are kept. It
+ * fetches nothing: it judges against the refs the last fetch left, and says
+ * which. With `--dry-run` it removes nothing.
+ *
  * The host's root is the argument. The repositories asked are each clone
  * under the root, each repository a host on this root listed (from the fetch
  * pins it kept there), and any `--repo`.
@@ -28,13 +34,17 @@ import {
   buildPreview,
   checkCommandsFrom,
   localWorkspaceHost,
+  mergeTarget,
   previewStatus,
+  removeMergedWorktrees,
   WorkspaceRefusedError,
   type ListedWorktree,
   type PreviewBoot,
   type PreviewOptions,
   type PreviewReport,
   type PreviewStatus,
+  type RemoveMergedReport,
+  workMerged,
 } from "@flow-state-dev/workspace";
 import { EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_SUCCESS } from "../exit-codes";
 
@@ -53,6 +63,12 @@ export interface WorktreesCommandOptions {
   force?: boolean;
   /** Print the listing as JSON. */
   json?: boolean;
+  /** Remove every worktree whose work has merged, keeping its branch. */
+  removeMerged?: boolean;
+  /** With `removeMerged`, say what would be removed and remove nothing. */
+  dryRun?: boolean;
+  /** The `gh` to ask GitHub with. Default `gh` on `PATH`. */
+  gh?: string;
   /** Build the preview in the primary checkout instead of listing. */
   preview?: boolean;
   /** With `preview`: report the last build against the branches now, and change nothing. */
@@ -97,6 +113,26 @@ function formatWorktrees(listed: readonly ListedWorktree[]): string {
       return `${mark}  ${entry.branch ?? "(detached)"}  ${entry.cwd}`;
     })
     .join("\n");
+}
+
+/** One line per worktree the sweep judged, then what it judged against and how many GitHub wasn't asked about. */
+function formatSweep(report: RemoveMergedReport): string {
+  const label = { removed: "removed      ", "would-remove": "would remove ", kept: "kept         ", failed: "failed       " } as const;
+  const lines = report.worktrees.map(
+    (entry) => `${label[entry.outcome]}${entry.worktree.branch ?? "(detached)"}  ${entry.reason}  ${entry.worktree.cwd}`,
+  );
+  if (lines.length === 0) lines.push("No worktrees.");
+  for (const target of report.judgedAgainst) {
+    lines.push(
+      `Judged ${target.repository} against ${target.defaultRef ?? "no default branch"}` +
+        (target.github === null ? ", with no GitHub repository named." : ` and GitHub ${target.github}.`),
+    );
+  }
+  if (report.githubUnread > 0) {
+    lines.push(`${report.githubUnread} kept worktree${report.githubUnread === 1 ? "" : "s"} could not be asked about on GitHub.`);
+  }
+  lines.push("A session attached to a removed worktree fails its next turn; this command can't see attachments.");
+  return lines.join("\n");
 }
 
 /** The primary checkout of the repository `cwd` is in: the first worktree git lists. */
@@ -179,11 +215,24 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
     ],
     source: () => ({ kind: "refused", reason: "listing-only", message: "fsdev worktrees provisions nothing." }),
   });
+  if (options.removeMerged === true && (options.remove !== undefined || options.deleteBranch === true || options.force === true)) {
+    console.error("--remove-merged removes by proof and always keeps branches: it takes no --remove, --delete-branch or --force.");
+    return EXIT_INVALID_ARGS;
+  }
+  if (options.dryRun === true && options.removeMerged !== true) {
+    console.error("--dry-run goes with --remove-merged.");
+    return EXIT_INVALID_ARGS;
+  }
   try {
     if (options.preview === true) {
+      const primary = options.primary === undefined ? primaryOf(process.cwd()) : resolve(options.primary);
+      // The one proof of merged, as --remove-merged asks it: a merged branch is not in flight.
+      const target = await mergeTarget(root, primary);
+      const github = target.github === null ? null : { repository: target.github, ...(options.gh !== undefined ? { gh: options.gh } : {}) };
       const previewOptions: PreviewOptions = {
         host,
-        primary: options.primary === undefined ? primaryOf(process.cwd()) : resolve(options.primary),
+        primary,
+        merged: async (branch) => (await workMerged({ repository: primary, branch, defaultRef: target.defaultRef, github })).merged,
         user: options.user ?? userInfo().username,
         ...(options.base === undefined ? {} : { baseRef: options.base }),
         ...(options.checks === undefined ? {} : { checks: checkCommandsFrom(options.checks, "--checks") ?? [] }),
@@ -199,6 +248,16 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       const report = await buildPreview(previewOptions);
       console.log(options.json === true ? JSON.stringify(report, null, 2) : formatPreview(report));
       return EXIT_SUCCESS;
+    }
+    if (options.removeMerged === true) {
+      const report = await removeMergedWorktrees(host, {
+        dryRun: options.dryRun === true,
+        exclude: [process.cwd()],
+        ...(options.gh !== undefined ? { gh: options.gh } : {}),
+      });
+      console.log(options.json === true ? JSON.stringify(report, null, 2) : formatSweep(report));
+      // Only a removal it had proven, failing for a reason other than a refusal, fails the command.
+      return report.worktrees.some((entry) => entry.outcome === "failed") ? EXIT_EXECUTION_ERROR : EXIT_SUCCESS;
     }
     if (options.remove !== undefined) {
       const removed = await host.remove!(
@@ -224,13 +283,16 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
 export function registerWorktreesCommand(program: Command): void {
   program
     .command("worktrees")
-    .description("List the worktrees a workspace host made for coding runs, remove one, or build the preview of them all")
+    .description("List the worktrees a workspace host made for coding runs, remove one, remove those whose work merged, or build the preview of them all")
     .argument("<root>", "The workspace host's root directory")
     .option("--repo <path...>", "Repositories on this machine to ask, beside those the root's pins name")
     .option("--remove <dir>", "Remove the worktree at this directory")
     .option("--delete-branch", "With --remove, delete its branch too")
     .option("--force", "With --delete-branch, delete a branch holding the only copy of a commit")
-    .option("--json", "Print the listing as JSON")
+    .option("--remove-merged", "Remove every worktree whose work merged (a merged pull request or a merge commit), keeping its branch")
+    .option("--dry-run", "With --remove-merged, say what would be removed and remove nothing")
+    .option("--gh <path>", "The gh to ask GitHub with, for --remove-merged and --preview (default: gh on PATH)")
+    .option("--json", "Print the listing, or the sweep, as JSON")
     .option("--preview", "Build the preview: the primary checkout on preview/<user>, every in-flight branch merged")
     .option("--status", "With --preview, report the last build against the branches now, and change nothing")
     .option("--primary <dir>", "With --preview, the repository's primary checkout (default: the one this runs in)")
