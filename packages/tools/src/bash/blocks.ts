@@ -54,6 +54,7 @@ import {
 } from "@flow-state-dev/workspace";
 import type { ProjectedEntryExtra, ProjectionSession, ScopeName, ScopePrincipal } from "@flow-state-dev/workspace";
 import { KEEP_MARKER, isScratch } from "./sandbox-place";
+import { holdRunFolder, releaseRunFolder, sweepRunFoldersOnce } from "./run-folders";
 import {
   TMP_DIR,
   createBashProjection,
@@ -669,6 +670,11 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
 
   assertScopeIsAchievable(provider);
 
+  // A `run` folder is the request's own: it goes when the request ends, and
+  // the start-up sweep takes those of requests that died first.
+  const ownsRunFolders = keepsRunFolders(provider);
+  if (ownsRunFolders) void sweepRunFoldersOnce(process.cwd());
+
   // A persisting MOAT container survives `stop()` (createScopedSandbox
   // defaults `persist` on), so releasing the entry alone would leave it
   // running; the idle release stops it by name. Only a container named per
@@ -731,6 +737,9 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       // Install a pending placeholder *before* awaiting so concurrent callers
       // for the same key share a single in-flight sandbox creation.
       const pending = (async () => {
+        if (ownsRunFolders) {
+          await holdRunFolder(ctx, process.cwd(), identity, () => releaseNow(registryKey));
+        }
         const sandbox = await createScopedSandbox(provider, identity, destination);
         const mounts = discoverMounts(ctx, collections, exclude);
         const created: SandboxEntry = {
@@ -1100,7 +1109,21 @@ export async function releaseBashSandbox(
   const identity = getIdentity(ctx);
   const scope = effectiveScope(provider);
   const { key: registryKey } = resolveScopeKey(scope, identity);
+  await releaseNow(registryKey);
+  // Only when no request-end hook will remove the folder; see releaseRunFolder.
+  if (keepsRunFolders(provider)) await releaseRunFolder(process.cwd(), identity);
+}
 
+/**
+ * Whether this provider keeps a `run` folder the framework made, which then
+ * goes when its request ends. A `cwd` the caller named is theirs to keep.
+ */
+function keepsRunFolders(provider: SandboxProvider): boolean {
+  return provider.type === "local" && !provider.cwd && effectiveScope(provider) === "run";
+}
+
+/** Release `registryKey`'s entry now, and its idle clock unless the runtime outlives the release. */
+async function releaseNow(registryKey: string): Promise<void> {
   // The idle clock goes with the entry, unless the runtime outlives the
   // release — then it is still the only thing that will stop it.
   const idle = idleTimers.get(registryKey);
