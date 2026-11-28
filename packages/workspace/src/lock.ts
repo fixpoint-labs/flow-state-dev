@@ -256,7 +256,7 @@ function attempt(
   try {
     const victim = statSync(path);
     const held = readFileSync(path, "utf8");
-    const holder = holderOf(held);
+    const holder = readHolder(held);
     if (now() - victim.mtimeMs > bounds.staleAfterMs || processGone(holder)) {
       const current = statSync(path);
       if (current.ino === victim.ino && readFileSync(path, "utf8") === held) rmSync(path, { force: true });
@@ -273,7 +273,7 @@ function attempt(
 }
 
 /** The holder a lock file names; empty for one that isn't a lock record (half-written, foreign). */
-function holderOf(text: string): LockHolder {
+function readHolder(text: string): LockHolder {
   try {
     const parsed = JSON.parse(text) as Record<string, unknown>;
     const holder: LockHolder = {};
