@@ -11,7 +11,7 @@ import type { WorkerManifest } from "../manifest";
 import type { WorkerResourceState } from "./worker-row";
 
 /** The heading the additional instructions sit under, after the core ones. */
-export const ADDITIONAL_INSTRUCTIONS_HEADING = "## Additional instructions";
+const ADDITIONAL_INSTRUCTIONS_HEADING = "## Additional instructions";
 
 /** A worker's instructions, as a turn and the instructions view read them. */
 export type WorkerInstructions = {

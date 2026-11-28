@@ -56,7 +56,7 @@ type ScriptedTeammate = {
 };
 
 /** A file's teammate's core instructions, as the stand-in's files hold them. */
-export const coreInstructions = (teammate: { name: string }) => `You are ${teammate.name}. Keep the launch on track.`;
+const coreInstructions = (teammate: { name: string }) => `You are ${teammate.name}. Keep the launch on track.`;
 
 /** A message in the stand-in's log: what the worker messages view reads of a log entry. */
 type Message = { id: string; from: string; to: string; text: string; inReplyTo?: string; replyRequested?: boolean; at: number };
