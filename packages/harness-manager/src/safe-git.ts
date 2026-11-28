@@ -37,7 +37,7 @@ import { dirname } from "node:path";
 import { run, runBytes } from "@flow-state-dev/workspace";
 
 /** The wall clock for one git read. */
-export const GIT_READ_TIMEOUT_MS = 10_000;
+const GIT_READ_TIMEOUT_MS = 10_000;
 
 /**
  * History as the object store has it: no replace refs, grafts, commit-graph
@@ -92,7 +92,7 @@ const CHECKOUT_READS = new Set(["rev-parse", "merge-base", "rev-list", "log", "d
 const LS_FILES_CONTENT = new Set(["-m", "--modified", "-d", "--deleted", "-k", "--killed", "--eol", "--debug"]);
 
 /** Thrown for a read this module doesn't run in a checkout: a command not in {@link CHECKOUT_READS}, or one that would read the working tree's content. */
-export class UnsafeCheckoutRead extends Error {
+class UnsafeCheckoutRead extends Error {
   constructor(args: readonly string[]) {
     super(`[harness-manager] "git ${args.join(" ")}" could read a run's working tree through its filters, so it isn't run.`);
     this.name = "UnsafeCheckoutRead";

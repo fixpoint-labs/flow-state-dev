@@ -45,7 +45,7 @@ export const MAX_COPIED_BYTES = 4 * 1024 * 1024;
 export const WORKING_TREE_LIMITS = { files: 50_000, bytes: 512 * 1024 * 1024, ms: 8_000 };
 
 /** A working-tree read reached one of {@link WORKING_TREE_LIMITS} before it could tell what changed. */
-export class WorkingTreeOverBudget extends Error {
+class WorkingTreeOverBudget extends Error {
   constructor(limit: "files" | "bytes" | "time") {
     super(`[harness-manager] reading the run's working tree reached its ${limit} limit; its changes weren't read.`);
     this.name = "WorkingTreeOverBudget";
