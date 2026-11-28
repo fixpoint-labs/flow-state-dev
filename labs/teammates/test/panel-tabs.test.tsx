@@ -66,16 +66,17 @@ describe("a teammate's panel tabs", () => {
       ["PullRequests2", "false"],
       ["Routines1", "false"],
     ]);
-    // The status filter is still there, a second, different tab list inside Tasks.
-    expect(screen.getByRole("tablist", { name: "Task status" })).toBeTruthy();
+    // Tasks is one list of sections: no second tab list inside it.
+    expect(await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ)).toBeTruthy();
+    expect(screen.queryByRole("tablist", { name: "Task status" })).toBeNull();
   });
 
   it("shows each tab's own content, and moves between them with the arrow keys", async () => {
     renderPanel();
-    await screen.findByRole("list", { name: "Running" }, POPUP_READ);
+    await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
     fireEvent.click(top("Routines"));
     expect(await screen.findByRole("list", { name: "Lead's routines" })).toBeTruthy();
-    expect(screen.queryByRole("tablist", { name: "Task status" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Waiting on You" })).toBeNull();
     fireEvent.keyDown(top("Routines"), { key: "ArrowLeft" });
     expect(top("Pull Requests").getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(top("Pull Requests"));
@@ -90,7 +91,7 @@ describe("a teammate's panel tabs", () => {
 
   it("marks a tab you are not on when something in it waits on you, and not the one you are on", async () => {
     renderPanel();
-    await screen.findByRole("list", { name: "Running" }, POPUP_READ);
+    await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
     // On Tasks: its own dot is not drawn, the task waiting on you is in front of you.
     expect(top("Tasks").querySelector("[data-attention]")).toBeNull();
     fireEvent.click(top("Routines"));
@@ -149,7 +150,7 @@ describe("a teammate's panel tabs", () => {
     renderPanel({ board: { s1: [TASKS[3]!] }, recorded: {}, routines: ROUTINES });
     await waitFor(() => expect(panelTabs().queryByRole("tab", { name: /^Pull Requests/ })).toBeNull(), POPUP_READ);
     expect(top("Tasks").getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tablist", { name: "Task status" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Done\s*1$/ }, POPUP_READ)).toBeTruthy();
     expect(JSON.parse(window.localStorage.getItem("teammates.panelTab")!)).toEqual({ chief: "pull-requests" });
   });
 
@@ -181,7 +182,7 @@ describe("a teammate's panel tabs", () => {
     }
   });
 
-  it("counts only the open tasks on Tasks, the ones its Running and Idle filters list, yet shows it with finished ones alone", async () => {
+  it("counts only the open tasks on Tasks, the ones its Running, Waiting on You and Idle sections list, yet shows it with finished ones alone", async () => {
     const board = [
       coding("r1", {}),
       coding("r2", {}),
@@ -196,7 +197,7 @@ describe("a teammate's panel tabs", () => {
     expect(top("Tasks").textContent?.replace(/\s+/g, "")).toBe("Tasks3");
     cleanup();
     renderPanel({ board: { s1: board.slice(3) }, recorded: {}, routines: [] });
-    await waitFor(() => expect(within(screen.getByRole("tablist", { name: "Task status" })).getByRole("tab", { name: /^Done/ }).textContent).toBe("Done3"), POPUP_READ);
+    expect(await screen.findByRole("button", { name: /^Done\s*3$/ }, POPUP_READ)).toBeTruthy();
     expect(top("Tasks").textContent?.replace(/\s+/g, "")).toBe("Tasks0");
   });
 
