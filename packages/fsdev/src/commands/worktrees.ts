@@ -129,7 +129,7 @@ function formatSweep(report: RemoveMergedReport): string {
     );
   }
   if (report.githubUnread > 0) {
-    lines.push(`${report.githubUnread} kept worktree${report.githubUnread === 1 ? "" : "s"} could not be asked about on GitHub.`);
+    lines.push(`${report.githubUnread} kept worktree${report.githubUnread === 1 ? "" : "s"} could not be read on GitHub.`);
   }
   lines.push("A session attached to a removed worktree fails its next turn; this command can't see attachments.");
   return lines.join("\n");
