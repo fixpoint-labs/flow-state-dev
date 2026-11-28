@@ -148,12 +148,12 @@ export function TeammatePanel({
   const name = displayName(worker);
   // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
   const panelTabs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ tasks: null, routines: null, "pull-requests": null });
-  const pullRequests = useTeammatePullRequests(useMemo(() => newestFirst(tasks), [tasks]));
-  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines always shows.
+  const boardHasPullRequest = tasks.some((t) => (t.pullRequests?.length ?? 0) > 0);
   const visibleTabs = PANEL_TABS.filter((id) =>
-    id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
+    id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? boardHasPullRequest : true,
   );
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
+  const pullRequests = useTeammatePullRequests(useMemo(() => newestFirst(tasks), [tasks]), panelTab === "pull-requests");
   // Tasks counts the open ones, by the filter's own grouping: what *Running* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Something in the tab waits on you: a running task's hold, or a pull request whose task holds one.

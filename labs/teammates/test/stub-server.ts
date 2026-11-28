@@ -41,7 +41,15 @@ export interface StubData {
    * requests, as harness-manager's direct reads read them. A section left out is one the run's
    * harness records none of.
    */
-  recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null; state?: string | null }[] }>;
+  recorded?: Record<
+    string,
+    {
+      files?: (string | { path: string; applied: number })[];
+      pullRequests?: { number: number; url: string; title: string | null; state?: string | null; host?: string | null; repository?: string | null }[];
+    }
+  >;
+  /** When a run session's pull requests are refreshed from GitHub, write each row's state back. */
+  refreshPullRequests?: (sessionId: string) => void;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
   boardFails?: boolean;
   /** The user's routines, as Workforce's routines view answers them (every teammate's). Absent: none. */
@@ -144,6 +152,13 @@ export function stubServer(data: StubData = {}) {
       }
       if (path.endsWith("/views/sessionTurns")) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
+      const refresh = /\/flows\/[^/]+\/([^/]+)\/actions\/refreshPullRequests$/.exec(path);
+      if (refresh !== null) {
+        const sessionId = decodeURIComponent(refresh[1]!);
+        data.refreshPullRequests?.(sessionId);
+        requests += 1;
+        return json({ request: { id: `r${requests}`, flowId: path.split("/")[3], status: "completed" }, requestId: `r${requests}`, id: `r${requests}`, status: "completed", output: { ok: true } });
+      }
       const posted = { path, body };
       posts.push(posted);
       requests += 1;
@@ -209,7 +224,11 @@ export function stubServer(data: StubData = {}) {
     // A request's status with its stored result, as a board action reads its answer.
     const result = /\/requests\/([^/]+)\/status$/.exec(path);
     if (result !== null) return json({ status: "completed", result: { hasOutput: true, output: outputs.get(result[1]!) ?? { ok: true } } });
-    if (path.startsWith("/api/flows/sessions/")) return json({ session: { id: path.split("/").at(-1), flowKind: "agent", updatedAt: 1, state: {} } });
+    if (path.startsWith("/api/flows/sessions/")) {
+      const sessionId = decodeURIComponent(path.split("/").at(-1)!);
+      const flowKind = data.recorded?.[sessionId] === undefined ? "agent" : "coder";
+      return json({ session: { id: sessionId, flowKind, flowId: `${flowKind}-1`, updatedAt: 1, state: {} } });
+    }
     return json({});
   }) as ClientFetch;
   const client = createClient({ userId: "u", baseUrl: "", fetcher });
