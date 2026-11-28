@@ -89,17 +89,27 @@ describe("fsdev worktrees", () => {
       return place;
     }
 
+    /** A `gh` that names `main` as GitHub's default-branch tip, and answers the pull-request listing with `pulls` (a shell line). */
+    function stubGh(pulls: string): string {
+      const gh = join(mkdtempSync(join(tmpdir(), "fsdev-gh-")), "gh");
+      writeFileSync(
+        gh,
+        `#!/bin/sh\ncase "$*" in\n  *commits/HEAD*) printf '{"sha":"%s"}' "$(git -C '${repo}' rev-parse main)" ;;\n  *) ${pulls} ;;\nesac\n`,
+      );
+      chmodSync(gh, 0o755);
+      return gh;
+    }
+
     beforeEach(() => {
-      git(repo, "remote", "add", "origin", "https://github.com/acme/widgets.git");
+      // `.invalid` never resolves, so nothing here reaches the network.
+      git(repo, "remote", "add", "origin", "https://github.invalid/acme/widgets.git");
       git(repo, "update-ref", "refs/remotes/origin/main", "main");
     });
 
     it("removes a merged worktree, keeps its branch and a fresh one, and names why", async () => {
       const merged = await mergedSession("s-1");
       const fresh = await session("s-2");
-      const gh = join(mkdtempSync(join(tmpdir(), "fsdev-gh-")), "gh");
-      writeFileSync(gh, "#!/bin/sh\necho '[]'\n");
-      chmodSync(gh, 0o755);
+      const gh = stubGh("echo '[]'");
 
       expect(await executeWorktreesCommand(root, { removeMerged: true, gh })).toBe(EXIT_SUCCESS);
 
@@ -109,7 +119,9 @@ describe("fsdev worktrees", () => {
       const printed = out.join("\n");
       expect(printed).toMatch(new RegExp(`^removed +sessions/s-1  merged by [0-9a-f]{12}  ${merged.cwd}$`, "m"));
       expect(printed).toContain(`kept         sessions/s-2  no commit of its own since it was cut at`);
-      expect(printed).toContain("against refs/remotes/origin/main and GitHub github.com/acme/widgets.");
+      expect(printed).toContain(
+        `against github.invalid/acme/widgets's default branch at ${git(repo, "rev-parse", "main").slice(0, 12)} and GitHub github.invalid/acme/widgets.`,
+      );
     });
 
     it("removes nothing on a dry run, and says how many GitHub could not be read for", async () => {
@@ -118,9 +130,7 @@ describe("fsdev worktrees", () => {
       writeFileSync(join(squashed.cwd, "s.txt"), "s");
       git(squashed.cwd, "add", ".");
       git(squashed.cwd, "commit", "-q", "-m", "s");
-      const gh = join(mkdtempSync(join(tmpdir(), "fsdev-gh-")), "gh");
-      writeFileSync(gh, "#!/bin/sh\necho 'offline' >&2\nexit 1\n");
-      chmodSync(gh, 0o755);
+      const gh = stubGh("echo 'offline' >&2; exit 1");
 
       expect(await executeWorktreesCommand(root, { removeMerged: true, dryRun: true, gh })).toBe(EXIT_SUCCESS);
 

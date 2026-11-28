@@ -90,7 +90,7 @@ function formatSweep(report: RemoveMergedReport): string {
   if (lines.length === 0) lines.push("No worktrees.");
   for (const target of report.judgedAgainst) {
     lines.push(
-      `Judged ${target.repository} against ${target.defaultRef ?? "no default branch"}` +
+      `Judged ${target.repository} against ${target.commit === null ? target.defaultRef : `${target.defaultRef} at ${target.commit.slice(0, 12)}`}` +
         (target.github === null ? ", with no GitHub repository named." : ` and GitHub ${target.github}.`),
     );
   }
