@@ -51,7 +51,7 @@ must fail before a PASS counts.
 ## What else runs on the same commit
 
 1. **Every child's goal check**, re-run: `goals/sessions-reach/` → `name-a-session`,
-   `one-definition-per-name`, `indexed-key-segments`, `across-sessions`, `boards-per-session`,
+   `one-definition-per-name`, `indexed-key-prefix`, `across-sessions`, `boards-per-session`,
    `work-not-copies`, `per-user-by-subject`. Each with its own control.
 2. **One journey per team** the legs don't walk: *learns task boards* reads the task-board guide's
    example as written and runs it; *hands work from one flow to another* runs FIX-2947's routed

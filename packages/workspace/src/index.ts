@@ -1,8 +1,9 @@
 /**
  * `@flow-state-dev/workspace` — the file projection, the workspace host built
  * on it, the host's turn-end check for the pull requests on a checkout's
- * branch (`./branch-pull-requests`), and the user's list of worktrees the host
- * writes (`./worktrees`).
+ * branch (`./branch-pull-requests`), the user's list of worktrees the host
+ * writes (`./worktrees`), and the proof that a worktree's work merged with the
+ * sweep that removes those worktrees (`./merged`).
  *
  * One piece of machinery moving file content between resource collections and
  * wherever an agent works, so the shell path and the coding path share a
@@ -69,6 +70,8 @@ export {
 } from "./checkout-commands";
 export type { CheckoutCommandResult, RunCheckoutCommandsOptions } from "./checkout-commands";
 export { BRANCH_PULL_REQUESTS_TIMEOUT_MS, pullRequestHead, readPullRequest, recordBranchPullRequests } from "./branch-pull-requests";
+export { mergeTarget, removeMergedWorktrees, workMerged } from "./merged";
+export type { MergedProof, MergeTarget, RemoveMergedOptions, RemoveMergedReport, SweptWorktree, UnmergedCode, WorkMergedOptions } from "./merged";
 export type {
   BranchPullRequestsContext,
   BranchPullRequestsResult,
