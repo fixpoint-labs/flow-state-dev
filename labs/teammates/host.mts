@@ -1,6 +1,7 @@
 // fallow-ignore-file duplicate-export -- each starter is its own app, and its host exposes the same checkCommands as the others on purpose.
 /** The lab's server, from package pieces: the README's "The host" says what each piece is for and what each option sets. */
 import type { Harness } from "@flow-state-dev/core/harness";
+import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +60,23 @@ export const checkCommands = (value: string | undefined) => checkCommandsFrom(va
 /** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
 export const defaultStore = () => fileURLToPath(new URL("./.fsdev/teammates.sqlite", import.meta.url));
 
+/**
+ * The branch a run is cut from: the remote's default branch (`origin/HEAD`), as the local branch of that name, so a
+ * run never inherits whatever the checkout is on, such as a `preview/<user>` branch merging every run in flight.
+ * `undefined`, the checked-out branch, when the repository names no default or has no local branch for it.
+ */
+export function defaultBase(workdir: string): string | undefined {
+  const read = (...args: string[]) => {
+    try {
+      return execFileSync("git", ["-C", workdir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      return undefined;
+    }
+  };
+  const branch = read("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")?.replace(/^origin\//, "");
+  return branch !== undefined && read("rev-parse", "--verify", "--quiet", `refs/heads/${branch}`) !== undefined ? branch : undefined;
+}
+
 /** The lab's host. @throws When the working folder is unset, missing or not a checkout, or the workers' tree doesn't load. */
 export async function openTeammates(options: TeammatesOptions) {
   const workdir = workingFolder(options.workdir);
@@ -67,7 +85,8 @@ export async function openTeammates(options: TeammatesOptions) {
   const declared = (await readWorkforceFolder({ path: tree, claim: () => undefined })).workers.map((w) => [w.id, w.declared.delegates, w.declared.capabilities] as const);
   const delegates = Object.fromEntries(declared.filter(([, d]) => d === "all" || Array.isArray(d)).map(([id, d]) => [id, d])) as Record<string, "all" | string[]>;
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
-  const workspace = localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, ...(options.setup === undefined ? {} : { setup: options.setup }) });
+  const base = defaultBase(workdir);
+  const workspace = localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, ...(base === undefined ? {} : { baseRef: base }), ...(options.setup === undefined ? {} : { setup: options.setup }) });
   const runTimeoutMs = options.runTimeoutMs ?? 20 * 60_000;
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const harness = options.harness ?? "cursor";

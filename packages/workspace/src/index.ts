@@ -2,7 +2,8 @@
  * `@flow-state-dev/workspace` — the file projection, the workspace host built
  * on it, the host's turn-end check for the pull requests on a checkout's
  * branch (`./branch-pull-requests`), and the user's list of worktrees the host
- * writes (`./worktrees`).
+ * writes (`./worktrees`), and the preview that merges a repository's
+ * in-flight branches in its primary checkout (`./preview`).
  *
  * One piece of machinery moving file content between resource collections and
  * wherever an agent works, so the shell path and the coding path share a
@@ -99,6 +100,8 @@ export type { AcquireOptions, LockBounds, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget } from "./land";
+export { buildPreview, previewStatus } from "./preview";
+export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {
   ListedWorktree,
   LocalWorkspaceHostOptions,
