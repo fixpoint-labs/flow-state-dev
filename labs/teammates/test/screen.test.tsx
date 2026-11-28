@@ -365,7 +365,7 @@ describe("the teammates screen", () => {
 
     // A task filed now counts on Running, and leaves it when it ends, with no reload.
     const board = server.board[LEAD]!;
-    board.push(coding("t-5", "cursor"));
+    board.push(coding("t-5", "cursor", { leaseUntil: Date.now() + 60 * 60_000 }));
     const active = await within(side).findByRole("list", { name: "Running" }, { timeout: 2000 });
     expect(within(active).getByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" })).toBeTruthy();
     board[4] = { ...board[4]!, status: "completed", completedAt: Date.now() };

@@ -60,17 +60,22 @@ page follows the system's light or dark setting. Yellow marks only the user need
   popup. A pull request links to GitHub only when its address is an `https://github.com` one;
   any other shows as plain text. *Tasks* holds the tasks its
   conversation started, coding tasks and teammates' jobs alike, in one list of collapsible
-  sections, each headed by its name and count: *Running*, *Waiting on You* (a task holding a
-  question, approval or review for you), *Idle* (open, but waiting on something outside, such as
-  its pull request), *Failed* and *Done*. Each lists its tasks as cards, newest first. A section
-  with no tasks isn't drawn. The first three start open and *Failed* and *Done* start closed;
-  what you open or close stays so for that teammate in this browser. A section shows its first
-  five cards, then *Show N more* and *Show fewer*. *Failed* gives each task the first line of its
-  reason. *Clear* moves the failed tasks to *Done* in this browser; it deletes nothing, and a task
-  that fails again shows again. *Done* holds completed and cancelled tasks too, a cancelled one
-  marked so. A task moves to its section as it changes. Each card opens the task in a popup, and a task's line in the conversation
-  uses the same word and colour as its card. *Routines* lists the routines that act through
-  the teammate.
+  sections, each headed by its name and count: *Running* (a run is on it right now), *Waiting on
+  You* (a task holding a question, approval or review for you), *Idle* (open, with nothing
+  running: queued, owing a turn, or waiting on its pull request), *Failed* and *Done*. Each lists
+  its tasks as cards, newest first. A section with no tasks isn't drawn. The first three start
+  open and *Failed* and *Done* start closed; what you open or close stays so for that teammate in
+  this browser. A section shows its first five cards, then *Show N more* and *Show fewer*.
+  *Failed* gives each task the first line of its reason. *Clear* moves the failed tasks to *Done*
+  in this browser; it deletes nothing, and a task that fails again shows again. *Done* holds
+  completed and cancelled tasks too, a cancelled one marked so. A task moves to its section as it
+  changes, a run whose lease lapses from *Running* to *Idle*. An open card says in one line under
+  its title what its run is doing now, the same for every harness: the command it runs, the file
+  it edits or reads, *Thinking…*, or its phase (*Preparing worktree…*, *Checking the work…*,
+  *Judge reviewing…*), else what it waits on (*Waiting on PR #5661*; under *Waiting on You*, just
+  the question), and *Starting…* until its run says. Each card opens the task in a popup, and a
+  task's line in the conversation uses the same word and colour as its card. *Routines* lists the
+  routines that act through the teammate.
 - **Keys:** ⌘K (Ctrl+K) finds a teammate by its name or role, or opens *Hire a teammate*. Alt+↑
   and Alt+↓ move to the previous or next teammate. `/` puts the cursor in the composer, and `?`
   lists every key. Opening a teammate puts the cursor in its composer. Firing a teammate you hired

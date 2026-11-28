@@ -193,7 +193,7 @@ describe("a teammate's panel tabs", () => {
       coding("f1", { status: "errored" }, NOW - 4 * MIN),
     ];
     renderPanel({ board: { s1: board }, recorded: {}, routines: [] });
-    await screen.findByRole("list", { name: "Running" }, POPUP_READ);
+    await screen.findByRole("list", { name: "Idle" }, POPUP_READ);
     expect(top("Tasks").textContent?.replace(/\s+/g, "")).toBe("Tasks3");
     cleanup();
     renderPanel({ board: { s1: board.slice(3) }, recorded: {}, routines: [] });

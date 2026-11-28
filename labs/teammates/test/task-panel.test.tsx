@@ -37,8 +37,11 @@ const MIN = 60_000;
 const task = (id: string, over: Partial<CodingBoardTask>, times: { createdAt?: number; startedAt?: number; completedAt?: number } = {}): CodingBoardTask =>
   codingTask({ id, assignee: "researcher", title: `Task ${id}`, status: "in_progress", ...over, ...times });
 
+/** A run holds it now: its lease runs an hour past the test's start. */
+const LIVE: Partial<CodingBoardTask> = { leaseUntil: NOW + 60 * MIN };
+
 const TASKS: CodingBoardTask[] = [
-  task("r-old", {}, { startedAt: NOW - 42 * MIN }),
+  task("r-old", LIVE, { startedAt: NOW - 42 * MIN }),
   task("r-asks", { asks: [hold("question", "Which branch?")] }, { startedAt: NOW - 3 * MIN }),
   // Its run opened a pull request and waits on it to merge or close: open, but nothing runs.
   task("i-pr", { pullRequests: [5512], updatedAt: NOW - 2 * 24 * 60 * MIN }, { startedAt: NOW - 3 * 24 * 60 * MIN }),
@@ -93,7 +96,7 @@ describe("a teammate's tasks in its panel", () => {
   });
 
   it("draws no section with no tasks in it, open kinds and ended ones alike", async () => {
-    const panel = await renderPanel([task("r1", {}, { startedAt: NOW - MIN }), task("d1", { status: "completed" }, { completedAt: NOW - MIN })]);
+    const panel = await renderPanel([task("r1", LIVE, { startedAt: NOW - MIN }), task("d1", { status: "completed" }, { completedAt: NOW - MIN })]);
     expect(sections(panel).map(([text]) => text)).toEqual(["Running1", "Done1"]);
   });
 
@@ -102,11 +105,37 @@ describe("a teammate's tasks in its panel", () => {
     const waiting = within(panel).getByRole("list", { name: "Waiting on You" });
     expect(rows(waiting)).toEqual(["Asked researcher to task r-asks"]);
     expect(statusOf(waiting, 0)).toBeNull();
-    expect(waiting.textContent).not.toMatch(/waiting on you/i);
+    expect(waiting.textContent).not.toMatch(/waiting on/i);
+    // Its now line is just the question: no "Waiting on your answer:" before it.
+    expect(waiting.querySelector("[data-now]")?.textContent).toBe("Which branch?");
     const running = within(panel).getByRole("list", { name: "Running" });
     expect(rows(running)).toEqual(["Asked researcher to task r-old"]);
     // A running task with nothing for you says nothing more than its clock.
     expect(statusOf(running, 0)).toBeNull();
+  });
+
+  it("puts a task in Running only while a run holds it: queued and parked ones are Idle, and a lapsed lease moves it there", async () => {
+    const lapsesAt = Date.now() + 1_500;
+    const panel = await renderPanel([
+      task("queued", { status: "pending" }, { createdAt: NOW - MIN }),
+      // Open, owing a turn, no run on it: nothing is running.
+      task("parked", { updatedAt: NOW - 3 * MIN }, { startedAt: NOW - 5 * MIN }),
+      task("lapsing", { leaseUntil: lapsesAt }, { startedAt: NOW - 2 * MIN }),
+    ]);
+    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toEqual(["Asked researcher to task lapsing"]);
+    expect(rows(within(panel).getByRole("list", { name: "Idle" })).sort()).toEqual(["Asked researcher to task parked", "Asked researcher to task queued"]);
+    // Its lease lapses: the run stopped, so on the card's next tick it is Idle, and Running goes.
+    await waitFor(() => expect(within(panel).queryByRole("list", { name: "Running" })).toBeNull(), { timeout: 4_000 });
+    expect(rows(within(panel).getByRole("list", { name: "Idle" }))).toContain("Asked researcher to task lapsing");
+    expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
+  });
+
+  it("keeps a held task under Waiting on You whether or not a run holds it", async () => {
+    const panel = await renderPanel([
+      task("held-live", { ...LIVE, asks: [hold("question", "Ship it?")] }, { startedAt: NOW - MIN }),
+      task("held-queued", { status: "pending", asks: [hold("review", "Look it over")] }, { createdAt: NOW - MIN }),
+    ]);
+    expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You2"]);
   });
 
   it("keeps a task waiting on its pull request out of Running: Idle lists it, says PR open, with no clock counting up or Long-running", async () => {
@@ -188,7 +217,7 @@ describe("a teammate's tasks in its panel", () => {
 
 /** A busy conversation: six running tasks and seven failed ones. */
 const BUSY: CodingBoardTask[] = [
-  ...Array.from({ length: 6 }, (_, i) => task(`r${i}`, {}, { startedAt: NOW - (i + 1) * MIN })),
+  ...Array.from({ length: 6 }, (_, i) => task(`r${i}`, LIVE, { startedAt: NOW - (i + 1) * MIN })),
   ...Array.from({ length: 7 }, (_, i) =>
     task(`f${i}`, { status: "errored", error: "boom" }, { completedAt: NOW - (i + 1) * MIN }),
   ),
