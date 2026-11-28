@@ -1,9 +1,9 @@
-import { ChevronRightIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SunIcon } from "lucide-react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { ItemLine } from "@flow-state-dev/react";
 import { useConversation, useTasks } from "../app";
-import type { Look, TeammateColor } from "../lib/looks";
+import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
 import { displayName } from "../lib/roster";
@@ -98,10 +98,9 @@ export function WorkersList({
   // Something waits on you while notifications are off: point at the switch, so the next one isn't missed.
   const waiting = Object.values(current).some((a) => a.alerts.some((alert) => !alert.key.startsWith("ended:")));
   const nudge = waiting && !notify.on && supported();
-  const team = teamOf(workers);
-  const [teamOpen, setTeamOpen] = useState(true);
+  const teamName = teamNameOf(workers);
   const list = (
-    <ul aria-label={team.name} className="flex flex-col gap-0.5">
+    <ul aria-label={teamName} className="flex flex-col gap-0.5">
       {workers.map((w) => (
         <li key={w.id}>
           <WorkerItem
@@ -163,38 +162,9 @@ export function WorkersList({
             </button>
           )}
         </div>
-        <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2")}>
-          {collapsed ? null : (
-            <>
-              <div className="px-2 pt-2 pb-1.5 font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">Teams</div>
-              <div className="flex items-center gap-1.5 pr-1 pl-1" data-team={team.name}>
-                <button
-                  type="button"
-                  aria-expanded={teamOpen}
-                  onClick={() => setTeamOpen((open) => !open)}
-                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1.5 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform", teamOpen && "rotate-90")} />
-                  <span aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: `var(--team-${team.color}-mark)` }} />
-                  <span className="truncate font-semibold text-foreground">{team.name}</span>
-                  <span className="font-mono text-xs text-text-3 tabular-nums">{workers.length}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Hire into ${team.name}`}
-                  title={`Hire into ${team.name}`}
-                  onClick={() => setHiring(true)}
-                  className={cn(ICON_BUTTON, "size-6")}
-                >
-                  <PlusIcon />
-                </button>
-              </div>
-            </>
-          )}
+        <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
           {/* One list in both widths, so each teammate's entry keeps its place; folded, they stay mounted and the tab's title and the notifications keep counting. */}
-          <div hidden={!collapsed && !teamOpen} className={collapsed ? undefined : "pt-1"}>
-            {list}
-          </div>
+          {list}
         </div>
         <div className={cn("flex flex-col gap-3 border-t border-border py-3 text-xs text-text-2", collapsed ? "items-center px-2" : "px-4")}>
           <button
@@ -282,13 +252,9 @@ function ThemeSwitch() {
 const ICON_BUTTON =
   "flex size-7 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 
-/**
- * The team the list draws: its name from the roster (a file's team), and its
- * color, the palette's neutral. Every teammate is drawn under it, those you
- * hired included; a roster of several teams is drawn as one for now.
- */
-function teamOf(workers: readonly RosterEntry[]): { name: string; color: TeammateColor } {
-  return { name: workers.find((w) => w.teamName !== null)?.teamName ?? "Team", color: "slate" };
+/** The team name the worker list's label reads from the roster; every teammate shares it for now. */
+function teamNameOf(workers: readonly RosterEntry[]): string {
+  return workers.find((w) => w.teamName !== null)?.teamName ?? "Team";
 }
 
 /** The highlighter's small *you* pill: the user needs to act. */
