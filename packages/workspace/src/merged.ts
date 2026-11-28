@@ -319,7 +319,7 @@ export async function mergeTarget(
   if ("reason" in shape) return { commit: null, defaultRef: `no default branch: ${[...unread, shape.message].join("; ")}`, github };
   const scratch = scratchDir();
   try {
-    const { branch, commit } = await askRemoteHead(scratch, shape, pins.credentialHelpers, timeoutMs);
+    const { branch, commit } = await readRemoteHead(scratch, shape, pins.credentialHelpers, timeoutMs);
     if (branch === undefined || commit === undefined) {
       return { commit: null, defaultRef: `no default branch: ${[...unread, `${remote} names none`].join("; ")}`, github };
     }
@@ -336,7 +336,7 @@ export async function mergeTarget(
  * repository `scratch`, so nothing in the repository's shared config (which
  * every run can write) is read.
  */
-async function askRemoteHead(
+async function readRemoteHead(
   scratch: string,
   shape: Exclude<ReturnType<typeof checkRemoteShape>, { reason: unknown }>,
   credentialHelpers: ReadonlyArray<readonly [string, string]>,
@@ -380,7 +380,7 @@ export async function remoteDefaultBranch(root: string, repository: string, opti
   if ("reason" in shape) throw new Error(`${repository}: the ${remote} remote can't be asked for its default branch (${shape.message}).`);
   const scratch = scratchDir();
   try {
-    const { branch } = await askRemoteHead(scratch, shape, pins.credentialHelpers, options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS);
+    const { branch } = await readRemoteHead(scratch, shape, pins.credentialHelpers, options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS);
     if (branch === undefined) throw new Error("it names no default branch");
     return `${remote}/${branch}`;
   } catch (error) {
