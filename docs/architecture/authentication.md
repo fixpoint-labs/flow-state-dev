@@ -153,16 +153,17 @@ runs, wakes, schedules and webhooks carry it unchanged (the envelope, the
   principal's `resolvedBy`; absent on either side matches nothing.
 - **One owner comparison** (`principalOwns`): user, organization and tenant,
   exact. The session and request routes, the view host rule, the own-resolver
-  verdict and a block's named reach all call it. The request-id claim, the
-  request-control routes and their guard, and the request listings read a
-  request record from before organizations with its session's org
-  (`withRequestOrg`, BP-030) before comparing, so its owner keeps it, but
-  only when that session is the one it was written in: the same user and
-  tenant, born no later than the record. Otherwise the id may have been
-  deleted and taken again, in another org, and the record stays no one's.
-  That read is for visibility only: retry, continue, resume and answer run
-  stored work again, and refuse such a record `migration-required` to its
-  owner until it is migrated (BR-14).
+  verdict and a block's named reach all call it. A request record from
+  before organizations is never given its session's org: nothing says which
+  incarnation of the session wrote it, and the id may have been deleted and
+  taken again, in another org. So it is refused at every entry point
+  (BR-14). Its owner (same user and tenant) gets `409 migration-required`
+  from every request route (status, stream, abort, retry, continue, resume,
+  answer) and from an action that reuses its id: the HTTP action route keeps
+  the owner's id and the request-id claim refuses it (`assertRequestOwner`,
+  `UnattributedOrgError`), with nothing written. Anyone else gets the
+  unknown-id answer, and the request listings withhold it. No migration is
+  built; such data is reset.
 
 ---
 

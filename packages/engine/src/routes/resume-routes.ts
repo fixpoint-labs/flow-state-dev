@@ -107,7 +107,7 @@ export async function handleResumeSuspension(
   if (
     originalRequest === undefined ||
     !ownsRecord(flow, originalRequest) ||
-    !(await callerReachesRequest(ctx.stores, originalRequest, ctx.tenantId, ctx.principal))
+    !callerReachesRequest(originalRequest, ctx.tenantId, ctx.principal)
   ) {
     return unknownRequestResponse(route.requestId);
   }

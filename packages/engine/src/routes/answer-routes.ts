@@ -93,7 +93,7 @@ export async function handleAnswerSuspension(
     flow === undefined ||
     owner === undefined ||
     !ownsRecord(flow, owner) ||
-    !(await callerReachesRequest(ctx.stores, owner, ctx.tenantId, ctx.principal))
+    !callerReachesRequest(owner, ctx.tenantId, ctx.principal)
   ) {
     return unknownStop(suspensionId);
   }
