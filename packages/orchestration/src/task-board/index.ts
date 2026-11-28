@@ -114,7 +114,9 @@ import {
 } from "../tasks/lease-renewal-scope";
 import {
   createTaskBoardCapability,
+  type TaskBoardAccessor,
   type TaskBoardCapabilityAccessor,
+  type TaskBoardReach,
 } from "./capability";
 import { resolveResourceTaskCollection } from "./resolve-resource";
 
@@ -206,7 +208,14 @@ export type {
   VerdictMapping,
 } from "./goal-seek-loop";
 export {
+  type TaskBoardAccessor,
+  type TaskBoardAcrossSessions,
+  type TaskBoardAcrossSessionsEntry,
+  type TaskBoardAcrossSessionsPage,
   type TaskBoardCapabilityAccessor,
+  type TaskBoardReach,
+  type TaskBoardSessionReach,
+  type TaskBoardSessionTarget,
 } from "./capability";
 export { currentWorkerClaim, type WorkerClaimReader } from "./flow-policy-wiring";
 // The wait on a task (FIX-1816; one wait since FIX-2082): under `getTask({ wait })`
@@ -570,6 +579,7 @@ export interface TaskBoardHandle<
   TInput = unknown,
   TOutput = unknown,
   TName extends string = string,
+  TReach extends boolean = false,
 > {
   /**
    * The composed drain sequencer — the block that runs the board's
@@ -591,6 +601,11 @@ export interface TaskBoardHandle<
    * `ctx.cap.<name>.createTask({...})`, `.listTasks(...)`, `.tasks()` for the full
    * ref.
    *
+   * A board on a durable, session-scoped collection also names another
+   * session's board, `ctx.cap.<name>.at({ session })`, and reads every
+   * session's at once, `ctx.cap.<name>.acrossSessions()` (`TaskBoardReach`).
+   * No other board has them, by type.
+   *
    * Backing-aware: the request default (and resource backing) let sibling and
    * outer blocks read/mutate the board; the sequencer opt-in additionally
    * auto-declares the board's `tasks` slot via `targetStateSchemas` and throws
@@ -603,7 +618,7 @@ export interface TaskBoardHandle<
    * exposed on `ctx.cap` (a wrong key is a compile error, not a runtime
    * `undefined`).
    */
-  capability: DefinedCapability<TName, TaskBoardCapabilityAccessor<TInput, TOutput>>;
+  capability: DefinedCapability<TName, TaskBoardAccessor<TInput, TOutput, TReach>>;
   // FIX-910.
   /**
    * The board's once-chosen storage backing. Lets a consumer such as
@@ -669,13 +684,16 @@ export function taskBoard<
   TInput = unknown,
   TOutput = unknown,
   const TName extends string = string,
+  TCollection extends TaskBoardConfig<TInput, TOutput>["collection"] = TaskBoardConfig<TInput, TOutput>["collection"],
 >(
   // `& { name: TName }` captures the board name as a literal so the returned
   // handle's `capability` is keyed by that literal on `ctx.cap` (see
   // `TaskBoardHandle.capability`). Inference-only callers get the precise key;
   // explicit-generic callers (`taskBoard<In, Out>(…)`) fall back to `string`.
-  config: TaskBoardConfig<TInput, TOutput> & { name: TName }
-): TaskBoardHandle<TInput, TOutput, TName> {
+  // `collection?: TCollection` captures the collection's declared scope the
+  // same way, so only a session-scoped board's capability has the reach.
+  config: TaskBoardConfig<TInput, TOutput> & { name: TName; collection?: TCollection }
+): TaskBoardHandle<TInput, TOutput, TName, TaskBoardReach<TCollection>> {
   const {
     name,
     boardId,
@@ -1323,10 +1341,11 @@ export function taskBoard<
   // once-chosen backing onto every downstream wiring, so no call site restates
   // it. `board.capability` is always defined; `uses: [board.capability]` gets a
   // typed `ctx.cap.<name>` accessor regardless of backing.
-  const handle: TaskBoardHandle<TInput, TOutput, TName> = {
+  const handle: TaskBoardHandle<TInput, TOutput, TName, TaskBoardReach<TCollection>> = {
     drain,
     collectionId,
-    capability,
+    // The binding builds the reach exactly when `TaskBoardReach` proves it: a resource board on a "session" ledger.
+    capability: capability as DefinedCapability<TName, TaskBoardAccessor<TInput, TOutput, TaskBoardReach<TCollection>>>,
     backing,
     mode,
     ...(boardId !== undefined ? { boardId } : {}),
