@@ -29,7 +29,7 @@ const FIRST_SHOWN = 5;
 
 /**
  * The panel's task sections, in order, and whether each starts open. The
- * three open kinds start open; *Failed* and *Done* start closed, one click
+ * three sections of open tasks start open; *Failed* and *Done* start closed, one click
  * away. A section with no tasks isn't drawn.
  */
 const SECTIONS = [
