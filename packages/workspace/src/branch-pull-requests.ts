@@ -89,7 +89,7 @@ export interface BranchPullRequestsContext {
 }
 
 /** One pull request as GitHub's REST list returns it; only what is read. */
-interface ListedPullRequest {
+export interface ListedPullRequest {
   number?: unknown;
   html_url?: unknown;
   title?: unknown;
@@ -97,7 +97,65 @@ interface ListedPullRequest {
   draft?: unknown;
   created_at?: unknown;
   merged_at?: unknown;
-  head?: { ref?: unknown };
+  head?: { ref?: unknown; sha?: unknown };
+  base?: { ref?: unknown; repo?: { default_branch?: unknown } | null };
+}
+
+/** Where {@link listBranchPullRequests} asks, and with what. */
+export interface ListBranchPullRequestsOptions {
+  /** Where `gh` runs. Without {@link repository}, a checkout whose remote `gh` resolves the repository from. */
+  readonly cwd: string;
+  /** The branch whose pull requests are listed. */
+  readonly branch: string;
+  /**
+   * The repository, as `host/owner/name`, when the caller names it: asked
+   * directly, so no checkout's remotes pick it. Absent, `gh` fills it from
+   * the remote of the checkout at {@link cwd}.
+   */
+  readonly repository?: string;
+  readonly timeoutMs: number;
+  /** The `gh` to run. Default `"gh"` on `PATH`. */
+  readonly gh?: string;
+  /** The environment names `gh` may see. Default `HOST_REMOTE_PASS`. */
+  readonly pass?: readonly string[];
+  /** More environment for `gh`. */
+  readonly env?: Record<string, string>;
+}
+
+/**
+ * The pull requests on one branch, open or closed, as GitHub's REST list
+ * returns them (`repos/<repo>/pulls?head=<owner>:<branch>&state=all`): the one
+ * by-branch read, which the turn-end check and the proof that a worktree's
+ * work merged (`./merged`) both make. Only the repository's own branch is
+ * matched, so a fork's pull request of the same branch name is never listed.
+ *
+ * @throws when `gh` fails or answers something that is not a list.
+ */
+export async function listBranchPullRequests(options: ListBranchPullRequestsOptions): Promise<ListedPullRequest[]> {
+  const named = options.repository === undefined ? undefined : /^([^/]+)\/([^/]+)\/([^/]+)$/.exec(options.repository);
+  if (options.repository !== undefined && named === null) {
+    throw new Error(`${JSON.stringify(options.repository)} is not a repository as host/owner/name.`);
+  }
+  // Unnamed, `gh` fills `{owner}` and `{repo}` from the checkout's remote.
+  const [host, owner, name] = named === undefined || named === null ? [undefined, "{owner}", "{repo}"] : [named[1], named[2], named[3]];
+  const { stdout } = await run(
+    options.gh ?? "gh",
+    [
+      "api",
+      ...(host === undefined ? [] : ["--hostname", host]),
+      `repos/${owner}/${name}/pulls?head=${owner}:${encodeURIComponent(options.branch)}&state=all&per_page=20`,
+    ],
+    {
+      cwd: options.cwd,
+      timeoutMs: options.timeoutMs,
+      env: { GH_PROMPT_DISABLED: "1", ...options.env },
+      pass: options.pass ?? HOST_REMOTE_PASS,
+      gitCredentials: true,
+    },
+  );
+  const listed = JSON.parse(stdout) as unknown;
+  if (!Array.isArray(listed)) throw new Error("GitHub's answer is not a list of pull requests");
+  return listed as ListedPullRequest[];
 }
 
 /** How far GitHub's clock may run behind this host's before a pull request opened in the turn reads as older. */
@@ -167,13 +225,7 @@ export async function recordBranchPullRequests(
   const asked = await Promise.all(
     [...branches].map(async (branch) => {
       try {
-        const { stdout } = await run(
-          gh,
-          // `gh` fills `{owner}` and `{repo}` from the checkout's remote.
-          ["api", `repos/{owner}/{repo}/pulls?head={owner}:${encodeURIComponent(branch)}&state=all&per_page=20`],
-          { cwd: options.cwd, timeoutMs: left(), env: { GH_PROMPT_DISABLED: "1" }, pass: HOST_REMOTE_PASS, gitCredentials: true },
-        );
-        return { branch, listed: JSON.parse(stdout) as unknown };
+        return { branch, listed: await listBranchPullRequests({ cwd: options.cwd, branch, timeoutMs: left(), gh }) };
       } catch (err) {
         return { branch, error: reasonOf(err) };
       }
@@ -187,8 +239,7 @@ export async function recordBranchPullRequests(
     if ("error" in answer) {
       return { status: "unavailable", reason: `GitHub could not be asked about branch ${answer.branch}: ${answer.error}` };
     }
-    if (!Array.isArray(answer.listed)) continue;
-    for (const entry of answer.listed as ListedPullRequest[]) {
+    for (const entry of answer.listed) {
       const ref = refOf(entry);
       if (ref === null) continue;
       listed.push(ref);

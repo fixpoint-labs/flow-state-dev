@@ -61,7 +61,9 @@ export function taskEnvelopeSchema(inputSchema: ZodTypeAny): ZodTypeAny {
  * plus an additive marker identifying it as a task collection and carrying its
  * literal id.
  */
-export type DefinedTaskCollection = DefinedResourceCollection & {
+export type DefinedTaskCollection<TScope extends ResourceScope = ResourceScope> = DefinedResourceCollection & {
+  /** The scope the ledger lives in, as declared: a board kept per session (`"session"`) can be reached in another session. */
+  readonly scope: TScope;
   readonly __taskCollection: {
     readonly id: string;
     /** Present when the ledger keeps one set of rows per partition. */
@@ -103,6 +105,7 @@ export interface DeclaredFiledCascade {
 
 export interface DefineTaskCollectionOptions<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
+  TScope extends ResourceScope = ResourceScope,
 > {
   /**
    * Literal collection id. Forms the resource pattern (`<id>/**`), the
@@ -112,7 +115,7 @@ export interface DefineTaskCollectionOptions<
    */
   id: string;
   /** Intrinsic scope the collection lives in — `"session"`, `"user"`, or `"org"`. */
-  scope: ResourceScope;
+  scope: TScope;
   // FIX-1068.
   /**
    * Give a `session`-scoped board ONE ledger across the session lineage,
@@ -201,9 +204,10 @@ export interface DefineTaskCollectionOptions<
  */
 export function defineTaskCollection<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
+  const TScope extends ResourceScope = ResourceScope,
 >(
-  options: DefineTaskCollectionOptions<TInputSchema>
-): DefinedTaskCollection {
+  options: DefineTaskCollectionOptions<TInputSchema, TScope>
+): DefinedTaskCollection<TScope> {
   assertSafeCollectionId(options.id);
   if (options.partitionBy !== undefined) assertPartitionable(options);
   if (options.recordEnding !== undefined && typeof options.recordEnding !== "function") {
@@ -256,7 +260,7 @@ export function defineTaskCollection<
       ...(options.cascadeFiled !== undefined ? { cascadeFiled: options.cascadeFiled } : {}),
       ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
     },
-  }) as unknown as DefinedTaskCollection;
+  }) as unknown as DefinedTaskCollection<TScope>;
 }
 
 /**
