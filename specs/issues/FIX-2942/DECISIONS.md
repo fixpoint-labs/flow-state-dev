@@ -129,6 +129,21 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
   same owe-before-write path. Naming the run's own session hands out the same async handle over
   its own ref, so code naming a session it was handed meets one shape. `acrossSessions()` stays
   collections-only: it pages rows across sessions.
+- <a name="views"></a>**A view may read another session through `at`; its reads are recorded like
+  its own, and a write is refused** (owner direction, Nov 28). The first build threw on `at` in a
+  view, though nothing in this spec asked for that. The owner's reason for lifting it: there is no
+  security reason to refuse, since `at` runs the same owner admission in a view as anywhere (user,
+  org and tenant, the own-resolver check, and no reach from a machine's run), and refusing made an
+  arbitrary limit. The throw only kept a view from going stale, because `at` reads were never
+  recorded. Now each verb on a named session's handle records its read once the session is
+  admitted (`ViewDependencies.sessionResource`), heard on that session's topic and, for a
+  lineage-shared reach, on the owner's user topic, the topics a write there already publishes on:
+  no topic is added. A session refused, or one no one holds, is never named. A view writes nothing,
+  so a write through the handle meets the view's existing refusal (`read_only`, from its read-only
+  stores). Every view scope may use it, as it may use `acrossSessions()`; a user or org view, with
+  no session of its own, is admitted by its principal alone, and keeps the session declarations
+  `at` reaches by. So a view that reads one named session can name it with `at`, or read it
+  among the rest through `acrossSessions()`: both work in a view.
 
 ## Considered and dropped
 
@@ -198,5 +213,8 @@ These are inputs, not instructions.
   every entry point rather than read with its session's org, and no migration is built. Codex
   showed three ways the incarnation timestamp check fails. The borrowing and its incarnation
   check are removed; the "Pre-org request retry" check row now asserts the refusal.
+- **Amendment (Nov 28): a view reads another session through `at`.** The owner lifted the
+  build's refusal of `at` in a view, for reads only; the entry [above](#views) records why and how
+  its reads are heard.
 
 **Open: none.**

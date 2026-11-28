@@ -93,6 +93,15 @@ own-session verbs, each returning a Promise, and `readState()` for the state
 "an odd inconsistency and an annoying limitation". `acrossSessions()` stays collections-only: it
 pages rows across sessions.
 
+**A view reads another session through `at` too, and writes nothing there**
+([amendment](DECISIONS.md#views)). A view (session, user or org) names a session and reads its
+collections and single resources, admitted exactly as an action is: a user or org view, which has
+no session of its own, by its principal alone. Each read is recorded as the view's own resource
+reads are, so the view hears a change to what it read on that session's topic. A write through the
+handle refuses `read_only`, as every write in a view does. The owner's reason: refusing `at` in a
+view protected nothing, since `at` runs the same owner admission everywhere, so the refusal was an
+arbitrary limit.
+
 **Docs:** this issue carries the epic's shared story. Its changeset says "a scope is how many
 copies exist; the owner decides who may look; name a session to reach its copy", and its PR
 updates `docs/architecture/state-and-scopes.md` with a *Another session's copy* section that also
