@@ -48,17 +48,15 @@ import {
   reportHarnessActivity,
   reportHarnessEvent,
   reportHarnessSpend,
+  type HarnessActivityHook,
+  type HarnessBilling,
+  type HarnessCallbackContext,
+  type HarnessEventHook,
+  type HarnessResolver,
+  type HarnessRunOutcome,
+  type HarnessSessionHook,
   type PlanListCollection,
   type PlanListItem,
-} from "@flow-state-dev/core/harness";
-import type {
-  HarnessActivityHook,
-  HarnessEventHook,
-  HarnessBilling,
-  HarnessCallbackContext,
-  HarnessResolver,
-  HarnessRunOutcome,
-  HarnessSessionHook,
 } from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
 import {
