@@ -380,7 +380,8 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
       continue;
     }
     if (options.dryRun === true) {
-      // What `remove` would refuse, read without taking its locks.
+      // Two of `remove`'s refusals, read without taking its locks: uncommitted changes and a held in-use lock.
+      // A provision running at this moment (`place-busy`) is not checked; the real run's `remove` is the authority.
       if (worktree.dirty === true) keep("uncommitted-work", `${provenBy(proof)}, but it holds uncommitted changes`, proof);
       else if (existsSync(worktreeLockPath(worktree.cwd))) keep("in-use", `${provenBy(proof)}, but a run is working in it`, proof);
       else swept.push({ worktree, outcome: "would-remove", code: "proven", reason: provenBy(proof), proof });
