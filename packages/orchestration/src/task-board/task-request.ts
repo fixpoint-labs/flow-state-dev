@@ -1021,7 +1021,7 @@ export function taskRequestAdmission(options: TaskRequestAdmissionOptions) {
           admittedAs = await admitClaimedTask(ctx, {
             ref,
             row,
-            ticket: ticketForClaim(ref.collectionId, row, ref.partition),
+            ticket: ticketForClaim(ref.collectionId, row, ref.session),
             answerCounts: options.answerCounts,
             own,
             ...(options.endRules !== undefined ? { rules: options.endRules } : {}),

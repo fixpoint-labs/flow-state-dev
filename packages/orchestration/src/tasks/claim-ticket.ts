@@ -93,12 +93,13 @@ export interface TaskClaimTicket {
    */
   readonly createdBy?: string;
   /**
-   * The partition the claim was taken in, on a ledger declared with
-   * `partitionBy`: the claiming ref's own. A board's dispatch puts it on the
-   * dispatch so the receiving gate reads the row where it was claimed. Not part
-   * of the write fence: the ref a write goes through is already narrowed to it.
+   * The session whose board the claim was taken on, on a session-scoped
+   * ledger: the claiming ref's own (`TaskCollectionRef.session`). A board's
+   * dispatch puts it on the dispatch so the receiving gate reads the row on
+   * that session's board. Not part of the write fence: the ref a write goes
+   * through already reads that board.
    */
-  readonly partition?: string;
+  readonly session?: string;
   // FIX-1817.
   /**
    * `task.followUpOf` as of the claim: the finished task the
@@ -131,9 +132,9 @@ export const taskClaimTicketSchema = z.object({
   assignee: z.string().optional(),
   /** The claimed row's filer, when recorded. See {@link TaskClaimTicket.createdBy}. */
   createdBy: z.string().optional(),
-  /** The partition the claim was taken in. See {@link TaskClaimTicket.partition}. */
+  /** The session whose board the claim was taken on. See {@link TaskClaimTicket.session}. */
   // Non-empty when present, as on the dispatch envelope it is copied to.
-  partition: z.string().min(1).optional(),
+  session: z.string().min(1).optional(),
   /** The finished task the claimed row follows up. See {@link TaskClaimTicket.followUpOf}. */
   followUpOf: z.string().optional(),
 });
@@ -145,13 +146,13 @@ export const taskClaimTicketSchema = z.object({
  * is incremented by the claim, so a ticket built from a `createTask()` result
  * names an attempt nobody holds and every write presenting it is refused.
  *
- * `partition` is the claiming ref's own (`TaskCollectionRef.partition`), on a
- * partitioned ledger.
+ * `session` is the claiming ref's own (`TaskCollectionRef.session`), on a
+ * session-scoped ledger.
  */
 export function ticketForClaim(
   collectionId: string,
   claimed: Task,
-  partition?: string
+  session?: string
 ): TaskClaimTicket {
   return {
     collectionId,
@@ -168,7 +169,7 @@ export function ticketForClaim(
       : {}),
     ...(claimed.assignee !== undefined ? { assignee: claimed.assignee } : {}),
     ...(claimed.createdBy !== undefined ? { createdBy: claimed.createdBy } : {}),
-    ...(partition !== undefined ? { partition } : {}),
+    ...(session !== undefined ? { session } : {}),
     ...(claimed.followUpOf !== undefined ? { followUpOf: claimed.followUpOf } : {}),
   };
 }

@@ -680,7 +680,7 @@ async function claimedRowOf(
   if (ledger === undefined) return undefined;
   const stamped = currentWorkerClaim(ctx);
   if (stamped !== undefined) {
-    if (stamped.collectionId !== ledger.collectionId || stamped.partition !== ledger.partition) return undefined;
+    if (stamped.collectionId !== ledger.collectionId || stamped.session !== ledger.session) return undefined;
     return { claim: stamped, ledger, row: ledger.get(stamped.taskId) };
   }
   const sessionId = ctx.session?.identity?.id;
@@ -692,7 +692,7 @@ async function claimedRowOf(
     .list()
     .find((task) => task.run?.sessionId === sessionId && task.run.requestId === requestId && task.run.attempt === task.attempts);
   if (row === undefined) return undefined;
-  return { claim: ticketForClaim(ledger.collectionId, row, ledger.partition), ledger, row };
+  return { claim: ticketForClaim(ledger.collectionId, row, ledger.session), ledger, row };
 }
 
 /** The longest status note `reportProgress` takes, in characters: one line for a task view. */
@@ -1520,7 +1520,7 @@ function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskTools
         if (!result.ok) await discardAttachmentsForUser(ctx, kept.files);
         return result;
       };
-      return input.followUpOf === undefined ? oneFilingAtATime(`${ctx.request?.identity?.id ?? ""}\u0000${collection.collectionId}\u0000${collection.partition ?? ""}`, file) : file();
+      return input.followUpOf === undefined ? oneFilingAtATime(`${ctx.request?.identity?.id ?? ""}\u0000${collection.collectionId}\u0000${collection.session ?? ""}`, file) : file();
     },
   });
 

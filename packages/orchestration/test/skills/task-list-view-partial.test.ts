@@ -54,7 +54,7 @@ const flow = defineFlow({
         execute: async (input, ctx) => {
           const board = await desk(ctx);
           const claimed = (await board.claim("w", { eligibility: (t) => t.id === input.id }))!;
-          await board.complete(input.id, { done: input.id }, { claim: ticketForClaim(BOARD, claimed, board.partition) });
+          await board.complete(input.id, { done: input.id }, { claim: ticketForClaim(BOARD, claimed, board.session) });
           return {};
         }
       })
