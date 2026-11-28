@@ -36,6 +36,13 @@ const unread = defineResource({
   stateSchema: z.object({ count: z.number().default(0) }),
   wakeEntry: "inboxChanged"
 });
+/** A template body each session holds, and a resource whose content renders through it. */
+const tmpl = defineResource({ scope: "session", stateSchema: z.object({}) });
+const card = defineResource({
+  scope: "session",
+  stateSchema: z.object({ greeting: z.string().default("hello") }),
+  contentTemplateRef: "tmpl"
+});
 const notes = defineResourceCollection({
   pattern: "notes/*",
   scope: "session",
@@ -124,12 +131,12 @@ const reach = handler({
 const vaultResolver: PrincipalResolver = async () => ({ userId: "alice", orgId: ORG });
 const vault = defineFlow({ kind: "vault", actions: { seed }, resources: { notes }, authentication: { resolvePrincipal: vaultResolver } })();
 
-const flowA = defineFlow({ kind: "alpha", actions: { seed, reach }, internal: { actions: { reach: { block: reach } } }, resources: { notes, inbox, prefs, unread } })();
+const flowA = defineFlow({ kind: "alpha", actions: { seed, reach }, internal: { actions: { reach: { block: reach } } }, resources: { notes, inbox, prefs, unread, tmpl, card } })();
 const flowB = defineFlow({
   kind: "beta",
   actions: { seed, reach },
   internal: { actions: { inboxChanged: { block: inboxChanged } } },
-  resources: { notes, inbox, prefs, unread }
+  resources: { notes, inbox, prefs, unread, tmpl, card }
 })();
 
 async function boot() {
@@ -486,6 +493,112 @@ describe("ctx.resources.at({ session })", () => {
       expect(await env.stores.content.get("session", "b", "unread")).toBeUndefined();
     });
 
+    // A template ref names a resource in the session the content is read from.
+    it("renders a contentTemplateRef from the named session's template, not the caller's", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "b", "theirs");
+      await env.reachFrom(async (ctx) => ctx.resources.tmpl.writeContent("<system>A says {{ state.greeting }}</system>"));
+      await env.reachFrom(async (ctx) => ctx.resources.tmpl.writeContent("<system>B says {{ state.greeting }}</system>"), {}, flowB, "b");
+      await env.reachFrom(async (ctx) => ctx.resources.card.patchState({ greeting: "hi from b" }), {}, flowB, "b");
+      const got = (await env.reachFrom(async (ctx) => {
+        const theirs = ctx.resources.at({ session: "b" }).card;
+        return { raw: await theirs.readContentRaw(), rendered: await theirs.readContent() };
+      })) as { ok: { raw: string | null; rendered: string | null } };
+      expect(got.ok.raw).toBe("<system>B says {{ state.greeting }}</system>");
+      expect(got.ok.rendered).toContain("B says hi from b");
+    });
+
+    // A load still in flight for a session's old incarnation must not stand in for the new one's.
+    it("a re-admitted session loads its single resource afresh, never joining the old incarnation's load", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "b", "theirs");
+      await env.reachFrom(async (ctx) => ctx.resources.prefs.patchState({ theme: "old" }), {}, flowB, "b");
+      const realGet = env.stores.resourceState.get.bind(env.stores.resourceState);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let held = 0;
+      let entered!: () => void;
+      const blocked = new Promise<void>((resolve) => (entered = resolve));
+      vi.spyOn(env.stores.resourceState, "get").mockImplementation((async (...args: Parameters<typeof realGet>) => {
+        if (args[1] === "b" && args[2] === "prefs" && held++ === 0) {
+          entered();
+          await gate;
+        }
+        return realGet(...args);
+      }) as typeof realGet);
+      const got = await env.reachFrom(async (ctx) => {
+        const theirs = ctx.resources.at({ session: "b" }).prefs;
+        const first = theirs.readState();
+        await blocked;
+        // The session is deleted and born again under the same owner, holding another value.
+        const before = (await env.stores.session.get("b"))!;
+        await env.stores.session.delete("b");
+        await birthSession(
+          env.stores,
+          "b",
+          { flow: flowB, sessionId: "b", principal: { userId: "alice", orgId: ORG }, fromCaller: false, via: "dispatch", principalKind: "person" },
+          () => ({ ...before, version: 0, journal: [] })
+        );
+        await env.stores.resourceState.set("session", "b", "prefs", { theme: "reborn", seen: 0, tags: [] } as never, "any");
+        const second = theirs.readState();
+        // Let the second read reach its load before the first one's lands.
+        for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+        release();
+        await first;
+        return (await second).theme;
+      });
+      expect(got).toEqual({ ok: "reborn" });
+    });
+
+    // The first write to a key no one has written has no stored version to check against.
+    describe("the first write through each verb, to a key never written", () => {
+      const verbs: Record<string, [(prefs: any) => Promise<unknown>, Record<string, unknown>]> = {
+        patchState: [(p) => p.patchState({ theme: "first" }), { theme: "first", seen: 0, tags: [] }],
+        setState: [(p) => p.setState({ theme: "first", seen: 1, tags: [] }), { theme: "first", seen: 1, tags: [] }],
+        updateState: [(p) => p.updateState((st: Record<string, unknown>) => ({ ...st, theme: "first" })), { theme: "first", seen: 0, tags: [] }],
+        incState: [(p) => p.incState({ seen: 2 }), { theme: "light", seen: 2, tags: [] }],
+        pushState: [(p) => p.pushState("tags", "first"), { theme: "light", seen: 0, tags: ["first"] }],
+        getOrPatchState: [(p) => p.getOrPatchState("theme", () => "first"), { theme: "light", seen: 0, tags: [] }]
+      };
+      for (const [verb, [write, expected]] of Object.entries(verbs)) {
+        for (const [where, session] of [["a named session", "b"], ["the run's own session", "a"]] as const) {
+          it(`${verb} in ${where}`, async () => {
+            const env = await boot();
+            await env.seedIn(flowA, "a", "mine");
+            await env.seedIn(flowB, "b", "theirs");
+            expect(await env.stores.resourceState.get("session", session, "prefs")).toBeUndefined();
+            const got = await env.reachFrom(async (ctx) => {
+              const prefs = ctx.resources.at({ session }).prefs;
+              await write(prefs);
+              return prefs.readState();
+            });
+            expect(got).toEqual({ ok: expected });
+            // A verb that wrote stored it; `getOrPatchState` on a declared default reads it and writes nothing.
+            const stored = (await env.stores.resourceState.get("session", session, "prefs"))?.state;
+            if (verb === "getOrPatchState") expect(stored).toBeUndefined();
+            else expect(stored).toEqual(expected);
+          });
+        }
+      }
+      for (const [where, session] of [["a named session", "b"], ["the run's own session", "a"]] as const) {
+        it(`writeContent in ${where}`, async () => {
+          const env = await boot();
+          await env.seedIn(flowA, "a", "mine");
+          await env.seedIn(flowB, "b", "theirs");
+          expect(await env.stores.content.get("session", session, "prefs")).toBeUndefined();
+          const got = await env.reachFrom(async (ctx) => {
+            const prefs = ctx.resources.at({ session }).prefs;
+            await prefs.writeContent("first body");
+            return prefs.readContent();
+          });
+          expect(got).toEqual({ ok: "first body" });
+          expect(await env.stores.content.get("session", session, "prefs")).toBe("first body");
+        });
+      }
+    });
+
     // A block that names a session it was handed can't know whether it is its own: the handle has one shape either way.
     it("naming the run's own session hands out the same async handle, over its own resource and the one cache it holds", async () => {
       const env = await boot();
@@ -507,7 +620,7 @@ describe("ctx.resources.at({ session })", () => {
         ok: {
           read: { theme: "dark", seen: 0, tags: [] },
           byName: { theme: "dark", seen: 0, tags: [] },
-          listed: 2,
+          listed: 4,
           sync: { theme: "dark", seen: 0, tags: [] },
           sameNotes: true
         }

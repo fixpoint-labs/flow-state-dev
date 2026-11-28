@@ -143,7 +143,12 @@ export type NamedSessionAtInputs = {
   readonly makeLazyLoad: (cell: ResourceCell) => ScopeLazyLoad | undefined;
   readonly makeResourceChangeHandler: (scope: "session", named: NamedSessionTarget) => ScopeRegistryOptions["onResourceChanged"];
   readonly recordResourceLoad: NonNullable<ScopeRegistryOptions["recordResourceLoad"]>;
-  readonly templateResolverRef: NonNullable<ScopeRegistryOptions["templateResolverRef"]>;
+  /**
+   * The run's template resolver for every scope but the session: a named
+   * session's `contentTemplateRef` looks in that session's resources first,
+   * then here, as the run's own looks in its own session first.
+   */
+  readonly resolveTemplateOutsideSession: (ref: string) => string | null;
   readonly buildProjectedResourceContext: (scope: "session", scopeId: string) => ProjectedResourceContext;
 };
 
@@ -254,7 +259,7 @@ export function createNamedSessionAt(
     makeLazyLoad,
     makeResourceChangeHandler,
     recordResourceLoad,
-    templateResolverRef,
+    resolveTemplateOutsideSession,
     buildProjectedResourceContext
   } = inputs;
   const { principal: namedPrincipal, fence: namedFence } = namedReach({ options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy });
@@ -269,6 +274,8 @@ export function createNamedSessionAt(
   };
   type NamedReach = NamedRegistry & { readonly record: SessionRecord };
   const namedReaches = new Map<string, Promise<NamedReach | undefined>>();
+  /** Each admission's cell, numbered: a cell's loads are its own, never another incarnation's still in flight. */
+  let cellsBuilt = 0;
   /** Admit `target` from scratch, and keep the answer for this run's later verbs. */
   const admitReach = (target: string): Promise<NamedReach | undefined> => {
     const reach = (async (): Promise<NamedReach | undefined> => {
@@ -303,7 +310,7 @@ export function createNamedSessionAt(
     const lineage = resolveLineageId({ id: key, lineageId: record.lineageId });
     const cell: ResourceCell = {
       scope: "session",
-      token: `session@${key}`,
+      token: `session@${key}#${(cellsBuilt += 1)}`,
       stateRef: { current: ownKeyRecord<JsonObject>() },
       contentRef: { current: ownKeyRecord<string>() },
       versionRef: { current: ownKeyRecord<number>() },
@@ -388,6 +395,13 @@ export function createNamedSessionAt(
      */
     const contentDeletesOwed = new Set<string>();
     const lazyLoad = makeLazyLoad(cell);
+    /** A template ref names a resource in this session first, then the run's user and org, as the run's own resolver orders its scopes. */
+    const templateResolverRef = {
+      current: (ref: string): string | null => {
+        const content = cell.contentRef.current[ref];
+        return typeof content === "string" ? content : resolveTemplateOutsideSession(ref);
+      }
+    };
     const registry = createScopeResourceRegistry({
       orgId: resolvedOrgId,
       scope: "session",
@@ -425,33 +439,31 @@ export function createNamedSessionAt(
     });
     return { registry, load: async (storageKey) => lazyLoad?.getInstance(storageKey) };
   };
-  let ownAt: ResourceRegistry<Record<string, AnyResourceRef>> | undefined;
   /**
    * `at` naming the run's own session: the run's own registry, each single
    * session resource in it handed out as the same async handle another
    * session's is, so a block that names a session it was handed meets one
    * shape whichever session it is. The handles read and write the run's own
-   * refs, through the one cache it holds; every other handle is the run's own.
+   * refs, through the one cache it holds. Built on each call, over the run's
+   * registry as its prototype, so every other member (its collections, a
+   * member given it later) is the registry's own, read at use.
    */
   const ownSessionAt = (): ResourceRegistry<Record<string, AnyResourceRef>> => {
-    if (ownAt !== undefined) return ownAt;
-    const own = flatResourcesRegistry as unknown as Record<string, AnyResourceRef>;
+    const own = flatResourcesRegistry as unknown as Record<string, AnyResourceRef | undefined>;
     const singles: Record<string, NamedHandle> = Object.create(null);
     const singleOf = new Map<AnyResourceRef, NamedHandle>();
     for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
-      if (accessorScope[accessor] !== "session" || isCollectionConfig(config) || own[accessor] === undefined) continue;
-      const ref = own[accessor] as ResourceRef<JsonObject>;
+      if (accessorScope[accessor] !== "session" || isCollectionConfig(config)) continue;
+      const ref = own[accessor] as ResourceRef<JsonObject> | undefined;
+      if (ref === undefined) continue;
       singles[accessor] = asyncSingleResource(ref.path, config, async () => ref);
       singleOf.set(ref, singles[accessor]);
     }
-    ownAt = {
-      ...flatResourcesRegistry,
-      ...singles,
+    return Object.assign(Object.create(flatResourcesRegistry) as object, singles, {
       get: (name: string) => singles[String(name)] ?? flatResourcesRegistry.get(name),
       list: () => flatResourcesRegistry.list().map((handle) => singleOf.get(handle) ?? handle),
       at: atSession
-    } as unknown as ResourceRegistry<Record<string, AnyResourceRef>>;
-    return ownAt;
+    }) as unknown as ResourceRegistry<Record<string, AnyResourceRef>>;
   };
   const atSession = (target: { readonly session: string }): ResourceRegistry<Record<string, AnyResourceRef>> => {
     const named = target?.session;
@@ -476,6 +488,8 @@ export function createNamedSessionAt(
         const single = async (): Promise<ResourceRef<JsonObject>> => {
           const reached = await open();
           await reached.load(path);
+          // A template it renders through is read from this session too.
+          if (config.contentTemplateRef !== undefined) await reached.load(config.contentTemplateRef);
           return reached.registry[accessor] as ResourceRef<JsonObject>;
         };
         handles[accessor] = asyncSingleResource(path, config, single);
