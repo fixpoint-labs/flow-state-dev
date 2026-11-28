@@ -67,7 +67,7 @@ export interface LandTarget {
    * branch the checkout has checked out is landed instead, but only when it
    * holds commits over this one, and no pull request open from it is someone
    * else's (see {@link ownPullRequests}). A merge takes it only when the run's
-   * branch was renamed to it, as its reflog says, and refuses it
+   * branch was renamed to it in the run's checkout, and refuses it
    * `moved-branch` otherwise. Absent: a gone branch is refused.
    */
   readonly baseCommit?: string | null;
@@ -294,14 +294,16 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
 // FIX-2991.
 /**
  * Refuse a merge from `branch`, the one the checkout is on, unless the run's
- * own branch was renamed to it: its reflog holds `Branch: renamed` entries
- * leading from `target.branch` to `branch`. A merge asks GitHub nothing, so
- * this is all git can say: a branch the checkout was moved onto, someone
- * else's or one cut from the run's work, looks the same, and merging it would
- * land whatever else it holds.
+ * own branch was renamed to it in the run's checkout: that checkout's own
+ * HEAD reflog holds `Branch: renamed` entries leading from `target.branch` to
+ * `branch`. HEAD's, not the branch's: a branch's reflog moves with it, so an
+ * earlier branch of the run's name renamed elsewhere would carry the entry
+ * too. A merge asks GitHub nothing, so this is all git can say: a branch the
+ * checkout was moved onto, someone else's or one cut from the run's work,
+ * looks the same, and merging it would land whatever else it holds.
  */
 async function refuseUnrenamed(git: Git, target: LandTarget, branch: string): Promise<void> {
-  const log = await git(target.cwd, ["reflog", "show", "--format=%gs", `refs/heads/${branch}`, "--"]).catch(() => "");
+  const log = await git(target.cwd, ["reflog", "show", "--format=%gs", "HEAD", "--"]).catch(() => "");
   // Newest first: walk them oldest first, following the name from the run's branch.
   let name = target.branch;
   for (const entry of log.split("\n").reverse()) {

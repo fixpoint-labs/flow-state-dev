@@ -754,6 +754,26 @@ describe("landing a run whose work moved off its branch", () => {
       h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", baseCommit: place.repo!.baseCommit }, { kind: "merge" }),
     ).rejects.toMatchObject({ reason: "moved-branch", message: expect.stringContaining("rename") });
   });
+
+  // A rename is the run's only when it happened in the run's own checkout: an earlier branch of the
+  // same name, renamed to someone else's elsewhere, carries that rename in its reflog for good.
+  it("refuses a branch renamed from an earlier branch of the run's name, outside the run's checkout", async () => {
+    git(repo, "checkout", "-q", "-b", "fsd/run-1");
+    writeFileSync(join(repo, "theirs.txt"), "an earlier branch's work\n");
+    git(repo, "add", "theirs.txt");
+    git(repo, "commit", "-q", "-m", "Theirs");
+    git(repo, "branch", "-m", "fsd/run-1", "teammates/old-run");
+    git(repo, "checkout", "-q", "main");
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "checkout", "-q", "teammates/old-run");
+    git(place.cwd, "branch", "-D", "fsd/run-1");
+    const before = git(repo, "rev-parse", "main");
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", baseCommit: place.repo!.baseCommit }, { kind: "merge" }),
+    ).rejects.toMatchObject({ reason: "moved-branch" });
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
 });
 
 // FIX-2858.
