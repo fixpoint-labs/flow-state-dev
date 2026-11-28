@@ -10,7 +10,17 @@
  * the change handler), so a named session's resources are loaded and written
  * as the run's own are. The admission itself is `./named-session`.
  */
-import type { JsonObject, ProjectedResourceContext, ResourceCollectionConfig, ResourceCollectionRef, ResourceConfig, ResourceRegistry, AnyResourceRef } from "@flow-state-dev/core/types";
+import type {
+  JsonObject,
+  NamedSessionResourceRef,
+  ProjectedResourceContext,
+  ResourceCollectionConfig,
+  ResourceCollectionRef,
+  ResourceConfig,
+  ResourceRef,
+  ResourceRegistry,
+  AnyResourceRef
+} from "@flow-state-dev/core/types";
 import { isProjectedResourceCollection, matchesPattern } from "@flow-state-dev/core/types";
 import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { noteWakeOwed } from "../durability/request-wakes";
@@ -18,6 +28,7 @@ import type { FlowRegistry } from "../registry/flow-registry";
 import { isCollectionConfig } from "../resources/is-collection-config";
 import { resolveOwnershipFlag, type OwnershipBuckets } from "../resources/lineage-scope";
 import { ownKeyRecord } from "../resources/own-key-record";
+import { resourceStorageKeys } from "../resources/storage-keys";
 import { DEFAULT_STALE_SWEEP_THRESHOLD_MS } from "../runtime-config";
 import { resolveLineageId, resolveSessionStorageKey, sessionIncarnation } from "../stores/scope-keys";
 import type { ContentScopeType, SessionRecord, StorageScopeType, StoreRegistry } from "../stores/types";
@@ -34,9 +45,14 @@ import type { CreateExecutionContextOptions } from "./types";
  */
 const NAMED_WRITE_WAKE_DUE_MS = 2_000;
 
-/** Whether a session-scoped declaration can be reached in another session (`ctx.resources.at`, `ctx.resources.acrossSessions()`): a stored collection. */
-export function isNamedReachable(config: ResourceConfig | ResourceCollectionConfig): config is ResourceCollectionConfig {
+/** Whether a session-scoped declaration is a stored collection: what `ctx.resources.acrossSessions()` reads across sessions. */
+export function isReachableCollection(config: ResourceConfig | ResourceCollectionConfig): config is ResourceCollectionConfig {
   return isCollectionConfig(config) && !isProjectedResourceCollection(config);
+}
+
+/** Whether a session-scoped declaration can be reached in another session (`ctx.resources.at`): a stored collection or a single resource. */
+function isNamedReachable(config: ResourceConfig | ResourceCollectionConfig): boolean {
+  return !isCollectionConfig(config) || isReachableCollection(config);
 }
 
 /** The session whose resources a change handler serves, when it isn't the run's own. */
@@ -156,6 +172,36 @@ export function namedReach(
 /** The session and accessor a handle `ctx.resources.at` handed out reaches. */
 export type ReachedHandle = { readonly session: string; readonly accessor: string };
 
+/** A handle `ctx.resources.at` hands out: a collection's, or a single resource's async one. */
+type NamedHandle = AnyResourceRef | NamedSessionResourceRef<JsonObject>;
+
+/**
+ * A single resource as `ctx.resources.at` hands it out: each verb of the ref
+ * `single` resolves to, awaited first, so the admission (and, in another
+ * session, the load of its key) comes before every read and write.
+ */
+function asyncSingleResource(
+  path: string,
+  config: ResourceConfig,
+  single: () => Promise<ResourceRef<JsonObject>>
+): NamedSessionResourceRef<JsonObject> {
+  return {
+    path,
+    scope: "session",
+    config,
+    readState: async () => (await single()).state,
+    patchState: async (updates) => (await single()).patchState(updates),
+    setState: async (next) => (await single()).setState(next),
+    updateState: async (updater) => (await single()).updateState(updater),
+    incState: async (increments) => (await single()).incState(increments),
+    pushState: async (field, value) => (await single()).pushState(field, value),
+    getOrPatchState: async (key, compute) => (await single()).getOrPatchState(key, compute),
+    readContent: async () => (await single()).readContent(),
+    readContentRaw: async () => (await single()).readContentRaw(),
+    writeContent: async (content) => (await single()).writeContent(content)
+  };
+}
+
 /** A run's named reach: `ctx.resources.at`, and which session a handle it handed out reaches. */
 export type NamedSessionAt = {
   readonly at: (target: { readonly session: string }) => ResourceRegistry<Record<string, AnyResourceRef>>;
@@ -169,7 +215,9 @@ export type NamedSessionAt = {
 
 /**
  * `ctx.resources.at({ session })`: another session's resources, this flow's
- * session-scoped collections there, by this flow's definitions. Each verb waits
+ * session-scoped collections and single resources there, by this flow's
+ * definitions. A single resource there is an async handle: its state can't be
+ * a property read, since it waits on the admission too. Each verb waits
  * on one admission per named session per run: the fence (`fenceNamedReach`),
  * then the routes' own admission fed this run's principal
  * (`admitNamedSession`). A refusal and an id no one holds answer every verb
@@ -182,8 +230,9 @@ export type NamedSessionAt = {
  * serves the run's own (`ResourceCell`): their own cache, lazily filled, and
  * versioned writes, so two sessions writing one entry conflict as two local
  * writers do. A write
- * publishes on the named session's topics and, for a collection with a
- * `wakeEntry`, owes a wake on that session's entry before it is written.
+ * publishes on the named session's topics and, for a collection or single
+ * resource with a `wakeEntry`, owes a wake on that session's entry before it
+ * is written.
  */
 export function createNamedSessionAt(
   inputs: NamedSessionAtInputs
@@ -209,9 +258,16 @@ export function createNamedSessionAt(
     buildProjectedResourceContext
   } = inputs;
   const { principal: namedPrincipal, fence: namedFence } = namedReach({ options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy });
+  /** Each session-scoped declaration's storage key, by accessor. */
+  const storageKeys = resourceStorageKeys(sessionResourceConfigs);
   /** Every handle `at` handed out, with the session and accessor it reaches. */
   const reachedHandles = new WeakMap<object, ReachedHandle>();
-  type NamedReach = { readonly record: SessionRecord; readonly registry: ResourceRegistry<Record<string, AnyResourceRef>> };
+  /** An admitted session: its record, the registry over its resources, and the loader a single resource reads through first. */
+  type NamedRegistry = {
+    readonly registry: ResourceRegistry<Record<string, AnyResourceRef>>;
+    readonly load: (storageKey: string) => Promise<unknown>;
+  };
+  type NamedReach = NamedRegistry & { readonly record: SessionRecord };
   const namedReaches = new Map<string, Promise<NamedReach | undefined>>();
   /** Admit `target` from scratch, and keep the answer for this run's later verbs. */
   const admitReach = (target: string): Promise<NamedReach | undefined> => {
@@ -222,27 +278,27 @@ export function createNamedSessionAt(
         { stores, registry: flows, hostResolver: options.effectiveRuntimeConfig?.hostResolver, principal: namedPrincipal, sessionId },
         target
       );
-      return record === undefined ? undefined : { record, registry: buildNamedRegistry(target, record, flows) };
+      return record === undefined ? undefined : { record, ...buildNamedRegistry(target, record, flows) };
     })();
     namedReaches.set(target, reach);
     return reach;
   };
-  const reachNamed = async (target: string): Promise<ResourceRegistry<Record<string, AnyResourceRef>> | undefined> => {
+  const reachNamed = async (target: string): Promise<NamedRegistry | undefined> => {
     const kept = namedReaches.get(target);
-    if (kept === undefined) return (await admitReach(target))?.registry;
+    if (kept === undefined) return admitReach(target);
     const admitted = await kept;
     if (admitted === undefined) return undefined;
     // The record as it stands now: still the one admitted, or admitted again.
     const now = await stores.session.get(resolveSessionStorageKey(target, options.tenantId));
-    if (now !== undefined && isSameSessionRecord(now, admitted.record)) return admitted.registry;
-    return (await admitReach(target))?.registry;
+    if (now !== undefined && isSameSessionRecord(now, admitted.record)) return admitted;
+    return admitReach(target);
   };
   /** The registry over `target`'s resources, admitted as `record`, whose owning flow `flows` resolves. */
   const buildNamedRegistry = (
     target: string,
     record: SessionRecord,
     flows: Pick<FlowRegistry, "get" | "list">
-  ): ResourceRegistry<Record<string, AnyResourceRef>> => {
+  ): NamedRegistry => {
     const key = resolveSessionStorageKey(target, options.tenantId);
     const lineage = resolveLineageId({ id: key, lineageId: record.lineageId });
     const cell: ResourceCell = {
@@ -258,18 +314,32 @@ export function createNamedSessionAt(
       scopeIdOf: (storageKey) => (resolveOwnershipFlag(scopeBuckets.session, storageKey) === true ? lineage : key),
       storageScopeOf: (scopeId) => (scopeId === lineage ? "lineage" : "session")
     };
-    // Every collection reads through the lazy loaders: nothing of this
-    // session's resources was loaded when the run started.
+    // Everything reads through the lazy loaders: nothing of this session's
+    // resources was loaded when the run started. A collection loads on each
+    // verb by itself; a single resource's handle loads its key first.
     const configs = ownKeyRecord<ResourceConfig | ResourceCollectionConfig>();
     for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
-      if (isNamedReachable(config)) configs[accessor] = { ...config, prefetchMode: "lazy" };
+      if (!isNamedReachable(config)) continue;
+      configs[accessor] = isCollectionConfig(config) ? { ...config, prefetchMode: "lazy" } : config;
     }
-    // Validated at definition: no two of these overlap with different entries.
-    const wakingConfigOf = (storageKey: string): (ResourceCollectionConfig & { wakeEntry: string }) | undefined =>
-      Object.values(configs).find(
+    /**
+     * The declaration whose `wakeEntry` a write at `storageKey` owes, if any:
+     * a single resource's key is its own, else the collection whose pattern
+     * matches (validated at definition: no two of those overlap with
+     * different entries).
+     */
+    const wakingConfigOf = (storageKey: string): { readonly name: string; readonly wakeEntry: string } | undefined => {
+      const single = Object.entries(configs).find(([accessor, config]) => !isCollectionConfig(config) && (storageKeys[accessor] ?? accessor) === storageKey);
+      if (single !== undefined) {
+        const wakeEntry = single[1].wakeEntry;
+        return wakeEntry === undefined ? undefined : { name: `Resource "${storageKey}"`, wakeEntry };
+      }
+      const collection = Object.values(configs).find(
         (config): config is ResourceCollectionConfig & { wakeEntry: string } =>
           isCollectionConfig(config) && config.wakeEntry !== undefined && matchesPattern(config.pattern, storageKey)
       );
+      return collection === undefined ? undefined : { name: `Collection "${collection.pattern}"`, wakeEntry: collection.wakeEntry };
+    };
     const owner = resolveRecordOwner(flows, record);
     const wakes = options.requestHost?.wakes !== undefined ? stores.wakes : undefined;
     const fenceMs = options.requestHost?.staleThresholdMs ?? DEFAULT_STALE_SWEEP_THRESHOLD_MS;
@@ -282,7 +352,7 @@ export function createNamedSessionAt(
      * write that fails after its owe leaves a turn that reads nothing new.
      *
      * @throws When the session's flow declares no internal entry by the
-     *   collection's `wakeEntry`: such a wake could never be paid.
+     *   declaration's `wakeEntry`: such a wake could never be paid.
      */
     const oweTurnBeforeWrite = async (storageKey: string): Promise<void> => {
       const config = wakingConfigOf(storageKey);
@@ -290,8 +360,8 @@ export function createNamedSessionAt(
       const entry = config.wakeEntry;
       if (!owner.ok || owner.flow.internal?.actions?.[entry] === undefined) {
         throw new Error(
-          `Collection "${config.pattern}" wakes "${entry}" in the session it writes, but that session's flow ` +
-            `"${record.flowId ?? record.flowKind}" declares no internal entry "${entry}". Declare it there, or drop the collection's wakeEntry.`
+          `${config.name} wakes "${entry}" in the session it writes, but that session's flow ` +
+            `"${record.flowId ?? record.flowKind}" declares no internal entry "${entry}". Declare it there, or drop its wakeEntry.`
         );
       }
       if (wakes === undefined) return;
@@ -317,7 +387,8 @@ export function createNamedSessionAt(
      * would leave the delete half done.
      */
     const contentDeletesOwed = new Set<string>();
-    return createScopeResourceRegistry({
+    const lazyLoad = makeLazyLoad(cell);
+    const registry = createScopeResourceRegistry({
       orgId: resolvedOrgId,
       scope: "session",
       scopeId: key,
@@ -346,12 +417,41 @@ export function createNamedSessionAt(
         return persisters.deleteResourceContentKey(storageKey);
       },
       onResourceChanged: makeResourceChangeHandler("session", { sessionId: target, ownerUserId: record.userId, ownerOrgId: record.orgId, ownerFlowId: record.flowId ?? record.flowKind }),
-      lazyLoad: makeLazyLoad(cell),
+      lazyLoad,
       recordResourceLoad,
       templateResolverRef,
       projectedResourceContext: buildProjectedResourceContext("session", target),
       actorUserId: userId
     });
+    return { registry, load: async (storageKey) => lazyLoad?.getInstance(storageKey) };
+  };
+  let ownAt: ResourceRegistry<Record<string, AnyResourceRef>> | undefined;
+  /**
+   * `at` naming the run's own session: the run's own registry, each single
+   * session resource in it handed out as the same async handle another
+   * session's is, so a block that names a session it was handed meets one
+   * shape whichever session it is. The handles read and write the run's own
+   * refs, through the one cache it holds; every other handle is the run's own.
+   */
+  const ownSessionAt = (): ResourceRegistry<Record<string, AnyResourceRef>> => {
+    if (ownAt !== undefined) return ownAt;
+    const own = flatResourcesRegistry as unknown as Record<string, AnyResourceRef>;
+    const singles: Record<string, NamedHandle> = Object.create(null);
+    const singleOf = new Map<AnyResourceRef, NamedHandle>();
+    for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
+      if (accessorScope[accessor] !== "session" || isCollectionConfig(config) || own[accessor] === undefined) continue;
+      const ref = own[accessor] as ResourceRef<JsonObject>;
+      singles[accessor] = asyncSingleResource(ref.path, config, async () => ref);
+      singleOf.set(ref, singles[accessor]);
+    }
+    ownAt = {
+      ...flatResourcesRegistry,
+      ...singles,
+      get: (name: string) => singles[String(name)] ?? flatResourcesRegistry.get(name),
+      list: () => flatResourcesRegistry.list().map((handle) => singleOf.get(handle) ?? handle),
+      at: atSession
+    } as unknown as ResourceRegistry<Record<string, AnyResourceRef>>;
+    return ownAt;
   };
   const atSession = (target: { readonly session: string }): ResourceRegistry<Record<string, AnyResourceRef>> => {
     const named = target?.session;
@@ -359,19 +459,31 @@ export function createNamedSessionAt(
       throw new Error("A view reads its own resources: `ctx.resources.at` is not available in a view.");
     }
     // Naming the run's own session answers with its own resources, through the one cache it already holds.
-    if (named === sessionId) return flatResourcesRegistry;
+    if (named === sessionId) return ownSessionAt();
     /** The named session's resources, or the refusal every verb shares. */
-    const open = async (): Promise<ResourceRegistry<Record<string, AnyResourceRef>>> => {
+    const open = async (): Promise<NamedRegistry> => {
       fenceNamedReach(namedFence, named);
       const reached = typeof named === "string" ? await reachNamed(named) : undefined;
       if (reached === undefined) throw new SessionNotFoundError();
       return reached;
     };
-    const handles: Record<string, AnyResourceRef> = Object.create(null);
+    const handles: Record<string, NamedHandle> = Object.create(null);
     for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
       if (accessorScope[accessor] !== "session" || !isNamedReachable(config)) continue;
+      if (!isCollectionConfig(config)) {
+        const path = storageKeys[accessor] ?? accessor;
+        /** The single resource there, its key loaded: what each verb of its handle acts on. */
+        const single = async (): Promise<ResourceRef<JsonObject>> => {
+          const reached = await open();
+          await reached.load(path);
+          return reached.registry[accessor] as ResourceRef<JsonObject>;
+        };
+        handles[accessor] = asyncSingleResource(path, config, single);
+        reachedHandles.set(handles[accessor], { session: named, accessor });
+        continue;
+      }
       const via = async (): Promise<ResourceCollectionRef<JsonObject>> =>
-        (await open())[accessor] as ResourceCollectionRef<JsonObject>;
+        (await open()).registry[accessor] as ResourceCollectionRef<JsonObject>;
       handles[accessor] = {
         pattern: config.pattern,
         scope: "session",
@@ -388,12 +500,12 @@ export function createNamedSessionAt(
       } satisfies ResourceCollectionRef<JsonObject>;
       reachedHandles.set(handles[accessor], { session: named, accessor });
     }
-    const resolve = (name: string): AnyResourceRef => {
+    const resolve = (name: string): NamedHandle => {
       const handle = handles[name];
       if (handle !== undefined) return handle;
       if (accessorScope[name] === undefined) throw new Error(`Resource "${name}" is not registered`);
       throw new Error(
-        `Resource "${name}" can't be reached in another session: \`ctx.resources.at\` reaches the session-scoped, stored collections`
+        `Resource "${name}" can't be reached in another session: \`ctx.resources.at\` reaches the session-scoped single resources and stored collections`
       );
     };
     const registry = {

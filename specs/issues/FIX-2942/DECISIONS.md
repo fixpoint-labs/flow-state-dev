@@ -104,6 +104,21 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
 - **A whole-copy operation acts on one copy** (ER-3): list, count, claim the next task, and hear its
   changes act on the copy named, or the block's own.
 - **The accessor's docs say when to use `ctx.sessions`**: for what isn't a resource.
+- <a name="single-resources"></a>**Collections and single resources are both reachable; a single
+  resource through an async handle** (owner direction, Nov 28, after the spec merged). The first
+  build reached collections only and threw on a single resource, because a single resource's state
+  is a synchronous property read and the admission is async. The owner called that "an odd
+  inconsistency and an annoying limitation". So `ctx.resources.at({ session }).<single>` is an
+  async handle (`NamedSessionResourceRef`) with the own-session verbs, named as they are there
+  (`patchState`, `setState`, `updateState`, `incState`, `pushState`, `getOrPatchState`,
+  `readContent`, `readContentRaw`, `writeContent`), each returning a Promise. The own-session ref
+  has no read verb, since its state is a property; the handle reads it with `readState()`, named
+  after `readContent()`, the smallest clear async read. Admission, the refusal shape, the webhook
+  fence and the machine rule are the collections', on every verb. A write's notice goes on the
+  named session's topic, and a single resource takes the collection's `wakeEntry` option, on the
+  same owe-before-write path. Naming the run's own session hands out the same async handle over
+  its own ref, so code naming a session it was handed meets one shape. `acrossSessions()` stays
+  collections-only: it pages rows across sessions.
 
 ## Considered and dropped
 
@@ -165,5 +180,9 @@ These are inputs, not instructions.
   unlisted source read as machine; the request-id claim normalises a pre-org record before the
   exact compare; an absent `resolvedBy` never matches; and the new mechanisms each got a Signal
   row with a control that must fail it. `mcp` and `cli` stay a person's (entry above).
+
+- **Amendment (Nov 28): single resources are reachable too.** The owner directed that
+  `ctx.resources.at({ session })` reach another session's single resources as well as its
+  collections; the entry [above](#single-resources) records the async handle and why.
 
 **Open: none.**

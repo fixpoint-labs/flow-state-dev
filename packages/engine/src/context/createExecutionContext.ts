@@ -102,7 +102,7 @@ import { principalOwns, withRequestOrg, type Principal } from "./principal";
 import { resolveSessionKindRecord } from "./session-kind";
 import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { ownTaskOf, waitedByOf } from "../durability/wait-chain";
-import { createNamedSessionAt, isNamedReachable, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
+import { createNamedSessionAt, isReachableCollection, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
 import { createAcrossSessions } from "./across-sessions";
 import { changeTopicResource } from "../bus/owner-topic";
 
@@ -740,7 +740,7 @@ export async function createExecutionContext<
   // drops its session declarations below, since a user view reads them there.
   const acrossSessionConfigs: Record<string, ResourceCollectionConfig> = Object.create(null);
   for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
-    if (isNamedReachable(config)) acrossSessionConfigs[accessor] = config;
+    if (isReachableCollection(config)) acrossSessionConfigs[accessor] = config;
   }
 
   // FIX-2623: a user or org view has no session, so it installs none of the

@@ -81,7 +81,17 @@ routes' admission decides what it finds. The lineage branch goes in FIX-2947.
 ```diff
   ctx.resources.notes                                // this session's copy
 + ctx.resources.at({ session: launchChatId }).notes  // the launch chat's copy, read and write
++ await ctx.resources.at({ session: launchChatId }).prefs.readState()  // a single resource there, through an async handle
 ```
+
+**Collections and single resources are both reachable.** A collection's verbs are already async,
+so another session's collection has the shape of the run's own. A single resource's state is a
+property, read synchronously from what the run loaded, and another session's can't be: every
+verb waits on its admission first. So a single resource there is an async handle with the
+own-session verbs, each returning a Promise, and `readState()` for the state
+([amendment](DECISIONS.md#single-resources)). The owner's reason: leaving single resources out was
+"an odd inconsistency and an annoying limitation". `acrossSessions()` stays collections-only: it
+pages rows across sessions.
 
 **Docs:** this issue carries the epic's shared story. Its changeset says "a scope is how many
 copies exist; the owner decides who may look; name a session to reach its copy", and its PR
@@ -204,6 +214,7 @@ own-resolver target.
 | Adds | Existing piece considered | How composed |
 |---|---|---|
 | `ctx.resources.at({ session })` | The sessions handle; the parent-row read | Extends the resource accessor. The handle reaches no resources, and a second handle beside it would be a second door to sessions |
+| Another session's single resource, as an async handle (`NamedSessionResourceRef`), and `wakeEntry` on a single resource | The own-session `ResourceRef`; a collection's `wakeEntry` | Wraps the named session's own `ResourceRef`, built by the same registry code, so each verb is the own-session one awaited after the admission. `wakeEntry` is the collection's option, on the same owe-before-write path |
 | Block-side admission | The routes' admission functions | The same functions, fed the run's resolved principal |
 | `kind` and `resolvedBy` on the principal; a session's recorded kind | Three machine markers (a schedule metadata stamp, a `"system"` id check, a session flag), and matching an own-resolver target by flow | Two fields on the one principal, set at the door. The session keeps its creator's kind, sticky at the store |
 | A delivery origin on internal dispatches | The dispatch source; request metadata | Rides the envelope beside the source, server-set. Metadata is caller-shaped, so it can't carry it (BP-031) |
@@ -211,7 +222,7 @@ own-resolver target.
 | The debt | |
 |---|---|
 | **Removes** | Four principal shapes onto one, and four owner compares onto one. Beyond that, it is what lets FIX-2946, FIX-2947 and FIX-2948 remove their workarounds |
-| **Adds** | One accessor method. Two fields on the principal, and two on the session record (its kind, and on a dispatched child its parent's incarnation), with a backfill read for sessions from before them. Two ways to name another session, `ctx.sessions` and `ctx.resources.at`, for two jobs (not a resource, a resource), which the docs line says. The webhook refusal, and the delivery origin it reads, are a stop-gap that FIX-2686 widens to every untrusted turn |
+| **Adds** | One accessor method, whose single resources are an async handle beside the own-session ref. Two fields on the principal, and two on the session record (its kind, and on a dispatched child its parent's incarnation), with a backfill read for sessions from before them. Two ways to name another session, `ctx.sessions` and `ctx.resources.at`, for two jobs (not a resource, a resource), which the docs line says. The webhook refusal, and the delivery origin it reads, are a stop-gap that FIX-2686 widens to every untrusted turn |
 | **Leaves** | Tenants inside per-user data, and FIX-2065 |
 
 **Net: down here, and down across the set.** One method and two principal fields are added; four

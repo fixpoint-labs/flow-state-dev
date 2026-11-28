@@ -24,8 +24,18 @@ import type { StoreRegistry } from "../../src/stores/types";
 
 const ORG = "acme";
 
-/** A single resource: its state is read synchronously, so it can't wait on another session's admission. */
-const prefs = defineResource({ scope: "session", stateSchema: z.object({ theme: z.string().default("light") }) });
+/** A single resource: in another session it is reached through an async handle, since its admission is async. */
+const prefs = defineResource({
+  scope: "session",
+  stateSchema: z.object({ theme: z.string().default("light"), seen: z.number().default(0), tags: z.array(z.string()).default([]) }),
+  client: {}
+});
+/** A single resource whose writes from another session start a turn of `inboxChanged`, as the inbox's do. */
+const unread = defineResource({
+  scope: "session",
+  stateSchema: z.object({ count: z.number().default(0) }),
+  wakeEntry: "inboxChanged"
+});
 const notes = defineResourceCollection({
   pattern: "notes/*",
   scope: "session",
@@ -114,12 +124,12 @@ const reach = handler({
 const vaultResolver: PrincipalResolver = async () => ({ userId: "alice", orgId: ORG });
 const vault = defineFlow({ kind: "vault", actions: { seed }, resources: { notes }, authentication: { resolvePrincipal: vaultResolver } })();
 
-const flowA = defineFlow({ kind: "alpha", actions: { seed, reach }, internal: { actions: { reach: { block: reach } } }, resources: { notes, inbox, prefs } })();
+const flowA = defineFlow({ kind: "alpha", actions: { seed, reach }, internal: { actions: { reach: { block: reach } } }, resources: { notes, inbox, prefs, unread } })();
 const flowB = defineFlow({
   kind: "beta",
   actions: { seed, reach },
   internal: { actions: { inboxChanged: { block: inboxChanged } } },
-  resources: { notes, inbox }
+  resources: { notes, inbox, prefs, unread }
 })();
 
 async function boot() {
@@ -137,14 +147,14 @@ async function boot() {
     const result = await runAction({ flow, actionName: "seed", input: { text }, sessionId, stores, runtimeConfig, ...who });
     expect(result.error).toBeUndefined();
   };
-  /** Run `fn` as a block in alice's session `a` and return what it got back. */
-  const reachFrom = async (fn: Op, extra: Record<string, unknown> = {}) => {
+  /** Run `fn` as a block in alice's session `a` (or `inSession`, on `flow`) and return what it got back. */
+  const reachFrom = async (fn: Op, extra: Record<string, unknown> = {}, flow: typeof flowA | typeof flowB = flowA, inSession = "a") => {
     op = fn;
     const result = await runAction({
-      flow: flowA,
+      flow,
       actionName: "reach",
       input: {},
-      sessionId: "a",
+      sessionId: inSession,
       stores,
       runtimeConfig,
       ...as("alice"),
@@ -347,14 +357,162 @@ describe("ctx.resources.at({ session })", () => {
     expect(await env.stores.wakes!.listDue(Number.MAX_SAFE_INTEGER, 100)).toEqual([]);
   });
 
-  it("a single resource can't be reached in another session: naming one throws, by property or by name", async () => {
-    const env = await boot();
-    await env.seedIn(flowA, "a", "mine");
-    await env.seedIn(flowB, "b", "theirs");
-    const byProperty = (await env.reachFrom(async (ctx) => ctx.resources.at({ session: "b" }).prefs.state)) as { error?: string };
-    const byName = (await env.reachFrom(async (ctx) => ctx.resources.at({ session: "b" }).get("prefs").state)) as { error?: string };
-    expect(byProperty.error).toContain("can't be reached in another session");
-    expect(byName.error).toBe(byProperty.error);
+  describe("a single resource in another session", () => {
+    it("is read and written through an async handle, with the calling flow's definition, and the named session's own run sees the write", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "b", "theirs");
+      const got = await env.reachFrom(async (ctx) => {
+        const theirs = ctx.resources.at({ session: "b" }).prefs;
+        const before = await theirs.readState();
+        await theirs.patchState({ theme: "dark" });
+        await theirs.incState({ seen: 2 });
+        await theirs.pushState("tags", "pinned");
+        await theirs.updateState((state: { seen: number }) => ({ ...state, seen: state.seen + 1 }));
+        const computed = await theirs.getOrPatchState("theme", () => "never computed");
+        await theirs.writeContent("a body for b");
+        return { before, after: await theirs.readState(), computed, content: await theirs.readContent() };
+      });
+      expect(got).toEqual({
+        ok: {
+          before: { theme: "light", seen: 0, tags: [] },
+          after: { theme: "dark", seen: 3, tags: ["pinned"] },
+          computed: "dark",
+          content: "a body for b"
+        }
+      });
+      // B's own run reads what A wrote; A's own prefs are untouched.
+      expect(await env.reachFrom(async (ctx) => ctx.resources.prefs.state)).toEqual({ ok: { theme: "light", seen: 0, tags: [] } });
+      const inB = await env.reachFrom(async (ctx) => ({ state: ctx.resources.prefs.state, content: await ctx.resources.prefs.readContent() }), {}, flowB, "b");
+      expect(inB).toEqual({ ok: { state: { theme: "dark", seen: 3, tags: ["pinned"] }, content: "a body for b" } });
+      // `setState` replaces the whole state there, by name as by property.
+      await env.reachFrom(async (ctx) => ctx.resources.at({ session: "b" }).get("prefs").setState({ theme: "sepia", seen: 9, tags: [] }));
+      expect(await env.reachFrom(async (ctx) => ctx.resources.prefs.state, {}, flowB, "b")).toEqual({ ok: { theme: "sepia", seen: 9, tags: [] } });
+    });
+
+    it("answers another owner's session exactly as an id nobody holds, on every verb, and writes nothing there", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "bob-s", "bob's", env.as("bob"));
+      await env.seedIn(flowB, "other-org", "elsewhere", env.as("alice", "globex"));
+      const verbs: Record<string, (s: string) => Op> = {
+        readState: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.readState(),
+        readContent: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.readContent(),
+        readContentRaw: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.readContentRaw(),
+        patchState: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.patchState({ theme: "intruder" }),
+        setState: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.setState({ theme: "intruder", seen: 0, tags: [] }),
+        updateState: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.updateState(() => ({ theme: "intruder", seen: 0, tags: [] })),
+        incState: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.incState({ seen: 1 }),
+        pushState: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.pushState("tags", "intruder"),
+        getOrPatchState: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.getOrPatchState("theme", () => "intruder"),
+        writeContent: (s) => async (ctx) => ctx.resources.at({ session: s }).prefs.writeContent("intruder"),
+        byName: (s) => async (ctx) => ctx.resources.at({ session: s }).get("prefs").readState()
+      };
+      for (const [verb, call] of Object.entries(verbs)) {
+        const unknown = JSON.stringify(await env.reachFrom(call("an-id-nobody-holds")));
+        expect(unknown, verb).toContain("SessionNotFoundError");
+        for (const refused of ["bob-s", "other-org"]) {
+          expect(JSON.stringify(await env.reachFrom(call(refused))), `${verb} on ${refused}`).toBe(unknown);
+        }
+      }
+      for (const refused of ["bob-s", "other-org"]) {
+        expect(await env.stores.resourceState.get("session", refused, "prefs")).toBeUndefined();
+        expect(await env.stores.content.get("session", refused, "prefs")).toBeUndefined();
+      }
+    });
+
+    it("a write is heard on the named session's topic, once per write, and never on the caller's", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "b", "theirs");
+      const onB = env.hear("b");
+      const onA = env.hear("a");
+      await env.reachFrom(async (ctx) => {
+        const theirs = ctx.resources.at({ session: "b" }).prefs;
+        await theirs.patchState({ theme: "dark" });
+        await theirs.incState({ seen: 1 });
+        return null;
+      });
+      expect(onB).toHaveLength(2);
+      expect(onA).toHaveLength(0);
+    });
+
+    it("a turn a webhook delivery started is refused on a single resource too, naming the rule", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "b", "theirs");
+      for (const call of [
+        async (ctx: any) => ctx.resources.at({ session: "b" }).prefs.readState(),
+        async (ctx: any) => ctx.resources.at({ session: "b" }).prefs.patchState({ theme: "steered" })
+      ]) {
+        expect(await env.reachFromDelivery(call)).toEqual({
+          name: "UntrustedReachError",
+          error: "A turn a webhook delivery started reaches no session but its own."
+        });
+      }
+      expect(await env.stores.resourceState.get("session", "b", "prefs")).toBeUndefined();
+    });
+
+    // The collection precedent: a burst of writes must not start a burst of turns.
+    it("with a wakeEntry, a burst of writes starts one turn of that entry there, as a collection's do", async () => {
+      woken.length = 0;
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "b", "theirs");
+      await env.reachFrom(async (ctx) => {
+        const theirs = ctx.resources.at({ session: "b" }).unread;
+        for (let i = 0; i < 20; i += 1) await theirs.incState({ count: 1 });
+        return null;
+      });
+      const due = await env.stores.wakes!.listDue(Number.MAX_SAFE_INTEGER, 100);
+      expect(due.map((w) => [w.sessionId, w.entry])).toEqual([["b", "inboxChanged"]]);
+      await env.fireDue(Number.MAX_SAFE_INTEGER);
+      expect(woken.map(({ session }) => session)).toEqual(["b"]);
+      expect(await env.reachFrom(async (ctx) => ctx.resources.unread.state, {}, flowB, "b")).toEqual({ ok: { count: 20 } });
+      // Without a wakeEntry, a write is heard and starts no turn.
+      for (const wake of await env.stores.wakes!.listDue(Number.MAX_SAFE_INTEGER, 100)) await env.stores.wakes!.clear(wake, wake.version);
+      await env.reachFrom(async (ctx) => ctx.resources.at({ session: "b" }).prefs.patchState({ theme: "dark" }));
+      expect(await env.stores.wakes!.listDue(Number.MAX_SAFE_INTEGER, 100)).toEqual([]);
+    });
+
+    it("owes the turn before the write: when the owe fails, neither its state nor its content is written", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      await env.seedIn(flowB, "b", "theirs");
+      vi.spyOn(env.stores.wakes!, "owe").mockRejectedValue(new Error("wake store down"));
+      expect(await env.reachFrom(async (ctx) => ctx.resources.at({ session: "b" }).unread.incState({ count: 1 }))).toMatchObject({ error: "wake store down" });
+      expect(await env.reachFrom(async (ctx) => ctx.resources.at({ session: "b" }).unread.writeContent("lost?"))).toMatchObject({ error: "wake store down" });
+      expect(await env.stores.resourceState.get("session", "b", "unread")).toBeUndefined();
+      expect(await env.stores.content.get("session", "b", "unread")).toBeUndefined();
+    });
+
+    // A block that names a session it was handed can't know whether it is its own: the handle has one shape either way.
+    it("naming the run's own session hands out the same async handle, over its own resource and the one cache it holds", async () => {
+      const env = await boot();
+      await env.seedIn(flowA, "a", "mine");
+      const got = await env.reachFrom(async (ctx) => {
+        const own = ctx.resources.at({ session: "a" });
+        await own.prefs.patchState({ theme: "dark" });
+        return {
+          read: await own.prefs.readState(),
+          byName: await own.get("prefs").readState(),
+          listed: own.list().filter((handle: { readState?: unknown }) => typeof handle.readState === "function").length,
+          // The run's own handle sees the write at once, from the same cache.
+          sync: ctx.resources.prefs.state,
+          // A collection is the run's own handle, as before.
+          sameNotes: own.notes === ctx.resources.notes
+        };
+      });
+      expect(got).toEqual({
+        ok: {
+          read: { theme: "dark", seen: 0, tags: [] },
+          byName: { theme: "dark", seen: 0, tags: [] },
+          listed: 2,
+          sync: { theme: "dark", seen: 0, tags: [] },
+          sameNotes: true
+        }
+      });
+    });
   });
 
   // The turn is owed before the write: a write that lands always has its turn,
