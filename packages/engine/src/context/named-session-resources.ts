@@ -502,7 +502,10 @@ export function createNamedSessionAt(
         const single = async (): Promise<ResourceRef<JsonObject>> => {
           const reached = await open(accessor);
           await reached.load(path);
-          // A template it renders through is read from this session too.
+          // A template it renders through is read from this session too. Recorded here
+          // whether or not the session holds it (one made there later shadows the rest);
+          // the fallback to the run's user and org records each scope it searches
+          // (`resolveTemplateOutsideSession`), as the run's own resolver does.
           if (config.contentTemplateRef !== undefined) {
             await reached.load(config.contentTemplateRef);
             recordNamedRead?.(named, config.contentTemplateRef, { key: config.contentTemplateRef });

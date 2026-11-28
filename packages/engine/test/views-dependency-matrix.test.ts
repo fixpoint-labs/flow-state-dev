@@ -265,6 +265,10 @@ views.at_collection = readAt("read-at-collection", "session", async (b) =>
   ((await b.across.list()) as Array<{ path: string; state: { v: string } }>).map((entry) => `${entry.path}=${entry.state.v}`).join(",")
 );
 views.at_user = readAt("read-at-from-user-view", "user", async (b) => String((await b.dSession.readState()).v));
+// A single rendered through a template: found in the named session, or else in the run's user or org.
+for (const scope of ["session", "user", "org"] as const) {
+  views[`at_template_${scope}`] = readAt(`read-at-template-${scope}`, "session", async (b) => String(await b[`r${cap(scope)}`].readContent()));
+}
 actions.say = handler({ name: "say", inputSchema: z.object({ v: z.string() }), resources, execute: (input) => ({ said: (input as { v: string }).v }) });
 
 function cap(scope: string): string {
@@ -392,7 +396,10 @@ describe("a view hears a change through every read path, at every scope", () => 
     ["at_session", "direct_session", "b", "a"],
     ["at_collection", "across_user", "b", "a"],
     ["at_lineage", "direct_lineage", "root", "a"],
-    ["at_user", "direct_session", "b", null]
+    ["at_user", "direct_session", "b", null],
+    ["at_template_session", "template_session", "b", "a"],
+    ["at_template_user", "template_user", "b", "a"],
+    ["at_template_org", "template_org", "b", "a"]
   ] as const) {
     it(`another session named (${view}), written there by ${writer}`, async () => {
       const { before, after, heard } = await cell(view, action, writer, true, false, viewSession);
