@@ -36,6 +36,8 @@ const unread = defineResource({
   stateSchema: z.object({ count: z.number().default(0) }),
   wakeEntry: "inboxChanged"
 });
+/** A single resource at a key the waking inbox's pattern matches, naming no wake entry of its own. */
+const pinned = defineResource({ ref: "inbox/pinned", scope: "session", stateSchema: z.object({ text: z.string().default("") }) });
 /** A template body each session holds, and a resource whose content renders through it. */
 const tmpl = defineResource({ scope: "session", stateSchema: z.object({}) });
 const card = defineResource({
@@ -139,10 +141,21 @@ const flowB = defineFlow({
   resources: { notes, inbox, prefs, unread, tmpl, card }
 })();
 
+/** Two flows whose waking inbox has a single resource inside its pattern, naming no wake entry. */
+const pinFlowA = defineFlow({ kind: "pin-alpha", actions: { seed, reach }, resources: { notes, inbox, pinned } })();
+const pinFlowB = defineFlow({
+  kind: "pin-beta",
+  actions: { seed, reach },
+  internal: { actions: { inboxChanged: { block: inboxChanged } } },
+  resources: { notes, inbox, pinned }
+})();
+
 async function boot() {
   const registry = createFlowRegistry();
   registry.register(flowA);
   registry.register(flowB);
+  registry.register(pinFlowA);
+  registry.register(pinFlowB);
   registry.register(vault);
   const stores: StoreRegistry = { ...createInMemoryStores(), bus: createInMemoryBus() };
   const runtimeConfig = {
@@ -150,12 +163,12 @@ async function boot() {
     hostResolver: defaultBodyUserIdPrincipalResolver
   };
   const as = (userId: string, orgId = ORG) => ({ userId, orgId, principalKind: "person" as const, source: "http" });
-  const seedIn = async (flow: typeof flowA | typeof flowB | typeof vault, sessionId: string, text: string, who = as("alice")) => {
+  const seedIn = async (flow: typeof flowA | typeof flowB | typeof vault | typeof pinFlowA, sessionId: string, text: string, who = as("alice")) => {
     const result = await runAction({ flow, actionName: "seed", input: { text }, sessionId, stores, runtimeConfig, ...who });
     expect(result.error).toBeUndefined();
   };
   /** Run `fn` as a block in alice's session `a` (or `inSession`, on `flow`) and return what it got back. */
-  const reachFrom = async (fn: Op, extra: Record<string, unknown> = {}, flow: typeof flowA | typeof flowB = flowA, inSession = "a") => {
+  const reachFrom = async (fn: Op, extra: Record<string, unknown> = {}, flow: typeof flowA | typeof flowB | typeof pinFlowA = flowA, inSession = "a") => {
     op = fn;
     const result = await runAction({
       flow,
@@ -491,6 +504,29 @@ describe("ctx.resources.at({ session })", () => {
       expect(await env.reachFrom(async (ctx) => ctx.resources.at({ session: "b" }).unread.writeContent("lost?"))).toMatchObject({ error: "wake store down" });
       expect(await env.stores.resourceState.get("session", "b", "unread")).toBeUndefined();
       expect(await env.stores.content.get("session", "b", "unread")).toBeUndefined();
+    });
+
+    // A single resource that names no wake entry, at a key a waking collection
+    // matches, is still that collection's entry: a write there owes its turn.
+    it("a write at a single resource's key that names no wakeEntry owes the waking collection's entry, through either handle", async () => {
+      const env = await boot();
+      await env.seedIn(pinFlowA, "pa", "mine");
+      await env.seedIn(pinFlowB, "pb", "theirs");
+      const owedNow = async () => {
+        const due = await env.stores.wakes!.listDue(Number.MAX_SAFE_INTEGER, 100);
+        for (const wake of due) await env.stores.wakes!.clear(wake, wake.version);
+        return due.map((wake) => [wake.sessionId, wake.entry]);
+      };
+      await env.reachFrom(async (ctx) => ctx.resources.at({ session: "pb" }).pinned.setState({ text: "via the single" }), {}, pinFlowA, "pa");
+      expect(await owedNow()).toEqual([["pb", "inboxChanged"]]);
+      await env.reachFrom(
+        async (ctx) => (await ctx.resources.at({ session: "pb" }).inbox.upsert("pinned", { text: "via the collection" })).state.text,
+        {},
+        pinFlowA,
+        "pa"
+      );
+      expect(await owedNow()).toEqual([["pb", "inboxChanged"]]);
+      expect((await env.stores.resourceState.get("session", "pb", "inbox/pinned"))?.state).toEqual({ text: "via the collection" });
     });
 
     // A template ref names a resource in the session the content is read from.

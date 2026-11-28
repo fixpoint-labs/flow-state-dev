@@ -331,16 +331,16 @@ export function createNamedSessionAt(
     }
     /**
      * The declaration whose `wakeEntry` a write at `storageKey` owes, if any:
-     * a single resource's key is its own, else the collection whose pattern
-     * matches (validated at definition: no two of those overlap with
-     * different entries).
+     * a single resource's own, when the key is its and it names one; else the
+     * waking collection whose pattern matches (validated at definition: no two
+     * of those overlap with different entries, and no waking single sits in
+     * one with a different entry).
      */
     const wakingConfigOf = (storageKey: string): { readonly name: string; readonly wakeEntry: string } | undefined => {
       const single = Object.entries(configs).find(([accessor, config]) => !isCollectionConfig(config) && (storageKeys[accessor] ?? accessor) === storageKey);
-      if (single !== undefined) {
-        const wakeEntry = single[1].wakeEntry;
-        return wakeEntry === undefined ? undefined : { name: `Resource "${storageKey}"`, wakeEntry };
-      }
+      // A single naming no entry of its own falls to the collection whose pattern matches its key.
+      const singleEntry = single?.[1].wakeEntry;
+      if (singleEntry !== undefined) return { name: `Resource "${storageKey}"`, wakeEntry: singleEntry };
       const collection = Object.values(configs).find(
         (config): config is ResourceCollectionConfig & { wakeEntry: string } =>
           isCollectionConfig(config) && config.wakeEntry !== undefined && matchesPattern(config.pattern, storageKey)
