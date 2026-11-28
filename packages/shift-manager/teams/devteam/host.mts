@@ -65,6 +65,8 @@ import {
   HARNESS_USAGE_FLOW,
   upgradeKeptTurns,
 } from "@flow-state-dev/harness-manager";
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { cursorStateRemover } from "@flow-state-dev/cursor";
 import {
   localRepoWorkspaceHost,
   localWorkspaceHost,
@@ -780,7 +782,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   }
   // A fixed repository is a workspace host on that repository.
   const fixed = lab === undefined ? (options.workspace as LocalRepoWorkspaceHostOptions & { baseRef: string }) : undefined;
-  const coderHost: WorkspaceHost = workspaceHost ?? localRepoWorkspaceHost(fixed!);
+  const coderHost: WorkspaceHost = workspaceHost ?? localRepoWorkspaceHost({ onRemoved: harnessStateRemovers(), ...fixed! });
 
   // The documents, as the L1 resource map a flow installs. Org-scoped, which is
   // what makes the workers' document reads — and BR-17 — matter.
@@ -1742,6 +1744,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   };
 }
 
+/** What removing a worktree takes beside it: the state Cursor and Claude Code kept for its path. */
+const harnessStateRemovers = () => [cursorStateRemover(), claudeCodeStateRemover()];
+
 /**
  * A workspace host of the lab's: `localWorkspaceHost` over `root`, reaching
  * only the `remotes` listed, with `projectWorkspace()` as its source, given
@@ -1761,6 +1766,7 @@ function workspaceHostOf(
     root,
     remotes: { allow: [...remotes] },
     ...checkoutSource(checkouts),
+    onRemoved: harnessStateRemovers(),
     ...(setup === undefined ? {} : { setup }),
   });
   if (!saveNothing) return host;

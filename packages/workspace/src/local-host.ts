@@ -275,6 +275,33 @@ export interface LocalWorkspaceHostOptions {
    * `provision` on any host sharing the store.
    */
   heldWork?: HeldWorkStore;
+  /**
+   * Called by `remove` with the removed worktree's directory, once git has
+   * removed it, in order: each harness's remover takes what it kept for that
+   * path (`cursorStateRemover` from `@flow-state-dev/cursor`,
+   * `claudeCodeStateRemover` from `@flow-state-dev/claude-code`). Absent by
+   * default, and then a removal takes the worktree alone.
+   *
+   * A hook runs under the place's locks, so no new run starts in the same
+   * directory while it deletes. What a hook leaves behind, and a hook that
+   * throws, are named on the removal's `leftBehind`; neither fails a removal
+   * that already happened.
+   */
+  onRemoved?: readonly WorktreeRemovalHook[];
+}
+
+/**
+ * Takes what a harness kept for a removed worktree's directory, and answers
+ * what it could not take. Handed the directory after git removed it.
+ */
+export type WorktreeRemovalHook = (removed: { readonly cwd: string }) => Promise<readonly LeftBehind[]>;
+
+/** Something kept for a removed worktree that its removal did not take. */
+export interface LeftBehind {
+  /** The file or directory left. */
+  readonly path: string;
+  /** Why, for a person: what holds it, or what failed. */
+  readonly reason: string;
 }
 
 /** Which place a run gets, named by its caller. */
@@ -677,6 +704,8 @@ export interface RemovedWorktree {
   branch: string | null;
   /** Whether the branch was deleted. */
   branchDeleted: boolean;
+  /** What the host's `onRemoved` hooks kept for this path and could not take; empty with none registered. */
+  leftBehind: readonly LeftBehind[];
 }
 
 const EMPTY_REPORT: FlushReport = { outcomes: [], conflicts: [], contested: [] };
@@ -2308,7 +2337,16 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       if (removeOptions.worktrees !== undefined) {
         await markWorktreeRemoved(removeOptions.worktrees, worktreeKey(hostId(), "place" in target ? target.place : entry.place));
       }
-      return { cwd: entry.cwd, branch, branchDeleted };
+      // Still under the locks: a new run in this directory would keep its state at the same paths.
+      const leftBehind: LeftBehind[] = [];
+      for (const hook of options.onRemoved ?? []) {
+        try {
+          leftBehind.push(...(await hook({ cwd: entry.cwd })));
+        } catch (error) {
+          leftBehind.push({ path: entry.cwd, reason: `a removal hook failed: ${(error as Error).message ?? String(error)}` });
+        }
+      }
+      return { cwd: entry.cwd, branch, branchDeleted, leftBehind };
     } finally {
       releaseLock(use);
       releaseLock(lease);

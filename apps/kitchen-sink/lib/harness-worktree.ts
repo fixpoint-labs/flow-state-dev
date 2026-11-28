@@ -23,6 +23,8 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { cursorStateRemover } from "@flow-state-dev/cursor";
 import { localRepoWorkspaceHost, type PlaceSetup, type WorkspaceSetup } from "@flow-state-dev/workspace";
 
 /** The environment the root is derived from. */
@@ -157,8 +159,11 @@ function sourceFor(repository: string) {
   return { kind: "repo" as const, repo: realpathSync(repository), baseRef: "HEAD" };
 }
 
-/** The host for one repository. The repository is the operator's allowance; no remote is reached. */
+/**
+ * The host for one repository. The repository is the operator's allowance; no remote is reached.
+ * Removing a session's worktree takes what Cursor and Claude Code kept for its path.
+ */
 function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
   const repo = realpathSync(repository);
-  return localRepoWorkspaceHost({ root: worktreeRoot(repo, env), repo, baseRef: "HEAD", ...(setup === undefined ? {} : { setup }) });
+  return localRepoWorkspaceHost({ root: worktreeRoot(repo, env), repo, baseRef: "HEAD", onRemoved: [cursorStateRemover(), claudeCodeStateRemover()], ...(setup === undefined ? {} : { setup }) });
 }

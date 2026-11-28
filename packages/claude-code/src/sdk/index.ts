@@ -2,7 +2,8 @@
  * Public surface of `@flow-state-dev/claude-code`: the in-process Agent SDK
  * handler block, its opt-in capability, the resolver seam, the start-time
  * account probe and model list, the environment pass-list a run needs, the
- * readiness check, the session-continuity provider, the two collections
+ * readiness check, the session-continuity provider, the removal hook that takes a removed
+ * worktree's project folder, the two collections
  * the work recorder writes, the workspace capability, the types of the
  * tools `mcpTools` relays, handle and wire types, and typed errors.
  *
@@ -39,6 +40,7 @@ export {
   type ProbeClaudeCodeAccountOptions,
 } from "./account-probe";
 export { CLAUDE_CODE_PASS } from "./env-pass";
+export { claudeCodeStateRemover, type ClaudeCodeStateRemoverOptions } from "./state-remover";
 export {
   listClaudeCodeModels,
   type ListClaudeCodeModelsOptions,

@@ -3,11 +3,11 @@
 import type { Harness } from "@flow-state-dev/core/harness";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { claudeCodeHarness } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness, claudeCodeStateRemover } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { utility } from "@flow-state-dev/core";
 import type { FlowInstance, ModelResolver } from "@flow-state-dev/core/types";
-import { cursorHarness } from "@flow-state-dev/cursor";
+import { cursorHarness, cursorStateRemover } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
@@ -51,6 +51,8 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
     remotes: { allow: ["file"] },
     localRepositories: [...repositories],
     source: (ctx) => runSource(ctx),
+    // Removing a run's worktree takes what Cursor and Claude Code kept for its path.
+    onRemoved: [cursorStateRemover(), claudeCodeStateRemover()],
     ...(options.setup === undefined ? {} : { setup: options.setup }),
   });
   // The workspace host's check of a repository a run could use: a project's create asks it, and a run in an unlisted one.
