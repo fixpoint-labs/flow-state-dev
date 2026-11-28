@@ -124,6 +124,7 @@ export function fakeClient(parts: FakeClientParts): Client {
     }),
     resource: ((def: unknown, options?: unknown) => call(parts.resource, "resource", def, options)) as Client["resource"],
     requests: { interrupted: async () => missing("requests.interrupted") },
+    debug: { storage: async () => missing("debug.storage") },
     subscribe: (topics, options) => parts.subscribe?.(topics, options) ?? { close() {} },
     // The client's own live read, over the faked subscription.
     live: ((topics: Parameters<Client["subscribe"]>[0], options: never) =>

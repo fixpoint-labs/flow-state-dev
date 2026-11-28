@@ -2628,7 +2628,7 @@ function notCompiled(error: unknown, pattern: string): boolean {
 }
 
 /** The file beside a clone that says when it was last fetched. */
-function fetchedFile(clone: string): string {
+export function fetchedFile(clone: string): string {
   return `${clone.replace(/\.git$/, "")}${FETCHED_SUFFIX}`;
 }
 

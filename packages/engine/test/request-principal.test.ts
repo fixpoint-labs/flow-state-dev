@@ -74,9 +74,9 @@ describe("principalOwns", () => {
     expect(principalOwns(record, { ...alice, orgId: "org_2" })).toBe(false);
   });
 
-  it("owns no record written before organizations: the claim normalises one before asking", () => {
-    // One exact comparison for every door. A legacy record's tolerance lives
-    // in the request-id claim (`withRequestOrg`), never in the comparison.
+  it("owns no record written before organizations, the owner's included", () => {
+    // One exact comparison for every door, and nothing gives a legacy record an
+    // organization first: its owner is refused it as needing migration.
     const legacy = { ...recordFor(alice), orgId: undefined };
     expect(principalOwns(legacy, alice)).toBe(false);
     expect(principalOwns(legacy, bob)).toBe(false);

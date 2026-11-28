@@ -30,9 +30,12 @@ function looksLikeCollectionRef(value: unknown): value is ResourceCollectionRef 
   );
 }
 
-/** Resolve a resource collection ref from the unified resource registry. */
+/**
+ * Resolve a resource collection ref from the unified resource registry: the
+ * running context's, or another session's (`{ resources: ctx.resources.at({ session }) }`).
+ */
 export function resolveResourceCollection(
-  ctx: BlockContext,
+  ctx: Pick<BlockContext, "resources">,
   key: string
 ): ResourceCollectionRef | undefined {
   const registry = ctx.resources;
