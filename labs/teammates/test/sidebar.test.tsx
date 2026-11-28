@@ -71,6 +71,15 @@ async function tell(worker: string, text: string) {
 }
 
 describe("the sidebar", () => {
+  it("lists teammates directly, with no team group switcher until several teams can be chosen", async () => {
+    renderApp();
+    await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
+    // Scripted roster sets teamName null, so the worker list's label is the default.
+    expect(within(sidebar()).queryByText("Teams")).toBeNull();
+    expect(sidebar().querySelector("[data-team]")).toBeNull();
+    expect(within(sidebar()).queryByRole("button", { name: /^Hire into / })).toBeNull();
+  });
+
   it("collapses to a rail that still lists and opens every teammate, and a wide window remembers it", async () => {
     fakeWindow(false);
     renderApp();
