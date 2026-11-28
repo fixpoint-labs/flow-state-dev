@@ -153,6 +153,20 @@ export function namedReach(
   };
 }
 
+/** The session and accessor a handle `ctx.resources.at` handed out reaches. */
+export type ReachedHandle = { readonly session: string; readonly accessor: string };
+
+/** A run's named reach: `ctx.resources.at`, and which session a handle it handed out reaches. */
+export type NamedSessionAt = {
+  readonly at: (target: { readonly session: string }) => ResourceRegistry<Record<string, AnyResourceRef>>;
+  /**
+   * The session and accessor behind `handle`, when `at` handed it out in this
+   * run; `undefined` for any other object. What a board notice for a row
+   * written through it is published by: the named session's own topic.
+   */
+  readonly reachedThrough: (handle: object) => ReachedHandle | undefined;
+};
+
 /**
  * `ctx.resources.at({ session })`: another session's resources, this flow's
  * session-scoped collections there, by this flow's definitions. Each verb waits
@@ -173,7 +187,7 @@ export function namedReach(
  */
 export function createNamedSessionAt(
   inputs: NamedSessionAtInputs
-): (target: { readonly session: string }) => ResourceRegistry<Record<string, AnyResourceRef>> {
+): NamedSessionAt {
   const {
     options,
     stores,
@@ -195,6 +209,8 @@ export function createNamedSessionAt(
     buildProjectedResourceContext
   } = inputs;
   const { principal: namedPrincipal, fence: namedFence } = namedReach({ options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy });
+  /** Every handle `at` handed out, with the session and accessor it reaches. */
+  const reachedHandles = new WeakMap<object, ReachedHandle>();
   type NamedReach = { readonly record: SessionRecord; readonly registry: ResourceRegistry<Record<string, AnyResourceRef>> };
   const namedReaches = new Map<string, Promise<NamedReach | undefined>>();
   /** Admit `target` from scratch, and keep the answer for this run's later verbs. */
@@ -370,6 +386,7 @@ export function createNamedSessionAt(
         delete: async (key) => (await via()).delete(key),
         count: async () => (await via()).count()
       } satisfies ResourceCollectionRef<JsonObject>;
+      reachedHandles.set(handles[accessor], { session: named, accessor });
     }
     const resolve = (name: string): AnyResourceRef => {
       const handle = handles[name];
@@ -392,5 +409,5 @@ export function createNamedSessionAt(
     }
     return registry as unknown as ResourceRegistry<Record<string, AnyResourceRef>>;
   };
-  return atSession;
+  return { at: atSession, reachedThrough: (handle) => reachedHandles.get(handle) };
 }

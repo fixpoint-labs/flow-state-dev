@@ -3600,7 +3600,7 @@ export async function createExecutionContext<
     }
   } as ResourceRegistry<Record<string, AnyResourceRef>>;
   // `ctx.resources.at({ session })`: another session's resources (`./named-session-resources`).
-  const atSession = createNamedSessionAt({
+  const namedAt = createNamedSessionAt({
     options,
     stores,
     userId,
@@ -3621,7 +3621,7 @@ export async function createExecutionContext<
     templateResolverRef,
     buildProjectedResourceContext
   });
-  (flatResourcesRegistry as { at: unknown }).at = atSession;
+  (flatResourcesRegistry as { at: unknown }).at = namedAt.at;
 
   /**
    * `ctx.resources.acrossSessions()`: this flow's session-scoped collections
@@ -3678,14 +3678,19 @@ export async function createExecutionContext<
           requestId,
           tenantId: options.tenantId,
           boardTopicOf: (ledger) => {
-            const accessor = accessorOfHandle(ledger);
-            const scope = accessor === undefined ? undefined : accessorScope[accessor];
+            // A handle `ctx.resources.at` handed out is the named session's
+            // ledger: its row goes out on that session's topic, never this run's.
+            const reached = namedAt.reachedThrough(ledger);
+            const accessor = reached?.accessor ?? accessorOfHandle(ledger);
+            const scope = reached !== undefined ? "session" : accessor === undefined ? undefined : accessorScope[accessor];
             if (accessor === undefined || scope === undefined) return undefined;
             // FIX-2733: a lineage-shared session ledger's row reaches the other
             // members' views on the owner's user topic, by the rule a
             // lineage-shared resource write publishes by (`publishSessionResourceChange`).
+            // A named session is this run's owner's (the only one `at` admits).
             const lineageShared = scope === "session" && hostHasViews && reachHasFlag(scopeBuckets.session, reachOf(accessor, scope));
-            return { scope, id: scopeTopicId(scope), ...(lineageShared ? { lineageOwnerUserId: sessionRef.current.userId } : {}) };
+            const owner = reached !== undefined ? userId : sessionRef.current.userId;
+            return { scope, id: reached?.session ?? scopeTopicId(scope), ...(lineageShared ? { lineageOwnerUserId: owner } : {}) };
           }
         })
       : undefined;
