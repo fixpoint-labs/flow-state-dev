@@ -18,6 +18,14 @@ describe("remoteDefaultBranch", () => {
     expect(remoteDefaultBranch(checkout)).toBe("main");
   });
 
+  it("is undefined for a clone whose origin/HEAD is unset, so the host keeps cutting from HEAD", () => {
+    const remote = createRemote();
+    const checkout = join(tempDir("default-branch-unset"), "repo");
+    git(join(checkout, ".."), "clone", "-q", remote.bare, checkout);
+    git(checkout, "remote", "set-head", "origin", "--delete");
+    expect(remoteDefaultBranch(checkout)).toBeUndefined();
+  });
+
   it("is undefined for a repository that names no default, so the host keeps its checked-out branch", () => {
     const repo = tempDir("default-branch-none");
     git(repo, "init", "-q", "-b", "trunk");

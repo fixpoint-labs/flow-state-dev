@@ -141,11 +141,20 @@ function primaryOf(cwd: string): string {
   return listed.split("\n")[0]!.slice("worktree ".length);
 }
 
-/** The boots a module declares, as its `PREVIEW_BOOTS` export, and the apps it names as never booted (`PREVIEW_NOT_BOOTED`). */
-async function bootsFrom(path: string): Promise<{ boots: PreviewBoot[]; notBooted: string[] }> {
-  const loaded = (await import(pathToFileURL(resolve(path)).href)) as { PREVIEW_BOOTS?: unknown; PREVIEW_NOT_BOOTED?: unknown };
-  if (!Array.isArray(loaded.PREVIEW_BOOTS)) throw new Error(`${path} has no PREVIEW_BOOTS array to boot.`);
-  return { boots: loaded.PREVIEW_BOOTS as PreviewBoot[], notBooted: Array.isArray(loaded.PREVIEW_NOT_BOOTED) ? (loaded.PREVIEW_NOT_BOOTED as string[]) : [] };
+/**
+ * The boots a module declares, as its `PREVIEW_BOOTS` export, and the apps it
+ * names as never booted (`PREVIEW_NOT_BOOTED`, into `notBooted`). Called by
+ * the build once the primary holds the base, so a module in the repository is
+ * read as the base has it.
+ */
+function bootsFrom(path: string, notBooted: string[]): () => Promise<PreviewBoot[]> {
+  const href = pathToFileURL(resolve(path)).href;
+  return async () => {
+    const loaded = (await import(href)) as { PREVIEW_BOOTS?: unknown; PREVIEW_NOT_BOOTED?: unknown };
+    if (!Array.isArray(loaded.PREVIEW_BOOTS)) throw new Error(`${path} has no PREVIEW_BOOTS array to boot.`);
+    if (Array.isArray(loaded.PREVIEW_NOT_BOOTED)) notBooted.push(...(loaded.PREVIEW_NOT_BOOTED as string[]));
+    return loaded.PREVIEW_BOOTS as PreviewBoot[];
+  };
 }
 
 /** The build's report, one line per fact, as the person reads it. */
@@ -170,10 +179,17 @@ function formatPreview(report: PreviewReport): string {
         return `${reason.app} doesn't boot with it${reason.after.length === 0 ? "" : ` once it joins ${reason.after.join(", ")}`}: ${reason.why}`;
       case "missing":
         return "listed in preview.branch, but no such branch";
+      default: {
+        const unknown: never = reason;
+        return `left out (${(unknown as { kind: string }).kind})`;
+      }
     }
   };
   const lines = [`preview   ${report.branch} on ${short(report.head)}, base ${short(report.base)}`];
-  if (report.keptPrevious) lines.push("kept      nothing booted, not even the base: the preview is where it was");
+  if (report.keptPrevious !== null) {
+    lines.push(`kept      ${report.keptPrevious.app} doesn't boot on the base itself (${report.keptPrevious.why}): the preview is where it was, and no branch was judged by its boot`);
+  }
+  for (const name of report.listed) lines.push(`listed    ${name} in preview.branch: the primary was on it (git config --unset preview.branch ${name} drops it)`);
   lines.push(`merged    ${report.merged.length === 0 ? "nothing" : report.merged.map((entry) => `${entry.branch} ${short(entry.tip)}`).join(", ")}`);
   for (const left of report.leftOut) lines.push(`left out  ${left.branch}: ${why(left)}`);
   if (report.landed.length > 0) lines.push(`landed    ${report.landed.join(", ")} (merged into the base, not in flight)`);
@@ -229,7 +245,7 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       // The one proof of merged, as --remove-merged asks it: a merged branch is not in flight.
       const target = await mergeTarget(root, primary);
       const github = target.github === null ? null : { repository: target.github, ...(options.gh !== undefined ? { gh: options.gh } : {}) };
-      const declared = options.boot === undefined ? undefined : await bootsFrom(options.boot);
+      const notBooted: string[] = [];
       const previewOptions: PreviewOptions = {
         host,
         primary,
@@ -237,7 +253,7 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
         user: options.user ?? userInfo().username,
         ...(options.base === undefined ? {} : { baseRef: options.base }),
         ...(options.checks === undefined ? {} : { checks: checkCommandsFrom(options.checks, "--checks") ?? [] }),
-        ...(declared === undefined ? {} : { boots: declared.boots }),
+        ...(options.boot === undefined ? {} : { boots: bootsFrom(options.boot, notBooted) }),
         ...(options.optIn === undefined ? {} : { optIn: options.optIn }),
         holder: `fsdev worktrees --preview (pid ${process.pid})`,
       };
@@ -248,8 +264,8 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       }
       const report = await buildPreview(previewOptions);
       console.log(options.json === true ? JSON.stringify(report, null, 2) : formatPreview(report));
-      if (options.json !== true && declared !== undefined && declared.notBooted.length > 0) {
-        console.log(`not boot-checked: ${declared.notBooted.join(", ")} (a boot would write what the running app reads)`);
+      if (options.json !== true && notBooted.length > 0) {
+        console.log(`not boot-checked: ${notBooted.join(", ")} (a boot would write what the running app reads)`);
       }
       return EXIT_SUCCESS;
     }

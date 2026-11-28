@@ -5,7 +5,7 @@
  * result, a lockfile branch the person opts in, a branch whose work merged,
  * and what the status reads.
  */
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { localWorkspaceHost } from "../src/local-host";
@@ -84,7 +84,34 @@ describe("the preview's gate 1", () => {
   });
 });
 
+describe("gate 1's kept results", () => {
+  it("keeps a green result by tip and runs a red one again, so a flaky or timed-out run doesn't stick", async () => {
+    feature("export");
+    feature("red", "BROKEN", "x\n");
+    const dir = tempDir("preview-checks");
+    const log = join(dir, "runs.log");
+    writeFileSync(join(dir, "check.cjs"), `const fs = require("fs"); fs.appendFileSync(${JSON.stringify(log)}, process.cwd() + "\\n"); process.exit(fs.existsSync("BROKEN") ? 1 : 0);\n`);
+    const checks = [`node ${join(dir, "check.cjs")}`];
+    const runs = (branch: string) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line.endsWith(`/${branch}`)).length : 0);
+    await buildPreview(options({ checks }));
+    await buildPreview(options({ checks }));
+    expect([runs("export"), runs("red")]).toEqual([1, 2]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe("a branch that changes the lockfile", () => {
+  it("is caught under a directory whose name git would quote", async () => {
+    const dir = join(root, "deps");
+    git(primary, "worktree", "add", "-q", "-b", "deps", dir, "origin/main");
+    mkdirSync(join(dir, "pkgé"));
+    writeFileSync(join(dir, "pkgé", "pnpm-lock.yaml"), "lock: 2\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "deps");
+    const report = await buildPreview(options());
+    expect(report.leftOut.map((left) => left.reason)).toEqual([{ kind: "install-owed", files: ["pkgé/pnpm-lock.yaml"] }]);
+  });
+
   it("is left out as install owed, unless the person opts it in; then it merges and the build says it was not boot-checked", async () => {
     feature("deps", "pnpm-lock.yaml", "lock: 2\n");
     const boots = [{ id: "app", command: ["node", "-e", "process.exit(1)"] as [string, ...string[]], loaded: "/" }];
@@ -119,6 +146,88 @@ describe("in flight", () => {
     expect(inPreview("export")).toBe(true);
     expect(existsSync(join(primary, "wip.txt"))).toBe(false);
     expect(report.notFullyShown.map((entry) => [entry.branch, entry.why])).toEqual([["export", "uncommitted changes"]]);
+  });
+});
+
+describe("the primary's own state", () => {
+  it("brings in the branch the primary was on, with its uncommitted edit, and keeps it in flight once no checkout holds it", async () => {
+    git(primary, "switch", "-q", "-c", "mine", "origin/main");
+    writeFileSync(join(primary, "mine.txt"), "mine\n");
+    git(primary, "add", "mine.txt");
+    git(primary, "commit", "-q", "-m", "mine");
+    appendFileSync(join(primary, "marker.txt"), "unsaved\n");
+    const first = await buildPreview(options());
+    expect(first.listed).toEqual(["mine"]);
+    expect(inPreview("mine")).toBe(true);
+    expect(readFileSync(join(primary, "marker.txt"), "utf8")).toContain("unsaved");
+    const second = await buildPreview(options());
+    expect(second.merged.map((entry) => entry.branch)).toEqual(["mine"]);
+    expect(second.listed).toEqual([]);
+  });
+
+  it("keeps a staged edit through a conflict it backs out of", async () => {
+    feature("one", "shared.txt", "one\n");
+    feature("two", "shared.txt", "two\n");
+    await buildPreview(options());
+    writeFileSync(join(primary, "marker.txt"), "staged edit\n");
+    git(primary, "add", "marker.txt");
+    const report = await buildPreview(options());
+    expect(report.leftOut.map((left) => [left.branch, left.reason.kind])).toEqual([["two", "conflict"]]);
+    expect(readFileSync(join(primary, "marker.txt"), "utf8")).toBe("staged edit\n");
+  });
+});
+
+describe("a branch cut from the preview", () => {
+  it("is known from the preview's reflog, even for a preview built by hand", async () => {
+    feature("export");
+    git(primary, "switch", "-q", "--no-track", "-c", "preview/u", "origin/main");
+    git(primary, "merge", "-q", "--no-ff", "--no-edit", "export");
+    feature("cut", "cut.txt", "cut\n");
+    git(join(root, "cut"), "reset", "-q", "--hard", "preview/u");
+    writeFileSync(join(root, "cut", "cut.txt"), "cut\n");
+    git(join(root, "cut"), "add", "cut.txt");
+    git(join(root, "cut"), "commit", "-q", "-m", "cut work");
+    git(primary, "config", "--local", "--add", "preview.branch", "export");
+    // The hand merge is reached by `export` and the build's own merge: nothing stray.
+    const report = await buildPreview(options());
+    expect(report.leftOut.map((left) => [left.branch, left.reason.kind])).toEqual([["cut", "preview-commits"]]);
+    expect(inPreview("cut")).toBe(false);
+  });
+});
+
+describe("gate 2", () => {
+  const fails = [{ id: "app", command: ["node", "-e", "process.exit(1)"] as [string, ...string[]], loaded: "/" }];
+
+  it("blames no branch when the base itself doesn't boot, and keeps the last build's record", async () => {
+    feature("export");
+    await buildPreview(options());
+    const before = await previewStatus(options());
+    const head = git(primary, "rev-parse", "HEAD");
+    feature("login");
+    const report = await buildPreview(options({ boots: fails }));
+    expect(report.keptPrevious?.app).toBe("app");
+    expect(report.leftOut).toEqual([]);
+    expect(git(primary, "rev-parse", "HEAD")).toBe(head);
+    expect((await previewStatus(options())).lastBuild).toEqual(before.lastBuild);
+  });
+
+  it("reads a declared boot as the base has it, and says so when it can't be read", async () => {
+    feature("export");
+    await buildPreview(options());
+    expect(existsSync(join(primary, "export.txt"))).toBe(true);
+    const seen: boolean[] = [];
+    await buildPreview(
+      options({
+        boots: async (checkout) => {
+          seen.push(existsSync(join(checkout, "export.txt")));
+          return [];
+        },
+      }),
+    );
+    expect(seen).toEqual([false]);
+    const unread = await buildPreview(options({ boots: async () => Promise.reject(new Error("SyntaxError: bad apps.mjs")) }));
+    expect(unread.notBootChecked).toBe("the boots could not be read (SyntaxError: bad apps.mjs)");
+    expect(inPreview("export")).toBe(true);
   });
 });
 

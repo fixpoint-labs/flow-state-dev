@@ -14,12 +14,18 @@
  * its reason, when:
  *
  * - it holds a commit made on the preview: it was cut from the preview, not
- *   from the base, and merging it would bring back whatever the preview held;
+ *   from the base, and merging it would bring back whatever the preview held.
+ *   The preview's commits are the first-parent merges of every tip its
+ *   branch's reflog holds, past the base, so a preview built by hand counts
+ *   too. Reflog entries expire (90 days by default), so a branch cut from a
+ *   preview older than that gets through;
  * - it changes a lockfile: an install is owed, and the tool never installs,
  *   unless the person opts the branch in;
  * - its checks are red at its tip, or can't be run there (gate 1);
  * - it conflicts with what merged before it;
- * - the merged tree doesn't boot and load with it in (gate 2).
+ * - the merged tree doesn't boot and load with it in (gate 2). The base is
+ *   booted alone first: when even it doesn't load, no branch is blamed, and
+ *   the preview goes back where it was.
  *
  * **Nothing of the person's is lost.** The rebuild moves the branch with
  * `reset --keep`, which stops rather than overwrite an uncommitted edit, and
@@ -31,7 +37,7 @@
  * ({@link PreviewBoot}), and the package imports nothing from one.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { basename, join, resolve } from "node:path";
@@ -39,7 +45,7 @@ import { checkoutCommandPassed, runCheckoutCommands } from "./checkout-commands"
 import { childEnv, HOST_GIT_PASS } from "./child-env";
 import { run, runToEnd } from "./exec";
 import { checkoutGits, mergeInCheckout, operationsInProgress, type Git } from "./land";
-import type { WorkspaceHost } from "./local-host";
+import type { ListedWorktree, WorkspaceHost } from "./local-host";
 import { releaseLock, tryAcquireLock, type LockBounds } from "./lock";
 import { privateTempRoot } from "./private-temp";
 import { WorkspaceRefusedError } from "./refused";
@@ -86,7 +92,7 @@ export interface PreviewBoot {
 /** Options for {@link buildPreview} and {@link previewStatus}. */
 export interface PreviewOptions {
   /** The host whose worktrees are in flight (`list`) and whose fetch gives the base (`baseTip`). `primary` must be a repository it lists. */
-  host: Pick<WorkspaceHost, "list" | "baseTip">;
+  host: Pick<WorkspaceHost, "list"> & { baseTip: NonNullable<WorkspaceHost["baseTip"]> };
   /** The repository's primary checkout, where the preview lives. */
   primary: string;
   /** Whose preview: the branch is `preview/<user>`. */
@@ -97,8 +103,13 @@ export interface PreviewOptions {
   checks?: readonly string[];
   /** Gate 1's wall clock for one branch. */
   checksTimeoutMs?: number;
-  /** Gate 2: the apps to boot on the merged tree. None: the build says it was not boot-checked. */
-  boots?: readonly PreviewBoot[];
+  /**
+   * Gate 2: the apps to boot on the merged tree. None: the build says it was not boot-checked.
+   * A function is called once the primary holds the base, so a declaration that lives in the
+   * repository is read as the base has it, never as a branch the last preview merged left it;
+   * when it throws, the build says the boots could not be read.
+   */
+  boots?: readonly PreviewBoot[] | ((checkout: string) => Promise<readonly PreviewBoot[]>);
   /** Branches that change a lockfile and come in anyway: the person says the app is stopped, and installs after. */
   optIn?: readonly string[];
   /** A check result recorded elsewhere (a run's record) for this branch at exactly this tip; `undefined` when there is none. */
@@ -148,8 +159,10 @@ export interface PreviewReport {
   notBootChecked: string | null;
   /** Opted-in branches that change a lockfile: install, then restart the app. */
   installOwed: string[];
-  /** Nothing booted, not even the base: the preview was put back where it was. */
-  keptPrevious: boolean;
+  /** The base itself doesn't boot: the preview was put back where it was, and no branch is blamed. */
+  keptPrevious: { app: string; why: string } | null;
+  /** The branch the primary was on when the build began, now in `preview.branch` so it stays in flight with no checkout on it. */
+  listed: string[];
 }
 
 /** What {@link previewStatus} reads, without building. */
@@ -169,10 +182,8 @@ export interface PreviewStatus {
 
 /** The record a build keeps, in the repository's git directory. */
 interface PreviewState {
-  /** Commits made on the preview (its merges, and the person's hand merges): never a feature's own. */
-  own: string[];
-  /** Check results by `<tip>:<commands digest>`. */
-  checks: Record<string, boolean>;
+  /** Green check results by `<tip>:<commands digest>`, for the tips judged last build. A red one is never kept: it runs again. */
+  checks: Record<string, true>;
   lastBuild: (PreviewStatus["lastBuild"] & { judged: string[] }) | null;
 }
 
@@ -208,7 +219,7 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
     throw new WorkspaceRefusedError("checkout-busy", `${primary} is in the middle of ${busy.join(", ")}; nothing was changed. Finish or abort it, then build again.`);
   }
   const baseRef = options.baseRef ?? "main";
-  const base = await options.host.baseTip!({ cwd: primary, baseRef });
+  const base = await options.host.baseTip({ cwd: primary, baseRef });
   if (base === undefined) {
     throw new WorkspaceRefusedError("base-unreadable", `"${baseRef}" could not be fetched for ${primary}, so there is no fresh base to build on. Nothing was changed.`);
   }
@@ -226,6 +237,9 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
     );
     if (switched !== null) throw new WorkspaceRefusedError("switch-stopped", `Switching ${primary} to ${branch} stopped: ${switched}. Nothing was changed.`);
   }
+  // The branch the primary was on is in flight, and no checkout holds it now: listed, so later builds keep it.
+  const listed = flight.current !== null && !flight.listed.includes(flight.current) ? [flight.current] : [];
+  for (const name of listed) await git(primary, ["config", "--local", "--add", "preview.branch", name]);
   await git(primary, ["config", "--local", "rerere.enabled", "true"]);
   await git(primary, ["config", "--local", "rerere.autoupdate", "true"]);
 
@@ -241,18 +255,17 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
         `Move them to their feature branch (git cherry-pick there), then build again.`,
     );
   }
-  // The preview's own merges, the person's hand merges among them, so a branch cut from it is known later.
-  // Only a preview a build made before: a hand-built one may carry a feature's commits on its first-parent line.
-  const own = new Set(state.own);
-  if (state.lastBuild !== null) {
-    for (const commit of (await git(primary, ["rev-list", "--first-parent", "--merges", "HEAD", "--not", base])).split("\n").filter(Boolean)) own.add(commit);
-  }
+  // The preview's own merges, the person's hand merges among them: every tip its reflog holds, first-parent, past the base.
+  const tips = [...new Set((await git(primary, ["log", "-g", "--format=%H", `refs/heads/${branch}`]).catch(() => "")).split("\n").filter(Boolean))];
+  const own = new Set(tips.length === 0 ? [] : (await git(primary, ["rev-list", "--first-parent", "--merges", ...tips, "--not", base])).split("\n").filter(Boolean));
 
   const previous = await git(primary, ["rev-parse", "HEAD"]);
   const reset = await git(primary, ["reset", "--quiet", "--keep", base]).then(() => null, (error: unknown) => firstLine(error) ?? "git gave no reason");
   if (reset !== null) {
     throw new WorkspaceRefusedError("reset-stopped", `The rebuild stopped rather than overwrite an uncommitted edit in ${primary}: ${reset}. ${branch} is where it was.`);
   }
+  // Read while the primary holds the base, before any branch merges.
+  const boots = await bootsOf(options, primary);
 
   const report: PreviewReport = {
     branch,
@@ -264,8 +277,10 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
     notFullyShown: flight.notFullyShown,
     notBootChecked: null,
     installOwed: [],
-    keptPrevious: false,
+    keptPrevious: null,
+    listed,
   };
+  const checks: PreviewState["checks"] = {};
   const digest = createHash("sha256").update(JSON.stringify(options.checks ?? [])).digest("hex").slice(0, 12);
   const mergeOne = async (name: string) =>
     await mergeInCheckout(git, restoreGit, primary, name, {
@@ -292,12 +307,12 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
       left({ kind: "preview-commits", commits: preview.map((commit) => commit.slice(0, 7)) });
       continue;
     }
-    const lockfiles = (await git(primary, ["diff", "--name-only", `${base}...${tip}`])).split("\n").filter((file) => LOCKFILES.has(basename(file)));
+    const lockfiles = (await git(primary, ["diff", "--name-only", "-z", `${base}...${tip}`])).split("\0").filter((file) => LOCKFILES.has(basename(file)));
     if (lockfiles.length > 0 && !(options.optIn ?? []).includes(name)) {
       left({ kind: "install-owed", files: lockfiles });
       continue;
     }
-    const green = await gate1(options, primary, name, tip, state, digest);
+    const green = await gate1(options, flight.worktrees, name, tip, state, checks, digest);
     if (green !== true) {
       left(green);
       continue;
@@ -312,13 +327,23 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
   }
 
   // Gate 2: the merged tree boots and loads, else the culprit is found by merging one at a time.
-  const boots = options.boots ?? [];
-  if (boots.length === 0) report.notBootChecked = "no app declares a boot";
+  if (typeof boots === "string") report.notBootChecked = boots;
+  else if (boots.length === 0) report.notBootChecked = "no app declares a boot";
   else if (report.installOwed.length > 0) report.notBootChecked = "not boot-checked until installed";
-  if (report.notBootChecked !== null || accepted.length === 0 || (await bootFails(primary, boots)) === null) {
+  if (typeof boots === "string" || report.notBootChecked !== null || accepted.length === 0 || (await bootFails(primary, boots)) === null) {
     report.merged.push(...accepted);
   } else {
     await git(primary, ["reset", "--quiet", "--keep", base]);
+    const bare = await bootFails(primary, boots);
+    if (bare !== null) {
+      // The base itself doesn't boot: no branch is to blame, and the preview goes back where it was.
+      await git(primary, ["reset", "--quiet", "--keep", previous]);
+      report.keptPrevious = bare;
+      report.merged = [];
+      report.head = previous;
+      writeState(statePath, { checks, lastBuild: state.lastBuild });
+      return report;
+    }
     for (const entry of accepted) {
       const before = await git(primary, ["rev-parse", "HEAD"]);
       const again = await mergeOne(entry.branch);
@@ -330,20 +355,23 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
       if (again.kind === "merged") await git(primary, ["reset", "--quiet", "--keep", before]);
       report.leftOut.push({ ...entry, reason: { kind: "boot", app: failed.app, why: failed.why, after: report.merged.map((merged) => merged.branch) } });
     }
-    if (!report.merged.some((entry) => accepted.includes(entry)) && (await bootFails(primary, boots)) !== null) {
-      // Nothing boots, not even the base: the preview goes back where it was.
-      await git(primary, ["reset", "--quiet", "--keep", previous]);
-      report.keptPrevious = true;
-    }
   }
   report.head = await git(primary, ["rev-parse", "HEAD"]);
-  for (const commit of (await git(primary, ["rev-list", "--first-parent", "--merges", "HEAD", "--not", base])).split("\n").filter(Boolean)) own.add(commit);
   writeState(statePath, {
-    own: [...own],
-    checks: state.checks,
+    checks,
     lastBuild: { at: Date.now(), base, head: report.head, merged: report.merged, judged: [...new Set([...flight.branches, ...report.merged.map((entry) => entry.branch)])] },
   });
   return report;
+}
+
+/** The boots to run, read once the primary holds the base; why not, when a declaration can't be read. */
+async function bootsOf(options: PreviewOptions, primary: string): Promise<readonly PreviewBoot[] | string> {
+  if (typeof options.boots !== "function") return options.boots ?? [];
+  try {
+    return await options.boots(primary);
+  } catch (error) {
+    return `the boots could not be read (${firstLine(error) ?? "no reason given"})`;
+  }
 }
 
 /**
@@ -373,7 +401,7 @@ export async function previewStatus(options: PreviewOptions): Promise<PreviewSta
   };
 }
 
-/** The host's own git, as `land`'s local calls run it: no hooks, no credential. */
+/** The host's own git: no hooks, no credential, each call bounded. */
 function hostGit(): Git {
   return async (cwd, args, env = {}) =>
     (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: PREVIEW_GIT_TIMEOUT_MS, env, pass: HOST_GIT_PASS })).stdout.trim();
@@ -381,8 +409,9 @@ function hostGit(): Git {
 
 /**
  * The branches in flight, in order: the `preview.branch` list, then each
- * worktree the host lists in this repository. Not the preview, the base, or
- * the branch the primary itself is on; and not a branch whose work merged.
+ * worktree the host lists in this repository, then the branch the primary is
+ * on when it is not a preview. Not the preview or the base, and not a branch
+ * whose work merged.
  */
 async function inFlight(
   options: PreviewOptions,
@@ -390,20 +419,38 @@ async function inFlight(
   git: Git,
   previewBranch: string,
   baseRef: string,
-): Promise<{ branches: string[]; missing: string[]; landed: string[]; notFullyShown: PreviewReport["notFullyShown"] }> {
+): Promise<{
+  branches: string[];
+  missing: string[];
+  landed: string[];
+  notFullyShown: PreviewReport["notFullyShown"];
+  /** What `preview.branch` lists. */
+  listed: string[];
+  /** The host's worktrees in this repository. */
+  worktrees: ListedWorktree[];
+  /** The branch the primary is on, when it is in flight. */
+  current: string | null;
+}> {
   const listed = (await git(primary, ["config", "--get-all", "preview.branch"]).catch(() => "")).split("\n").map((line) => line.trim()).filter(Boolean);
   const common = await git(primary, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const worktrees = [];
+  const worktrees: ListedWorktree[] = [];
   for (const entry of (await options.host.list?.()) ?? []) {
     if (entry.branch === null) continue;
     const theirs = await git(entry.repository, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).catch(() => "");
     if (resolve(theirs) === resolve(common)) worktrees.push(entry);
   }
   const current = await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
-  const skip = new Set([previewBranch, baseRef.replace(/^refs\/heads\//, "")]);
-  if (!current.startsWith("preview/")) skip.add(current);
-  const names = [...new Set([...listed, ...worktrees.map((entry) => entry.branch!)])].filter((name) => !skip.has(name) && !name.startsWith("preview/"));
-  const out = { branches: [] as string[], missing: [] as string[], landed: [] as string[], notFullyShown: [] as PreviewReport["notFullyShown"] };
+  const skip = new Set(["", previewBranch, baseRef.replace(/^refs\/heads\//, "")]);
+  const names = [...new Set([...listed, ...worktrees.map((entry) => entry.branch!), current])].filter((name) => !skip.has(name) && !name.startsWith("preview/"));
+  const out = {
+    branches: [] as string[],
+    missing: [] as string[],
+    landed: [] as string[],
+    notFullyShown: [] as PreviewReport["notFullyShown"],
+    listed,
+    worktrees,
+    current: null as string | null,
+  };
   for (const name of names) {
     if (!(await git(primary, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}^{commit}`]).then(() => true, () => false))) {
       out.missing.push(name);
@@ -414,6 +461,7 @@ async function inFlight(
       continue;
     }
     out.branches.push(name);
+    if (name === current) out.current = name;
   }
   for (const entry of worktrees) {
     if (!out.branches.includes(entry.branch!) || entry.dirty === null) continue;
@@ -426,16 +474,18 @@ async function inFlight(
 
 /**
  * Gate 1: green at this tip. A result recorded for exactly this tip is read;
- * else one this tool kept; else the checks run in a worktree of the branch
- * whose HEAD is the tip and that holds no uncommitted tracked change, and the
- * result is kept by tip.
+ * else a green one this tool kept; else the checks run in a worktree the host
+ * lists on the branch, whose HEAD is the tip and that holds no uncommitted
+ * change, and a green result is kept by tip (into `kept`, which the build
+ * writes in place of the last).
  */
 async function gate1(
   options: PreviewOptions,
-  primary: string,
+  worktrees: readonly ListedWorktree[],
   name: string,
   tip: string,
   state: PreviewState,
+  kept: PreviewState["checks"],
   digest: string,
 ): Promise<true | PreviewLeftOutReason> {
   const commands = options.checks ?? [];
@@ -443,21 +493,17 @@ async function gate1(
   const recorded = await options.recorded?.(name, tip);
   if (recorded !== undefined) return recorded ? true : { kind: "checks-red", failed: ["(the recorded result)"] };
   const key = `${tip}:${digest}`;
-  if (state.checks[key] !== undefined) return state.checks[key] ? true : { kind: "checks-red", failed: ["(the kept result)"] };
-  const git = hostGit();
-  const porcelain = await git(primary, ["worktree", "list", "--porcelain"]);
-  let cwd: string | undefined;
-  for (const block of porcelain.split("\n\n")) {
-    const lines = block.split("\n");
-    if (!lines.includes(`branch refs/heads/${name}`) || !lines.includes(`HEAD ${tip}`)) continue;
-    const path = lines.find((line) => line.startsWith("worktree "))!.slice("worktree ".length);
-    if (existsSync(path) && (await git(path, ["status", "--porcelain", "--untracked-files=no"]).catch(() => "?")) === "") cwd = path;
+  if (state.checks[key] === true) {
+    kept[key] = true;
+    return true;
   }
+  const cwd = worktrees.find((entry) => entry.branch === name && entry.head === tip && entry.dirty === false)?.cwd;
   if (cwd === undefined) return { kind: "unchecked", why: "no worktree holds its tip without uncommitted changes, so its checks can't run there" };
   const results = await runCheckoutCommands({ cwd, commands, timeoutMs: options.checksTimeoutMs ?? PREVIEW_CHECKS_TIMEOUT_MS });
   const failed = results.filter((result) => !checkoutCommandPassed(result)).map((result) => result.command);
-  state.checks[key] = failed.length === 0;
-  return failed.length === 0 ? true : { kind: "checks-red", failed };
+  if (failed.length > 0) return { kind: "checks-red", failed };
+  kept[key] = true;
+  return true;
 }
 
 /** Boot each app on the tree in `checkout`; the first that fails, or `null` when all load. */
@@ -489,7 +535,8 @@ async function bootOne(checkout: string, boot: PreviewBoot): Promise<string | nu
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline && ended === undefined) {
       const answer = await fetch(`http://127.0.0.1:${port}${boot.loaded}`, { signal: AbortSignal.timeout(2_000) }).catch(() => null);
-      if (answer?.ok === true) return null;
+      // Only while its own process still runs: another listening on the port in the meantime isn't it.
+      if (answer?.ok === true && ended === undefined) return null;
       await new Promise((done) => setTimeout(done, 100));
     }
     const exited = ended as Awaited<ReturnType<typeof runToEnd>> | undefined;
@@ -526,12 +573,15 @@ function busyRefusal(lockPath: string): WorkspaceRefusedError {
   return new WorkspaceRefusedError("preview-busy", `The preview is being built right now, held by ${holder}. Nothing was changed; try again once it is done.`);
 }
 
+/** The record, or none. An earlier record's `own` list and red results are dropped: the reflog says the first, and reds run again. */
 function readState(path: string): PreviewState {
   try {
-    const read = JSON.parse(readFileSync(path, "utf8")) as Partial<PreviewState>;
-    return { own: Array.isArray(read.own) ? read.own : [], checks: read.checks ?? {}, lastBuild: read.lastBuild ?? null };
+    const read = JSON.parse(readFileSync(path, "utf8")) as { checks?: Record<string, unknown>; lastBuild?: PreviewState["lastBuild"] };
+    const checks: PreviewState["checks"] = {};
+    for (const [key, green] of Object.entries(read.checks ?? {})) if (green === true) checks[key] = true;
+    return { checks, lastBuild: read.lastBuild ?? null };
   } catch {
-    return { own: [], checks: {}, lastBuild: null };
+    return { checks: {}, lastBuild: null };
   }
 }
 

@@ -226,6 +226,7 @@ await runGoal(async (failures, tell) => {
     const before = head();
     const broken = build();
     expect("p6:head-stays", CONTROL === "no-boot" ? true : head() === before, broken.out);
+    expect("p6:no-branch-blamed", CONTROL === "no-boot" ? true : !/^left out  \S+: .*doesn't boot/m.test(broken.out) && /doesn't boot on the base itself/.test(broken.out), broken.out);
 
     return { failures, evidence: `${evidence.length} assertions held (${evidence.join(", ")})` };
   } finally {
