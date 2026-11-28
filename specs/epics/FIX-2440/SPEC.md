@@ -9,7 +9,7 @@
 | **runs coding agents on its own machine** | Each harness is confined its own way. Claude Code runs with no sandbox, Codex in `workspace-write` (which can't commit, [FIX-2504](https://linear.app/fixpoint-labs/issue/FIX-2504)), Cursor with its sandbox off. Apps override each one by hand: Kitchen Sink, Shift Manager's dev team and the coding lab each spell it differently | Sets one `access` on the place a run works in. Each harness turns it into its own vendor setting. A harness that can't hold a level doesn't run under it |
 | **gives an agent bash over a scope** | Picks a provider, and its confinement comes with it: a path guard, an emulator or a container. A `run`-scoped request leaves its folder forever ([FIX-1287](https://linear.app/fixpoint-labs/issue/FIX-1287)) | The same `access` caps the bash tools. A `run` folder goes when its request ends |
 | **has a disk full of worktrees** | Removes each one by hand, about 3 GB apiece. Cursor's agent store for the path stays behind | Removes every merged one with one command ([FIX-2904](https://linear.app/fixpoint-labs/issue/FIX-2904)). Removing a worktree stops what runs in it and takes what was kept for it |
-| **wants to see in-flight work running** | Merges branches by hand into its own checkout. A dev server an agent starts dies when the turn ends | Builds one preview of every in-flight branch ([FIX-2905](https://linear.app/fixpoint-labs/issue/FIX-2905)), served by a process the host owns ([FIX-2251](https://linear.app/fixpoint-labs/issue/FIX-2251)) |
+| **wants to see in-flight work running** | Merges branches by hand into its own checkout. A dev server an agent starts dies when the turn ends | Builds one preview of every in-flight branch in their own checkout ([FIX-2905](https://linear.app/fixpoint-labs/issue/FIX-2905)). A server for one worktree is a process the host owns and stops ([FIX-2251](https://linear.app/fixpoint-labs/issue/FIX-2251)) |
 
 **Why now.** [FIX-2927](../FIX-2927/SPEC.md) made the workspace the one layer for anything that
 works with a folder, and named this epic as where containment attaches to it. [FIX-2900](https://linear.app/fixpoint-labs/issue/FIX-2900)
@@ -27,7 +27,7 @@ every folder it made.**
 | **The real need** | Jake's framing on this issue: containment is "one workspace-scoped policy every tool and harness honours, rather than each consumer bringing its own". And the worktrees pile up. Serves goal 4 of `docs/objectives.md`, keep the foundation honest |
 | **Smaller, and rejected** | The worktree half alone (FIX-2904, FIX-2905, FIX-2251, FIX-2252, FIX-1287). Disk comes back, but eight places still set how far a harness run reaches, and our own harness adds a ninth |
 | **Bigger, and not this epic's** | A real security boundary for secrets ([FIX-1930](https://linear.app/fixpoint-labs/issue/FIX-1930), Jake's call on FIX-2808) · harness runs inside bash's containers ([FIX-2066](https://linear.app/fixpoint-labs/issue/FIX-2066)) · a sandbox provider per worker with mount modes ([FIX-1382](https://linear.app/fixpoint-labs/issue/FIX-1382)) · removal by idle time or a disk cap |
-| **Not done if** | An app, lab or harness value sets `sandboxMode`, `sandboxOptions` or a Claude Code sandbox outside its vendor's mapping · a harness runs under a level it doesn't declare · a `run` request leaves a folder · removing a worktree leaves its process or its Cursor store · any doc says `contained` keeps host secrets from the run · a closure bug is open |
+| **Not done if** | An app, lab or harness value sets `sandboxMode`, `sandboxOptions` or a Claude Code sandbox outside its vendor's mapping · a harness runs under a level it doesn't declare · a `run` request leaves a folder · removing a worktree leaves its process or a harness's state for its path · any doc says `contained` keeps host secrets from the run · a closure bug is open |
 
 ```mermaid
 flowchart LR
@@ -46,7 +46,7 @@ worktree, so the control fails there.
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue, [FIX-2996](https://linear.app/fixpoint-labs/issue/FIX-2996), on one `main` commit after every active child merges |
-| **Signal** | **a:** `rg 'sandboxMode\|sandboxOptions\|ContainmentSandbox' apps labs packages/shift-manager` and the three `harness.ts` files find only each vendor's mapping from `access`. **b:** one place at `contained`, then `read-only`, then `full`; Claude Code, Codex, Cursor and the bash tools each try one write inside and one outside. `contained`: inside lands, outside refused. `read-only`: nothing changes. An undeclared level: no run. Unset `access`: Codex still refuses an outside write and an HTTPS request; only an explicit `full` lets them through. **c:** a `run` bash request leaves no folder, and a second tenant's live `run` folder survives a restart's sweep; removing a worktree with a host-owned server stops it and leaves no Cursor store; FIX-2904's and FIX-2905's own checks pass |
+| **Signal** | **a:** `rg 'sandboxMode\|sandboxOptions\|ContainmentSandbox' apps labs packages/shift-manager` and the three `harness.ts` files find only each vendor's mapping from `access`. **b:** one place at `contained`, then `read-only`, then `full`; Claude Code, Codex, Cursor and the bash tools each try one write inside and one outside. `contained`: inside lands, outside refused. `read-only`: nothing changes. An undeclared level: no run. Unset `access`: Codex still refuses an outside write and an HTTPS request; only an explicit `full` lets them through. **c:** a finished `run` bash request leaves no folder, a suspended one keeps its own until it ends, and a second tenant's live `run` folder survives a restart's sweep; removing a worktree with a host-owned server stops it and leaves no Cursor or Claude Code state for its path; FIX-2904's and FIX-2905's own checks pass |
 | **Anti-game** | Leg b reads the disk, not the run's report. The checks run on the merged tree, with harnesses signed in on one host |
 | **Control that must fail** | Today's `main`: leg a finds the overrides in Kitchen Sink, Shift Manager and the coding lab; leg b has no setting; leg c finds the run folder |
 
@@ -72,7 +72,7 @@ Live state is in [Linear](https://linear.app/fixpoint-labs/issue/FIX-2440) and o
 | [FIX-2904](https://linear.app/fixpoint-labs/issue/FIX-2904) | One command removes worktrees whose work merged | The disk, on proof | spec approved · merged [#5619](https://github.com/fixpoint-labs/flow-state-dev/pull/5619) · build starting, first |
 | [FIX-2905](https://linear.app/fixpoint-labs/issue/FIX-2905) | One preview of every in-flight branch | Seeing the runs together. The weakest fit: it adds a view, not a rule | spec approved · merged [#5620](https://github.com/fixpoint-labs/flow-state-dev/pull/5620) · build stacked on FIX-2904 |
 | [FIX-2997](https://linear.app/fixpoint-labs/issue/FIX-2997) · one access setting on the place | `contained` joins FIX-2900's `access`; the place declares it; every harness and bash provider maps it or refuses | The substance. D1 chose it | spec |
-| [FIX-2251](https://linear.app/fixpoint-labs/issue/FIX-2251) | The host owns long-running processes tied to a worktree; a live-checkout opt-out | Removal must stop them; the preview needs one | spec |
+| [FIX-2251](https://linear.app/fixpoint-labs/issue/FIX-2251) | The host owns long-running processes tied to a worktree; a live-checkout opt-out | Removal must stop them | spec |
 | [FIX-2252](https://linear.app/fixpoint-labs/issue/FIX-2252) | Narrowed: removing a worktree takes the vendor state kept for its path | FIX-2904 took the merged case; idle and cap stay deferred | spec |
 | [FIX-1287](https://linear.app/fixpoint-labs/issue/FIX-1287) | A `run` bash folder goes when its request ends | Still open on `main`: release stops the sandbox, nothing removes the folder | **direct** (bug) |
 | [FIX-2996](https://linear.app/fixpoint-labs/issue/FIX-2996) | The closure run above | Proves the whole | **closure · required** |
@@ -155,7 +155,7 @@ one more knob beside the vendor ones, which leg a exists to catch.
    `full` is a host's explicit opt-in.** If wrong: unset means something different per harness
    until an app names a level.
 
-**D1 signed by Jake (b), built by FIX-2997. Open: D2**, for Jake. Engineering calls D3 to D5 are in [DECISIONS.md](DECISIONS.md).
+**D1 and D2 signed by Jake** (merged #5893); D2's *Locks in* clarified by the spec set. **Open: none.** Engineering calls D3 to D5 are in [DECISIONS.md](DECISIONS.md).
 
 Epic · 7 issues and a closure · Workforce: Shift Manager · parent FIX-2927 · goal 4, keep the
 foundation honest
