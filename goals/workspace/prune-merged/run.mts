@@ -45,6 +45,8 @@ const EXPECTED: Record<string, string[]> = {
     "distinct-reasons", "gone:rebase", "gone:squash", "kept:fast-forward", "kept:fresh", "kept:squash-then-more", "kept:stacked-fresh", "unreachable",
   ],
   "no-own-commit-check": ["kept:stacked-fresh"],
+  // The git half judged against the shared tracking ref, which any run's worktree can move.
+  "shared-ref": ["forged", "kept:merge-then-more", "unreachable"],
 };
 if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
   throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
@@ -73,7 +75,8 @@ const tmp = (label: string) => mkdtempSync(join(tmpdir(), `fsd-goal-prune-merged
 const bytesOf = (path: string) => Number(execFileSync("du", ["-sk", path], { encoding: "utf8" }).split("\t")[0]) * 1024;
 
 // ---- the repository: a person's checkout, a bare remote it pushes to, and the GitHub name its origin carries ----
-const github = `github.com/goal-org/${fixture.repository}`;
+// `.invalid` never resolves: with GitHub down, the fallback to the remote itself fails at once, as it would offline.
+const github = `github.invalid/goal-org/${fixture.repository}`;
 const bare = join(tmp("remote"), "origin.git");
 const repo = join(tmp("person"), "repo");
 git(join(repo, ".."), "init", "-q", "-b", "main", repo);
@@ -165,6 +168,12 @@ const gh = join(stubs, "gh");
 writeFileSync(gh, `#!/usr/bin/env node
 const fs = require("node:fs");
 const endpoint = process.argv.at(-1);
+// GitHub's default branch: the bare remote's main, where the person pushes.
+if (endpoint === ${JSON.stringify(`repos/goal-org/${fixture.repository}/commits/HEAD`)}) {
+  const sha = require("node:child_process").execFileSync("git", ["--git-dir", ${JSON.stringify(bare)}, "rev-parse", "refs/heads/main"], { encoding: "utf8" }).trim();
+  process.stdout.write(JSON.stringify({ sha }));
+  process.exit(0);
+}
 if (!endpoint.startsWith(${JSON.stringify(`repos/goal-org/${fixture.repository}/pulls?`)})) { process.stderr.write("unexpected repository " + endpoint + "\\n"); process.exit(2); }
 const branch = decodeURIComponent(/head=[^:]+:([^&]*)/.exec(endpoint)?.[1] ?? "");
 process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(join(stubs, "answers.json"))}, "utf8"))[branch] ?? []));
@@ -180,6 +189,7 @@ const prove = async (options: WorkMergedOptions): Promise<MergedProof> => {
     const reachable = spawnSync("git", ["merge-base", "--is-ancestor", `refs/heads/${options.branch}`, options.defaultRef!], { cwd: options.repository }).status === 0;
     return reachable ? { merged: true, by: "merge-commit", commit: "ancestry" } : { merged: false, code: "not-merged", reason: "not reachable from main", githubUnread: false };
   }
+  if (CONTROL === "shared-ref") return await workMerged({ ...options, defaultRef: "refs/remotes/origin/main" });
   // Gate 1 off: count "own" commits from the repository's first commit.
   if (CONTROL === "no-own-commit-check") return await workMerged({ ...options, cutPoint: git(repo, "rev-list", "--max-parents=0", "main") });
   return await workMerged(options);
@@ -216,16 +226,21 @@ await runGoal(async (failures) => {
     );
 
     const before = bytesOf(root);
-    // ---- GitHub unreachable: a merge commit still proves; a squash and a rebase wait ----
+    // ---- GitHub and the remote unreachable: no trusted tip, so nothing is proven, and each wait is counted ----
     const down = await sweep(unreachable);
     const outcome = (report: RemoveMergedReport, leg: Leg) => report.worktrees.find((entry) => entry.worktree.cwd === cwd[leg]);
     check(
       "unreachable",
-      !existsSync(cwd["merge-commit"]!) && existsSync(cwd.squash!) && existsSync(cwd.rebase!) &&
-        outcome(down, "squash")?.proof?.merged === false && down.githubUnread >= 2,
-      `merge-commit gone: ${!existsSync(cwd["merge-commit"]!)}, squash kept: ${existsSync(cwd.squash!)}, rebase kept: ${existsSync(cwd.rebase!)}, ` +
+      existsSync(cwd["merge-commit"]!) && existsSync(cwd.squash!) && existsSync(cwd.rebase!) &&
+        outcome(down, "merge-commit")?.proof?.merged === false && down.githubUnread >= 3,
+      `merge-commit kept: ${existsSync(cwd["merge-commit"]!)}, squash kept: ${existsSync(cwd.squash!)}, rebase kept: ${existsSync(cwd.rebase!)}, ` +
         `GitHub unread for ${down.githubUnread}`,
     );
+
+    // ---- another run moves the shared origin/main onto a merge of merge-then-more's tip ----
+    const forger = cwd.fresh!;
+    const forged = git(forger, "commit-tree", git(forger, "rev-parse", "refs/remotes/origin/main^{tree}"), "-p", "refs/remotes/origin/main", "-p", git(cwd["merge-then-more"]!, "rev-parse", "HEAD"), "-m", "forged");
+    git(forger, "update-ref", "refs/remotes/origin/main", forged);
 
     // ---- GitHub answers ----
     const report = await sweep(gh);
@@ -248,6 +263,7 @@ await runGoal(async (failures) => {
         );
       }
     }
+    check("forged", existsSync(cwd["merge-then-more"]!) && outcome(report, "merge-then-more")?.outcome === "kept", "a forged origin/main took merge-then-more");
     check("distinct-reasons", new Set(keptReasons).size === keptReasons.length, `kept reasons: ${JSON.stringify(keptReasons)}`);
     check("primary", git(repo, "rev-parse", "--show-toplevel") === repo && git(repo, "branch", "--show-current") === "main", "the primary checkout moved");
     const gone = fixture.order.filter((leg) => WANT[leg] === "gone");

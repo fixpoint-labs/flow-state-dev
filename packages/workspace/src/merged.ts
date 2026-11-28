@@ -13,8 +13,8 @@
  *    first reflog entry. No cut point to read is unproven. Without this, a
  *    branch cut at another branch's tip reads as merged once that branch does.
  * 2. **The merge is seen.** Git: the tip is reachable from the default
- *    branch and is not on its first-parent line, so a merge brought it in as
- *    its second parent. Or GitHub: a pull request on the branch merged into
+ *    branch's tip, as a source no run can write reports it, and is not on
+ *    its first-parent line, so a merge brought it in as its second parent. Or GitHub: a pull request on the branch merged into
  *    the repository's default branch, and the tip is its head or older. A
  *    fast-forward leaves no merge to see, so it is never proven.
  * 3. **Nothing open.** No pull request on the branch is still open.
@@ -41,7 +41,8 @@ import { fetchedFile, type ListedWorktree, type WorkspaceHost } from "./local-ho
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
 import { pinFetchSettings } from "./repository";
-import { gitAnsweredNo, isStrictlyInside, NO_HOOKS } from "./worktree";
+import { checkRemoteShape } from "./remotes";
+import { firstLine, isAncestor, isStrictlyInside, NO_HOOKS, remoteCallConfig } from "./worktree";
 
 /** Options for {@link workMerged}. */
 export interface WorkMergedOptions {
@@ -50,9 +51,11 @@ export interface WorkMergedOptions {
   /** The local branch whose work is judged. */
   readonly branch: string;
   /**
-   * The default branch's ref the git half judges against, as the last fetch
-   * left it (`refs/remotes/origin/main`). `null` or absent: the git half is
-   * skipped, and only GitHub can prove a merge.
+   * The default branch's tip the git half judges against: a commit from a
+   * source no run can write ({@link mergeTarget}'s `commit`), not a ref in a
+   * git directory every worktree shares, which a run can move onto a merge
+   * of its own making. `null` or absent: the git half is skipped, and only
+   * GitHub can prove a merge.
    */
   readonly defaultRef?: string | null;
   /**
@@ -123,15 +126,7 @@ export async function workMerged(options: WorkMergedOptions): Promise<MergedProo
   const timeoutMs = options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS;
   const git: Git = async (args) =>
     (await run("git", [...NO_HOOKS, ...args], { cwd: options.repository, timeoutMs, pass: HOST_GIT_PASS })).stdout.trim();
-  const ancestor = async (a: string, b: string) => {
-    try {
-      await git(["merge-base", "--is-ancestor", a, b]);
-      return true;
-    } catch (error) {
-      if (gitAnsweredNo(error)) return false;
-      throw error;
-    }
-  };
+  const ancestor = (a: string, b: string) => isAncestor((_cwd, args) => git(args), options.repository, a, b, timeoutMs);
   const kept = (code: UnmergedCode, reason: string, githubUnread = false): MergedProof => ({ merged: false, code, reason, githubUnread });
   const { branch } = options;
 
@@ -240,47 +235,110 @@ export async function workMerged(options: WorkMergedOptions): Promise<MergedProo
 
 /** What a host's repository is judged against, as {@link mergeTarget} reads it. */
 export interface MergeTarget {
-  /** The default branch's ref the git half judges against; `null` when none can be found. */
-  readonly defaultRef: string | null;
+  /**
+   * The commit the git half judges against: the tip of the default branch as
+   * a source no run can write reports it. `null` when there is none, and the
+   * git half proves nothing.
+   */
+  readonly commit: string | null;
+  /** The default branch that commit is the tip of, for a person (`origin/main`), or why there is none. */
+  readonly defaultRef: string;
   /** The GitHub repository (`host/owner/name`) its pinned remote names; `null` when it names none. */
   readonly github: string | null;
 }
 
 /**
  * What `repository`, one a host on `root` cuts worktrees from, is judged
- * against. A host's clone: the default branch its last fetch recorded, and no
- * GitHub repository (a clone keeps no pinned remote). A listed repository: its
- * pinned remote (`origin`, or the only one), the GitHub repository that
- * remote's URL names, and that remote's default branch as the last fetch left
- * it. Fetches nothing.
+ * against.
+ *
+ * Never a ref in the repository: every run's worktree shares its git
+ * directory, and a run can move `refs/remotes/origin/main` onto a merge it
+ * made of another worktree's tip. A host's clone: the tip its last fetch
+ * stamped beside it, in the host's root, and no GitHub repository (a clone
+ * keeps no pinned remote). A listed repository: its pinned remote (`origin`,
+ * or the only one) and the GitHub repository that remote's URL names; the
+ * default branch's tip as GitHub reports it, else as the pinned URL does
+ * (`ls-remote` from an empty repository of its own, so the repository's
+ * config is never read). A tip this repository hasn't fetched, or a remote
+ * that doesn't answer, is no commit. Nothing is fetched.
  */
-export async function mergeTarget(root: string, repository: string, options: { timeoutMs?: number } = {}): Promise<MergeTarget> {
+export async function mergeTarget(
+  root: string,
+  repository: string,
+  options: { timeoutMs?: number; gh?: string } = {},
+): Promise<MergeTarget> {
   const timeoutMs = options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS;
   const git = async (args: string[]) => (await run("git", [...NO_HOOKS, ...args], { cwd: repository, timeoutMs, pass: HOST_GIT_PASS })).stdout.trim();
-  const has = (ref: string) => git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
+  const isCommitId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
+  const judged = async (commit: string, name: string, github: string | null): Promise<MergeTarget> =>
+    (await git(["cat-file", "-e", `${commit}^{commit}`]).then(() => true, () => false))
+      ? { commit, defaultRef: name, github }
+      : { commit: null, defaultRef: `${name} at ${commit.slice(0, 12)}, which this repository hasn't fetched`, github };
+
   if ((await git(["rev-parse", "--is-bare-repository"]).catch(() => "")) === "true") {
-    let branch: unknown;
+    let stamp: { branch?: unknown; commit?: unknown } = {};
     try {
-      branch = (JSON.parse(readFileSync(fetchedFile(repository), "utf8")) as { branch?: unknown }).branch;
-    } catch {
-      branch = undefined;
+      stamp = JSON.parse(readFileSync(fetchedFile(repository), "utf8")) as typeof stamp;
+    } catch {}
+    if (typeof stamp.branch !== "string" || !isCommitId(stamp.commit)) {
+      return { commit: null, defaultRef: "no default branch: the clone's last fetch recorded no tip", github: null };
     }
-    const ref = typeof branch === "string" ? `refs/remotes/origin/${branch}` : undefined;
-    return { defaultRef: ref !== undefined && (await has(ref)) ? ref : null, github: null };
+    return judged(stamp.commit, `origin/${stamp.branch} as last fetched`, null);
   }
+
   const pins = pinFetchSettings(root, repository);
   const names = [...pins.remotes.keys()];
   const remote = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
-  if (remote === undefined) return { defaultRef: null, github: null };
-  const head = await git(["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`]).catch(() => "");
-  let defaultRef: string | null = null;
-  for (const ref of [head, `refs/remotes/${remote}/main`, `refs/remotes/${remote}/master`]) {
-    if (ref !== "" && (await has(ref))) {
-      defaultRef = ref;
-      break;
+  if (remote === undefined) return { commit: null, defaultRef: "no default branch: no single pinned remote", github: null };
+  const url = pins.remotes.get(remote)!;
+  const github = repoOf(url) ?? null;
+  const unread: string[] = [];
+
+  if (github !== null) {
+    const [host, owner, name] = github.split("/");
+    const ghDir = scratchDir();
+    try {
+      const { stdout } = await run(options.gh ?? "gh", ["api", "--hostname", host!, `repos/${owner}/${name}/commits/HEAD`], {
+        cwd: ghDir,
+        timeoutMs,
+        env: { GH_PROMPT_DISABLED: "1", GIT_CEILING_DIRECTORIES: dirname(ghDir) },
+        pass: HOST_REMOTE_PASS,
+        gitCredentials: true,
+      });
+      const sha = (JSON.parse(stdout) as { sha?: unknown }).sha;
+      if (isCommitId(sha)) return judged(sha, `${github}'s default branch`, github);
+      unread.push("GitHub named no default-branch commit");
+    } catch (error) {
+      unread.push(`GitHub could not be read (${firstLine(error)})`);
+    } finally {
+      rmSync(ghDir, { recursive: true, force: true });
     }
   }
-  return { defaultRef, github: repoOf(pins.remotes.get(remote)!) ?? null };
+
+  const shape = checkRemoteShape(url);
+  if ("reason" in shape) return { commit: null, defaultRef: `no default branch: ${[...unread, shape.message].join("; ")}`, github };
+  const scratch = scratchDir();
+  try {
+    const env = { GIT_DIR: scratch, GIT_ALLOW_PROTOCOL: shape.scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" };
+    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs, env, pass: HOST_GIT_PASS });
+    const { stdout } = await run("git", [...remoteCallConfig(shape.scheme, pins.credentialHelpers), "ls-remote", "--symref", "--", shape.url, "HEAD"], {
+      cwd: scratch,
+      timeoutMs,
+      env,
+      pass: HOST_REMOTE_PASS,
+      gitCredentials: true,
+    });
+    const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(stdout)?.[1];
+    const commit = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\tHEAD$/m.exec(stdout)?.[1];
+    if (branch === undefined || commit === undefined) {
+      return { commit: null, defaultRef: `no default branch: ${[...unread, `${remote} names none`].join("; ")}`, github };
+    }
+    return judged(commit, `${remote}/${branch}`, github);
+  } catch (error) {
+    return { commit: null, defaultRef: `no default branch: ${[...unread, `${remote} could not be read (${firstLine(error)})`].join("; ")}`, github };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 /** Options for {@link removeMergedWorktrees}. */
@@ -348,7 +406,14 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
   const listed = await host.list();
   const targets = new Map<string, MergeTarget>();
   for (const repository of new Set(listed.map((entry) => entry.repository))) {
-    targets.set(repository, await mergeTarget(host.root, repository, timing).catch(() => ({ defaultRef: null, github: null })));
+    targets.set(
+      repository,
+      await mergeTarget(host.root, repository, { ...timing, ...(options.gh !== undefined ? { gh: options.gh } : {}) }).catch((error: Error) => ({
+        commit: null,
+        defaultRef: `no default branch: ${error.message.split("\n")[0]}`,
+        github: null,
+      })),
+    );
   }
 
   const swept: SweptWorktree[] = [];
@@ -371,7 +436,7 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
     const proof = await prove({
       repository: worktree.repository,
       branch: worktree.branch,
-      defaultRef: target.defaultRef,
+      defaultRef: target.commit,
       github: target.github === null ? null : { repository: target.github, ...(options.gh !== undefined ? { gh: options.gh } : {}) },
       ...timing,
     });
@@ -380,7 +445,8 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
       continue;
     }
     if (options.dryRun === true) {
-      // What `remove` would refuse, read without taking its locks.
+      // Two of `remove`'s refusals, read without taking its locks: uncommitted changes and a held in-use lock.
+      // A provision running at this moment (`place-busy`) is not checked; the real run's `remove` is the authority.
       if (worktree.dirty === true) keep("uncommitted-work", `${provenBy(proof)}, but it holds uncommitted changes`, proof);
       else if (existsSync(worktreeLockPath(worktree.cwd))) keep("in-use", `${provenBy(proof)}, but a run is working in it`, proof);
       else swept.push({ worktree, outcome: "would-remove", code: "proven", reason: provenBy(proof), proof });

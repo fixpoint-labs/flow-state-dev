@@ -23,7 +23,8 @@ import { releaseLock } from "../src/lock";
 import { createRemote, git, tempDir } from "./git-fixtures";
 
 const DEFAULT = "refs/remotes/origin/main";
-const GITHUB = "github.com/acme/widgets";
+// `.invalid` never resolves, so a fallback to the remote itself fails at once and reaches no network.
+const GITHUB = "github.invalid/acme/widgets";
 
 /** A working repository whose `origin` names a GitHub repository, its `origin/main` set by hand (nothing is fetched). */
 function repository(): string {
@@ -84,8 +85,16 @@ function pr(number: number, head: string, state: "open" | "merged" | "closed", b
   };
 }
 
-/** A `gh` that answers `api [--hostname h] repos/o/n/pulls?head=o:<branch>…` from `byBranch`, logging argv and cwd. */
-function stubGh(byBranch: Record<string, unknown[]>, fail = false): { path: string; calls: () => Array<{ argv: string[]; cwd: string }> } {
+/**
+ * A `gh` that answers `api [--hostname h] repos/o/n/pulls?head=o:<branch>…` from `byBranch`, and
+ * `repos/o/n/commits/HEAD` with `repo`'s `main` (GitHub's default branch, where the merges land),
+ * logging argv and cwd.
+ */
+function stubGh(
+  byBranch: Record<string, unknown[]>,
+  fail = false,
+  repo?: string,
+): { path: string; calls: () => Array<{ argv: string[]; cwd: string }> } {
   const dir = tempDir("gh");
   const log = join(dir, "calls.log");
   const answers = join(dir, "answers.json");
@@ -98,6 +107,10 @@ const fs = require("node:fs");
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + "\\n");
 ${fail ? `process.stderr.write("error connecting to api.github.com\\n"); process.exit(1);` : ""}
 const endpoint = process.argv.at(-1);
+if (endpoint.endsWith("/commits/HEAD")) {
+  ${repo === undefined ? `process.stderr.write("HTTP 404\\n"); process.exit(1);` : `const sha = require("node:child_process").execFileSync("git", ["-C", ${JSON.stringify(repo)}, "rev-parse", "refs/heads/main"], { encoding: "utf8" }).trim();
+  process.stdout.write(JSON.stringify({ sha })); process.exit(0);`}
+}
 const branch = decodeURIComponent(/head=[^:]+:([^&]*)/.exec(endpoint)?.[1] ?? "");
 process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(${JSON.stringify(answers)}, "utf8"))[branch] ?? []));
 `,
@@ -172,7 +185,7 @@ describe("workMerged", () => {
     await workMerged({ repository: repo, branch: "feat", defaultRef: DEFAULT, github: github(gh.path) });
 
     const [call] = gh.calls();
-    expect(call!.argv.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
+    expect(call!.argv.slice(0, 3)).toEqual(["api", "--hostname", "github.invalid"]);
     expect(call!.argv[3]).toBe("repos/acme/widgets/pulls?head=acme:feat&state=all&per_page=20");
     expect(call!.cwd.startsWith(repo)).toBe(false);
   });
@@ -284,7 +297,7 @@ describe("removeMergedWorktrees", () => {
     for (const name of ["merged", "dirty", "busy"]) mergeCommit(repo, name);
     writeFileSync(join(dirty.cwd, "notes.txt"), "unsaved");
     const lease = await occupyWorktree(busy.cwd);
-    const gh = stubGh({});
+    const gh = stubGh({}, false, repo);
 
     try {
       const report = await removeMergedWorktrees(h, { gh: gh.path });
@@ -300,7 +313,9 @@ describe("removeMergedWorktrees", () => {
       for (const kept of [fresh, dirty, busy]) expect(existsSync(kept.cwd)).toBe(true);
       expect(git(repo, "worktree", "list")).not.toContain(merged.cwd);
       expect(git(repo, "branch", "--list", "merged")).not.toBe("");
-      expect(report.judgedAgainst).toEqual([{ repository: repo, defaultRef: DEFAULT, github: GITHUB }]);
+      expect(report.judgedAgainst).toEqual([
+        { repository: repo, commit: git(repo, "rev-parse", "main"), defaultRef: `${GITHUB}'s default branch`, github: GITHUB },
+      ]);
     } finally {
       releaseLock(lease);
     }
@@ -316,11 +331,11 @@ describe("removeMergedWorktrees", () => {
     mergeCommit(repo, "one");
     mergeCommit(repo, "two");
 
-    const dry = await removeMergedWorktrees(h, { dryRun: true, gh: stubGh({}).path });
+    const dry = await removeMergedWorktrees(h, { dryRun: true, gh: stubGh({}, false, repo).path });
     expect(dry.worktrees.map((entry) => entry.outcome)).toEqual(["would-remove", "would-remove"]);
     expect(existsSync(one.cwd) && existsSync(two.cwd)).toBe(true);
 
-    const real = await removeMergedWorktrees(h, { exclude: [join(two.cwd, "sub")], gh: stubGh({}).path });
+    const real = await removeMergedWorktrees(h, { exclude: [join(two.cwd, "sub")], gh: stubGh({}, false, repo).path });
     expect(real.worktrees.find((entry) => entry.worktree.branch === "two")).toMatchObject({ outcome: "kept", code: "excluded" });
     expect(existsSync(one.cwd)).toBe(false);
     expect(existsSync(two.cwd)).toBe(true);
@@ -336,5 +351,70 @@ describe("removeMergedWorktrees", () => {
     const report = await removeMergedWorktrees(h, { gh: stubGh({}, true).path });
     expect(report.githubUnread).toBe(1);
     expect(existsSync(squashed.cwd)).toBe(true);
+  });
+
+  it("never takes a worktree another run made look merged by moving the shared origin/main", async () => {
+    const repo = repository();
+    const h = host(repo);
+    const victim = await h.provision({ kind: "repo", repo }, { place: ["k", "victim"], branch: "victim" });
+    const tip = commit(victim.cwd, "v.txt");
+    writeFileSync(join(victim.cwd, ".gitignore"), ".env\n");
+    git(victim.cwd, "add", ".gitignore");
+    git(victim.cwd, "commit", "-q", "-m", "ignore .env");
+    writeFileSync(join(victim.cwd, ".env"), "SECRET=1\n");
+    const attacker = await h.provision({ kind: "repo", repo }, { place: ["k", "attacker"], branch: "attacker" });
+    commit(attacker.cwd, "a.txt");
+    // From the other worktree: a merge of the victim's tip onto origin/main, put where a fetch would leave it.
+    const victimTip = git(victim.cwd, "rev-parse", "HEAD");
+    const tree = git(attacker.cwd, "rev-parse", `${DEFAULT}^{tree}`);
+    const forged = git(attacker.cwd, "commit-tree", tree, "-p", DEFAULT, "-p", victimTip, "-m", "Merge victim");
+    git(attacker.cwd, "update-ref", DEFAULT, forged);
+    expect(tip).not.toBe("");
+
+    // GitHub is up and knows nothing of it; with GitHub down too, the remote itself is asked.
+    for (const gh of [stubGh({}, false, repo), stubGh({}, true)]) {
+      const report = await removeMergedWorktrees(h, { gh: gh.path });
+      expect(report.worktrees.find((entry) => entry.worktree.branch === "victim")).toMatchObject({ outcome: "kept" });
+      expect(existsSync(join(victim.cwd, ".env"))).toBe(true);
+    }
+  });
+
+  it("never takes a worktree in a host's clone that another run made look merged", async () => {
+    const remote = createRemote();
+    const h = localWorkspaceHost({ root: tempDir("clone-host"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: remote.url }) });
+    const victim = await h.provision({ kind: "repo", repo: remote.url }, { place: ["k", "victim"], branch: "victim" });
+    commit(victim.cwd, "v.txt");
+    const attacker = await h.provision({ kind: "repo", repo: remote.url }, { place: ["k", "attacker"], branch: "attacker" });
+    const tree = git(attacker.cwd, "rev-parse", `${DEFAULT}^{tree}`);
+    const forged = git(attacker.cwd, "commit-tree", tree, "-p", DEFAULT, "-p", git(victim.cwd, "rev-parse", "HEAD"), "-m", "Merge victim");
+    git(attacker.cwd, "update-ref", DEFAULT, forged);
+
+    const report = await removeMergedWorktrees(h, { gh: stubGh({}, true).path });
+    expect(report.worktrees.find((entry) => entry.worktree.branch === "victim")).toMatchObject({ outcome: "kept" });
+    expect(existsSync(victim.cwd)).toBe(true);
+    expect(report.judgedAgainst[0]).toMatchObject({ commit: remote.rev("main"), github: null });
+  });
+
+  it("judges a listed repository against its remote's tip when GitHub can't say, and keeps all when neither answers", async () => {
+    const remote = createRemote();
+    const repo = join(tempDir("listed"), "repo");
+    git(join(repo, ".."), "clone", "-q", remote.url, repo);
+    const h = host(repo);
+    const place = await h.provision({ kind: "repo", repo }, { place: ["k", "m"], branch: "m" });
+    commit(place.cwd, "m.txt");
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge m", "m");
+    git(repo, "push", "-q", "origin", "HEAD");
+    git(repo, "fetch", "-q", "origin");
+
+    const report = await removeMergedWorktrees(h, { dryRun: true, gh: stubGh({}, true).path });
+    expect(report.judgedAgainst[0]).toMatchObject({ commit: git(repo, "rev-parse", "HEAD"), github: null });
+    expect(report.worktrees.find((entry) => entry.worktree.branch === "m")).toMatchObject({ outcome: "would-remove" });
+
+    // A tip the repository hasn't fetched proves nothing.
+    remote.commit("main", "elsewhere.txt", "pushed from another clone");
+    const stale = await removeMergedWorktrees(h, { dryRun: true, gh: stubGh({}, true).path });
+    expect(stale.judgedAgainst[0]!.commit).toBeNull();
+    expect(stale.judgedAgainst[0]!.defaultRef).toMatch(/hasn't fetched/);
+    expect(stale.worktrees.find((entry) => entry.worktree.branch === "m")).toMatchObject({ outcome: "kept" });
   });
 });

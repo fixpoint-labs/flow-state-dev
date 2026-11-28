@@ -10,7 +10,7 @@ worker is using, is never taken, and every worktree kept is named with its own r
 worktrees are made in, and three pull-request numbers. Held-out: the repository is made fresh each
 run (a person's checkout, listed as Kitchen Sink lists its own, and a bare remote it pushes to and
 fetches from), and other branch names and another order pass too. GitHub is a stub `gh` that
-answers the by-branch pull-request listing; a second stub that fails stands for unreachable.
+answers the by-branch pull-request listing and the default branch's tip (the bare remote's `main`); a second stub that fails stands for unreachable.
 
 **Signal:**
 
@@ -23,8 +23,12 @@ answers the by-branch pull-request listing; a second stub that fails stands for 
   lock held), **kept:own-dir** (the sweep runs from inside it): each is on disk and in git's list,
   and the sweep judged it kept with that case's own code.
 - **distinct-reasons**: no two kept worktrees share a reason.
-- **unreachable**: with `gh` failing, the merge-commit worktree is still removed, the squash and
-  rebase ones are kept, and the report counts the kept worktrees GitHub was not read for.
+- **unreachable**: with `gh` failing and the remote unreachable, there is no default-branch tip a
+  run can't forge, so the merge-commit, squash and rebase worktrees are all kept, and the report
+  counts the kept worktrees GitHub was not read for.
+- **forged**: another run's worktree moves the shared `refs/remotes/origin/main` onto a merge of
+  merge-then-more's tip; merge-then-more is still kept. The git half judges against the tip GitHub
+  (or the remote) reports, never a ref in the shared git directory.
 - **dry-run**: the real command with `--dry-run`, run from inside own-dir, exits 0, prints four
   `would remove` lines and own-dir as kept, and every worktree is still on disk.
 - **primary**: the person's checkout is still on `main` where it was.
@@ -47,6 +51,8 @@ merged" alone: squash-then-more's pull request is merged, and it must stay.
 - `GOAL_CONTROL=ancestry-only`: the proof is "the tip is reachable from main". Fails
   **kept:fresh**, **kept:stacked-fresh**, **kept:fast-forward**, **kept:squash-then-more**,
   **gone:squash**, **gone:rebase**, **unreachable** and **distinct-reasons**.
+- `GOAL_CONTROL=shared-ref`: the git half judges against the shared `refs/remotes/origin/main`.
+  Fails **forged**, **kept:merge-then-more** and **unreachable**.
 - `GOAL_CONTROL=no-own-commit-check`: the proof counts "own" commits from the repository's first
   commit. Fails **kept:stacked-fresh**, and nothing else.
 
@@ -57,4 +63,5 @@ check can't import what it runs: it fails every leg.
 
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-11-28 | c229b071+ | n/a | PASS | Trusted tip: 4 gone, 8 kept each with its own reason, 8.0 MiB freed, a forged origin/main took nothing, unreachable kept 9. `ancestry-only` reddened exactly its 8 legs; `no-own-commit-check` exactly kept:stacked-fresh; `shared-ref` exactly forged, kept:merge-then-more, unreachable |
 | 2026-11-28 | 7b548cfd+ | n/a | PASS | 4 gone, 8 kept each with its own reason, 8.0 MiB freed, unreachable kept 5; fixture with other names and order also PASS. `ancestry-only` reddened exactly its 8 legs; `no-own-commit-check` exactly kept:stacked-fresh |
