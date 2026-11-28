@@ -51,9 +51,12 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
         onSession: feeds.onSession,
         ...(feeds.onActivity === undefined ? {} : { onActivity: feeds.onActivity }),
         ...(feeds.onEvent === undefined ? {} : { onEvent: feeds.onEvent }),
-        ...(feeds.access === undefined && own === undefined
-          ? {}
-          : { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }),
+        // Its own level narrows what the runner fed; with none, the feed goes as it came.
+        ...(own !== undefined
+          ? { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }
+          : feeds.access === undefined
+            ? {}
+            : { access: feeds.access }),
       }),
     readiness: (check) => checkCodexReadiness({ env: env(), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CODEX_PASS,
