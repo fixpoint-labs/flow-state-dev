@@ -41,7 +41,7 @@ import { fetchedFile, type ListedWorktree, type WorkspaceHost } from "./local-ho
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
 import { pinFetchSettings } from "./repository";
-import { gitAnsweredNo, isStrictlyInside, NO_HOOKS } from "./worktree";
+import { isAncestor, isStrictlyInside, NO_HOOKS } from "./worktree";
 
 /** Options for {@link workMerged}. */
 export interface WorkMergedOptions {
@@ -123,15 +123,7 @@ export async function workMerged(options: WorkMergedOptions): Promise<MergedProo
   const timeoutMs = options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS;
   const git: Git = async (args) =>
     (await run("git", [...NO_HOOKS, ...args], { cwd: options.repository, timeoutMs, pass: HOST_GIT_PASS })).stdout.trim();
-  const ancestor = async (a: string, b: string) => {
-    try {
-      await git(["merge-base", "--is-ancestor", a, b]);
-      return true;
-    } catch (error) {
-      if (gitAnsweredNo(error)) return false;
-      throw error;
-    }
-  };
+  const ancestor = (a: string, b: string) => isAncestor((_cwd, args) => git(args), options.repository, a, b, timeoutMs);
   const kept = (code: UnmergedCode, reason: string, githubUnread = false): MergedProof => ({ merged: false, code, reason, githubUnread });
   const { branch } = options;
 
