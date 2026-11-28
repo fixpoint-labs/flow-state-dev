@@ -15,6 +15,7 @@ import { isWaitGate } from "@flow-state-dev/core/internal";
 import { expireUnderLease, resumeUnderLease } from "../durability/resume-under-lease";
 import {
   callerReachesRequest,
+  unattributedRequestResponse,
   jsonResponse,
   parseJsonBody,
   getString,
@@ -107,10 +108,12 @@ export async function handleResumeSuspension(
   if (
     originalRequest === undefined ||
     !ownsRecord(flow, originalRequest) ||
-    !(await callerReachesRequest(ctx.stores, originalRequest, ctx.tenantId, ctx.principal))
+    !callerReachesRequest(originalRequest, ctx.tenantId, ctx.principal)
   ) {
     return unknownRequestResponse(route.requestId);
   }
+  const unattributed = unattributedRequestResponse(originalRequest);
+  if (unattributed !== undefined) return unattributed;
 
   // Only a caller-facing source may be resumed here: resuming re-enters the
   // handler with caller-supplied gate data. Shares the allow-list with the

@@ -1320,7 +1320,9 @@ export interface ContentStore {
 
   /**
    * Read every content entry in a scope whose resourceKey starts with
-   * `keyPrefix`. An empty `keyPrefix` returns all keys in the scope
+   * `keyPrefix`. The match is on the start of the key string: whole path
+   * segments (`notes/shared/`) or part of a name (`notes/sh`); `/` is not
+   * special. An empty `keyPrefix` returns all keys in the scope
    * (equivalent to `getAll`). Used during context initialization to load
    * only the content a flow declares — fixed resources by exact key, and
    * collections by their pattern prefix.
@@ -1644,7 +1646,9 @@ export interface ResourceStateStore {
 
   /**
    * Read every live state entry in a scope whose resourceKey starts with
-   * `keyPrefix`, each carrying its version. An empty `keyPrefix` returns all
+   * `keyPrefix`, each carrying its version. The match is on the start of the
+   * key string: whole path segments (`notes/shared/`) or part of a name
+   * (`notes/sh`); `/` is not special. An empty `keyPrefix` returns all
    * live keys in the scope (equivalent to `getAll`). Used during context
    * initialization to load only the state a flow declares — fixed resources
    * by exact key, collections by their pattern prefix.
@@ -2060,6 +2064,28 @@ export type StoreRegistry = {
    * and read routes answer `attachments_not_configured`.
    */
   blobs?: BlobStore;
+  /**
+   * How much space this registry's storage takes, measured now. Optional: a
+   * store that keeps nothing on disk (the in-memory one) or cannot measure
+   * leaves it out (so does an SQLite `:memory:` database), and so does any
+   * registry built before it existed. Read by the DevTool through the debug
+   * route `GET /api/flows/debug/storage`.
+   */
+  storageSize?: () => Promise<StorageSize>;
+};
+
+/**
+ * One reading of a store's size, as {@link StoreRegistry.storageSize} gives it.
+ * `kind` names the backend (`"sqlite"`, `"filesystem"`, `"postgres"`, or a
+ * third-party adapter's own name). `location` says what was measured, for a
+ * person to read: a file or folder path, or a database name. Never a
+ * credential.
+ */
+export type StorageSize = {
+  kind: string;
+  /** Bytes the store's files or tables take. */
+  bytes: number;
+  location?: string;
 };
 
 // FIX-406 6B.

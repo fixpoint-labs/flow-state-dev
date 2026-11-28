@@ -46,8 +46,8 @@ import {
   RequestOwnerMismatchError,
   UserBindingMismatchError
 } from "../../context/binding-errors";
-import { isOrgAttributed } from "../../context/org-attribution";
-import { claimRequestRecord } from "../../context/request-principal";
+import { isOrgAttributed, UnattributedOrgError } from "../../context/org-attribution";
+import { assertRequestOwner, claimRequestRecord } from "../../context/request-principal";
 import { pinRejectsCaller, UnknownFlowError } from "../../context/instance-pin";
 import { foreignRecordRefusal, ownsRecord } from "../../context/record-owner";
 import {
@@ -76,7 +76,7 @@ import {
   type ConcurrencyArbiter
 } from "../concurrency/arbiter";
 import { pickPrincipalResolver, principalResolverIdentity } from "../auth/pickPrincipalResolver";
-import { principalOwns, type Principal } from "../../context/principal";
+import type { Principal } from "../../context/principal";
 import {
   defaultBodyUserIdPrincipalResolver,
   isDefaultBodyUserIdPrincipalResolver
@@ -174,6 +174,7 @@ function isRefusedAdmission(error: unknown): boolean {
   return (
     error instanceof FlowInstanceBindingMismatchError ||
     error instanceof RequestOwnerMismatchError ||
+    error instanceof UnattributedOrgError ||
     error instanceof UserBindingMismatchError ||
     error instanceof OrgBindingMismatchError ||
     error instanceof SessionCreateRefusedError
@@ -649,9 +650,7 @@ export function createInboundTransportHost(
         refusal.reason
       );
     }
-    if (active !== undefined && !principalOwns(active, dispatchEnvelope)) {
-      throw new RequestOwnerMismatchError(dispatchEnvelope.requestId);
-    }
+    if (active !== undefined) assertRequestOwner(active, dispatchEnvelope, dispatchEnvelope.requestId);
     return session;
   };
 
