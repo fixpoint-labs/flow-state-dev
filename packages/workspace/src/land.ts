@@ -492,7 +492,14 @@ export async function checkoutGits(
   inherited: Record<string, string | undefined>,
   from: string,
 ): Promise<{ checkoutGit: Git; restoreGit: Git }> {
-  await requireGit(git, checkout, from);
+  await requireGit(git, checkout, (needed, have) =>
+    new WorkspaceRefusedError(
+      "git-too-old",
+      `Merging locally needs git ${needed} or later, to keep the checkout's own config from running a program, ` +
+        `and this host has ${have}. Nothing was merged; open a pull request instead, ` +
+        `or update git. The run's commits are still on "${from}".`,
+    ),
+  );
   const off = await programsOff(git, checkout, inherited);
   return { checkoutGit: (cwd, args) => git(cwd, args, off), restoreGit: (cwd, args) => hostRestoreGit(cwd, args, off) };
 }
@@ -607,18 +614,18 @@ const PROGRAM_KEYS = /^(core\.fsmonitor|core\.sshcommand|core\.askpass|gpg\.(.+\
 /** The oldest git that reads `GIT_CONFIG_COUNT`, which {@link programsOff} hands its overrides through. */
 const GIT_CONFIG_ENV_SINCE = [2, 31] as const;
 
-/** Refuse a local merge on a git too old to take {@link programsOff}'s overrides. */
-async function requireGit(git: Git, cwd: string, from: string): Promise<void> {
+/**
+ * Refuse, with `refuse`'s error, on a git too old to take
+ * {@link programsOff}'s overrides.
+ *
+ * @param refuse The error for the caller's operation, told the version needed and the one this host has.
+ */
+export async function requireGit(git: Git, cwd: string, refuse: (needed: string, have: string) => Error): Promise<void> {
   const version = await git(cwd, ["version"]).catch(() => "");
   const [major, minor] = (/(\d+)\.(\d+)/.exec(version) ?? []).slice(1).map(Number);
   const [needMajor, needMinor] = GIT_CONFIG_ENV_SINCE;
   if (major === undefined || minor === undefined || major < needMajor || (major === needMajor && minor < needMinor)) {
-    throw new WorkspaceRefusedError(
-      "git-too-old",
-      `Merging locally needs git ${needMajor}.${needMinor} or later, to keep the checkout's own config from running a program, ` +
-        `and this host has ${version || "a git that didn't say its version"}. Nothing was merged; open a pull request instead, ` +
-        `or update git. The run's commits are still on "${from}".`,
-    );
+    throw refuse(`${needMajor}.${needMinor}`, version || "a git that didn't say its version");
   }
 }
 
@@ -634,7 +641,7 @@ async function requireGit(git: Git, cwd: string, from: string): Promise<void> {
  * always, as it is for every read the host makes. Appended after any
  * `GIT_CONFIG_COUNT` entries `inherited` already holds, so the host's own stay.
  */
-async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>): Promise<Record<string, string>> {
+export async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>): Promise<Record<string, string>> {
   // `-z --show-scope`: `<scope>\0<key>\n<value>\0` per entry.
   const fields = (await git(cwd, ["config", "-z", "--show-scope", "--includes", "--get-regexp", PROGRAM_KEYS.source]).catch(() => "")).split("\0");
   const trusted = new Map<string, string>();
