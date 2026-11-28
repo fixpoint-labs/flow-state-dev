@@ -127,11 +127,10 @@ The tool never asks an app to reload: it knows no apps, and the package imports 
 
 Open, for you:
 
-1. **[D5](DECISIONS.md#d5) · One tool writes the preview branch and every caller asks it; recommended over the app only proposing.** If wrong: a person waits on a session for a rebuild a button could have run.
-2. **[D1](DECISIONS.md#d1) · One preview with every in-flight branch merged, instead of a server per worktree.** If wrong: the person wanted each feature alone.
-3. **[D2](DECISIONS.md#d2) · A branch that conflicts is left out and named, and the rest show.** If wrong: the preview quietly lacks a feature.
+1. **[D1](DECISIONS.md#d1) · One preview with every in-flight branch merged, instead of a server per worktree.** If wrong: the person wanted each feature alone.
+2. **[D2](DECISIONS.md#d2) · A branch that conflicts is left out and named, and the rest show.** If wrong: the preview quietly lacks a feature.
 
-Answered by the owner, recorded as theirs: **[D3](DECISIONS.md#d3)**, the primary checkout; **[D4](DECISIONS.md#d4)**, checks at the tip plus a boot of the combination; and one function in `workspace`. D4 now also says who installs; it needs your nod.
+Answered by the owner, recorded as theirs: **[D3](DECISIONS.md#d3)**, the primary checkout; **[D4](DECISIONS.md#d4)**, checks at the tip plus a boot of the combination, and the tool never installs (a lockfile branch comes in on merge or by opt-in); **[D5](DECISIONS.md#d5)**, one tool writes the preview branch; and one function in `workspace`.
 
 **Seen while verifying:** with the primary on the preview, a Teammates run is cut from it and a merge-landing lands on it. Pinning the base fixes the first; the second means landing by pull request only while it is.
 

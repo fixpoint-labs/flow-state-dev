@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Five decisions are the sign-off surface. D3 and D4 are the owner's answers to the first draft's review, recorded as theirs; nothing here is approved by the author. D1, D2 and D5 are open.
+Five decisions are the sign-off surface. D3, D4 and D5 are the owner's answers, recorded as theirs; nothing here is approved by the author. D1 and D2 are open.
 
 ## The tree
 
@@ -16,7 +16,7 @@ flowchart TD
   D3 -.->|"rejected"| X3["a clone with no remote<br/>a second install, server and ports"]
   I --> D4["D4 · checks at the tip, then boot the combination · owner answered"]
   D4 -.->|"rejected"| X4["checks per branch only<br/>a pair that breaks together shows"]
-  I --> D5["D5 · one tool writes the preview branch · open"]
+  I --> D5["D5 · one tool writes the preview branch · owner answered"]
   D5 -.->|"rejected"| X5["the app only proposes<br/>a session merges by hand"]
 ```
 
@@ -81,12 +81,12 @@ It comes down to a second install and server: the primary needs neither, a clone
 
 It comes down to two green branches that break together: caught and named, against a broken app nobody can explain.
 
-**Who installs, when a branch changes the lockfile** (recommended; it extends the owner's answer, so it needs their nod). The tool never installs: replacing `node_modules` under a running server breaks it (`workspace.mjs:8`). A skipped branch is named with the exact command. That command alone does not bring the branch in, because an install in the primary reads the primary's lockfile, and the skipped branch's is not in it. So the branch comes in one of two ways: when its pull request merges and the next `pnpm dev` installs; or when the person opts it in by name, which says the app is stopped. The tool then merges it, skips gate 2 for that build as *not boot-checked until installed*, and prints the command; the person installs and restarts, and the next rebuild boots the combination. If wrong: a person runs one command by hand. The alternative, the tool installing, fails when an app is up.
+**Who installs, when a branch changes the lockfile** (the owner's answer, option A). The tool never installs: replacing `node_modules` under a running server breaks it (`workspace.mjs:8`). A skipped branch is named with the exact command. That command alone does not bring the branch in, because an install in the primary reads the primary's lockfile, and the skipped branch's is not in it. So the branch comes in one of two ways: when its pull request merges and the next `pnpm dev` installs; or when the person opts it in by name, which says the app is stopped. The tool then merges it, skips gate 2 for that build as *not boot-checked until installed*, and prints the command; the person installs and restarts, and the next rebuild boots the combination. If wrong: a person runs one command by hand. The alternative, the tool installing, fails when an app is up.
 
 **What would change my mind:** the boot is too slow or flaky to trust, so false rollbacks hide good branches.
 
 <a name="d5"></a>
-## D5 · One tool writes the preview branch, and every caller asks it, instead of the app only proposing · open
+## D5 · One tool writes the preview branch, and every caller asks it, instead of the app only proposing · owner answered
 
 | | |
 |---|---|
@@ -98,7 +98,7 @@ It comes down to two green branches that break together: caught and named, again
 
 It comes down to a session and an app both rebuilding: one runs and one is told busy, against two merges racing on one branch.
 
-**Recommendation:** this one. **What would change my mind:** the tool is so fragile that people merge by hand every day.
+**What would change my mind:** the tool is so fragile that people merge by hand every day.
 
 ## Decided, not asked
 
@@ -150,4 +150,4 @@ Read on 2026-11-27 in this branch merged with `origin/main`. "Run" means run, "r
 - **Draft** (`4442897a84`): a clone with no remote, one gate (merges cleanly), a script of its own. Analysed 2026-11-23; D1 and D2 held.
 - **Owner's review:** D3 flipped to the primary checkout; checks at the tip plus a boot of the combination; one function in `workspace`; one writer. This amendment redrew D3, added D4 and D5, and replaced the experiment.
 
-**Open:** D1, D2, D5, and the note on a merge-landing in the sign-off.
+**Open:** D1 and D2.
