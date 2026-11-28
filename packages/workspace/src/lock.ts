@@ -29,15 +29,16 @@
  * - **A permanent read failure is raised, not spun on.** Only a lock that
  *   vanished between the failed create and the read is retried at once.
  * - **A holder whose process is gone is dead at once**, without waiting out
- *   `staleAfterMs`. The lock names its process by host, pid and that pid's
- *   start time; a pid is judged only on the host that wrote it, and only a pid
- *   that is gone, or now names a process started at another time (pids are
- *   reused), counts as dead. Anything it can't judge (another host, a lock in
- *   the old shape, no `ps`) falls back to the age rule.
+ *   `staleAfterMs`. The lock names its process by host, pid namespace, pid and
+ *   that pid's start time; a pid is judged only where it means the same
+ *   process (the host and pid namespace that wrote it), and only a pid that is
+ *   gone, or now names a process started at another time (pids are reused),
+ *   counts as dead. Anything it can't judge (another host or namespace, a lock
+ *   in the old shape, no `ps`) falls back to the age rule.
  */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { GIT_TIMEOUT_MS } from "./exec";
@@ -86,6 +87,8 @@ export interface LockHolder {
   pid?: number;
   /** The host the holder ran on. */
   host?: string;
+  /** The holder's pid namespace (Linux's `/proc/self/ns/pid`); absent where there is none to read. */
+  pidNamespace?: string;
   /** When the holder's process started, as `ps` reports it. */
   started?: string;
   /** When the lock was taken, in ms. */
@@ -246,7 +249,15 @@ function attempt(
 ): LockLease | "again" | { held: LockHolder } {
   const token = randomUUID();
   try {
-    const record = { owner, token, pid: process.pid, host: hostname(), started: ownStart(), at: now() };
+    const record = {
+      owner,
+      token,
+      pid: process.pid,
+      host: hostname(),
+      pidNamespace: OWN_PID_NAMESPACE,
+      started: ownStart(),
+      at: now(),
+    };
     writeFileSync(path, JSON.stringify(record), { flag: "wx" });
     return { path, token };
   } catch (error) {
@@ -257,7 +268,7 @@ function attempt(
     const victim = statSync(path);
     const held = readFileSync(path, "utf8");
     const holder = readHolder(held);
-    if (now() - victim.mtimeMs > bounds.staleAfterMs || processGone(holder)) {
+    if (now() - victim.mtimeMs > bounds.staleAfterMs || processGone(holder, now)) {
       const current = statSync(path);
       if (current.ino === victim.ino && readFileSync(path, "utf8") === held) rmSync(path, { force: true });
       return "again";
@@ -280,6 +291,7 @@ function readHolder(text: string): LockHolder {
     if (typeof parsed.owner === "string") holder.owner = parsed.owner;
     if (typeof parsed.pid === "number") holder.pid = parsed.pid;
     if (typeof parsed.host === "string") holder.host = parsed.host;
+    if (typeof parsed.pidNamespace === "string") holder.pidNamespace = parsed.pidNamespace;
     if (typeof parsed.started === "string") holder.started = parsed.started;
     if (typeof parsed.at === "number") holder.at = parsed.at;
     return holder;
@@ -289,14 +301,16 @@ function readHolder(text: string): LockHolder {
 }
 
 /**
- * Whether the process a lock names is certainly gone: written on this host,
- * and its pid is not running, or is running a process started at another
+ * Whether the process a lock names is certainly gone: written on this host and
+ * in this pid namespace (a container on the same host, or `unshare --pid`,
+ * sees other pids under one hostname), and its pid is not running, or is running a process started at another
  * time. Anything it can't tell is alive, which leaves the lock to the age
  * rule — taking a live holder's lock puts two runs in one checkout, while
  * waiting on a dead one only costs time.
  */
-function processGone(holder: LockHolder): boolean {
+function processGone(holder: LockHolder, now: () => number): boolean {
   if (holder.pid === undefined || holder.host !== hostname()) return false;
+  if (holder.pidNamespace !== OWN_PID_NAMESPACE) return false;
   try {
     process.kill(holder.pid, 0);
   } catch (error) {
@@ -310,15 +324,32 @@ function processGone(holder: LockHolder): boolean {
   // second only means the next read, or the age rule, frees the lock.
   const key = `${holder.pid}:${holder.started}`;
   const seen = seenAlive.get(key);
-  if (seen !== undefined && Date.now() - seen < 1_000) return false;
+  if (seen !== undefined && now() - seen < 1_000) return false;
   const started = startOf(holder.pid);
   if (started === undefined || started === holder.started) {
     if (seenAlive.size > 256) seenAlive.clear();
-    seenAlive.set(key, Date.now());
+    seenAlive.set(key, now());
     return false;
   }
   return true;
 }
+
+/** This process's pid namespace, or `undefined` off Linux, where every process on the host shares one. */
+const OWN_PID_NAMESPACE: string | undefined = (() => {
+  try {
+    return readlinkSync("/proc/self/ns/pid");
+  } catch {
+    return undefined;
+  }
+})();
+
+/**
+ * `ps`'s environment, the same for every reader: `lstart` prints local time
+ * with named weekdays and months, so a holder and a waiter with different
+ * `TZ` or locale would read one process's start differently and call a live
+ * holder reused. The system `ps`, not whatever `PATH` finds first.
+ */
+const PS_ENV = { TZ: "UTC", LC_ALL: "C", PATH: "/usr/bin:/bin" };
 
 /** When a holder was last read alive by `ps`, by pid and start time. */
 const seenAlive = new Map<string, number>();
@@ -331,14 +362,16 @@ function ownStart(): string | undefined {
 }
 
 /**
- * When `pid` started, as `ps` prints it (`lstart`, to the second; the same
- * format on Linux and macOS), or `undefined` when it can't be read. Only
- * compared with another reading of the same kind, never parsed.
+ * When `pid` started, as `ps` prints it (`lstart`, to the second, in UTC and
+ * the C locale; the same format on Linux and macOS), or `undefined` when it
+ * can't be read. Only compared with another reading of the same kind, never
+ * parsed.
  */
 function startOf(pid: number): string | undefined {
   try {
     const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",
+      env: PS_ENV,
       timeout: 2_000,
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();

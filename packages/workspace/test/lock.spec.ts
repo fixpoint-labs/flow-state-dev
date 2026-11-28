@@ -207,3 +207,34 @@ describe("a holder whose process is gone", () => {
     releaseLock(first);
   });
 });
+
+// FIX-2995: what `ps` prints, and which pids `kill` sees, depend on more than the host.
+describe("a holder judged from another environment on the same host", () => {
+  const patient: LockBounds = { waitMs: 200, pollMs: 10, staleAfterMs: 60 * 60_000 };
+
+  it("keeps waiting on a live holder whose start time was read under another timezone", async () => {
+    const tz = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      const lease = await acquireLock(path, patient, { owner: "a run in New York" });
+      if (lease.timer !== undefined) clearInterval(lease.timer);
+      process.env.TZ = "Asia/Tokyo";
+      // Past the second a holder seen alive is trusted without a fresh `ps`.
+      await pause(1_100);
+      expect(tryAcquireLock(path, patient)).toBeUndefined();
+      releaseLock(lease);
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
+  it.runIf(existsSync("/proc/self/ns/pid"))("keeps waiting on a lock written in another pid namespace, whose pids say nothing here", async () => {
+    const lease = await acquireLock(path, patient, { owner: "a run in a container" });
+    const record = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    releaseLock(lease);
+    expect(typeof record.pidNamespace).toBe("string");
+    writeFileSync(path, JSON.stringify({ ...record, pid: spawnSync(process.execPath, ["-e", ""]).pid, pidNamespace: "pid:[1]" }));
+    expect(tryAcquireLock(path, patient)).toBeUndefined();
+  });
+});
