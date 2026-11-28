@@ -453,10 +453,17 @@ describe("a project view (V8: BR-12, BR-18)", () => {
     // The view's reads: the entries by the project's one prefix, the view's and the sidebar's for the project
     // on screen, so they come in pairs. No other entry read. The row is the projects read the page holds
     // (FIX-2775), so nothing reads it by its key; the Lab's own read never lists entries.
+    // Each read's subscription may also connect before the list draws, and a connect resyncs from the
+    // collection's manifest under the same prefix (keys and versions, no values; FIX-2845). With no snapshot
+    // read to open the socket first (FIX-2777), whether that lands before the list draws is timing, so the
+    // value reads are counted and every read, the manifest's too, must name the one prefix.
     const workstreamReads = seen.filter((r) => /\/resources\/(org|user)\/workstreams\//.test(r.path));
+    const valueReads = workstreamReads.filter((r) => !/[?&]manifest=1\b/.test(r.path));
     const rowReads = seen.filter((r) => /\/resources\/(org|user)\/projects\/\*\/entries\/projects\/apollo\b/.test(r.path));
-    expect(workstreamReads).toHaveLength(2);
-    expect(workstreamReads.map((r) => r.path.replace(/^.*\?(userId=[^&]*&)?/, "?"))).toEqual(workstreamReads.map(() => "?limit=200&topicPrefix=workstreams/apollo/"));
+    expect(valueReads).toHaveLength(2);
+    expect(valueReads.map((r) => r.path.replace(/^.*\?(userId=[^&]*&)?/, "?"))).toEqual(valueReads.map(() => "?limit=200&topicPrefix=workstreams/apollo/"));
+    expect(workstreamReads.length - valueReads.length).toBeLessThanOrEqual(2);
+    expect(workstreamReads.every((r) => r.path.includes("topicPrefix=workstreams/apollo/"))).toBe(true);
     expect(rowReads).toEqual([]);
 
     // The Board: one lane per workstream of hers, each read from its own session; Bob's is never read.
@@ -647,8 +654,8 @@ describe("a project view (V8: BR-12, BR-18)", () => {
   });
 
   it("keeps the list on screen when a later read fails, and doesn't swap it for the failure", async () => {
-    // A poll that fails must not blank a list the user is reading; only a first read that fails shows the failure.
-    const { screen } = dom!;
+    // A later read that fails must not blank a list the user is reading; only a first read that fails shows the failure.
+    const { screen, act, fireEvent } = dom!;
     const { baseUrl, setup, as } = await open();
     const alice = await as(ALICE);
     await openAs(alice, setup, "checkout");
@@ -665,7 +672,11 @@ describe("a project view (V8: BR-12, BR-18)", () => {
       }
       return real(input, init);
     });
-    await eventually(async () => (failed > 0 ? true : undefined), "a poll that fails", 15_000);
+    // The read again: R, which resyncs from the manifest by the prefix as a reconnect does. With push
+    // covering the topic there is no timer, and the connect's own resync may land before the list draws
+    // (FIX-2777), so the test asks for the read rather than waiting on one.
+    act(() => void fireEvent.keyDown(window, { key: "r" }));
+    await eventually(async () => (failed > 0 ? true : undefined), "a read again that fails", 15_000);
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(screen.queryByTestId("project-read-failure")).toBeNull();
     expect(screen.getAllByTestId("project-entry").map((li) => li.getAttribute("data-workstream-id"))).toEqual(["checkout"]);
