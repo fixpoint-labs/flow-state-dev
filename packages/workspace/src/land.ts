@@ -658,7 +658,8 @@ async function openPullRequest(
   try {
     const ghCall = { gh, ghDir, ghEnv, where, pass: host.remotePass ?? HOST_REMOTE_PASS, repo };
     if (movedFrom !== undefined && !(await refuseForeign(ghCall, target, movedFrom, left()))) {
-      await refuseExistingBranch(host, target, movedFrom, judged, remote.url, left);
+      // An `onlyExisting` landing pushes nothing unless an open pull request is found: it ends `pull-request-gone`.
+      if (request.onlyExisting !== true) await refuseExistingBranch(host, target, movedFrom, judged, remote.url, left);
     }
     return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, ghCall);
   } finally {

@@ -610,6 +610,22 @@ describe("landing a run whose work moved off its branch", () => {
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
+  // The run pushed it and opened a pull request, closed since: that is pull-request-gone, which the manager recovers from.
+  it("ends an onlyExisting landing from a branch the run moved to and pushed in pull-request-gone, when its pull request closed", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    git(place.cwd, "push", "-q", "origin", "short-name");
+
+    await expect(
+      h.land!(
+        { cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit, ownPullRequests: [OWN_5027] },
+        { kind: "pull-request", title: "t", body: "b", gh, onlyExisting: true },
+      ),
+    ).rejects.toMatchObject({ reason: "pull-request-gone" });
+    expect(upstream.rev("refs/heads/short-name")).toBe(commit);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
   it("refuses, pushing nothing, when the remote can't be asked whether the branch its checkout is on exists there", async () => {
     const { h, place } = await runWithCommit();
     git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
