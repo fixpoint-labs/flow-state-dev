@@ -279,7 +279,7 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
    * stored before rows carried one; `input`, given, replaces the row's input.
    */
   const unstamp = async (user: string, taskId: string, input?: unknown) => {
-    const found = (await storedBoardEntries(runtime.stores, user, ORG, "tasks/")).find((row) => (row.state as { id?: unknown }).id === taskId);
+    const found = (await storedBoardEntries(runtime.stores, user, ORG, "tasks/")).find((entry) => (entry.state as { id?: unknown }).id === taskId);
     if (found === undefined) throw new Error(`no row "${taskId}" on ${user}'s boards`);
     const { session, key, state } = found;
     const { [FILED_PROJECT]: _stamp, ...metadata } = ((state as { metadata?: Record<string, unknown> }).metadata ?? {}) as Record<string, unknown>;

@@ -50,7 +50,7 @@ describe("an `agent` worker with no delegates works a step for itself", () => {
       await h.settled();
 
       const runtime = await h.state.getRuntime();
-      const steps = (await storedBoardEntries(runtime.stores, "alice", ORG, "plan/")).map((row) => row.state as Task);
+      const steps = (await storedBoardEntries(runtime.stores, "alice", ORG, "plan/")).map((entry) => entry.state as Task);
       expect(steps.map((row) => [row.goal, row.status, row.assignee])).toEqual([["Outline the post", "completed", "solo"]]);
       expect(JSON.stringify(steps[0]!.output)).toContain("OUTLINE-ALPHA");
       // Nothing was handed to a delegate, and every turn was this conversation's.

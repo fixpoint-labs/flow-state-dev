@@ -15,11 +15,11 @@ export async function storedBoardEntries(
   orgId: string,
   prefix: string
 ): Promise<Array<{ session: string; key: string; state: unknown }>> {
-  const rows: Array<{ session: string; key: string; state: unknown }> = [];
+  const entries: Array<{ session: string; key: string; state: unknown }> = [];
   for (const record of await stores.session.list({ userId, orgId, parentage: "all" } as never)) {
     for (const [key, value] of Object.entries(await stores.resourceState.getByPrefix("session", record.id, prefix))) {
-      rows.push({ session: record.id, key, state: value.state });
+      entries.push({ session: record.id, key, state: value.state });
     }
   }
-  return rows;
+  return entries;
 }

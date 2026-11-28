@@ -108,9 +108,9 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
         if (conversation === undefined) return [];
         // That conversation's board alone, read across the user's sessions and
         // heard on the owner's change topic, so a task filed later is heard too.
-        const rows = await boardTasksIn(ctx, BOARD, input.sessionId);
-        const listed = taskListEntriesOfBoard(rows);
-        const full = new Map(rows.map((task: Task) => [task.id, task]));
+        const filed = await boardTasksIn(ctx, BOARD, input.sessionId);
+        const listed = taskListEntriesOfBoard(filed);
+        const full = new Map(filed.map((task: Task) => [task.id, task]));
         // Where an answer goes: the conversation's flow, and each run session's, read by identity alone.
         const flows = new Map<string, string | null>([[input.sessionId, conversation.flowId ?? conversation.flowKind]]);
         const runSessions = [...new Set([...full.values()].flatMap((task) => (task.run?.sessionId === undefined ? [] : [task.run.sessionId])))].filter((id) => !flows.has(id));

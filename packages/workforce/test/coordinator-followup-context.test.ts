@@ -255,7 +255,7 @@ async function openDesk(routing: "best-fit" | "round-robin", options: DeskOption
   /** The conversation's post rows, read from the store. */
   const postRows = async (): Promise<any[]> =>
     (await storedBoardEntries(runtime.stores, "alice", "acme", "tasks/"))
-      .map((row) => row.state as any)
+      .map((entry) => entry.state as any)
       .filter((row) => typeof row?.sealed?.messageRequestId === "string");
 
   /** The session each delegate worked its post in, from the conversation's post rows. */

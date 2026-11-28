@@ -119,7 +119,7 @@ async function postToOtto(answer: MockGeneratorInstance, message: string, desk: 
   /** The conversation's routed tasks, read from the store. */
   const postRows = async (): Promise<any[]> =>
     (await storedBoardEntries(runtime.stores, "alice", "acme", "tasks/"))
-      .map((row) => row.state as any)
+      .map((entry) => entry.state as any)
       .filter((row) => typeof row?.sealed?.messageRequestId === "string");
   /** The rounds still open in the conversation. */
   const rounds = async (): Promise<any[]> =>
