@@ -67,7 +67,7 @@ All of these throw one `FlowStateConfigError` naming every problem, as a duplica
 
 **When the app serves.** An install may also return `onStarted(host)`. The engine invokes each hook once when it builds the router, or starts a process-only worker, alongside scheduler startup. Resolving the runtime alone does not invoke it. Hooks run without delaying startup; a rejection is logged with the kit's name and retried on the next app start. Disposal gives outstanding hooks and the recovery sweep a shared five-second drain before closing stores.
 
-The hook's `KitStartedHost` lists shared user cells with `userCells()` and reads their stored resources with `readUserResources(cell, keyPrefix)`. The workforce kit uses those reads to restore missing routine and poll index entries with `ScheduleIndex.ensure`: existing due times and stored poll cursors stay unchanged.
+The hook's `KitStartedHost` lists shared user cells with `userCells()` and reads their stored resources with `readUserResources(cell, keyPrefix)`. A user-state record in either a shared or a flow-isolated cell identifies that user's shared resource cell in its organization; several records for it yield one cell. The workforce kit uses those reads to restore missing routine and poll index entries with `ScheduleIndex.ensure`: existing due times and stored poll cursors stay unchanged.
 
 ## Slots
 

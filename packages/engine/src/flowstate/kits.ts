@@ -20,7 +20,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FlowInstance, KitInstallation, KitInstance, KitStartedHost, KitUserCell, SlotDeclaration } from "@flow-state-dev/core";
-import { resolveSharedUserCellKey } from "../stores/scope-keys";
+import { isUserStorageKeyInCell, resolveSharedUserCellKey } from "../stores/scope-keys";
 import type { StoreRegistry } from "../stores/types";
 import { FlowStateConfigError } from "../errors/flow-error";
 import { openKitFolder } from "../folder/claim";
@@ -311,29 +311,29 @@ export interface InstalledKits {
 }
 
 /**
- * What a kit's `onStarted` reads the store through. A user cell is a user
- * record (its id is the cell key), paired with the organization it is kept
- * in: each user named by a record, in each organization, wherever the
- * derived cell key is a record's. Keys are compared, never parsed.
+ * What a kit's `onStarted` reads the store through. Shared resources can
+ * exist without a shared user-state record: an isolated flow writes its
+ * state in its own cell. Match either record shape to its organization's
+ * shared cell, once per user and organization. Keys are never decoded.
  */
 export function kitStartedHost(stores: Pick<StoreRegistry, "user" | "org" | "resourceState">): KitStartedHost {
   return {
     async userCells() {
       const [users, orgs] = await Promise.all([stores.user.list(), stores.org.list()]);
-      const recorded = new Set(users.map((user) => user.id));
-      const cells: KitUserCell[] = [];
-      for (const userId of new Set(users.map((user) => user.userId))) {
-        for (const orgId of new Set(orgs.map((org) => org.orgId))) {
+      const orgIds = new Set(orgs.map((org) => org.orgId));
+      const cells = new Map<string, KitUserCell>();
+      for (const { id, userId } of users) {
+        for (const orgId of orgIds) {
           let cell: string;
           try {
             cell = resolveSharedUserCellKey(userId, orgId, "kit-start");
           } catch {
             continue; // An organization id no cell can be derived from holds no user's state.
           }
-          if (recorded.has(cell)) cells.push({ userId, orgId, cell });
+          if (isUserStorageKeyInCell(id, cell)) cells.set(cell, { userId, orgId, cell });
         }
       }
-      return cells;
+      return [...cells.values()];
     },
     readUserResources: (cell, keyPrefix) => stores.resourceState.getByPrefix("user", cell, keyPrefix),
   };

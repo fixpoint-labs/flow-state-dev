@@ -12,8 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@flow-state-dev/client";
-import { createInProcessFetch } from "@flow-state-dev/engine";
+import { defineFlow, defineResourceCollection } from "@flow-state-dev/core";
+import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { createExecutionContext, createInProcessFetch } from "@flow-state-dev/engine";
 import { sqliteScheduleIndex } from "@flow-state-dev/store-sqlite";
+import { z } from "zod";
 import { scriptedModels } from "../../test-support/contract";
 import { appContextView } from "../flows/lab-context-ref.mts";
 import { GITHUB_NO_TOKEN } from "../flows/lab-context.mts";
@@ -108,17 +111,24 @@ describe("the poll index across a restart", () => {
     input: { key: "github-acme-app", provider: "github", thread: "github:acme/app", everyMinutes: 1, polledThrough: 1_234 },
   };
 
-  it("is rebuilt with its cursor untouched, and the local cron dispatches its real poll handler", async () => {
+  it.each([false, true])("is rebuilt with its cursor untouched, and dispatches its real poll handler (isolated user state: %s)", async (isolateUserState) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { data, repo } = dataFolder();
     const before = await openApp(data, repo, { token: "ghp_test", answers: 200 });
     // Stored straight to resource state, as a schedule whose index row was lost: nothing mirrors it.
     const { stores } = await before.getRuntime();
-    // With the user and org records any request of theirs leaves: what the start-up heal finds cells by.
-    const at = Date.now();
-    await stores.org.set("teammates-lab", { id: "teammates-lab", orgId: "teammates-lab", state: {}, version: 0, createdAt: at, updatedAt: at }, 0);
-    await stores.user.set(CELL, { id: CELL, userId: "you", state: {}, version: 0, createdAt: at, updatedAt: at }, 0);
-    await stores.resourceState.set("user", CELL, KEY, schedule, "any");
+    // An isolated flow writes its shared resources in a different cell from its user-state record.
+    const flow = defineFlow({
+      kind: "poll-writer",
+      isolateUserState,
+      actions: {},
+      resources: {
+        polls: defineResourceCollection({ scope: "user", pattern: "workforce/subscription-polls/*", flowIsolation: false, stateSchema: z.object({}).passthrough() }),
+      },
+    })();
+    const ctx = await createExecutionContext({ flow, actionName: "write", requestId: "write-poll", sessionId: "write-poll", userId: "you", orgId: "teammates-lab", stores });
+    await (ctx.resources.polls as ResourceCollectionRef<typeof schedule>).create("github-acme-app", schedule);
+    if (isolateUserState) expect(await stores.user.get(CELL)).toBeUndefined();
     await before.dispose();
     rmSync(join(data, "teammates-poll.sqlite"), { force: true });
 

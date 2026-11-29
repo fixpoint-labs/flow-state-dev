@@ -213,6 +213,16 @@ export function resolveSharedUserCellKey(userId: string, orgId: string, flowKind
 }
 
 /**
+ * Whether a user-state record belongs to a canonical shared user cell,
+ * directly or through a flow-isolated record. The separating colon follows
+ * the fully escaped cell, so an organization whose name merely starts with
+ * another's cannot match it. No identity or instance id is decoded.
+ */
+export function isUserStorageKeyInCell(storageKey: string, cell: string): boolean {
+  return storageKey === cell || storageKey.startsWith(`${cell}:`);
+}
+
+/**
  * Bare `orgId` unless the flow isolates the org scope; then
  * `${orgId}:${flow.id}`. Governs the scope *record* (`ctx.org.state`)
  * only — resources route per-resource via `resolveResourceScopeId`.

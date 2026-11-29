@@ -12,9 +12,11 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineFlow, defineKit, slot, type KitFolder } from "@flow-state-dev/core";
-import { createFlowState, inMemoryStores, type FlowState } from "../../src";
-import { resolveSharedUserCellKey } from "../../src/host";
+import { defineFlow, defineKit, defineResourceCollection, slot, type KitFolder } from "@flow-state-dev/core";
+import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { createExecutionContext, createFlowState, inMemoryStores, type FlowState } from "../../src";
+import { createInMemoryStores, resolveSharedUserCellKey } from "../../src/host";
+import { kitStartedHost } from "../../src/flowstate/kits";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -408,6 +410,40 @@ describe("a kit's folder", () => {
 // A kit's start-up work (re-deriving what its stores mirror, say) has to run once the app serves, and
 // never in a process that only resolves the runtime, where nothing it heals would ever fire.
 describe("a kit's onStarted", () => {
+  it("finds shared resources written by isolated flows once per user and org, without crossing cells", async () => {
+    const registry = createInMemoryStores();
+    const owners = [
+      { userId: "a:na\\ops", orgId: "acme", flows: ["writer", "other-writer"] },
+      { userId: "ben", orgId: "acme-west", flows: ["writer"] },
+      { userId: "ben", orgId: "acme:west", flows: ["writer"] },
+    ];
+    for (const { userId, orgId, flows } of owners) {
+      for (const kind of flows) {
+        const flow = defineFlow({
+          kind,
+          isolateUserState: true,
+          isolateOrgState: true,
+          actions: {},
+          resources: {
+            things: defineResourceCollection({ scope: "user", pattern: "things/*", flowIsolation: false, stateSchema: z.object({ cursor: z.number() }) }),
+          },
+        })();
+        const id = JSON.stringify([userId, orgId, kind]);
+        const ctx = await createExecutionContext({ flow, actionName: "write", requestId: id, sessionId: id, userId, orgId, stores: registry });
+        await (ctx.resources.things as ResourceCollectionRef<{ cursor: number }>).create(kind, { cursor: 1234 });
+      }
+    }
+    const host = kitStartedHost(registry);
+    const cells = await host.userCells();
+    expect(cells).toHaveLength(owners.length);
+    for (const { userId, orgId, flows } of owners) {
+      const cell = resolveSharedUserCellKey(userId, orgId, "test");
+      expect(await registry.user.get(cell)).toBeUndefined();
+      expect(cells).toContainEqual({ userId, orgId, cell });
+      expect(Object.keys(await host.readUserResources(cell, "things/")).sort()).toEqual(flows.map((kind) => `things/${kind}`).sort());
+    }
+  });
+
   it("lets start-up work finish before disposing its stores", async () => {
     const order: string[] = [];
     let finish!: () => void;
