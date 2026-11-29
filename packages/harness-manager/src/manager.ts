@@ -4482,6 +4482,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             });
             named = null;
             onPullRequest = null;
+            workPullRequest = null;
             lands = ways;
             continue;
           }
