@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { reviewDetail } from "../src/browser";
 
 /** The fields a review stop's data had none of before the card showed what a person decides on (FIX-2782). */
-const NONE_OF_THE_DECISION = { goal: null, answer: null, pullRequests: [], openPullRequest: null, openPullRequestTip: null, round: null, files: null, fileCount: null, added: null, removed: null };
+const NONE_OF_THE_DECISION = { goal: null, answer: null, pullRequests: [], openPullRequest: null, openPullRequestTip: null, pullRequest: null, round: null, files: null, fileCount: null, added: null, removed: null };
 
 describe("reviewDetail", () => {
   it("reads a full review's data", () => {
@@ -157,5 +157,14 @@ describe("reviewDetail: what the review card needs to decide on", () => {
     for (const tip of ["pushed", "ahead", "diverged"]) expect(reviewDetail({ branch: "b", openPullRequestTip: tip })?.openPullRequestTip).toBe(tip);
     expect(reviewDetail({ branch: "b", openPullRequestTip: "same" })?.openPullRequestTip).toBeNull();
     expect(reviewDetail({ branch: "b" })?.openPullRequestTip).toBeNull();
+  });
+
+  it("reads the pull request the work is already on, with its state, and anything it can't read as unknown", () => {
+    const pr = { number: 5659, url: "https://github.com/acme/widgets/pull/5659" };
+    expect(reviewDetail({ branch: "b", pullRequest: { ...pr, state: "merged" } })?.pullRequest).toEqual({ ...pr, state: "merged" });
+    expect(reviewDetail({ branch: "b", pullRequest: { ...pr, state: "draft" } })?.pullRequest).toEqual({ ...pr, state: null });
+    expect(reviewDetail({ branch: "b", pullRequest: { number: 5659, url: "javascript:alert(1)", state: "open" } })?.pullRequest).toBeNull();
+    // Data from before the field: none.
+    expect(reviewDetail({ branch: "b" })?.pullRequest).toBeNull();
   });
 });
