@@ -78,7 +78,7 @@ const PROCESS_NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const PS_TIMEOUT_MS = 10_000;
 
 /** Throw unless `name` can name a process. */
-export function assertProcessName(name: string): void {
+function assertProcessName(name: string): void {
   if (!PROCESS_NAME.test(name)) {
     throw new Error(`"${name}" can't name a process: lowercase letters, digits and dashes, starting with a letter or digit.`);
   }
