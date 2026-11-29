@@ -104,7 +104,7 @@ export type { AcquireOptions, LockBounds, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { checkoutGitDirs, type CheckoutGitDirsRequest } from "./checkout-git-dirs";
 export { redactRemote } from "./remotes";
-export type { ExistingPullRequest, Landed, LandRequest, LandTarget } from "./land";
+export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
 export { buildPreview, previewStatus } from "./preview";
 export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {
