@@ -73,6 +73,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
 import { GIT_TIMEOUT_MS, run } from "./exec";
 import {
@@ -195,6 +196,13 @@ export { WorkspaceRefusedError };
 export interface LocalWorkspaceHostOptions {
   /** The host directory every clone and place lives under. */
   root: string;
+  // FIX-2997.
+  /**
+   * How far a run reaches in this host's places, unless one place's request
+   * says otherwise (`PlaceRequest.access`). Absent: no level, and each harness
+   * runs its own options.
+   */
+  access?: HarnessAccess;
   /**
    * The remotes this host may reach. `allow` lists hosts, reached over
    * `https` or `ssh`, and may include `"file"` to permit `file://` remotes.
@@ -291,6 +299,13 @@ export interface LocalWorkspaceHostOptions {
 
 /** Which place a run gets, named by its caller. */
 export interface PlaceRequest {
+  // FIX-2997.
+  /**
+   * How far a run in this place reaches. Absent: the host's `access`, else
+   * none. Recorded on the place (`WorkspacePlace.access`); never taken from a
+   * run's input.
+   */
+  access?: HarnessAccess;
   /**
    * The place's directory under the root, one segment per level — typically
    * whatever identifies the run, outermost first. Each segment is a plain
@@ -371,6 +386,14 @@ export type PlaceOrigin = "new" | "live" | "held" | "base";
 export interface WorkspacePlace {
   /** Which kind of source made it. */
   kind: "repo" | "files";
+  // FIX-2997.
+  /**
+   * How far a run in this place reaches, as the provision set it (the
+   * request's, else the host's), or `null` for no level: each harness runs
+   * its own options. Absent on a place recorded before levels were kept,
+   * which reads as `null`.
+   */
+  access?: HarnessAccess | null;
   /** The place's directory. */
   dir: string;
   /** Where the worker runs: `checkout/` for a repository, `workspace/` otherwise. */
@@ -387,6 +410,13 @@ export interface WorkspacePlace {
   repo?: {
     /** The remote as the source gave it. */
     remote: string;
+    // FIX-2997.
+    /**
+     * The checkout's git directory, absolute, as it was when the place was
+     * provisioned: outside the place on every host. A host's commit is pinned
+     * to it (`commitTurn`). Absent on a place recorded before it was kept.
+     */
+    gitDir?: string;
     /**
      * The repository this checkout is a worktree of: the shared clone, or the
      * local repository itself. Log it so an operator can find it.
@@ -412,6 +442,13 @@ export interface WorkspacePlace {
     baseRef?: string;
     /** The commit it was cut at. Only when `created`. */
     baseCommit?: string;
+    /**
+     * The branch `baseRef` named when the run's branch was cut: for `"HEAD"`,
+     * the branch the repository had checked out then. Only when `created`, in a
+     * repository the operator listed. Hand it to `baseTip`, which answers none
+     * for `"HEAD"` (the branch checked out now may not be the one cut from).
+     */
+    baseBranch?: string;
     /**
      * Present when the checkout was handed back off the run's branch and moved
      * back onto it (see `MovedBack`). Tell the run, which may still think it is
@@ -1189,6 +1226,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       branchCut: worktree.baseRef !== undefined,
       ...(started.baseRef !== undefined ? { baseRef: started.baseRef } : {}),
       ...(started.baseCommit !== undefined ? { baseCommit: started.baseCommit } : {}),
+      ...(worktree.baseBranch !== undefined ? { baseBranch: worktree.baseBranch } : {}),
       ...(worktree.movedBack !== undefined ? { movedBack: worktree.movedBack } : {}),
       ...(worktree.offBranch !== undefined ? { offBranch: worktree.offBranch } : {}),
     };
@@ -1205,7 +1243,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     repo: string,
     baseRef: string | undefined,
     left: () => number,
-  ): Promise<{ ref: string; commitish: string; commit: string }> {
+  ): Promise<{ ref: string; commitish: string; commit: string; branch?: string }> {
     const base = baseRef ?? "HEAD";
     // A pinned remote's branch (`origin/main`) is that branch as the remote
     // has it now: fetched first, then cut from. Only a commit this fetch
@@ -1236,19 +1274,20 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const branchRef = full.startsWith("refs/heads/") ? full : undefined;
     const local = await git(repo, ["rev-parse", "--verify", "--quiet", `${branchRef ?? base}^{commit}`], left());
     // Recorded as asked (`HEAD` when no base is named); the commit cut at
-    // is recorded beside it.
+    // is recorded beside it, and the branch the name was on then.
     const ref = base;
+    const named = branchRef === undefined ? {} : { branch: branchRef.slice("refs/heads/".length) };
     // Always fetched, on purpose: the cached tracking ref can say "ahead" while upstream has moved.
     const upstream = branchRef === undefined ? undefined : await fetchUpstream(repo, base, branchRef, left);
     // Equal, or local ahead: the person's branch, as it always was.
     if (upstream === undefined || (await isAncestor(git, repo, upstream.commit, local, left()))) {
       // The commit compared, not the name: the name can move while the fetch runs.
-      return { ref, commitish: local, commit: local };
+      return { ref, commitish: local, commit: local, ...named };
     }
     // Behind: cut at the commit, never the ref's name, so the run's branch
     // doesn't come out tracking the person's upstream.
     if (await isAncestor(git, repo, local, upstream.commit, left())) {
-      return { ref, commitish: upstream.commit, commit: upstream.commit };
+      return { ref, commitish: upstream.commit, commit: upstream.commit, ...named };
     }
     throw new WorkspaceRefusedError(
       "base-diverged",
@@ -1572,6 +1611,23 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   }
 
   async function provision(answer: RunSourceAnswer, request: PlaceRequest): Promise<WorkspacePlace> {
+    return await recordAccess(await provisionRecorded(answer, request), request);
+  }
+
+  // FIX-2997.
+  /**
+   * The place with its level (the request's, else this host's default, else
+   * none) and, for a checkout, the git directory it was made with: what a
+   * host's commit is pinned to later.
+   */
+  async function recordAccess(place: WorkspacePlace, request: PlaceRequest): Promise<WorkspacePlace> {
+    const access = request.access ?? options.access ?? null;
+    if (place.repo === undefined) return { ...place, access };
+    const gitDir = await git(place.cwd, ["rev-parse", "--absolute-git-dir"], GIT_TIMEOUT_MS);
+    return { ...place, access, repo: { ...place.repo, gitDir } };
+  }
+
+  async function provisionRecorded(answer: RunSourceAnswer, request: PlaceRequest): Promise<WorkspacePlace> {
     const recording = answer.kind === "repo" ? request.worktrees : undefined;
     if (recording === undefined) return await provisionPlace(answer, request);
     const key = worktreeKey(hostId(), request.place);

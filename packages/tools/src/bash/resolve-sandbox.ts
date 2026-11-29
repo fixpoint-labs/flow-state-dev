@@ -10,6 +10,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import type { Sandbox, SandboxProvider } from "./types";
 import { createLocalFsSandbox } from "./adapters/local-fs";
 
@@ -31,6 +32,9 @@ export interface ResolveSandboxResult {
  *        resolver so it skips marker checks on the existing `moat.yaml`
  *        (otherwise yamls written by pre-marker framework versions
  *        look user-authored and block every subsequent boot).
+ * @param options.access — the workspace's level, for the provider that keeps
+ *        to it itself (just-bash). The caller has refused a level the
+ *        provider doesn't hold (`bashAccessRefusal`).
  */
 export async function resolveSandbox(
   provider: SandboxProvider,
@@ -39,6 +43,7 @@ export async function resolveSandbox(
     cwd?: string;
     existingId?: string;
     frameworkManaged?: boolean;
+    access?: HarnessAccess;
   } = {},
 ): Promise<ResolveSandboxResult> {
   switch (provider.type) {
@@ -63,6 +68,7 @@ export async function resolveSandbox(
           python: provider.python,
           javascript: provider.javascript,
           executionLimits: provider.executionLimits,
+          ...(options.access === undefined ? {} : { access: options.access }),
         }),
       };
     }
