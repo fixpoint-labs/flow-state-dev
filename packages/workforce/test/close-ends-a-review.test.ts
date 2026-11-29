@@ -46,8 +46,7 @@ function heldOnReview(closedBy?: ReadonlyArray<{ event: string; key: string }>):
           requestId: "r_run",
           suspensionId: "susp_1",
           ...(closedBy === undefined ? {} : { closedBy: closedBy.map((r) => ({ by: "event", ...r })) })
-        },
-        ask: { kind: "review", prompt: "Review the run's changes" }
+        }
       }
     ]
   } as unknown as Task;
