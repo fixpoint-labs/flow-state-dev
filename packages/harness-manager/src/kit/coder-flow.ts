@@ -477,6 +477,8 @@ export function coderWorkerFlow(
           ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
           ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
           harnessLabel: harness.label ?? harness.id,
+          // FIX-2997: the harness value's own level, composed with its place's on every turn.
+          ...(harness.access === undefined ? {} : { harnessAccess: harness.access }),
           ...(options.branchPrefix === undefined ? {} : { branchPrefix: options.branchPrefix }),
           harness: harness.agent,
           reviewChanges,

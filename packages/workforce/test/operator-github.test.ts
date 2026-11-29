@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { operatorGitHub, operatorGitHubToken } from "../src/index";
+import { checkGitHubToken, operatorGitHub, operatorGitHubToken, readOperatorGitHubToken } from "../src/index";
 import { normalizeGitHubEvent } from "../src/service-flows";
 import { screenRefusal } from "../src/subscriptions";
 
@@ -26,9 +26,59 @@ describe("the operator's GitHub token", () => {
   it("is GITHUB_TOKEN when set, trimmed", () => {
     expect(operatorGitHubToken({ GITHUB_TOKEN: "  ghp_operator \n" })).toBe("ghp_operator");
   });
+
+  // A stale GITHUB_TOKEN in the server's environment wins over a working `gh` sign-in, and `gh` runs under
+  // the server's PATH and keychain: a host logs where the token came from, and why there is none.
+  it("says it came from GITHUB_TOKEN when that is set, without asking gh", () => {
+    const gh = () => expect.unreachable("gh is not asked when GITHUB_TOKEN is set");
+    expect(readOperatorGitHubToken({ GITHUB_TOKEN: "ghp_env" }, gh)).toEqual({ token: "ghp_env", source: "GITHUB_TOKEN" });
+  });
+
+  it("says it came from gh, and why gh gave none", () => {
+    expect(readOperatorGitHubToken({}, () => "gho_signed_in\n")).toEqual({ token: "gho_signed_in", source: "gh auth token" });
+    const failing = (error: object) => (): string => { throw Object.assign(new Error("failed"), error); };
+    expect(readOperatorGitHubToken({}, failing({ code: "ENOENT" })).problem).toMatch(/not on this server's PATH/);
+    expect(readOperatorGitHubToken({}, failing({ code: "ETIMEDOUT" })).problem).toMatch(/took longer than 10s/);
+    expect(readOperatorGitHubToken({}, failing({ status: 1 }))).toMatchObject({ token: undefined, source: undefined, problem: expect.stringMatching(/exit 1/) });
+  });
+});
+
+describe("checking the operator's token at start", () => {
+  const answering = (status: number, body: object = {}) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+  it("names who GitHub says the token is", async () => {
+    expect(await checkGitHubToken("ghp_ok", { fetch: answering(200, { login: "jhoffner" }) })).toEqual({ ok: true, login: "jhoffner" });
+  });
+
+  it("says why GitHub refused it, never throwing", async () => {
+    expect(await checkGitHubToken("ghp_stale", { fetch: answering(401) })).toEqual({ ok: false, reason: expect.stringMatching(/401 \(the token is invalid or expired\)/) });
+    const offline = (async () => { throw new Error("getaddrinfo ENOTFOUND"); }) as unknown as typeof fetch;
+    expect(await checkGitHubToken("ghp_ok", { fetch: offline })).toEqual({ ok: false, reason: expect.stringMatching(/couldn't reach GitHub/) });
+  });
+
+  it("redacts the token when a failed fetch includes its request headers", async () => {
+    const token = "ghp_private_token_in_request";
+    const failed = (async () => { throw new Error(`getaddrinfo ENOTFOUND; authorization: Bearer ${token}`); }) as typeof fetch;
+    const check = await checkGitHubToken(token, { fetch: failed });
+    expect(check).toMatchObject({ ok: false, reason: expect.stringContaining("ENOTFOUND") });
+    expect(JSON.stringify(check)).not.toContain(token);
+  });
 });
 
 describe("GitHub on the operator's token", () => {
+  it("keeps a failed poll's token out of the error the scheduler logs", async () => {
+    const token = "ghp_private_token_in_request";
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error(`getaddrinfo ENOTFOUND; authorization: Bearer ${token}`); }) as typeof fetch;
+    try {
+      const poll = operatorGitHub({ operator: "u_op", token }).poll!("github:acme/app#1", {}, as("u_op"));
+      await expect(poll).rejects.toThrow("ENOTFOUND");
+      await expect(poll).rejects.not.toThrow(token);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it("reads GitHub with the token for the operator", async () => {
     const calls = github();
     const real = globalThis.fetch;
@@ -106,6 +156,57 @@ describe("the agents' GitHub account as a subscription's self", () => {
 
   it("without one, self is the operator, as before: the operator's own comment is dropped", async () => {
     expect(await ownScreen({}, "jhoffner")).toEqual({ self: "jhoffner", refused: "the subscriber's own action" });
+  });
+
+  /**
+   * A review reply posted, then heard back. GitHub writes a comment as the
+   * account whose token posted it; the echo is screened on the subscription's
+   * self. Posted as the operator while self is the agents' account, the echo
+   * reads as the operator's own steer and can start another run.
+   */
+  const replyEcho = async (options: { agentToken?: string }) => {
+    const accounts: Record<string, string> = { "Bearer ghp_op": "jhoffner", "Bearer ghp_agent": "fsd-agent" };
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const posters: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const bearer = new Headers(init?.headers).get("authorization") ?? "";
+      const path = new URL(url).pathname;
+      if (init?.method === "POST") {
+        posters.push(accounts[bearer] ?? bearer);
+        return json({ html_url: "https://github.com/acme/app/pull/7#discussion_r900" }, 201);
+      }
+      if (path === "/user") return json({ login: accounts[bearer] });
+      if (path === "/repos/acme/app/pulls/7/comments") return json([{ id: 101, user: { login: "alice", type: "User" } }]);
+      if (path.endsWith("/collaborators/alice/permission")) return json({ permission: "write" });
+      return json({ message: "Not Found" }, 404);
+    }) as typeof globalThis.fetch;
+    try {
+      const reviewers = { read: async () => ["alice"], resources: {} } as never;
+      const gh = operatorGitHub({ operator: "u_op", token: "ghp_op", reviewers, ...options });
+      const outcomes = await gh.reviewReplies.post(as("u_op"), [{ file: "r.md", link: "https://github.com/acme/app/pull/7#discussion_r101", body: "Fixed." }], {
+        pullRequests: [{ repository: "acme/app", number: 7 }]
+      });
+      const self = await gh.self!(as("u_op"), { sessionId: "s" });
+      const entry = { screens: [], userId: "u_op", orgId: "o", ...(self === undefined ? {} : { self }) };
+      return { outcomes, posters, echo: screenRefusal("own", commentBy(posters[0]!), entry as never, { trustedBots: [] }) };
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  it("with an agent account, posts a review reply as the agents, so its echo is screened as their own", async () => {
+    const { outcomes, posters, echo } = await replyEcho({ agentToken: "ghp_agent" });
+    expect(outcomes[0]?.refused).toBeUndefined();
+    expect(posters).toEqual(["fsd-agent"]);
+    expect(echo).toBe("the subscriber's own action");
+  });
+
+  it("without one, posts a review reply as the operator, as before", async () => {
+    const { outcomes, posters, echo } = await replyEcho({});
+    expect(outcomes[0]?.refused).toBeUndefined();
+    expect(posters).toEqual(["jhoffner"]);
+    expect(echo).toBe("the subscriber's own action");
   });
 
   it("asks who the agents are only for the operator's own subscriptions", async () => {

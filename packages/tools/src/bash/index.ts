@@ -23,6 +23,7 @@
 export { createBashTool } from "./create-bash-tool";
 export { createBashBlocks, releaseBashSandbox } from "./blocks";
 export { createBashCapability } from "./capability";
+export { BASH_ACCESS, bashAccessRefusal } from "./access";
 // `hashContent` is the projection's, re-exported so the bash module keeps a
 // single implementation rather than a second copy of the same digest.
 export { hashContent } from "@flow-state-dev/workspace";
