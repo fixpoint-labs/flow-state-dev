@@ -752,7 +752,7 @@ export const frozenRunSettingsSchema = z.object({
 /** What {@link frozenRunSettingsSchema} holds. */
 export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
 
-// BP-030.
+// BP-030. FIX-2878 amendment, 2026-11-29: follow-up chains.
 /**
  * The run settings a run record froze, or `undefined` for a row that froze
  * none: one stored before this change, or one no claim opened yet. With
@@ -762,7 +762,7 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  *
  * `task.ofThisChain` takes a record another task wrote when that task is of
  * `task`'s follow-up chain: a follow-up continues its chain's run, so the
- * settings that run froze are the follow-up's (FIX-2878, 2026-11-29). Only a
+ * settings that run froze are the follow-up's. Only a
  * record naming `task` itself is held to its incarnation.
  */
 export function frozenRunSettingsOf(
