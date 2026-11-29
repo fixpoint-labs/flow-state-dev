@@ -84,7 +84,6 @@ async function tell(worker: string, text: string) {
   });
 }
 
-
 /**
  * Lay the scrolling feeds out as a browser would (happy-dom lays nothing out): the conversation's
  * list and a popup's body, each 5000px of content in a 500px view, or

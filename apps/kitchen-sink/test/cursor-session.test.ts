@@ -286,8 +286,8 @@ describe("what Kitchen Sink hands the Cursor block (S5, BR-19, BR-23)", () => {
     expect(options.env!.HOME).toBe(process.env.HOME);
     expect(options.env!.CURSOR_API_KEY).toBe("key");
     expect(options.recordPlan).toBe(true);
-    // Cursor's sandbox is off: Kitchen Sink confines no run.
-    expect(options.agent).toEqual({ mode: "agent", local: { sandboxOptions: { enabled: false } } });
+    // No vendor sandbox option is written here: the place's level reaches Cursor through the access feed.
+    expect(options.agent).toEqual({ mode: "agent" });
     expect(options.model).toBeTypeOf("function");
   });
 
@@ -300,7 +300,7 @@ describe("what Kitchen Sink hands the Cursor block (S5, BR-19, BR-23)", () => {
     expect(options.env!.KITCHEN_SINK_NAMED_KEY).toBe("the-operator-named-this");
     expect(options.env!.KITCHEN_SINK_PLANTED_SECRET).toBeUndefined();
     // Cursor's SDK can't keep a source's hooks out, so no source is loaded.
-    expect(options.agent).toEqual({ mode: "agent", local: { sandboxOptions: { enabled: false } } });
+    expect(options.agent).toEqual({ mode: "agent" });
   });
 
   it("test mode runs the scripted Cursor in this process, with no env", () => {
