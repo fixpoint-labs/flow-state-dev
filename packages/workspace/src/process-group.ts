@@ -10,7 +10,7 @@
  */
 
 /** How long a group has to end after SIGTERM before it is sent SIGKILL, by default. */
-export const STOP_GRACE_MS = 2_000;
+const STOP_GRACE_MS = 2_000;
 
 /** How often a stopping group is checked for. */
 const STOP_POLL_MS = 50;
