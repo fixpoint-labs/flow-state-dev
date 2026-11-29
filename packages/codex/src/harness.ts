@@ -4,7 +4,8 @@
  *
  * Each run, and each readiness check, usage read and model list, gets only
  * Codex's own environment (`harnessEnv` over `CODEX_PASS`). A run works in
- * `workspace-write` sandbox mode unless the options say otherwise.
+ * `workspace-write` sandbox mode unless the options say otherwise, and in
+ * `read-only` whenever the runner feeds it `access: "read-only"`.
  */
 import { harnessEnv, type Harness } from "@flow-state-dev/core/harness";
 import { checkCodexReadiness } from "./account-probe";
@@ -14,7 +15,7 @@ import { listCodexModels } from "./model-list";
 import { readCodexUsage } from "./usage";
 
 /** What `codexHarness` takes: the Codex block's options, less what each run feeds it. */
-export type CodexHarnessOptions = Omit<CodexAgentOptions, "cwd" | "resume" | "onSession" | "onActivity" | "onEvent"> & {
+export type CodexHarnessOptions = Omit<CodexAgentOptions, "cwd" | "resume" | "onSession" | "onActivity" | "onEvent" | "access"> & {
   /**
    * Variables set on every run over the pass-list, as given: values, not
    * names to pass. For what the host means a run to have, such as the GitHub
@@ -48,6 +49,7 @@ export function codexHarness(harnessOptions: CodexHarnessOptions = {}): Harness 
         onSession: feeds.onSession,
         ...(feeds.onActivity === undefined ? {} : { onActivity: feeds.onActivity }),
         ...(feeds.onEvent === undefined ? {} : { onEvent: feeds.onEvent }),
+        ...(feeds.access === undefined ? {} : { access: feeds.access }),
       }),
     readiness: (check) => checkCodexReadiness({ env: env(), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CODEX_PASS,
