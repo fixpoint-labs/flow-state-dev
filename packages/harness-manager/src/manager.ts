@@ -3104,11 +3104,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
       // Where the checkout's git lives, for a later talk turn's git dirs.
+      // Written once: a retry or a later round finds it already recorded.
       if (place.repo !== undefined) {
-        await fenced(
-          writeRunRecord(ctx, identityOf(ctx, ctx.sequencer?.state), { repository: place.repo.clone }),
-          "the run's repository was recorded",
-        );
+        const identity = identityOf(ctx, ctx.sequencer?.state);
+        if ((await readRunRecord(ctx, identity.topic))?.repository !== place.repo.clone) {
+          await fenced(writeRunRecord(ctx, identity, { repository: place.repo.clone }), "the run's repository was recorded");
+        }
       }
       // A checkout rebuilt or started over on another machine has no vendor
       // conversation to continue: that lives on the machine it ran on.
@@ -3724,7 +3725,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     // run writes that).
     gitDirs: (ctx) => {
       const place = ctx.sequencer?.state.place as WorkspacePlace | null | undefined;
-      return place?.repo == null ? [] : checkoutGitDirs({ repository: place.repo.clone, checkout: place.cwd, branch: place.repo.branch });
+      if (place?.repo == null) return [];
+      const dirs = checkoutGitDirs({ repository: place.repo.clone, checkout: place.cwd, branch: place.repo.branch });
+      // A sandboxed run handed none can't commit; say why where an operator looks.
+      if (dirs.length === 0) console.warn(`[harness-manager] ${place.cwd} is not a worktree of ${place.repo.clone} that can be found, so a sandboxed run there can't write its git.`);
+      return dirs;
     },
     // Which session this attempt continues. `null` on attempt 1, and on every
     // attempt after one whose harness named no session — a resume the vendor

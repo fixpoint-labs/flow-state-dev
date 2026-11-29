@@ -120,6 +120,17 @@ export interface CodexAgentOptions {
    * `cwd`: a resolver, never the input.
    */
   writableDirectories?: HarnessResolver<readonly string[] | undefined>;
+  /**
+   * Raw `--config` overrides for one run, such as a permission profile that
+   * names the run's own directories. Called once per invocation, after `cwd`
+   * resolves, with where the run works, and handed to `resolveCodexClient`
+   * (the default adds them after `client.configOverrides`). Same fence as
+   * `cwd`: never derived from the input.
+   */
+  runConfig?: (
+    run: { readonly workingDirectory: string | undefined },
+    ctx: HarnessCallbackContext,
+  ) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
   // LAB-152 §9.
   /**
    * The write side of {@link resume}: called once, with the thread id, the
@@ -271,6 +282,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     cwd: resolveCwd,
     resume: resolveResume,
     writableDirectories: resolveWritableDirectories,
+    runConfig: resolveRunConfig,
     onSession,
     onActivity,
     onEvent,
@@ -372,7 +384,10 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const runDirectories = resolveWritableDirectories === undefined ? [] : ((await resolveWritableDirectories(ctx)) ?? []);
       const additionalDirectories = [...new Set([...(threadOptions?.additionalDirectories ?? []), ...runDirectories])];
 
-      const client = await resolveCodexClient(ctx);
+      const configOverrides = resolveRunConfig === undefined ? undefined : await resolveRunConfig({ workingDirectory }, ctx);
+      const client = await (configOverrides === undefined
+        ? resolveCodexClient(ctx)
+        : resolveCodexClient(ctx, { configOverrides }));
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...threadOptions,

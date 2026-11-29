@@ -604,6 +604,41 @@ describe("a merge never runs a program the run could have planted in the shared 
   });
 });
 
+describe("a run's objects that don't hash to their names", () => {
+  // A run may write the shared object store, so it can swap one of its
+  // objects' files for another object's: a file that still reads as an object,
+  // but one whose content isn't what its name says.
+  async function runWithSwappedObject() {
+    const run = await runWithCommit();
+    const blob = git(run.place.cwd, "rev-parse", "HEAD:change.txt");
+    writeFileSync(join(root, "planted.txt"), "not the run's change\n");
+    const other = git(run.place.cwd, "hash-object", "-w", join(root, "planted.txt"));
+    const objects = join(git(run.place.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"), "objects");
+    const file = join(objects, blob.slice(0, 2), blob.slice(2));
+    chmodSync(file, 0o644);
+    writeFileSync(file, readFileSync(join(objects, other.slice(0, 2), other.slice(2))));
+    return run;
+  }
+
+  it("refuses to merge, and leaves the base as it was", async () => {
+    const { h, place } = await runWithSwappedObject();
+    const before = git(repo, "rev-parse", "main");
+
+    await expect(h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "merge" })).rejects.toMatchObject({ reason: "corrupt-object" });
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
+
+  it("refuses to push, and opens no pull request", async () => {
+    const { h, place } = await runWithSwappedObject();
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({ reason: "corrupt-object" });
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(ghCalls().some((call) => call.startsWith("pr create"))).toBe(false);
+  });
+});
+
 describe("a merge that runs out of the landing's time", () => {
   it("still puts the checkout back, with its own time to do it, so Retry can run", async () => {
     const { h, place } = await runWithCommit();

@@ -13,6 +13,7 @@ import { testBlock, createTestContext } from "@flow-state-dev/testing";
 import { isAbortLike } from "@flow-state-dev/core";
 import { harnessFailureKind, harnessRunHandleSchema } from "@flow-state-dev/core/harness";
 import { codexAgent, INTERNAL_CODEX_SDK_VERSION_READER, type CodexAgentOptions } from "../src/agent";
+import { createDefaultResolveCodexClient } from "../src/codex-client";
 import { CodexAgentAbortedError, CodexAgentConfigError, CodexAgentRunError } from "../src/errors";
 import {
   TESTED_CODEX_SDK,
@@ -153,6 +154,32 @@ describe("codexAgent — what it hands the SDK", () => {
     await testBlock(block, { input: { prompt: "commit it" } });
 
     expect(rec.started[0]!.additionalDirectories).toEqual(["/shared", "/repo/.git/worktrees/checkout"]);
+  });
+
+  it("hands the client resolver the run's own config, resolved per run from where the run works", async () => {
+    const { resolve } = scripted(OK_STREAM);
+    const resolveCodexClient = vi.fn(resolve);
+    const runConfig = vi.fn((run: { workingDirectory: string | undefined }) => [`sandbox_root="${run.workingDirectory}"`]);
+    const block = codexAgent({ ...GATE_OFF, resolveCodexClient, cwd: () => "/work/checkout", runConfig });
+    await testBlock(block, { input: { prompt: "go" } });
+
+    expect(runConfig).toHaveBeenCalledWith({ workingDirectory: "/work/checkout" }, expect.anything());
+    expect(resolveCodexClient).toHaveBeenCalledWith(expect.anything(), { configOverrides: ['sandbox_root="/work/checkout"'] });
+  });
+
+  it("builds each run's client with the run's config after the host's own", async () => {
+    const built: Array<Record<string, unknown>> = [];
+    class Codex {
+      constructor(options: Record<string, unknown>) {
+        built.push(options);
+      }
+    }
+    const resolve = createDefaultResolveCodexClient({ configOverrides: ['model="host"'] }, async () => ({ Codex }));
+    await resolve({} as never, { configOverrides: ['default_permissions="run"'] });
+    await resolve({} as never);
+
+    expect(built[0]!.configOverrides).toEqual(['model="host"', 'default_permissions="run"']);
+    expect(built[1]!.configOverrides).toEqual(['model="host"']);
   });
 
   it("names no additional directories when there are none", async () => {

@@ -41,7 +41,9 @@ export function readInstalledCodexSdkVersion(): InstalledSdkVersion {
 
 /**
  * Build a resolver that loads the SDK via `importSdk` and constructs its client
- * with `clientOptions`. Throws {@link CodexSdkNotInstalledError} when the module
+ * with `clientOptions`, and a run's own `configOverrides` after the client's.
+ * Each call constructs a client of its own, so one run's overrides never reach
+ * another's. Throws {@link CodexSdkNotInstalledError} when the module
  * cannot be loaded or does not export `Codex`.
  *
  * Exported mainly so a test can supply an importer that rejects; production
@@ -51,7 +53,7 @@ export function createDefaultResolveCodexClient(
   clientOptions: CodexClientOptions = {},
   importSdk: CodexSdkImporter = defaultImporter,
 ): ResolveCodexClient {
-  return async (): Promise<ResolvedCodexClient> => {
+  return async (_ctx, run): Promise<ResolvedCodexClient> => {
     let mod: { Codex?: unknown };
     try {
       mod = await importSdk();
@@ -69,6 +71,9 @@ export function createDefaultResolveCodexClient(
       );
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
-    return new Ctor(clientOptions);
+    const extra = run?.configOverrides ?? [];
+    return new Ctor(
+      extra.length === 0 ? clientOptions : { ...clientOptions, configOverrides: [...(clientOptions.configOverrides ?? []), ...extra] },
+    );
   };
 }

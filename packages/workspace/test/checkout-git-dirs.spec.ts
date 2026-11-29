@@ -101,4 +101,39 @@ describe("checkoutGitDirs", () => {
       ...shared(common),
     ]);
   });
+  // Git deletes a loose ref's folder once its refs are packed (`gc`, `pack-refs --all`).
+  it("makes the branch folder and the remote's tracking refs when packing removed them, so the next run still commits", () => {
+    const { repo, checkout, branch, common } = repoWithWorktree();
+    git(repo, "pack-refs", "--all");
+    rmSync(join(common, "refs", "heads", "teammates"), { recursive: true, force: true });
+    rmSync(join(common, "logs", "refs", "heads", "teammates"), { recursive: true, force: true });
+    rmSync(join(common, "refs", "remotes"), { recursive: true, force: true });
+    rmSync(join(common, "logs", "refs", "remotes"), { recursive: true, force: true });
+
+    expect(checkoutGitDirs({ repository: repo, checkout, branch })).toEqual([join(common, "worktrees", "run1"), ...shared(common)]);
+  });
+
+  it("finds the remote in the repository's config when its tracking refs are all packed", () => {
+    const { repo, checkout, branch, common } = repoWithWorktree();
+    git(repo, "remote", "rename", "origin", "upstream");
+    git(repo, "pack-refs", "--all");
+    rmSync(join(common, "refs", "remotes"), { recursive: true, force: true });
+
+    const dirs = checkoutGitDirs({ repository: repo, checkout, branch });
+    expect(dirs).toContain(join(common, "refs", "remotes", "upstream"));
+    expect(dirs).toContain(join(common, "logs", "refs", "remotes", "upstream"));
+  });
+
+  it("names no directory reached through a link, and makes none through one", () => {
+    const { root, repo, checkout, branch, common } = repoWithWorktree();
+    const outside = join(root, "outside");
+    mkdirSync(join(outside, "heads", "teammates"), { recursive: true });
+    rmSync(join(common, "logs", "refs"), { recursive: true, force: true });
+    symlinkSync(outside, join(common, "logs", "refs"));
+
+    const dirs = checkoutGitDirs({ repository: repo, checkout, branch });
+    expect(dirs.some((dir) => dir.startsWith(join(common, "logs")))).toBe(false);
+    // `logs/refs/remotes/origin` is missing behind the link: nothing is made there.
+    expect(() => realpathSync(join(outside, "remotes"))).toThrow();
+  });
 });

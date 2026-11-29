@@ -29,13 +29,14 @@
  * pushes but records no upstream). Another run's branch in the same folder IS
  * writable.
  *
- * Read from the filesystem, never by starting git, and decided by what the
+ * Read from the filesystem (a missing ref folder is made), never by starting
+ * git, and decided by what the
  * HOST knows: the repository it cut the worktree from, the checkout's path and
  * the run's branch. The checkout's own `.git` file is never read, because the
  * run writes it: the administrative directory is the one whose `gitdir`
  * back-pointer names this checkout.
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isStrictlyInside } from "./worktree";
 
@@ -109,7 +110,8 @@ function adminDirOf(common: string, checkout: string): string | undefined {
     if (!isDirectory(admin)) return false;
     const pointer = readTrimmed(join(admin, "gitdir"));
     if (pointer === undefined || basename(pointer) !== ".git") return false;
-    return realpath(dirname(pointer)) !== undefined && join(realpath(dirname(pointer))!, ".git") === wanted;
+    const folder = realpath(dirname(pointer));
+    return folder !== undefined && join(folder, ".git") === wanted;
   };
   const named = join(worktrees, basename(realCheckout));
   if (pointsHere(named)) return named;
@@ -133,16 +135,43 @@ function branchFolder(branch: string): string | undefined {
   return segments.slice(0, -1).join("/");
 }
 
-/** The remote whose tracking refs a run updates: `origin`, or the only remote, as the host picks one. */
+/**
+ * The remote whose tracking refs a run updates: `origin`, or the only remote,
+ * as the host picks one. Read from the common `config` (which a run can't
+ * write), so a remote whose tracking refs are all packed is still found.
+ */
 function trackedRemote(common: string): string | undefined {
-  const remotes = join(common, "refs", "remotes");
-  let names: string[];
+  const names = [...(readTrimmed(join(common, "config")) ?? "").matchAll(/^\s*\[remote\s+"([^"\n]+)"\]/gm)].map((m) => m[1]!);
+  const plain = [...new Set(names)].filter((name) => !name.split("/").some((part) => part === "" || part === "." || part === ".."));
+  return plain.includes("origin") ? "origin" : plain.length === 1 ? plain[0] : undefined;
+}
+
+const exists = (path: string): boolean => {
   try {
-    names = readdirSync(remotes).filter((name) => isDirectory(join(remotes, name)));
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * `dir`, made when missing, when no part of it under `common` is a link: git
+ * removes a ref folder once its refs are packed, and the next run must still
+ * be able to take a lock there. `undefined` when it is reached through a link
+ * (nothing is made then) or can't be made.
+ */
+function ownDirectory(common: string, dir: string): string | undefined {
+  if (!isStrictlyInside(dir, common)) return undefined;
+  for (let at = dir; at !== common; at = dirname(at)) {
+    if (exists(at) && !isDirectory(at)) return undefined;
+  }
+  try {
+    mkdirSync(dir, { recursive: true });
   } catch {
     return undefined;
   }
-  return names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
+  return realpath(dir) === dir ? dir : undefined;
 }
 
 /** Where `checkoutGitDirs` looks: what the host knows about a run's checkout. */
@@ -159,8 +188,9 @@ export interface CheckoutGitDirsRequest {
  * The directories outside `checkout` that git writes when a run commits,
  * fetches, rebases, merges or pushes on its branch: the worktree's own
  * administrative directory, `objects`, the run's branch folder under
- * `refs/heads` and one remote's tracking refs, each with its reflogs. Only the
- * ones that exist. Never the common dir's `config`, `hooks`, or `refs` whole.
+ * `refs/heads` and one remote's tracking refs, each with its reflogs. A ref
+ * folder packing removed is made again. Never the common dir's `config`,
+ * `hooks`, or `refs` whole, and never a directory reached through a link.
  *
  * Empty when `checkout` is not a linked worktree of `repository` that can be
  * found from the host's side. Real paths, as a sandbox compares them.
@@ -176,6 +206,7 @@ export function checkoutGitDirs(request: CheckoutGitDirsRequest): string[] {
     ...(folder === undefined ? [] : [join("refs", "heads", folder)]),
     ...(remote === undefined ? [] : [join("refs", "remotes", remote)]),
   ];
-  const named = [join(common, "objects"), ...refDirs.flatMap((dir) => [join(common, dir), join(common, "logs", dir)])];
-  return [admin, ...named.filter((dir) => isStrictlyInside(dir, common) && isDirectory(dir))];
+  const objects = join(common, "objects");
+  const owned = refDirs.flatMap((dir) => [join(common, dir), join(common, "logs", dir)]).map((dir) => ownDirectory(common, dir));
+  return [admin, ...(realpath(objects) === objects ? [objects] : []), ...owned.filter((dir): dir is string => dir !== undefined)];
 }
