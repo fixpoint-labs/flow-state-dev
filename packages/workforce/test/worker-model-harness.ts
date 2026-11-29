@@ -64,16 +64,23 @@ export const ledger = document("ledger");
 export const teamNotes = sharedResource("team-notes/*", { text: z.string() });
 
 /** Two standard workers, one per worker flow, the way the loader reads them. */
-export function standardWorkers(overrides: { researcherBody?: string } = {}): WorkerManifest[] {
+export function standardWorkers(
+  overrides: { researcherBody?: string; researcherCapabilities?: Record<string, string[]>; plannerTools?: string[] } = {}
+): WorkerManifest[] {
   return [
     {
       id: "researcher",
-      declared: { flow: FIXTURE, description: "Finds things out.", tone: "formal" },
+      declared: {
+        flow: FIXTURE,
+        description: "Finds things out.",
+        tone: "formal",
+        capabilities: overrides.researcherCapabilities ?? { routines: ["tools"] }
+      },
       body: overrides.researcherBody ?? "Research carefully.",
       teamInstructions: "We cite sources.",
       skills: [skill("cite")]
     },
-    { id: "planner", declared: { flow: OTHER, description: "Plans." }, body: "Plan the week.", skills: [] }
+    { id: "planner", declared: { flow: OTHER, description: "Plans.", tools: overrides.plannerTools ?? ["search"] }, body: "Plan the week.", skills: [] }
   ];
 }
 
@@ -88,6 +95,10 @@ export type TurnAnswer = {
   instructions: string | null;
   teamInstructions: string | null;
   tone: string;
+  /** The capabilities and presets the worker picks, as its flow parsed them. */
+  capabilities: Record<string, string[]>;
+  /** The worker's `tools:` line, or `null` when it writes none. */
+  tools: string[] | null;
   skills: string[];
   /** Each skill's `SKILL.md`, in the order of `skills`. */
   skillMds: string[];
@@ -110,6 +121,10 @@ export type HostOptions = {
 };
 
 export type Host = ReturnType<typeof bootHost>;
+
+/** A worker's `capabilities:` pick and `tools:` line, as the agent flow takes them. */
+const capabilities = z.record(z.string(), z.array(z.string())).default({});
+const tools = z.array(z.string()).optional();
 
 const doorInput = z.object({ message: z.string() }).strict();
 
@@ -138,6 +153,8 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
         instructions: (config.instructions as string | undefined) ?? null,
         teamInstructions: (config.teamInstructions as string | undefined) ?? null,
         tone: String(config.tone),
+        capabilities: (config.capabilities as Record<string, string[]> | undefined) ?? {},
+        tools: (config.tools as string[] | undefined) ?? null,
         skills: ((config.workerSkills as InitialSkill[] | undefined) ?? []).map((s) => s.name),
         skillMds: ((config.workerSkills as InitialSkill[] | undefined) ?? []).map((s) => s.skillMd),
         handbook: worker.reaches("handbook"),
@@ -166,8 +183,8 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
   return defineFlow({
     kind: flow,
     configSchema: withoutTone
-      ? workerConfigSchema().extend({ apiToken: z.string().optional() })
-      : workerConfigSchema().extend({ tone: z.string().default("plain"), apiToken: z.string().optional() }),
+      ? workerConfigSchema().extend({ apiToken: z.string().optional(), capabilities, tools })
+      : workerConfigSchema().extend({ tone: z.string().default("plain"), apiToken: z.string().optional(), capabilities, tools }),
     session: installation.session(),
     resources: { ...installation.resources, handbook, ledger, teamNotes },
     actions: {

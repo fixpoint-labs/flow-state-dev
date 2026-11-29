@@ -396,6 +396,57 @@ describe("naming a worker, and editing a standard one", () => {
     expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully.\n\n## Additional instructions\n\nResearch twice.", tone: "plain", skills: [] });
   });
 
+  // The live miss: an edited Chief of Staff never got a capability its file gained after the edit.
+  it("a capability the file gains after the edit reaches the copy, under the user's own picks; a fork keeps what it copied", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", settingsPatch: { tone: "plain", capabilities: { consult: ["read"] } } });
+    await app.fork("researcher", "my-researcher");
+
+    const grown = bootHost(h.stores, { standard: standardWorkers({ researcherCapabilities: { routines: ["tools"], hireWorkers: ["tools"] } }) });
+    const copy = await grown.client("alice").ensureWorkerSession({ worker: "researcher" });
+    expect((await grown.turn("alice", copy.id)).output).toMatchObject({
+      tone: "plain",
+      capabilities: { routines: ["tools"], hireWorkers: ["tools"], consult: ["read"] }
+    });
+    const fork = await grown.client("alice").ensureWorkerSession({ worker: "my-researcher" });
+    expect((await grown.turn("alice", fork.id)).output?.capabilities).toEqual({ routines: ["tools"], consult: ["read"] });
+  });
+
+  it("a tool the file's `tools:` line gains after the edit reaches the copy", async () => {
+    const h = host();
+    await h.client("alice").edit({ id: "planner", name: "Pat" });
+    const grown = bootHost(h.stores, { standard: standardWorkers({ plannerTools: ["search", "hire"] }) });
+    const session = await grown.client("alice").ensureWorkerSession({ worker: "planner" });
+    expect((await grown.turn("alice", session.id, "hello", OTHER)).output?.tools).toEqual(["search", "hire"]);
+  });
+
+  // BP-030: a copy saved before this kept the file's whole `capabilities:` as it stood then.
+  it("a copy stored with the file's old capabilities and tools still gains the ones the file added since", async () => {
+    const h = host();
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: null, description: "Finds things out.", instructions: null, teamInstructions: "We cite sources.", skills: ["cite"], settings: { tone: "plain", capabilities: { routines: ["tools"] } }, forkedFrom: "researcher" },
+      "any"
+    );
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/planner",
+      { flow: OTHER, name: "Pat", description: "Plans.", instructions: null, skills: [], settings: { tools: ["search"] }, forkedFrom: "planner" },
+      "any"
+    );
+    const grown = bootHost(h.stores, {
+      standard: standardWorkers({ researcherCapabilities: { routines: ["tools"], hireWorkers: ["tools"] }, plannerTools: ["search", "hire"] })
+    });
+    const session = await grown.client("alice").ensureWorkerSession({ worker: "researcher" });
+    expect((await grown.turn("alice", session.id)).output).toMatchObject({ tone: "plain", capabilities: { routines: ["tools"], hireWorkers: ["tools"] } });
+    const planner = await grown.client("alice").ensureWorkerSession({ worker: "planner" });
+    expect((await grown.turn("alice", planner.id, "hello", OTHER)).output?.tools).toEqual(["search", "hire"]);
+  });
+
   it("reset deletes the copy, so the next turn reads the file again; it refuses when there is nothing to reset", async () => {
     const h = host();
     const app = h.client("alice");

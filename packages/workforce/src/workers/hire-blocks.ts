@@ -30,6 +30,7 @@ import type { WorkerManifest } from "../manifest";
 import { problemsClause, type WorkerInstallation } from "./installation";
 import { WORKERS_RESOURCE } from "./keys";
 import { standardWorkerFlow, workerDisplayName } from "./standard-workers";
+import { FILE_GRANTS, settingsOfCopy } from "./copy-settings";
 import { instructionsOf, textOrNull } from "./worker-instructions";
 import { parseWorkerResourceState, workerResourceStateSchema, type WorkerResourceState } from "./worker-row";
 
@@ -198,18 +199,21 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
 
 /**
  * A standard worker's configuration as a row of the caller's own, copied (D3).
- * Its file's `name:` becomes the row's name only for the copy under the same
- * id (`keepName`); a fork under a new id starts with none.
+ * The copy under the same id (`asCopy`) keeps its file's `name:`, and leaves
+ * out what the file grants (`capabilities:`, `tools:`), which a turn reads
+ * from the file (`settingsOfCopy`); a fork under a new id starts with no name
+ * and keeps its own copy of the grants.
  */
-function rowFromStandard(manifest: WorkerManifest, keepName = false): WorkerResourceState {
+function rowFromStandard(manifest: WorkerManifest, asCopy = false): WorkerResourceState {
   const settings: Record<string, unknown> = { ...manifest.declared };
   delete settings.flow;
   delete settings.description;
   delete settings.name;
+  if (asCopy) for (const key of FILE_GRANTS) delete settings[key];
   const description = manifest.declared.description;
   return workerResourceStateSchema.parse({
     flow: standardWorkerFlow(manifest, AGENT_FLOW),
-    name: keepName ? workerDisplayName(manifest) : null,
+    name: asCopy ? workerDisplayName(manifest) : null,
     description: typeof description === "string" ? description : null,
     instructions: textOrNull(manifest.body),
     teamInstructions: textOrNull(manifest.teamInstructions),
@@ -291,7 +295,9 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
               // An edited standard worker's copy holds only the additions: the fork takes the file's core and team text too.
               const { instructions, additionalInstructions } = instructionsOf(stored, file);
               const teamInstructions = file === undefined ? stored.teamInstructions : textOrNull(file.teamInstructions);
-              return { ...stored, instructions, additionalInstructions, teamInstructions, forkedFrom: input.from, name: null };
+              // Its grants too: the copy holds only what the user named.
+              const settings = settingsOfCopy(stored, stored.forkedFrom === input.from ? file : undefined);
+              return { ...stored, instructions, additionalInstructions, teamInstructions, settings, forkedFrom: input.from, name: null };
             })();
       check(input.id, row);
       await write(workers, input.id, row);
