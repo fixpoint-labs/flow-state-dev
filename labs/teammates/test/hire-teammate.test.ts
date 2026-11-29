@@ -137,13 +137,12 @@ const hireCall = (args: Record<string, unknown>) => ({ [LEAD]: { toolName: "hire
 const onModel = (model: string) => ({ ...analyst, settings: { ...analyst.settings, model } });
 
 describe("Lead's hire", () => {
-  it("is Lead's alone, with fire: researcher and writer aren't offered either", async () => {
+  // Every teammate on the list can hire on the user's ask: Lead picks the capability, researcher and writer name its tools.
+  it("is offered, with fire, to every teammate: Lead, researcher and writer", async () => {
     const host = await openHost({});
-    for (const worker of [LEAD, "teammates.researcher", "teammates.writer"]) await host.say(worker, "hi");
-    expect(host.offered[LEAD]).toEqual(expect.arrayContaining(["hire", "fire"]));
-    for (const worker of ["teammates.researcher", "teammates.writer"]) {
-      expect(host.offered[worker]).not.toContain("hire");
-      expect(host.offered[worker]).not.toContain("fire");
+    for (const worker of [LEAD, "teammates.researcher", "teammates.writer"]) {
+      await host.say(worker, "hi");
+      expect(host.offered[worker], worker).toEqual(expect.arrayContaining(["hire", "fire"]));
     }
   });
 
