@@ -42,6 +42,13 @@ export {
 export { CLAUDE_CODE_PASS } from "./env-pass";
 export { claudeCodeStateRemover, type ClaudeCodeStateRemoverOptions } from "./state-remover";
 export {
+  applyClaudeCodeAuthPreference,
+  type ApplyClaudeCodeAuthPreferenceOptions,
+  CLAUDE_CODE_AUTH_VAR,
+  type ClaudeCodeAuthPreference,
+  readClaudeCodeAuthPreference,
+} from "./auth-preference";
+export {
   listClaudeCodeModels,
   type ListClaudeCodeModelsOptions,
 } from "./model-list";
@@ -81,10 +88,7 @@ export { CLAUDE_CODE_HARNESS, readClaudeCodeUsage, type ReadClaudeCodeUsageOptio
 // FIX-2928: Claude Code as a harness value, for the harness kit's `harnesses` slot.
 export { claudeCodeHarness, type ClaudeCodeHarnessOptions } from "./harness";
 
-export {
-  createClaudeCodeWorkspaceCapability,
-  claudeCodeContainmentSandbox,
-} from "./workspace";
+export { createClaudeCodeWorkspaceCapability } from "./workspace";
 export type {
   ClaudeCodeWorkspaceCapabilityOptions,
   ClaudeCodeWorkspaceCollectionSpec,

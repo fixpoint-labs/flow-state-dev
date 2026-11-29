@@ -86,7 +86,7 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
     fill: {
       [harnesses.slots.harnesses]:
         scripted === undefined
-          ? [claudeCodeHarness(), claudeCodeHarness({ plan: true }), codexHarness(), cursorHarness()]
+          ? [claudeCodeHarness(), claudeCodeHarness({ plan: true }), codexHarness({ access: "contained" }), cursorHarness()]
           : [stub("claude-code", "Claude Code"), stub("claude-code-plan", "Claude Code (plan)"), stub("codex", "Codex"), stub("cursor", "Cursor")],
     },
     flows: [defineProjectsFlow({ checkRepository })({ id: PROJECTS_FLOW }), ...goalFlows],

@@ -112,11 +112,9 @@ export function cursorBlockOptions(feeds: HarnessFeeds, seams: CursorSeams = {})
     recordPlan: goalControl() !== "no-record",
     // Records no pull request in the turn, so goal leg **r1** can be seen to fail.
     recordPullRequests: goalControl() !== "no-pr-record",
-    agent: {
-      mode: "agent",
-      // Cursor's sandbox is off: Kitchen Sink confines no run. See the header.
-      local: { sandboxOptions: { enabled: false } },
-    },
+    agent: { mode: "agent" },
+    // The place's level (`full`: Kitchen Sink confines no run), mapped by the Cursor package alone.
+    access: feeds.access,
     // A stand-in client runs in this process, so it takes no `env`; the real
     // runtime always gets the allowlist, in its own process.
     ...(resolveCursorClient !== undefined ? { resolveCursorClient } : { env: cursorEnv() }),
