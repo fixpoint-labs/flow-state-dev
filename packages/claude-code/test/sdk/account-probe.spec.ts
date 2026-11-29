@@ -196,6 +196,12 @@ describe("checkClaudeCodeReadiness, scripted", () => {
     expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login", account: "a@b.c" });
   });
 
+  it("is ready on a login for an OAuth sign-in, which the SDK names as an apiKeySource of `oauth`", async () => {
+    // The SDK's ApiKeySource includes "oauth": a sign-in, not a key.
+    const sdk = scriptedSdk(async () => ({ apiKeySource: "oauth", email: "a@b.c" }));
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login", account: "a@b.c" });
+  });
+
   it("names the plan when a login reports a plan and no email", async () => {
     const sdk = scriptedSdk(async () => ({ subscriptionType: "Claude Pro" }));
     expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login", account: "Claude Pro" });

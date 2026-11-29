@@ -116,11 +116,12 @@ export async function probeCodexAccount(options: ProbeCodexAccountOptions): Prom
 /**
  * What a saved login is, from what `codex login status` said: `API key
  * configured - <masked key>` is a key, `Logged in using ChatGPT` a sign-in.
- * Only the kind is kept; nothing of the line is.
+ * Only a line that starts with one of those counts, so a warning that mentions
+ * an API key can't decide it. Only the kind is kept; nothing of the line is.
  */
 function savedCredential(said: string): HarnessCredential | undefined {
-  if (/\bAPI key\b/i.test(said)) return "api-key";
-  if (/\bChatGPT\b/.test(said)) return "login";
+  if (/^\s*API key configured\b/im.test(said)) return "api-key";
+  if (/^\s*Logged in using ChatGPT\b/im.test(said)) return "login";
   return undefined;
 }
 

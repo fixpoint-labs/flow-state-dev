@@ -154,6 +154,11 @@ describe("checkCodexReadiness", () => {
     expect(JSON.stringify(answer)).not.toContain("sk-");
   });
 
+  it("reads the kind from Codex's status line alone, not from a warning that mentions an API key", async () => {
+    codexAnswers(null, "", "WARNING: OPENAI_API_KEY is set but the API key is ignored here\nLogged in using ChatGPT\n");
+    expect(await checkCodexReadiness({ env: {} })).toEqual({ ready: true, credential: "login" });
+  });
+
   it("names no credential when Codex is signed in some way it doesn't call a key or ChatGPT", async () => {
     codexAnswers(null, "", "Logged in using workload identity\n");
     expect(await checkCodexReadiness({ env: {} })).toEqual({ ready: true });

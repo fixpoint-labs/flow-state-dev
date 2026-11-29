@@ -84,6 +84,7 @@ import {
 import { defaultResolveClaudeCodeAgent, readInstalledClaudeCodeSdkVersion, TESTED_CLAUDE_CODE_SDK } from "./sdk-client";
 import { CLAUDE_CODE_HARNESS, usageWindowOf } from "./usage";
 import { trackProcess } from "./process-exit";
+import { isClaudeCodeKeySource } from "./account-query";
 import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
 import { CLAUDE_CODE_PASS } from "./env-pass";
 import { inProcessMcpServer, type ClaudeCodeMcpToolServer, type ClaudeCodeMcpTools } from "./mcp-tools";
@@ -1765,9 +1766,10 @@ const ACCOUNT_TIMEOUT_MS = 5_000;
  */
 function billingFrom(info: AccountInfo): HarnessBilling | null {
   const named = (value: unknown) => typeof value === "string" && value !== "" && value !== "none";
-  if (named(info.apiKeySource)) return "api-key";
-  // "Claude API" is the no-plan label, not a sign-in (as `probeClaudeCodeAccount` reads it).
-  if (named(info.tokenSource) || named(info.email) || (named(info.subscriptionType) && info.subscriptionType !== "Claude API")) {
+  if (isClaudeCodeKeySource(info.apiKeySource)) return "api-key";
+  // "Claude API" is the no-plan label, not a sign-in (as `probeClaudeCodeAccount` reads it);
+  // an apiKeySource left here (`oauth`) is a sign-in.
+  if (named(info.apiKeySource) || named(info.tokenSource) || named(info.email) || (named(info.subscriptionType) && info.subscriptionType !== "Claude API")) {
     return "subscription";
   }
   return null;
