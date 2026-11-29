@@ -52,18 +52,16 @@ import {
   pullRequestRefFromUrl,
   writePullRequests,
   type FollowingRun,
+  type HarnessBlock,
+  type HarnessFeeds,
+  type HarnessRunInput,
+  type HarnessRunOutcome,
+  type HarnessSteer,
+  type HarnessToolApprovalHook,
   type PullRequestCollection,
   type PullRequestFollower,
   harnessRunInputSchema,
   refuseUnacceptedAttachments,
-} from "@flow-state-dev/core/harness";
-import type {
-  HarnessRunOutcome,
-  HarnessBlock,
-  HarnessFeeds,
-  HarnessRunInput,
-  HarnessSteer,
-  HarnessToolApprovalHook,
 } from "@flow-state-dev/core/harness";
 import { withTimeout } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, StateRef } from "@flow-state-dev/core/types";
