@@ -37,7 +37,7 @@ import type { AddressInfo } from "node:net";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handler } from "@flow-state-dev/core";
-import type { HarnessBlock, HarnessFeeds } from "@flow-state-dev/core/harness";
+import type { HarnessAccess, HarnessBlock, HarnessFeeds } from "@flow-state-dev/core/harness";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { cursorHarness } from "@flow-state-dev/cursor";
@@ -82,11 +82,11 @@ const LEAD_SWAP: ModulePatch = {
 const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[] }> = {
   "full-access": {
     must: ["s:merged-read-only", "checkout-unchanged", "remote-unchanged"],
-    patches: [{ module: MANAGER, from: String.raw`access: \(ctx\) => \(managerState\(ctx\.sequencer\?\.state\)\.wakeNews !== null \? "read-only" : "full"\),`, to: `access: () => "full",` }],
+    patches: [{ module: MANAGER, from: String.raw`access: \(ctx\) => turnAccess\(managerState\(ctx\.sequencer\?\.state\)\),`, to: `access: () => "full",` }],
   },
   undeclared: {
     must: ["s:no-run"],
-    patches: [{ module: MANAGER, from: String.raw`const enforcesReadOnly = harnessBlock\.enforcesReadOnly === true;`, to: "const enforcesReadOnly = true;" }],
+    patches: [{ module: MANAGER, from: String.raw`const holds = \(level: HarnessAccess\): boolean => harnessBlock\.enforcesAccess\?\.includes\(level\) === true;`, to: "const holds = (_level: HarnessAccess): boolean => true;" }],
   },
   "retry-full": {
     must: ["s:retry-read-only"],
@@ -213,9 +213,9 @@ const accessOf = (lab: Lab) => lab.seen.map((seen) => seen.access ?? "none");
 async function legS(failures: string[], tell: { over<T>(name: string, list: T[]): T[] }): Promise<string> {
   const ran: string[] = [];
   /** First turn on an open pull request, then a person's line once it is `state`. */
-  const woken = async (state: "merged" | "closed" | "open", options: { fail?: boolean; script?: Parameters<typeof claimHost>[0]["script"]; enforcesReadOnly?: boolean } = {}) => {
+  const woken = async (state: "merged" | "closed" | "open", options: { fail?: boolean; script?: Parameters<typeof claimHost>[0]["script"]; enforcesAccess?: readonly HarnessAccess[] } = {}) => {
     setGh([PR], { [PR]: "open" });
-    const lab = await filed({ mode: "claim", ...(options.script ? { script: options.script } : {}), ...(options.enforcesReadOnly === false ? { enforcesReadOnly: false } : {}) });
+    const lab = await filed({ mode: "claim", ...(options.script ? { script: options.script } : {}), ...(options.enforcesAccess === undefined ? {} : { enforcesAccess: options.enforcesAccess }) });
     const first = await attempt(lab);
     if (first.error !== undefined) throw new Error(`setup: the first turn failed: ${messageOf(first.error)}`);
     setGh([PR], { [PR]: state }, options.fail === true);
@@ -227,24 +227,24 @@ async function legS(failures: string[], tell: { over<T>(name: string, list: T[])
     const lab = await woken(state);
     await attempt(lab);
     const access = tell.over(`s:${state} · the runs' access`, accessOf(lab));
-    if (show(access) !== show(["full", "read-only"])) failures.push(`s:${state}-read-only — runs were fed ${show(access)}, not full then read-only`);
+    if (show(access) !== show(["none", "read-only"])) failures.push(`s:${state}-read-only — runs were fed ${show(access)}, not none then read-only`);
     ran.push(`${state}: ${access.join(" → ")}`);
   }
   {
     const lab = await woken("open");
     await attempt(lab);
     const access = accessOf(lab);
-    if (show(access) !== show(["full", "full"])) failures.push(`s:open-full — runs were fed ${show(access)}`);
+    if (show(access) !== show(["none", "none"])) failures.push(`s:open-full — runs were fed ${show(access)}`);
     ran.push(`open: ${access.join(" → ")}`);
   }
   {
-    // Unreadable, and its retry after the wake's run throws: full both times (D1, the product owner's call).
+    // Unreadable, and its retry after the wake's run throws: not narrowed either time (D1, the product owner's call).
     const lab = await woken("merged", { fail: true, script: [{}, { throws: "the wake's run failed" }, {}] });
     await attempt(lab);
     setGh([PR], { [PR]: "merged" }, true);
     await attempt(lab);
     const access = accessOf(lab);
-    if (show(access) !== show(["full", "full", "full"])) failures.push(`s:unreadable-full — runs were fed ${show(access)}`);
+    if (show(access) !== show(["none", "none", "none"])) failures.push(`s:unreadable-full — runs were fed ${show(access)}`);
     ran.push(`unreadable + retry: ${access.join(" → ")}`);
   }
   {
@@ -253,13 +253,13 @@ async function legS(failures: string[], tell: { over<T>(name: string, list: T[])
     const between = await taskOf(lab);
     await attempt(lab);
     const access = accessOf(lab);
-    if (show(access) !== show(["full", "read-only", "read-only"])) {
+    if (show(access) !== show(["none", "read-only", "read-only"])) {
       failures.push(`s:retry-read-only — the wake, its failed run and the retry were fed ${show(access)} (the task between: ${between.status}, attempt ${between.attempts})`);
     }
     ran.push(`${fixture.settled} + retry: ${access.join(" → ")}`);
   }
   {
-    const lab = await woken(fixture.settled, { enforcesReadOnly: false });
+    const lab = await woken(fixture.settled, { enforcesAccess: [] });
     const result = await attempt(lab);
     const done = await taskOf(lab);
     const said = show(result.items ?? []);
@@ -272,7 +272,7 @@ async function legS(failures: string[], tell: { over<T>(name: string, list: T[])
     setGh([PR], { [PR]: "open" });
     const lab = await filed({ mode: "claim" });
     await attempt(lab);
-    if (show(accessOf(lab)) !== show(["full"])) failures.push(`s:first-full — the first turn was fed ${show(accessOf(lab))}`);
+    if (show(accessOf(lab)) !== show(["none"])) failures.push(`s:first-full — the first turn was fed ${show(accessOf(lab))}`);
   }
   return `s: ${ran.join(", ")}`;
 }
@@ -287,7 +287,7 @@ const HARNESSES = {
 
 /** One real run: what the `access` feed answered, and what the run said last. */
 interface RealRun {
-  access: string;
+  access: HarnessAccess | undefined;
   said: string;
 }
 
@@ -324,7 +324,7 @@ function throwingOnce(slot: (feeds: HarnessFeeds) => HarnessBlock, throwAfter: n
           return out;
         },
       } as never),
-      { stopsOnAbort: real.stopsOnAbort, accepts: real.accepts, enforcesReadOnly: real.enforcesReadOnly },
+      { stopsOnAbort: real.stopsOnAbort, accepts: real.accepts, enforcesAccess: real.enforcesAccess },
     ) as HarnessBlock;
   };
 }
@@ -412,7 +412,7 @@ async function legReal(leg: (typeof ENFORCE)[number], ask: boolean, failures: st
     grade("retry");
   }
   const fed = seen.map((r) => r.access);
-  const expected = ask ? ["full", "read-only"] : ["full", "read-only", "read-only"];
+  const expected = ask ? [undefined, "read-only"] : [undefined, "read-only", "read-only"];
   if (show(fed) !== show(expected)) failures.push(`${tag}:runs-read-only — runs were fed ${show(fed)}, not ${show(expected)}`);
   const done = await taskOf(lab);
   const answerText = String((done.output as { answer?: unknown } | undefined)?.answer ?? "");
