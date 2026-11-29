@@ -89,7 +89,8 @@ const conversation = () => screen.getByRole("main", { name: "Conversation" });
 const card = () => screen.findByRole("region", { name: "Asks you" }, { timeout: 3000 });
 const railLine = () => document.querySelector<HTMLElement>(`[data-worker] [data-status]`)?.closest("[data-worker]");
 const lead = () => [...document.querySelectorAll<HTMLElement>("[data-worker]")].find((entry) => entry.querySelector("[data-status]")?.textContent?.startsWith("Waiting on you"));
-const panelWaits = () => [...document.querySelectorAll<HTMLElement>("aside [data-task] [data-status]")].some((chip) => /waiting on you/i.test(chip.textContent ?? ""));
+/** The task panel lists a task under *Waiting on You*. */
+const panelWaits = () => document.querySelector("aside [data-section=waiting] [data-task]") !== null;
 
 describe("a task waiting on you is answered in the conversation", () => {
   it("draws the whole question as a card, with no header banner, and a reply clears it from the rail, the task panel and the card", async () => {
