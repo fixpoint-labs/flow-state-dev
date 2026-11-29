@@ -52,18 +52,18 @@ import {
   pullRequestRefFromUrl,
   writePullRequests,
   type FollowingRun,
+  type HarnessAccess,
+  type HarnessBlock,
+  type HarnessFeeds,
+  type HarnessRunInput,
+  type HarnessRunOutcome,
+  type HarnessSteer,
+  type HarnessToolApprovalHook,
   type PullRequestCollection,
   type PullRequestFollower,
   harnessRunInputSchema,
+  narrowestAccess,
   refuseUnacceptedAttachments,
-} from "@flow-state-dev/core/harness";
-import type {
-  HarnessRunOutcome,
-  HarnessBlock,
-  HarnessFeeds,
-  HarnessRunInput,
-  HarnessSteer,
-  HarnessToolApprovalHook,
 } from "@flow-state-dev/core/harness";
 import { withTimeout } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, StateRef } from "@flow-state-dev/core/types";
@@ -98,11 +98,14 @@ import {
   type TaskWorker,
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
+import { notHeldNote } from "./access-held";
 import {
   CHECKOUT_CLEANUP_TIMEOUT_MS,
   GIT_TIMEOUT_MS,
   HeldWorkMismatchError,
   WorkspaceRefusedError,
+  commitTurn,
+  readPullRequest,
   recordBranchPullRequests,
   WORKTREES,
   worktreeKey,
@@ -161,7 +164,7 @@ import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "./commits";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
-import type { ReviewDetail, ReviewPullRequest } from "./review-detail";
+import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
 import {
   MAX_APPROVAL_STEPS,
@@ -765,6 +768,14 @@ export interface ManagerOptions {
    * fails with. Default `"the harness"`.
    */
   harnessLabel?: string;
+  // FIX-2997.
+  /**
+   * The harness value's own level (`Harness.access`): every run is narrowed to
+   * at most it, whatever its place sets. Composed with the place's level and
+   * the turn's ask through `narrowestAccess`; it never widens a place.
+   * Absent: no narrowing.
+   */
+  harnessAccess?: HarnessAccess;
   /**
    * What each run's branch starts with: the app's own name for its runs, such
    * as `teammates/`, so a branch says which app cut it. Lower-case letters and
@@ -1117,8 +1128,9 @@ const managerStateSchema = z.object({
    * What the wake found when a person's words woke it and its pull requests had
    * merged or closed: the lead those words reach the run under, in place of the
    * one for a pull request still open. Non-null only when `wake` is, and the
-   * mark that this turn only answers (no review, no judge's verdict). `null` on
-   * any other turn.
+   * mark that this turn only answers (no review, no judge's verdict) and that
+   * its run is fed `read-only`. A retry of the turn restores it
+   * from the run record. `null` on any other turn.
    */
   wakeNews: z.string().nullable().default(null),
   // FIX-2086.
@@ -1225,6 +1237,9 @@ const managerStateSchema = z.object({
   remote: z.string().nullable().default(null),
   baseRef: z.string().nullable().default(null),
   baseCommit: z.string().nullable().default(null),
+  // BP-030.
+  /** The branch `baseRef` named when the run's branch was cut, off its record: what the base's tip is read from. */
+  baseBranch: z.string().nullable().default(null),
   // FIX-2782; BP-030.
   /**
    * The commit the checkout was on when this attempt provisioned it: where
@@ -1527,7 +1542,13 @@ function openPullRequestOf(open: ExistingPullRequest | null): ReviewPullRequest 
 
 // FIX-2920.
 /** The review's line for a pull request open from the branch that no accept on this task landed on yet. */
-function openPullRequestLine(open: ExistingPullRequest): string {
+function openPullRequestLine(open: ExistingPullRequest, tip: ExistingPullRequest["tip"] | null): string {
+  if (tip === "pushed") {
+    return `The run's work is already on pull request #${open.number}, open from ${open.branch}: ${open.url}. Nothing is left to push: accept to settle the task, and the pull request is where it lands.`;
+  }
+  if (tip === "diverged") {
+    return `Pull request #${open.number}, open from ${open.branch} (${open.url}), has commits the run's branch doesn't, so nothing is pushed to it: a push wouldn't fast-forward. Ask for changes to reconcile them, or accept without landing.`;
+  }
   return `Pull request #${open.number} is already open from ${open.branch}: ${open.url}. An accept that lands as a pull request puts the work on it; no second pull request is opened.`;
 }
 
@@ -1921,14 +1942,20 @@ function createManagerCapability(options: {
  * other way. A run with no repository, or with no checkout yet, has no branch
  * to check. Never throws: a missing or signed-out `gh` is a status note.
  */
-async function checkBranchPullRequests(ctx: ManagerContext, worktree?: string | null): Promise<void> {
+async function checkBranchPullRequests(ctx: ManagerContext, host: WorkspaceHost, worktree?: string | null): Promise<void> {
   // Read raw, not through `managerState`: a run that failed before its checkout has none, and that is not an error here.
   const state = ctx.sequencer?.state;
   if (state?.workspacePath == null || state.branch == null || !existsSync(state.workspacePath)) return;
   const worktrees = worktreesOf(ctx);
+  // The repository the host pinned for the run's base: `gh` is told it, and never reads the run's checkout.
+  // A host that rejects is a host with no pinned repository: this check never throws.
+  const repository = await host
+    .pullRequestRepository?.({ cwd: state.workspacePath, baseRef: state.baseRef ?? null, remote: state.remote ?? null })
+    .catch(() => undefined);
   const result = await recordBranchPullRequests(ctx, {
     cwd: state.workspacePath,
     branches: [state.branch],
+    ...(repository === undefined ? {} : { repository }),
     openedSince: state.openedAt ?? undefined,
     // The whole check, however many branches, inside the one network-call bound the drain budget reserves.
     timeoutMs: NETWORK_CALL_TIMEOUT_MS,
@@ -1973,6 +2000,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     workspace,
     runTimeoutMs,
     harnessLabel,
+    harnessAccess,
     harness,
     uses: hostUses,
     name = "harness-manager",
@@ -2258,6 +2286,26 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       );
     }
     return board;
+  };
+
+  /**
+   * Say on the task which phase of the run this is (*Preparing worktree…*,
+   * *Checking the work…*, *Judge reviewing…*), through the same fenced
+   * `reportProgress` the harness step's notes take, so a replaced attempt's
+   * note declines. A reading, never part of the work: a failure only warns.
+   * Each phase writes once, so the row is written a bounded number of times.
+   */
+  const notePhase = async (ctx: ManagerContext, statusNote: string): Promise<void> => {
+    try {
+      const state = ctx.sequencer?.state;
+      const claim = state?.ticket ?? null;
+      const taskId = managerState(state).taskId;
+      if (claim === null || taskId === null) return;
+      const board = await runBoard(ctx);
+      await board.reportProgress?.(taskId, { statusNote }, { claim });
+    } catch (error) {
+      console.warn(`[harness-manager] noting the run's phase failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
   /**
@@ -2765,6 +2813,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         remote: recorded?.remote ?? null,
         baseRef: recorded?.baseRef ?? null,
         baseCommit: recorded?.baseCommit ?? null,
+        baseBranch: recorded?.baseBranch ?? null,
         filesOnly: recorded?.filesOnly ?? null,
       };
       await ctx.sequencer!.patchState({
@@ -2960,6 +3009,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     uses: [managerCapability, ...(guardedUses ?? [])],
     execute: async (input, ctx): Promise<HarnessRunInput> => {
       const state = managerState(ctx.sequencer?.state);
+      // First, so a retried task never shows its last attempt's note while this one provisions.
+      await notePhase(ctx, "Preparing worktree…");
       // FIX-2522; FIX-2519. The brief's files go to every run of the task, so
       // a re-run sees what the first run saw. A harness that declares what it
       // takes refuses any other type itself, by name, before its run starts;
@@ -3068,6 +3119,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
+      // FIX-2997: the turn's level is known once the place is; a level the harness doesn't hold gets no run.
+      const level = turnAccess(managerState(ctx.sequencer?.state));
+      if (level !== undefined && !holds(level)) throw runRefused(ctx, notHeldNote("task", level, harnessLabel));
       // A checkout rebuilt or started over on another machine has no vendor
       // conversation to continue: that lives on the machine it ran on.
       if (place.origin === "held" || place.origin === "base") {
@@ -3086,6 +3140,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 remote: place.repo.remote,
                 baseRef: place.repo.baseRef ?? null,
                 baseCommit: place.repo.baseCommit ?? null,
+                baseBranch: place.repo.baseBranch ?? null,
               }
             : { filesOnly: true };
         await fenced(
@@ -3121,8 +3176,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           : await readIssueSpecSection(place.cwd, state.trackerIssue, specOptions);
       const briefed = specSection === undefined ? withRestored : `${specSection}\n\n${withRestored}`;
       const withSteers = steers.length === 0 ? briefed : `${briefed}\n\n${renderSteers(steers, STEERS_IN_BRIEF)}`;
+      const briefPrompt = news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`;
       return {
-        prompt: news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`,
+        // A contained run can't commit, and is told so before anything else.
+        prompt: level === "contained" ? `${CONTAINED_LEAD}\n\n${briefPrompt}` : briefPrompt,
         ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
       };
     },
@@ -3181,6 +3238,29 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * bookkeeping. A fourth outcome here would be a second answer to a question
    * the board already answers.
    */
+  // FIX-2997 D1.
+  /**
+   * Commit what a contained turn changed in its checkout, as the host
+   * (`commitTurn`): one commit for a turn that changed files, none for one
+   * that didn't, named for the task. A checkout the host can't commit in
+   * safely (its `.git` file moved, no git directory recorded) refuses the run,
+   * with the reason, and its changes stay in the checkout.
+   */
+  // A files-only place has no repository to commit to: its turn's changes stay as files, uncommitted.
+  const commitContainedTurn = async (ctx: ManagerContext, state: ManagerState): Promise<void> => {
+    if (state.place?.repo === undefined || state.filesOnly === true) return;
+    const message =
+      `${state.issue ?? "Task"}: turn ${state.attempt ?? 1} of task ${state.taskId ?? "?"}\n\n` +
+      "Committed by the host: the run was contained to its checkout, so it couldn't commit.";
+    try {
+      const made = await commitTurn(state.place, { message });
+      if (made.commit !== null) ctx.emit.status(`The host committed this turn's changes (${made.commit.slice(0, 12)}).`, { transient: false });
+    } catch (cause) {
+      if (cause instanceof WorkspaceRefusedError) throw runRefused(ctx, refusedMessage("host", cause));
+      throw cause;
+    }
+  };
+
   const decide = handler({
     name: "harness-manager-decide",
     // **The NEUTRAL contract's fields, and no vendor field at all.** This used
@@ -3221,8 +3301,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const state = managerState(ctx.sequencer?.state);
       const identity = identityOf(ctx, state);
       const succeeded = handle.status === "completed";
+      // FIX-2997 D1: a contained run can't commit, so its turn's changes are committed here, before anything reads them.
+      if (turnAccess(state) === "contained") await commitContainedTurn(ctx, state);
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-      await checkBranchPullRequests(ctx, await recordRunCheckout(ctx));
+      await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
       /**
        * The cut every read below starts from, resolved once per settle
@@ -3239,7 +3321,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           state.filesOnly === true || host.baseTip === undefined
             ? Promise.resolve(state.baseCommit ?? null)
             : Promise.resolve()
-                .then(() => host.baseTip!({ cwd: state.workspacePath, baseRef: state.baseRef }))
+                // The branch the base named at the cut: a base named only as `HEAD` has no tip of its own.
+                .then(() => host.baseTip!({ cwd: state.workspacePath, baseRef: state.baseBranch ?? state.baseRef }))
                 .then(
                   (tip) => effectiveCut(state.workspacePath, state.baseCommit ?? null, tip ?? null),
                   () => state.baseCommit ?? null,
@@ -3391,6 +3474,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // aborts, and the lease is let go only once the check has stopped or
         // the grace has passed. A check that honours the signal (`commandCheck`)
         // kills its running command and starts none after it.
+        // The harness step's notes stopped with it; until the check ends, the task says it is being checked.
+        await notePhase(ctx, "Checking the work…");
         const stopCheck = new AbortController();
         const checking = Promise.resolve().then(() =>
           runMode.doneWhen.check({
@@ -3474,6 +3559,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 diff: diff?.verified === true ? diff : null,
               }
             : null;
+          // The judge step runs next on exactly this input: the task says so while it reads.
+          if (judgeInput !== null) await notePhase(ctx, "Judge reviewing…");
           return keep("complete", commits, judgeInput, verdict.checks ?? null, diff);
         }
       }
@@ -3575,7 +3662,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       await saveKeptFiles(ctx).catch(() => undefined);
       // A failed run's pull requests are still its own.
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-      await checkBranchPullRequests(ctx, await recordRunCheckout(ctx));
+      await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
       const reason = error instanceof Error ? error.message : String(error);
       const state = ctx.sequencer?.state;
@@ -3667,6 +3754,21 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * rather than a convention this manager keeps: a resolver is handed the
    * context alone, so the caller's prompt is not reachable from here at all.
    */
+  // FIX-2900, FIX-2997.
+  /**
+   * The level this turn's run is fed: the narrowest of the place's level (as
+   * its provision recorded it; a record from before levels reads as none), the
+   * harness value's own, and the turn's ask: read-only on the turn a user's
+   * words woke after its pull requests merged or closed, as the wake found and
+   * the run record keeps for a retry; full on every other turn, which narrows
+   * nothing. `undefined` feeds the harness nothing: its own options.
+   * Invariant: `wakeNews` is set only on that settled-pull-request path.
+   */
+  const turnAccess = (state: Readonly<Record<string, unknown>>): HarnessAccess | undefined => {
+    const { place, wakeNews } = state as Partial<Pick<ManagerState, "place" | "wakeNews">>;
+    return narrowestAccess(place?.access, harnessAccess, wakeNews != null ? "read-only" : "full");
+  };
+
   const harnessBlock = harness({
     // The run edits ITS checkout, and the record of what it touched is keyed
     // there too.
@@ -3723,6 +3825,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const note = progressNoteOf(activity);
       if (note !== null) progressNotes.get(ctx.request.identity.id)?.report(note);
     },
+    // FIX-2900, FIX-2997: the turn's level (`turnAccess`), from the place and never from the prompt.
+    access: (ctx) => turnAccess(managerState(ctx.sequencer?.state)),
     // Each call the harness asks about (FIX-2389): one a grant of this try
     // covers runs; any other is held, and the step is stopped for it.
     ...(approveTools ? { onToolApproval: askAboutToolCall } : {}),
@@ -3730,6 +3834,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   // FIX-2312.
   /** The host's word, else what the harness declares. */
   const stopsOnAbort = options.stopsOnAbort ?? harnessBlock.stopsOnAbort === true;
+  // FIX-2900, FIX-2997.
+  /** The harness's word that it holds a run fed `level`: without it, such a turn runs no harness. */
+  const holds = (level: HarnessAccess): boolean => harnessBlock.enforcesAccess?.includes(level) === true;
 
   // FIX-2290.
   /**
@@ -3909,8 +4016,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * first. Merged or closed, with only outside news on the wake (the pull
    * request's own delivery, a deadline), settles the task here, with no harness
    * run, by ending the chain on {@link SettledOnPullRequests}. Words a person
-   * sent always run, led by what became of the pull requests, and
-   * the settle after the run ends the task. Open or unreadable goes on, and the
+   * sent run, led by what became of the pull requests, with the harness fed
+   * `read-only`, and the settle after the run ends the task; a
+   * harness that doesn't list `read-only` in `enforcesAccess` gets no run, and the task
+   * settles with a note. A retry of that turn reads what the wake found back
+   * from the run record. Open or unreadable goes on, and the
    * wake's words reach the run as its brief. A pass-through
    * unless `awaitPullRequests` is on and this turn is that wake: the row's
    * newest external wait is answered, by a steer this attempt has not taken.
@@ -3927,27 +4037,43 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const state = managerState(ctx.sequencer?.state);
       const recorded = await readRunRecord(ctx, state.topic!);
       const wait = row === undefined ? undefined : wokenWait(row);
-      // Each wait is woken once: a later turn of the task (a retry, a question's answer) is not its wake.
-      if (wait === undefined || recorded?.wokeFor === wait.id) return;
-      await fenced(writeRunRecord(ctx, identityOf(ctx, state), { wokeFor: wait.id }), "the wake was recorded");
+      if (wait === undefined) return;
+      // Each wait is woken once: a later turn of the task (a retry) is not its wake. FIX-2900: it keeps what
+      // the wake found, read back from the record since its own state starts empty, so the woken words stay
+      // under the wake's lead and a turn the wake made read-only stays read-only. A record from before the
+      // finding was kept reads as full access (BP-030).
+      if (recorded?.wokeFor === wait.id) {
+        await ctx.sequencer!.patchState({ wake: wait.id, wakeNews: recorded.wakeNews ?? null });
+        return;
+      }
       await ctx.sequencer!.patchState({ wake: wait.id });
+      /** Records the wake and what it found, in one write: a retry reads both back. */
+      const woke = (wakeNews: string | null) =>
+        fenced(writeRunRecord(ctx, identityOf(ctx, state), { wokeFor: wait.id, wakeNews }), "the wake was recorded");
       const keys = wait.source.closedBy.flatMap((releaser) =>
         releaser.by === "event" && releaser.event === PULL_REQUEST_EVENT ? [releaser.key] : [],
       );
       const prs = await waitedPullRequests(ctx, keys);
-      if (prs.length === 0) return;
+      if (prs.length === 0) {
+        await woke(null);
+        return;
+      }
       const kept = recorded?.waitOutput;
       const parsed = kept != null && kept.attempt === state.attempt ? managerOutputSchema.safeParse(kept.output) : undefined;
       const output: ManagerOutput = parsed?.success === true ? parsed.data : outputWithoutRun(state);
       const reads = await readTaskPullRequests(ctx, prs);
-      // Open, or unreadable: the wake's words run, and the run's end comes back to the settle's read.
+      // Open, or unreadable: the wake's words run, with full access, and the run's end comes back to the settle's read.
       if ("unreadable" in reads) {
+        await woke(null);
         ctx.emit.status(`The task's pull request couldn't be read from GitHub, so its message goes to the run: ${reads.unreadable}`, {
           transient: false,
         });
         return;
       }
-      if (pullRequestsVerdict(reads.read) === "hold") return;
+      if (pullRequestsVerdict(reads.read) === "hold") {
+        await woke(null);
+        return;
+      }
       // FIX-2884.
       // Words a person sent, or the filer on their behalf, always reach the run, told what became of the pull
       // requests; the settle after it reads them again and ends the task. Only news from outside (the pull
@@ -3957,9 +4083,16 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const take = await takeSteersFor(ctx, `pull-request-wake:${ctx.request.identity.id}`, ctx.request.identity.id, () => []);
       const now = await committedRow(ctx);
       if (personSpokeOnWake(now === undefined ? undefined : answerOf(now, wait.id), take?.taken ?? [])) {
-        await ctx.sequencer!.patchState({ wakeNews: settledPullRequestNews(reads.read) });
-        return;
+        // FIX-2900 D1: that run is read-only, so a harness that can't hold one there gets no run.
+        if (holds("read-only")) {
+          const wakeNews = settledPullRequestNews(reads.read);
+          await woke(wakeNews);
+          await ctx.sequencer!.patchState({ wakeNews });
+          return;
+        }
+        ctx.emit.status(NOT_READ_ONLY_NOTE, { transient: false });
       }
+      await woke(null);
       throw new SettledOnPullRequests(await settleOnPullRequests(ctx, prs, output, { reads }));
     },
   });
@@ -4150,7 +4283,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // The pull request the review names for a user's `pull-request` accept (FIX-2920): it goes only
       // there, so it never opens a second one the card didn't offer; one closed since is dropped, and asked again.
       let named = probed.notOurs;
-      let lands: LandHow[] = onPullRequest === null ? ways : ["pull-request"];
+      // **A pull request that already holds the branch's tip, or has commits it lacks, takes no push.**
+      // The run pushed its work itself, so a push would do nothing; or the head moved on without it, so a
+      // push wouldn't fast-forward. Neither is offered, and nothing is pushed unasked: the person accepts
+      // without landing (the pull request is where the work lands) or asks for changes. A local merge is
+      // not offered either: it would land the work beside the pull request it is under review on.
+      const openTip = (onPullRequest ?? named)?.tip ?? null;
+      if (onPullRequest !== null && openTip === "diverged") {
+        named = onPullRequest;
+        onPullRequest = null;
+      }
+      const noPush = named !== null && (openTip === "pushed" || openTip === "diverged");
+      let lands: LandHow[] = onPullRequest !== null ? ["pull-request"] : noPush ? [] : ways;
       // **Where a person looks at the work** (FIX-2782): the task's recorded pull requests, as the settle
       // reads them, and the one open from its branch, whoever opened it (FIX-2920); each once. Read once, as the ways are.
       // Only shown on the card: a failed read shows none rather than failing the review.
@@ -4167,6 +4311,30 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       };
       const pullRequests =
         ctx.runOnce === undefined ? await readPullRequests() : await ctx.runOnce(`review:pull-requests:${state.steerSteps ?? 0}`, readPullRequests);
+      // A branch-open target is host-verified. A recorded URL is tool output: it cannot choose where
+      // authenticated gh runs, and must match the checkout's PR and branch before it can affect landing.
+      const readWorkPullRequest = async (): Promise<ReviewWorkPullRequest | null> => {
+        const target = onPullRequest ?? named;
+        const on = target ?? pullRequests.at(-1) ?? null;
+        const ref = on === null ? null : pullRequestRefFromUrl(on.url);
+        const branch = target?.branch ?? state.branch;
+        if (ref === null || state.workspacePath == null || branch == null) return null;
+        try {
+          const now = await readPullRequest({
+            cwd: state.workspacePath,
+            number: ref.number,
+            // Only a target the workspace host resolved from its pinned remote may name a repository.
+            ...(target === null ? {} : { repository: `${ref.owner}/${ref.name}`, host: ref.host }),
+            timeoutMs: NETWORK_CALL_TIMEOUT_MS,
+          });
+          if (pullRequestRefFromUrl(now.url ?? "")?.url !== ref.url || (target === null && now.branch !== branch)) return null;
+          return { number: ref.number, url: ref.url, state: now.merged ? "merged" : now.state };
+        } catch {
+          return target === null ? null : { number: ref.number, url: ref.url, state: null };
+        }
+      };
+      let workPullRequest =
+        ctx.runOnce === undefined ? await readWorkPullRequest() : await ctx.runOnce(`review:work-pull-request:${state.steerSteps ?? 0}`, readWorkPullRequest);
       // This round's commits, read by `decide`; `null` when the round is the whole branch, or added
       // nothing, so the card falls back to the branch's commits rather than an empty list.
       const thisRound = decision.round?.verified === true && decision.round.count > 0 ? { commits: decision.round.count, subjects: decision.round.subjects } : null;
@@ -4201,7 +4369,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               (onPullRequest !== null
                 ? `${onPullRequestLine(onPullRequest)}\n\n`
                 : named !== null
-                  ? `${openPullRequestLine(named)}\n\n`
+                  ? `${openPullRequestLine(named, openTip)}\n\n`
                   : "") +
               reviewPrompt(changes, decision.output.branch, read, decision.diff ?? null, decision.checks ?? null, {
                 goal: state.goal ?? null,
@@ -4221,7 +4389,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               removed: decision.diff?.verified === true ? decision.diff.removed : null,
               judge: read,
               checks: decision.checks ?? null,
-              lands,
+              // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
+              // that isn't merged or closed (an unread state keeps it); whether that push adds anything is `openPullRequestTip`'s.
+              lands: lands.filter((land) => land !== "pull-request" || workPullRequest === null || (
+                (onPullRequest ?? named)?.url === workPullRequest.url &&
+                workPullRequest.state !== "merged" && workPullRequest.state !== "closed"
+              )),
               landFailed: failed,
               // Every try of the last landing, oldest first (FIX-2658).
               landAttempts: attempts,
@@ -4231,6 +4404,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               pullRequests,
               // The pull request a `pull-request` accept puts the work on, rather than opening one (FIX-2920).
               openPullRequest: openPullRequestOf(onPullRequest ?? named),
+              // Whether that pull request already holds the work, so the card offers no push that would do nothing.
+              openPullRequestTip: (onPullRequest ?? named) === null ? null : openTip,
+              pullRequest: workPullRequest,
               round: thisRound,
               // The review card reads these fields through reviewDetail: the type keeps writer and reader in step.
             } satisfies ReviewDetail & Record<string, unknown>,
@@ -4261,6 +4437,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           // Once per round, so a resume that runs this again doesn't push or merge twice.
           const outcome = await landOnce(ctx, state, decision, read, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
           if ("error" in outcome) {
+            if ((unasked || onNamed) && outcome.reason === "pull-request-gone") workPullRequest = null;
             // The pull request the review named closed since: asked again without it, so an accept may open one.
             if (onNamed && outcome.reason === "pull-request-gone") named = null;
             // Closed or merged since it was found: the person is offered every way, as without one.
@@ -5290,9 +5467,23 @@ function settledPullRequestNews(read: readonly PullRequestRead[]): string {
   );
   return (
     `${each.join(" ")} Your checkout and your earlier work are as you left them. Answer the message below. ` +
-    "Push nothing to a merged or closed pull request's branch: if the message asks for more changes, say they need a new task:"
+    "Your tools are read-only this turn: you can read the checkout, but you can't change a file, run a command " +
+    "that changes anything, or push. If the message asks for more changes, say they need a new task:"
   );
 }
+
+// FIX-2997.
+/** The lead a contained run's brief opens with: it writes only its checkout, and the host commits for it. */
+const CONTAINED_LEAD =
+  "You are contained to your checkout: you can change files inside it, and nothing outside it. " +
+  "You can't commit, since git's own directory is outside the checkout, so don't run `git commit`: " +
+  "the host commits your changes when your turn ends.";
+
+// FIX-2900.
+/** The note a person's words on a merged or closed pull request get when the harness can't run read-only there. */
+const NOT_READ_ONLY_NOTE =
+  "This task's harness can't answer once its work is done, because it can't keep a run read-only. " +
+  "To change the work, start a new task.";
 
 /** The lead the step after a stop for a steer opens with. */
 const STOPPED_LEAD =

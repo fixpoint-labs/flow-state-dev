@@ -113,6 +113,7 @@ import {
   OBSERVED_PULL_REQUESTS,
   harnessFailureKind,
   harnessSteering,
+  narrowestAccess,
   observedPullRequestsCollection,
   refuseUnacceptedAttachments,
   type HarnessSteering,
@@ -122,6 +123,7 @@ import { requestSpendView } from "@flow-state-dev/orchestration/internal";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type {
+  HarnessAccess,
   HarnessBlock,
   HarnessFeeds,
   HarnessResolver,
@@ -144,7 +146,7 @@ import {
   type WorktreeOwner,
   type WorktreeRecording,
 } from "@flow-state-dev/workspace";
-import { headCommit, readRunChanges, runChangesSchema } from "./commits";
+import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "./commits";
 import { z } from "zod";
 import {
   assertCommandCheckOptions,
@@ -154,6 +156,7 @@ import {
   type CommandCheckOptions,
 } from "./command-check";
 import { worktreesOf } from "./workspace";
+import { notHeldNote } from "./access-held";
 import { assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops, type RunStops } from "./run-stops";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
@@ -207,6 +210,15 @@ export const harnessTurnRecordSchema = z.object({
   base: z.string().nullable().default(null),
   /** The commit the checkout was on when the turn ended: where its changes end. `null` while it runs. */
   head: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The newest commit of the base branch the turn merged in, read at its end
+   * against the host's base tip (`HarnessSessionWorkspace.baseTip`), so its
+   * changes leave out what the merge brought. `null` on a turn that merged
+   * none, for a host that can't say where its base is, and on a turn recorded
+   * before this field.
+   */
+  mergedBase: z.string().nullable().default(null),
   /** The checks `verify` ran when the turn ended, in order; `null` when none ran. */
   checks: z.array(commandCheckResultSchema).nullable().default(null),
   /**
@@ -352,6 +364,24 @@ export interface HarnessSessionProvisioned {
   readonly worktree?: string;
   /** What the host's setup command came to, when this provision ran it (`WorkspacePlace.setup`). */
   readonly setup?: PlaceSetup;
+  /**
+   * How far a run in the place reaches (`WorkspacePlace.access`): the level the
+   * turn's harness is fed. Absent or `null`, the harness is fed none and keeps
+   * its own options.
+   */
+  readonly access?: HarnessAccess | null;
+}
+
+/** What `HarnessSessionWorkspace.attach` recorded, when it says more than the row's key. */
+export interface HarnessSessionAttached {
+  /** The key of the owner's worktree, as `attach` recorded it. */
+  readonly worktree: string;
+  /**
+   * How far a run in the owner's place reaches: the level the attached turn's
+   * harness is fed, as `HarnessSessionProvisioned.access`. Absent or `null`,
+   * the harness is fed none.
+   */
+  readonly access?: HarnessAccess | null;
 }
 
 /** Where the host's sessions work. Each call is one session's, keyed on its place. */
@@ -371,6 +401,14 @@ export interface HarnessSessionWorkspace {
    */
   branch(place: HarnessSessionPlace): string | null;
   /**
+   * The GitHub repository (`host/owner/name`) the turn-end check asks about
+   * the branch: the one the host pinned for the session's checkout
+   * (`WorkspaceHost.pullRequestRepository`), never read from the checkout,
+   * which the run can configure. Optional: without it, or with `undefined`,
+   * the check is skipped with a note.
+   */
+  pullRequestRepository?(place: HarnessSessionPlace): Promise<string | undefined>;
+  /**
    * Remove the session's worktree, and with `deleteBranch` its branch, through
    * the host's one removal path (`WorkspaceHost.remove`). Optional: without
    * it, `removeWorktree` is refused.
@@ -381,16 +419,53 @@ export interface HarnessSessionWorkspace {
   ): Promise<{ branchDeleted: boolean }>;
   /**
    * Record that `session` works in `owner`'s worktree (`WorkspaceHost.attach`),
-   * returning the row's key, or `null` when it has none. Optional: without it,
-   * an attached session records no row key.
+   * returning the row's key, or `null` when it has none. Return
+   * `{ worktree, access }` to feed the attached turn the owner's place level,
+   * as `provision` does; a bare key feeds none. Optional: without it, an
+   * attaching start is refused.
    */
-  attach?(owner: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by: WorktreeOwner }): Promise<string | null>;
+  attach?(
+    owner: HarnessSessionPlace,
+    request: { worktrees: WorktreeCollection; by: WorktreeOwner },
+  ): Promise<string | HarnessSessionAttached | null>;
   /**
    * Read the worktree at a turn's end and write its branch and commit count to
    * its row (`WorkspaceHost.recordCheckout`). Optional: without it, the row
    * keeps what provision wrote.
    */
   recordCheckout?(place: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by?: WorktreeOwner }): Promise<unknown>;
+  /**
+   * The commit the session's base branch is at now, from a source the run
+   * can't move (`WorkspaceHost.baseTip`), or `undefined` when the host can't
+   * say. Read when a turn ends, so a turn that merged the base in reads as
+   * only its own changes. Optional: without it, a turn's changes are
+   * everything between the commits it started and ended on.
+   */
+  baseTip?(place: HarnessSessionPlace): Promise<string | undefined>;
+}
+
+/** The longest a host's base tip read may hold up a turn's end. */
+const BASE_TIP_TIMEOUT_MS = 30_000;
+
+/**
+ * The host's base tip for `place` (`HarnessSessionWorkspace.baseTip`), or
+ * `undefined` for a host without one. A host that can't say, throws, rejects,
+ * or takes longer than {@link BASE_TIP_TIMEOUT_MS} leaves the turn's changes
+ * read from its start, and never fails or holds the turn.
+ */
+async function readBaseTip(workspace: HarnessSessionWorkspace, place: HarnessSessionPlace): Promise<string | undefined> {
+  if (workspace.baseTip === undefined) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, BASE_TIP_TIMEOUT_MS, undefined);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(() => workspace.baseTip!(place)), timeout]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The session a start attaches to, when it attaches (`{ worktreeOf }`). */
@@ -615,6 +690,7 @@ export function harnessSessionFeeds(
   steering: HarnessSteering = harnessSteering(),
   inUse?: Map<string, LockLease>,
   attachedHeads: Map<string, string | null> = new Map(),
+  levels?: Map<string, HarnessAccess | null>,
 ): HarnessFeeds {
   return {
     onSteerable: (steer, ctx) => steering.onSteerable(steer, ctx),
@@ -644,11 +720,14 @@ export function harnessSessionFeeds(
         // the user's own list: attaching succeeds only on a row in it. A host
         // that keeps no rows can't say, and is refused.
         const worktrees = worktreesOf(ctx);
-        const worktree =
+        const attached =
           worktrees === undefined || workspace.attach === undefined
             ? null
             : await workspace.attach(workPlaceOf(kind, ctx), { worktrees, by: { kind: "session", id: ctx.session.identity.id } });
-        if (worktree === null) throw new Error(HARNESS_SESSION_ATTACH_NOT_YOURS);
+        if (attached === null) throw new Error(HARNESS_SESSION_ATTACH_NOT_YOURS);
+        const { worktree, access }: HarnessSessionAttached = typeof attached === "string" ? { worktree: attached } : attached;
+        // FIX-2997: the owner's place level, for this turn's `access` feed.
+        levels?.set(requestId, access ?? null);
         if (inUse !== undefined && !inUse.has(requestId)) inUse.set(requestId, await occupyWorktree(path, { owner: requestId, signal: ctx.signal }));
         // Read once the owner's turn has let go, so it is the branch this turn starts on.
         const branch = await checkedOutBranch(path);
@@ -683,6 +762,8 @@ export function harnessSessionFeeds(
           : {}),
       });
       const made: HarnessSessionProvisioned = typeof provisioned === "string" ? { path: provisioned } : provisioned;
+      // FIX-2997: the place's level, for this turn's `access` feed.
+      levels?.set(requestId, made.access ?? null);
       if (made.setup !== undefined) {
         await recordSetup(
           made.setup.status === "done" ? { state: "done", tail: null } : { state: "failed", tail: made.setup.tail },
@@ -752,7 +833,9 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     options.harnessLabel,
     resolveRunCap("harnessSessionFlow's turnTimeoutMs", options.turnTimeoutMs),
   );
-  const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads);
+  // FIX-2997. Each turn's place level, by request id, as its provision recorded it; gone with the turn's directory.
+  const levels = new Map<string, HarnessAccess | null>();
+  const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads, levels);
   // One working directory per turn, by request id: the turn's brief and its harness both ask
   // for it, and the workspace is set up once (a setup command runs once). A request for the
   // directory that is rejected isn't kept, so the next ask tries again. A setup command that
@@ -770,6 +853,16 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       turnCwds.set(requestId, made);
       made.catch(() => turnCwds.delete(requestId));
       return made;
+    },
+    // FIX-2997. The place's level, read once the turn's directory is provisioned. A level the
+    // harness doesn't list refuses the turn before the harness runs.
+    access: async (ctx) => {
+      await feeds.cwd!(ctx);
+      const level = narrowestAccess(levels.get(ctx.request.identity.id));
+      if (level !== undefined && agent.enforcesAccess?.includes(level) !== true) {
+        throw new Error(notHeldNote("session", level, options.harnessLabel));
+      }
+      return level;
     },
   };
   // The approval feed, its stop and the calls it held, kept per request.
@@ -912,9 +1005,11 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
         const cwd = options.workspace.locate(place);
         if (!existsSync(cwd)) return;
         // Only what was opened since the turn began: a branch the agent switched to may hold older pull requests.
+        const repository = await options.workspace.pullRequestRepository?.(place).catch(() => undefined);
         const result = await recordBranchPullRequests(ctx, {
           cwd,
           branches: [branch],
+          ...(repository === undefined ? {} : { repository }),
           openedSince: turnRecord.at ?? undefined,
           ...(key !== null && worktrees !== undefined
             ? {
@@ -933,6 +1028,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       } finally {
         // The turn is done with its worktree, however it ended.
         turnCwds.delete(requestId);
+        levels.delete(requestId);
         const lease = inUse.get(requestId);
         if (lease !== undefined) {
           inUse.delete(requestId);
@@ -954,7 +1050,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     if (!existsSync(cwd)) return;
     const head = await headCommit(cwd);
     if (head === null) return;
-    await ctx.session.atomicState((state) => withTurn(state, requestId, (record) => ({ ...record, head })));
+    const base = ctx.session.state.turns![requestId]!.base!;
+    const tip = await readBaseTip(options.workspace, workPlaceOf(options.kind, ctx));
+    const mergedBase = await mergedBaseOf(cwd, base, head, tip ?? null);
+    await ctx.session.atomicState((state) => withTurn(state, requestId, (record) => ({ ...record, head, mergedBase })));
   }
   const recordTurnHead = sessionHandler({
     name: "record-turn-head",
@@ -1011,10 +1110,14 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       // A turn that never reached a git checkout has no base: an unverified, empty answer.
       // `== null`: a turn recorded before these fields has neither, and reads unverified (BP-030).
       const base = record.base ?? null;
+      const checkout = existsSync(cwd) ? cwd : "";
+      // From the commit the turn started on, with the base it merged in merged into it: what that merge brought isn't the turn's.
+      const from = base === null || record.mergedBase == null ? undefined : await turnDiffStart(checkout, base, record.mergedBase);
       // With a base commit the read uses it alone; the ref only has to be non-null (`resolveBases`).
-      return readRunChanges(existsSync(cwd) ? cwd : "", base === null ? null : "HEAD", base, {
+      return readRunChanges(checkout, base === null ? null : "HEAD", base, {
         // From the commit the turn started on, exactly: a turn that amended the last one's commit is still only its own work.
         exactBase: true,
+        ...(from !== undefined ? { from } : {}),
         ...(record.head != null ? { head: record.head } : {}),
         ...(input.path !== undefined ? { path: input.path } : {}),
       });

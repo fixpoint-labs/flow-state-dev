@@ -29,7 +29,7 @@
  * Every failure is a `WorkspaceRefusedError` whose message says what
  * happened and, where there is one, what clears it.
  */
-import { pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
+import { GH_TOKEN_CREDENTIAL_HELPER, pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { childEnv, HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
@@ -65,8 +65,11 @@ export interface LandTarget {
    * The commit the run's branch was cut at. When the run's branch is gone
    * (the run renamed it, or moved its work to a branch of its own), the
    * branch the checkout has checked out is landed instead, but only when it
-   * holds commits over this one, and no pull request open from it is someone
-   * else's (see {@link ownPullRequests}). Absent: a gone branch is refused.
+   * holds commits over this one, no pull request open from it is someone
+   * else's (see {@link ownPullRequests}), and, with none of the run's open
+   * from it, the remote doesn't have it yet. A merge takes it only when the
+   * run's branch was renamed to it in the run's checkout, and refuses it
+   * `moved-branch` otherwise. Absent: a gone branch is refused.
    */
   readonly baseCommit?: string | null;
   /**
@@ -166,6 +169,8 @@ export interface LandHost {
    * URL names, or `undefined` when it names none. Default {@link repoOf}.
    */
   readonly pullRequestRepo?: (url: string) => string | undefined;
+  /** The GitHub account a pull request is pushed and opened as: `LocalWorkspaceHostOptions.pullRequestsAs`. */
+  readonly pullRequestsAs?: { readonly token: string };
 }
 
 /**
@@ -186,6 +191,23 @@ export async function landWays(host: LandHost, target: LandTarget): Promise<Arra
   }
 }
 
+/**
+ * The GitHub repository (`host/owner/name`) a run's base lands in: the one
+ * its pinned remote's URL names, read the way {@link landRun} reads it, so
+ * `gh` can be told the repository instead of reading it from a checkout the
+ * run can configure. `undefined` when there is none or it can't be read.
+ * Never throws.
+ */
+export async function pullRequestRepository(host: LandHost, target: Pick<LandTarget, "baseRef">): Promise<string | undefined> {
+  const git = async (cwd: string, args: string[]) =>
+    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: host.env, pass: HOST_GIT_PASS })).stdout.trim();
+  try {
+    return (await pullRequestPlace(git, host, target.baseRef)).repo;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The pull request already open from a run's branch, as {@link existingPullRequest} finds it. */
 export interface ExistingPullRequest {
   /** The pull request's web link. */
@@ -193,7 +215,19 @@ export interface ExistingPullRequest {
   readonly number: number;
   /** The branch it is open from: the run's own, or the one its checkout is on (see `LandTarget.baseCommit`). */
   readonly branch: string;
+  /**
+   * The branch's tip against the pull request's head: `pushed` when the head
+   * is the tip or already holds it (a push would change nothing), `ahead`
+   * when the tip holds the head and more (a push adds the rest), `diverged`
+   * when the head has commits the tip lacks, or one this repository doesn't
+   * have (a push wouldn't fast-forward). Absent when GitHub gave no head, or
+   * the branch couldn't be read.
+   */
+  readonly tip?: PullRequestTip;
 }
+
+/** How a run's branch tip stands against the head of the pull request open from it: see {@link ExistingPullRequest.tip}. */
+export type PullRequestTip = "pushed" | "ahead" | "diverged";
 
 // FIX-2781.
 /**
@@ -221,14 +255,16 @@ export async function existingPullRequest(
   if (remote === undefined || repo === undefined) return null;
   const ghDir = scratchDir();
   try {
-    const gh = { gh: options.gh ?? "gh", ghDir, ghEnv: { GH_PROMPT_DISABLED: "1", GIT_CEILING_DIRECTORIES: dirname(ghDir) }, where: ["--repo", repo], pass: host.remotePass ?? HOST_REMOTE_PASS };
+    const gh = { gh: options.gh ?? "gh", ghDir, ghEnv: { GH_PROMPT_DISABLED: "1", GIT_CEILING_DIRECTORIES: dirname(ghDir), ...ghTokenOf(host, repo) }, where: ["--repo", repo], pass: host.remotePass ?? HOST_REMOTE_PASS };
     // Into the base a landing would ask for: the remote's default branch when the run's is gone.
     const judged = checkRemoteShape(remote.url);
     // A base gone with no default to fall back on throws `base-gone`: it can't be told where a pull request would be.
     const base = "reason" in judged ? remote.base : (await baseOnRemote(host, remote, judged, left)).base;
-    const url = await openPullRequestOf(gh, branch, base, left());
-    const ref = url === undefined ? null : pullRequestRefFromUrl(url);
-    return url === undefined || ref === null ? null : { url, number: ref.number, branch };
+    const open = await openPullRequestOf(gh, branch, base, left());
+    const ref = open === undefined ? null : pullRequestRefFromUrl(open.url);
+    if (open === undefined || ref === null) return null;
+    const tip = open.head === undefined ? undefined : await tipAgainst(git, target.cwd, branch, open.head);
+    return { url: open.url, number: ref.number, branch, ...(tip === undefined ? {} : { tip }) };
   } finally {
     try {
       rmSync(ghDir, { recursive: true, force: true });
@@ -243,8 +279,8 @@ export async function existingPullRequest(
  * landing: the branch is pushed to it, and no second one is opened.
  *
  * @throws WorkspaceRefusedError `branch-gone`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
- *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `push-failed`, `pull-request-failed`, `pull-request-gone`,
- *   `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
+ *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `foreign-branch`, `push-failed`, `pull-request-failed`, `pull-request-gone`, `pull-request-host`,
+ *   `moved-branch`, `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
  *   `merge-failed`, each saying what happened.
  */
 export async function landRun(host: LandHost, target: LandTarget, request: LandRequest): Promise<Landed> {
@@ -257,6 +293,7 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   const { branch, moved } = await branchToLand(git, target);
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
+  if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
   return request.kind === "merge"
     ? await merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }))
     : await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left);
@@ -285,6 +322,34 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
     `The run's branch "${target.branch}" no longer exists, and the checkout in ${target.cwd} is ` +
       (head === undefined ? "on no branch" : `on "${head}", which holds no commits over the run's base`) +
       `, so there is nothing to land.`,
+  );
+}
+
+// FIX-2991.
+/**
+ * Refuse a merge from `branch`, the one the checkout is on, unless the run's
+ * own branch was renamed to it in the run's checkout: that checkout's own
+ * HEAD reflog holds `Branch: renamed` entries leading from `target.branch` to
+ * `branch`. HEAD's, not the branch's: a branch's reflog moves with it, so an
+ * earlier branch of the run's name renamed elsewhere would carry the entry
+ * too. A merge asks GitHub nothing, so this is all git can say: a branch the
+ * checkout was moved onto, someone else's or one cut from the run's work,
+ * looks the same, and merging it would land whatever else it holds.
+ */
+async function refuseUnrenamed(git: Git, target: LandTarget, branch: string): Promise<void> {
+  const log = await git(target.cwd, ["reflog", "show", "--format=%gs", "HEAD", "--"]).catch(() => "");
+  // Newest first: walk them oldest first, following the name from the run's branch.
+  let name = target.branch;
+  for (const entry of log.split("\n").reverse()) {
+    const rename = /^Branch: renamed refs\/heads\/(.+) to refs\/heads\/(.+)$/.exec(entry);
+    if (rename !== null && rename[1] === name) name = rename[2]!;
+  }
+  if (name === branch) return;
+  throw new WorkspaceRefusedError(
+    "moved-branch",
+    `The run's branch "${target.branch}" no longer exists, and its checkout is on "${branch}", which wasn't renamed from it, ` +
+      `so it may hold someone else's work and nothing was merged. ` +
+      `If it is the run's, rename it back to "${target.branch}" and merge again, or open a pull request instead.`,
   );
 }
 
@@ -460,7 +525,14 @@ export async function checkoutGits(
   inherited: Record<string, string | undefined>,
   from: string,
 ): Promise<{ checkoutGit: Git; restoreGit: Git }> {
-  await requireGit(git, checkout, from);
+  await requireGit(git, checkout, (needed, have) =>
+    new WorkspaceRefusedError(
+      "git-too-old",
+      `Merging locally needs git ${needed} or later, to keep the checkout's own config from running a program, ` +
+        `and this host has ${have}. Nothing was merged; open a pull request instead, ` +
+        `or update git. The run's commits are still on "${from}".`,
+    ),
+  );
   const off = await programsOff(git, checkout, inherited);
   return { checkoutGit: (cwd, args) => git(cwd, args, off), restoreGit: (cwd, args) => hostRestoreGit(cwd, args, off) };
 }
@@ -575,18 +647,18 @@ const PROGRAM_KEYS = /^(core\.fsmonitor|core\.sshcommand|core\.askpass|gpg\.(.+\
 /** The oldest git that reads `GIT_CONFIG_COUNT`, which {@link programsOff} hands its overrides through. */
 const GIT_CONFIG_ENV_SINCE = [2, 31] as const;
 
-/** Refuse a local merge on a git too old to take {@link programsOff}'s overrides. */
-async function requireGit(git: Git, cwd: string, from: string): Promise<void> {
+/**
+ * Refuse, with `refuse`'s error, on a git too old to take
+ * {@link programsOff}'s overrides.
+ *
+ * @param refuse The error for the caller's operation, told the version needed and the one this host has.
+ */
+export async function requireGit(git: Git, cwd: string, refuse: (needed: string, have: string) => Error): Promise<void> {
   const version = await git(cwd, ["version"]).catch(() => "");
   const [major, minor] = (/(\d+)\.(\d+)/.exec(version) ?? []).slice(1).map(Number);
   const [needMajor, needMinor] = GIT_CONFIG_ENV_SINCE;
   if (major === undefined || minor === undefined || major < needMajor || (major === needMajor && minor < needMinor)) {
-    throw new WorkspaceRefusedError(
-      "git-too-old",
-      `Merging locally needs git ${needMajor}.${needMinor} or later, to keep the checkout's own config from running a program, ` +
-        `and this host has ${version || "a git that didn't say its version"}. Nothing was merged; open a pull request instead, ` +
-        `or update git. The run's commits are still on "${from}".`,
-    );
+    throw refuse(`${needMajor}.${needMinor}`, version || "a git that didn't say its version");
   }
 }
 
@@ -602,7 +674,7 @@ async function requireGit(git: Git, cwd: string, from: string): Promise<void> {
  * always, as it is for every read the host makes. Appended after any
  * `GIT_CONFIG_COUNT` entries `inherited` already holds, so the host's own stay.
  */
-async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>): Promise<Record<string, string>> {
+export async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>): Promise<Record<string, string>> {
   // `-z --show-scope`: `<scope>\0<key>\n<value>\0` per entry.
   const fields = (await git(cwd, ["config", "-z", "--show-scope", "--includes", "--get-regexp", PROGRAM_KEYS.source]).catch(() => "")).split("\0");
   const trusted = new Map<string, string>();
@@ -752,12 +824,16 @@ async function openPullRequest(
   // (`url.*.insteadOf`, `pushurl`, a credential helper), and git above it is never looked for.
   // It is always told the head branch, so it never pushes: the push below is the only one.
   const ghDir = scratchDir();
-  const ghEnv = { GH_PROMPT_DISABLED: "1", GIT_CEILING_DIRECTORIES: dirname(ghDir) };
+  const ghEnv = { GH_PROMPT_DISABLED: "1", GIT_CEILING_DIRECTORIES: dirname(ghDir), ...ghTokenOf(host, repo) };
   const where = ["--repo", repo];
   try {
     const ghCall = { gh, ghDir, ghEnv, where, pass: host.remotePass ?? HOST_REMOTE_PASS, repo };
-    if (movedFrom !== undefined) await refuseForeign(ghCall, target, movedFrom, left());
-    return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, ghCall);
+    // A moved branch with none of the run's pull requests open from it may be someone else's: its push may only create it.
+    const ownPullRequestOpen = movedFrom !== undefined && (await refuseForeign(ghCall, target, movedFrom, left()));
+    const onlyNew = movedFrom !== undefined && !ownPullRequestOpen ? movedFrom : undefined;
+    // An `onlyExisting` landing pushes nothing unless an open pull request is found: it ends `pull-request-gone`.
+    if (onlyNew !== undefined && request.onlyExisting !== true) await refuseExistingBranch(host, target, onlyNew, judged, remote.url, left);
+    return await pushAndOpen(git, host, target, { ...remote, base: into.base }, into.gone, judged, request, left, ghCall, onlyNew);
   } finally {
     try {
       rmSync(ghDir, { recursive: true, force: true });
@@ -775,11 +851,14 @@ const OPEN_PULL_REQUESTS_READ = 20;
  * a pull request from a fork (`isCrossRepository`) or into another base is
  * not this run's. A field gh doesn't give is not held against it.
  */
-async function openPullRequestOf(gh: GhCall, branch: string, base: string, timeoutMs: number): Promise<string | undefined> {
+async function openPullRequestOf(gh: GhCall, branch: string, base: string, timeoutMs: number): Promise<{ url: string; head?: string } | undefined> {
   const ours = (await openPullRequestsFrom(gh, branch, timeoutMs)).open.find(
     (pr) => typeof pr.baseRefName !== "string" || pr.baseRefName === base,
   );
-  return ours?.url;
+  if (ours === undefined) return undefined;
+  // Only a full commit id is compared: anything else is no head at all.
+  const head = typeof ours.headRefOid === "string" && /^[0-9a-f]{40}$/.test(ours.headRefOid) ? ours.headRefOid : undefined;
+  return { url: ours.url, ...(head === undefined ? {} : { head }) };
 }
 
 /** How `gh` is run: its binary, its own empty directory and environment, its `--repo`, and the names it may see. */
@@ -796,21 +875,39 @@ async function openPullRequestsFrom(
   gh: GhCall,
   branch: string,
   timeoutMs: number,
-): Promise<{ open: Array<{ url: string; baseRefName?: unknown }>; full: boolean }> {
+): Promise<{ open: Array<{ url: string; baseRefName?: unknown; headRefOid?: unknown }>; full: boolean }> {
   const { stdout } = await run(
     gh.gh,
     [
       "pr", "list", ...gh.where, "--head", branch, "--state", "open",
-      "--json", "number,url,baseRefName,isCrossRepository", "--limit", String(OPEN_PULL_REQUESTS_READ),
+      "--json", "number,url,baseRefName,isCrossRepository,headRefOid", "--limit", String(OPEN_PULL_REQUESTS_READ),
     ],
     { cwd: gh.ghDir, timeoutMs, env: gh.ghEnv, pass: gh.pass, gitCredentials: true },
   );
   const parsed = JSON.parse(stdout || "[]") as unknown;
-  const listed = (Array.isArray(parsed) ? parsed : []) as Array<{ url?: unknown; baseRefName?: unknown; isCrossRepository?: unknown }>;
+  const listed = (Array.isArray(parsed) ? parsed : []) as Array<{ url?: unknown; baseRefName?: unknown; isCrossRepository?: unknown; headRefOid?: unknown }>;
   return {
-    open: listed.filter((pr): pr is { url: string; baseRefName?: unknown } => typeof pr?.url === "string" && pr.isCrossRepository !== true),
+    open: listed.filter(
+      (pr): pr is { url: string; baseRefName?: unknown; headRefOid?: unknown } => typeof pr?.url === "string" && pr.isCrossRepository !== true,
+    ),
     full: listed.length >= OPEN_PULL_REQUESTS_READ,
   };
+}
+
+/**
+ * The branch's tip against a pull request's `head` commit, read from git's
+ * own objects; `undefined` when the branch can't be read. A head this
+ * repository doesn't have is commits the tip lacks, so it is `diverged`.
+ */
+async function tipAgainst(git: Git, cwd: string, branch: string, head: string): Promise<PullRequestTip | undefined> {
+  const tip = await git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`]).catch(() => undefined);
+  if (tip === undefined) return undefined;
+  if (tip === head) return "pushed";
+  const known = await git(cwd, ["cat-file", "-e", `${head}^{commit}`]).then(() => true, () => false);
+  if (!known) return "diverged";
+  const holds = (ancestor: string, of: string) => git(cwd, ["merge-base", "--is-ancestor", ancestor, of]).then(() => true, () => false);
+  if (await holds(tip, head)) return "pushed";
+  return (await holds(head, tip)) ? "ahead" : "diverged";
 }
 
 // FIX-2973.
@@ -820,8 +917,12 @@ async function openPullRequestsFrom(
  * (`LandTarget.ownPullRequests`): a push there would add the run's work to
  * it, whatever base it asks for. Not knowing is refused too, before anything
  * is pushed.
+ *
+ * Returns whether one of the run's own pull requests is open from it (every
+ * one listed is in `ownPullRequests`, and there is at least one): the run
+ * pushed the branch, so it is the run's.
  */
-async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, timeoutMs: number): Promise<void> {
+async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, timeoutMs: number): Promise<boolean> {
   let listed: { open: Array<{ url: string }>; full: boolean };
   try {
     listed = await openPullRequestsFrom(gh, target.branch, timeoutMs);
@@ -845,12 +946,50 @@ async function refuseForeign(gh: GhCall, target: LandTarget, movedFrom: string, 
     const ref = pullRequestRefFromUrl(pr.url);
     return ref === null || !own.has(pullRequestKey(ref));
   });
-  if (foreign === undefined) return;
+  if (foreign === undefined) return listed.open.length > 0;
   const ref = pullRequestRefFromUrl(foreign.url);
   throw new WorkspaceRefusedError(
     "foreign-pull-request",
     `The run's branch "${movedFrom}" no longer exists, and its checkout is on "${target.branch}", where pull request ` +
       `${ref === null ? foreign.url : `#${ref.number}`} is open and isn't one of this run's, so nothing was pushed to it. ` +
+      `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
+  );
+}
+
+// FIX-2992.
+/**
+ * Refuse a landing from the branch the checkout is on, the run's own being
+ * gone and no pull request of the run's open from it, when the pinned remote
+ * already has that branch: it may be someone's work in progress, and a push
+ * would add the run's commits to it, or open a pull request of someone's
+ * work the run never added to. Nothing records a branch the run pushed itself
+ * as the run's, so that is refused too. Not knowing is refused, before
+ * anything is pushed. The push then checks again (`onlyNew`): a look and a
+ * push are separate calls, and need not reach the same repository.
+ */
+async function refuseExistingBranch(
+  host: LandHost,
+  target: LandTarget,
+  movedFrom: string,
+  judged: AllowedRemote,
+  url: string,
+  left: () => number,
+): Promise<void> {
+  let listed: string;
+  try {
+    listed = await lsRemote(host, judged, [`refs/heads/${target.branch}`], left);
+  } catch (error) {
+    throw new WorkspaceRefusedError(
+      "foreign-branch",
+      `The run's branch "${movedFrom}" no longer exists, and ${redactRemote(url)} couldn't be asked whether "${target.branch}", ` +
+        `the branch its checkout is on, is already there, so nothing was pushed: ${firstLine(error) ?? "git gave no reason"}.`,
+    );
+  }
+  if (!listed.split("\n").some((line) => line.endsWith(`\trefs/heads/${target.branch}`))) return;
+  throw new WorkspaceRefusedError(
+    "foreign-branch",
+    `The run's branch "${movedFrom}" no longer exists, and "${target.branch}", the branch its checkout is on, already exists on ` +
+      `${redactRemote(url)} with no pull request of this run's open from it. It may be someone else's work, so nothing was pushed to it. ` +
       `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
   );
 }
@@ -865,6 +1004,7 @@ async function pushAndOpen(
   request: Extract<LandRequest, { kind: "pull-request" }>,
   left: () => number,
   gh: GhCall & { repo: string },
+  onlyNew?: string,
 ): Promise<Landed> {
   const landedAt = (url: string, existing = false): Landed => {
     const ref = pullRequestRefFromUrl(url)!;
@@ -895,7 +1035,7 @@ async function pushAndOpen(
   // here when it is gone, or can't be found: it pushes nothing and opens none.
   let already: string | undefined;
   try {
-    already = await openPullRequestOf(gh, target.branch, remote.base, left());
+    already = (await openPullRequestOf(gh, target.branch, remote.base, left()))?.url;
   } catch (error) {
     if (request.onlyExisting === true) {
       throw new WorkspaceRefusedError(
@@ -906,7 +1046,7 @@ async function pushAndOpen(
   }
   if (already !== undefined && pullRequestRefFromUrl(already) !== null) {
     try {
-      await push(git, host, target, remote, judged, left);
+      await push(git, host, target, remote, judged, gh.repo, left);
     } catch (error) {
       if (!(await remoteHolds(git, host, target, judged, left))) throw error;
     }
@@ -918,14 +1058,14 @@ async function pushAndOpen(
       `No pull request is open from "${target.branch}" into ${remote.base} any more, so nothing was pushed and none was opened. Its commits are still there.`,
     );
   }
-  await push(git, host, target, remote, judged, left);
+  await push(git, host, target, remote, judged, gh.repo, left, onlyNew);
 
   // `owner:branch` on GitHub's side.
   const head = `${gh.repo.split("/")[1]}:${target.branch}`;
   // A try after one that pushed and opened it, but failed to record it: the open one, not a second.
   let url: string | undefined;
   try {
-    url = await openPullRequestOf(gh, target.branch, remote.base, left());
+    url = (await openPullRequestOf(gh, target.branch, remote.base, left()))?.url;
   } catch (error) {
     throw failed("asking GitHub for its open pull request", error);
   }
@@ -1081,19 +1221,73 @@ async function remoteBranchHolds(
   }
 }
 
+/**
+ * Where a push goes and with what credential. With `host.pullRequestsAs`, to
+ * the pull request's repository (`repo`) over https, the account's token
+ * github's only credential: an ssh remote would use the person's key.
+ * Otherwise to the pinned remote, with the person's own helpers.
+ */
+function pushedAs(host: LandHost, judged: AllowedRemote, repo: string): { url: string; scheme: string; config: string[]; env: Record<string, string> } {
+  if (host.pullRequestsAs === undefined) return { url: judged.url, scheme: judged.scheme, config: remoteConfig(host, judged), env: {} };
+  // The host is never read from `repo`: the token only ever goes to github.com.
+  const https = checkRemoteShape(`https://github.com/${agentGitHubRepo(repo)}.git`);
+  if ("reason" in https) throw new Error(https.message);
+  return {
+    url: https.url,
+    scheme: https.scheme,
+    config: remoteCallConfig(https.scheme, [["credential.https://github.com.helper", GH_TOKEN_CREDENTIAL_HELPER]]),
+    env: { GH_TOKEN: host.pullRequestsAs.token },
+  };
+}
+
+/**
+ * `owner/name` of a github.com pull-request repository (`github.com/owner/name`).
+ * @throws WorkspaceRefusedError `pull-request-host` for any other host: the
+ *   agents' token is only ever sent to github.com.
+ */
+function agentGitHubRepo(repo: string): string {
+  const match = /^github\.com\/([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)$/i.exec(repo);
+  if (match === null) {
+    throw new WorkspaceRefusedError(
+      "pull-request-host",
+      `The pull request's repository is "${repo}", not one on github.com, so it isn't opened with the agents' GitHub token, and nothing was pushed.`,
+    );
+  }
+  return match[1]!;
+}
+
+/**
+ * gh's token for a landing in `repo`: the account's with `host.pullRequestsAs`
+ * (refused off github.com, before gh starts), else none set here (the host's own is passed).
+ */
+function ghTokenOf(host: LandHost, repo: string): Record<string, string> {
+  if (host.pullRequestsAs === undefined) return {};
+  agentGitHubRepo(repo);
+  return { GH_TOKEN: host.pullRequestsAs.token };
+}
+
+// FIX-2992.
+/**
+ * Push the branch's tip to the pinned remote, never forced. With `onlyNew`
+ * (the run's own branch, gone), the push may only create the branch: one
+ * already on the remote is refused `foreign-branch`, checked by the push.
+ */
 async function push(
   git: Git,
   host: LandHost,
   target: LandTarget,
   remote: { remoteName: string; url: string; base: string },
   judged: AllowedRemote,
+  repo: string,
   left: () => number,
+  onlyNew?: string,
 ): Promise<void> {
   const commit = await git(target.cwd, ["rev-parse", "--verify", `refs/heads/${target.branch}^{commit}`]);
   // Pushed from an empty repository of its own over the person's objects: the
   // repository's config, which the run can rewrite, is never read.
   let scratch: string | undefined;
   try {
+    const to = pushedAs(host, judged, repo);
     scratch = scratchDir();
     const objects = join(await git(host.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]), "objects");
     const isolated = { ...host.env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: objects };
@@ -1101,18 +1295,28 @@ async function push(
     await run(
       "git",
       [
-        ...remoteConfig(host, judged),
+        ...to.config,
         "push",
         "--receive-pack=git-receive-pack",
         "--quiet",
         "--no-verify",
+        // The lease is checked by the push itself, on whatever repository it reaches: an existing branch is left as it is.
+        ...(onlyNew === undefined ? [] : [`--force-with-lease=refs/heads/${target.branch}:`]),
         "--",
-        judged.url,
+        to.url,
         `${commit}:refs/heads/${target.branch}`,
       ],
-      { cwd: scratch, timeoutMs: left(), env: { ...isolated, GIT_ALLOW_PROTOCOL: judged.scheme, GIT_SSH_COMMAND: "ssh" }, pass: host.remotePass ?? HOST_REMOTE_PASS, gitCredentials: true },
+      { cwd: scratch, timeoutMs: left(), env: { ...isolated, GIT_ALLOW_PROTOCOL: to.scheme, GIT_SSH_COMMAND: "ssh", ...to.env }, pass: host.remotePass ?? HOST_REMOTE_PASS, gitCredentials: true },
     );
   } catch (error) {
+    if (onlyNew !== undefined && /stale info/.test(String((error as { stderr?: unknown })?.stderr ?? ""))) {
+      throw new WorkspaceRefusedError(
+        "foreign-branch",
+        `The run's branch "${onlyNew}" no longer exists, and "${target.branch}", the branch its checkout is on, already exists on ` +
+          `${redactRemote(remote.url)} with no pull request of this run's open from it. It may be someone else's work, so nothing was pushed to it. ` +
+          `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
+      );
+    }
     throw new WorkspaceRefusedError(
       "push-failed",
       `Pushing "${target.branch}" to ${redactRemote(remote.url)} failed: ${firstLine(error) ?? "git gave no reason"}. ` +

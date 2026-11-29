@@ -20,6 +20,7 @@ import {
   UserBindingMismatchError
 } from "../context/binding-errors";
 import { resolveCallerRequestId } from "../context/request-principal";
+import { UnattributedOrgError } from "../context/org-attribution";
 import type { Principal } from "../context/principal";
 import type { ResolvedPrincipal } from "@flow-state-dev/core/types";
 import { UnknownFlowError } from "../context/instance-pin";
@@ -326,6 +327,12 @@ export async function handleExecuteAction(
         // A request id another principal took between the check above and the
         // dispatch's write. Nothing of theirs was touched, and the same call
         // retried resolves to this caller's own request.
+        // The caller's own request from before organizations, under the id
+        // they reused: refused as every request route refuses it (BR-14),
+        // with nothing run and the record left as it was stored.
+        if (error instanceof UnattributedOrgError) {
+          return jsonResponse(409, { error: "migration-required", message: error.message });
+        }
         if (error instanceof RequestOwnerMismatchError) {
           return jsonResponse(409, {
             error: "request-id-in-use",

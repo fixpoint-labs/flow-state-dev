@@ -1,14 +1,15 @@
 import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
 import { EllipsisIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SENT_MESSAGE_DATA_TYPE, type RosterEntry, type SentMessageValue } from "@flow-state-dev/workforce/browser";
+import { SENT_MESSAGE_DATA_TYPE, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
 import type { BotStatus, Look } from "../lib/looks";
 import { displayName, settingOf, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
-import { answeringStep, PLAIN, useStatus } from "../lib/status";
+import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
+import { useNow } from "../lib/use-watch";
 import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
 import { cn } from "../lib/utils";
 import { AnsweringLoader, useLoaderPerReply } from "./AnsweringLoader";
@@ -143,6 +144,20 @@ export function Conversation({
   useEffect(() => {
     if (panel === "fire") keep.current?.focus();
   }, [panel]);
+  // The edit form's instructions, read from the server each time it opens: a file's teammate's core ones and your additions.
+  const [instructions, setInstructions] = useState<{ value?: WorkerInstructions; problem?: string }>({});
+  useEffect(() => {
+    if (panel !== "edit") return;
+    let live = true;
+    setInstructions({});
+    workforce.instructions(worker.id).then(
+      (value) => live && setInstructions({ value }),
+      (error: unknown) => live && setInstructions({ problem: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [panel, workforce, worker.id]);
 
   // What is on screen: a line the lab draws as nothing neither ends an answer nor fills the conversation.
   const drawn = useMemo(() => lines.filter(drawsLine), [lines]);
@@ -150,7 +165,14 @@ export function Conversation({
   // An answer on screen, written or being written, is the sign it is answering; the line shows only before one starts.
   const answering = running && last?.kind !== "assistant";
   // What it is doing while it answers; a stale feed can't say, so the line falls back to "is answering".
-  const step = answering && !stale ? answeringStep(drawn) : undefined;
+  // A step's target is a roster name only: an id the roster doesn't know names no one.
+  const rosterName = useCallback((id: string) => {
+    const found = workers.find((w) => w.id === id);
+    return found === undefined ? undefined : displayName(found);
+  }, [workers]);
+  const step = answering && !stale ? answeringStep(drawn, rosterName) : undefined;
+  // Its turn's clock, as a running task card's: it counts only while the turn runs live, never while it waits on you.
+  const now = useNow(1_000, step !== undefined && !step.needsYou);
   // The bubble's loader, drawn once when the turn starts and kept until it ends, however often the bubble comes and goes.
   const loader = useLoaderPerReply(running);
   const feed = useJumpToLatest({ resetKey: sessionId });
@@ -176,7 +198,7 @@ export function Conversation({
       ...names,
       sentStatusOf: (messageId) => (answered.includes(messageId) ? answerIn(talk, messageId) : undefined),
       openMessage: (sent) => onOpen({ kind: "message", from: worker.id, ...sent }),
-      openTask: (taskId) => onOpen({ kind: "task", sessionId, taskId }),
+      openTask: (taskId) => onOpen({ kind: "task", sessionId, taskId, opener: "conversation" }),
       // Retry only the newest turn, and not while one runs: the engine runs a failed request again as a new one.
       ...(running ? {} : { retry: (requestId: string) => calls.retry(sessionId, requestId) }),
       stillRunning: (lineId) => (lineId === runningLine ? backgroundRunning : undefined),
@@ -206,7 +228,7 @@ export function Conversation({
       who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
       answered={answers[w.key]?.line}
       onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
-      onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
+      onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id, opener: "conversation" })}
     />
   );
   // The first drawn line of each day, and its day's label.
@@ -300,6 +322,8 @@ export function Conversation({
         description={`${displayName(worker)}'s name, instructions, look and model. Changes apply from its next turn.`}
       >
         <EditForm
+          instructions={instructions.value}
+          instructionsProblem={instructions.problem}
           name={displayName(worker)}
           choices={{ models: context?.models }}
           current={{ model, icon: lookOf(worker.id).face, color: lookOf(worker.id).color }}
@@ -390,7 +414,7 @@ export function Conversation({
               <div role="status" data-chat-activity className={cn("flex w-fit items-center gap-1 text-xs", step?.needsYou && !stale ? "rounded-lg bg-attention px-3 py-2 text-attention-foreground" : (step?.tone ?? "text-muted-foreground"), stale && STALE_CLASS)}>
                 {/* Blue means live: a turn waiting on you gets the highlighter pill and no loader. The loader's stage is wider than its dots; the margins take up the empty sides. */}
                 {loader === undefined || step?.needsYou ? null : <AnsweringLoader variant={loader} className="-mr-4 -ml-6" />}
-                {step === undefined ? `${displayName(worker)} is answering…` : `${displayName(worker)} · ${step.text}…`}
+                {step === undefined ? `${displayName(worker)} is answering…` : `${displayName(worker)} · ${answeringText(step, turnStartedAt(drawn), now)}`}
               </div>
             ) : null}
             {pending.map((m) => (
