@@ -8,7 +8,8 @@ import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
 import type { BotStatus, Look } from "../lib/looks";
 import { displayName, settingOf, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
-import { answeringStep, PLAIN, useStatus } from "../lib/status";
+import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
+import { useNow } from "../lib/use-watch";
 import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
 import { cn } from "../lib/utils";
 import { AnsweringLoader, useLoaderPerReply } from "./AnsweringLoader";
@@ -164,7 +165,14 @@ export function Conversation({
   // An answer on screen, written or being written, is the sign it is answering; the line shows only before one starts.
   const answering = running && last?.kind !== "assistant";
   // What it is doing while it answers; a stale feed can't say, so the line falls back to "is answering".
-  const step = answering && !stale ? answeringStep(drawn) : undefined;
+  // A step's target is a roster name only: an id the roster doesn't know names no one.
+  const rosterName = useCallback((id: string) => {
+    const found = workers.find((w) => w.id === id);
+    return found === undefined ? undefined : displayName(found);
+  }, [workers]);
+  const step = answering && !stale ? answeringStep(drawn, rosterName) : undefined;
+  // Its turn's clock, as a running task card's: it counts only while the turn runs live, never while it waits on you.
+  const now = useNow(1_000, step !== undefined && !step.needsYou);
   // The bubble's loader, drawn once when the turn starts and kept until it ends, however often the bubble comes and goes.
   const loader = useLoaderPerReply(running);
   const feed = useJumpToLatest({ resetKey: sessionId });
@@ -406,7 +414,7 @@ export function Conversation({
               <div role="status" data-chat-activity className={cn("flex w-fit items-center gap-1 text-xs", step?.needsYou && !stale ? "rounded-lg bg-attention px-3 py-2 text-attention-foreground" : (step?.tone ?? "text-muted-foreground"), stale && STALE_CLASS)}>
                 {/* Blue means live: a turn waiting on you gets the highlighter pill and no loader. The loader's stage is wider than its dots; the margins take up the empty sides. */}
                 {loader === undefined || step?.needsYou ? null : <AnsweringLoader variant={loader} className="-mr-4 -ml-6" />}
-                {step === undefined ? `${displayName(worker)} is answering…` : `${displayName(worker)} · ${step.text}…`}
+                {step === undefined ? `${displayName(worker)} is answering…` : `${displayName(worker)} · ${answeringText(step, turnStartedAt(drawn), now)}`}
               </div>
             ) : null}
             {pending.map((m) => (
