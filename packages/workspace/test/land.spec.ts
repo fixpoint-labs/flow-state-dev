@@ -649,12 +649,12 @@ describe("a merge that runs out of the landing's time", () => {
     const before = git(repo, "rev-parse", "main");
     // The person's own slow signer, in their global config: trusted, so the hardening leaves it on.
     const bin = tempDir("land-gpg");
-    writeFileSync(join(bin, "slow-gpg"), "#!/bin/sh\nsleep 3\nexit 1\n");
+    writeFileSync(join(bin, "slow-gpg"), "#!/bin/sh\nsleep 8\nexit 1\n");
     chmodSync(join(bin, "slow-gpg"), 0o755);
     writeFileSync(join(bin, "gitconfig"), `[commit]\n\tgpgSign = true\n[gpg]\n\tformat = openpgp\n\tprogram = ${join(bin, "slow-gpg")}\n`);
     vi.stubEnv("GIT_CONFIG_GLOBAL", join(bin, "gitconfig"));
 
-    const landing = h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "merge", timeoutMs: 1000 });
+    const landing = h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "merge", timeoutMs: 3000 });
 
     // It failed on the landing's deadline, not on anything else, and was still undone.
     await expect(landing).rejects.toMatchObject({ reason: "merge-failed", message: expect.stringContaining("ran out of the landing's time") });
@@ -662,7 +662,7 @@ describe("a merge that runs out of the landing's time", () => {
     expect(existsSync(join(repo, ".git", "MERGE_HEAD"))).toBe(false);
     expect(git(repo, "rev-parse", "main")).toBe(before);
     expect(git(repo, "status", "--porcelain", "--untracked-files=no")).toBe("");
-  }, 20_000);
+  }, 40_000);
 });
 
 describe("a run whose base is a remote-tracking ref", () => {
