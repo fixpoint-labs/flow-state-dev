@@ -113,6 +113,7 @@ import {
   OBSERVED_PULL_REQUESTS,
   harnessFailureKind,
   harnessSteering,
+  narrowestAccess,
   observedPullRequestsCollection,
   refuseUnacceptedAttachments,
   type HarnessSteering,
@@ -122,6 +123,7 @@ import { requestSpendView } from "@flow-state-dev/orchestration/internal";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type {
+  HarnessAccess,
   HarnessBlock,
   HarnessFeeds,
   HarnessResolver,
@@ -154,6 +156,7 @@ import {
   type CommandCheckOptions,
 } from "./command-check";
 import { worktreesOf } from "./workspace";
+import { notHeldNote } from "./access-held";
 import { assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops, type RunStops } from "./run-stops";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
@@ -165,6 +168,8 @@ import {
   toolApprovalOutcome,
   toolApprovalStop,
   toolApprovalStateSchema,
+  heldStopOf,
+  heldStopFrom,
   type HeldToolCall,
 } from "./tool-approval";
 
@@ -361,6 +366,24 @@ export interface HarnessSessionProvisioned {
   readonly worktree?: string;
   /** What the host's setup command came to, when this provision ran it (`WorkspacePlace.setup`). */
   readonly setup?: PlaceSetup;
+  /**
+   * How far a run in the place reaches (`WorkspacePlace.access`): the level the
+   * turn's harness is fed. Absent or `null`, the harness is fed none and keeps
+   * its own options.
+   */
+  readonly access?: HarnessAccess | null;
+}
+
+/** What `HarnessSessionWorkspace.attach` recorded, when it says more than the row's key. */
+export interface HarnessSessionAttached {
+  /** The key of the owner's worktree, as `attach` recorded it. */
+  readonly worktree: string;
+  /**
+   * How far a run in the owner's place reaches: the level the attached turn's
+   * harness is fed, as `HarnessSessionProvisioned.access`. Absent or `null`,
+   * the harness is fed none.
+   */
+  readonly access?: HarnessAccess | null;
 }
 
 /** Where the host's sessions work. Each call is one session's, keyed on its place. */
@@ -398,10 +421,15 @@ export interface HarnessSessionWorkspace {
   ): Promise<{ branchDeleted: boolean }>;
   /**
    * Record that `session` works in `owner`'s worktree (`WorkspaceHost.attach`),
-   * returning the row's key, or `null` when it has none. Optional: without it,
-   * an attached session records no row key.
+   * returning the row's key, or `null` when it has none. Return
+   * `{ worktree, access }` to feed the attached turn the owner's place level,
+   * as `provision` does; a bare key feeds none. Optional: without it, an
+   * attaching start is refused.
    */
-  attach?(owner: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by: WorktreeOwner }): Promise<string | null>;
+  attach?(
+    owner: HarnessSessionPlace,
+    request: { worktrees: WorktreeCollection; by: WorktreeOwner },
+  ): Promise<string | HarnessSessionAttached | null>;
   /**
    * Read the worktree at a turn's end and write its branch and commit count to
    * its row (`WorkspaceHost.recordCheckout`). Optional: without it, the row
@@ -664,6 +692,7 @@ export function harnessSessionFeeds(
   steering: HarnessSteering = harnessSteering(),
   inUse?: Map<string, LockLease>,
   attachedHeads: Map<string, string | null> = new Map(),
+  levels?: Map<string, HarnessAccess | null>,
 ): HarnessFeeds {
   return {
     onSteerable: (steer, ctx) => steering.onSteerable(steer, ctx),
@@ -693,11 +722,14 @@ export function harnessSessionFeeds(
         // the user's own list: attaching succeeds only on a row in it. A host
         // that keeps no rows can't say, and is refused.
         const worktrees = worktreesOf(ctx);
-        const worktree =
+        const attached =
           worktrees === undefined || workspace.attach === undefined
             ? null
             : await workspace.attach(workPlaceOf(kind, ctx), { worktrees, by: { kind: "session", id: ctx.session.identity.id } });
-        if (worktree === null) throw new Error(HARNESS_SESSION_ATTACH_NOT_YOURS);
+        if (attached === null) throw new Error(HARNESS_SESSION_ATTACH_NOT_YOURS);
+        const { worktree, access }: HarnessSessionAttached = typeof attached === "string" ? { worktree: attached } : attached;
+        // FIX-2997: the owner's place level, for this turn's `access` feed.
+        levels?.set(requestId, access ?? null);
         if (inUse !== undefined && !inUse.has(requestId)) inUse.set(requestId, await occupyWorktree(path, { owner: requestId, signal: ctx.signal }));
         // Read once the owner's turn has let go, so it is the branch this turn starts on.
         const branch = await checkedOutBranch(path);
@@ -732,6 +764,8 @@ export function harnessSessionFeeds(
           : {}),
       });
       const made: HarnessSessionProvisioned = typeof provisioned === "string" ? { path: provisioned } : provisioned;
+      // FIX-2997: the place's level, for this turn's `access` feed.
+      levels?.set(requestId, made.access ?? null);
       if (made.setup !== undefined) {
         await recordSetup(
           made.setup.status === "done" ? { state: "done", tail: null } : { state: "failed", tail: made.setup.tail },
@@ -801,7 +835,9 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     options.harnessLabel,
     resolveRunCap("harnessSessionFlow's turnTimeoutMs", options.turnTimeoutMs),
   );
-  const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads);
+  // FIX-2997. Each turn's place level, by request id, as its provision recorded it; gone with the turn's directory.
+  const levels = new Map<string, HarnessAccess | null>();
+  const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads, levels);
   // One working directory per turn, by request id: the turn's brief and its harness both ask
   // for it, and the workspace is set up once (a setup command runs once). A request for the
   // directory that is rejected isn't kept, so the next ask tries again. A setup command that
@@ -819,6 +855,16 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       turnCwds.set(requestId, made);
       made.catch(() => turnCwds.delete(requestId));
       return made;
+    },
+    // FIX-2997. The place's level, read once the turn's directory is provisioned. A level the
+    // harness doesn't list refuses the turn before the harness runs.
+    access: async (ctx) => {
+      await feeds.cwd!(ctx);
+      const level = narrowestAccess(levels.get(ctx.request.identity.id));
+      if (level !== undefined && agent.enforcesAccess?.includes(level) !== true) {
+        throw new Error(notHeldNote("session", level, options.harnessLabel));
+      }
+      return level;
     },
   };
   // The approval feed, its stop and the calls it held, kept per request.
@@ -984,6 +1030,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       } finally {
         // The turn is done with its worktree, however it ended.
         turnCwds.delete(requestId);
+        levels.delete(requestId);
         const lease = inUse.get(requestId);
         if (lease !== undefined) {
           inUse.delete(requestId);
@@ -1276,7 +1323,7 @@ type TurnDeadlines = RunStops;
 const turnApprovalsSchema = z.object({ approvals: toolApprovalStateSchema.nullable().default(null) });
 const EMPTY_APPROVALS = toolApprovalStateSchema.parse({});
 
-/** What a harness step stopped for an approval hands on, in place of a handle. */
+/** What the held-call step hands on for a harness step stopped for an approval, in place of a handle. */
 const STOPPED_FOR_APPROVAL = "harness-session:stopped-for-approval";
 
 /** The message a turn with approvals on is refused with on a host without durable execution. */
@@ -1300,7 +1347,7 @@ export const HARNESS_SESSION_TURN_WAITS_ON_APPROVAL =
 function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
   /** Each running harness step's stop, by request. */
   const stops = new Map<string, AbortController>();
-  /** The call each step was stopped on, until the held-call step moves it onto the turn's state. */
+  /** The call each running step was stopped on, until the step's stop hands it on in its kept output. */
   const heldCalls = new Map<string, HeldToolCall>();
   /** The `once` grants a step spent, by their index in the turn's grants. */
   const spentGrants = new Map<string, Set<number>>();
@@ -1418,10 +1465,16 @@ function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
               inputSchema: z.unknown(),
               outputSchema: z.unknown(),
               execute: async (error: unknown, ctx) => {
-                if (heldCalls.has(ctx.request.identity.id)) {
+                const requestId = ctx.request.identity.id;
+                const held = heldCalls.get(requestId);
+                if (held !== undefined) {
                   // Stopped for the call: the step's deadline, had it fired too, is moot.
-                  deadlines.takeFired(ctx.request.identity.id);
-                  return STOPPED_FOR_APPROVAL;
+                  deadlines.takeFired(requestId);
+                  // The call and the grants it spent go on in the step's kept output, not the maps.
+                  const spent = spentGrants.get(requestId);
+                  heldCalls.delete(requestId);
+                  spentGrants.delete(requestId);
+                  return heldStopFrom(held, spent);
                 }
                 return recordTurnFailure(error as Error, ctx);
               },
@@ -1438,13 +1491,16 @@ function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
         sequencerStateSchema: turnApprovalsSchema,
         execute: async (value: unknown, ctx) => {
           const requestId = ctx.request.identity.id;
-          const held = heldCalls.get(requestId);
-          const spent = spentGrants.get(requestId);
+          // A step stopped for a call hands it on in its output, which a replay on another host reads too.
+          const stop = heldStopOf(value);
+          const held = stop?.heldForApproval ?? heldCalls.get(requestId);
+          const spent = stop === undefined ? spentGrants.get(requestId) : new Set(stop.spentGrants);
           heldCalls.delete(requestId);
           spentGrants.delete(requestId);
+          const handOn = stop === undefined ? value : STOPPED_FOR_APPROVAL;
           const approvals = ctx.sequencer?.state.approvals ?? EMPTY_APPROVALS;
           const grants = approvals.grants.filter((_, at) => spent?.has(at) !== true);
-          if (held === undefined && grants.length === approvals.grants.length) return value;
+          if (held === undefined && grants.length === approvals.grants.length) return handOn;
           if (held !== undefined) {
             // On the turn's record, so a turn sent while this one waits is refused.
             await ctx.session.atomicState((state) =>
@@ -1452,7 +1508,7 @@ function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
             );
           }
           await ctx.sequencer!.patchState({ approvals: { ...approvals, grants, pending: held ?? null } });
-          return value;
+          return handOn;
         },
       });
       // The wait, and what its answer means: a yes leaves a grant and a no

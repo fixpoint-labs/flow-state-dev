@@ -247,8 +247,9 @@ GitHub its pull request and its replies are yours. The pull-request follow drops
 subscriber's own comments, and the subscriber is you, so your own review comments never reach
 the run. With the three `TEAMMATES_AGENT_*` settings, every run commits as that account, pushes
 and runs `gh` with its token (an ssh remote is reached over https, so your key isn't used), the
-lab opens each run's pull request with it, and the follow's own account is the agents'. Their
-comments are dropped as their own; yours are heard, once you are on the trusted-reviewers list.
+lab opens each run's pull request and posts its review replies with it, and the follow's own
+account is the agents'. Their comments and replies are dropped as their own; yours are heard,
+once you are on the trusted-reviewers list.
 
 1. Create a GitHub account for the agents and give it write access to the repository (a
    collaborator with *Write*, or a member of a team that has it).

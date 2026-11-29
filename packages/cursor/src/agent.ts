@@ -55,6 +55,7 @@ import {
   reportHarnessActivity,
   reportHarnessEvent,
   reportHarnessSpend,
+  type HarnessAccess,
   type HarnessActivityHook,
   type HarnessCallbackContext,
   type HarnessEventHook,
@@ -79,6 +80,7 @@ import { closeOpenText, createEmitState, emitTranslatedEvent, finalizeOpenItems 
 import { addUsage, normalizeUsage, translateCursorMessage } from "./translate";
 import { estimateCursorCost } from "./cost";
 import { cursorWorkingDirectory } from "./workspace-alias";
+import { CURSOR_ACCESS, cursorCreateOptionsFor, cursorSendOptionsFor } from "./access";
 import {
   CursorAgentAbortedError,
   CursorAgentConfigError,
@@ -156,6 +158,21 @@ export interface CursorAgentOptions {
    * agent, so no dead id is ever written back over a good one.
    */
   onSession?: HarnessSessionHook;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches, resolved once per run, before the agent is
+   * created or resumed. `undefined` (or no resolver) is {@link agent} and
+   * {@link send} as they are. Each level is Cursor's own limit, over anything
+   * those options set (`cursorCreateOptionsFor`): `"read-only"` offers reading
+   * tools only (`read`, `grep`, `glob`, `ls`, `semSearch`, `readLints`,
+   * `readTodos`, an allowlist), with no MCP server, custom tool or subagent and
+   * no settings loaded from the checkout; a Cursor that refuses one of those
+   * tool names fails the run. `"full"` runs with the sandbox off. The block
+   * lists those two in `enforcesAccess`: Cursor can't hold `"contained"` (its
+   * file tool writes under /tmp whatever its sandbox policy says), so a run fed
+   * it fails before it starts.
+   */
+  access?: HarnessResolver<HarnessAccess | undefined>;
   /**
    * Offered Cursor's `run.steer` once the prompt is sent, on a run that has
    * one (a local run), so the host can hand a line to the turn in flight; then
@@ -437,6 +454,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
     onSteerable,
     onActivity,
     onEvent,
+    access: resolveAccess,
     model,
     agent: agentOptions,
     send: sendOptions,
@@ -515,6 +533,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       let steering: SteerOffer | null = null;
       let sessionId: string | null = null;
       let runModel: CursorModelSelection | undefined;
+      let level: "read-only" | "full" | undefined;
       const spendRunId = `cursor:${randomUUID()}`;
       // What the run has spent so far, kept as it streams so a run that is
       // stopped or fails still reports the turns it finished (FIX-2145).
@@ -526,12 +545,20 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       try {
         // Resolved once, before the agent is opened, beside its directory and conversation.
         runModel = selectionOf(typeof model === "function" ? await model(ctx) : model);
+        // FIX-2900, FIX-2997: resolved beside them; the level's limits win over the host's options.
+        const fed: HarnessAccess | undefined = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
+        // FIX-2997: not a level Cursor holds (`CURSOR_ACCESS`), so no run.
+        if (fed === "contained") {
+          throw new CursorAgentRunError("Cursor can't hold a contained run: its file tool writes outside the place, under /tmp, whatever its sandbox says. Nothing ran.");
+        }
+        level = fed;
         agent = await openAgent({
           ctx,
           resolveCwd,
           resolveResume,
           onSession,
           agentOptions: runModel === undefined ? agentOptions : { ...agentOptions, model: runModel },
+          level,
           resolveCursorClient,
         });
         sessionId = agent.agentId;
@@ -545,7 +572,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         // One run at a time per agent: wait out this process's own run on it
         // first, so Cursor never refuses a turn for a run that is ours.
         releaseClaim = await claimAgent(agent.agentId, ctx);
-        const run = await sendReleasingOrphan(agent, message, sendOptions, ctx);
+        const run = await sendReleasingOrphan(agent, message, cursorSendOptionsFor(level, sendOptions), ctx);
         // Reported from here on as the run goes (FIX-2288), under one id for
         // the run: its configured model and no tokens at once, then each
         // finished turn's running total, then the settled total.
@@ -602,7 +629,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         releaseClaim?.();
       }
     },
-  }), { accepts: CURSOR_ACCEPTS });
+  }), { accepts: CURSOR_ACCEPTS, enforcesAccess: CURSOR_ACCESS });
 }
 
 /**
@@ -796,6 +823,7 @@ async function openAgent(args: {
   resolveResume: HarnessResolver<string | null | undefined> | undefined;
   onSession: HarnessSessionHook | undefined;
   agentOptions: CursorCreateOptions | undefined;
+  level: "read-only" | "full" | undefined;
   resolveCursorClient: ResolveCursorClient;
 }): Promise<CursorAgentLike> {
   const workingDirectory = args.resolveCwd === undefined ? undefined : await args.resolveCwd(args.ctx);
@@ -808,7 +836,7 @@ async function openAgent(args: {
   // A deep directory reaches the SDK through a short link: Cursor names its
   // state directory after the whole path, and a long one does not fit.
   const sdkDirectory = workingDirectory === undefined ? undefined : await cursorWorkingDirectory(workingDirectory);
-  const createOptions = mergeCreateOptions(args.agentOptions, sdkDirectory);
+  const createOptions = cursorCreateOptionsFor(args.level, mergeCreateOptions(args.agentOptions, sdkDirectory));
   const agent =
     resumeId === null ? await client.create(createOptions) : await resumeAgent(client, resumeId, createOptions);
 

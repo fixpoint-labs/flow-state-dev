@@ -104,9 +104,12 @@ export type { AcquireOptions, LockBounds, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
+// FIX-2997: the host's commit of a turn a contained run could not make.
+export { commitTurn, type CommitTurnOptions, type TurnCommit } from "./turn-commit";
 export { buildPreview, previewStatus } from "./preview";
 export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {
+  LeftBehind,
   ListedWorktree,
   LocalWorkspaceHostOptions,
   PlaceOrigin,
@@ -118,6 +121,7 @@ export type {
   RepositoryCheckResult,
   WorkspaceHost,
   WorkspacePlace,
+  WorktreeRemovalHook,
 } from "./local-host";
 export { SOURCE_READ_FRESH_MS, SOURCE_READ_LIMITS } from "./source-read";
 export type { GrepDialect, SourceReadAt, SourceReadCut, SourceReadRequest, SourceReadResult } from "./source-read";

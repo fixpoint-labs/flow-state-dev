@@ -32,6 +32,7 @@
     "updatedAt": "number",
     "usage": null,
     "waitOutput": null,
+    "wakeNews": null,
     "wokeFor": null,
     "workspacePath": "checkouts/fix-1-implement-fba6a9"
   }

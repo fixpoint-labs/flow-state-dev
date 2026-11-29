@@ -48,6 +48,7 @@ import {
   reportHarnessActivity,
   reportHarnessEvent,
   reportHarnessSpend,
+  type HarnessAccess,
   type HarnessActivityHook,
   type HarnessBilling,
   type HarnessCallbackContext,
@@ -60,12 +61,14 @@ import {
 } from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
 import {
+  clientAppliesConfig,
   createDefaultResolveCodexClient,
   readInstalledCodexSdkVersion,
 } from "./codex-client";
 import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit";
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
+import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, codexAccessOptions } from "./access";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -126,6 +129,21 @@ export interface CodexAgentOptions {
    * no dead id is ever written back over a good one.
    */
   onSession?: HarnessSessionHook;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches, resolved once per run, before the thread starts
+   * or resumes. `undefined` (or no resolver) is {@link thread} and
+   * {@link client} as they are. Each level is Codex's own sandbox, over
+   * whatever {@link thread} sets (`codexAccessOptions`): `"read-only"` the
+   * read-only sandbox with no approval and no network; `"contained"`
+   * `workspace-write` with no approval, no `additionalDirectories`, and /tmp
+   * kept out through the client's config: a `resolveCodexClient` of the host's
+   * is handed that config and must build its client with
+   * `createDefaultResolveCodexClient`, or the run is refused before its thread
+   * starts; `"full"` `danger-full-access`
+   * with no approval. The block lists all three in `enforcesAccess`.
+   */
+  access?: HarnessResolver<HarnessAccess | undefined>;
   // FIX-2290.
   /**
    * Called with each assistant message and each tool call the run starts,
@@ -266,6 +284,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     onSession,
     onActivity,
     onEvent,
+    access: resolveAccess,
     model,
     thread: threadOptions,
     client: clientOptions,
@@ -362,10 +381,16 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       // The model, resolved once beside them. Unset, `thread.model` (or Codex's default) stands.
       const runModel = (typeof model === "function" ? await model(ctx) : model) || threadOptions?.model;
 
-      const client = await resolveCodexClient(ctx);
+      // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
+      const access = codexAccessOptions(resolveAccess === undefined ? undefined : await resolveAccess(ctx), threadOptions);
+      const client = access.client === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, access.client);
+      // FIX-2997: a level that asks its client for config runs only on a client that took it.
+      if (access.client?.config !== undefined && !clientAppliesConfig(client, access.client.config)) {
+        throw new CodexAgentConfigError(CODEX_CLIENT_IGNORED_ACCESS);
+      }
       const dispatchedAt = Date.now();
       const threadArgs = {
-        ...threadOptions,
+        ...access.thread,
         ...(runModel !== undefined ? { model: runModel } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
       };
@@ -554,7 +579,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
         if (images !== undefined) await removeTurnImages(images.folder);
       }
     },
-  }), { accepts: CODEX_ACCEPTS });
+  }), { accepts: CODEX_ACCEPTS, enforcesAccess: CODEX_ACCESS });
 }
 
 async function openPlanWriter(ctx: HarnessCallbackContext, threadId: string): Promise<PlanWriter | null> {
