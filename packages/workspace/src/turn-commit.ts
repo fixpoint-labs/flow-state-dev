@@ -15,7 +15,9 @@
  * config), after `requireGit`. It is pinned to the git directory recorded when
  * the place was provisioned (`--git-dir`), and refused when the worktree's
  * `.git` file no longer points there: a run can rewrite that file to aim the
- * host's commit at another repository.
+ * host's commit at another repository. Submodules are never looked inside
+ * (their `.git` file is in the place too), so a run's changes in one are not
+ * committed.
  */
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -73,8 +75,8 @@ export async function commitTurn(place: WorkspacePlace, options: CommitTurnOptio
   );
   const inherited = childEnv({ pass: HOST_GIT_PASS });
   const git = pinnedGit(gitDir, cwd, deadline, { ...(await programsOff(plain, cwd, inherited)), ...(await authorEnv(plain, cwd)) });
-  if ((await git(cwd, ["status", "--porcelain", "--untracked-files=all"])) === "") return { commit: null };
-  await git(cwd, ["add", "--all"]);
+  if ((await git(cwd, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"])) === "") return { commit: null };
+  await git(cwd, ["add", "--all", "--", ".", ...(await submodulePaths(git, cwd)).map((path) => `:(exclude,literal)${path}`)]);
   await git(cwd, ["commit", "--quiet", "--no-verify", "--no-gpg-sign", "--message", options.message]);
   return { commit: await git(cwd, ["rev-parse", "HEAD"]) };
 }
@@ -108,11 +110,32 @@ function realOrSelf(path: string): string {
   }
 }
 
+/**
+ * Never look inside a submodule. Git reads a submodule's status with the
+ * submodule's own config, through the `.git` file in its folder, which a run
+ * can repoint at a git directory it wrote: a clean filter or fsmonitor
+ * program there would run as the host. A run's changes inside a submodule
+ * are not committed.
+ */
+const NO_SUBMODULES = ["-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "submodule.recurse=false"];
+
+/**
+ * The checkout's submodules, as the index lists them. `git add` reads a
+ * submodule's status whatever `diff.ignoreSubmodules` says, so they are left
+ * out by path. The index is in the git directory, out of a run's reach.
+ */
+async function submodulePaths(git: Git, cwd: string): Promise<string[]> {
+  return (await git(cwd, ["ls-files", "--stage", "-z"]))
+    .split("\0")
+    .filter((entry) => entry.startsWith("160000 "))
+    .map((entry) => entry.slice(entry.indexOf("\t") + 1));
+}
+
 /** Git pinned to `gitDir` and `workTree`, with no hook, `env` laid over the host's, inside one deadline. */
 function pinnedGit(gitDir: string, workTree: string, deadline: number, env: Record<string, string>): Git {
   return async (cwd, args, extra = {}) =>
     (
-      await run("git", [...NO_HOOKS, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], {
+      await run("git", [...NO_HOOKS, ...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], {
         cwd,
         timeoutMs: Math.max(1, deadline - Date.now()),
         env: { ...env, ...extra },

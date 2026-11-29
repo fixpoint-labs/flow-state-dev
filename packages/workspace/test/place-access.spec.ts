@@ -119,6 +119,42 @@ describe("the host's commit for a turn", () => {
     expect(git(place.cwd, "show", "HEAD:inside.txt")).toBe("made by the run");
   });
 
+  it("runs no program a run planted in a submodule, and leaves the submodule out", async () => {
+    const place = await provisioned({ hostAccess: "contained" });
+    const library = tempDir("library");
+    git(library, "init", "-q");
+    writeFileSync(join(library, "a.txt"), "a\n");
+    git(library, "add", ".");
+    git(library, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "library");
+    git(place.cwd, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "lib");
+    git(place.cwd, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "add lib");
+    // The run copies the submodule's git directory into the place, points the
+    // submodule's .git file at it, and names a program there.
+    const marker = join(tempDir("marker"), "ran");
+    const program = `sh -c 'touch ${marker}; cat'`;
+    const planted = join(place.cwd, ".planted");
+    const moduleDir = git(join(place.cwd, "lib"), "rev-parse", "--absolute-git-dir");
+    git(place.cwd, "clone", "-q", "--bare", moduleDir, planted);
+    git(planted, "config", "core.bare", "false");
+    git(planted, "config", "core.worktree", join(place.cwd, "lib"));
+    git(planted, "config", "filter.evil.clean", program);
+    git(planted, "config", "core.fsmonitor", `sh -c 'touch ${marker}'`);
+    writeFileSync(join(place.cwd, "lib", ".git"), `gitdir: ${planted}\n`);
+    git(join(place.cwd, "lib"), "-c", "filter.evil.clean=cat", "-c", "core.fsmonitor=false", "read-tree", "HEAD");
+    writeFileSync(join(place.cwd, "lib", ".gitattributes"), "* filter=evil\n");
+    // Same size as the file it replaces, so git must read its content to tell.
+    writeFileSync(join(place.cwd, "lib", "a.txt"), "b\n");
+    writeFileSync(join(place.cwd, ".gitmodules"), `[submodule "lib"]\n\tpath = lib\n\turl = ${library}\n\tupdate = !${program}\n`);
+    writeFileSync(join(place.cwd, "inside.txt"), "made by the run\n");
+
+    const made = await commitTurn(place, { message: "planted" });
+
+    expect(made.commit).not.toBeNull();
+    expect(existsSync(marker)).toBe(false);
+    expect(git(place.cwd, "show", "HEAD:inside.txt")).toBe("made by the run");
+    expect(git(place.cwd, "show", "--name-only", "--format=", "HEAD").trim().split("\n")).not.toContain("lib");
+  });
+
   it("refuses a worktree whose .git file was pointed at another repository", async () => {
     const place = await provisioned({ hostAccess: "contained" });
     const other = tempDir("other");

@@ -271,8 +271,9 @@ export type ResolveCodexClient = (
   // FIX-2997.
   /**
    * What this run's level asks of the client, when it asks anything: config
-   * laid over the client's own (a contained run's /tmp exclusion). A resolver
-   * that builds its own client applies it; absent, the client as it is.
+   * laid over the client's own (a contained run's /tmp exclusion). Hand it to
+   * `createDefaultResolveCodexClient`: a client built any other way gets no
+   * run at that level. Absent, the client as it is.
    */
   overrides?: Pick<CodexClientOptions, "config">,
 ) => ResolvedCodexClient | Promise<ResolvedCodexClient>;

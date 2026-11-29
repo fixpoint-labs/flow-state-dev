@@ -37,13 +37,24 @@ function recording() {
       return { events: (async function* () { for (const event of STREAM) yield event; })() };
     },
   });
+  class RecordingCodex {
+    startThread(options?: Record<string, unknown>) {
+      seen.push(options);
+      return thread(null);
+    }
+    resumeThread(id: string, options?: Record<string, unknown>) {
+      seen.push(options);
+      return thread(id);
+    }
+  }
+  // A host's resolver that builds its client the one way a level's config is applied.
+  const built = createDefaultResolveCodexClient({}, async () => ({ Codex: RecordingCodex }));
   return {
     seen,
     asked,
-    resolve: (_ctx: unknown, overrides?: unknown) => (asked.push(overrides), {
-      startThread: (options?: Record<string, unknown>) => (seen.push(options), thread(null)),
-      resumeThread: (id: string, options?: Record<string, unknown>) => (seen.push(options), thread(id)),
-    }),
+    resolve: (ctx: unknown, overrides?: Parameters<typeof built>[1]) => (asked.push(overrides), built(ctx as never, overrides)),
+    /** A resolver that builds its own client, so a level's config never reaches it. */
+    own: (_ctx: unknown, overrides?: unknown) => (asked.push(overrides), new RecordingCodex()),
   };
 }
 
@@ -144,6 +155,30 @@ describe("a contained Codex run", () => {
       },
       { apiKey: "k", config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: false } } },
     ]);
+  });
+});
+
+describe("a contained Codex run on a client that didn't take the level's config", () => {
+  it("is refused before its thread starts, so /tmp is never left writable", async () => {
+    const client = recording();
+    const result = await testBlock(
+      codexAgent({ ...GATE_OFF, resolveCodexClient: client.own, cwd: () => "/work/checkout", resume: () => null, access: () => "contained" }),
+      { input: { prompt: "Is it in?" } },
+    );
+    expect(String(result.error)).toContain("createDefaultResolveCodexClient");
+    expect(client.seen).toEqual([]);
+  });
+
+  it("runs at a level that asks the client for nothing", async () => {
+    for (const access of [undefined, "read-only", "full"] as const) {
+      const client = recording();
+      const result = await testBlock(
+        codexAgent({ ...GATE_OFF, resolveCodexClient: client.own, cwd: () => "/work", resume: () => null, ...(access === undefined ? {} : { access: () => access }) }),
+        { input: { prompt: "Is it in?" } },
+      );
+      expect(result.error ?? null).toBeNull();
+      expect(client.seen).toHaveLength(1);
+    }
   });
 });
 

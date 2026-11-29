@@ -27,6 +27,14 @@ export interface CodexAccessOptions {
 /** The levels Codex holds with its own sandbox. */
 export const CODEX_ACCESS: readonly HarnessAccess[] = ["read-only", "contained", "full"];
 
+// FIX-2997.
+/**
+ * Why a run whose level asks its client for config gets no run: the host's
+ * `resolveCodexClient` returned a client not built with that config.
+ */
+export const CODEX_CLIENT_IGNORED_ACCESS =
+  "This run's level asks the Codex client to keep /tmp and $TMPDIR out of its writable set, and the host's `resolveCodexClient` returned a client not built with that config. Build the client with `createDefaultResolveCodexClient(options)(ctx, overrides)`, passing the config it is handed, or run at another level.";
+
 /** The client config a contained run asks for: /tmp and `$TMPDIR` out of `workspace-write`'s writable set. */
 const CONTAINED_CLIENT = {
   config: { sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } },

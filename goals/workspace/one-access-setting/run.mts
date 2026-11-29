@@ -42,6 +42,7 @@ import type { CommandResult, SandboxProvider } from "../../../packages/tools/src
 import { codexHarness } from "../../../packages/codex/src/harness.ts";
 import { INTERNAL_CODEX_SDK_VERSION_READER } from "../../../packages/codex/src/agent.ts";
 import { TESTED_CODEX_SDK } from "../../../packages/codex/src/types.ts";
+import { createDefaultResolveCodexClient } from "../../../packages/codex/src/codex-client.ts";
 import { cursorHarness } from "../../../packages/cursor/src/harness.ts";
 import { cursorAgent, INTERNAL_CURSOR_SDK_VERSION_READER } from "../../../packages/cursor/src/agent.ts";
 import { TESTED_CURSOR_SDK } from "../../../packages/cursor/src/types.ts";
@@ -313,10 +314,20 @@ function codexCapture(seen: unknown[]) {
   });
   return codexHarness({
     [INTERNAL_CODEX_SDK_VERSION_READER]: () => ({ kind: "version", version: TESTED_CODEX_SDK.range }),
-    resolveCodexClient: (_ctx: unknown, overrides?: unknown) => ({
-      startThread: (options?: unknown) => (seen.push({ thread: options, client: overrides ?? null }), thread(null)),
-      resumeThread: (id: string, options?: unknown) => (seen.push({ thread: options, client: overrides ?? null }), thread(id)),
-    }),
+    // Built the one way a level's config reaches a client, so a contained run is let through.
+    resolveCodexClient: (ctx: never, overrides?: { config?: Record<string, unknown> }) => {
+      class CaptureCodex {
+        startThread(options?: unknown) {
+          seen.push({ thread: options, client: overrides ?? null });
+          return thread(null);
+        }
+        resumeThread(id: string, options?: unknown) {
+          seen.push({ thread: options, client: overrides ?? null });
+          return thread(id);
+        }
+      }
+      return createDefaultResolveCodexClient({}, async () => ({ Codex: CaptureCodex }))(ctx, overrides as never);
+    },
   } as never);
 }
 

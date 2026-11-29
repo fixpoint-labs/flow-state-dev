@@ -3208,6 +3208,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * safely (its `.git` file moved, no git directory recorded) refuses the run,
    * with the reason, and its changes stay in the checkout.
    */
+  // A files-only place has no repository to commit to: its turn's changes stay as files, uncommitted.
   const commitContainedTurn = async (ctx: ManagerContext, state: ManagerState): Promise<void> => {
     if (state.place?.repo === undefined || state.filesOnly === true) return;
     const message =

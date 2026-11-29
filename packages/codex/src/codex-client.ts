@@ -71,7 +71,24 @@ export function createDefaultResolveCodexClient(
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
     // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
-    return new Ctor(overrides?.config === undefined ? clientOptions : { ...clientOptions, config: deepMerge(clientOptions.config ?? {}, overrides.config) });
+    if (overrides?.config === undefined) return new Ctor(clientOptions);
+    const client = new Ctor({ ...clientOptions, config: deepMerge(clientOptions.config ?? {}, overrides.config) });
+    builtWithConfig.set(client, overrides.config);
+    return client;
   };
+}
+
+// FIX-2997.
+/** Each client this module's resolver built with a level's config, and that config. */
+const builtWithConfig = new WeakMap<object, NonNullable<CodexClientOptions["config"]>>();
+
+/**
+ * Whether `client` was built by {@link createDefaultResolveCodexClient} with
+ * `config` laid over its own. A run whose level asks its client for config
+ * runs only on such a client: a host resolver that builds its own client, or
+ * drops the config, gets no run rather than a sandbox wider than its level.
+ */
+export function clientAppliesConfig(client: object, config: NonNullable<CodexClientOptions["config"]>): boolean {
+  return builtWithConfig.get(client) === config;
 }
 

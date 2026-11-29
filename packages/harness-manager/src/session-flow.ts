@@ -365,7 +365,7 @@ export interface HarnessSessionProvisioned {
 
 /** What `HarnessSessionWorkspace.attach` recorded, when it says more than the row's key. */
 export interface HarnessSessionAttached {
-  /** The key of the owner's worktree row. */
+  /** The key of the owner's worktree, as `attach` recorded it. */
   readonly worktree: string;
   /**
    * How far a run in the owner's place reaches: the level the attached turn's

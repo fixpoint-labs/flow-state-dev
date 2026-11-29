@@ -114,6 +114,30 @@ describe("a contained coding run's turn", () => {
     expect(`${messageOf(result.error)} ${said(result)} ${JSON.stringify(settled)}`).toMatch(/git directory/);
   }, 60_000);
 
+  it("on a place recorded before its git directory was, commits nothing, keeps the changes, and the task says why", async () => {
+    const lab = await filed({
+      mode: "claim",
+      access: "contained",
+      script: [{ writes: { "inside.txt": "made by the run\n" } }],
+      // A place recorded before the git directory was kept with it.
+      workspace: (host) => ({
+        ...host,
+        provision: async (...args: Parameters<typeof host.provision>) => {
+          const place = await host.provision(...args);
+          if (place.repo === undefined) return place;
+          const { gitDir: _unrecorded, ...repo } = place.repo;
+          return { ...place, repo };
+        },
+      }),
+    });
+    const result = await attempt(lab);
+    const cwd = lab.seen[0]!.cwd;
+    expect(gitIn(cwd, "status", "--porcelain")).toContain("inside.txt");
+    const settled = await taskOf(lab);
+    expect(settled.status).not.toBe("completed");
+    expect(`${messageOf(result.error)} ${said(result)} ${JSON.stringify(settled)}`).toMatch(/names no git directory/);
+  }, 60_000);
+
   it("on a place that sets no level, the run's changes stay uncommitted, as before", async () => {
     const lab = await filed({ mode: "claim", script: [{ writes: { "inside.txt": "made by the run\n" } }] });
     await attempt(lab);

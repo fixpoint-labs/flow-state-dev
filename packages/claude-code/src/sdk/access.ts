@@ -15,7 +15,12 @@
  *   checkout's `.claude/settings.json` must not configure the run, which can
  *   write it), and a `PreToolUse` callback that refuses a file tool's write
  *   outside the folder: the sandbox fences the shell, not a file tool a host
- *   approved. A callback hook runs even with `disableAllHooks`.
+ *   approved. A callback hook runs even with `disableAllHooks`. The callback
+ *   knows the file tools by name ({@link FILE_WRITES}): a file tool the SDK
+ *   adds later writes unchecked until it is listed there. MCP servers the
+ *   host hands the run are the host's own code and run outside the sandbox,
+ *   so what they write is the host's to bound; with no setting sources, a
+ *   checkout can add none.
  * - `full`: no sandbox.
  */
 import { existsSync, realpathSync } from "node:fs";
@@ -147,7 +152,9 @@ function fileWritesInside(root: string): PreToolUseCallback {
 /**
  * Whether `target`, read against `root`, lands inside it: resolved lexically,
  * then through the real path of its nearest existing ancestor, so a link
- * inside the folder that points out of it is outside.
+ * inside the folder that points out of it is outside. Checked when the tool
+ * is called, not when it writes: a sandboxed shell command could swap a link
+ * in between, so this narrows a file tool and is not a boundary on its own.
  */
 function isInside(root: string, target: string): boolean {
   const lexical = resolve(root, target);
