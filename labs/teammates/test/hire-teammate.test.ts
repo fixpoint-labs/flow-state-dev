@@ -1,8 +1,8 @@
 /**
  * Lead hires a teammate from its conversation, with workforce's `hire` (the
- * `hireWorkers` capability). The user asked for it, so it lands at once; and
+ * `hireWorkers` capability). The user approves it before it lands; and
  * the hire is the roster's own `hire`, the one the page's form makes, so the
- * teammate is on the roster right away, where Lead's messages and tasks reach it.
+ * teammate is on the roster once approved, where Lead's messages and tasks reach it.
  *
  * Only a turn the user's own message started can hire: a request to hire in
  * something Lead read (a teammate's message, here) is not the user asking.
@@ -121,7 +121,14 @@ async function openHost(calls: Record<string, { toolName: string; args: Record<s
     return sent;
   };
   const request = (id: string) => runtime.stores.request.get(id) as Promise<{ status?: string; error?: unknown } | undefined>;
-  return { say, pending, onRoster, hireFromPage, request, offered, results };
+  const app = createClient({ userId: "alice", baseUrl: "", fetcher: (input, init) => loopback(input, init) });
+  /** Answer an approval the way the page's Inbox does, and wait for the turn to read the tool's result. */
+  const resume = async (asked: Pending & { flowId?: string; flowKind?: string }, action: "approve" | "reject") => {
+    const before = results.length;
+    await app.flow(asked.flowId ?? asked.flowKind!).request(asked.requestId).resume({ suspensionId: asked.suspensionId, action });
+    await until(() => results.length > before);
+  };
+  return { say, pending, onRoster, hireFromPage, request, resume, offered, results };
 }
 
 const analyst = {
@@ -146,10 +153,15 @@ describe("Lead's hire", () => {
     }
   });
 
-  it("hires at once on the user's ask, onto the roster with the tools and the model it named", async () => {
+  // A page or file read in the user's own turn can ask for a hire, so the user approves each one.
+  it("waits for the user's yes, naming the hire, then puts it on the roster with the tools and the model it named", async () => {
     const host = await openHost(hireCall(analyst));
     await host.say(LEAD, "Hire an analyst for the metrics code.");
-    expect(await host.pending(), "the user asked: nothing waits on them").toHaveLength(0);
+    const [asked] = await host.pending();
+    expect(asked?.message).toContain('"analyst"');
+    expect(asked?.message).toContain(READ_ONLY.join(", "));
+    expect(await host.onRoster("analyst"), "nothing is written before the user's yes").toBeUndefined();
+    await host.resume(asked!, "approve");
     const entry = await host.onRoster("analyst");
     expect(entry, "on the roster, where Lead's messages and tasks reach it").toMatchObject({ id: "analyst", name: "Analyst", description: analyst.description });
     expect(entry?.settings.model).toBe("openai/gpt-6-luna");

@@ -1,9 +1,8 @@
 /**
  * `hire` and `fire` from a conversation (`hireWorkersCapability`): the roster's
- * own writes. A hire the user's own message asks for lands at once; on a turn
- * they didn't start, a worker can't add a teammate without their yes, and what
- * they approve is the whole hire, instructions included. A fire always waits
- * for their yes. Anything the write would refuse is refused first. The app's model list and the key-shaped check
+ * own writes. Only a turn the user's own message started can hire or fire,
+ * and each waits for their yes: what they approve is the whole hire,
+ * instructions included. Anything the write would refuse is refused first. The app's model list and the key-shaped check
  * sit on the roster's write itself, so the Hire form gets them too.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -93,12 +92,22 @@ function open(calls: Call[], checks: HireChecks = {}) {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("hire from a conversation", () => {
-  it("hires at once when the user's own message asks, keeping the whole hire", async () => {
-    const lab = open([callOn("Hire an analyst", "hire", analyst)]);
+  // Text the worker read in the user's own turn (a fetched page, a file) can ask for a hire, so the user approves each one.
+  it("asks the user, naming the hire; writes nothing on Reject, and the whole hire on Approve", async () => {
+    const lab = open([callOn("Hire an analyst", "hire", { ...analyst, settings: { ...analyst.settings, tools: ["hire"] } }), callOn("Hire it now", "hire", analyst)]);
     try {
-      const { pending, said } = await lab.say(await lab.conversation(), "Hire an analyst.");
-      expect(pending).toHaveLength(0);
-      expect(said).not.toContain('"error"');
+      const otto = await lab.conversation();
+      const asked = await lab.say(otto, "Hire an analyst.");
+      expect(asked.pending).toHaveLength(1);
+      expect(asked.pending[0]!.message).toContain('"analyst"');
+      expect(asked.pending[0]!.message).toContain("agent");
+      expect(asked.pending[0]!.message).toContain("with tools hire");
+      expect(await lab.roster(), "nothing is written before the user's yes").toEqual([]);
+      await lab.answer(asked.pending[0]!, "reject");
+      expect(await lab.roster()).toEqual([]);
+
+      const again = await lab.say(otto, "Hire it now.");
+      await lab.answer(again.pending[0]!, "approve");
       expect(await lab.roster()).toEqual(["analyst"]);
       const stored = await (await lab.h.state.getRuntime()).stores.resourceState.getByPrefix("user", "alice:~org:acme", "workforce/workers/");
       expect(Object.values(stored)[0]?.state).toMatchObject({ flow: "agent", instructions: analyst.instructions, settings: analyst.settings });

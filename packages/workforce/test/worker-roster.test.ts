@@ -450,8 +450,8 @@ describe("naming a worker, and editing a standard one", () => {
     );
     const grown = bootHost(h.stores, { standard: standardWorkers({ researcherCapabilities: { hireWorkers: ["tools"] }, plannerTools: ["search", "hire"] }) });
     const session = await grown.client("alice").ensureWorkerSession({ worker: "researcher" });
-    expect((await grown.turn("alice", session.id)).output).toMatchObject({ tone: "plain", capabilities: { hireWorkers: ["tools"] } });
-    expect((await grown.turn("alice", session.id)).output?.capabilities).toEqual({ hireWorkers: ["tools"] });
+    const { tone, capabilities } = (await grown.turn("alice", session.id)).output ?? {};
+    expect({ tone, capabilities }).toEqual({ tone: "plain", capabilities: { hireWorkers: ["tools"] } });
     const planner = await grown.client("alice").ensureWorkerSession({ worker: "planner" });
     expect((await grown.turn("alice", planner.id, "hello", OTHER)).output?.tools).toEqual(["search", "hire"]);
   });
@@ -472,6 +472,60 @@ describe("naming a worker, and editing a standard one", () => {
     await app.edit({ id: "tester", settingsPatch: { capabilities: { consult: ["read"] } } });
     const session = await app.ensureWorkerSession({ worker: "tester" });
     expect((await h.turn("alice", session.id)).output?.capabilities).toEqual({ consult: ["read"] });
+  });
+
+  // A client that edits by sending back the whole `settings` it read carries the file's grants unchanged.
+  it("takes a whole-settings edit that carries the file's grants unchanged, and refuses one that changes them", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", settings: { tone: "plain", capabilities: { routines: ["tools"] } } });
+    const session = await app.ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ tone: "plain", capabilities: { routines: ["tools"] } });
+    const changed = await h.rosterAction("alice", "edit", { id: "researcher", settings: { tone: "terse", capabilities: { routines: ["tools"], consult: ["read"] } } });
+    expect(messageOf(changed.error)).toMatch(/its capabilities come from its file/);
+  });
+
+  it("the roster shows an edited standard worker's grants as its file has them now", async () => {
+    const h = host({ showSettings: ["tone", "capabilities"] });
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: "Ada", description: "Finds things out.", instructions: null, skills: ["cite"], settings: { tone: "plain", capabilities: { consult: ["read"] } }, forkedFrom: "researcher" },
+      "any"
+    );
+    expect(await rowOf(h, "alice", "researcher")).toMatchObject([{ edited: true, name: "Ada", settings: { tone: "plain", capabilities: { routines: ["tools"] } } }]);
+  });
+
+  // A worker of the user's own that an app's later standard worker happens to share an id with is not a copy.
+  it("an edit leaves the grants of a worker of the user's own under a standard worker's id", async () => {
+    const h = host();
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: null, description: "Mine.", instructions: "Mine.", skills: [], settings: { capabilities: { consult: ["read"] } }, forkedFrom: null },
+      "any"
+    );
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", name: "Mine" });
+    const session = await app.ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output?.capabilities).toEqual({ consult: ["read"] });
+  });
+
+  // With no file to read, the copy runs on what it stored: it still runs, on its grants as last saved.
+  it("a copy whose standard worker is gone runs on the grants it stored", async () => {
+    const h = host();
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: "Ada", description: "Finds things out.", instructions: null, skills: [], settings: { capabilities: { consult: ["read"] } }, forkedFrom: "researcher" },
+      "any"
+    );
+    const gone = bootHost(h.stores, { standard: standardWorkers().filter((worker) => worker.id !== "researcher") });
+    const session = await gone.client("alice").ensureWorkerSession({ worker: "researcher" });
+    expect((await gone.turn("alice", session.id)).output?.capabilities).toEqual({ consult: ["read"] });
   });
 
   it("reset deletes the copy, so the next turn reads the file again; it refuses when there is nothing to reset", async () => {

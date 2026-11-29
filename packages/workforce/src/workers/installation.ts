@@ -78,7 +78,7 @@ import {
 } from "../projects/workstream-collections";
 import { parseProjectRef, parseWorkstreamRef } from "../projects/workstream-ref";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
-import { settingsOfCopy } from "./copy-settings";
+import { isCopyOf, settingsOfCopy } from "./copy-settings";
 import { composedInstructions, instructionsOf } from "./worker-instructions";
 import { defineWorkerCollection, parseWorkerResourceState, type WorkerResourceState } from "./worker-row";
 import { grantedAccessOf, markVerifiedWorker, type GrantedAccess } from "./verified-worker";
@@ -379,9 +379,10 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
 // BP-030.
 /**
  * The settings a row hands its flow: its own settings, keyed as a `WORKER.md`
- * frontmatter, with `file`'s capabilities under its own when the row is the
- * user's copy of that standard worker (`settingsOfCopy`). A setting its flow
- * retired is left out, so a worker stored before it was retired still runs.
+ * frontmatter. When the row is the user's copy of the standard worker `file`,
+ * the file's locked fields (`COPY_FIELDS`: its grants) replace whatever the
+ * row stores (`settingsOfCopy`). A setting its flow retired is left out, so a
+ * worker stored before it was retired still runs.
  */
 function declaredOf(row: WorkerResourceState, retired: readonly string[], file?: WorkerManifest): Record<string, unknown> {
   const declared: Record<string, unknown> = { ...settingsOfCopy(row, file), flow: row.flow };
@@ -484,7 +485,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   };
   /** The standard worker `stored` is the user's copy of, under `id`, or `undefined` for a worker of their own. */
   const copiedFile = (id: string, stored: WorkerResourceState): WorkerManifest | undefined =>
-    stored.forkedFrom === id ? standard.get(id) : undefined;
+    isCopyOf(id, stored) ? standard.get(id) : undefined;
   // FIX-2894.
   /**
    * What a task's input is checked against, for this installation: each
