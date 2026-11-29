@@ -14,7 +14,7 @@
  * The collections a run records its work into are declared on the agent block
  * (`recordWork`), so the flow that runs it installs them.
  */
-import { harnessEnv, type Harness } from "@flow-state-dev/core/harness";
+import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
 import { claudeCodeAgent } from "./agent";
 import type { ClaudeCodeAuthPreference } from "./auth-preference";
@@ -60,6 +60,12 @@ export interface ClaudeCodeHarnessOptions {
    * explicit value in the server's environment always wins. Default `api-key`.
    */
   defaultAuth?: ClaudeCodeAuthPreference;
+  // FIX-2997.
+  /**
+   * The value's own level: every run is narrowed to at most it, whatever its
+   * place sets (`narrowestAccess`); it never widens one. Absent: no narrowing.
+   */
+  access?: HarnessAccess;
 }
 
 /**
@@ -77,12 +83,16 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
   const env = () => ({ ...harnessEnv({ pass: CLAUDE_CODE_PASS }), ...options.extraEnv });
   // Every Claude Code process the value starts (run, readiness, models) signs in under one preference.
   const auth = options.defaultAuth === undefined ? {} : { defaultAuth: options.defaultAuth };
+  const own = options.access;
   return {
     id: plan ? "claude-code-plan" : "claude-code",
     label: plan ? "Claude Code (plan)" : "Claude Code",
+    ...(own === undefined ? {} : { access: own }),
     agent: (feeds) =>
       claudeCodeAgent({
         ...feeds,
+        // Its own level narrows what the runner fed; with none, the feed goes as it came.
+        ...(own === undefined ? {} : { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }),
         env: env(),
         ...auth,
         detached: true,

@@ -16,17 +16,20 @@
 // LAB-152.
 /** The harness contract: the run's input, envelope and handle, and the hooks a host wires. */
 export {
+  HARNESS_ACCESS_LEVELS,
   harnessFailureKind,
   harnessRunEnvelopeSchema,
   harnessRunHandleSchema,
   harnessRunInputSchema,
   harnessSchema,
   harnessUsageWindowSchema,
+  narrowestAccess,
   reportHarnessSpend,
 } from "../types/harness";
 export type {
   ClassifiedHarnessError,
   HarnessActivity,
+  HarnessAccess,
   HarnessActivityHook,
   HarnessBilling,
   HarnessCredential,
