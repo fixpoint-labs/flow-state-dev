@@ -2640,7 +2640,8 @@ async function runActionAttempt<
               ...(suspendError.kind === undefined ? {} : { kind: suspendError.kind }),
               ...(suspendError.title === undefined ? {} : { title: suspendError.title }),
               message: suspendError.message,
-              ...(expiresAt === undefined ? {} : { expiresAt })
+              ...(expiresAt === undefined ? {} : { expiresAt }),
+              ...(suspendError.closedBy === undefined ? {} : { closedBy: suspendError.closedBy })
             }
           },
           { requestId, logger }

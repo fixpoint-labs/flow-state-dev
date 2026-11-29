@@ -30,7 +30,7 @@
 import { requestHostOf, canHoldWait, MAX_WAIT_DEPTH, parkOnWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WaitGateBinding } from "@flow-state-dev/core/internal";
-import { findTaskPartitions, hasOpenHold, tasksInSession } from "@flow-state-dev/orchestration/internal";
+import { findTaskPartitions, hasOpenHold, releaseUserStop, tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { externalHoldOf } from "@flow-state-dev/orchestration/tasks";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "../conversation-board/ledger";
 import { TASK_ID_STATE_KEY } from "../workers/keys";
@@ -87,6 +87,34 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
       if (hold === undefined) continue;
       const outcome = await ledger.answer(task.id, { questionId: hold.id, message: row.text, from: "service", by: row.from, key });
       return outcome.outcome === "recorded";
+    }
+  }
+  return false;
+}
+
+// FIX-3008.
+/**
+ * End the stop the running task session's task is parked on for a person
+ * when message `row` is the close that stop names (`row.closes`, a followed
+ * pull request's merge or close; the stop's `source.closedBy`, a review of
+ * work on that pull request). The task goes on: its run reads the stop ended
+ * and reads the pull request. A close of anything else, or a message that
+ * closes nothing, leaves every stop alone.
+ *
+ * @returns `true` once the stop ended, now or by an earlier copy of the close;
+ *   `false` when nothing waits for it, and the message goes on as any other.
+ */
+export async function releaseStopOnClose(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
+  const closes = row.closes;
+  if (closes === undefined) return false;
+  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
+  if (typeof taskId !== "string" || taskId.length === 0) return false;
+  const sessionId = ctx.session.identity.id;
+  for (const partition of await findTaskPartitions(ctx, CONVERSATION_LEDGER_ID, taskId)) {
+    const ledger = await conversationLedgerAt(ctx, partition);
+    if (ledger === undefined) continue;
+    for (const task of tasksInSession(ledger, sessionId)) {
+      if ((await releaseUserStop(ctx, task, closes)) === "released") return true;
     }
   }
   return false;

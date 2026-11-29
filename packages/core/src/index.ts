@@ -445,7 +445,8 @@ export type {
   RecordedValueOmittedDetails,
   SequencerOutputSchemaErrorDetails,
   SequencerSchemaMismatchErrorDetails,
-  SuspendOptions
+  SuspendOptions,
+  SuspensionReleaser
 } from "./errors";
 // The skip sentinel returned by ctx.suspend() lives alongside SuspensionError on
 // the top-level surface so flow authors import both from one place.
