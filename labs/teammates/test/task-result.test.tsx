@@ -114,6 +114,18 @@ describe("a finished coding task's result", () => {
     await waitFor(() => expect([...box.querySelectorAll("[data-check-chip]")].map((chip) => [chip.textContent, chip.hasAttribute("data-project")])).toEqual([["pnpm typecheck", true], ["pnpm test", false]]));
   });
 
+  it("draws the checks its output carries when the run never stopped for review", async () => {
+    const task = doneRow(ANSWER, { assignee: "coder", detail: { answer: ANSWER, answerCut: false, checks }, run: { sessionId: "run_c", requestId: "q_run", attempt: 1, startedAt: 1 } });
+    const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [] } });
+    render(
+      <TestProvider client={server.client}>
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} coders={[]} onClose={() => {}} />
+      </TestProvider>,
+    );
+    const box = await within(screen.getByRole("dialog")).findByRole("region", { name: "Result" });
+    await waitFor(() => expect([...box.querySelectorAll("[data-check-chip]")].map((chip) => [chip.textContent, chip.hasAttribute("data-project")])).toEqual([["pnpm typecheck", true], ["pnpm test", false]]));
+  });
+
   it("control: never a stop from another of the task's runs", async () => {
     const box = await within(open("q_earlier")).findByRole("region", { name: "Result" });
     await waitFor(() => expect(box.querySelectorAll("[data-check-chip]")).toHaveLength(1));

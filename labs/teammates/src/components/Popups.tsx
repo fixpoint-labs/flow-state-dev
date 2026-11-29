@@ -31,7 +31,7 @@ import { TaskActions, type TaskRerunOption } from "./flow-state/task-actions";
 import { workingStatus } from "./flow-state/working-status";
 import { SessionOverlay } from "./flow-state/session-overlay";
 import { Steps } from "./Steps";
-import { Fold, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
+import { Fold, HoldAsk, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
 import { teammatesRenderers, textOf } from "./lines";
@@ -263,9 +263,11 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const setWords = (text: string) => setDrafts((all) => ({ ...all, [popup.taskId]: text }));
   // A coding run's review leads the body; one it can't read leaves the foot with the hold's prompt.
   const review = task && waiting === "review" ? work.review : undefined;
-  // The checks the harness ran on this run, from its last review stop: only the current run's, so a retry never shows the last attempt's.
-  // The stop's hold id leads with its request (`suspensionHoldId`), so a prefix names the run it stopped in.
-  const recordedChecks = task?.run?.requestId !== undefined && work.reviewStop?.startsWith(suspensionHoldId(task.run.requestId, "")) ? (work.review?.checks ?? null) : null;
+  // The checks the harness ran on this run: the ended task's own (its output's, the last attempt's), else its last review stop's,
+  // only when that stop is the current run's, so a retry never shows the last attempt's. The stop's hold id leads with its
+  // request (`suspensionHoldId`), so a prefix names the run it stopped in.
+  const stopChecks = task?.run?.requestId !== undefined && work.reviewStop?.startsWith(suspensionHoldId(task.run.requestId, "")) ? (work.review?.checks ?? null) : null;
+  const recordedChecks = task?.detail?.checks ?? stopChecks;
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, including waits; the live line counts only its reply.
@@ -551,7 +553,11 @@ function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task:
         <span className="rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground">Needs you</span>
         Waiting on you
       </div>
-      {hold?.ask.prompt ? <MarkdownText className="mt-0.5" text={hold.ask.prompt} /> : null}
+      {hold?.ask.prompt ? (
+        <div className="mt-0.5">
+          <HoldAsk prompt={hold.ask.prompt} />
+        </div>
+      ) : null}
       {unanswerable !== null ? (
         <p className="mt-1.5 text-xs text-muted-foreground">{unanswerable}</p>
       ) : (

@@ -18,7 +18,7 @@ import { useAppClient, useConversation, useTasks } from "../app";
 import { knownToolVerbs, TOOL_VERB_MAP } from "../components/flow-state/tool-grouping";
 import { toolBaseName } from "../components/flow-state/tool-naming";
 import { stepOf } from "../components/flow-state/conversation-lines";
-import { activeCoding, attemptStartedAt, elapsedText, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
+import { activeCoding, attemptStartedAt, elapsedText, holdOf, REVIEW_HEADLINE, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
 import { taskPresentation } from "./task-presentation";
 import { owedRepliesFrom, useTalk } from "./talk";
@@ -72,7 +72,7 @@ export function needsOf({ lines, tasks }: Pick<StatusInputs, "lines" | "tasks">)
     ...lines.flatMap((line): Need[] => (openApproval(line) ? [{ key: `approval:${line.item.suspensionId}`, text: (line.item as SuspensionItem).message, kind: "approval" }] : [])),
     ...tasks.flatMap((t): Need[] => {
       const hold = holdOf(t);
-      return taskStatus(t) === "running" && hold !== undefined ? [{ key: `waiting:${t.id}:${hold.id}`, text: hold.ask.prompt, kind: "task", task: t }] : [];
+      return taskStatus(t) === "running" && hold !== undefined ? [{ key: `waiting:${t.id}:${hold.id}`, text: hold.ask.kind === "review" ? REVIEW_HEADLINE : hold.ask.prompt, kind: "task", task: t }] : [];
     }),
   ];
 }

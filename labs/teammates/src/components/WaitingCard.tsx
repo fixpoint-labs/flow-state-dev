@@ -1,6 +1,7 @@
 /**
  * What a task waits on you for, as a card in the conversation: the whole
- * question, Markdown drawn, and a way to answer it there. A question takes a
+ * question, Markdown drawn (a review's prompt as its parts, `HoldAsk`), and a
+ * way to answer it there. A question takes a
  * reply. A coding run's review takes your words back as Request changes, and
  * Open review opens the task's popup, where its verdict, checks and ways to
  * land are, to accept it. The card reads the hold the board's task holds (the
@@ -13,8 +14,9 @@ import { useState, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useTaskActions } from "../app";
+import { REVIEW_HEADLINE } from "../lib/task";
 import { cn } from "../lib/utils";
-import { MarkdownText } from "./flow-state/message-response";
+import { HoldAsk } from "./TaskReview";
 
 /** A button on the card. */
 const BUTTON =
@@ -64,7 +66,7 @@ export function WaitingCard({
               {title}
             </span>
           </div>
-          <MarkdownText text={hold.ask.prompt} />
+          <HoldAsk prompt={hold.ask.prompt} {...(kind === "review" ? { headline: REVIEW_HEADLINE } : {})} />
           {hold.unanswerable !== null ? (
             <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
           ) : kind === "question" || kind === "review" ? (

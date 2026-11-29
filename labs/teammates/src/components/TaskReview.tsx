@@ -22,6 +22,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RUN_REPORT_HEADINGS, runReport, type ReviewDetail, type RunReport, type RunReportCheckStatus } from "@flow-state-dev/harness-manager/browser";
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, InfoIcon, MinusIcon, XIcon } from "lucide-react";
+import { plainLine, reviewPromptParts } from "../lib/task";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { LandFailure, landLabel, orderedLands, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
@@ -560,6 +561,48 @@ export function RunAnswer({ answer, report, checks = null }: { answer: string; r
 }
 
 /**
+ * What a hold asks you, as a card draws it: `headline` (what it needs from you) first; then, for a run's review
+ * prompt, the task's ask on one line that opens, the run's summary as its compact answer ({@link RunAnswer}), and
+ * the commits, checks and judge after it as compact Markdown. Any other prompt (a question) is Markdown, whole.
+ */
+export function HoldAsk({ prompt, headline }: { prompt: string; headline?: string }) {
+  const parts = useMemo(() => reviewPromptParts(prompt), [prompt]);
+  return (
+    <div data-hold-ask className="flex flex-col gap-2">
+      {headline === undefined ? null : (
+        <p data-hold-headline className="text-sm font-medium text-foreground">
+          {headline}
+        </p>
+      )}
+      {parts === null ? (
+        <MarkdownText text={prompt} />
+      ) : (
+        <>
+          {parts.ask === null ? null : (
+            <details data-hold-asked className="group rounded-md border border-border bg-surface-raised/40">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-xs text-text-2 hover:text-foreground [&::-webkit-details-marker]:hidden">
+                <ChevronRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                <span className="shrink-0 font-mono font-medium tracking-[0.08em] text-text-3 uppercase">Asked</span>
+                <span className="min-w-0 truncate group-open:hidden">{plainLine(parts.ask)}</span>
+              </summary>
+              <div className={cn(PROSE, "border-t border-border px-2.5 py-2")}>
+                <MarkdownText text={parts.ask} />
+              </div>
+            </details>
+          )}
+          {parts.summary === null ? null : <RunAnswer answer={parts.summary} report />}
+          {parts.rest === "" ? null : (
+            <div data-hold-rest className={cn(PROSE, "text-xs [&_p]:text-xs [&_p]:text-text-2")}>
+              <MarkdownText text={parts.rest} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
  * The review's body: verdict, What changed, Checks, Worth knowing, Files and
  * the original request. `onDraft` puts words in the compose box; `onFollowUp`
  * asks the task's filer to follow up on a note. Either absent: no button.
@@ -816,7 +859,7 @@ export function ReviewFooter({
     <section aria-label="Your review" data-review-footer className="flex flex-col gap-3 py-1">
       {review === undefined && prompt ? (
         <div className="text-sm" data-review-prompt>
-          <MarkdownText text={prompt} />
+          <HoldAsk prompt={prompt} />
         </div>
       ) : null}
       <LandFailure failed={failed} />

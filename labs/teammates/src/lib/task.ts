@@ -64,14 +64,47 @@ export function plainLine(text: string): string {
     .trim();
 }
 
+/** What a run's review needs from you, in a line: the review's own prompt is the whole ask, summary and commits. */
+export const REVIEW_HEADLINE = "Review the run's changes";
+
 /**
  * The first line of what its oldest hold asks you, as one plain line
- * ({@link plainLine}); `""` with no hold or an empty prompt. Under the
- * panel's *Waiting on You* this is a card's whole now line: the section
- * already says it waits on you.
+ * ({@link plainLine}); `""` with no hold or an empty prompt. A review says
+ * {@link REVIEW_HEADLINE} instead: its prompt's first line is the task's whole
+ * ask. Under the panel's *Waiting on You* this is a card's whole now line:
+ * the section already says it waits on you.
  */
-export const holdPrompt = (task: Pick<CodingBoardTask, "asks">): string =>
-  plainLine(holdOf(task)?.ask.prompt?.split("\n").find((line) => line.trim() !== "") ?? "");
+export const holdPrompt = (task: Pick<CodingBoardTask, "asks">): string => {
+  const hold = holdOf(task);
+  if (hold?.ask.kind === "review") return REVIEW_HEADLINE;
+  return plainLine(hold?.ask.prompt?.split("\n").find((line) => line.trim() !== "") ?? "");
+};
+
+const ASKED = "\nAsked: ";
+const SUMMARY = "\nThe run's summary: ";
+/** Where a review prompt's tail starts: a blank line, then its commits or that they couldn't be read. */
+const PROMPT_TAIL = /\n\n(?=\d+ commits? (?:this round:|on )|The run's commits couldn't be read)/g;
+
+/**
+ * A run's review prompt read back as its parts. harness-manager's `reviewPrompt` joins them into one text:
+ * `Asked: <the task's goal>`, `The run's summary: <the run's answer>`, then, after a blank line, its commits,
+ * pull requests, checks and the judge (`rest`). The summary may hold blank lines of its own, so the rest starts
+ * at the last blank line before a commits line. `null` for a prompt that starts with neither, such as a
+ * question, which is drawn whole.
+ */
+export function reviewPromptParts(prompt: string): { ask: string | null; summary: string | null; rest: string } | null {
+  if (!prompt.startsWith(ASKED.slice(1)) && !prompt.startsWith(SUMMARY.slice(1))) return null;
+  let tail = -1;
+  for (const match of prompt.matchAll(PROMPT_TAIL)) tail = match.index;
+  const head = `\n${tail < 0 ? prompt : prompt.slice(0, tail)}`;
+  const at = head.indexOf(SUMMARY);
+  const asked = at < 0 ? head : head.slice(0, at);
+  return {
+    ask: asked.startsWith(ASKED) ? asked.slice(ASKED.length).trim() || null : null,
+    summary: at < 0 ? null : head.slice(at + SUMMARY.length).trim() || null,
+    rest: tail < 0 ? "" : prompt.slice(tail).trim(),
+  };
+}
 
 /** "PR #5661", "PR #5661, #5662": the pull requests a task waits on. */
 const pullRequestNames = (numbers: readonly (number | null)[]) =>
