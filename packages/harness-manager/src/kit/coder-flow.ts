@@ -513,7 +513,8 @@ export function coderWorkerFlow(
       // The app's documents meet the installation's by the flow-build rule: a shared accessor must be the same resource.
       const flowResources = mergeDeclaredResources(options.worker?.resources, { ...installation.resources, ...workerMessagesResources });
       const appActions = options.worker?.actions?.(installation) ?? {};
-      const taken = Object.keys(appActions).filter((name) => name === "respond" || name === "harness" || name === REFRESH_PULL_REQUESTS);
+      const served: readonly string[] = ["respond", "harness", REFRESH_PULL_REQUESTS];
+      const taken = Object.keys(appActions).filter((name) => served.includes(name));
       if (taken.length > 0) {
         throw new Error(`${CODER_FLOW}: the app's \`worker.actions\` declares ${taken.map((name) => `"${name}"`).join(", ")}, which the flow already serves.`);
       }
@@ -543,10 +544,11 @@ export function coderWorkerFlow(
           },
           // A screen listing a run's pull requests reads their states again from GitHub through this: the
           // record is otherwise written only by the run and by its task's wait, so one merged after the task
-          // ended would read `open` for good. Beside a running turn, never its resume target.
+          // ended would read `open` for good. Beside a running turn, never its resume target. Keyed on its own
+          // name, it never waits on a turn; a second send while one walk runs is refused, so a session holds one.
           [REFRESH_PULL_REQUESTS]: {
             inputSchema: z.object({}),
-            concurrency: "allow",
+            concurrency: { policy: "reject", key: (d) => `${d.tenantId ?? ""}:${d.sessionId}:${REFRESH_PULL_REQUESTS}` },
             autoResume: false,
             block: handler({
               name: `${CODER_FLOW}-refresh-pull-requests`,
@@ -554,8 +556,9 @@ export function coderWorkerFlow(
               outputSchema: z.object({ read: z.number(), unreadable: z.number() }),
               resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
               execute: async (_input, ctx) => {
-                // Every row names its repository, so `gh` needs no checkout of it.
-                const done = await refreshRecordedPullRequests(ctx, { cwd: process.cwd(), timeoutMs: NETWORK_CALL_TIMEOUT_MS });
+                // Every row names its host and repository, so `gh` needs no checkout of it; and `gh`'s sign-in is
+                // per host, not per checkout, so any directory reads with the same credentials.
+                const done = await refreshRecordedPullRequests(ctx, { cwd: process.cwd(), timeoutMs: NETWORK_CALL_TIMEOUT_MS, signal: ctx.signal });
                 return { read: done.read.length, unreadable: done.unreadable.length };
               },
             }),

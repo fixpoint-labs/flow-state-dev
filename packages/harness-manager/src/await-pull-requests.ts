@@ -25,6 +25,7 @@ import {
   writePullRequests,
   type PullRequestCollection,
 } from "@flow-state-dev/core/harness";
+import { isIP } from "node:net";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { readPullRequest } from "@flow-state-dev/workspace";
 
@@ -122,28 +123,46 @@ export async function readPullRequestStates(
   const read: PullRequestRead[] = [];
   for (const pr of prs) {
     try {
-      const now = await readPullRequest({
-        cwd: options.cwd,
-        number: pr.number,
-        repository: pr.repository,
-        host: pr.host,
-        timeoutMs: Math.max(1, deadline - Date.now()),
-      });
-      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state });
+      read.push(await readOne(pr, { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()) }));
     } catch (error) {
-      return { unreadable: error instanceof Error ? error.message : String(error) };
+      return { unreadable: reasonOf(error) };
     }
   }
-  const record = recordOf(ctx);
-  if (record !== undefined) {
-    const refs = read.map((pr) => {
-      const [owner, name] = pr.repository.split("/") as [string, string];
-      return { host: pr.host, owner, name, number: pr.number, url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`, state: pr.state };
-    });
-    // Bookkeeping: a record that fails to take the state never changes what the read decided.
-    await writePullRequests(record, refs, { source: "branch", requestId: null }).catch(() => undefined);
-  }
+  await writeReads(ctx, read);
   return { read };
+}
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** `pr` as GitHub has it now, through the host's `gh`; throws when `gh` can't say. */
+async function readOne(pr: TaskPullRequest, options: { readonly cwd: string; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<PullRequestRead> {
+  const now = await readPullRequest({ ...options, number: pr.number, repository: pr.repository, host: pr.host });
+  return { ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state };
+}
+
+/** Write each of `read`'s states back to the session's record, in one pass. */
+async function writeReads(ctx: Pick<BlockContext, "resources">, read: readonly PullRequestRead[]): Promise<void> {
+  const record = recordOf(ctx);
+  if (record === undefined || read.length === 0) return;
+  const refs = read.map((pr) => {
+    const [owner, name] = pr.repository.split("/") as [string, string];
+    return { host: pr.host, owner, name, number: pr.number, url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`, state: pr.state };
+  });
+  // Bookkeeping: a record that fails to take the state never changes what the read decided.
+  await writePullRequests(record, refs, { source: "branch", requestId: null }).catch(() => undefined);
+}
+
+/**
+ * Whether a recorded row's `host` may be asked through the host's `gh`, which
+ * carries its GitHub credentials: `github.com`, or exactly the Enterprise host
+ * the operator set as `GH_HOST`; never an address or `localhost`. A row's host
+ * is whatever link a run's tool output named, so any other host is a server an
+ * agent, or a repository it read, chose.
+ */
+function askableHost(host: string): boolean {
+  const name = host.toLowerCase();
+  if (isIP(name) !== 0 || name === "localhost" || name.endsWith(".localhost")) return false;
+  return name === "github.com" || name === process.env.GH_HOST?.toLowerCase();
 }
 
 /** What {@link refreshRecordedPullRequests} came to: the rows it read, and the ones GitHub couldn't be asked about. */
@@ -161,11 +180,15 @@ export interface RecordedPullRequestsRefresh {
  * task ended would read `open` for good. Rows already `merged` or `closed`
  * are never asked about again: neither comes back. Each is read on its own
  * (one that can't be read leaves the others' reads standing), inside one
- * deadline of `timeoutMs`.
+ * deadline of `timeoutMs`, and the states read are written back in one pass.
+ *
+ * Only a row on `github.com`, or on the operator's `GH_HOST`, is asked about
+ * (see `askableHost`); any other is listed unreadable without a `gh` call.
+ * Once `signal` aborts, the `gh` call in flight ends and no other row is asked.
  */
 export async function refreshRecordedPullRequests(
   ctx: Pick<BlockContext, "resources">,
-  options: { readonly cwd: string; readonly timeoutMs: number },
+  options: { readonly cwd: string; readonly timeoutMs: number; readonly signal?: AbortSignal },
 ): Promise<RecordedPullRequestsRefresh> {
   const record = recordOf(ctx);
   if (record === undefined) return { read: [], unreadable: [] };
@@ -178,10 +201,18 @@ export async function refreshRecordedPullRequests(
   const read: PullRequestRead[] = [];
   const unreadable: Array<{ key: string; reason: string }> = [];
   for (const pr of live) {
-    const one = await readPullRequestStates(ctx, [pr], { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()) });
-    if ("unreadable" in one) unreadable.push({ key: pr.key, reason: one.unreadable });
-    else read.push(...one.read);
+    if (options.signal?.aborted) break;
+    if (!askableHost(pr.host)) {
+      unreadable.push({ key: pr.key, reason: `${pr.host} is not GitHub's host, so it isn't asked.` });
+      continue;
+    }
+    try {
+      read.push(await readOne(pr, { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()), ...(options.signal ? { signal: options.signal } : {}) }));
+    } catch (error) {
+      unreadable.push({ key: pr.key, reason: reasonOf(error) });
+    }
   }
+  await writeReads(ctx, read);
   return { read, unreadable };
 }
 

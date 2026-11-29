@@ -97,7 +97,17 @@ async function seen(collection: unknown, number: number, state: "open" | "merged
   );
 }
 
-const key = (number: number) => pullRequestKey({ host: "github.com", owner: "acme", name: "app", number });
+/** Record pull request `number` of acme/app on `host`, seen open. */
+async function seenOn(collection: unknown, host: string, number: number) {
+  await writePullRequests(
+    collection as PullRequestCollection,
+    [{ host, owner: "acme", name: "app", number, url: `https://${host}/acme/app/pull/${number}`, title: `Pull request ${number}`, state: "open" }],
+    { source: "tool", requestId: "req-1" },
+  );
+}
+
+const keyOn = (host: string, number: number) => pullRequestKey({ host, owner: "acme", name: "app", number });
+const key = (number: number) => keyOn("github.com", number);
 const OPTIONS = { cwd: tmpdir(), timeoutMs: 10_000 };
 
 describe("refreshRecordedPullRequests", () => {
@@ -147,6 +157,55 @@ describe("refreshRecordedPullRequests", () => {
     expect(done.unreadable.map((u) => u.key)).toEqual([key(7)]);
     expect(entries.get(key(7))?.state).toBe("open");
     expect(entries.get(key(8))?.state).toBe("merged");
+  });
+
+  // A row's host is whatever link a run's tool output named, so asking it would hand the host's `gh`
+  // and its credentials to any server an agent (or a repository it read) wrote into that link.
+  it("never asks a host other than GitHub's: not another site, an address, or localhost", async () => {
+    const { entries, collection, ctx } = recordCollection();
+    for (const host of ["evil.example", "169.254.169.254", "localhost"]) await seenOn(collection, host, 7);
+    await seen(collection, 8, "open");
+    setGh({ states: { 7: "merged", 8: "merged" } });
+
+    const done = await refreshRecordedPullRequests(ctx, OPTIONS);
+
+    expect(ghReads()).toEqual(["repos/acme/app/pulls/8"]);
+    expect(done.unreadable.map((u) => u.key)).toEqual(["evil.example", "169.254.169.254", "localhost"].map((host) => keyOn(host, 7)));
+    for (const host of ["evil.example", "169.254.169.254", "localhost"]) expect(entries.get(keyOn(host, 7))?.state).toBe("open");
+  });
+
+  it("asks the Enterprise host the operator set as GH_HOST, but never an address even when GH_HOST names one", async () => {
+    const before = process.env.GH_HOST;
+    try {
+      const { entries, collection, ctx } = recordCollection();
+      await seenOn(collection, "ghe.acme.test", 7);
+      setGh({ states: { 7: "merged" } });
+      process.env.GH_HOST = "GHE.acme.test";
+      await refreshRecordedPullRequests(ctx, OPTIONS);
+      expect(entries.get(keyOn("ghe.acme.test", 7))?.state).toBe("merged");
+
+      writeFileSync(ghLog, "");
+      await seenOn(collection, "10.0.0.5", 9);
+      process.env.GH_HOST = "10.0.0.5";
+      await refreshRecordedPullRequests(ctx, OPTIONS);
+      expect(ghReads()).toEqual([]);
+    } finally {
+      if (before === undefined) delete process.env.GH_HOST;
+      else process.env.GH_HOST = before;
+    }
+  });
+
+  it("asks GitHub nothing once its request is cancelled", async () => {
+    const { entries, collection, ctx } = recordCollection();
+    await seen(collection, 7, "open");
+    setGh({ states: { 7: "merged" } });
+    const cancelled = new AbortController();
+    cancelled.abort();
+
+    await refreshRecordedPullRequests(ctx, { ...OPTIONS, signal: cancelled.signal });
+
+    expect(ghReads()).toEqual([]);
+    expect(entries.get(key(7))?.state).toBe("open");
   });
 
   it("reads nothing in a session with no record", async () => {
