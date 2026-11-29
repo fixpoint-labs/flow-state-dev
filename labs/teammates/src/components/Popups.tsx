@@ -31,7 +31,7 @@ import { TaskActions, type TaskRerunOption } from "./flow-state/task-actions";
 import { workingStatus } from "./flow-state/working-status";
 import { SessionOverlay } from "./flow-state/session-overlay";
 import { Steps } from "./Steps";
-import { Fold, HoldAsk, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
+import { Fold, HoldPrompt, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
 import { teammatesRenderers, textOf } from "./lines";
@@ -555,7 +555,7 @@ function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task:
       </div>
       {hold?.ask.prompt ? (
         <div className="mt-0.5">
-          <HoldAsk prompt={hold.ask.prompt} />
+          <HoldPrompt prompt={hold.ask.prompt} />
         </div>
       ) : null}
       {unanswerable !== null ? (

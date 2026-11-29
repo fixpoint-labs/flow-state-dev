@@ -565,7 +565,7 @@ export function RunAnswer({ answer, report, checks = null }: { answer: string; r
  * prompt, the task's ask on one line that opens, the run's summary as its compact answer ({@link RunAnswer}), and
  * the commits, checks and judge after it as compact Markdown. Any other prompt (a question) is Markdown, whole.
  */
-export function HoldAsk({ prompt, headline }: { prompt: string; headline?: string }) {
+export function HoldPrompt({ prompt, headline }: { prompt: string; headline?: string }) {
   const parts = useMemo(() => reviewPromptParts(prompt), [prompt]);
   return (
     <div data-hold-ask className="flex flex-col gap-2">
@@ -578,15 +578,15 @@ export function HoldAsk({ prompt, headline }: { prompt: string; headline?: strin
         <MarkdownText text={prompt} />
       ) : (
         <>
-          {parts.ask === null ? null : (
+          {parts.goal === null ? null : (
             <details data-hold-asked className="group rounded-md border border-border bg-surface-raised/40">
               <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-xs text-text-2 hover:text-foreground [&::-webkit-details-marker]:hidden">
                 <ChevronRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
                 <span className="shrink-0 font-mono font-medium tracking-[0.08em] text-text-3 uppercase">Asked</span>
-                <span className="min-w-0 truncate group-open:hidden">{plainLine(parts.ask)}</span>
+                <span className="min-w-0 truncate group-open:hidden">{plainLine(parts.goal)}</span>
               </summary>
               <div className={cn(PROSE, "border-t border-border px-2.5 py-2")}>
-                <MarkdownText text={parts.ask} />
+                <MarkdownText text={parts.goal} />
               </div>
             </details>
           )}
@@ -859,7 +859,7 @@ export function ReviewFooter({
     <section aria-label="Your review" data-review-footer className="flex flex-col gap-3 py-1">
       {review === undefined && prompt ? (
         <div className="text-sm" data-review-prompt>
-          <HoldAsk prompt={prompt} />
+          <HoldPrompt prompt={prompt} />
         </div>
       ) : null}
       <LandFailure failed={failed} />

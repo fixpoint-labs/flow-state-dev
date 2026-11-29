@@ -1,6 +1,6 @@
 /**
  * What a task waits on you for, as a card in the conversation: the whole
- * question, Markdown drawn (a review's prompt as its parts, `HoldAsk`), and a
+ * question, Markdown drawn (a review's prompt as its parts, `HoldPrompt`), and a
  * way to answer it there. A question takes a
  * reply. A coding run's review takes your words back as Request changes, and
  * Open review opens the task's popup, where its verdict, checks and ways to
@@ -16,7 +16,7 @@ import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useTaskActions } from "../app";
 import { REVIEW_HEADLINE } from "../lib/task";
 import { cn } from "../lib/utils";
-import { HoldAsk } from "./TaskReview";
+import { HoldPrompt } from "./TaskReview";
 
 /** A button on the card. */
 const BUTTON =
@@ -66,7 +66,7 @@ export function WaitingCard({
               {title}
             </span>
           </div>
-          <HoldAsk prompt={hold.ask.prompt} {...(kind === "review" ? { headline: REVIEW_HEADLINE } : {})} />
+          <HoldPrompt prompt={hold.ask.prompt} {...(kind === "review" ? { headline: REVIEW_HEADLINE } : {})} />
           {hold.unanswerable !== null ? (
             <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
           ) : kind === "question" || kind === "review" ? (

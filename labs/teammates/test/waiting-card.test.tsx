@@ -132,13 +132,13 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(within(conversation()).getByRole("region", { name: "Asks you" }).textContent).toContain("You answered: Asked for changes: Keep hires waiting for my OK.");
   });
 
-  it("leads a review with what it needs from you, the ask folded to one line, never the joined prompt as one paragraph", async () => {
+  it("leads a review with what it needs from you, the goal folded to one line, never the joined prompt as one paragraph", async () => {
     leadWith("review");
     const asked = await card();
     expect(asked.querySelector("[data-hold-headline]")?.textContent).toBe("Review the run's changes");
-    const ask = asked.querySelector<HTMLDetailsElement>("details[data-hold-asked]")!;
-    expect(ask.open).toBe(false);
-    expect(ask.querySelector("summary")?.textContent).toContain("let the lead hire a teammate");
+    const goal = asked.querySelector<HTMLDetailsElement>("details[data-hold-asked]")!;
+    expect(goal.open).toBe(false);
+    expect(goal.querySelector("summary")?.textContent).toContain("let the lead hire a teammate");
     expect(asked.querySelector("[data-hold-rest]")?.textContent).toContain("2 commits on teammates/t1--hire");
     expect(asked.textContent).not.toContain("Asked: ");
   });

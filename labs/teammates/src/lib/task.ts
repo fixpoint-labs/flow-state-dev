@@ -80,7 +80,7 @@ export const holdPrompt = (task: Pick<CodingBoardTask, "asks">): string => {
   return plainLine(hold?.ask.prompt?.split("\n").find((line) => line.trim() !== "") ?? "");
 };
 
-const ASKED = "\nAsked: ";
+const GOAL_LINE = "\nAsked: "; // retired-name-refusal: the words harness-manager's `reviewPrompt` writes, read back
 const SUMMARY = "\nThe run's summary: ";
 /** Where a review prompt's tail starts: a blank line, then its commits or that they couldn't be read. */
 const PROMPT_TAIL = /\n\n(?=\d+ commits? (?:this round:|on )|The run's commits couldn't be read)/g;
@@ -92,15 +92,15 @@ const PROMPT_TAIL = /\n\n(?=\d+ commits? (?:this round:|on )|The run's commits c
  * at the last blank line before a commits line. `null` for a prompt that starts with neither, such as a
  * question, which is drawn whole.
  */
-export function reviewPromptParts(prompt: string): { ask: string | null; summary: string | null; rest: string } | null {
-  if (!prompt.startsWith(ASKED.slice(1)) && !prompt.startsWith(SUMMARY.slice(1))) return null;
+export function reviewPromptParts(prompt: string): { goal: string | null; summary: string | null; rest: string } | null {
+  if (!prompt.startsWith(GOAL_LINE.slice(1)) && !prompt.startsWith(SUMMARY.slice(1))) return null;
   let tail = -1;
   for (const match of prompt.matchAll(PROMPT_TAIL)) tail = match.index;
   const head = `\n${tail < 0 ? prompt : prompt.slice(0, tail)}`;
   const at = head.indexOf(SUMMARY);
   const asked = at < 0 ? head : head.slice(0, at);
   return {
-    ask: asked.startsWith(ASKED) ? asked.slice(ASKED.length).trim() || null : null,
+    goal: asked.startsWith(GOAL_LINE) ? asked.slice(GOAL_LINE.length).trim() || null : null,
     summary: at < 0 ? null : head.slice(at + SUMMARY.length).trim() || null,
     rest: tail < 0 ? "" : prompt.slice(tail).trim(),
   };
