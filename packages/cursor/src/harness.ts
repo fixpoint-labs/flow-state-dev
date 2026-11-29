@@ -24,6 +24,12 @@ export type CursorHarnessOptions = Omit<CursorAgentOptions, "cwd" | "resume" | "
    * place sets (`narrowestAccess`); it never widens one. Absent: no narrowing.
    */
   access?: HarnessAccess;
+  /**
+   * Variables set on every run over the pass-list, as given: values, not
+   * names to pass. For what the host means a run to have, such as the GitHub
+   * account it acts as (`gitHubAccountEnv` from `@flow-state-dev/core/harness`).
+   */
+  extraEnv?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -32,8 +38,8 @@ export type CursorHarnessOptions = Omit<CursorAgentOptions, "cwd" | "resume" | "
  * @param options The Cursor block's options. Its environment is always Cursor's own.
  */
 export function cursorHarness(options: CursorHarnessOptions = {}): Harness {
-  const { access: own, ...agentOptions } = options;
-  const env = () => harnessEnv({ pass: CURSOR_PASS });
+  const { access: own, extraEnv, ...agentOptions } = options;
+  const env = () => ({ ...harnessEnv({ pass: CURSOR_PASS }), ...extraEnv });
   return {
     id: "cursor",
     label: "Cursor",

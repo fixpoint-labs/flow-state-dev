@@ -23,6 +23,12 @@ export type CodexHarnessOptions = Omit<CodexAgentOptions, "cwd" | "resume" | "on
    * place sets (`narrowestAccess`); it never widens one. Absent: no narrowing.
    */
   access?: HarnessAccess;
+  /**
+   * Variables set on every run over the pass-list, as given: values, not
+   * names to pass. For what the host means a run to have, such as the GitHub
+   * account it acts as (`gitHubAccountEnv` from `@flow-state-dev/core/harness`).
+   */
+  extraEnv?: Readonly<Record<string, string>>;
 };
 
 /** How long the readiness check waits for Codex's account to answer. */
@@ -34,8 +40,8 @@ const READINESS_TIMEOUT_MS = 30_000;
  * @param options The Codex block's options. Its client's environment is always Codex's own.
  */
 export function codexHarness(options: CodexHarnessOptions = {}): Harness {
-  const { access: own, ...agentOptions } = options;
-  const env = () => harnessEnv({ pass: CODEX_PASS });
+  const { access: own, extraEnv, ...agentOptions } = options;
+  const env = () => ({ ...harnessEnv({ pass: CODEX_PASS }), ...extraEnv });
   return {
     id: "codex",
     label: "Codex",

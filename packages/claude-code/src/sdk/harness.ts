@@ -32,6 +32,12 @@ export interface ClaudeCodeHarnessOptions {
    */
   plan?: boolean;
   /**
+   * Variables set on every run over the pass-list, as given: values, not
+   * names to pass. For what the host means a run to have, such as the GitHub
+   * account it acts as (`gitHubAccountEnv` from `@flow-state-dev/core/harness`).
+   */
+  extraEnv?: Readonly<Record<string, string>>;
+  /**
    * Tools appended to the kit default (`Read`, `Write`, `Edit`, `Bash`) without
    * asking. The agent block still adds Claude Code's to-do tools. Applies in
    * both `acceptEdits` and `plan` mode; the SDK still enforces the selected mode.
@@ -68,7 +74,7 @@ export interface ClaudeCodeHarnessOptions {
 export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harness {
   const plan = options.plan === true;
   const allowedTools = [...new Set([...DEFAULT_ALLOWED_TOOLS, ...(options.extraAllowedTools ?? [])])];
-  const env = () => harnessEnv({ pass: CLAUDE_CODE_PASS });
+  const env = () => ({ ...harnessEnv({ pass: CLAUDE_CODE_PASS }), ...options.extraEnv });
   const own = options.access;
   return {
     id: plan ? "claude-code-plan" : "claude-code",
