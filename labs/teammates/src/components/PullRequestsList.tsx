@@ -34,7 +34,7 @@ export function PullRequestsList({ rows, sessionId, onOpen }: { rows: readonly T
         <ul aria-label={label} className="flex flex-col gap-2">
           {list.map((pr) => (
             <Fragment key={`${pr.repository ?? ""}#${pr.number}`}>
-              <TaskAnchor taskId={pr.task.id} />
+              <TaskAnchor sessionId={sessionId} taskId={pr.task.id} />
               <PullRequestRow pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
             </Fragment>
           ))}

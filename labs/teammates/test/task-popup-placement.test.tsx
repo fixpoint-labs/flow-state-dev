@@ -26,7 +26,7 @@ const open = (anchored: boolean) => {
   render(
     <TestProvider client={server.client}>
       <TaskAnchorsProvider>
-        {anchored ? <TaskAnchor taskId="task_r" /> : null}
+        {anchored ? <TaskAnchor sessionId="wks_cos" taskId="task_r" /> : null}
         <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
       </TaskAnchorsProvider>
     </TestProvider>,
@@ -43,6 +43,19 @@ describe("a task popup's placement", () => {
 
   it("control: docks beside the panel while the panel shows its task", () => {
     expect(open(true).className).toContain("justify-end");
+  });
+
+  it("stays centred when the panel shows a task of the same id from another conversation", () => {
+    const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_r", title: "Plan it", assignee: "researcher", status: "completed" })] } });
+    render(
+      <TestProvider client={server.client}>
+        <TaskAnchorsProvider>
+          <TaskAnchor sessionId="wks_other" taskId="task_r" />
+          <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+        </TaskAnchorsProvider>
+      </TestProvider>,
+    );
+    expect(screen.getByRole("dialog").closest("[data-overlay-backdrop]")!.className).toContain("justify-center");
   });
 });
 

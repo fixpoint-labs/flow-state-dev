@@ -223,7 +223,7 @@ export function TeammatePanel({
             stale && STALE_CLASS,
           )}
         >
-          <TaskAnchor taskId={t.id} />
+          <TaskAnchor sessionId={sessionId} taskId={t.id} />
           {t.id === openTask ? (
             <span aria-hidden data-open-mark className="absolute top-1/2 -left-2 -translate-y-1/2 border-y-[5px] border-r-[6px] border-y-transparent border-r-info" />
           ) : null}

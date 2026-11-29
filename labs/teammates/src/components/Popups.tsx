@@ -209,10 +209,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   onMissing?: () => void;
 }) {
   const actions = useTaskActions(popup.sessionId);
+  // Docked beside the panel while the panel shows this task.
+  const anchored = useTaskAnchored(popup.sessionId, popup.taskId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
-  const anchored = useTaskAnchored(popup.taskId);
-  // While that read has failed and holds nothing, the conversation's board read (the panel's, shared) draws the task, without its answer.
+  // While that read has failed and holds nothing, the conversation's board read draws the task, without its answer. It is the panel's own
+  // watch (same view, same input), so it shares that read and polls nothing more; a working read never enables it.
   const board = useTasks(detail.value === undefined && detail.stale ? popup.sessionId : undefined);
   const tasks = detail.value ?? board.value;
   const task = tasks?.find((t) => t.id === popup.taskId);
