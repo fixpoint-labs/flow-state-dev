@@ -27,7 +27,13 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 
 /** A model as `TEAMMATES_MODELS` names it, without its provider or route: `openrouter:openai/gpt-6-sol` reads `gpt-6-sol`. */
-export const shortModelName = (model: string) => model.slice(Math.max(model.lastIndexOf("/"), model.lastIndexOf(":")) + 1) || model;
+export const shortModelName = (model: string) => {
+  let rest = model;
+  const colon = model.indexOf(":");
+  const slash = model.indexOf("/");
+  if (colon !== -1 && (slash === -1 || colon < slash)) rest = model.slice(colon + 1);
+  return rest.slice(rest.lastIndexOf("/") + 1) || model;
+};
 
 /** What a teammate's settings fields choose from: the lab's models, with their routes. */
 export type SettingsChoices = {
