@@ -281,7 +281,8 @@ export function Conversation({
           </button>
         </div>
       ) : null}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* Its own stacking layer: the notch rises over the conversation only, and a popup or dialog drawn over the conversation covers it. */}
+      <div className="relative isolate flex min-h-0 flex-1 flex-col">
         <ConversationNotch
           name={displayName(worker)}
           look={lookOf(worker.id)}

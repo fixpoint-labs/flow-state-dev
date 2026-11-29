@@ -75,6 +75,17 @@ describe("the conversation's notch", () => {
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
   });
 
+  // happy-dom paints nothing, so the stacking is asserted as structure: the notch's z-index is scoped to an isolated
+  // layer inside the conversation, and the popups' layer (the overlay host, a later sibling) sits above that whole layer.
+  it("sits over the conversation only, never over a popup or dialog", async () => {
+    await drawLead();
+    const main = screen.getByRole("main", { name: "Conversation" });
+    const layer = notch().parentElement!;
+    expect(layer.className.split(" ")).toContain("isolate");
+    expect(main.contains(layer)).toBe(true);
+    expect(layer.querySelector("[data-scroller]")).toBeTruthy();
+  });
+
   it("keeps Edit working: it opens the teammate's form", async () => {
     await drawLead();
     fireEvent.click(toggle());
