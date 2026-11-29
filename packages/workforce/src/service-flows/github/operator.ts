@@ -9,6 +9,8 @@
  * operator's token for the operator's own subscriptions only. Its
  * `reviewReplies` is the one poster a coding run's review replies go through
  * (`./review-replies`), on the same token, for the same user.
+ * With `agentToken`, a subscription's self is the coding agents' own account,
+ * so the operator's comments on their pull requests are heard.
  *
  * Node-only (`operatorGitHubToken` asks `gh`): the server entry exports it,
  * the browser entry doesn't.
@@ -53,6 +55,14 @@ export interface OperatorGitHubOptions {
   reviewers?: GitHubTrustedReviewers;
   /** The model a routine's `interest` screen is judged on. Absent: a routine listing `interest` is refused. */
   interestModel?: string | EvaluationModel;
+  /**
+   * A token of the GitHub account the host's coding agents act as, when they
+   * have their own. A subscription's self is then that account, asked of
+   * GitHub with this token, so the own screen drops the agents' comments and
+   * hears the operator's. Everything else still reads GitHub with `token`.
+   * Absent: self is the operator's own account.
+   */
+  agentToken?: string;
 }
 
 /** What {@link operatorGitHub} builds: the routines' provider, and the review replies' poster. */
@@ -68,7 +78,7 @@ export type OperatorGitHub = GitHubSubscriptionProvider & {
  * saves nothing; a poll for anyone else reads nothing.
  */
 export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
-  const { operator, token, apiUrl, reviewers, interestModel } = options;
+  const { operator, token, apiUrl, reviewers, interestModel, agentToken } = options;
   const reads = (ctx: BlockContext) => ctx.session.identity.userId === operator;
   const custom =
     reviewers === undefined
@@ -93,8 +103,12 @@ export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
     ...(apiUrl === undefined ? {} : { apiUrl }),
     ...(screens === undefined ? {} : { screens })
   });
+  // Who the agents are on GitHub: their own account's `/user`, for the operator's subscriptions alone.
+  const agents =
+    agentToken === undefined ? undefined : githubSubscriptionProvider({ token: (ctx) => (reads(ctx) ? agentToken : undefined), ...(apiUrl === undefined ? {} : { apiUrl }) });
   return {
     ...github,
+    ...(agents === undefined ? {} : { self: agents.self }),
     reviewReplies: reviewReplies({
       operator,
       token,
