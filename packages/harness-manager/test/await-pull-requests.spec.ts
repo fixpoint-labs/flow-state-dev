@@ -545,7 +545,7 @@ describe("a judged run that opened a pull request", () => {
     expect(statusText(result)).toContain("the final message is about the pull request, not the change");
   }, 60_000);
 
-  it("with no pull request, the same confident not-done still fails the try: the control", async () => {
+  it("with no pull request, the same confident not-done completes the try: the judge is advice", async () => {
     setGh({ listed: [], states: {} });
     const lab = claimHost({
       mode: "claim",
@@ -553,14 +553,14 @@ describe("a judged run that opened a pull request", () => {
       manager: { awaitPullRequests: true, judge: confidentNotDone },
     });
     await lab.seed({ ...AT, id: "t1", goal: "align the task info to the flyout", input: {} });
-    await run(lab);
-    const failed = await row(lab);
-    // The try failed on the judge's reading, and its reason is the next try's feedback.
-    expect(failed.status).toBe("pending");
-    expect(failed.feedback).toMatch(/^the judge found the task not done: /);
+    const result = await run(lab);
+    const done = await row(lab);
+    expect(done).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
+    expect(done.feedback ?? undefined).toBeUndefined();
+    expect(statusText(result)).toContain("the final message is about the pull request, not the change");
   }, 60_000);
 
-  it("with the option off, a confident not-done fails the try even with a pull request: the option's control", async () => {
+  it("with the option off, a confident not-done with a pull request completes the try: the option's control", async () => {
     setGh({ listed: [], states: { 9: "open" } });
     const lab = claimHost({
       mode: "claim",
@@ -569,10 +569,9 @@ describe("a judged run that opened a pull request", () => {
     });
     await lab.seed({ ...AT, id: "t1", goal: "align the task info to the flyout", input: {} });
     await run(lab);
-    const failed = await row(lab);
-    // The try failed on the judge's reading, and its reason is the next try's feedback.
-    expect(failed.status).toBe("pending");
-    expect(failed.feedback).toMatch(/^the judge found the task not done: /);
+    const done = await row(lab);
+    expect(done).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
+    expect(done.feedback ?? undefined).toBeUndefined();
   }, 60_000);
 });
 

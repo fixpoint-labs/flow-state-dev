@@ -31,7 +31,7 @@ import {
 /** The evaluation model the judge runs on unless a host names another. */
 export const GOAL_JUDGE_MODEL = "typesafe-ai/jev";
 
-/** The confidence a *not done* or *ask* must reach to count unless a host names another. */
+/** The confidence a *not done* or *ask* must reach to be said as advice unless a host names another; below it the judge is unsure. */
 export const GOAL_JUDGE_FLOOR = 0.7;
 
 /** The id of the verdict question and of the question that says why, as the model is asked them. */
@@ -48,7 +48,7 @@ const OUTCOMES = {
   ask: "Whether the answer meets the goal depends on something only the user who asked can say.",
 } as const;
 
-/** Why an answer isn't done, asked beside the verdict and read only for *not done*: the reason a retry is handed. */
+/** Why an answer isn't done, asked beside the verdict and read only for *not done*: the reason the judge's advice gives. */
 const WHY = {
   "off-target": "The answer does not address what the goal asks.",
   unsupported: "The answer does not show the work the goal needs, such as reading the code it is about.",
@@ -89,7 +89,7 @@ export interface GoalJudgeOptions {
   name: string;
   /** The evaluation model. Default {@link GOAL_JUDGE_MODEL}. */
   model?: string;
-  /** The floor a *not done* or *ask* must reach. Default {@link GOAL_JUDGE_FLOOR}. */
+  /** The floor a *not done* or *ask* must reach to be said as advice. Default {@link GOAL_JUDGE_FLOOR}. */
   floor?: number;
 }
 

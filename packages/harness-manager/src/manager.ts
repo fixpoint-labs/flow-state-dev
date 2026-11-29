@@ -519,16 +519,16 @@ export const harnessJudgeInputSchema = z.object({
 export type HarnessJudgeInput = z.infer<typeof harnessJudgeInputSchema>;
 
 /**
- * What a {@link HarnessJudge}'s block answers. `done` closes the task;
- * `not-done` fails the attempt with `reason` as the next attempt's feedback;
- * `ask` holds the task on `reason` as a question. A `not-done` or `ask`
- * under the judge's floor counts as `done`.
+ * What a {@link HarnessJudge}'s block answers: `done`, `not-done`, or `ask`
+ * (the person should decide). Advice only: no verdict fails an attempt,
+ * retries it or holds the task. A `not-done` or `ask` at or over the judge's
+ * floor is said on the run's stream and in a review; one under it is unsure.
  */
 export const harnessJudgeVerdictSchema = z.object({
   verdict: z.enum(["done", "not-done", "ask"]),
   /** How sure the judge is, from 0 to 1. Read against {@link HarnessJudge.floor}. */
   confidence: z.number(),
-  /** Why: the next attempt's feedback on `not-done`, the question on `ask`. */
+  /** Why: what is missing on `not-done`, the question on `ask`. */
   reason: z.string(),
 });
 export type HarnessJudgeVerdict = z.infer<typeof harnessJudgeVerdictSchema>;
@@ -547,14 +547,21 @@ const judgeVerdictReadSchema = harnessJudgeVerdictSchema.extend({ confidence: z.
  * The block is the host's, typically an evaluator; the manager names no
  * model. It runs after `isDone` passes, for a row with a goal, and its
  * output is read through {@link harnessJudgeVerdictSchema}. A judge that
- * throws, times out or answers something else is not a verdict: the task
- * settles on the phase's check alone, with `judged: false` in the output.
+ * throws, times out or answers something else is not a verdict, and gives
+ * `judged: false` in the output. Either way the task settles on the phase's
+ * check: the verdict is advice, recorded and shown, never a failure or a retry.
  */
 export interface HarnessJudge {
   block: BlockDefinition<any, any, HarnessJudgeInput, unknown>;
-  /** The confidence a `not-done` or `ask` must reach to count. Below it, the run is done. */
+  /** The confidence a `not-done` or `ask` must reach to be said as advice. Below it, the judge is unsure. */
   floor: number;
 }
+
+/** A verdict with the floor it was read against, as a review shows it. */
+type JudgeReading = HarnessJudgeVerdict & { floor: number };
+
+/** Whether a verdict is a confident `not-done` or `ask`: advice worth saying. */
+const confidentlyNotDone = (read: HarnessJudgeVerdict, floor: number): boolean => read.verdict !== "done" && read.confidence >= floor;
 
 /** How the manager is wired to its board and its host. */
 export interface ManagerOptions {
@@ -612,8 +619,7 @@ export interface ManagerOptions {
    * before its task completes. Off by default: every run settles
    * on its verdict, as without it.
    *
-   * On, a run the phase's check passed (and the {@link judge}, when one read
-   * it, found done or was under its floor) that has commits over its base
+   * On, a run the phase's check passed, whatever the {@link judge} read, that has commits over its base
    * waits through `ctx.suspendForUser({ kind: "review" })`, its prompt naming the
    * commits, the files they changed and the judge's verdict as information.
    * The stop's `data` carries each changed file's added and removed lines
@@ -661,10 +667,6 @@ export interface ManagerOptions {
    * and the run's end comes back to the same check; unreadable runs them
    * too, with a status note, and never settles the task. A run that opened no
    * pull request settles as without it.
-   *
-   * A judge's confident `not-done` doesn't fail a run that opened a pull
-   * request: the task waits on it as above, the judge's reason said in a
-   * status note. The person reviewing the pull request is its check.
    *
    * Only a host with a way to wake a waiting task should turn it on: until
    * one does, the task stays open.
@@ -1454,7 +1456,7 @@ function runRefused(ctx: Pick<ManagerContext, "sequencer">, message: string): Ha
 function reviewPrompt(
   changes: RunCommits | null,
   branch: string | null,
-  read: HarnessJudgeVerdict | null,
+  read: JudgeReading | null,
   diff: RunDiff | null,
   checks: CommandCheckResult[] | null = null,
   about: {
@@ -1489,7 +1491,7 @@ function reviewPrompt(
   lines.push(
     read === null
       ? "No judge read this run."
-      : `The judge: ${read.verdict} (${read.confidence.toFixed(2)})${read.verdict === "done" ? "" : ", under its floor"}: ${read.reason}`,
+      : `The judge: ${read.verdict} (${read.confidence.toFixed(2)})${read.verdict === "done" || confidentlyNotDone(read, read.floor) ? "" : ", under its floor"}: ${read.reason}`,
   );
   lines.push("The judge's verdict is information, not approval. Accept the changes, or ask for changes in words.");
   return lines.join("\n");
@@ -4109,12 +4111,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   /**
    * Settle what `decide` decided. A task held on the run's question has
-   * nothing left to settle. A run that passed its check completes, unless a
-   * judge read it and, at or over its floor, said `not-done` (the attempt fails
-   * with its reason, which is the next attempt's feedback) or `ask` (the task
-   * is held on its reason, through the ask step every question takes). With
-   * `awaitPullRequests`, a run that opened a pull request settles on it
-   * instead, a `not-done` included.
+   * nothing left to settle. A run that passed its check completes, whatever a
+   * judge read: a confident `not-done` or `ask` is said on the stream as
+   * advice. With `awaitPullRequests`, a run that opened a pull request settles
+   * on it instead.
    */
   const settle = handler({
     name: "harness-manager-settle",
@@ -4147,18 +4147,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (state.wakeNews !== null && prs.length > 0) {
         return settleOnPullRequests(ctx, prs, { ...decision.output, judged: read !== null, review: null, landed: decision.landed ?? null });
       }
-      if (read !== null && read.verdict !== "done" && read.confidence >= judge!.floor) {
-        if (read.verdict === "not-done") {
-          if (prs.length === 0) throw new HarnessAttemptFailed(`the judge found the task not done: ${read.reason}`);
-          // The person reviews the pull request; the judge's reading goes with it, as information.
-          ctx.emit.status(`The judge found the task not done (${read.confidence.toFixed(2)}): ${read.reason}. It waits on its pull request.`, {
-            transient: false,
-          });
-          const output: ManagerOutput = { ...decision.output, judged: true, review: null, landed: decision.landed ?? null };
-          return settleOnPullRequests(ctx, prs, output);
-        }
-        await holdOnQuestion(ctx, read.reason);
-        return { ...decision.output, judged: true };
+      // **The judge is advice.** Its confident not-done or ask is said on the stream, unless a person's review
+      // already showed it, and the run settles on its check: never failed, retried or held on the judge's reading.
+      if (read !== null && confidentlyNotDone(read, judge!.floor) && decision.reviewed == null) {
+        const said = read.verdict === "ask" ? "asks" : "found the task not done";
+        ctx.emit.status(`The judge ${said} (${read.confidence.toFixed(2)}), as advice: ${read.reason}`, { transient: false });
       }
       const review = decision.reviewed === "accepted" || decision.reviewed === "deadline" ? decision.reviewed : null;
       const output: ManagerOutput = { ...decision.output, judged: read !== null, review, landed: decision.landed ?? null };
@@ -4175,8 +4168,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   /**
    * **The review of a run's changes**, between the judge and the
    * steer check before the settle; a pass-through unless `reviewChanges` is
-   * on. A run that passed its check (and that a judge found done, or read
-   * under its floor, or that no judge read) waits for a person's review when
+   * on. A run that passed its check, whatever a judge read, waits for a person's review when
    * its branch has commits over its base, or when they couldn't be read: only
    * a verified zero skips it. The manager's one suspension; questions hold.
    *
@@ -4225,9 +4217,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // A turn that answered a person after the pull request merged or closed has nothing to review;
       // the settle reads the pull request again and ends the task.
       if (state.wakeNews !== null) return input;
-      const read = input?.verdict ?? null;
-      // The judge's not-done fails the try and its ask holds a question, at the settle, as without review.
-      if (read !== null && read.verdict !== "done" && read.confidence >= judge!.floor) return input;
+      const verdict = input?.verdict ?? null;
+      // Whatever the judge read, the person reviews: its verdict is shown with the floor it was read against.
+      const read: JudgeReading | null = verdict === null ? null : { ...verdict, floor: judge!.floor };
       const changes = decision.changes;
       if (changes?.verified === true && changes.count === 0) return input;
       // Its work already landed (with no review when it went onto an open pull

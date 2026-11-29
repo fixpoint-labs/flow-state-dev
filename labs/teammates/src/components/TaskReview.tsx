@@ -101,7 +101,8 @@ export interface Verdict {
   body: string;
   /** The judge's confidence, 0 to 1; `null` when no judge read the run. */
   confidence: number | null;
-  tone: "success" | "warning" | "destructive" | "muted";
+  /** `warning` (a gap, or the judge's confident advice) draws the headline in amber; the rest in plain ink. */
+  tone: "success" | "warning" | "muted";
 }
 
 /** "3 passed, 1 not done", counting each check line by how it ended; empty when there are none. */
@@ -121,7 +122,10 @@ function checksSentence(lines: readonly CheckLine[]): string {
 /**
  * The verdict at the top: the judge's outcome, held against the checks. A
  * *done* with a failed or not-done check says so in its headline, since that
- * is the gap before shipping.
+ * is the gap before shipping. The judge is advice, never a failure: a
+ * confident *not done* or *ask* reads as the judge's, in amber, and one under
+ * its floor as *Unsure*. A review kept before the floor was recorded has none,
+ * and only a verdict under the floor ever reached one then.
  */
 export function verdictOf(review: Pick<ReviewDetail, "judge">, lines: readonly CheckLine[]): Verdict {
   const failed = lines.filter((line) => line.state === "failed").length;
@@ -137,8 +141,10 @@ export function verdictOf(review: Pick<ReviewDetail, "judge">, lines: readonly C
     if (open > 0) return { headline: "Done, but not everything was checked", body, confidence: judge.confidence, tone: "warning" };
     return { headline: "Done", body, confidence: judge.confidence, tone: "success" };
   }
-  if (judge.verdict === "not-done") return { headline: "Not done", body, confidence: judge.confidence, tone: "destructive" };
-  if (judge.verdict === "ask") return { headline: "Needs your call", body, confidence: judge.confidence, tone: "warning" };
+  const unsure = judge.floor == null || judge.confidence < judge.floor;
+  if ((judge.verdict === "not-done" || judge.verdict === "ask") && unsure) return { headline: "Unsure", body, confidence: judge.confidence, tone: "muted" };
+  if (judge.verdict === "not-done") return { headline: "Judge: not done", body, confidence: judge.confidence, tone: "warning" };
+  if (judge.verdict === "ask") return { headline: "Judge: needs your call", body, confidence: judge.confidence, tone: "warning" };
   return { headline: judge.verdict.charAt(0).toUpperCase() + judge.verdict.slice(1), body, confidence: judge.confidence, tone: "muted" };
 }
 
@@ -366,7 +372,7 @@ export function ReviewBody({ review, onDraft, onFollowUp }: { review: ReviewDeta
       <section aria-label="Verdict" data-review-judge data-tone={verdict.tone} className="flex items-start gap-4 rounded-lg border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
         <ConfidenceRing confidence={verdict.confidence} />
         <div className="flex min-w-0 flex-col gap-1">
-          <div className="text-base leading-6 font-semibold">{verdict.headline}</div>
+          <div className={cn("text-base leading-6 font-semibold", verdict.tone === "warning" && "text-warning-text")}>{verdict.headline}</div>
           <p className="text-sm leading-relaxed text-text-2">{verdict.body}</p>
         </div>
       </section>

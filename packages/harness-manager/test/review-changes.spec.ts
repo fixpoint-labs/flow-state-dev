@@ -976,19 +976,25 @@ describe("a judged run on a board read from the claim, with review on", () => {
     }
   }, 60_000);
 
-  it("holds a judge's ask on a question, with no review", async () => {
+  it.each([
+    ["a confident not-done", verdict("not-done", 0.9, "the line is missing"), "The judge: not-done (0.90): the line is missing"],
+    ["a confident ask", verdict("ask", 0.9, "which repository did you mean?"), "The judge: ask (0.90): which repository did you mean?"],
+    ["a not-done under its floor", verdict("not-done", 0.3, "not sure"), "The judge: not-done (0.30), under its floor: not sure"],
+  ])("asks for review on %s, the judge's reading shown as advice, holding no question", async (_what, read, line) => {
     const lab = claimHost({
       mode: "claim",
       durable: true,
-      script: [{ answer: "which one?", commits: 1 }],
-      manager: { judge: scriptedJudge(verdict("ask", 0.9, "which repository did you mean?")), reviewChanges: true },
+      script: [{ answer: "added the line", commits: 1 }],
+      manager: { judge: scriptedJudge(read), reviewChanges: true },
     });
-    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "look at our repo", input: {} });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
     const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(task.status).toBe("in_progress");
-    expect(openOwnHolds(task).map((h) => h.ask.prompt)).toEqual(["which repository did you mean?"]);
-    expect(task.holds?.some((h) => h.source.kind === "suspension")).toBe(false);
+    expect(task).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(openOwnHolds(task)).toEqual([]);
+    const review = task.holds?.find((h) => h.source.kind === "suspension");
+    expect(review?.ask.kind).toBe("review");
+    expect(review?.ask.prompt).toContain(line);
   }, 60_000);
 });
 

@@ -22,8 +22,13 @@ export interface ReviewDetail {
   commits: number | null;
   /** Its commit subjects, newest first. */
   subjects: string[];
-  /** The judge's verdict on the run, or `null` when no judge read it. */
-  judge: { verdict: string; confidence: number; reason: string } | null;
+  /**
+   * The judge's verdict on the run, or `null` when no judge read it. Advice:
+   * it never failed or retried the run. `floor` is the confidence a `not-done`
+   * or `ask` had to reach to be sure; `null` on a review recorded before it was
+   * kept, when only a verdict under the floor could reach a review.
+   */
+  judge: { verdict: string; confidence: number; reason: string; floor?: number | null } | null;
   /**
    * The ways an accept can land the run's work on this host:
    * `pull-request` and `merge`, sent as the accept's `land`. Empty when the
@@ -146,9 +151,9 @@ function landAttemptOf(value: unknown): { land: ReviewLand; message: string } | 
 /** The judge's verdict, or `null` when it isn't one. */
 function judgeOf(value: unknown): ReviewDetail["judge"] {
   if (!isRecord(value)) return null;
-  const { verdict, confidence, reason } = value;
+  const { verdict, confidence, reason, floor } = value;
   if (typeof verdict !== "string" || typeof confidence !== "number") return null;
-  return { verdict, confidence, reason: typeof reason === "string" ? reason : "" };
+  return { verdict, confidence, reason: typeof reason === "string" ? reason : "", floor: typeof floor === "number" ? floor : null };
 }
 
 /** One check, or `null` when the entry isn't one. */

@@ -12,7 +12,7 @@ const NONE_OF_THE_DECISION = { goal: null, answer: null, pullRequests: [], openP
 
 describe("reviewDetail", () => {
   it("reads a full review's data", () => {
-    const judge = { verdict: "done", confidence: 0.9, reason: "tests pass" };
+    const judge = { verdict: "done", confidence: 0.9, reason: "tests pass", floor: 0.7 };
     expect(reviewDetail({ branch: "fix-1/implement", commits: 2, subjects: ["B", "A"], judge })).toEqual({
       branch: "fix-1/implement",
       commits: 2,
@@ -66,7 +66,8 @@ describe("reviewDetail", () => {
       branch: null,
       commits: null,
       subjects: [],
-      judge: { verdict: "not_done", confidence: 0.4, reason: "" },
+      // A review recorded before the floor was kept reads it as unknown.
+      judge: { verdict: "not_done", confidence: 0.4, reason: "", floor: null },
       lands: [],
       landFailed: null,
       landAttempts: [],

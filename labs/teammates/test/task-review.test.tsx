@@ -106,8 +106,23 @@ describe("the verdict", () => {
     expect(verdictOf({ judge }, [line("passed")])).toMatchObject({ headline: "Done", tone: "success" });
     expect(verdictOf({ judge }, [line("passed"), line("failed")])).toMatchObject({ headline: "Done, but 1 check failed", tone: "warning" });
     expect(verdictOf({ judge }, [line("not done")])).toMatchObject({ headline: "Done, but not everything was checked", tone: "warning" });
-    expect(verdictOf({ judge: { ...judge, verdict: "not-done" } }, [])).toMatchObject({ headline: "Not done", tone: "destructive" });
     expect(verdictOf({ judge: null }, [])).toMatchObject({ headline: "No judge read this run", confidence: null });
+  });
+
+  it("shows a confident not-done as the judge's advice, never as a failure: the judge reads too little to fail a run", () => {
+    const judge = { verdict: "not-done", confidence: 0.85, reason: "The tests cover grouping only.", floor: 0.7 };
+    const verdict = verdictOf({ judge }, []);
+    expect(verdict).toMatchObject({ headline: "Judge: not done", tone: "warning" });
+    expect(verdict.body).toContain("The tests cover grouping only");
+    expect(verdictOf({ judge: { ...judge, verdict: "ask" } }, [])).toMatchObject({ headline: "Judge: needs your call", tone: "warning" });
+  });
+
+  it("shows a verdict under the judge's floor as Unsure, in neutral ink", () => {
+    const judge = { verdict: "not-done", confidence: 0.4, reason: "Not sure.", floor: 0.7 };
+    expect(verdictOf({ judge }, [])).toMatchObject({ headline: "Unsure", tone: "muted" });
+    expect(verdictOf({ judge: { ...judge, verdict: "ask" } }, [])).toMatchObject({ headline: "Unsure", tone: "muted" });
+    // A review recorded before the floor was kept: only a verdict under the floor ever reached one.
+    expect(verdictOf({ judge: { verdict: "not-done", confidence: 0.9, reason: "x" } }, [])).toMatchObject({ headline: "Unsure", tone: "muted" });
   });
 });
 

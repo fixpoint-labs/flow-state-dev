@@ -4,9 +4,9 @@
  *
  * The phase's check knows whether the run ended well, not whether its answer
  * meets what was asked. The host's judge reads the goal, the answer and the
- * commits and says done, not done (the attempt fails with its reason, which
- * the next attempt is told), or ask (the task is held on its question). A
- * verdict under the host's floor counts as done. A judge that fails gives no
+ * commits and says done, not done, or ask. Its verdict is advice: recorded
+ * and shown, it never fails an attempt, retries it or holds the task, and the
+ * floor only says whether it was sure. A judge that fails gives no
  * verdict, and the run settles on its check alone: an outage never fails work
  * that passed. Only a board read from the claim is judged.
  */
@@ -187,41 +187,35 @@ describe("a judged run on a board read from the claim", () => {
     expect(read[0]!.diff).toEqual({ files: [], fileCount: 0, added: 0, removed: 0, verified: true });
   }, 60_000);
 
-  it("fails the attempt on not done, tells the next attempt why, and ends errored on the second miss", async () => {
-    const { judge } = scriptedJudge([
-      verdict("not-done", 0.9, "the answer never reads the repository"),
-      verdict("not-done", 0.9, "still guessing"),
-    ]);
-    const lab = claimHost({ mode: "claim", script: [{ answer: "I could not find it" }, { answer: "Storefront is a project." }], manager: { judge } });
+  it("completes a confident not-done on its first attempt: the verdict is advice, said on the stream, never a retry", async () => {
+    // The judge reads the answer, commit subjects and line counts, not the tool steps, checks or
+    // patch, so its confident not-done is too often wrong to fail finished work and brief a retry.
+    const { judge, read } = scriptedJudge([verdict("not-done", 0.9, "the answer never reads the repository")]);
+    const lab = claimHost({ mode: "claim", script: [{ answer: "I could not find it" }, { answer: "a retry" }], manager: { judge } });
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "look at our repo", input: {}, maxAttempts: 2 });
 
-    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("pending");
-    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    const { result } = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    expect(result.error, messageOf(result.error)).toBeUndefined();
 
-    expect(lab.seen[1]!.prompt).toContain("FEEDBACK:");
-    expect(lab.seen[1]!.prompt).toContain("the answer never reads the repository");
+    expect(read).toHaveLength(1);
+    expect(lab.seen).toHaveLength(1);
     const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(row.status).toBe("errored");
-    expect(row.error).toContain("still guessing");
+    expect(row).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
+    expect(row.feedback ?? undefined).toBeUndefined();
+    expect(JSON.stringify((result as { items?: unknown[] }).items ?? [])).toContain("the answer never reads the repository");
   }, 60_000);
 
-  it("holds the task on ask with the judge's question, and the answer's turn resumes the session on the same attempt", async () => {
-    const { judge } = scriptedJudge([verdict("ask", 0.8, "which repository did you mean?"), verdict("done", 0.9, "fine")]);
-    const lab = claimHost({ mode: "claim", script: [{ answer: "which one?" }, { answer: "storefront has two packages" }], manager: { judge } });
+  it("completes a confident ask without holding the task: the question is advice, said on the stream", async () => {
+    const { judge } = scriptedJudge([verdict("ask", 0.8, "which repository did you mean?")]);
+    const lab = claimHost({ mode: "claim", script: [{ answer: "which one?" }], manager: { judge } });
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "look at our repo", input: {} });
 
-    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    const held = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(held).toMatchObject({ status: "in_progress", attempts: 1 });
-    expect(openOwnHolds(held).map((hold) => hold.ask.prompt)).toEqual(["which repository did you mean?"]);
+    const { result } = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
 
-    await lab.act("answer", { ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", answer: "storefront" });
-    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-
-    expect(lab.seen[1]!.prompt).toContain("ANSWERED: which repository did you mean? => storefront");
-    expect(lab.seen[1]!.resume).toBe("sess_1");
-    expect(await lab.row(CONVERSATIONS, "t1", "conv-a")).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
+    const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(row).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
+    expect(openOwnHolds(row)).toEqual([]);
+    expect(JSON.stringify((result as { items?: unknown[] }).items ?? [])).toContain("which repository did you mean?");
   }, 60_000);
 
   it("completes a not-done under the floor, judged", async () => {
