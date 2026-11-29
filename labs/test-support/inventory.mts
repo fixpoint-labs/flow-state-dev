@@ -17,7 +17,8 @@
  * - L1: every file is configuration, UI, a small flow, or outside the count,
  *   by its path alone.
  * - L2: at most three flows, each under 200 lines, and 310 lines of
- *   configuration in all.
+ *   configuration in all (an app's settings may set its own cap, and count
+ *   its team and worker instructions as content).
  * - L3: no UI file reaches the server itself: no value imported from the
  *   client (the entry may import `createClient`), no `.subscribe(` and no
  *   `.flow(` call.
@@ -78,6 +79,14 @@ export interface AppInventory {
   neverScreen?: RegExp;
   /** What is left of the app's read model: files, or folders ending in `/`, that may not grow past their merge-base length; a new file in a folder fails. */
   readModel?: readonly string[];
+  /** L2's cap on the configuration's lines, when the app holds its own instead of ER-1's 310. */
+  configLines?: number;
+  /**
+   * What the team and worker instruction files (`workforce/**.md`) count as:
+   * configuration (the default, under L2's cap), or the app's own content,
+   * outside the count.
+   */
+  instructions?: "configuration" | "content";
   /** The allowlist, from the app's folder. Default `test/inventory-allowlist.json`. */
   allowlist?: string;
 }
@@ -134,9 +143,10 @@ const OUTSIDE = [/^README\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.
   // Tooling ER-1 doesn't name, counted outside with it: no logic.
   /^components\.json$/, /^vitest(\.[a-z]+)?\.config\.ts$/, /^cli\/index\.ts$/];
 
-function kindOf(rel: string): Kind {
+function kindOf(rel: string, app: AppInventory): Kind {
   if (OUTSIDE.some((r) => r.test(rel))) return "outside";
-  if (rel === "fsdev.config.mts" || rel === "host.mts" || /^workforce\/.*\.md$/.test(rel)) return "config";
+  if (/^workforce\/.*\.md$/.test(rel)) return app.instructions === "content" ? "outside" : "config";
+  if (rel === "fsdev.config.mts" || rel === "host.mts") return "config";
   if (/^flows\/[^/]+\.mts$/.test(rel)) return "flow";
   if (/^src\/.*\.(tsx|ts|css)$/.test(rel)) return "ui";
   return "other";
@@ -211,32 +221,36 @@ function valueImports(text: string, pkg: string): string[] {
 }
 
 /** L1: every file is configuration, UI, a small flow, or outside the count. */
-function unclassified(root: string): Finding[] {
+function unclassified(app: AppInventory, root: string): Finding[] {
   return filesUnder("", root)
-    .filter((rel) => kindOf(rel) === "other")
+    .filter((rel) => kindOf(rel, app) === "other")
     .map((rel) => ({ rule: "L1", file: rel, symbol: "(file)", kind: "unclassified", detail: `${rel}: not configuration, UI, a small flow or outside the count` }));
 }
 
 /** The configuration's files and their total lines, read through `read`. */
-function configuration(files: readonly string[], read: (rel: string) => string): { total: number; each: string } {
-  const config = files.filter((rel) => kindOf(rel) === "config");
+function configuration(app: AppInventory, files: readonly string[], read: (rel: string) => string): { total: number; each: string } {
+  const config = files.filter((rel) => kindOf(rel, app) === "config");
   const sizes = config.map((rel) => [rel, linesIn(read(rel))] as const);
   return { total: sizes.reduce((n, [, size]) => n + size, 0), each: sizes.map(([rel, size]) => `${rel} ${size}`).join(", ") };
 }
 
+/** The configuration's cap: the app's own, or ER-1's. */
+const configCap = (app: AppInventory) => app.configLines ?? CAPS.configLines;
+
 /** L2: the flows and the configuration within ER-1's caps. */
-function overCaps(root: string): Finding[] {
+function overCaps(app: AppInventory, root: string): Finding[] {
   const files = filesUnder("", root);
   const read = (rel: string) => readFileSync(join(root, rel), "utf8");
-  const flows = files.filter((rel) => kindOf(rel) === "flow");
+  const flows = files.filter((rel) => kindOf(rel, app) === "flow");
   const found: Finding[] = [];
   if (flows.length > CAPS.flows) found.push({ rule: "L2", file: "flows/", symbol: "(count)", kind: "cap", detail: `${flows.length} flows, cap ${CAPS.flows}` });
   for (const rel of flows) {
     const size = linesIn(read(rel));
     if (size >= CAPS.flowLines) found.push({ rule: "L2", file: rel, symbol: "(lines)", kind: "cap", detail: `${rel}: ${size} lines, cap ${CAPS.flowLines - 1}` });
   }
-  const config = configuration(files, read);
-  if (config.total > CAPS.configLines) found.push({ rule: "L2", file: "configuration", symbol: "(lines)", kind: "cap", detail: `configuration ${config.total} lines, cap ${CAPS.configLines} (${config.each})` });
+  const config = configuration(app, files, read);
+  const cap = configCap(app);
+  if (config.total > cap) found.push({ rule: "L2", file: "configuration", symbol: "(lines)", kind: "cap", detail: `configuration ${config.total} lines, cap ${cap} (${config.each})` });
   return found;
 }
 
@@ -335,8 +349,8 @@ export function findings(app: AppInventory): Finding[] {
   const has = (rule: Rule) => app.rules.includes(rule);
   return [
     ...(app.gone ?? []).filter((rel) => existsSync(join(root, rel))).map((rel): Finding => ({ rule: "gone", file: rel, symbol: "(file)", kind: "gone", detail: `${rel}: still there` })),
-    ...(has("L1") ? unclassified(root) : []),
-    ...(has("L2") ? overCaps(root) : []),
+    ...(has("L1") ? unclassified(app, root) : []),
+    ...(has("L2") ? overCaps(app, root) : []),
     ...(has("L3") ? reachingTheServer(root, app.entry) : []),
     ...(has("L4") ? unlistedTypes(app, root) : []),
     ...(has("H") ? hostFindings(root) : []),
@@ -469,16 +483,17 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
     }
   }
   if (app.rules.includes("L2")) {
-    const now = configuration(headFiles, (rel) => readFileSync(join(root, rel), "utf8")).total;
-    if (now > CAPS.configLines) {
+    const now = configuration(app, headFiles, (rel) => readFileSync(join(root, rel), "utf8")).total;
+    const cap = configCap(app);
+    if (now > cap) {
       let baseFiles: string[] = [];
       try {
         baseFiles = git(["ls-tree", "-r", "-z", "--name-only", base.sha, "--", `${app.path}/`]).split("\0").filter(Boolean).map((p) => p.slice(app.path.length + 1));
       } catch {
         // No folder at the base: nothing to compare with but the cap, which the allowlist already holds.
       }
-      const before = configuration(baseFiles, (rel) => atBase(base.sha, `${app.path}/${rel}`) ?? "").total;
-      if (baseFiles.length > 0 && now > before) failures.push(`configuration: ${now} lines, past its merge-base total of ${before}, while over its cap of ${CAPS.configLines}`);
+      const before = configuration(app, baseFiles, (rel) => atBase(base.sha, `${app.path}/${rel}`) ?? "").total;
+      if (baseFiles.length > 0 && now > before) failures.push(`configuration: ${now} lines, past its merge-base total of ${before}, while over its cap of ${cap}`);
     }
   }
   return failures;

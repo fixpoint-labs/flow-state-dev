@@ -452,6 +452,7 @@ describe("a coding run that made changes waits for a person's review", () => {
         pullRequests: [],
         // Nothing open from the branch, so a `pull-request` accept opens one.
         openPullRequest: null,
+        pullRequest: null,
         openPullRequestTip: null,
         round: null,
         files: [{ path: "change-1.txt", added: 1, removed: 0 }],
@@ -758,6 +759,25 @@ describe("a judged run on a board read from the claim, with review on", () => {
       mode: "claim",
       durable: true,
       upstream: true,
+      script: [{ answer: "added the line", commits: 1, during: async () => mergeTeammateWork(lab.upstream, lab.seen.at(-1)!.cwd) }],
+      manager: { reviewChanges: true },
+    });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    const prompt = task.holds?.find((h) => h.source.kind === "suspension")?.ask.prompt;
+    expect(prompt).toContain("2 commits on");
+    expect(prompt).toContain("1 file changed (+1 −0).");
+    expect(prompt).not.toContain("a teammate's change");
+  }, 60_000);
+
+  it("shows the reviewer only the run's own work after the run merged the moved-on base in, on a host that names no base", async () => {
+    // A host over a person's own checkout cuts from the branch it has checked out (`HEAD`): the review still reads as the pull request would.
+    const lab = claimHost({
+      mode: "claim",
+      durable: true,
+      upstream: true,
+      checkedOutBase: true,
       script: [{ answer: "added the line", commits: 1, during: async () => mergeTeammateWork(lab.upstream, lab.seen.at(-1)!.cwd) }],
       manager: { reviewChanges: true },
     });
@@ -1265,6 +1285,7 @@ describe("a run on a branch with a pull request already open from it puts its wo
   let ghLog: string;
   // When set, how many more times `pr list` finds #42 open; then it finds none (closed since).
   let listsLeft: string;
+  let headMode: string;
   // When written, the remote whose copy of the branch is #42's head.
   let headFrom: string;
   // When written, what #42 reads as: "merged" or "closed".
@@ -1278,6 +1299,7 @@ describe("a run on a branch with a pull request already open from it puts its wo
     dirs.push(bin);
     ghLog = join(bin, "calls.log");
     listsLeft = join(bin, "lists-left");
+    headMode = join(bin, "head-mode");
     headFrom = join(bin, "head-from");
     pr42 = join(bin, "pr-42");
     writeFileSync(
@@ -1286,6 +1308,8 @@ describe("a run on a branch with a pull request already open from it puts its wo
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(ghLog)}, args.join(" ") + "\\n");
+const mode = fs.existsSync(${JSON.stringify(headMode)}) ? fs.readFileSync(${JSON.stringify(headMode)}, "utf8") : "unknown";
+if (mode === "error" && args[0] === "api" && /pulls\\/42$/.test(args[args.length - 1])) process.exit(1);
 const listed = () => {
   if (!fs.existsSync(${JSON.stringify(listsLeft)})) return true;
   const left = Number(fs.readFileSync(${JSON.stringify(listsLeft)}, "utf8"));
@@ -1333,9 +1357,25 @@ process.stdout.write(out);
   });
   afterEach(() => {
     rmSync(listsLeft, { force: true });
+    rmSync(headMode, { force: true });
     rmSync(headFrom, { force: true });
     rmSync(pr42, { force: true });
   });
+
+  it.each(["open", "error"])("names the open pull request's state, and keeps its push, when GitHub's read is %s", async (mode) => {
+    writeFileSync(headMode, mode);
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      // Whether a push adds anything is the tip's to say; an unread state never hides it.
+      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(detail?.pullRequest).toEqual({ number: 42, url: PR_URL, state: mode === "error" ? null : "open" });
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
   /** Refuse the remote's first `times` pushes, as GitHub refuses one. */
   const refusePushes = (remote: string, times: number) => {
     const count = join(remote, "refused");
@@ -1698,17 +1738,34 @@ process.stdout.write(out);
 describe("a coding run's review carries what was asked, the run's summary and its pull requests", () => {
   const PR_URL = "https://github.com/acme/widgets/pull/41";
   const PATH = process.env.PATH;
+  let settings: string;
+  let calls: string;
 
   // `gh` is a stub on PATH: the branch has pull request #41, closed, so it is recorded but nothing is open to push to.
   beforeAll(() => {
     const bin = mkdtempSync(join(tmpdir(), "harness-manager-recorded-pr-gh-"));
     dirs.push(bin);
+    settings = join(bin, "settings.json");
+    calls = join(bin, "calls.log");
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env node
 const args = process.argv.slice(2);
-const listed = [{ number: 41, html_url: ${JSON.stringify(PR_URL)}, state: "closed", title: "Tidy the task list", created_at: new Date().toISOString(), head: { ref: "x" } }];
-process.stdout.write(args[0] === "api" && args.some((arg) => /pulls\\?head=/.test(arg)) ? JSON.stringify(listed) : "[]");
+const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
+const options = fs.existsSync(${JSON.stringify(settings)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(settings)}, "utf8")) : {};
+const listed = [{ number: 41, html_url: options.url ?? ${JSON.stringify(PR_URL)}, state: "closed", title: "Tidy the task list", created_at: new Date().toISOString(), head: { ref: "x" } }];
+const path = args.find((a) => a.startsWith("repos/")) ?? "";
+// Read on its own, #41's head is one commit behind the run's branch (gh runs in the run's checkout).
+const head = () => require("node:child_process").execFileSync("git", ["rev-parse", "HEAD~1"], { encoding: "utf8" }).trim();
+const branch = () => require("node:child_process").execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
+process.stdout.write(
+  args[0] === "api" && args.some((arg) => /pulls\\?head=/.test(arg))
+    ? JSON.stringify(listed)
+    : args[0] === "api" && /pulls\\/41$/.test(path)
+      ? JSON.stringify({ ...listed[0], html_url: args.includes("--hostname") ? listed[0].html_url : ${JSON.stringify(PR_URL)}, merged_at: null, head: { ref: options.branch ?? branch(), sha: head() } })
+      : "[]",
+);
 `,
     );
     chmodSync(join(bin, "gh"), 0o755);
@@ -1717,6 +1774,38 @@ process.stdout.write(args[0] === "api" && args.some((arg) => /pulls\\?head=/.tes
   afterAll(() => {
     process.env.PATH = PATH;
   });
+
+  afterEach(() => rmSync(settings, { force: true }));
+
+  it.each(["https://evil.example/acme/widgets/pull/41", "https://github.com/other/repo/pull/41"])("does not trust a recorded URL to select an authenticated GitHub target: %s", async (url) => {
+    writeFileSync(settings, JSON.stringify({ url }));
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      expect(detail?.pullRequest).toBeNull();
+      expect(detail?.lands).toContain("pull-request");
+      const asked = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]);
+      expect(asked.some((args) => args.includes("evil.example") || args.some((arg) => arg.includes("repos/other/repo/")))).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("keeps opening a PR available when the recorded PR belongs to another branch", async () => {
+    writeFileSync(settings, JSON.stringify({ branch: "an-earlier-task-branch" }));
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      expect(detail?.pullRequest).toBeNull();
+      expect(detail?.lands).toContain("pull-request");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
 
   it("puts the task's goal, the run's final message and the recorded pull request on the review's data and prompt", async () => {
     const h = host({ script: ["commits"], remote: true });
@@ -1734,6 +1823,19 @@ process.stdout.write(args[0] === "api" && args.some((arg) => /pulls\\?head=/.tes
       expect(prompt).toContain("Asked: the feature");
       expect(prompt).toContain("The run's summary: done");
       expect(prompt).toContain(`Pull request #41: ${PR_URL}`);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("says which pull request the work is already on, as GitHub has it now", async () => {
+    // The card offered to open a pull request beside one the task already had: it needs that one's state.
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      expect(reviewDetail(await h.reviewData(held))?.pullRequest).toEqual({ number: 41, url: PR_URL, state: "closed" });
+      expect(reviewDetail(await h.reviewData(held))?.lands).not.toContain("pull-request");
     } finally {
       await h.dispose();
     }

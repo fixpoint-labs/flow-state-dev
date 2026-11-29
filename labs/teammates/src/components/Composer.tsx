@@ -6,6 +6,7 @@ import { HARNESS_DOT as DOT, HARNESS_STATUS_WORDS as STATE_WORDS, harnessName, h
 import { cn } from "../lib/utils";
 import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "./flow-state/attachments";
 import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
+import { shortModelName } from "./TeammateForms";
 
 /**
  * Where you type to the open worker. Enter or Cmd+Enter (Ctrl+Enter) sends,
@@ -320,7 +321,7 @@ function HarnessPicker({
   const state = row === undefined ? "unknown" : harnessState(row);
   const name = row?.label ?? (current === undefined ? "Harness" : harnessName(current));
   // It picks where coding tasks start, never what the teammate itself answers on: say both.
-  const replies = replyModel === undefined ? `${workerName}'s own replies don't use it.` : `${workerName}'s replies use ${replyModel.slice(replyModel.lastIndexOf("/") + 1) || replyModel}.`;
+  const replies = replyModel === undefined ? `${workerName}'s own replies don't use it.` : `${workerName}'s replies use ${shortModelName(replyModel)}.`;
   return (
     <div
       ref={root}

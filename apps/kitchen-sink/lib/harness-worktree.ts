@@ -23,7 +23,10 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { cursorStateRemover } from "@flow-state-dev/cursor";
 import { localRepoWorkspaceHost, type PlaceSetup, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
 
 /** The environment the root is derived from. */
 export type WorktreeEnv = Readonly<Record<string, string | undefined>>;
@@ -45,6 +48,8 @@ export interface SessionWorktree {
   readonly branch: string;
   /** What the setup command came to, when this provision ran it: only on the worktree's first turn. */
   readonly setup?: PlaceSetup;
+  /** How far a run in the worktree reaches, as the place records it: `full`, since Kitchen Sink confines no run. */
+  readonly access: HarnessAccess | null;
 }
 
 /** What one provision is handed beyond the place. */
@@ -150,7 +155,12 @@ export async function provisionSessionWorktree(
     branch,
     ...(options.onSetup === undefined ? {} : { onSetup: options.onSetup }),
   });
-  return { path: realpathSync(provisioned.cwd), branch, ...(provisioned.setup === undefined ? {} : { setup: provisioned.setup }) };
+  return {
+    path: realpathSync(provisioned.cwd),
+    branch,
+    access: provisioned.access ?? null,
+    ...(provisioned.setup === undefined ? {} : { setup: provisioned.setup }),
+  };
 }
 
 /**
@@ -170,8 +180,12 @@ function sourceFor(repository: string) {
   return { kind: "repo" as const, repo: realpathSync(repository), baseRef: "HEAD" };
 }
 
-/** The host for one repository. The repository is the operator's allowance; no remote is reached. */
+/**
+ * The host for one repository. The repository is the operator's allowance; no remote is reached.
+ * Its places are `full`: Kitchen Sink confines no run, so each harness runs with its own sandbox off.
+ * Removing a session's worktree takes what Cursor and Claude Code kept for its path.
+ */
 function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
   const repo = realpathSync(repository);
-  return localRepoWorkspaceHost({ root: worktreeRoot(repo, env), repo, baseRef: "HEAD", ...(setup === undefined ? {} : { setup }) });
+  return localRepoWorkspaceHost({ root: worktreeRoot(repo, env), repo, baseRef: "HEAD", access: "full", onRemoved: [cursorStateRemover(), claudeCodeStateRemover()], ...(setup === undefined ? {} : { setup }) });
 }

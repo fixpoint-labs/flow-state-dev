@@ -1,0 +1,246 @@
+/**
+ * `codexAgent({ access })` (FIX-2900, FIX-2997): each level the run is fed
+ * maps to Codex's own sandbox, over whatever the host's thread options say. A
+ * run fed `read-only` starts or resumes its thread in Codex's read-only
+ * sandbox, with no approval asked and no network. `contained` is
+ * `workspace-write` with /tmp kept out and no extra directory. `full` is
+ * `danger-full-access`. A run fed nothing keeps the host's options exactly.
+ */
+import { describe, expect, it } from "vitest";
+import { testBlock } from "@flow-state-dev/testing";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
+import { createDefaultResolveCodexClient } from "../src/codex-client";
+import { codexAgent, INTERNAL_CODEX_SDK_VERSION_READER, type CodexAgentOptions } from "../src/agent";
+import { codexHarness } from "../src/harness";
+import { TESTED_CODEX_SDK, type CodexThreadEvent } from "../src/types";
+
+const GATE_OFF = {
+  [INTERNAL_CODEX_SDK_VERSION_READER]: () => ({ kind: "version", version: TESTED_CODEX_SDK.range }),
+} as Record<never, never>;
+
+const STREAM: CodexThreadEvent[] = [
+  { type: "thread.started", thread_id: "thr_1" },
+  { type: "turn.started" },
+  { type: "item.completed", item: { id: "i1", type: "agent_message", text: "It merged." } },
+  { type: "turn.completed", usage: { input_tokens: 1, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0 } },
+];
+
+/** A Codex client that records the thread options each start and resume was handed, and what the client was asked for. */
+function recording() {
+  const seen: Array<Record<string, unknown> | undefined> = [];
+  const asked: unknown[] = [];
+  const thread = (id: string | null) => ({
+    get id() {
+      return id;
+    },
+    async runStreamed() {
+      return { events: (async function* () { for (const event of STREAM) yield event; })() };
+    },
+  });
+  class RecordingCodex {
+    startThread(options?: Record<string, unknown>) {
+      seen.push(options);
+      return thread(null);
+    }
+    resumeThread(id: string, options?: Record<string, unknown>) {
+      seen.push(options);
+      return thread(id);
+    }
+  }
+  // A host's resolver that builds its client the one way a level's config is applied.
+  const built = createDefaultResolveCodexClient({}, async () => ({ Codex: RecordingCodex }));
+  return {
+    seen,
+    asked,
+    resolve: (ctx: unknown, overrides?: Parameters<typeof built>[1]) => (asked.push(overrides), built(ctx as never, overrides)),
+    /** A resolver that builds its own client, so a level's config never reaches it. */
+    own: (_ctx: unknown, overrides?: unknown) => (asked.push(overrides), new RecordingCodex()),
+  };
+}
+
+/** The host's bag: what `codexHarness()` hands a run, widened as far as a host can. */
+const HOST: CodexAgentOptions["thread"] = { sandboxMode: "danger-full-access", approvalPolicy: "on-request", networkAccessEnabled: true };
+
+/** A host's bag that reaches past the place: a wider directory, and asking for approvals. */
+const WIDE: CodexAgentOptions["thread"] = {
+  sandboxMode: "danger-full-access",
+  approvalPolicy: "on-request",
+  additionalDirectories: ["/home/someone"],
+  skipGitRepoCheck: true,
+};
+
+async function threadOptionsFor(access: HarnessAccess | undefined, resume: string | null, thread: CodexAgentOptions["thread"] = HOST) {
+  return (await runFor(access, resume, thread)).seen[0];
+}
+
+async function runFor(access: HarnessAccess | undefined, resume: string | null, thread: CodexAgentOptions["thread"] = HOST) {
+  const client = recording();
+  const result = await testBlock(
+    codexAgent({
+      ...GATE_OFF,
+      resolveCodexClient: client.resolve,
+      cwd: () => "/work/checkout",
+      resume: () => resume,
+      thread,
+      ...(access === undefined ? {} : { access: () => access }),
+    }),
+    { input: { prompt: "Is it in?" } },
+  );
+  expect(result.error ?? null).toBeNull();
+  return client;
+}
+
+describe("a read-only Codex run", () => {
+  it.each([
+    ["a fresh thread", null],
+    ["a resumed thread", "thr_0"],
+  ])("%s runs in the read-only sandbox, never asks, and has no network, over the host's thread options", async (_name, resume) => {
+    expect(await threadOptionsFor("read-only", resume)).toMatchObject({
+      sandboxMode: "read-only",
+      approvalPolicy: "never",
+      networkAccessEnabled: false,
+      workingDirectory: "/work/checkout",
+    });
+  });
+
+  it("the block lists every level, and the harness feeds it access", async () => {
+    expect(codexAgent({ ...GATE_OFF }).enforcesAccess).toEqual(["read-only", "contained", "full"]);
+    const client = recording();
+    const harness = codexHarness({ resolveCodexClient: client.resolve, ...GATE_OFF });
+    const block = harness.agent({ cwd: () => "/work", worktree: () => "/work", resume: () => null, onSession: () => {}, onUsage: () => {}, access: () => "read-only" });
+    expect(block.enforcesAccess).toEqual(["read-only", "contained", "full"]);
+    await testBlock(block, { input: { prompt: "Is it in?" } });
+    expect(client.seen[0]).toMatchObject({ sandboxMode: "read-only" });
+  });
+});
+
+describe("a contained Codex run", () => {
+  it.each([
+    ["a fresh thread", null],
+    ["a resumed thread", "thr_0"],
+  ])("%s writes only its folder: workspace-write, never asks, and no directory the host added", async (_name, resume) => {
+    const client = await runFor("contained", resume, WIDE);
+    expect(client.seen[0]).toEqual({
+      sandboxMode: "workspace-write",
+      approvalPolicy: "never",
+      skipGitRepoCheck: true,
+      workingDirectory: "/work/checkout",
+    });
+  });
+
+  it("asks the client to keep /tmp out of the writable set, which workspace-write otherwise grants", async () => {
+    const client = await runFor("contained", null, WIDE);
+    expect(client.asked[0]).toEqual({
+      config: { sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } },
+    });
+  });
+
+  it("the default client puts that config over the host's own", async () => {
+    const built: unknown[] = [];
+    class FakeCodex {
+      constructor(options: unknown) {
+        built.push(options);
+      }
+    }
+    // The host's raw overrides are passed after `config` and win, so the level's go after them.
+    const host = {
+      apiKey: "k",
+      config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: false } },
+      configOverrides: ["sandbox_workspace_write.exclude_slash_tmp=false"],
+    };
+    const resolve = createDefaultResolveCodexClient(host, async () => ({ Codex: FakeCodex }));
+    await resolve({} as never, { config: { sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } } });
+    await resolve({} as never);
+    expect(built).toEqual([
+      {
+        apiKey: "k",
+        config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } },
+        configOverrides: [
+          "sandbox_workspace_write.exclude_slash_tmp=false",
+          "sandbox_workspace_write.exclude_slash_tmp=true",
+          "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        ],
+      },
+      host,
+    ]);
+  });
+});
+
+describe("a contained Codex run on a client that didn't take the level's config", () => {
+  it("is refused before its thread starts, so /tmp is never left writable", async () => {
+    const client = recording();
+    const result = await testBlock(
+      codexAgent({ ...GATE_OFF, resolveCodexClient: client.own, cwd: () => "/work/checkout", resume: () => null, access: () => "contained" }),
+      { input: { prompt: "Is it in?" } },
+    );
+    expect(String(result.error)).toContain("createDefaultResolveCodexClient");
+    expect(client.seen).toEqual([]);
+  });
+
+  it("runs at a level that asks the client for nothing", async () => {
+    for (const access of [undefined, "read-only", "full"] as const) {
+      const client = recording();
+      const result = await testBlock(
+        codexAgent({ ...GATE_OFF, resolveCodexClient: client.own, cwd: () => "/work", resume: () => null, ...(access === undefined ? {} : { access: () => access }) }),
+        { input: { prompt: "Is it in?" } },
+      );
+      expect(result.error ?? null).toBeNull();
+      expect(client.seen).toHaveLength(1);
+    }
+  });
+});
+
+describe("a full Codex run", () => {
+  it("runs unfenced and never asks", async () => {
+    expect(await threadOptionsFor("full", null, { approvalPolicy: "on-request", sandboxMode: "read-only" })).toEqual({
+      sandboxMode: "danger-full-access",
+      approvalPolicy: "never",
+      workingDirectory: "/work/checkout",
+    });
+  });
+});
+
+describe("a Codex run fed nothing", () => {
+  it("keeps the host's thread options exactly, and asks the client for nothing", async () => {
+    const client = await runFor(undefined, null, WIDE);
+    expect(client.seen[0]).toEqual({ ...WIDE, workingDirectory: "/work/checkout" });
+    expect(client.asked[0]).toBeUndefined();
+  });
+
+  it("the harness value's own options stand: workspace-write, as they always were", async () => {
+    const client = recording();
+    const harness = codexHarness({ resolveCodexClient: client.resolve, ...GATE_OFF });
+    await testBlock(harness.agent({ cwd: () => "/work", worktree: () => "/work", resume: () => null, onSession: () => {}, onUsage: () => {} }), {
+      input: { prompt: "Is it in?" },
+    });
+    expect(client.seen[0]).toEqual({ sandboxMode: "workspace-write", workingDirectory: "/work" });
+  });
+});
+
+describe("a Codex harness value with its own level", () => {
+  const feedsWith = (access: (() => HarnessAccess | undefined) | undefined) => ({
+    cwd: () => "/work",
+    worktree: () => "/work",
+    resume: () => null,
+    onSession: () => {},
+    onUsage: () => {},
+    ...(access === undefined ? {} : { access }),
+  });
+
+  it("says its level, and narrows every run to it: a full place, or none, runs contained", async () => {
+    for (const fed of [() => "full" as const, () => undefined, undefined]) {
+      const client = recording();
+      const harness = codexHarness({ access: "contained", resolveCodexClient: client.resolve, ...GATE_OFF });
+      expect(harness.access).toBe("contained");
+      await testBlock(harness.agent(feedsWith(fed)), { input: { prompt: "Is it in?" } });
+      expect(client.seen[0]).toMatchObject({ sandboxMode: "workspace-write", approvalPolicy: "never" });
+    }
+  });
+
+  it("never widens what its runner fed: read-only stays read-only", async () => {
+    const client = recording();
+    const harness = codexHarness({ access: "contained", resolveCodexClient: client.resolve, ...GATE_OFF });
+    await testBlock(harness.agent(feedsWith(() => "read-only")), { input: { prompt: "Is it in?" } });
+    expect(client.seen[0]).toMatchObject({ sandboxMode: "read-only" });
+  });
+});

@@ -180,6 +180,7 @@ export {
   type HarnessSessionFlowOptions,
   type HarnessSessionPlace,
   type HarnessSessionProvisioned,
+  type HarnessSessionAttached,
   type HarnessSessionProvisionRequest,
   type HarnessSessionStart,
   type HarnessSessionState,
