@@ -232,49 +232,85 @@ describe("another user's request id", () => {
     expect(request.retryOf).toBe(aliceRequest);
   });
 
-  it.each(ROUTES.filter(([name]) => name !== "abort"))(
-    "%s answers it as an unused id when it predates organizations, and runs nothing for its owner until it is migrated",
+  /** Leave `requestId`'s record as a release before organizations wrote it. */
+  async function stripOrg(requestId: string): Promise<void> {
+    const record = await server.stores.request.get(requestId);
+    await server.stores.request.set(requestId, { ...record!, orgId: undefined }, "any");
+  }
+
+  it.each(ROUTES)(
+    "%s answers it as an unused id when it predates organizations, and its owner that it needs migrating",
     async (_route, call) => {
       const alice = server.as("alice");
       const bob = server.as("bob");
-      // A later turn, so its session's organization does make it visible to its owner.
+      // A later turn, written once the session (which has an organization) existed.
       await statusOf(alice, await start(alice, "fail", ALICE_SESSION), "failed");
       const aliceRequest = await start(alice, "fail", ALICE_SESSION);
       await statusOf(alice, aliceRequest, "failed");
-      // Leave the record as a release before organizations wrote it.
-      const record = await server.stores.request.get(aliceRequest);
-      await server.stores.request.set(aliceRequest, { ...record!, orgId: undefined }, "any");
+      await stripOrg(aliceRequest);
       const before = await requestsIn(alice, ALICE_SESSION);
 
       const unused = await answer(await call(bob, UNUSED_REQUEST), UNUSED_REQUEST);
       const probed = await answer(await call(bob, aliceRequest), aliceRequest);
       expect(probed).toEqual(unused);
-      // Running stored work again needs its organization recorded, not read
-      // from its session: its owner is told it needs migrating, and nothing runs.
+      // Nothing says which organization the record is in, and its session's
+      // organization is not proof: the session id may have been deleted and
+      // taken again, in another organization. Its owner is told it needs
+      // migrating, and nothing runs or changes.
       const own = await call(alice, aliceRequest);
       expect(own.status).toBe(409);
       expect(((await own.json()) as { error: string }).error).toBe("migration-required");
       expect(await requestsIn(alice, ALICE_SESSION)).toEqual(before);
+      expect((await server.stores.request.get(aliceRequest))?.status).toBe("failed");
     }
   );
 
-  it("abort answers it as an unused id when it predates organizations, and its owner as their own", async () => {
+  it("status and stream answer its owner that it needs migrating, and another user as an unused id", async () => {
     const alice = server.as("alice");
     const bob = server.as("bob");
-    const abort = ROUTES.find(([name]) => name === "abort")![1];
-    // A later turn, written once the session existed.
     await statusOf(alice, await start(alice, "fail", ALICE_SESSION), "failed");
     const aliceRequest = await start(alice, "fail", ALICE_SESSION);
     await statusOf(alice, aliceRequest, "failed");
-    // What abort answers its owner for this request, with its organization stamped.
-    const attributed = await answer(await abort(alice, aliceRequest), aliceRequest);
-    const record = await server.stores.request.get(aliceRequest);
-    await server.stores.request.set(aliceRequest, { ...record!, orgId: undefined }, "any");
+    await stripOrg(aliceRequest);
 
-    const unused = await answer(await abort(bob, UNUSED_REQUEST), UNUSED_REQUEST);
-    expect(await answer(await abort(bob, aliceRequest), aliceRequest)).toEqual(unused);
-    // Abort runs nothing, so it reads a turn written in the session as its session's organization's.
-    expect(await answer(await abort(alice, aliceRequest), aliceRequest)).toEqual(attributed);
+    for (const path of ["/jobs/requests/<id>/status", "/jobs/requests/<id>/stream"]) {
+      const at = (id: string) => path.replace("<id>", id);
+      const own = await alice(at(aliceRequest));
+      expect(own.status).toBe(409);
+      expect(((await own.json()) as { error: string }).error).toBe("migration-required");
+      const unused = await answer(await bob(at(UNUSED_REQUEST)), UNUSED_REQUEST);
+      expect(await answer(await bob(at(aliceRequest)), aliceRequest)).toEqual(unused);
+    }
+  });
+
+  it("an action reusing its id is refused for its owner, and runs nothing", async () => {
+    const alice = server.as("alice");
+    const bob = server.as("bob");
+    await statusOf(alice, await start(alice, "fail", ALICE_SESSION), "failed");
+    const aliceRequest = await start(alice, "fail", ALICE_SESSION);
+    await statusOf(alice, aliceRequest, "failed");
+    await stripOrg(aliceRequest);
+    const stored = await server.stores.request.get(aliceRequest);
+    const before = await requestsIn(alice, ALICE_SESSION);
+
+    const own = await alice(`/jobs/${ALICE_SESSION}/actions/fail`, {
+      method: "POST",
+      body: JSON.stringify({ input: { text: ALICE_TEXT }, requestId: aliceRequest })
+    });
+    expect(own.status).toBe(409);
+    expect(((await own.json()) as { error: string }).error).toBe("migration-required");
+    expect(await requestsIn(alice, ALICE_SESSION)).toEqual(before);
+    // Left exactly as the older release wrote it: not taken over, not stamped.
+    expect(await server.stores.request.get(aliceRequest)).toEqual(stored);
+
+    // Another user reusing the id gets a request of their own, as for any id someone else holds.
+    const other = await bob("/jobs/s_bob/actions/fail", {
+      method: "POST",
+      body: JSON.stringify({ input: { text: BOB_INPUT }, requestId: aliceRequest })
+    });
+    expect(other.status).toBe(202);
+    expect(((await other.json()) as { request: { id: string } }).request.id).not.toBe(aliceRequest);
+    expect(await server.stores.request.get(aliceRequest)).toEqual(stored);
   });
 });
 

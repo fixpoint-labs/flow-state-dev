@@ -993,6 +993,22 @@ describe("defineFlow", () => {
       expect(build({ inbox, sameEntry })).not.toThrow();
     });
 
+    // A write at a single resource's key wakes the single's entry, so a waking
+    // collection matching that key with another entry would never be woken there.
+    it("rejects a waking single resource whose key a waking collection matches with a different entry", () => {
+      const entrySchema = z.object({});
+      const inbox = defineResourceCollection({ pattern: "inbox/*", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const pinned = defineResource({ ref: "inbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "pinnedChanged" });
+      const pinnedSame = defineResource({ ref: "inbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const elsewhere = defineResource({ ref: "outbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "pinnedChanged" });
+      const build = (resources: Record<string, unknown>) => () =>
+        defineFlow({ kind: "wake-overlap-single", actions: {}, resources: resources as never })({ id: "wake-overlap-single" });
+      expect(build({ inbox, pinned })).toThrow(/"pinned" \(inbox\/pinned\) and "inbox" \(inbox\/\*\).*"pinnedChanged".*"inboxChanged"/);
+      expect(build({ pinned, inbox })).toThrow(/overlap/);
+      expect(build({ inbox, pinned: pinnedSame })).not.toThrow();
+      expect(build({ inbox, pinned: elsewhere })).not.toThrow();
+    });
+
     // FIX-1068: `defineResource` guards this too, but a resource can reach a
     // flow without passing through it, so the flow-build check has to stand on
     // its own — otherwise a user-scoped resource carrying the flag would build

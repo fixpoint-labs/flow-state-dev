@@ -63,17 +63,18 @@ describe("a teammate's tasks and their time", () => {
     expect(timeSignalOf(listed("t2", "pending", { updatedAt: 5 })).run).toEqual({ startedAt: null, leaseUntil: null });
   });
 
-  it("times a working run, marks one that stopped answering quiet, and counts the running ones on their tile", async () => {
+  it("times a working run, marks one that stopped answering quiet under Idle, and counts only the live one under Running", async () => {
     const now = Date.now();
     const shown = await panel([
       listed("a", "in_progress", { updatedAt: now - 10_000, startedAt: now - (4 * MIN + 12_000), leaseUntil: now + 100_000 }),
       listed("b", "in_progress", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN }),
     ]);
-    await waitFor(() => expect(within(shown).getByRole("tab", { name: /Running/ }).textContent).toBe("Running2"));
+    await waitFor(() => expect(within(shown).getByRole("button", { name: /^Running\s*\d+$/ }).textContent).toBe("Running1"));
+    expect(within(within(shown).getByRole("list", { name: "Idle" })).getByRole("button", { name: "Asked researcher to task b" })).toBeTruthy();
     const card = (id: string) => within(shown).getByRole("button", { name: `Asked researcher to task ${id}` });
     expect(card("a").querySelector("[data-elapsed]")?.textContent).toMatch(/^4m 1[23]s$/);
-    // Only a run that answers draws the thin bar; a quiet one says how long it has been quiet instead.
-    expect(card("a").querySelector("[data-progress]")).not.toBeNull();
+    // No card draws a bar; a quiet one says how long it has been quiet.
+    expect(card("a").querySelector("[data-progress]")).toBeNull();
     expect(card("b").querySelector("[data-progress]")).toBeNull();
     const quiet = within(shown).getByText("quiet for 40m");
     // A run gone quiet is a problem short of failing: red, with its words, never the highlighter.
@@ -109,11 +110,11 @@ describe("a teammate's tasks and their time", () => {
   it("says how long ago an ended task ended", async () => {
     const now = Date.now();
     const shown = await panel([listed("c", "cancelled", { updatedAt: now - 12 * MIN })]);
-    fireEvent.click(within(shown).getByRole("tab", { name: /Done/ }));
+    fireEvent.click(within(shown).getByRole("button", { name: /^Done\s*\d+$/ }));
     expect(within(shown).getByRole("button", { name: "Asked researcher to task c" }).querySelector("[data-elapsed]")?.textContent).toBe("12m ago");
   });
 
-  it("tags a task still open after a day Long-running, in grey, and drops its bar: someone should look at it", async () => {
+  it("tags a task still open after a day Long-running, in grey: someone should look at it", async () => {
     const now = Date.now();
     const DAY = 24 * 60 * MIN;
     const shown = await panel([
@@ -126,7 +127,6 @@ describe("a teammate's tasks and their time", () => {
     // The tag says it; the clock stays running blue, since yellow is only for what waits on a person.
     expect(stuck.querySelector("[data-long-running]")?.className).toContain("text-text-2");
     expect(stuck.querySelector("[data-elapsed]")?.className).toContain("text-brand");
-    expect(stuck.querySelector("[data-progress]")).toBeNull();
     // Under a day is ordinary work, however long it feels.
     expect(within(shown).getByRole("button", { name: "Asked researcher to task fresh" }).querySelector("[data-long-running]")).toBeNull();
   });

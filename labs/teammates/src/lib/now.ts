@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 
 /**
  * The current time, in ms, re-read every `everyMs`. With `running` false it
- * holds where it was, so an age drawn from it stops with the data.
+ * holds where it was, so an age drawn from it stops with the data; it reads
+ * the time again the moment it runs again, so a clock that resumes never
+ * starts from where it stopped.
  */
 export function useNow(everyMs = 30_000, running = true): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), everyMs);
     return () => clearInterval(timer);
   }, [everyMs, running]);

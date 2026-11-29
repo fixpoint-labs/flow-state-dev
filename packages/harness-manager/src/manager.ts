@@ -52,18 +52,16 @@ import {
   pullRequestRefFromUrl,
   writePullRequests,
   type FollowingRun,
+  type HarnessBlock,
+  type HarnessFeeds,
+  type HarnessRunInput,
+  type HarnessRunOutcome,
+  type HarnessSteer,
+  type HarnessToolApprovalHook,
   type PullRequestCollection,
   type PullRequestFollower,
   harnessRunInputSchema,
   refuseUnacceptedAttachments,
-} from "@flow-state-dev/core/harness";
-import type {
-  HarnessRunOutcome,
-  HarnessBlock,
-  HarnessFeeds,
-  HarnessRunInput,
-  HarnessSteer,
-  HarnessToolApprovalHook,
 } from "@flow-state-dev/core/harness";
 import { withTimeout } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, StateRef } from "@flow-state-dev/core/types";
@@ -1527,7 +1525,13 @@ function openPullRequestOf(open: ExistingPullRequest | null): ReviewPullRequest 
 
 // FIX-2920.
 /** The review's line for a pull request open from the branch that no accept on this task landed on yet. */
-function openPullRequestLine(open: ExistingPullRequest): string {
+function openPullRequestLine(open: ExistingPullRequest, tip: ExistingPullRequest["tip"] | null): string {
+  if (tip === "pushed") {
+    return `The run's work is already on pull request #${open.number}, open from ${open.branch}: ${open.url}. Nothing is left to push: accept to settle the task, and the pull request is where it lands.`;
+  }
+  if (tip === "diverged") {
+    return `Pull request #${open.number}, open from ${open.branch} (${open.url}), has commits the run's branch doesn't, so nothing is pushed to it: a push wouldn't fast-forward. Ask for changes to reconcile them, or accept without landing.`;
+  }
   return `Pull request #${open.number} is already open from ${open.branch}: ${open.url}. An accept that lands as a pull request puts the work on it; no second pull request is opened.`;
 }
 
@@ -1921,14 +1925,20 @@ function createManagerCapability(options: {
  * other way. A run with no repository, or with no checkout yet, has no branch
  * to check. Never throws: a missing or signed-out `gh` is a status note.
  */
-async function checkBranchPullRequests(ctx: ManagerContext, worktree?: string | null): Promise<void> {
+async function checkBranchPullRequests(ctx: ManagerContext, host: WorkspaceHost, worktree?: string | null): Promise<void> {
   // Read raw, not through `managerState`: a run that failed before its checkout has none, and that is not an error here.
   const state = ctx.sequencer?.state;
   if (state?.workspacePath == null || state.branch == null || !existsSync(state.workspacePath)) return;
   const worktrees = worktreesOf(ctx);
+  // The repository the host pinned for the run's base: `gh` is told it, and never reads the run's checkout.
+  // A host that rejects is a host with no pinned repository: this check never throws.
+  const repository = await host
+    .pullRequestRepository?.({ cwd: state.workspacePath, baseRef: state.baseRef ?? null, remote: state.remote ?? null })
+    .catch(() => undefined);
   const result = await recordBranchPullRequests(ctx, {
     cwd: state.workspacePath,
     branches: [state.branch],
+    ...(repository === undefined ? {} : { repository }),
     openedSince: state.openedAt ?? undefined,
     // The whole check, however many branches, inside the one network-call bound the drain budget reserves.
     timeoutMs: NETWORK_CALL_TIMEOUT_MS,
@@ -2258,6 +2268,26 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       );
     }
     return board;
+  };
+
+  /**
+   * Say on the task which phase of the run this is (*Preparing worktree…*,
+   * *Checking the work…*, *Judge reviewing…*), through the same fenced
+   * `reportProgress` the harness step's notes take, so a replaced attempt's
+   * note declines. A reading, never part of the work: a failure only warns.
+   * Each phase writes once, so the row is written a bounded number of times.
+   */
+  const notePhase = async (ctx: ManagerContext, statusNote: string): Promise<void> => {
+    try {
+      const state = ctx.sequencer?.state;
+      const claim = state?.ticket ?? null;
+      const taskId = managerState(state).taskId;
+      if (claim === null || taskId === null) return;
+      const board = await runBoard(ctx);
+      await board.reportProgress?.(taskId, { statusNote }, { claim });
+    } catch (error) {
+      console.warn(`[harness-manager] noting the run's phase failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
   /**
@@ -2960,6 +2990,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     uses: [managerCapability, ...(guardedUses ?? [])],
     execute: async (input, ctx): Promise<HarnessRunInput> => {
       const state = managerState(ctx.sequencer?.state);
+      // First, so a retried task never shows its last attempt's note while this one provisions.
+      await notePhase(ctx, "Preparing worktree…");
       // FIX-2522; FIX-2519. The brief's files go to every run of the task, so
       // a re-run sees what the first run saw. A harness that declares what it
       // takes refuses any other type itself, by name, before its run starts;
@@ -3222,7 +3254,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const identity = identityOf(ctx, state);
       const succeeded = handle.status === "completed";
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-      await checkBranchPullRequests(ctx, await recordRunCheckout(ctx));
+      await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
       /**
        * The cut every read below starts from, resolved once per settle
@@ -3391,6 +3423,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // aborts, and the lease is let go only once the check has stopped or
         // the grace has passed. A check that honours the signal (`commandCheck`)
         // kills its running command and starts none after it.
+        // The harness step's notes stopped with it; until the check ends, the task says it is being checked.
+        await notePhase(ctx, "Checking the work…");
         const stopCheck = new AbortController();
         const checking = Promise.resolve().then(() =>
           runMode.doneWhen.check({
@@ -3474,6 +3508,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 diff: diff?.verified === true ? diff : null,
               }
             : null;
+          // The judge step runs next on exactly this input: the task says so while it reads.
+          if (judgeInput !== null) await notePhase(ctx, "Judge reviewing…");
           return keep("complete", commits, judgeInput, verdict.checks ?? null, diff);
         }
       }
@@ -3575,7 +3611,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       await saveKeptFiles(ctx).catch(() => undefined);
       // A failed run's pull requests are still its own.
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-      await checkBranchPullRequests(ctx, await recordRunCheckout(ctx));
+      await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
       const reason = error instanceof Error ? error.message : String(error);
       const state = ctx.sequencer?.state;
@@ -4150,7 +4186,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // The pull request the review names for a user's `pull-request` accept (FIX-2920): it goes only
       // there, so it never opens a second one the card didn't offer; one closed since is dropped, and asked again.
       let named = probed.notOurs;
-      let lands: LandHow[] = onPullRequest === null ? ways : ["pull-request"];
+      // **A pull request that already holds the branch's tip, or has commits it lacks, takes no push.**
+      // The run pushed its work itself, so a push would do nothing; or the head moved on without it, so a
+      // push wouldn't fast-forward. Neither is offered, and nothing is pushed unasked: the person accepts
+      // without landing (the pull request is where the work lands) or asks for changes. A local merge is
+      // not offered either: it would land the work beside the pull request it is under review on.
+      const openTip = (onPullRequest ?? named)?.tip ?? null;
+      if (onPullRequest !== null && openTip === "diverged") {
+        named = onPullRequest;
+        onPullRequest = null;
+      }
+      const noPush = named !== null && (openTip === "pushed" || openTip === "diverged");
+      let lands: LandHow[] = onPullRequest !== null ? ["pull-request"] : noPush ? [] : ways;
       // **Where a person looks at the work** (FIX-2782): the task's recorded pull requests, as the settle
       // reads them, and the one open from its branch, whoever opened it (FIX-2920); each once. Read once, as the ways are.
       // Only shown on the card: a failed read shows none rather than failing the review.
@@ -4201,7 +4248,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               (onPullRequest !== null
                 ? `${onPullRequestLine(onPullRequest)}\n\n`
                 : named !== null
-                  ? `${openPullRequestLine(named)}\n\n`
+                  ? `${openPullRequestLine(named, openTip)}\n\n`
                   : "") +
               reviewPrompt(changes, decision.output.branch, read, decision.diff ?? null, decision.checks ?? null, {
                 goal: state.goal ?? null,
@@ -4231,6 +4278,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               pullRequests,
               // The pull request a `pull-request` accept puts the work on, rather than opening one (FIX-2920).
               openPullRequest: openPullRequestOf(onPullRequest ?? named),
+              // Whether that pull request already holds the work, so the card offers no push that would do nothing.
+              openPullRequestTip: (onPullRequest ?? named) === null ? null : openTip,
               round: thisRound,
               // The review card reads these fields through reviewDetail: the type keeps writer and reader in step.
             } satisfies ReviewDetail & Record<string, unknown>,

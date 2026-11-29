@@ -4,7 +4,7 @@
 
 The epic already decided the reach, its admission and its notice (ER-1 to ER-3), and the owner
 decided that a write across sessions is a plain write (epic [Q1](../../epics/FIX-2941/DECISIONS.md#q1)).
-Two calls are this issue's own.
+Three calls are this issue's own; D3 came from the owner after implementation began.
 
 ## The tree
 
@@ -15,6 +15,9 @@ flowchart TD
   D1 -.->|"rejected"| X2["refuse only plain writes from the webhook source"]
   I --> D2["D2 · a turn started by a write is a wake on the owner's entry"]
   D2 -.->|"rejected"| X3["start a turn per write"]
+  I --> D3["D3 · a request record from before orgs is refused, never given its session's org · no migration"]
+  D3 -.->|"rejected"| X4["normalise it at read with its session's org"]
+  D3 -.->|"rejected"| X5["build a migration that attributes it"]
 ```
 
 Solid edges are what you sign. Dashed edges lost.
@@ -49,6 +52,15 @@ that read becomes a third exception, bound to a server-held session the same way
 
 It comes down to a burst: a turn per write is fifty turns for fifty endings.
 
+<a name="d3"></a>
+## D3 · A request record from before orgs is refused at every entry point and never borrows its session's org; no migration is built
+
+| | |
+|---|---|
+| **Instead of** | Normalise it at read with its session's org (what the admission slice shipped, with a timestamp check that the session was born no later than the record) · or build a migration that attributes old records |
+| **Because** | An old record does not say which incarnation of its session wrote it. A session id can be deleted and taken again, possibly in another org, and Codex showed three ways the timestamp guess fails; the worst puts one person's old request under another org. The owner, Nov 28: "No migration required, we can just refuse. I'm fine to reset data where necessary. I'm trying to prevent migration bloat that isn't necessary yet until we fully launch and have users." |
+| **Locks in** | FIX-1442's BR-14 answer everywhere: the owner (same user and tenant) gets `409 migration-required` from every request route, and from an action that reuses the id (the HTTP route keeps the owner's id so the claim can refuse it; `UnattributedOrgError` below it); anyone else gets the unknown-id answer, and the listings withhold it. Such data is reset, not migrated. Flips when there are users whose data must survive: then a migration, not a read-time guess |
+
 ## Decided, not asked
 
 - **Admission is ER-1's, on one principal set at the door** (owner direction, Nov 27).
@@ -62,10 +74,8 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
   `principalOwnsRequest`'s compare, which counts a record with no org as owned, the org check a
   block-side rule added to make up for that, and the user and org compares in
   `ownResolverVerdict` and the view host rule. A no-org session is refused before it, by
-  `isOrgAttributed`, as the routes already do. The request-id claim (`resolveCallerRequestId`,
-  `claimRequestRecord`) keeps its BP-030 tolerance by normalising at read: a request record from
-  before orgs takes its session's org, then meets the same exact comparison, so an owner's retry
-  of a pre-org id reuses it.
+  `isOrgAttributed`, as the routes already do. A request record from before orgs is refused,
+  never given its session's org ([D3](#d3)).
 - **An own-resolver target matches on the resolver.** It admits a run when its resolver's identity
   equals the principal's `resolvedBy`: the resolver plus the host settings applied to its answer,
   the key the HTTP list already resolves once per. That is the HTTP list's answer, on a value that
@@ -104,6 +114,36 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
 - **A whole-copy operation acts on one copy** (ER-3): list, count, claim the next task, and hear its
   changes act on the copy named, or the block's own.
 - **The accessor's docs say when to use `ctx.sessions`**: for what isn't a resource.
+- <a name="single-resources"></a>**Collections and single resources are both reachable; a single
+  resource through an async handle** (owner direction, Nov 28, after the spec merged). The first
+  build reached collections only and threw on a single resource, because a single resource's state
+  is a synchronous property read and the admission is async. The owner called that "an odd
+  inconsistency and an annoying limitation". So `ctx.resources.at({ session }).<single>` is an
+  async handle (`NamedSessionResourceRef`) with the own-session verbs, named as they are there
+  (`patchState`, `setState`, `updateState`, `incState`, `pushState`, `getOrPatchState`,
+  `readContent`, `readContentRaw`, `writeContent`), each returning a Promise. The own-session ref
+  has no read verb, since its state is a property; the handle reads it with `readState()`, named
+  after `readContent()`, the smallest clear async read. Admission, the refusal shape, the webhook
+  fence and the machine rule are the collections', on every verb. A write's notice goes on the
+  named session's topic, and a single resource takes the collection's `wakeEntry` option, on the
+  same owe-before-write path. Naming the run's own session hands out the same async handle over
+  its own ref, so code naming a session it was handed meets one shape. `acrossSessions()` stays
+  collections-only: it pages rows across sessions.
+- <a name="views"></a>**A view may read another session through `at`; its reads are recorded like
+  its own, and a write is refused** (owner direction, Nov 28). The first build threw on `at` in a
+  view, though nothing in this spec asked for that. The owner's reason for lifting it: there is no
+  security reason to refuse, since `at` runs the same owner admission in a view as anywhere (user,
+  org and tenant, the own-resolver check, and no reach from a machine's run), and refusing made an
+  arbitrary limit. The throw only kept a view from going stale, because `at` reads were never
+  recorded. Now each verb on a named session's handle records its read once the session is
+  admitted (`ViewDependencies.sessionResource`), heard on that session's topic and, for a
+  lineage-shared reach, on the owner's user topic, the topics a write there already publishes on:
+  no topic is added. A session refused, or one no one holds, is never named. A view writes nothing,
+  so a write through the handle meets the view's existing refusal (`read_only`, from its read-only
+  stores). Every view scope may use it, as it may use `acrossSessions()`; a user or org view, with
+  no session of its own, is admitted by its principal alone, and keeps the session declarations
+  `at` reaches by. So a view that reads one named session can name it with `at`, or read it
+  among the rest through `acrossSessions()`: both work in a view.
 
 ## Considered and dropped
 
@@ -165,5 +205,16 @@ These are inputs, not instructions.
   unlisted source read as machine; the request-id claim normalises a pre-org record before the
   exact compare; an absent `resolvedBy` never matches; and the new mechanisms each got a Signal
   row with a control that must fail it. `mcp` and `cli` stay a person's (entry above).
+
+- **Amendment (Nov 28): single resources are reachable too.** The owner directed that
+  `ctx.resources.at({ session })` reach another session's single resources as well as its
+  collections; the entry [above](#single-resources) records the async handle and why.
+- **Amendment (Nov 28), owner decision.** D3: a request record from before orgs is refused at
+  every entry point rather than read with its session's org, and no migration is built. Codex
+  showed three ways the incarnation timestamp check fails. The borrowing and its incarnation
+  check are removed; the "Pre-org request retry" check row now asserts the refusal.
+- **Amendment (Nov 28): a view reads another session through `at`.** The owner lifted the
+  build's refusal of `at` in a view, for reads only; the entry [above](#views) records why and how
+  its reads are heard.
 
 **Open: none.**

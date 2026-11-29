@@ -74,7 +74,8 @@ describe("idle tasks don't tick", () => {
   const panel = await screen.findByRole("complementary", { name: "Lead's panel" });
     const card = await within(panel).findByRole("button", { name: /Ship the change/ });
     const elapsed = () => card.querySelector("[data-elapsed]");
-    expect(within(card).getByText("waiting on you")).toBeTruthy();
+    // The *Waiting on You* section says it waits; the card names the hold's question.
+    expect(within(card).getByText("Which branch?")).toBeTruthy();
     const before = elapsed()?.textContent ?? null;
     act(() => vi.advanceTimersByTime(5_000));
     expect(elapsed()?.textContent ?? null).toBe(before);
