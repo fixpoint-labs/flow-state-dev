@@ -8,7 +8,7 @@ import { withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import type { HarnessCallbackContext, HarnessRunHandle } from "@flow-state-dev/core/harness";
 import type { z } from "zod";
-import { claudeCodeAgent, claudeCodeContainmentSandbox, type ClaudeCodeAgentOptions } from "@flow-state-dev/claude-code";
+import { claudeCodeAgent, type ClaudeCodeAgentOptions } from "@flow-state-dev/claude-code";
 import { codexAgent, type CodexAgentOptions } from "@flow-state-dev/codex";
 import { cursorAgent, type CursorAgentOptions } from "@flow-state-dev/cursor";
 import {
@@ -172,7 +172,8 @@ export function createFsdCodingFlow(options: FsdCodingHostOptions) {
       agent = claudeCodeAgent({
         // Coding doors do their own work instead of spawning unbounded subagents.
         disallowedTools: ["Agent", "Task"],
-        sandbox: () => ({ ...claudeCodeContainmentSandbox(cwd), failIfUnavailable: true }),
+        // FIX-2997: contained, mapped by the Claude Code package: writes only in cwd, its sandbox required.
+        access: () => "contained",
         ...options.claude,
         ...resolvers,
         permissionMode,

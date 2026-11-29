@@ -16,7 +16,7 @@ export {
   type GitHubSubscriptionProvider,
   type GitHubSubscriptionProviderOptions
 } from "./github/provider";
-export { operatorGitHub, operatorGitHubToken, type OperatorGitHub, type OperatorGitHubOptions } from "./github/operator";
+export { checkGitHubToken, operatorGitHub, operatorGitHubToken, readOperatorGitHubToken, type GhRunner, type OperatorGitHub, type OperatorGitHubOptions, type OperatorGitHubTokenRead } from "./github/operator";
 export {
   type ReviewReplies,
   type ReviewReplyDraft,

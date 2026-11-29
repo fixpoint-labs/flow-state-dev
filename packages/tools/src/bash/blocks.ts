@@ -42,6 +42,8 @@ import type {
 import { z } from "zod";
 import type { Sandbox, SandboxProvider, WorkspaceScope } from "./types";
 import { resolveSandbox } from "./resolve-sandbox";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
+import { bashAccessRefusal } from "./access";
 import {
   collectionIdFor,
   createHostPlace,
@@ -120,6 +122,15 @@ export interface CreateBashBlocksOptions {
    * for one of those keys is ignored. Default: `() => ({})`.
    */
   createState?: (relativePath: string) => ProjectedEntryExtra;
+
+  /**
+   * How far the workspace's commands and its write tool reach: the level a
+   * coding harness is fed. `read-only` changes nothing; `contained` changes
+   * nothing outside `destination`; `full`, or unset, is as without a level.
+   * A provider that can't hold the level (`BASH_ACCESS`) runs no command,
+   * read or write: each call is refused with the reason. Default: unset.
+   */
+  access?: HarnessAccess;
 }
 
 // ---------------------------------------------------------------------------
@@ -530,6 +541,7 @@ async function createScopedSandbox(
   provider: SandboxProvider,
   identity: ScopeIdentity,
   destination: string,
+  access: HarnessAccess | undefined,
 ): Promise<Sandbox> {
   let cwd: string | undefined;
   if (provider.type === "local" && !provider.cwd) {
@@ -566,6 +578,7 @@ async function createScopedSandbox(
     destination,
     cwd,
     frameworkManaged,
+    ...(access === undefined ? {} : { access }),
   });
   return sandbox;
 }
@@ -665,9 +678,29 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     provider = { type: "just-bash" },
     destination = defaultDestinationFor(options.provider),
     createState = () => ({}),
+    access,
   } = options;
 
   assertScopeIsAchievable(provider);
+  // FIX-2997. A level the provider can't hold: every call is refused with this, before any sandbox is made.
+  const refusal = bashAccessRefusal(provider, access);
+  const refuseUnheld = (): void => {
+    if (refusal !== null) throw new Error(refusal);
+  };
+  /**
+   * Refuse the run's own write at `relative` under a level: any under
+   * `read-only`, one whose path leaves `destination` under `contained`. The
+   * sandbox keeps to the level for a symlink; this names the refusal.
+   */
+  const refuseWrite = (relative: string): void => {
+    if (access === "read-only") throw new Error(`This workspace is read-only, so the write to "${relative}" was refused.`);
+    if (access === "contained") {
+      const full = path.posix.resolve(destination, relative);
+      if (full !== destination && !full.startsWith(`${destination.replace(/\/+$/, "")}/`)) {
+        throw new Error(`This workspace is contained, so the write to "${relative}", outside ${destination}, was refused.`);
+      }
+    }
+  };
 
   // A persisting MOAT container survives `stop()` (createScopedSandbox
   // defaults `persist` on), so releasing the entry alone would leave it
@@ -715,6 +748,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   }
 
   async function getOrCreate(ctx: BlockContext): Promise<SandboxEntry> {
+    refuseUnheld();
     // Before any await, so an idle release cannot fire while this call is
     // still setting the sandbox up.
     markUsed(ctx);
@@ -731,7 +765,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       // Install a pending placeholder *before* awaiting so concurrent callers
       // for the same key share a single in-flight sandbox creation.
       const pending = (async () => {
-        const sandbox = await createScopedSandbox(provider, identity, destination);
+        const sandbox = await createScopedSandbox(provider, identity, destination, access);
         const mounts = discoverMounts(ctx, collections, exclude);
         const created: SandboxEntry = {
           sandbox,
@@ -917,6 +951,8 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       input: z.infer<typeof bashWriteFileInputSchema>,
       ctx,
     ) => {
+      refuseUnheld();
+      refuseWrite(input.path);
       const hostMountSource = resolveHostMountSourceForWrite(provider, ctx)!;
       const cached = registry.get(
         resolveScopeKey("session", getIdentity(ctx)).key,
@@ -978,6 +1014,8 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       input: z.infer<typeof bashWriteFileInputSchema>,
       ctx,
     ) => {
+      refuseUnheld();
+      refuseWrite(input.path);
       const entry = await getOrCreate(ctx);
       const fullPath = path.join(destination, input.path);
       await entry.sandbox.writeFile(fullPath, input.content);
