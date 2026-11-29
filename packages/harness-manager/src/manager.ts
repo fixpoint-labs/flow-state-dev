@@ -47,6 +47,7 @@ import {
   OBSERVED_PULL_REQUESTS,
   observedPullRequestsCollection,
   followRecordedPullRequests,
+  PULL_REQUEST_EVENT,
   pullRequestKey,
   pullRequestRecordedOf,
   pullRequestRefFromUrl,
@@ -155,7 +156,6 @@ import {
   type PullRequestRead,
   type TaskPullRequest,
 } from "./await-pull-requests";
-import { PULL_REQUEST_EVENT } from "./pull-request-wait";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "./commits";

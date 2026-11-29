@@ -22,20 +22,13 @@
  * A pull request on a host other than `github.com` is not followed, nor one
  * recorded already closed or merged, nor one whose close the session already heard.
  */
-import type { FollowingRun, PullRequestFollower, RecordedPullRequest } from "@flow-state-dev/core/harness";
+import { PULL_REQUEST_EVENT, type FollowingRun, type PullRequestFollower, type RecordedPullRequest } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WorkerInstallation } from "../../workers/installation";
 import { installationPolling, pollingOn } from "../../subscriptions/poll";
 import { subscriptionResources } from "../../subscriptions/rows";
 import { subscribe, type SubscribeInput, type SubscribeOutcome, type SubscriptionProvider } from "../../subscriptions/subscribe";
 import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
-
-// FIX-3008.
-/**
- * The event a followed pull request's close names: the same name a coding run's
- * stops and waits release on (harness-manager's `PULL_REQUEST_EVENT`). **Pinned.**
- */
-export const PULL_REQUEST_EVENT = "pull-request";
 
 /** The kinds a followed pull request is heard for. **Pinned.** */
 export const FOLLOWED_PULL_REQUEST_KINDS = ["review", "comment", "check"] as const;

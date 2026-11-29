@@ -32,7 +32,6 @@ export { reviewDetail, type ReviewCheck, type ReviewDetail, type ReviewFile, typ
 export { RUN_REPORT_HEADINGS, runReport, type RunReport, type RunReportCheck, type RunReportCheckStatus } from "./run-report";
 export { shellWord, workPlace, type WorkPlace, type WorkPlaceCommands, type WorkPlaceViewer } from "./work-place";
 export {
-  PULL_REQUEST_EVENT,
   pullRequestWait,
   readSessionPullRequests,
   type PullRequestRecordResourceState,
