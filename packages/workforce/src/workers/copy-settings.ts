@@ -18,13 +18,13 @@ export const FILE_GRANTS = ["capabilities", "tools"] as const;
 
 // FIX-3007. BP-030: a copy stored before this holds the file's grants as they were; they are not read.
 /**
- * `row`'s settings, with `file`'s grants in place of any it stores when
- * `file` is the standard worker it copies. With no `file` they are the row's
+ * `copy`'s settings, with `file`'s grants in place of any it stores when
+ * `file` is the standard worker it copies. With no `file` they are its own
  * as stored.
  */
-export function settingsOfCopy(row: WorkerResourceState, file: WorkerManifest | undefined): Record<string, unknown> {
-  if (file === undefined) return row.settings;
-  const settings: Record<string, unknown> = { ...row.settings };
+export function settingsOfCopy(copy: WorkerResourceState, file: WorkerManifest | undefined): Record<string, unknown> {
+  if (file === undefined) return copy.settings;
+  const settings: Record<string, unknown> = { ...copy.settings };
   for (const key of FILE_GRANTS) {
     if (file.declared[key] === undefined) delete settings[key];
     else settings[key] = file.declared[key];

@@ -482,9 +482,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     boundAgent ??= defineAgentWorkerFlow({ installation });
     return { [AGENT_FLOW]: boundAgent as never, ...given };
   };
-  /** The standard worker `row` is the user's copy of, under `id`, or `undefined` for a worker of their own. */
-  const copiedFile = (id: string, row: WorkerResourceState): WorkerManifest | undefined =>
-    row.forkedFrom === id ? standard.get(id) : undefined;
+  /** The standard worker `stored` is the user's copy of, under `id`, or `undefined` for a worker of their own. */
+  const copiedFile = (id: string, stored: WorkerResourceState): WorkerManifest | undefined =>
+    stored.forkedFrom === id ? standard.get(id) : undefined;
   // FIX-2894.
   /**
    * What a task's input is checked against, for this installation: each
