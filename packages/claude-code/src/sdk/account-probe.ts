@@ -20,7 +20,7 @@
 import type { HarnessReadiness } from "@flow-state-dev/core/harness";
 import { sdkVersionReadiness, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { queryClaudeCodeAccount } from "./account-query";
-import { applyClaudeCodeAuthPreference } from "./auth-preference";
+import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
 import { readInstalledClaudeCodeSdkVersion, TESTED_CLAUDE_CODE_SDK, type ClaudeCodeSdkImporter } from "./sdk-client";
 
 /** What {@link probeClaudeCodeAccount} found. */
@@ -54,6 +54,11 @@ export interface ProbeClaudeCodeAccountOptions {
   signal?: AbortSignal;
   /** How the SDK module is loaded. A seam for tests; the default imports the installed SDK. */
   importSdk?: ClaudeCodeSdkImporter;
+  /**
+   * The host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an
+   * explicit value in the server's environment always wins. Default `api-key`.
+   */
+  defaultAuth?: ClaudeCodeAuthPreference;
 }
 
 /**
@@ -66,7 +71,10 @@ export interface ProbeClaudeCodeAccountOptions {
  *   or `sdk-missing`. Never throws for any of those.
  */
 export async function probeClaudeCodeAccount(options: ProbeClaudeCodeAccountOptions): Promise<ClaudeCodeAccountProbe> {
-  const env = await applyClaudeCodeAuthPreference(options.env, options.importSdk === undefined ? {} : { importSdk: options.importSdk });
+  const env = await applyClaudeCodeAuthPreference(options.env, {
+    ...(options.importSdk === undefined ? {} : { importSdk: options.importSdk }),
+    ...(options.defaultAuth === undefined ? {} : { defaultPreference: options.defaultAuth }),
+  });
   return queryClaudeCodeAccount({ ...options, env });
 }
 

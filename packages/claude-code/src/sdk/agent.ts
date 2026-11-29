@@ -82,7 +82,7 @@ import {
 import { defaultResolveClaudeCodeAgent, readInstalledClaudeCodeSdkVersion, TESTED_CLAUDE_CODE_SDK } from "./sdk-client";
 import { CLAUDE_CODE_HARNESS, usageWindowOf } from "./usage";
 import { trackProcess } from "./process-exit";
-import { applyClaudeCodeAuthPreference } from "./auth-preference";
+import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
 import { CLAUDE_CODE_PASS } from "./env-pass";
 import { inProcessMcpServer, type ClaudeCodeMcpToolServer, type ClaudeCodeMcpTools } from "./mcp-tools";
 import {
@@ -383,6 +383,11 @@ export interface ClaudeCodeAgentOptions {
    * variables, and `CLAUDE_CONFIG_DIR` for a sign-in stored outside `HOME`.
    */
   env?: Record<string, string | undefined>;
+  /**
+   * The host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an
+   * explicit value in the server's environment always wins. Default `api-key`.
+   */
+  defaultAuth?: ClaudeCodeAuthPreference;
   /**
    * The SDK's sandbox settings, forwarded verbatim. Default: unset — no
    * sandbox, as today.
@@ -935,6 +940,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     settingSources,
     settings,
     env,
+    defaultAuth,
     sandbox,
     mcpTools,
     uses,
@@ -1133,7 +1139,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         ...(settingSources !== undefined ? { settingSources } : {}),
         settings: runSettings,
         // `FSD_CLAUDE_CODE_AUTH` may hold the key back so a sign-in is used.
-        env: await applyClaudeCodeAuthPreference(env ?? harnessEnv({ pass: CLAUDE_CODE_PASS })),
+        env: await applyClaudeCodeAuthPreference(env ?? harnessEnv({ pass: CLAUDE_CODE_PASS }), defaultAuth === undefined ? {} : { defaultPreference: defaultAuth }),
         ...(sandboxSettings !== undefined ? { sandbox: sandboxSettings } : {}),
         // In-session, from the block's own conversation state; detached, from
         // the host's resolver. Never both — construction refused that pairing

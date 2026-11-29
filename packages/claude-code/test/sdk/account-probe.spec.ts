@@ -7,11 +7,46 @@
  * so the answer is the SDK's own, not a fake's: no credential reads as `none`,
  * and a key in the environment the caller passes reads as `account`.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkClaudeCodeReadiness, CLAUDE_CODE_SIGN_IN_REMEDY, probeClaudeCodeAccount } from "../../src/sdk/account-probe";
+import { resetClaudeCodeAuthPreferenceCache } from "../../src/sdk/auth-preference";
+
+/**
+ * A scripted Claude Code signed in as `email` that, like the real one, takes
+ * an `ANTHROPIC_API_KEY` in its environment over that sign-in.
+ */
+function signedInSdk(email: string) {
+  return async () => ({
+    query: (args: { prompt: AsyncIterable<unknown>; options?: { env?: Record<string, string> } }) => ({
+      async *[Symbol.asyncIterator]() {},
+      accountInfo: async () =>
+        args.options?.env?.ANTHROPIC_API_KEY === undefined ? { email, subscriptionType: "Claude Max" } : { apiKeySource: "ANTHROPIC_API_KEY" },
+      close: () => {},
+    }),
+  });
+}
+
+describe("checkClaudeCodeReadiness under a host's default auth preference", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetClaudeCodeAuthPreferenceCache();
+  });
+
+  it("reports the login and its account under prefer-login, though the server holds a key", async () => {
+    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "");
+    const answer = await checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, defaultAuth: "prefer-login", importSdk: signedInSdk("me@example.com") });
+    expect(answer).toEqual({ ready: true, credential: "login", account: "me@example.com" });
+  });
+
+  it("reports the key when the server sets FSD_CLAUDE_CODE_AUTH=api-key over the host's default", async () => {
+    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "api-key");
+    const answer = await checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, defaultAuth: "prefer-login", importSdk: signedInSdk("me@example.com") });
+    expect(answer).toEqual({ ready: true, credential: "api-key" });
+  });
+});
 
 /** A scripted SDK whose `query` answers `accountInfo` with `info`, recording what it was handed. */
 function scriptedSdk(info: () => Promise<Record<string, unknown>>) {
