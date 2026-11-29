@@ -26,13 +26,14 @@
  *
  * That is a run fed no level. A host that names `thread.sandboxMode` gets that
  * mode instead, with the fed git dirs added to it as writable directories; a
- * run fed a level works in that level's sandbox (`codexAccessOptions`), and
- * neither the profile nor the git dirs apply. With `access`, the value's own
- * level, every run is narrowed to at most it.
+ * run fed a level works in that level's sandbox (`codexAccessOptions`):
+ * `contained` is a profile of the run's own too, with its git dirs, no temp
+ * dirs and network to GitHub only. With `access`, the value's own level, every
+ * run is narrowed to at most it.
  */
 import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
-import { basename, dirname, join } from "node:path";
 import { checkCodexReadiness } from "./account-probe";
+import { codexRunProfile } from "./access";
 import { codexAgent, type CodexAgentOptions } from "./agent";
 import { CODEX_PASS } from "./env-pass";
 import { listCodexModels } from "./model-list";
@@ -60,9 +61,6 @@ export type CodexHarnessOptions = Omit<
 /** How long the readiness check waits for Codex's account to answer. */
 const READINESS_TIMEOUT_MS = 30_000;
 
-/** The permission profile each run is handed, by name. */
-const RUN_PROFILE = "fsd_run";
-
 /** git config for a run: fetched objects stay loose (never a pack), and nothing repacks them. */
 const LOOSE_OBJECTS: ReadonlyArray<readonly [string, string]> = [
   ["transfer.unpackLimit", "2147483647"],
@@ -81,39 +79,6 @@ function withGitConfig(env: Record<string, string>, config: ReadonlyArray<readon
   return out;
 }
 
-/**
- * The run's permission profile as raw `--config` overrides. Raw, because the
- * SDK's `config` object turns nested keys into dotted ones, and a path is not
- * a key that survives that.
- */
-function runProfile(checkout: string, writable: readonly string[], network: boolean): string[] {
-  const entries: Array<readonly [string, "read" | "write"]> = [
-    [":root", "read"],
-    [":tmpdir", "write"],
-    [":slash_tmp", "write"],
-    [checkout, "write"],
-    [join(checkout, ".git"), "read"],
-    [join(checkout, ".codex"), "read"],
-  ];
-  for (const dir of writable) {
-    entries.push([dir, "write"]);
-    // An object store (`checkoutGitDirs` names it `objects`): its loose objects only.
-    if (basename(dir) === "objects") entries.push([join(dir, "info"), "read"], [join(dir, "pack"), "read"]);
-    // A worktree's own git dir: its index and HEAD, never where it finds the common dir, its
-    // checkout or its own config, which the host's git obeys when it works in the checkout.
-    if (basename(dirname(dir)) === "worktrees") {
-      for (const file of ["commondir", "gitdir", "config.worktree"]) entries.push([join(dir, file), "read"]);
-    }
-  }
-  // JSON's string escapes are TOML basic-string escapes.
-  const table = entries.map(([path, access]) => `${JSON.stringify(path)}=${JSON.stringify(access)}`).join(",");
-  return [
-    `default_permissions="${RUN_PROFILE}"`,
-    `permissions.${RUN_PROFILE}.filesystem={${table}}`,
-    `permissions.${RUN_PROFILE}.network.enabled=${network}`,
-  ];
-}
-
 /** The sandbox options a run's block is built with, from the host's options and the run's feeds. */
 function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Partial<CodexAgentOptions> {
   if (thread?.sandboxMode !== undefined) {
@@ -127,12 +92,15 @@ function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Pa
   const networkAccessEnabled = rest.networkAccessEnabled ?? true;
   return {
     thread: { ...rest, networkAccessEnabled },
-    runConfig: async (run, ctx) =>
-      runProfile(
-        run.workingDirectory ?? process.cwd(),
-        [...additionalDirectories, ...(feeds.gitDirs === undefined ? [] : await feeds.gitDirs(ctx))],
-        networkAccessEnabled,
-      ),
+    // The run's git dirs, resolved once by the block; a level, or the profile below, decides what they become.
+    ...(feeds.gitDirs === undefined ? {} : { writableDirectories: feeds.gitDirs }),
+    runConfig: (run) =>
+      codexRunProfile({
+        checkout: run.workingDirectory ?? process.cwd(),
+        writable: [...additionalDirectories, ...run.writableDirectories],
+        tmp: true,
+        network: networkAccessEnabled,
+      }),
   };
 }
 

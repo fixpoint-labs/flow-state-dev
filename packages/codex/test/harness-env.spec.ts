@@ -37,7 +37,8 @@ const looseObjects = (at = 0) => ({
 
 /** The filesystem table of a run's permission profile, read back out of its `--config` overrides. */
 async function profileOf(options: Record<string, any>, workingDirectory = "/tmp/run") {
-  const overrides: string[] = await options.runConfig({ workingDirectory }, ctx);
+  const writableDirectories: string[] = (await options.writableDirectories?.(ctx)) ?? [];
+  const overrides: string[] = await options.runConfig({ workingDirectory, writableDirectories }, ctx);
   const table = overrides.find((o) => o.startsWith("permissions.fsd_run.filesystem="))!;
   const entries = Object.fromEntries(
     [...table.matchAll(/"((?:[^"\\]|\\.)*)"="(read|write)"/g)].map(([, path, access]) => [JSON.parse(`"${path}"`) as string, access]),

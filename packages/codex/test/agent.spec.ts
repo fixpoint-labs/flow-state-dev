@@ -160,10 +160,10 @@ describe("codexAgent — what it hands the SDK", () => {
     const { resolve } = scripted(OK_STREAM);
     const resolveCodexClient = vi.fn(resolve);
     const runConfig = vi.fn((run: { workingDirectory: string | undefined }) => [`sandbox_root="${run.workingDirectory}"`]);
-    const block = codexAgent({ ...GATE_OFF, resolveCodexClient, cwd: () => "/work/checkout", runConfig });
+    const block = codexAgent({ ...GATE_OFF, resolveCodexClient, cwd: () => "/work/checkout", writableDirectories: () => ["/repo/.git/objects"], runConfig });
     await testBlock(block, { input: { prompt: "go" } });
 
-    expect(runConfig).toHaveBeenCalledWith({ workingDirectory: "/work/checkout" }, expect.anything());
+    expect(runConfig).toHaveBeenCalledWith({ workingDirectory: "/work/checkout", writableDirectories: ["/repo/.git/objects"] }, expect.anything());
     expect(resolveCodexClient).toHaveBeenCalledWith(expect.anything(), { configOverrides: ['sandbox_root="/work/checkout"'] });
   });
 

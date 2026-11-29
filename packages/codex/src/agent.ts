@@ -125,13 +125,15 @@ export interface CodexAgentOptions {
   writableDirectories?: HarnessResolver<readonly string[] | undefined>;
   /**
    * Raw `--config` overrides for one run, such as a permission profile that
-   * names the run's own directories. Called once per invocation, after `cwd`
-   * resolves, with where the run works, and handed to `resolveCodexClient`
-   * (the default adds them after `client.configOverrides`). Same fence as
-   * `cwd`: never derived from the input.
+   * names the run's own directories. Called once per invocation of a run fed
+   * no level, after `cwd` and `writableDirectories` resolve, with what they
+   * resolved to, and handed to `resolveCodexClient` (the default adds them
+   * after `client.configOverrides`). The directories then reach Codex only
+   * through it, never as `additionalDirectories`. Same fence as `cwd`: never
+   * derived from the input.
    */
   runConfig?: (
-    run: { readonly workingDirectory: string | undefined },
+    run: { readonly workingDirectory: string | undefined; readonly writableDirectories: readonly string[] },
     ctx: HarnessCallbackContext,
   ) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
   // LAB-152 §9.
@@ -153,12 +155,13 @@ export interface CodexAgentOptions {
    * or resumes. `undefined` (or no resolver) is {@link thread} and
    * {@link client} as they are. Each level is Codex's own sandbox, over
    * whatever {@link thread} sets (`codexAccessOptions`): `"read-only"` the
-   * read-only sandbox with no approval and no network; `"contained"`
-   * `workspace-write` with no approval, no `additionalDirectories`, and /tmp
-   * kept out through the client's config: a `resolveCodexClient` of the host's
-   * is handed that config and must build its client with
-   * `createDefaultResolveCodexClient`, or the run is refused before its thread
-   * starts; `"full"` `danger-full-access`
+   * read-only sandbox with no approval and no network; `"contained"` a
+   * permission profile of the run's own with no approval: its folder and
+   * {@link writableDirectories} (its git dirs), never /tmp or
+   * `additionalDirectories`, and network to GitHub only. The profile reaches
+   * the client as config: a `resolveCodexClient` of the host's is handed it and
+   * must build its client with `createDefaultResolveCodexClient`, or the run is
+   * refused before its thread starts; `"full"` `danger-full-access`
    * with no approval. The block lists all three in `enforcesAccess`.
    */
   access?: HarnessResolver<HarnessAccess | undefined>;
@@ -405,9 +408,12 @@ export function codexAgent(options: CodexAgentOptions = {}) {
 
       // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
       const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
-      const access = codexAccessOptions(level, threadOptions);
+      const access = codexAccessOptions(level, threadOptions, { workingDirectory, writableDirectories: runDirectories, env: clientOptions?.env });
       // A run fed no level keeps the host's own per-run config and directories; a level replaces both.
-      const runOverrides = level !== undefined || resolveRunConfig === undefined ? undefined : await resolveRunConfig({ workingDirectory }, ctx);
+      const runOverrides =
+        level !== undefined || resolveRunConfig === undefined
+          ? undefined
+          : await resolveRunConfig({ workingDirectory, writableDirectories: runDirectories }, ctx);
       const asked = access.client ?? (runOverrides === undefined ? undefined : { configOverrides: [...runOverrides] });
       const client = asked === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, asked);
       // FIX-2997: a run that asks its client for config runs only on a client that took it.
@@ -417,7 +423,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...access.thread,
-        ...(level === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
+        // Named as writable directories only when nothing else names them: a level, or the host's own profile, does.
+        ...(level === undefined && runOverrides === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
       };
