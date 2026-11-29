@@ -26,8 +26,7 @@
  * short of failing (a run gone quiet, a harness that can't run) reads in
  * `--red`, with a word.
  *
- * `--team-<color>-tile | -mark | -surface` are the team palette, three
- * strengths each: a bot's tile, a mark on the ground (a square, a dot), and a
+ * `--team-<color>-tile | -surface` are the team palette: a bot's tile and a
  * quiet surface. Yellow-green is left out on purpose, so no team reads as
  * "needs you". On a tile the bot is drawn in `--bot-ink` in every theme, and
  * its running eyes in `--bot-live`.
@@ -68,28 +67,20 @@
   --shadow-card: 0 1px 2px rgba(27, 26, 21, 0.05), 0 4px 14px rgba(27, 26, 21, 0.05);
 
   --team-coral-tile: #f0bcb2;
-  --team-coral-mark: #af5d4d;
   --team-coral-surface: #fde1db;
   --team-amber-tile: #e6c4a0;
-  --team-amber-mark: #a16922;
   --team-amber-surface: #f7e4d2;
   --team-mint-tile: #a8d8bd;
-  --team-mint-mark: #2d8b61;
   --team-mint-surface: #d7efe1;
   --team-teal-tile: #9bd8d9;
-  --team-teal-mark: #008a8f;
   --team-teal-surface: #d0eff0;
   --team-iris-tile: #c3c6f3;
-  --team-iris-mark: #6e6eb6;
   --team-iris-surface: #e4e6fd;
   --team-orchid-tile: #e0bde1;
-  --team-orchid-mark: #985f9b;
   --team-orchid-surface: #f3e1f4;
   --team-rose-tile: #efbac3;
-  --team-rose-mark: #ad5a6b;
   --team-rose-surface: #fce0e4;
   --team-slate-tile: #c3ccd4;
-  --team-slate-mark: #6b7987;
   --team-slate-surface: #e4e8ed;
 
   color-scheme: light;
@@ -123,28 +114,20 @@
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.4);
 
   --team-coral-tile: #d49183;
-  --team-coral-mark: #ed9280;
   --team-coral-surface: #41211b;
   --team-amber-tile: #c89b69;
-  --team-amber-mark: #dea059;
   --team-amber-surface: #3c260d;
   --team-mint-tile: #74b592;
-  --team-mint-mark: #65c495;
   --team-mint-surface: #113323;
   --team-teal-tile: #5db5b8;
-  --team-teal-mark: #38c4c8;
   --team-teal-surface: #003334;
   --team-iris-tile: #9c9ed9;
-  --team-iris-mark: #a2a5f5;
   --team-iris-surface: #272844;
   --team-orchid-tile: #c092c2;
-  --team-orchid-mark: #d394d6;
   --team-orchid-surface: #382239;
   --team-rose-tile: #d38e9a;
-  --team-rose-mark: #ec8ea0;
   --team-rose-surface: #402027;
   --team-slate-tile: #9ba6b2;
-  --team-slate-mark: #a1b0c0;
   --team-slate-surface: #272c31;
 
   color-scheme: dark;

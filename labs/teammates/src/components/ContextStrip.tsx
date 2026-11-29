@@ -4,6 +4,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { HARNESS_DOT, harnessName, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
+import { shortModelName as shortModel } from "./TeammateForms";
 
 /** A borderless control on the settings line. */
 const ITEM = "inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
@@ -13,9 +14,6 @@ function shortFolder(path: string): string {
   const parts = path.split(/[\\/]+/).filter(Boolean);
   return parts.slice(-2).join(" / ") || path;
 }
-
-/** A model as the line names it: its last segment, `claude-opus-5-5` for `anthropic/claude-opus-5-5`. */
-const shortModel = (model: string) => model.slice(model.lastIndexOf("/") + 1) || model;
 
 /** What the folder's tooltip says: the whole path, and what a coding worktree of it runs before and after its run. */
 function folderDetail(context: Pick<AppContext, "folder" | "setup" | "checks">): string {
