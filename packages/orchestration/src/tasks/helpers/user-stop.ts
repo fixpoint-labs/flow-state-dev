@@ -114,7 +114,7 @@ export async function payOwedUserResume(ctx: BlockContext, row: Task): Promise<b
 
 // FIX-3008.
 /**
- * End the stop `row`'s run is parked on for a person, unanswered, when it names
+ * End the stop `task`'s run is parked on for a person, unanswered, when it names
  * `event` among the events that end it (`source.closedBy`, a review naming the
  * pull request it is on): a stop-only cancel, so the task goes on and the run
  * reads `{ cancelled: true }` and reads what ended it. A stop that names no
@@ -130,10 +130,10 @@ export async function payOwedUserResume(ctx: BlockContext, row: Task): Promise<b
  */
 export async function releaseUserStop(
   ctx: BlockContext,
-  row: Pick<Task, "status" | "holds" | "steers">,
+  task: Pick<Task, "status" | "holds" | "steers">,
   event: { readonly event: string; readonly key: string }
 ): Promise<"released" | "none" | "busy"> {
-  const stop = openHolds(row)
+  const stop = openHolds(task)
     .filter(isSuspensionHold)
     .find((hold) => (hold.source.closedBy ?? []).some((r) => r.event === event.event && r.key === event.key));
   if (stop === undefined) return "none";

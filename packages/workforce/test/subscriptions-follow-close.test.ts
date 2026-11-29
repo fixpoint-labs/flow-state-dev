@@ -178,13 +178,13 @@ describe("a followed pull request's close, on poll", () => {
 describe("a followed pull request, followed again by a follow-up task in the same session", () => {
   /** The follow's row, ended as its task's cancel ends it (`endTaskSubscriptions`). */
   async function endAsCancelled(host: SubscriptionsHost) {
-    const [row] = await host.subscriptionRows("alice");
+    const [subscription] = await host.subscriptionRows("alice");
     const runtime = await host.state.getRuntime();
     await runtime.stores.resourceState.set(
       "user",
       `alice:~org:${ORG}`,
-      `${SUBSCRIPTIONS_PATTERN.replace("*", "")}${row!.id}`,
-      { ...row, enabled: false, endedReason: "task_cancelled", endedAt: Date.now() } as never,
+      `${SUBSCRIPTIONS_PATTERN.replace("*", "")}${subscription!.id}`,
+      { ...subscription, enabled: false, endedReason: "task_cancelled", endedAt: Date.now() } as never,
       "any"
     );
   }

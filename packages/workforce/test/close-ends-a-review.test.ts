@@ -32,7 +32,7 @@ const PR_7 = { event: "pull-request", key: "github.com/acme/app/7" };
 
 /** Task `t1` in session `s_task`, held on a review stop that names `closedBy` (none: a stop stored before stops named any). */
 function heldOnReview(closedBy?: ReadonlyArray<{ event: string; key: string }>): void {
-  const row = {
+  const task = {
     id: "t1",
     status: "in_progress",
     run: { sessionId: "s_task" },
@@ -51,7 +51,7 @@ function heldOnReview(closedBy?: ReadonlyArray<{ event: string; key: string }>):
       }
     ]
   } as unknown as Task;
-  ledger = { list: () => [row] } as unknown as TaskCollectionRef;
+  ledger = { list: () => [task] } as unknown as TaskCollectionRef;
 }
 
 /** A task session's context whose host records each resume, answering `answer`. */

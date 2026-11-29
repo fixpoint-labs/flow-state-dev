@@ -4599,8 +4599,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     round: number,
   ): Promise<"merged" | "closed" | "open" | null> => {
     const read = async (): Promise<"merged" | "closed" | "open" | null> => {
-      const row = await committedRow(ctx);
-      if (row === undefined || row.status !== "in_progress" || row.attempts !== state.attempt) return null;
+      const committed = await committedRow(ctx);
+      if (committed === undefined || committed.status !== "in_progress" || committed.attempts !== state.attempt) return null;
       const reads = await readTaskPullRequests(ctx, [pr]);
       if ("unreadable" in reads) {
         ctx.emit.status(`Pull request #${pr.number} couldn't be read from GitHub, so the review is asked again: ${reads.unreadable}`, {

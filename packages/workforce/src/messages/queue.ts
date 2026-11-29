@@ -95,7 +95,7 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
 // FIX-3008.
 /**
  * End the stop the running task session's task is parked on for the user
- * when message `row` is the close that stop names (`row.closes`, a followed
+ * when `message` is the close that stop names (`message.closes`, a followed
  * pull request's merge or close; the stop's `source.closedBy`, a review of
  * work on that pull request). The task goes on: its run reads the stop ended
  * and reads the pull request. A close of anything else, or a message that
@@ -104,8 +104,8 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
  * @returns `true` once the stop ended, now or by an earlier copy of the close;
  *   `false` when nothing waits for it, and the message goes on as any other.
  */
-export async function releaseStopOnClose(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
-  const closes = row.closes;
+export async function releaseStopOnClose(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
+  const closes = message.closes;
   if (closes === undefined) return false;
   const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
   if (typeof taskId !== "string" || taskId.length === 0) return false;
