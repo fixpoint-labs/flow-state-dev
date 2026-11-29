@@ -363,6 +363,18 @@ export interface HarnessSessionProvisioned {
   readonly access?: HarnessAccess | null;
 }
 
+/** What `HarnessSessionWorkspace.attach` recorded, when it says more than the row's key. */
+export interface HarnessSessionAttached {
+  /** The key of the owner's worktree row. */
+  readonly worktree: string;
+  /**
+   * How far a run in the owner's place reaches: the level the attached turn's
+   * harness is fed, as `HarnessSessionProvisioned.access`. Absent or `null`,
+   * the harness is fed none.
+   */
+  readonly access?: HarnessAccess | null;
+}
+
 /** Where the host's sessions work. Each call is one session's, keyed on its place. */
 export interface HarnessSessionWorkspace {
   /**
@@ -390,10 +402,15 @@ export interface HarnessSessionWorkspace {
   ): Promise<{ branchDeleted: boolean }>;
   /**
    * Record that `session` works in `owner`'s worktree (`WorkspaceHost.attach`),
-   * returning the row's key, or `null` when it has none. Optional: without it,
-   * an attached session records no row key.
+   * returning the row's key, or `null` when it has none. Return
+   * `{ worktree, access }` to feed the attached turn the owner's place level,
+   * as `provision` does; a bare key feeds none. Optional: without it, an
+   * attaching start is refused.
    */
-  attach?(owner: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by: WorktreeOwner }): Promise<string | null>;
+  attach?(
+    owner: HarnessSessionPlace,
+    request: { worktrees: WorktreeCollection; by: WorktreeOwner },
+  ): Promise<string | HarnessSessionAttached | null>;
   /**
    * Read the worktree at a turn's end and write its branch and commit count to
    * its row (`WorkspaceHost.recordCheckout`). Optional: without it, the row
@@ -654,11 +671,14 @@ export function harnessSessionFeeds(
         // the user's own list: attaching succeeds only on a row in it. A host
         // that keeps no rows can't say, and is refused.
         const worktrees = worktreesOf(ctx);
-        const worktree =
+        const attached =
           worktrees === undefined || workspace.attach === undefined
             ? null
             : await workspace.attach(workPlaceOf(kind, ctx), { worktrees, by: { kind: "session", id: ctx.session.identity.id } });
-        if (worktree === null) throw new Error(HARNESS_SESSION_ATTACH_NOT_YOURS);
+        if (attached === null) throw new Error(HARNESS_SESSION_ATTACH_NOT_YOURS);
+        const { worktree, access }: HarnessSessionAttached = typeof attached === "string" ? { worktree: attached } : attached;
+        // FIX-2997: the owner's place level, for this turn's `access` feed.
+        levels?.set(requestId, access ?? null);
         if (inUse !== undefined && !inUse.has(requestId)) inUse.set(requestId, await occupyWorktree(path, { owner: requestId, signal: ctx.signal }));
         // Read once the owner's turn has let go, so it is the branch this turn starts on.
         const branch = await checkedOutBranch(path);

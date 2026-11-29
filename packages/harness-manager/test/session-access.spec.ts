@@ -4,12 +4,14 @@
  * workspace's provision records with it, narrowed by nothing else. A place
  * that sets none feeds nothing, so the harness keeps its own options. A level
  * the harness doesn't list runs no harness, and the turn's record says which
- * level and which harness.
+ * level and which harness. A session attached to another's worktree is fed
+ * the owner's place level, so the place holds there too.
  */
 import { DEFAULT_ORG_ID, handler } from "@flow-state-dev/core";
 import type { HarnessAccess, HarnessBlock, HarnessFeeds } from "@flow-state-dev/core/harness";
 import { runAction } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,12 +43,36 @@ function workspaceAt(access?: HarnessAccess | null): HarnessSessionWorkspace {
   };
 }
 
-async function turn(workspace: HarnessSessionWorkspace, agent: ReturnType<typeof recordingAgent>, sessionId: string) {
+/**
+ * An owner's worktree, a real git checkout, that a session attaches to: its
+ * place's level comes back from `attach`, as a host that keeps rows reports it.
+ */
+function attachableAt(access: HarnessAccess | null): HarnessSessionWorkspace {
+  const dir = mkdtempSync(join(tmpdir(), "session-access-owner-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe", timeout: 10_000 });
+  git("init", "-q", "-b", "main");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "owner's work");
+  return {
+    provision: async () => {
+      throw new Error("an attached turn provisions nothing");
+    },
+    locate: () => dir,
+    branch: () => null,
+    attach: async (owner) => ({ worktree: `row/${owner.sessionId}`, access }),
+  };
+}
+
+async function turn(
+  workspace: HarnessSessionWorkspace,
+  agent: ReturnType<typeof recordingAgent>,
+  sessionId: string,
+  start?: { worktreeOf: string },
+) {
   const stores = createInMemoryStores();
   const now = Date.now();
   await stores.session.set(
     sessionId,
-    { id: sessionId, flowKind: "stub-session", userId: "u", orgId: DEFAULT_ORG_ID, metadata: undefined, latestRequestId: undefined, state: { model: "stub-model" }, version: 0, createdAt: now, updatedAt: now, journal: [] } as never,
+    { id: sessionId, flowKind: "stub-session", userId: "u", orgId: DEFAULT_ORG_ID, metadata: undefined, latestRequestId: undefined, state: { model: "stub-model", ...(start !== undefined ? { start } : {}) }, version: 0, createdAt: now, updatedAt: now, journal: [] } as never,
     "any" as never,
   );
   await runAction({
@@ -85,6 +111,23 @@ describe("the level a harness session's turn is fed", () => {
   it("runs no harness when the harness doesn't list it, and the turn says which level and which harness", async () => {
     const seen: (HarnessAccess | undefined)[] = [];
     const turns = await turn(workspaceAt("contained"), recordingAgent(seen, ["read-only", "full"]), "s-not-held");
+    expect(seen).toEqual([]);
+    expect(turns.map((record) => record.error)).toEqual([expect.stringMatching(/contained[\s\S]*Stub|Stub[\s\S]*contained/)]);
+  });
+
+  it("is the owner's place level on a session attached to its worktree, so the place holds there too", async () => {
+    for (const access of ["read-only", "contained"] as const) {
+      const seen: (HarnessAccess | undefined)[] = [];
+      await turn(attachableAt(access), recordingAgent(seen, ALL), `s-attached-${access}`, { worktreeOf: "s-owner" });
+      expect(seen).toEqual([access]);
+    }
+  });
+
+  it("runs no harness on an attached session when the harness doesn't list the owner's level", async () => {
+    const seen: (HarnessAccess | undefined)[] = [];
+    const turns = await turn(attachableAt("contained"), recordingAgent(seen, ["read-only", "full"]), "s-attached-not-held", {
+      worktreeOf: "s-owner",
+    });
     expect(seen).toEqual([]);
     expect(turns.map((record) => record.error)).toEqual([expect.stringMatching(/contained[\s\S]*Stub|Stub[\s\S]*contained/)]);
   });
