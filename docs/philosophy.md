@@ -274,7 +274,7 @@ The grounding has three tiers, each derived from the one above:
 
 1. **Philosophy** — the convictions above (what FSD is; the two failures).
 2. **Tenets** — the stable, enumerable rules of thought the convictions yield (the
-   seven above). Always in force.
+   eight above). Always in force.
 3. **Best practices** — the *situational* refinements of the tenets: concrete,
    testable guidance for a specific area. The volatile tier.
 
