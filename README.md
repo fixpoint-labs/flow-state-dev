@@ -103,7 +103,7 @@ The quickest route is [`install-fsd`](plugins/flow-state-dev/skills/install-fsd/
 To wire it by hand, follow [Existing project](https://flow-state.dev/docs/getting-started/existing-project), starting with:
 
 ```bash
-pnpm add @flow-state-dev/core @flow-state-dev/engine zod
+pnpm add @flow-state-dev/core @flow-state-dev/engine zod@3
 ```
 
 ## Underneath
