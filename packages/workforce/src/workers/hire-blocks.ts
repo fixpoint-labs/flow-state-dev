@@ -295,7 +295,7 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
               // An edited standard worker's copy holds only the additions: the fork takes the file's core and team text too.
               const { instructions, additionalInstructions } = instructionsOf(stored, file);
               const teamInstructions = file === undefined ? stored.teamInstructions : textOrNull(file.teamInstructions);
-              // Its grants too: the copy holds only what the user named.
+              // Its grants too, as the file has them now: the copy holds none of its own.
               const settings = settingsOfCopy(stored, stored.forkedFrom === input.from ? file : undefined);
               return { ...stored, instructions, additionalInstructions, teamInstructions, settings, forkedFrom: input.from, name: null };
             })();
@@ -319,6 +319,13 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       if (file !== undefined && input.instructions !== undefined) {
         throw new Error(
           `"${input.id}" is a standard worker: its core instructions can't be replaced. Add to them with additionalInstructions instead. Nothing was written.`
+        );
+      }
+      // What a standard worker may call is its file's, read on each turn: a copy holds none of its own.
+      const granted = FILE_GRANTS.filter((key) => input.settings?.[key] !== undefined || input.settingsPatch?.[key] !== undefined);
+      if (file !== undefined && granted.length > 0) {
+        throw new Error(
+          `"${input.id}" is a standard worker: its ${granted.join(" and ")} come from its file. Fork it to change what it may call. Nothing was written.`
         );
       }
       const current = copying ? { ...rowFromStandard(file, true), forkedFrom: input.id } : await readOwn(workers, input.id);
@@ -354,8 +361,11 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       };
       refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       refuseUnsafe(input.id, input, input.settingsPatch?.model ?? input.settings?.model, checks);
-      // A setting stored before its flow retired it goes with this write.
-      const next: WorkerResourceState = { ...edited, settings: withoutRetired(edited.flow, edited.settings) };
+      // A setting stored before its flow retired it goes with this write, and so do grants a copy stored
+      // before they were read from its file (BP-030).
+      const kept = withoutRetired(edited.flow, edited.settings);
+      if (file !== undefined) for (const key of FILE_GRANTS) delete kept[key];
+      const next: WorkerResourceState = { ...edited, settings: kept };
       check(input.id, next);
       await workers.create(input.id, next as unknown as JsonObject, {
         replace: true
