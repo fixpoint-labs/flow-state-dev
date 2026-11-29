@@ -63,6 +63,25 @@ describe("the harnesses list, credential", () => {
     }
   });
 
+  it("puts the credential on its own line under a name that never wraps, with the state beside the two", () => {
+    render(<HarnessesPill rows={[chip("claude-code", "Claude Code", { credential: "login", account: "someone.with.a.long.name@example.com" })]} />);
+    const entry = document.querySelector('[data-harness="claude-code"]')!;
+    const name = screen.getByText("Claude Code");
+    const credential = entry.querySelector("[data-credential]")!;
+    // Name and credential stack in one column; the state is not in it.
+    expect(name.parentElement).toBe(credential.parentElement);
+    expect(name.parentElement!.textContent).not.toContain("ready");
+    expect(name.className).toContain("whitespace-nowrap");
+    // The whole account is in the line; only CSS truncates it, when there is no room.
+    expect(credential.textContent).toBe("Login · someone.with.a.long.name@example.com");
+    expect(credential.getAttribute("title")).toBe("Login · someone.with.a.long.name@example.com");
+  });
+
+  it("keeps a harness with no credential on one line", () => {
+    render(<HarnessesPill rows={[chip("codex", "Codex")]} />);
+    expect(document.querySelector('[data-harness="codex"] [data-credential]')).toBeNull();
+  });
+
   it("reads rows from a view that predates the field, as unknown", () => {
     const { credential: _c, account: _a, ...legacy } = chip("codex", "Codex");
     render(<HarnessesPill rows={[legacy]} />);

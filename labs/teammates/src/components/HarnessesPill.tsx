@@ -32,13 +32,16 @@ function HarnessEntry({ row }: { row: HarnessReadinessChipRow }) {
       className="relative flex items-center gap-2 rounded-md px-2 py-1.5 text-xs"
     >
       <span aria-hidden className={["size-1.5 shrink-0 rounded-full", HARNESS_DOT[state]].join(" ")} />
-      <span className="text-foreground">{row.label}</span>
-      {credential === undefined ? null : (
-        <span data-credential={row.credential} className="min-w-0 truncate text-text-3">
-          {credential}
-        </span>
-      )}
-      <span aria-hidden className="ml-auto text-text-3">
+      {/* The name on one line, and under it what a run signs in with; the state stays beside the two. */}
+      <span className="flex min-w-0 flex-col">
+        <span className="whitespace-nowrap text-foreground">{row.label}</span>
+        {credential === undefined ? null : (
+          <span data-credential={row.credential} title={credential} className="truncate text-xs text-text-3">
+            {credential}
+          </span>
+        )}
+      </span>
+      <span aria-hidden className="ml-auto shrink-0 pl-2 text-text-3">
         {HARNESS_STATUS_WORDS[state]}
       </span>
       {/* The remedy stays in the text for a screen reader; How to fix shows it to everyone else. */}

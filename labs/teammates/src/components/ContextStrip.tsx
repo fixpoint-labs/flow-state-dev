@@ -116,7 +116,7 @@ export function ContextStrip({
               align="end"
               sideOffset={6}
               aria-label="Coding harnesses on this machine"
-              className="z-40 w-72 rounded-lg border border-border bg-card p-1.5 text-foreground shadow-(--shadow-card)"
+              className="z-40 w-max min-w-72 max-w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-1.5 text-foreground shadow-(--shadow-card)"
             >
               <HarnessesPill rows={harnesses} recheck={onRecheck} />
             </Popover.Content>
