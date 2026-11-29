@@ -20,7 +20,8 @@ import { harnessStub } from "@flow-state-dev/harness-manager";
 import { runAction } from "./helpers/run-action";
 import { connect } from "../src/lib/connection";
 import { readProject, type ProjectAddress } from "../src/lib/projects";
-import { createLabReader } from "../src/lib/reads";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { readyHarness } from "../teams/devteam/harness.mts";
 import { LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
 import { createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { EM_FLOW, EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
@@ -71,7 +72,7 @@ describe("the EM's updateWorkstream", () => {
     lab = await openLab({
       modelResolver: resolver,
       stores: inMemoryStores(),
-      harness: harnessStub({ finalMessage: "Done." }).slot,
+      harnesses: [readyHarness(harnessStub({ finalMessage: "Done." }).slot)],
       workspace: { root, remotes: { allow: ["file"] } },
       coderWorkerId: "eng.coder",
       inventory: true,
@@ -79,7 +80,7 @@ describe("the EM's updateWorkstream", () => {
     });
     served = await serveLab(lab.state);
     const client: Client = connect({ userId: ALICE.userId, baseUrl: served.baseUrl, bearerToken: ALICE.bearer });
-    await createLabReader(client).read();
+    await createWorkforceClient(client).organization();
 
     const opener = `projects-${ALICE.userId}`;
     await runAction(client, "projects", opener, "openWorkstream", { project: STOREFRONT, id: "feature", title: "Feature", lead: EM });

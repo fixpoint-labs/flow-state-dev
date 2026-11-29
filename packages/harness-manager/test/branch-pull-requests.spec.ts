@@ -12,6 +12,8 @@
  * request, whichever way the agent opened it, and one opened before the run is
  * not claimed as the run's. A run that failed is checked too.
  */
+import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +29,7 @@ import type { HarnessBlock, PullRequestFollower, RecordedPullRequest } from "@fl
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { defineTaskCollection, type Task } from "@flow-state-dev/orchestration/tasks";
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
-import { harnessManager, harnessTaskInputSchema, type HarnessFeeds } from "../src";
+import { harnessManager, harnessTaskInputSchema } from "../src";
 import { harnessTaskId } from "../src/workspace";
 import { seedRepo } from "./fixtures";
 import { heard } from "./heard";
@@ -49,7 +51,7 @@ beforeAll(() => {
   writeFileSync(
     join(bin, "gh"),
     `#!/usr/bin/env node
-require("node:fs").appendFileSync(${JSON.stringify(ghLog)}, process.argv[3] + "\\n");
+require("node:fs").appendFileSync(${JSON.stringify(ghLog)}, process.argv.slice(2).join(" ") + "\\n");
 process.stdout.write(JSON.stringify([
   { number: 96, html_url: "https://github.com/acme/app/pull/96", title: "From the branch", state: "open", draft: false, merged_at: null, created_at: new Date().toISOString(), head: { ref: "b" } },
   { number: 12, html_url: "https://github.com/acme/app/pull/12", title: "An earlier run's", state: "closed", draft: false, merged_at: "2024-01-02T00:00:00Z", created_at: "2024-01-01T00:00:00Z", head: { ref: "b" } },
@@ -101,7 +103,7 @@ function host(outcome: "completed" | "throws", onPullRequestRecorded?: PullReque
     boardCollection: ledger,
     tenant: undefined,
     mode: { name: PHASE, instructions: () => "go", doneWhen: { check: () => true } },
-    workspace: { root: join(dir, "checkouts"), sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 },
+    workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
     harness,
@@ -170,7 +172,10 @@ describe("the run's pull requests, checked on its branch when it ends", () => {
     const rows = await h.pullRequests(run!.session);
     expect(Object.keys(rows)).toEqual([`${OBSERVED_PULL_REQUESTS}/github.com/acme/app/96`]);
     expect(Object.values(rows)[0]!.state).toMatchObject({ source: "branch", requestId: run!.request, title: "From the branch" });
-    expect(readFileSync(ghLog, "utf8")).toMatch(/head=\{owner\}:[^&]*FIX-7/i);
+    expect(readFileSync(ghLog, "utf8")).toMatch(
+      // The repository the source repo's pinned `origin` names, asked by name: never resolved from the run's checkout.
+      /^api --hostname github\.com repos\/fixpoint-labs\/conductor-fixture\/pulls\?head=fixpoint-labs:[^&]*FIX-7/im,
+    );
   });
 
   // FIX-2535 D2: a coding task follows each pull request from the write that records it, as the run's session.

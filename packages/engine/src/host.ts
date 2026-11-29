@@ -14,6 +14,7 @@ export {
   type SessionCreateRequest,
   type SessionRecordSeed
 } from "./context/session-birth";
+export { type Principal, type PrincipalKind } from "./context/principal";
 export {
   type CreateExecutionContextOptions,
   type ExecutionContext,
@@ -44,12 +45,16 @@ export {
   type ResourceStateRow,
   type ResourceStateSetOptions,
   type ResourceStateStore,
+  type AcrossSessionsOwner,
+  type AcrossSessionsQuery,
+  type AcrossSessionsStoredRow,
   type SessionListOptions,
   type SessionParentage,
   type SessionRecord,
   type SessionStore,
   type SetResult,
   type StorageScopeType,
+  type StorageSize,
   type SubscribeToEventsOptions,
   type SuspensionStore,
   type TraceEvent,

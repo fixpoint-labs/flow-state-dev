@@ -9,7 +9,11 @@
  *   an emptied list included, so emptying it trusts nobody. The
  *   only writer is the coordinator's tool (`./reviewers-tool`); no HTTP action
  *   writes it.
- * - **The screen** passes an event only when its sender is on the list, read
+ * - **The screen** passes a `check` that failed, whoever ran it: CI is the app's report on a
+ *   commit, not a reviewer steering the run, and a check carries only its name, outcome, head
+ *   commit and link, never text the workflow wrote (see `./normalize`). A check that passed, was
+ *   skipped or was cancelled is refused, so only red CI wakes the run. Any other event passes
+ *   only when its sender is on the list, read
  *   for each event so an edit applies to the next comment with no restart. A
  *   listed bot passes as it is. A listed user must also be able to write to
  *   the repository, asked of GitHub when the event arrives
@@ -35,6 +39,7 @@ import type { CustomScreen } from "../../subscriptions/screens";
 import type { SubscriptionProvider } from "../../subscriptions/subscribe";
 import type { WorkerInstallation } from "../../workers/installation";
 import { followPullRequest } from "./follow-pull-request";
+import { githubCheckFailed } from "./normalize";
 import { githubRepositoryOf } from "./provider";
 import { GITHUB_REVIEWERS_DOC, GITHUB_REVIEWERS_SCREEN, githubLoginsListed, githubReviewersDocument, isListedBot, reviewersDocumentOf, reviewersRender } from "./reviewers-document";
 import { githubReviewersTool } from "./reviewers-tool";
@@ -72,13 +77,42 @@ function settingLogins(value: string | undefined): string[] {
   return [...new Set(githubLoginsListed(items.join("\n")))];
 }
 
+/**
+ * Whether `login` can push to `repository`, asked of GitHub with `token`
+ * (`GET /repos/{owner}/{repo}/collaborators/{login}/permission`): `admin`,
+ * `maintain` and `write` can; anything else, a login GitHub doesn't know as a
+ * collaborator included, can't. Throws when GitHub can't be asked. The trusted
+ * reviewers' screen and the reply poster ask it the same way.
+ */
+export async function canWriteTo(options: {
+  readonly api: string;
+  readonly token: string;
+  readonly repository: string;
+  readonly login: string;
+  readonly fetch?: typeof fetch;
+  readonly signal?: AbortSignal;
+}): Promise<boolean> {
+  const res = await (options.fetch ?? fetch)(`${options.api}/repos/${options.repository}/collaborators/${encodeURIComponent(options.login)}/permission`, {
+    headers: { authorization: `Bearer ${options.token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
+    // A cancelled request stops the lookup too.
+    ...(options.signal === undefined ? {} : { signal: options.signal })
+  });
+  // GitHub answers 404 for a login that isn't a collaborator: no write access.
+  if (res.status === 404) return false;
+  if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${options.login}'s permission`);
+  const body = (await res.json()) as { permission?: unknown; role_name?: unknown };
+  return [body.permission, body.role_name].some((p) => typeof p === "string" && WRITES.has(p));
+}
+
 /** Build the screen. */
 export function githubTrustedReviewersScreen(options: GitHubTrustedReviewersScreenOptions): CustomScreen {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   return {
-    describe: "the sender is a listed bot, or a listed user who can write to the repository",
+    describe: "a failed check, or the sender is a listed bot, or a listed user who can write to the repository",
     ...(options.resources === undefined ? {} : { resources: options.resources }),
     async screen(event, entry, ctx) {
+      // CI by type, whoever ran it: a check carries only its name, outcome, commit and link (normalize). A red one passes.
+      if (event.kind === "check") return githubCheckFailed(event) ? undefined : "a check that didn't fail";
       // As GitHub sends a sender's id: lower-cased, a bot keeping its `[bot]` here to tell it apart.
       const listed = (await options.reviewers(ctx)).map((login) => login.toLowerCase());
       // A bot is matched only against listed bots, and anyone else only against listed people.
@@ -90,16 +124,7 @@ export function githubTrustedReviewersScreen(options: GitHubTrustedReviewersScre
       if (repository === undefined) return "the event names no repository";
       const token = await options.token(ctx, entry);
       if (token === undefined || token.length === 0) throw new Error("no token to ask GitHub who can write");
-      const res = await (options.fetch ?? fetch)(`${api}/repos/${repository}/collaborators/${encodeURIComponent(event.sender.id)}/permission`, {
-        headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
-        // A cancelled request stops the lookup too.
-        signal: ctx.signal
-      });
-      // GitHub answers 404 for a login that isn't a collaborator: no write access.
-      if (res.status === 404) return `"${event.sender.id}" can't write to ${repository}`;
-      if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${event.sender.id}'s permission`);
-      const body = (await res.json()) as { permission?: unknown; role_name?: unknown };
-      const can = [body.permission, body.role_name].some((p) => typeof p === "string" && WRITES.has(p));
+      const can = await canWriteTo({ api, token, repository, login: event.sender.id, ...(options.fetch === undefined ? {} : { fetch: options.fetch }), signal: ctx.signal });
       return can ? undefined : `"${event.sender.id}" can't write to ${repository}`;
     }
   };

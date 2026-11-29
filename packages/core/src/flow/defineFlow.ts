@@ -45,19 +45,14 @@ import type { ResourceScope } from "../types/resource";
 import type { ViewDefinition } from "../types/view";
 import { isDefinedResourceCollection } from "../types/resource-collection";
 import { isCollectionConfig, resourceStorageKeys } from "../types/storage-identity";
+import { matchesPattern, patternsOverlap } from "../types/collection-patterns";
 import { validateSchedulesConfig, type ScheduleConfig, type SchedulesConfig } from "../types/schedules";
 import { validateConcurrencyConfig } from "../types/concurrency";
 import { validateWebhookConfig, type WebhookConfig, type WebhookEventBinding } from "../types/webhooks";
 import { hasZodObjectCatchall, introspectStateKeys, isZodObject } from "../helpers/zod-introspect";
 import { walkBlockGraph } from "../helpers/block-graph";
 import { warnOnceDev } from "../helpers/deprecation";
-import {
-  mergeScopeStateSchemas,
-  refuseUnstoredFactoryDefaults,
-  type ScopeStateDeclaration
-} from "../helpers/scope-state-merge";
-import { getBaseCapability } from "../capability/merge";
-import type { CapabilityRef } from "../capability/types";
+import { mergeFlowScopeStateSchemas } from "./scope-state-schemas";
 import {
   describeFlowConfigIssues,
   describeFlowConfigMismatch,
@@ -69,7 +64,7 @@ import {
 } from "../helpers/flow-config";
 import type { ZodError, ZodObject, ZodRawShape, ZodTypeAny } from "zod";
 
-type ScopeKind = "session" | "user" | "org";
+type ScopeKind = keyof NonNullable<FlowInstance["scopeStateSchemas"]>;
 
 type ScopeWithClient = {
   stateSchema?: unknown;
@@ -763,68 +758,6 @@ function collectBlockResources(
   return collected;
 }
 
-
-type StateScope = "session" | "user" | "org";
-const STATE_SCOPES: readonly StateScope[] = ["session", "user", "org"];
-
-/**
- * Every scope-state schema the reachable blocks declare, for one scope: each
- * block's own, then each capability it uses, named by the capability so a
- * refusal points at what the author wrote. Dynamic `uses` and presets
- * contribute none.
- */
-function blockScopeStateDeclarations(
-  scope: StateScope,
-  reachable: readonly BlockDefinition[]
-): ScopeStateDeclaration[] {
-  const key = `${scope}StateSchema` as const;
-  const out: ScopeStateDeclaration[] = [];
-  for (const block of reachable) {
-    const config = block.config as Partial<Record<typeof key, ZodTypeAny>> & {
-      __resolvedCapabilities?: readonly CapabilityRef[];
-    };
-    const own = config[key];
-    if (own !== undefined) out.push({ schema: own, source: `block "${block.name}"` });
-    for (const ref of config.__resolvedCapabilities ?? []) {
-      const capability = getBaseCapability(ref);
-      const schema = capability[key];
-      if (schema !== undefined) {
-        out.push({ schema, source: `capability "${capability.name}" (used by block "${block.name}")` });
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * The schema each scope's reads fill defaults from: the flow's own
- * `stateSchema` merged with every declaration its reachable blocks and their
- * capabilities make (`mergeScopeStateSchemas`). The flow's own schema still
- * validates writes; this one only fills defaults, so a block's declared
- * default reads on a fresh record without the flow restating it.
- *
- * Throws when two declarations disagree on a field, naming both. Never calls
- * an author's default factory: a dynamic default agrees only with itself.
- */
-function mergeFlowScopeStateSchemas(
-  kind: string,
-  scopes: Record<StateScope, { stateSchema?: ZodTypeAny } | undefined>,
-  reachable: readonly BlockDefinition[]
-): NonNullable<FlowInstance["scopeStateSchemas"]> {
-  const merged: { session?: ZodTypeAny; user?: ZodTypeAny; org?: ZodTypeAny } = {};
-  for (const scope of STATE_SCOPES) {
-    const own = scopes[scope]?.stateSchema;
-    const declarations = [
-      ...(own === undefined ? [] : [{ schema: own, source: `flow "${kind}"` }]),
-      ...blockScopeStateDeclarations(scope, reachable)
-    ];
-    refuseUnstoredFactoryDefaults(`Flow "${kind}"`, scope, own, declarations);
-    const schema = mergeScopeStateSchemas(`Flow "${kind}"`, scope, declarations);
-    if (schema !== undefined) merged[scope] = schema;
-  }
-  return merged;
-}
-
 /**
  * Read the entries of one typed map (`flow.internal` / `flow.task`), refusing
  * the flat sibling shape by name.
@@ -1170,6 +1103,19 @@ function validateFlowResources(
   const storageKeys = resourceStorageKeys(resources);
 
   for (const [accessor, entry] of Object.entries(resources)) {
+    if (accessor === "at") {
+      throw new Error(
+        `Resource accessor "at" in flow "${flowKind}" is reserved: \`ctx.resources.at({ session })\` names another session. ` +
+        `Pick another accessor key.`
+      );
+    }
+    if (accessor === "acrossSessions") {
+      throw new Error(
+        `Resource accessor "acrossSessions" in flow "${flowKind}" is reserved: \`ctx.resources.acrossSessions()\` reads ` +
+        `across the owner's sessions. Pick another accessor key.`
+      );
+    }
+
     if (entry.scope === undefined) {
       throw new Error(
         `Resource "${accessor}" declared in flow "${flowKind}" has no intrinsic scope. ` +
@@ -1212,6 +1158,47 @@ function validateFlowResources(
       );
     }
     seen.set(key, { accessor, entry });
+  }
+
+  validateWakeEntryOverlap(resources, flowKind);
+}
+
+/**
+ * Two session collections whose patterns some key matches both must not name
+ * different `wakeEntry`s: a write from another session at that key would wake
+ * one of the two, picked by declaration order. Nor may a waking single
+ * resource sit at a key a waking collection matches with a different entry: a
+ * write there wakes the single's entry, never the collection's.
+ */
+function validateWakeEntryOverlap(resources: DeclaredResources, flowKind: string): void {
+  const waking: Array<{ accessor: string; pattern: string; wakeEntry: string }> = [];
+  const storageKeys = resourceStorageKeys(resources);
+  const wakingSingles: Array<{ accessor: string; key: string; wakeEntry: string }> = [];
+  for (const [accessor, entry] of Object.entries(resources)) {
+    if (entry === undefined || isCollectionConfig(entry) || entry.scope !== "session" || entry.wakeEntry === undefined) continue;
+    wakingSingles.push({ accessor, key: storageKeys[accessor] ?? accessor, wakeEntry: entry.wakeEntry });
+  }
+  for (const [accessor, entry] of Object.entries(resources)) {
+    if (!isCollectionConfig(entry) || entry.scope !== "session" || entry.wakeEntry === undefined) continue;
+    for (const prior of waking) {
+      if (prior.wakeEntry !== entry.wakeEntry && patternsOverlap(prior.pattern, entry.pattern)) {
+        throw new Error(
+          `Resource collections "${prior.accessor}" (${prior.pattern}) and "${accessor}" (${entry.pattern}) in flow ` +
+          `"${flowKind}" overlap and wake different entries ("${prior.wakeEntry}" and "${entry.wakeEntry}"): a key both ` +
+          `match would wake only one. Narrow a pattern or name the same wakeEntry.`
+        );
+      }
+    }
+    waking.push({ accessor, pattern: entry.pattern, wakeEntry: entry.wakeEntry });
+  }
+  for (const single of wakingSingles) {
+    const collection = waking.find((c) => c.wakeEntry !== single.wakeEntry && matchesPattern(c.pattern, single.key));
+    if (collection === undefined) continue;
+    throw new Error(
+      `Resource "${single.accessor}" (${single.key}) and "${collection.accessor}" (${collection.pattern}) in flow ` +
+      `"${flowKind}" overlap and wake different entries ("${single.wakeEntry}" and "${collection.wakeEntry}"): a write at ` +
+      `that key wakes only the resource's. Move the resource's key or name the same wakeEntry.`
+    );
   }
 }
 

@@ -34,9 +34,11 @@
  *   coding door kept before lines became steers onto its task as a steer.
  * - `runOwnerClaimOrder`, for a board kept per organization: a run belongs to
  *   the member who started it, and another member's drain leaves it alone.
+ * - `followUpChainClaimOrder`, for any other board a manager drains: a task
+ *   waits, unclaimed, while another task of its follow-up chain runs.
  * - `ModeSpec` (a mode: its name, instructions and done check) and the run-context types its hooks are handed: the
  *   shared base, plus the prompt side and the completion side.
- * - `WorkspaceConfig`, and the construction-time guards a host should run at
+ * - The construction-time guards a host should run at
  *   its own door (`assertDistinctRepository`, `assertBaseRefExists`,
  *   `assertCheckoutRootUsable`, `assertPositiveInt`).
  * - `harnessDrainBudgetMs` and `resolveOwnership`, because a host sizing its
@@ -80,10 +82,6 @@ export {
   describeTenant,
   withDeadline,
   harnessTaskInputSchema,
-  HARNESS_FEATURE_KEY,
-  namesHarnessFeature,
-  harnessFeatureOf,
-  harnessFeatureSchema,
   harnessClaimSchema,
   harnessManagerInputSchema,
   harnessJudgeInputSchema,
@@ -102,7 +100,6 @@ export {
   type HarnessJudgeVerdict,
   type HarnessReviewAnswer,
   type HarnessSlot,
-  type HarnessFeeds,
   type ModeSpec,
   type ModeDone,
   type ModeRunContext,
@@ -181,7 +178,6 @@ export {
   HARNESS_SESSION_ATTACHED_BRANCH_CHANGED,
   harnessSessionAttachedTo,
   HARNESS_SESSION_START_INVALID,
-  type HarnessSessionFeeds,
   type HarnessSessionFlowOptions,
   type HarnessSessionPlace,
   type HarnessSessionProvisioned,
@@ -249,9 +245,6 @@ export {
   toolApprovalStop,
   toolApprovalYesSchema,
   toolGrantSchema,
-  type HarnessToolApprovalDecision,
-  type HarnessToolApprovalHook,
-  type HarnessToolApprovalRequest,
   type HeldToolCall,
   type ToolApprovalOutcome,
   type ToolGrant,
@@ -266,6 +259,9 @@ export {
   runOwnerOf,
   type RunOwner,
 } from "./run-owner";
+
+// ── One task of a follow-up chain runs at a time ────────────────────────────
+export { followUpChainClaimOrder } from "./follow-up-chain";
 
 // ── The run record ──────────────────────────────────────────────────────────
 //
@@ -295,10 +291,15 @@ export {
  */
 export { runBoardSegment } from "./workspace";
 /**
- * The issue a task's own id stands in for, on a board that mints its ids: a
- * session door's `runOf` keys a row's run with it, as the manager did.
+ * The issue a task's own id stands in for, on a board that mints its ids.
  */
 export { taskIssueSegment } from "./workspace";
+/**
+ * The issue a task's run is keyed by on a board that mints its ids: its
+ * follow-up root's id, encoded. A session door's `runOf` keys a task's run
+ * with it, as the manager does, so a follow-up reads its root's run.
+ */
+export { runIssueSegment } from "./workspace";
 /**
  * The directory a run writes its question into, which no repository may
  * commit: what every provision hands the workspace host. A host asks the same
@@ -331,8 +332,6 @@ export {
 } from "./harness-usage";
 
 // ── Which harnesses can run on this machine ─────────────────────────────────
-// FIX-2627: one harness as a value, for the harness kit's `harnesses` slot (`./kit`).
-export type { Harness } from "./harness";
 export {
   harnessReadiness,
   harnessReadinessCapability,
@@ -351,6 +350,7 @@ export {
 
 // ── The ask marker ──────────────────────────────────────────────────────────
 export { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, askMarkerPath, readAskMarker } from "./ask";
+export type { ReplyDraft, ReviewReplyPoster } from "./replies";
 
 // ── Construction-time guards a host runs at its own door ─────────────────────
 export {
@@ -367,7 +367,7 @@ export {
 // The TYPES a host needs to write `workspace:` and `ownership:`. The functions
 // that act on them are `@flow-state-dev/harness-manager/checkout` — see that
 // module for why the split is an entry point rather than a comment.
-export type { OwnershipBounds, WorkspaceConfig } from "./workspace";
+export type { OwnershipBounds } from "./workspace";
 
 // Where a run's work went, from a task's output or a worktree row. Browser-safe; FIX-2385's `./browser` entry re-exports it.
 export { shellWord, workPlace, type WorkPlace, type WorkPlaceCommands, type WorkPlaceViewer } from "./work-place";

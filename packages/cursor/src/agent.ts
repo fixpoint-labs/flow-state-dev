@@ -54,23 +54,21 @@ import {
   replacePlanList,
   reportHarnessActivity,
   reportHarnessEvent,
-  type PlanListCollection,
   reportHarnessSpend,
+  type HarnessActivityHook,
+  type HarnessCallbackContext,
+  type HarnessEventHook,
+  type HarnessResolver,
+  type HarnessRunOutcome,
+  type HarnessSessionHook,
+  type HarnessSteer,
+  type HarnessSteerHook,
+  type PlanListCollection,
+  type PlanListItem,
 } from "@flow-state-dev/core/harness";
 import { ATTACHMENT_IMAGE_TYPES, type AttachmentAccepts } from "@flow-state-dev/core/attachments";
 import { randomUUID } from "node:crypto";
 import type { DeclaredResourceEntry } from "@flow-state-dev/core/types";
-import type {
-  HarnessActivityHook,
-  HarnessEventHook,
-  HarnessCallbackContext,
-  HarnessResolver,
-  HarnessRunOutcome,
-  HarnessSessionHook,
-  HarnessSteer,
-  HarnessSteerHook,
-  PlanListItem,
-} from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
 import {
   createDefaultResolveCursorClient,
@@ -86,6 +84,7 @@ import {
   CursorAgentConfigError,
   CursorAgentRunError,
   CursorSdkNotInstalledError,
+  isActiveRunFailure,
   isUnknownAgentFailure,
 } from "./errors";
 import {
@@ -100,20 +99,10 @@ import {
   type CursorRunResult,
   type CursorRunUsage,
   type CursorSendOptions,
+  type CursorUserMessage,
   type ResolveCursorClient,
   type ResolvedCursorClient,
 } from "./types";
-
-/**
- * The block context an option callback receives — the contract's own alias.
- *
- * This package declared a local copy of this shape until core exported one.
- * Using the contract's is the point of the contract: a resolver a host writes
- * against `HarnessResolver` is handed exactly this, so a harness that narrowed
- * or widened it locally would be the one place a host's callback stopped
- * type-checking for reasons that had nothing to do with the host.
- */
-type AgentCallbackContext = HarnessCallbackContext;
 
 /** A model named by id, or by id and settings. */
 type ModelChoice = string | CursorModelSelection;
@@ -499,7 +488,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         }
       : {}),
     ...(uses !== undefined ? { uses } : {}),
-    execute: async (input, ctx: AgentCallbackContext): Promise<CursorAgentHandle> => {
+    execute: async (input, ctx: HarnessCallbackContext): Promise<CursorAgentHandle> => {
       const prompt = input.prompt?.trim();
       if (!prompt) {
         throw new CursorAgentRunError("cursorAgent requires a non-empty prompt.");
@@ -531,6 +520,8 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       // stopped or fails still reports the turns it finished (FIX-2145).
       // `undefined` until a run was sent: nothing was spent before.
       let spent: RunSpent | undefined;
+      // Set once this invocation holds the agent's claim; called on every exit.
+      let releaseClaim: (() => void) | null = null;
 
       try {
         // Resolved once, before the agent is opened, beside its directory and conversation.
@@ -551,7 +542,10 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         // `onSession` all await before this, and a signal that is already
         // aborted never fires `abort` again.
         if (ctx.signal?.aborted) throw new CursorAgentAbortedError(agent.agentId, ctx.signal.reason);
-        const run = await agent.send(message, sendOptions);
+        // One run at a time per agent: wait out this process's own run on it
+        // first, so Cursor never refuses a turn for a run that is ours.
+        releaseClaim = await claimAgent(agent.agentId, ctx);
+        const run = await sendReleasingOrphan(agent, message, sendOptions, ctx);
         // Reported from here on as the run goes (FIX-2288), under one id for
         // the run: its configured model and no tokens at once, then each
         // finished turn's running total, then the settled total.
@@ -604,9 +598,99 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         // an estimate and its billing unknown.
         spent?.report();
         closeQuietly(agent);
+        // After the close: the next turn on the agent starts once this run's runtime is let go.
+        releaseClaim?.();
       }
     },
   }), { accepts: CURSOR_ACCEPTS });
+}
+
+/**
+ * The agents this process has a run on, each with a promise that settles when
+ * its invocation lets the agent go. Cursor's local store lets an agent hold
+ * one run at a time, so a second turn on an agent here waits for the first
+ * instead of being refused for it.
+ */
+const claimedAgents = new Map<string, Promise<void>>();
+
+/**
+ * Wait until no other invocation in this process holds `agentId`, then hold
+ * it. The claim is taken synchronously after the last wait, so two waiters
+ * never both get through. The wait is raced against the block's signal: a
+ * stopped turn stops waiting and leaves the live run alone.
+ */
+async function claimAgent(agentId: string, ctx: HarnessCallbackContext): Promise<() => void> {
+  let said = false;
+  for (let held = claimedAgents.get(agentId); held !== undefined; held = claimedAgents.get(agentId)) {
+    if (!said) {
+      ctx.emit.status(`Cursor agent ${agentId} is finishing a run; this turn starts when it ends.`);
+      said = true;
+    }
+    const deadline = abortRace(ctx.signal);
+    try {
+      await Promise.race([held, deadline.promise]);
+    } finally {
+      deadline.dispose();
+    }
+  }
+  let release: () => void = () => {};
+  const claim = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  claimedAgents.set(agentId, claim);
+  return () => {
+    if (claimedAgents.get(agentId) === claim) claimedAgents.delete(agentId);
+    release();
+  };
+}
+
+/**
+ * Send the turn. When Cursor refuses it for a run still in progress on the
+ * agent, that run is not one of ours (this invocation holds the agent's claim
+ * in this process): it is a run whose runtime is gone, most often cut by a
+ * server restart, which Cursor's local store records as running until someone
+ * cancels it. Release it and send once more. A refusal that can't be cleared
+ * fails the turn once, saying so, rather than leaving every later turn on the
+ * agent to fail the same way.
+ */
+async function sendReleasingOrphan(
+  agent: CursorAgentLike,
+  message: string | CursorUserMessage,
+  sendOptions: CursorSendOptions | undefined,
+  ctx: HarnessCallbackContext,
+): Promise<CursorRunLike> {
+  try {
+    return await agent.send(message, sendOptions);
+  } catch (err) {
+    if (!isActiveRunFailure(err)) throw err;
+    if (agent.releaseActiveRun === undefined) throw agentBusy(agent.agentId, err);
+    try {
+      await agent.releaseActiveRun();
+    } catch (releaseErr) {
+      throw agentBusy(agent.agentId, releaseErr);
+    }
+    ctx.emit.status(
+      `Cursor agent ${agent.agentId} still recorded a run in progress from a runtime that is gone. ` +
+        "It was cancelled, and this turn is sent again.",
+      { transient: false },
+    );
+    try {
+      return await agent.send(message, sendOptions);
+    } catch (again) {
+      if (isActiveRunFailure(again)) throw agentBusy(agent.agentId, again);
+      throw again;
+    }
+  }
+}
+
+/** The failure for an agent Cursor still holds a run on that this block couldn't release. */
+function agentBusy(agentId: string, err: unknown): CursorAgentRunError {
+  const reason = err instanceof Error ? err.message : String(err);
+  return new CursorAgentRunError(
+    `Cursor agent ${agentId} still has a run in progress, and it could not be released: ${reason}`,
+    { cause: reason },
+    err,
+  );
 }
 
 // FIX-2145, FIX-2288.
@@ -623,7 +707,7 @@ interface RunSpent {
  * input. Cursor's cost is an estimate and its billing unknown. Each report
  * replaces the run's last.
  */
-function reportCursorSpend(ctx: AgentCallbackContext, runId: string, spent: RunSpent): void {
+function reportCursorSpend(ctx: HarnessCallbackContext, runId: string, spent: RunSpent): void {
   const usage = spent.usage;
   reportHarnessSpend(ctx, {
     runId,
@@ -652,7 +736,7 @@ interface SteerOffer {
  */
 function offerSteer(
   run: CursorRunLike,
-  ctx: AgentCallbackContext,
+  ctx: HarnessCallbackContext,
   onSteerable: HarnessSteerHook | undefined,
 ): SteerOffer | null {
   if (onSteerable === undefined || typeof run.steer !== "function") return null;
@@ -707,7 +791,7 @@ function offerSteer(
  * context alone, which makes that unavailable rather than merely discouraged.
  */
 async function openAgent(args: {
-  ctx: AgentCallbackContext;
+  ctx: HarnessCallbackContext;
   resolveCwd: HarnessResolver<string> | undefined;
   resolveResume: HarnessResolver<string | null | undefined> | undefined;
   onSession: HarnessSessionHook | undefined;
@@ -781,10 +865,9 @@ async function resumeAgent(
  * fails is a status note too. The run goes on unrecorded rather than failing
  * over bookkeeping.
  */
-async function openPlanWriter(ctx: AgentCallbackContext, agentId: string): Promise<PlanWriter | null> {
-  const resources = (ctx as { resources?: Record<string, unknown> }).resources;
-  const plan = resources?.[OBSERVED_PLAN] as PlanListCollection | undefined;
-  const marker = resources?.[OBSERVED_PLAN_LIST] as PlanListCollection | undefined;
+async function openPlanWriter(ctx: HarnessCallbackContext, agentId: string): Promise<PlanWriter | null> {
+  const plan = ctx.resources?.[OBSERVED_PLAN] as PlanListCollection | undefined;
+  const marker = ctx.resources?.[OBSERVED_PLAN_LIST] as PlanListCollection | undefined;
   if (typeof plan?.upsert !== "function" || typeof marker?.upsert !== "function") {
     ctx.emit.status(
       `Cursor agent is not recording this run's plan: the "${OBSERVED_PLAN}" and ` +
@@ -861,7 +944,7 @@ function mergeCreateOptions(
  */
 async function mirrorRun(
   run: CursorRunLike,
-  ctx: AgentCallbackContext,
+  ctx: HarnessCallbackContext,
   emitState: ReturnType<typeof createEmitState>,
   blockName: string,
   writePlan: PlanWriter | null,
@@ -905,7 +988,7 @@ async function mirrorRun(
           // Awaited on purpose: a write left in flight could land after the next list's.
           await writePlan?.(event.items);
         }
-        if (event.kind === "tool_call") reportHarnessActivity(onActivity, event, ctx);
+        if (event.kind === "tool_call" || event.kind === "reasoning") reportHarnessActivity(onActivity, event, ctx);
         await emitTranslatedEvent(event, ctx, emitState, blockName);
       }
     }
@@ -1016,7 +1099,7 @@ function buildHandle(args: {
   finalMessage: string | null;
   configuredModel: string | undefined;
   name: string;
-  ctx: AgentCallbackContext;
+  ctx: HarnessCallbackContext;
 }): CursorAgentHandle {
   const { settled } = args;
   const model = settled.model ?? args.configuredModel;
@@ -1031,7 +1114,12 @@ function buildHandle(args: {
     usage:
       settled.usage === null
         ? null
-        : { inputTokens: settled.usage.inputTokens, outputTokens: settled.usage.outputTokens },
+        : {
+            // Cursor's `inputTokens` leaves out what the cache read or wrote;
+            // the handle reports the whole prompt, as `reportCursorSpend` does.
+            inputTokens: settled.usage.inputTokens + settled.usage.cacheReadTokens + settled.usage.cacheWriteTokens,
+            outputTokens: settled.usage.outputTokens,
+          },
     cost: estimateCursorCost(settled.usage, model),
     cursorUsage: settled.usage,
     failureMessage: settled.failureMessage,

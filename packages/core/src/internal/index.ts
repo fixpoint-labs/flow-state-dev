@@ -166,6 +166,10 @@ export {
 } from "../helpers/harness-sdk-version";
 export type { InstalledSdkVersion, InstalledSdkVersionReader, TestedSdk } from "../helpers/harness-sdk-version";
 
+/** Scope schema collection shared by flow definitions and stand-alone block tests. */
+export { mergeFlowScopeStateSchemas } from "../flow/scope-state-schemas";
+export { walkBlockGraph } from "../helpers/block-graph";
+
 /** Runtime helpers the engine shares with core. */
 export { resolveActiveStatusMessage } from "../blocks/internal/resolve-active-status-message";
 export { resolveAllowedActions } from "../errors/resolve-allowed-actions";
@@ -201,6 +205,7 @@ export { SLASH_COMMAND_PATTERN } from "../helpers/slash-command";
 export { assertEvaluatorBlock } from "../blocks/evaluator";
 export { createBindingCache } from "../bindings";
 export { errorDetailsWithCause } from "../errors";
+export { serializeError } from "../errors/serialize-error";
 export { isTraceObservabilityEnabled } from "../helpers/trace-observability";
 // FIX-2894: a delegate's task input, as `listDelegates` shows it to a model.
 export { inlinedJsonSchema } from "../helpers/inlined-json-schema";

@@ -8,13 +8,15 @@
  * answered done, or as `answer` says. The screen still reads through
  * `src/app/` and the real client; only the host behind them is stood in for.
  * `TestProvider` puts a tree under the lab's provider on a client over it,
- * merged with the scripted server's when a test hands it one.
+ * merged with the scripted server's when a test hands it one, inside an area
+ * a task's sheet draws over.
  */
 import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createClient, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
+import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { AppProvider, useAppClient } from "../src/app";
+import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
 import type { ConversationView, WindowMark } from "../src/lib/conversation";
 import type { ScriptedServer } from "./scripted-server";
 
@@ -39,9 +41,11 @@ export interface StubData {
    * requests, as harness-manager's direct reads read them. A section left out is one the run's
    * harness records none of.
    */
-  recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null }[] }>;
+  recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null; state?: string | null }[] }>;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
   boardFails?: boolean;
+  /** The user's routines, as Workforce's routines view answers them (every teammate's). Absent: none. */
+  routines?: unknown[];
   /** Answers a POST the screen made: a throw fails it as the board's refusal does. Absent: done. */
   answer?: (posted: Posted) => unknown;
 }
@@ -94,9 +98,13 @@ export class Refused extends Error {
   }
 }
 
+/**
+ * A hold as the board's read hands it over. A review is the run's stop, and its id is the Inbox's for a
+ * suspension (`suspensionHoldId`, request `q1`): `id` names the stop, as the run's suspension item does.
+ */
 export const hold = (kind: "question" | "review", prompt: string, { id = `hold-${kind}`, taskId = "t1", unanswerable = null as string | null } = {}): InboxHold =>
   ({
-    id,
+    id: kind === "question" ? id : suspensionHoldId("q1", id),
     source:
       kind === "question"
         ? { kind: "task", flowId: "agent", sessionId: "conversation:teammates.chief-of-staff", action: "updateTask_tasks", taskId }
@@ -135,6 +143,7 @@ export function stubServer(data: StubData = {}) {
         return json({ output: { plan: steps === undefined ? null : { rows: steps.map((r, i) => ({ id: `p${i}`, ...r })), truncated: false }, pullRequests: { rows: [], truncated: false } }, topics: [] });
       }
       if (path.endsWith("/views/sessionTurns")) return json({ output: [], topics: [] });
+      if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
       const posted = { path, body };
       posts.push(posted);
       requests += 1;
@@ -231,7 +240,9 @@ export function stubServer(data: StubData = {}) {
  */
 export function TestProvider({ server, client, children }: { server?: ScriptedServer; client?: Client; children?: ReactNode }) {
   const merged = server === undefined ? (client ?? EMPTY()) : client === undefined ? server.client : mergedClient(server, client);
-  return createElement(AppProvider, { client: merged, connection: server?.connection, pollIntervalMs: 100 }, children);
+  // An area for a task's sheet to draw over, as the app's conversation is: a popup drawn on its own has one too.
+  const sheetArea = createElement(SessionOverlayProvider, null, createElement(SessionOverlayArea, null, children));
+  return createElement(AppProvider, { client: merged, connection: server?.connection, pollIntervalMs: 100 }, sheetArea);
 }
 
 /** One merged client per pair, so a provider that draws again keeps its client. */

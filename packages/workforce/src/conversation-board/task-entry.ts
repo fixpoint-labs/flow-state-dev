@@ -59,7 +59,7 @@ import {
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY, TASK_ID_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
-import { routedFromStateSchema } from "../workers/routed-from";
+import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt, conversationLedgerResources } from "./ledger";
@@ -87,7 +87,7 @@ import { taskBriefMetadata } from "./task-brief";
  * conversation ledger's partition is that same value.
  */
 function filingPartitionOf(ctx: BlockContext): string | undefined {
-  const filing = (ctx.session.state as Record<string, unknown>)[FILING_SESSION_STATE_KEY];
+  const filing = ctx.session.state[FILING_SESSION_STATE_KEY];
   return typeof filing === "string" ? filing : undefined;
 }
 
@@ -98,7 +98,7 @@ function filingPartitionOf(ctx: BlockContext): string | undefined {
  * admits only the row whose run link names this session, so it is one task.
  */
 export function sessionTaskOf(ctx: BlockContext): string | undefined {
-  const taskId = (ctx.session.state as Record<string, unknown>)[TASK_ID_STATE_KEY];
+  const taskId = ctx.session.state[TASK_ID_STATE_KEY];
   return typeof taskId === "string" ? taskId : undefined;
 }
 
@@ -108,7 +108,7 @@ export function sessionTaskOf(ctx: BlockContext): string | undefined {
  * notice goes.
  */
 function filingFlowOf(ctx: BlockContext): string | undefined {
-  const flow = (ctx.session.state as Record<string, unknown>)[FILING_FLOW_STATE_KEY];
+  const flow = ctx.session.state[FILING_FLOW_STATE_KEY];
   return typeof flow === "string" ? flow : undefined;
 }
 
@@ -231,15 +231,14 @@ const noteRoutedFrom = handler({
   inputSchema: z.unknown(),
   outputSchema: z.object({}),
   resources: { ...routedSessionResources },
-  sessionStateSchema: z.object({ [ROUTED_FROM_STATE_KEY]: routedFromStateSchema }),
+  sessionStateSchema: workerSessionStateSchema.pick({ [ROUTED_FROM_STATE_KEY]: true }),
   execute: async (_task: unknown, ctx) => {
-    const state = (ctx.session.state ?? {}) as Record<string, unknown>;
-    if (typeof state[FILING_SESSION_STATE_KEY] === "string") return {};
+    if (filingPartitionOf(ctx) !== undefined) return {};
     const claim = currentWorkerClaim(ctx);
     const partition = claim?.collectionId === CONVERSATION_LEDGER_ID ? claim.partition : undefined;
     if (partition === undefined) return {};
     await noteRoutedSession(ctx, ctx.session.identity.id, { partition, taskId: claim!.taskId });
-    if (state[ROUTED_FROM_STATE_KEY] !== partition) await ctx.session.patchState({ [ROUTED_FROM_STATE_KEY]: partition });
+    if (ctx.session.state[ROUTED_FROM_STATE_KEY] !== partition) await ctx.session.patchState({ [ROUTED_FROM_STATE_KEY]: partition });
     return {};
   }
 });
@@ -374,7 +373,7 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     if (source === undefined || runningFlow === undefined) {
       throw new Error(`input_refused: the flow this entry runs task "${task.taskId}" for can't be read, so its worker can't be checked. Nothing ran.`);
     }
-    const sessionState = (ctx.session.state ?? {}) as Record<string, unknown>;
+    const sessionState = ctx.session.state;
     const recorded = sessionState[TASK_FLOW_STATE_KEY];
     const assignee = stored.assignee ?? "";
     const read = assignee === "" ? undefined : await source.workerOf(ctx, assignee);

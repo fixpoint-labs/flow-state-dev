@@ -34,7 +34,7 @@ import type {
 } from "@flow-state-dev/core/internal";
 import type { DeclaredResources, ResourceVisibilityRule } from "@flow-state-dev/core";
 import { z } from "zod";
-import { routedFromStateSchema } from "./routed-from";
+import { workerSessionStateSchema } from "./session-state";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../agent-worker-flow";
 import {
   hireRefusalReasons,
@@ -47,7 +47,6 @@ import {
 } from "../hire";
 import { isWorkerFlowBuilder, type WorkerFlowBuilder } from "./worker-flow";
 import type { PackageManifest, WorkerManifest } from "../manifest";
-import { taskChainSchema } from "../conversation-board/chain";
 import { SESSION_BOARD_SERVER_OWNED, workerMessageStateShape } from "../conversation-board/session-board";
 import { criteriaOfState, deriveWorkerSessionId, isDerivedWorkerSessionId } from "./derive-session-id";
 import {
@@ -57,13 +56,14 @@ import {
   FILING_SESSION_STATE_KEY,
   FILING_WORKSTREAM_STATE_KEY,
   PROJECT_STATE_KEY,
-  ROUTED_FROM_STATE_KEY,
   STANDARD_WORKERS_RESOURCE,
   TASK_CHAIN_STATE_KEY,
   TASK_FLOW_STATE_KEY,
   TASK_ID_STATE_KEY,
+  TASK_TITLE_STATE_KEY,
   WORKERS_RESOURCE,
   WORKER_ID_STATE_KEY,
+  WORKER_NAME_STATE_KEY,
   WORKSTREAM_STATE_KEY,
   WORK_PROJECT_STATE_KEY
 } from "./keys";
@@ -78,6 +78,7 @@ import {
 } from "../projects/workstream-collections";
 import { parseProjectRef, parseWorkstreamRef } from "../projects/workstream-ref";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
+import { composedInstructions, instructionsOf } from "./worker-instructions";
 import { defineWorkerCollection, parseWorkerResourceState, type WorkerResourceState } from "./worker-row";
 import { grantedAccessOf, markVerifiedWorker, type GrantedAccess } from "./verified-worker";
 import { ALL_DELEGATES } from "../delegates/delegate-keys";
@@ -239,21 +240,7 @@ export class WorkerTurnRefusedError extends Error {
 }
 
 /** The session-state fields every worker flow declares: readonly birth fields, and the server-owned routed-from. */
-export type WorkerSessionStateShape = {
-  readonly [WORKER_ID_STATE_KEY]: z.ZodReadonly<z.ZodString>;
-  readonly [FILING_SESSION_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [WORKSTREAM_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [ROUTED_FROM_STATE_KEY]: z.ZodOptional<z.ZodString>;
-  readonly [TASK_ID_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [FILING_FLOW_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [FILING_WORKER_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [TASK_CHAIN_STATE_KEY]: z.ZodOptional<z.ZodReadonly<typeof taskChainSchema>>;
-  readonly [TASK_FLOW_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [FILING_WORKSTREAM_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [FILING_PROJECT_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [PROJECT_STATE_KEY]: z.ZodOptional<z.ZodReadonly<z.ZodString>>;
-  readonly [WORK_PROJECT_STATE_KEY]: z.ZodOptional<z.ZodString>;
-};
+export type WorkerSessionStateShape = typeof workerSessionStateSchema.shape;
 
 /** The installation's worker model. Build it once, at boot. */
 export interface WorkerInstallation extends WorkerGrants {
@@ -565,23 +552,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     [WORKER_USAGE_RESOURCE]: workerUsageCollection
   } as WorkerInstallation["resources"];
 
-  const sessionStateShape = {
-    [WORKER_ID_STATE_KEY]: z.string().min(1).readonly(),
-    [FILING_SESSION_STATE_KEY]: z.string().min(1).readonly().optional(),
-    [WORKSTREAM_STATE_KEY]: z.string().min(1).readonly().optional(),
-    // Written by the `work` entry when it starts a routed task here (FIX-2083): server-owned.
-    [ROUTED_FROM_STATE_KEY]: routedFromStateSchema,
-    [TASK_ID_STATE_KEY]: z.string().min(1).readonly().optional(),
-    [FILING_FLOW_STATE_KEY]: z.string().min(1).readonly().optional(),
-    [FILING_WORKER_STATE_KEY]: z.string().min(1).readonly().optional(),
-    [TASK_CHAIN_STATE_KEY]: taskChainSchema.readonly().optional(),
-    [TASK_FLOW_STATE_KEY]: z.string().min(1).readonly().optional(),
-    [FILING_WORKSTREAM_STATE_KEY]: z.string().min(1).readonly().optional(),
-    [FILING_PROJECT_STATE_KEY]: z.string().min(1).readonly().optional(),
-    [PROJECT_STATE_KEY]: z.string().min(1).readonly().optional(),
-    // Written only by the work-project action (FIX-2161): server-owned, and changeable.
-    [WORK_PROJECT_STATE_KEY]: z.string().min(1).optional()
-  } as const;
+  const sessionStateShape = { ...workerSessionStateSchema.shape };
 
   /** Every resource a worker may be granted: the documents and the references. */
   const documents: DeclaredResources = Object.freeze({ ...(options.documents ?? {}), ...(options.references ?? {}) });
@@ -626,6 +597,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     const file = row.forkedFrom === id ? standard.get(id) : undefined;
     const ownSkills = new Map((file?.skills ?? []).map((skill) => [skill.name, skill]));
     const skillOf = (name: string) => ownSkills.get(name) ?? skillCatalog.get(name);
+    const teamInstructions = file === undefined ? row.teamInstructions : (file.teamInstructions ?? null);
     const missing = row.skills.filter((name) => skillOf(name) === undefined);
     if (missing.length > 0) {
       const registered = [...skillCatalog.keys()].sort().map((name) => `"${name}"`);
@@ -644,9 +616,11 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       manifest: {
         id,
         declared: declaredOf(row, retiredOf(row.flow)),
-        body: row.instructions ?? "",
+        // A standard worker's copy runs on its file's core instructions and
+        // team text, with the user's additions after them.
+        body: composedInstructions(instructionsOf(row, file)) ?? "",
         skills: row.skills.map((name) => skillOf(name)!),
-        ...(row.teamInstructions !== null ? { teamInstructions: row.teamInstructions } : {}),
+        ...(teamInstructions !== null ? { teamInstructions } : {}),
         packages: [...(file?.packages ?? options.packages ?? [])]
       }
     };
@@ -717,6 +691,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     // another project's files (BP-031).
     for (const key of [
       TASK_ID_STATE_KEY,
+      TASK_TITLE_STATE_KEY,
       FILING_FLOW_STATE_KEY,
       FILING_WORKER_STATE_KEY,
       TASK_CHAIN_STATE_KEY,
@@ -742,6 +717,11 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
           message: `"${key}" is written only by the server, when the session opens or a task is handed over; a caller cannot set it.`
         };
       }
+    }
+    // The worker's name is this check's to write, from the worker it reads below (FIX-2881), so it is
+    // refused on every path, a dispatch's included. `taskTitle` is the hand-over's, refused above off it.
+    if (input.state[WORKER_NAME_STATE_KEY] !== undefined) {
+      return { ok: false, status: 400, message: `"${WORKER_NAME_STATE_KEY}" is written from the worker when the session is created; no create can set it.` };
     }
     // A conversation's delegate session is opened only by the coordinator's
     // delivery, a dispatch into a child of the conversation. A caller naming
@@ -790,9 +770,17 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       return { ok: false, message: `Worker "${workerId}" ${standardOnlyReason(found.flow, false)}.` };
     }
     const project = input.state[PROJECT_STATE_KEY];
-    if (typeof project === "string") return projectLinkCheck(input, workerId, project);
     const workstream = input.state[WORKSTREAM_STATE_KEY];
-    return typeof workstream === "string" ? workstreamLinkCheck(input, workerId, workstream) : { ok: true };
+    const linked =
+      typeof project === "string"
+        ? await projectLinkCheck(input, workerId, project)
+        : typeof workstream === "string"
+          ? await workstreamLinkCheck(input, workerId, workstream)
+          : ({ ok: true } as const);
+    if (!linked.ok) return linked;
+    // The name a reader calls the session by, from the worker just read: a label reads only the session (FIX-2881).
+    const name = found.found === "own" ? found.row.name : workerDisplayName(found.manifest);
+    return name === null || name.length === 0 ? { ok: true } : { ok: true, state: { [WORKER_NAME_STATE_KEY]: name } };
   };
 
   /**
@@ -920,12 +908,11 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     }
 
     const collection = workerCollection(ctx, "resolveWorker");
-    const found = lookupWorker(workerId, (await collection.getOptional(workerId))?.state);
-    if (found.found === "none") {
-      refuse(`Worker "${workerId}" was fired. This session stays readable; a new turn can't run as it.`);
+    const worker = lookupWorker(workerId, (await collection.getOptional(workerId))?.state);
+    if (worker.found === "none") {
+      return refuse(`Worker "${workerId}" was fired. This session stays readable; a new turn can't run as it.`);
     }
-    if (found.found === "unreadable") refuse(`Worker "${workerId}" can't run: ${found.problem}.`);
-    const worker = found as Exclude<typeof found, { found: "none" } | { found: "unreadable" }>;
+    if (worker.found === "unreadable") return refuse(`Worker "${workerId}" can't run: ${worker.problem}.`);
     const flow = worker.flow;
     if (flow !== flowKind) {
       refuse(
@@ -939,8 +926,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     if (worker.found === "own") {
       if (worker.standardOnly) refuse(`Worker "${workerId}" ${standardOnlyReason(flow, false)}.`);
       const built = manifestOfRow(workerId, worker.row);
-      if (!built.ok) refuse(`Worker "${workerId}" can't run: ${problemsClause(built.problems)}.`);
-      manifest = (built as { manifest: WorkerManifest }).manifest;
+      if (!built.ok) return refuse(`Worker "${workerId}" can't run: ${problemsClause(built.problems)}.`);
+      manifest = built.manifest;
       description = worker.row.description;
     } else {
       manifest = worker.manifest;
@@ -949,8 +936,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     }
 
     const minted = mint(manifest);
-    if (!minted.ok) refuse(`Worker "${workerId}" can't run: ${problemsClause(minted.problems)}.`);
-    const instance = (minted as { worker: FlowInstance }).worker;
+    if (!minted.ok) return refuse(`Worker "${workerId}" can't run: ${problemsClause(minted.problems)}.`);
+    const instance = minted.worker;
     const reached = (instance.resources ?? {}) as Record<string, unknown>;
 
     // What the worker's grants let its model do with each grantable resource:
@@ -961,8 +948,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       const entry = reached[accessor] as { llmWritable?: unknown; writable?: unknown };
       granted.set(accessor, entry.llmWritable === true && entry.writable !== false ? "visible" : "read-only");
     }
-    markVerifiedWorker(ctx.session as object, workerId, instance.config as Readonly<Record<string, unknown>>, granted);
-    noteTaskInputSource(ctx.session as object, taskInputSource);
+    markVerifiedWorker(ctx.session, workerId, instance.config as Readonly<Record<string, unknown>>, granted);
+    noteTaskInputSource(ctx.session, taskInputSource);
     return {
       id: workerId,
       standard: worker.found === "standard",
@@ -1049,19 +1036,20 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   };
 
   /**
-   * What a reader calls a worker session: its worker's name, and the task it
-   * was opened for when it was. A standard worker's name is its file's
-   * `name:`; a hired worker's is on its owner's roster, which a label cannot
-   * read, so it reads as its id. Both fields are readonly, so the session
-   * shows them.
+   * What a reader calls a worker session: its worker's name, and the title of
+   * the task it was opened for when it was. Both are written when the session
+   * is born (the name by the create check, the title by the hand-over), so the
+   * label reads only the session. A session born before they were falls back
+   * to a standard worker's file `name:`, then to the ids.
    */
   const workerSessionLabel: SessionLabel = ({ state }) => {
     const workerId = state[WORKER_ID_STATE_KEY];
     if (typeof workerId !== "string") return undefined;
-    const found = standard.get(workerId);
-    const worker = (found === undefined ? null : workerDisplayName(found)) ?? workerId;
-    const taskId = state[TASK_ID_STATE_KEY];
-    return typeof taskId === "string" ? `${worker} · ${taskId}` : worker;
+    const named = state[WORKER_NAME_STATE_KEY];
+    const file = standard.get(workerId);
+    const worker = typeof named === "string" ? named : ((file === undefined ? null : workerDisplayName(file)) ?? workerId);
+    const task = state[TASK_TITLE_STATE_KEY] ?? state[TASK_ID_STATE_KEY];
+    return typeof task === "string" ? `${worker} · ${task}` : worker;
   };
 
   const installation: WorkerInstallation = {
@@ -1080,7 +1068,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
           stateSchema: z.object({ ...sessionStateShape, ...workerMessageStateShape, ...(extraShape ?? {}) }) as never,
           createCheck,
           serverOwned: SESSION_BOARD_SERVER_OWNED,
-          client: { expose: [WORK_PROJECT_STATE_KEY] },
+          client: { expose: [WORK_PROJECT_STATE_KEY, TASK_TITLE_STATE_KEY] },
           label: workerSessionLabel
         },
         sessionFields

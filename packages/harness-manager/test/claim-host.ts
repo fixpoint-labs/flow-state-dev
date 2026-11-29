@@ -14,6 +14,8 @@
  * a real git checkout. Only the harness is a stub, scripted per call, and it
  * records what it was fed.
  */
+import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { localRepoWorkspaceHost, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,20 +37,17 @@ import { taskLedgerResources, openOwnHolds, steerFromLine } from "@flow-state-de
 import { taskLedgers } from "@flow-state-dev/orchestration/task-board";
 import {
   harnessManager,
-  harnessTaskInputSchema,
   readRunRecord,
   runRecordCollection,
   type CompletionRunContext,
-  type HarnessFeeds,
   type PromptRunContext,
   type RunRecordState,
 } from "../src";
 import { RUNS, collectionRef } from "../src/run-record";
-import { hostForConfig } from "../src/workspace";
 import { WORKTREES, worktreesCollection, type WorktreeCollection, type WorktreeResourceState } from "@flow-state-dev/workspace";
 import { seedRepo } from "./fixtures";
 
-export const ORG_ID = "org_claim_host";
+const ORG_ID = "org_claim_host";
 export const ALICE = "alice";
 /** The fixed board's ledger id. */
 export const FIXED_BOARD = "feature-board";
@@ -78,10 +77,12 @@ export interface HarnessStep {
   throws?: string;
   /** Run while the harness holds the checkout, before it reports, on the harness's own context. */
   during?: (ctx: BlockContext) => Promise<unknown>;
+  /** Write these files, by name, to the reply folder the prompt names (`REPLIES:`); a function writes its own. */
+  replies?: Record<string, string> | ((folder: string) => void);
 }
 
 /** What the stub harness saw on one call. */
-export interface SeenRun {
+interface SeenRun {
   cwd: string;
   prompt: string;
   resume: string | null;
@@ -115,6 +116,13 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
         await feeds.onSession(sessionId, ctx as never);
         if (step.commits !== undefined) commitIn(cwd, step.commits, `call${seen.length}`);
         if (step.during !== undefined) await step.during(ctx as unknown as BlockContext);
+        if (step.replies !== undefined) {
+          const folder = /REPLIES: (\S+)/.exec(input.prompt)?.[1];
+          if (folder === undefined) throw new Error("the prompt names no reply folder");
+          mkdirSync(folder, { recursive: true });
+          if (typeof step.replies === "function") step.replies(folder);
+          else for (const [name, text] of Object.entries(step.replies)) writeFileSync(join(folder, name), text);
+        }
         if (step.ask !== undefined) {
           const marker = /ASK: (\S+)/.exec(input.prompt)?.[1];
           if (marker === undefined) throw new Error("the prompt names no ask marker");
@@ -177,6 +185,8 @@ export interface HostOptions {
   upstream?: boolean;
   /** Stand in for the workspace host's `baseTip`, as a host that can't say where the base is now. */
   baseTip?: () => Promise<string | undefined>;
+  /** Wrap the workspace host the manager is given, to stand in for one of its methods (a landing, say). */
+  workspace?: (host: WorkspaceHost) => WorkspaceHost;
   /** Wrap the ledger the claim gate admits and checks the task on, to force an interleave at one of its writes. */
   gateLedger?: (ref: TaskCollectionRef) => TaskCollectionRef;
 }
@@ -226,6 +236,7 @@ export function claimHost(options: HostOptions) {
 
   const seen: SeenRun[] = [];
   const answersSeen: Array<string | null | undefined> = [];
+  const host = localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 });
   const manager = harnessManager({
     ...(options.mode === "fixed"
       ? { boardCollectionId: FIXED_BOARD, boardCollection: fixedLedger }
@@ -241,6 +252,7 @@ export function claimHost(options: HostOptions) {
           ...(run.feedback !== undefined ? [`FEEDBACK: ${run.feedback}`] : []),
           ...run.answers.map((a) => `ANSWERED: ${a.question} => ${a.answer}`),
           `ASK: ${run.askMarkerPath}`,
+          ...(run.replyFolder === undefined ? [] : [`REPLIES: ${run.replyFolder}`]),
         ].join("\n");
       },
       doneWhen: {
@@ -251,10 +263,9 @@ export function claimHost(options: HostOptions) {
         },
       },
     },
-    workspace:
-      options.baseTip === undefined
-        ? { root: join(dir, "checkouts"), sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }
-        : { ...hostForConfig({ root: join(dir, "checkouts"), sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }), baseTip: options.baseTip },
+    workspace: (options.workspace ?? ((it: WorkspaceHost) => it))(
+      options.baseTip === undefined ? host : { ...host, baseTip: options.baseTip },
+    ),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
     harness: stubHarness(options.script ?? [], seen, options.accepts),
@@ -279,6 +290,7 @@ export function claimHost(options: HostOptions) {
       maxAttempts: z.number().optional(),
       deps: z.array(z.string()).optional(),
       attachments: z.array(z.unknown()).optional(),
+      followUpOf: z.string().optional(),
     }),
     outputSchema: z.unknown(),
     uses: [ledgerResources],
@@ -293,6 +305,7 @@ export function claimHost(options: HostOptions) {
           ...(input.input !== undefined ? { input: input.input } : {}),
           ...(input.deps !== undefined ? { deps: input.deps } : {}),
           ...(input.attachments !== undefined ? { attachments: input.attachments as never } : {}),
+          ...(input.followUpOf !== undefined ? { followUpOf: input.followUpOf } : {}),
           maxAttempts: input.maxAttempts ?? 2,
         });
       }
@@ -330,10 +343,25 @@ export function claimHost(options: HostOptions) {
     uses: [ledgerResources],
     execute: async (input, ctx) => {
       const ref = (await ledgerAt(ctx, input.ledgerId, input.partition))!;
+      const task = ref.get(input.id);
+      const hold = task === undefined ? undefined : openOwnHolds(task)[0];
+      if (hold === undefined) return { outcome: "declined", reason: "no-open-question" };
+      return ref.answer!(input.id, { questionId: hold.id, message: input.answer, from: "user", by: ALICE });
+    },
+  });
+  // A message from outside the app answering the task's external wait, as a delivery from a followed pull request writes it
+  // (workforce's `answerExternalWait`): its words from `"service"`, by the sender's handle.
+  const deliver = handler({
+    name: "claim-host-deliver",
+    inputSchema: z.object({ ledgerId: z.string(), partition: z.string().optional(), id: z.string(), message: z.string() }),
+    outputSchema: z.unknown(),
+    uses: [ledgerResources],
+    execute: async (input, ctx) => {
+      const ref = (await ledgerAt(ctx, input.ledgerId, input.partition))!;
       const row = ref.get(input.id);
       const hold = row === undefined ? undefined : openOwnHolds(row)[0];
       if (hold === undefined) return { outcome: "declined", reason: "no-open-question" };
-      return ref.answer!(input.id, { questionId: hold.id, message: input.answer, from: "user", by: ALICE });
+      return ref.answer!(input.id, { questionId: hold.id, message: input.message, from: "service", by: "github", key: `message:${hold.id}` });
     },
   });
   // A line typed in the task's session, as its door writes it (`steerFromLine`): a steer, or the answer to what the row waits on.
@@ -406,6 +434,7 @@ export function claimHost(options: HostOptions) {
       row: { block: rowAction },
       answer: { block: answer },
       line: { block: line },
+      deliver: { block: deliver },
       steer: { block: steer },
       cancel: { block: cancel },
       records: { block: records },
@@ -558,9 +587,6 @@ export function messageOf(error: unknown): string {
   const e = error as { message?: unknown; cause?: { message?: unknown } } | undefined;
   return `${String(e?.message ?? "")} ${String(e?.cause?.message ?? "")} ${JSON.stringify(error)}`;
 }
-
-/** The harness task input schema, re-exported for seeding payload rows. */
-export { harnessTaskInputSchema };
 
 /**
  * A teammate moves the upstream's `main` on (one new file, `teammate.txt`),

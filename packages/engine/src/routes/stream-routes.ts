@@ -10,6 +10,7 @@
 import type { VoiceErrorKind, VoiceProvider } from "@flow-state-dev/core/types";
 import { canTranscribe, VoiceError } from "@flow-state-dev/core/types";
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
+import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { ownsRecord } from "../context/record-owner";
 import type { RequestRecord, StoreRegistry } from "../stores/types";
@@ -36,6 +37,7 @@ import {
   parseJsonBody,
   SSE_HEADERS,
   traceRequestAllowed,
+  unattributedRequestResponse,
   unknownRequestStreamResponse
 } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
@@ -140,6 +142,12 @@ export async function handleRequestStream(
   ) {
     return unknownRequestStreamResponse(request, route, ctx.registry);
   }
+  // A record from before organizations replays to nobody, here too where
+  // nothing authenticates and the guard checked nothing.
+  if (requestRecord !== undefined) {
+    const unattributed = unattributedRequestResponse(requestRecord);
+    if (unattributed !== undefined) return unattributed;
+  }
 
   // A held continuation lease means a same-request continuation (resume /
   // crash-recovery `continue`) is in flight under this id (FIX-811). A
@@ -176,7 +184,7 @@ export async function handleRequestStream(
 
     const fromSequence = cursor.sequenceNumber ?? 0;
     const authorizedIncarnation = resolveRequestIncarnation(requestRecord);
-    const shouldForward = includeTrace ? undefined : createClientEventFilter();
+    const shouldForward = includeTrace ? undefined : createClientEventFilter(requestRecord.items);
     const handle = createSSEStream({
       pingIntervalMs: sseHeartbeatMs,
       signal: request.signal
@@ -224,12 +232,15 @@ export async function handleRequestStream(
       lastEventId: request.headers.get("last-event-id"),
       startingAfter: url.searchParams.get("starting_after")
     });
-    // Read only events past the resume cursor — pre-cursor events are never
-    // pulled from the store.
-    const events = await ctx.stores.request.getEvents(
-      route.requestId,
-      cursor.sequenceNumber
-    );
+    // With no record to name the client-visible items, a resumed stream
+    // reads the whole log and learns them from its item events: content can
+    // follow an item's `item.done` (a batch TTS snapshot), with no later item
+    // event to re-announce it. Only what follows the cursor is sent.
+    const log = await ctx.stores.request.getEvents(route.requestId);
+    const events =
+      cursor.sequenceNumber === undefined
+        ? log
+        : log.filter((event) => event.sequence_number > cursor.sequenceNumber!);
     if (events.length === 0) {
       return unknownRequestStreamResponse(request, route, ctx.registry);
     }
@@ -245,7 +256,7 @@ export async function handleRequestStream(
       lastEventId: request.headers.get("last-event-id"),
       startingAfter: url.searchParams.get("starting_after")
     });
-    if (!includeTrace) replay = filterClientEvents(replay);
+    if (!includeTrace) replay = filterClientEvents(replay, itemsInEvents(log));
     const payload = replay.map((event) => encodeStreamEvent(event)).join("");
     return new Response(payload, { status: 200, headers: SSE_HEADERS });
   }
@@ -310,13 +321,20 @@ export async function handleRequestStream(
     lastEventId: request.headers.get("last-event-id"),
     startingAfter: url.searchParams.get("starting_after")
   });
-  if (!includeTrace) replay = filterClientEvents(replay);
+  if (!includeTrace) replay = filterClientEvents(replay, requestRecord.items);
   const payload = replay.map((event) => encodeStreamEvent(event)).join("");
 
   return new Response(payload, {
     status: 200,
     headers: SSE_HEADERS
   });
+}
+
+/** The items a request's event log announces, for a filter with no record to read them from. */
+function itemsInEvents(events: readonly RequestStreamEvent[]): RuntimeItem[] {
+  return events.flatMap((event) =>
+    event.type === "item.added" || event.type === "item.done" ? [event.item as RuntimeItem] : []
+  );
 }
 
 /**

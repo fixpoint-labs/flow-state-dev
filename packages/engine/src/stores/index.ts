@@ -15,6 +15,7 @@ export type { FilesystemTraceStoreOptions } from "./filesystem/trace-store";
 import { createFilesystemSuspensionStore } from "./filesystem/suspension-store";
 import { createFilesystemLeaseStore } from "./filesystem/lease-store";
 import { createFilesystemWakeStore } from "./filesystem/wake-store";
+import { filesystemStorageSize } from "./filesystem/storage-size";
 import { createFilesystemUserStore } from "./filesystem/user-store";
 import { createInMemoryActiveRequestRegistry } from "./memory/active-request-registry";
 import { createInMemoryCheckpointStore } from "./memory/checkpoint-store";
@@ -49,6 +50,7 @@ export type {
   ConditionalWriteResult,
   ContentScopeType,
   StorageScopeType,
+  StorageSize,
   ContentStore,
   LeaseStore,
   WakeInput,
@@ -56,6 +58,9 @@ export type {
   WakeRecord,
   WakeStore,
   ResourceStateStore,
+  AcrossSessionsOwner,
+  AcrossSessionsQuery,
+  AcrossSessionsStoredRow,
   VersionedResourceState,
   ResourceIndexEntry,
   ResourceStateSetOptions,
@@ -187,14 +192,16 @@ export function resolveTraceMaxRequests(explicit?: number): number {
 export function createInMemoryStores(options: CreateStoreOptions = {}): StoreRegistry {
   // The suspension store joins a user's pending suspensions to this request store (FIX-2770).
   const request = createInMemoryRequestStore();
+  // The resource-state store joins an owner's rows across sessions to this session store.
+  const session = createInMemorySessionStore();
   return {
-    session: createInMemorySessionStore(),
+    session,
     request,
     user: createInMemoryUserStore(),
     org: createInMemoryOrgStore(),
     activeRequests: createInMemoryActiveRequestRegistry(),
     content: createInMemoryContentStore(),
-    resourceState: createInMemoryResourceStateStore(),
+    resourceState: createInMemoryResourceStateStore({ sessions: session }),
     checkpoints: createInMemoryCheckpointStore(),
     traces: createInMemoryTraceStore({
       ...options.traceStore,
@@ -234,10 +241,12 @@ export function createFilesystemStores(
     rootDir: path.join(options.rootDir, "requests"),
     onPersistError
   });
+  // The resource-state store joins an owner's rows across sessions to this session store.
+  const session = createFilesystemSessionStore({
+    rootDir: path.join(options.rootDir, "sessions")
+  });
   return {
-    session: createFilesystemSessionStore({
-      rootDir: path.join(options.rootDir, "sessions")
-    }),
+    session,
     request,
     user: createFilesystemUserStore({
       rootDir: path.join(options.rootDir, "users")
@@ -250,7 +259,7 @@ export function createFilesystemStores(
       onPersistError
     }),
     content: createFilesystemContentStore(options.rootDir),
-    resourceState: createFilesystemResourceStateStore(options.rootDir),
+    resourceState: createFilesystemResourceStateStore(options.rootDir, { sessions: session }),
     checkpoints: createFilesystemCheckpointStore(options.rootDir),
     traces: createFilesystemTraceStore({
       rootDir: path.join(options.rootDir, "traces"),
@@ -259,7 +268,8 @@ export function createFilesystemStores(
     }),
     suspensions: createFilesystemSuspensionStore(path.join(options.rootDir, "suspensions"), { requests: request }),
     leases: createFilesystemLeaseStore(path.join(options.rootDir, "leases")),
-    wakes: createFilesystemWakeStore(path.join(options.rootDir, "wakes"))
+    wakes: createFilesystemWakeStore(path.join(options.rootDir, "wakes")),
+    storageSize: () => filesystemStorageSize(options.rootDir)
   };
 }
 

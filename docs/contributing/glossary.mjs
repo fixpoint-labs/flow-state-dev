@@ -164,6 +164,24 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "A session's resources",
+    means:
+      "What one session (or user, or org) holds of its scope's resources: for a session, the thing `ctx.resources.at({ session })` reaches. Said with the possessive and no noun: \"another session's resources\", \"session X's `notes`\", \"this session's `notes`\". A scope decides who shares a resource (each session has its own, each user, or the whole org), not how many copies exist: nothing is duplicated.",
+    decision: "Owner, 2026-11-28 (FIX-2942)",
+    // "Copy" in this sense only, at any scope: a session's, a user's or an org's own share. A real
+    // duplicate (a cloned record, a cache's copy, a byte-equal installed file, a user's edited copy
+    // of a standard worker) and a registered copy of a flow definition are other meanings and stay,
+    // so the rule reads phrases that only this sense makes, never the bare word.
+    retires: [
+      {
+        id: "session-copy",
+        check: "guard",
+        re: /\bsession['’]s cop(?:y|ies)\b|\bsessions['’] cop(?:y|ies)\b|\bhow many cop(?:y|ies) of\b|\bthe named cop(?:y|ies)\b|\bnamed-copy\b|\bnamed-session-copy\b|\bCopyCell\b|\bNamedCopy\w*|\bcaller['’]s (?:own )?cop(?:y|ies)\b(?! of (?:it\b|a standard worker|an edited)| under)|\b(?:user|org) or (?:user|org) cop(?:y|ies)\b|\bown empty cop(?:y|ies)\b/gi,
+        say: "the possessive, no noun: another session's resources, this session's notes",
+      },
+    ],
+  },
+  {
     term: "Item",
     means: "A stream item: what a run streams back (`OutputItem`, `getItems`). Not a resource in a collection.",
     decision: "Owner, 2026-11-06",
@@ -770,14 +788,14 @@ export const ENTRIES = [
   },
   {
     term: "Harness",
-    means: "A coding agent a run drives as a block (Claude Code, Codex, Cursor): handed a prompt, it runs its own loop in a working folder and returns a run handle. As a value (`Harness`, from `@flow-state-dev/harness-manager`) it is what fills the harness kit's `harnesses` slot: `{ id, label?, agent, readiness, pass, usage?, models? }`. A worker's `harness:` line names one by `id`.",
-    decision: "Owner, 2026-11-11 (epic FIX-2618 O1, the harness shape); FIX-2627",
+    means: "A coding agent a run drives as a block (Claude Code, Codex, Cursor): handed a prompt, it runs its own loop in a working folder and returns a run handle. As a value (`Harness`, from `@flow-state-dev/core/harness`) it is what fills the harness kit's `harnesses` slot: `{ id, label?, agent, readiness, pass, usage?, models? }`. A coding task's run settings name one by `id`, and so does a worker's `harness:` line, which a task carrying none runs on.",
+    decision: "Owner, 2026-11-11 (epic FIX-2618 O1, the harness shape); FIX-2627; FIX-2878 (a task's run settings name it)",
     retires: [],
   },
   {
     term: "Mode",
-    means: "A name for how a coding run is told what to do and when it counts as done (`ModeSpec`: `name`, `instructions`, `doneWhen`). A harness manager runs one; a run's key, branch and checkout end in its name. Not a stage of a task on a board.",
-    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays free for a later task-board idea",
+    means: "A name for how a coding run is told what to do and when it counts as done (`ModeSpec`: `name`, `instructions`, `doneWhen`). A harness manager runs one; a run's key, branch and checkout end in its name. A coding task names the mode it runs (`mode`, one the app registered, the app's `defaultMode` when it names none), checked at filing. Not a stage of a task on a board.",
+    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays free for a later task-board idea; FIX-2878 (a task names its mode)",
     // Code and goals only: the published pages and READMEs that still name the old type are rewritten at
     // release (`/release-docs`), and a changeset names the old names to say what replaced them.
     retires: [
@@ -788,6 +806,18 @@ export const ENTRIES = [
         pattern: /\b(PhaseSpec|PhaseDoneVerdict|PhaseRunContext|codingPhase)\b/,
       },
     ],
+  },
+  {
+    term: "Run settings",
+    means: "What a coding task's run runs with: its `harness`, `model` and `plan`. Only the server writes them on a task, at filing: a filer's are dropped. A task filed from a coding run carries that run's; any other carries the server's default.",
+    decision: "Epic FIX-2876 ER-2, ER-9, ER-10; FIX-2878",
+    retires: [],
+  },
+  {
+    term: "Lock",
+    means: "A coding worker's `lock:`: the values its tasks must run with, for any of the run settings and the mode. A task that differs on a locked field is refused by name, at filing and at claim, never swapped to fit.",
+    decision: "Epic FIX-2876 ER-11; FIX-2878 D3",
+    retires: [],
   },
   {
     term: "Starter",

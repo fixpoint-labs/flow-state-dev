@@ -33,7 +33,15 @@ import { isUserSuspension, type SuspensionRecord } from "@flow-state-dev/core/ty
 import { isWaitGate } from "@flow-state-dev/core/internal";
 import { expireUnderLease, latestGateIdOf, resumeUnderLease } from "../durability/resume-under-lease";
 import { loggedUserStop, PARKED } from "../durability/stop-suspended";
-import { callerReachesRequest, getString, jsonResponse, legacySessionlessResponse, parseJsonBody, SSE_HEADERS } from "./route-utils";
+import {
+  callerReachesRequest,
+  getString,
+  jsonResponse,
+  legacySessionlessResponse,
+  parseJsonBody,
+  SSE_HEADERS,
+  unattributedRequestResponse
+} from "./route-utils";
 import { isResumeAction, RESUME_ACTIONS, validateResumePayload } from "./resume-routes";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 
@@ -97,6 +105,8 @@ export async function handleAnswerSuspension(
   ) {
     return unknownStop(suspensionId);
   }
+  const unattributed = unattributedRequestResponse(owner);
+  if (unattributed !== undefined) return unattributed;
   // A request recorded with no session is history: answered as the resume
   // route answers it, before its stop is loaded, so the stop stays pending.
   if (!namesSession(owner)) return legacySessionlessResponse("answering this request");

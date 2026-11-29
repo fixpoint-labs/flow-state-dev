@@ -31,13 +31,13 @@ import type { Client } from "@flow-state-dev/client";
 import { connect } from "../src/lib/connection";
 import { readProject, type ProjectAddress } from "../src/lib/projects";
 import { workstreamReportView } from "@flow-state-dev/workforce/browser";
-import { createLabReader } from "../src/lib/reads";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { LAB_ORG_ID, LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
 import { commitAll, createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
+import { readyHarness } from "../teams/devteam/harness.mts";
 
 const STOREFRONT: ProjectAddress = { visibility: "shared", id: "storefront" };
 const ALICE = LAB_USERS.owner;
@@ -94,7 +94,7 @@ function emModel(turns: string[], prompts: string[]): GeneratorModel {
           turns.length === 1
             ? ISSUES.map((issue) => ({
                 toolName: "createTask",
-                args: { goal: `Build ${issue}.`, assignee: CODER, input: { harnessFeature: { issue, phase: "implement" } } },
+                args: { goal: `Build ${issue}.`, assignee: CODER, input: { mode: "implement", issue } },
               }))
             : [{ toolName: "updateWorkstream", args: { report: REPORT } }];
       }
@@ -167,7 +167,7 @@ describe("the EM files from the workstream it leads", () => {
     lab = await openLab({
       modelResolver: scripted(emTurns, emPrompts),
       stores: inMemoryStores(),
-      harness: stub.slot,
+      harnesses: [readyHarness(stub.slot)],
       runTimeoutMs: 30_000,
       workspace: { root, remotes: { allow: ["file"] } },
       coderWorkerId: CODER,
@@ -193,7 +193,8 @@ describe("the EM files from the workstream it leads", () => {
 
     served = await serveLab(lab.state);
     const client: Client = connect({ userId: ALICE.userId, baseUrl: served.baseUrl, bearerToken: ALICE.bearer });
-    await createLabReader(client).read();
+    // The read the app makes first: the gate's organization read.
+    await createWorkforceClient(client).organization();
     // The session on the projects flow the workstream is opened through, made on its first send.
     const opener = `projects-${ALICE.userId}`;
 
@@ -214,8 +215,8 @@ describe("the EM files from the workstream it leads", () => {
       const rows = (Object.values(await lab!.stored("user", "tasks/")) as Array<Record<string, any>>).filter((r) => r.sealed?.messageRequestId === undefined);
       return rows.length === ISSUES.length && rows.every((r) => r.status === "completed") ? rows : undefined;
     }, "both tasks completed", 60_000);
-    expect(settled.map((r) => r.input.harnessFeature).sort((a, b) => a.issue.localeCompare(b.issue))).toEqual(
-      ISSUES.map((issue) => ({ issue, phase: "implement" })),
+    expect(settled.map((r) => ({ mode: r.input.mode, issue: r.input.issue })).sort((a, b) => a.issue.localeCompare(b.issue))).toEqual(
+      ISSUES.map((issue) => ({ mode: "implement", issue })),
     );
     expect(settled.every((r) => r.assignee === CODER)).toBe(true);
     // The EM was told its workstream's project before it filed, so it never has to guess one.

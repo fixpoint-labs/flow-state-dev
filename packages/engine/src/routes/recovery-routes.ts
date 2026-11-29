@@ -13,6 +13,7 @@ import {
 } from "../execution/request-recovery";
 import {
   callerReachesRequest,
+  unattributedRequestResponse,
   jsonResponse,
   JsonMediaTypeError,
   legacySessionlessResponse,
@@ -25,10 +26,11 @@ import { namesSession } from "../context/record-session";
 import { generateId } from "../utils/generate-id";
 import { tenantMatches } from "../stores/scope-keys";
 import { isRequestPublicReentryAllowed } from "./public-reentry";
-import { SCHEDULED_SOURCE } from "../execution/transport-sources";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import type { RuntimeConfig } from "../runtime-config";
 import { ownResolverVerdict, type InstanceCallerResolver } from "./instance-caller";
+import { principalOwns } from "../context/principal";
+import { isOrgAttributed } from "../context/org-attribution";
 
 type RecoveryRouteContext = {
   registry: FlowRegistry;
@@ -56,20 +58,6 @@ type ContinueRouteContext = RecoveryRouteContext & {
   host: InboundTransportHost;
 };
 
-/**
- * Whether a request record is a dynamic (resolver-produced) scheduled
- * dispatch, per its `metadata.schedule.origin` (falling back to the legacy
- * flat `metadata.origin` for in-flight records enqueued before namespacing —
- * see `request-separator.tsx`'s matching fallback).
- */
-function isDynamicScheduleRecord(record: { source: string; metadata?: Record<string, unknown> }): boolean {
-  if (record.source !== SCHEDULED_SOURCE) return false;
-  const scheduleMeta = (record.metadata?.schedule ?? record.metadata) as
-    | { origin?: unknown }
-    | undefined;
-  return scheduleMeta?.origin === "dynamic";
-}
-
 export async function handleRetryRequest(
   request: Request,
   route: Extract<ParsedFlowRoute, { kind: "retry_request" }>,
@@ -83,6 +71,8 @@ export async function handleRetryRequest(
   ) {
     return unknownRequestResponse(route.requestId);
   }
+  const unattributed = unattributedRequestResponse(originalRecord);
+  if (unattributed !== undefined) return unattributed;
 
   // Only allow retrying interrupted or failed requests
   if (originalRecord.status === "in_progress") {
@@ -208,6 +198,8 @@ export async function handleContinueRequest(
   ) {
     return unknownRequestResponse(route.requestId);
   }
+  const unattributed = unattributedRequestResponse(originalRecord);
+  if (unattributed !== undefined) return unattributed;
 
   const continueFlow = ctx.registry.get(route.flowKind);
   if (continueFlow === undefined || !ownsRecord(continueFlow, originalRecord)) {
@@ -220,19 +212,6 @@ export async function handleContinueRequest(
   // source that is not caller-facing as not found.
   if (!isRequestPublicReentryAllowed(originalRecord, ctx.runtimeConfig.publicReentrySources)) {
     return unknownRequestResponse(route.requestId);
-  }
-
-  // A dynamic schedule's action core is produced at dispatch time by a
-  // resolver and carried only on that original dispatch envelope — unlike a
-  // static schedule, it cannot be re-resolved from `flow.schedules.static`
-  // (see `resolve-action-core.ts`), so `continueRequest` has no core to
-  // re-enter with. The DevTool already hides Continue for these records
-  // (`request-separator.tsx`); reject here too so a direct API client can't
-  // reach the same dead end.
-  if (isDynamicScheduleRecord(originalRecord)) {
-    return jsonResponse(409, {
-      error: `Request "${route.requestId}" is a dynamic scheduled dispatch and cannot be continued — its action core is not persisted for recovery.`
-    });
   }
 
   // A request recorded with no session is history, never run again: a named
@@ -345,17 +324,18 @@ type ListedRecord = OwnedRecord & {
  */
 async function listingAdmits(ctx: ListingRouteContext, row: ListedRecord): Promise<boolean> {
   if (!tenantMatches(row.tenantId ?? undefined, ctx.tenantId)) return false;
+  // A row with no organization at all is a legacy row and is withheld from
+  // everyone (BR-14), on every verdict below: an open app's listing included,
+  // where no principal and no anonymous allow-list would otherwise stop it.
+  if (!isOrgAttributed(row)) return false;
   const own = await ownResolverVerdict(ctx.registry, ctx.callerFor, row);
   if (own !== undefined) return own;
   const callerId = ctx.principal?.userId;
   // Both axes, for the reason BR-8 gives on the addressed routes: one person
   // in two organizations passes the user check while looking at the other
-  // organization's work. A row with no organization at all is a legacy row
-  // and is withheld rather than attributed to the caller (BR-14) —
-  // `row.orgId === callerOrgId` does that by construction, since an
-  // authenticated caller's org is never undefined.
+  // organization's work.
   if (callerId !== undefined) {
-    return row.userId === callerId && row.orgId === ctx.principal?.orgId;
+    return principalOwns(row, { userId: callerId, orgId: ctx.principal?.orgId, tenantId: ctx.tenantId });
   }
   const allowed = ctx.anonymousFlowIds;
   if (allowed === undefined) return true;

@@ -5,7 +5,11 @@
  *
  * A task handed to a worker on it becomes a supervised coding run through the
  * harness the worker's own `WORKER.md` names in `harness:` (the kit's
- * `defaultHarness` when it names none). It builds one `harnessManager` per
+ * `defaultHarness` when it names none). What a task takes is declared on the
+ * flow's `work` entry (`./coding-task-input`): the mode it runs in and the
+ * issue it works on, which the filer writes and the filing check checks, and
+ * the run settings, which only the server writes. A worker's `lock:` refuses a
+ * task that differs on a locked field. It builds one `harnessManager` per
  * harness, and one more that waits for your review, and routes each task by
  * the worker its session runs, so another coding worker is one more
  * `WORKER.md`, never another flow. A harness this machine isn't set up for
@@ -14,8 +18,9 @@
  * Its policy is the kit's config, not code an app copies:
  *
  * - **Review.** A run that committed waits for your review before its task
- *   completes when the worker's `review:` line says so, else when the kit's
- *   `review` does. Either way `goalJudge` reads a run first (`judge`).
+ *   completes when the kit's `review` says so, or the worker's `review:` line
+ *   does; a worker can turn review on, never off. Either way `goalJudge`
+ *   reads a run first (`judge`).
  * - **Pull requests.** A task whose run opened a pull request is done when it
  *   merges, cancelled when it closes unmerged (`pullRequests`, on by default).
  * - **Checks.** A run that changed files is done only when the kit's `checks`
@@ -26,8 +31,8 @@
  *   project, the run works in its checkout, and its checks are the project's.
  * - **Modes.** How a run is told what to do, when it is done and where it
  *   works, by name (`modes`, `defaultMode`): the kit's one `default` mode
- *   unless the app registers its own (`./coder-modes`). The checks wrap
- *   whichever mode runs.
+ *   unless the app registers its own (`./coder-modes`). A task runs the mode
+ *   its checked input names. The checks wrap whichever mode runs.
  * - **Tool approval.** A run asks the user before its tool calls when
  *   `approveTools` is on.
  * - **The app's own worker extension** (`worker`): settings a worker's file
@@ -40,12 +45,12 @@ import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type De
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
+import { assertDispatchEntrySupported } from "@flow-state-dev/orchestration/internal";
 import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
   conversationLedgers,
   filingConversationBoard,
-  taskInputSchema,
   messageReceivedEntry,
   messageReceivedSchema,
   projectChecks,
@@ -60,21 +65,26 @@ import {
   type MessageReceived,
   type WorkerInstallation,
 } from "@flow-state-dev/workforce";
+import { stampMatches } from "@flow-state-dev/workforce/internal";
 import { GIT_TIMEOUT_MS, run as exec, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { codingBrief } from "../coding-brief";
 import { commandCheck, type CommandCheckCommands } from "../command-check";
 import { goalJudge } from "../goal-judge";
-import type { Harness } from "../harness";
+import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { harnessSessionDoor, harnessTalkTurn } from "../session-door";
-import { taskIssueSegment } from "../workspace";
+import { runIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
+import { codingTaskInput, modeProblem, noteRunSettings, taskLockProblem, trustedCodingInput, workerLockSchema } from "./coding-task-input";
+import { isTrackerIssue } from "../issue-spec";
+import type { ReviewReplyPoster } from "../replies";
 
 import { CODER_FLOW } from "../coder-flow-name";
-import { RECORDED_WORK_VIEW } from "../coding-board-ref";
+import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
+import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
 
 export { CODER_FLOW };
@@ -97,9 +107,13 @@ const CHECKS_TIMEOUT_MS = 10 * 60_000;
 export interface CoderFlowOptions {
   /** Where each run works. */
   workspace: WorkspaceHost;
-  /** The harness a worker whose file names none runs on. Absent: such a worker's task is refused. */
+  /**
+   * The harness a worker whose file names none runs on, and the one a coding
+   * task filed from outside any coding run carries. Absent: such a worker's
+   * task is refused, and such a filing carries none.
+   */
   defaultHarness?: string;
-  /** A run that committed waits for your review before its task completes, unless the worker's `review:` line says otherwise. Default false. */
+  /** A run that committed waits for your review before its task completes, whatever the worker's `review:` line says; a worker's `review: true` turns it on alone. Default false. */
   review?: boolean;
   /** A task whose run opened a pull request waits for it to merge or close. Default true. */
   pullRequests?: boolean;
@@ -107,7 +121,7 @@ export interface CoderFlowOptions {
   judge?: boolean;
   /** The commands a run that changed files must pass in its worktree, and how long they may take together. */
   checks?: { readonly commands: readonly string[]; readonly timeoutMs?: number };
-  /** A task works in its session's project: it needs one, runs in its checkout, and runs the project's checks. Default false. */
+  /** A task works in its session's project: it needs one, runs in its checkout, and runs the project's checks. Default false. A mode's own `project` overrides the last two for its runs. */
   project?: boolean;
   /** How long a run's harness may send nothing before the run is stopped and fails. Default 20 minutes. */
   idleTimeoutMs?: number;
@@ -123,6 +137,13 @@ export interface CoderFlowOptions {
    * nothing follows a pull request a run opens.
    */
   onPullRequestRecorded?: (installation: WorkerInstallation) => PullRequestFollower;
+  /**
+   * The poster a run's replies to review comments go through (workforce's
+   * `operatorGitHub(…).reviewReplies`): a run's brief names its reply folder,
+   * and the drafts it writes there are posted, or refused with a line in its
+   * session, when its turn ends. Absent: no folder is named and nothing is posted.
+   */
+  replies?: ReviewReplyPoster;
   /**
    * The ways a run can work, by name. Absent: the kit's one mode, `default`
    * (the coding brief; done when the harness finished). A `default` entry is
@@ -163,10 +184,12 @@ export interface CoderWorkerExtension {
  * refuses a worker's copy that leaves it out. A setting that already takes
  * `undefined` (optional, or with a default) is kept as declared.
  */
-function coderSettingsSchema(ids: readonly string[], own: z.ZodRawShape | undefined) {
+function coderSettingsSchema(ids: readonly string[], modes: readonly string[], own: z.ZodRawShape | undefined) {
   const builtIn = workerConfigSchema().extend({
     harness: z.enum(ids as [string, ...string[]]).optional(),
     review: z.boolean().optional(),
+    // FIX-2878 D3: values a task for this worker must run with, refused by name when it differs.
+    lock: workerLockSchema(ids, modes).optional(),
   });
   if (own === undefined) return builtIn;
   const taken = Object.keys(own).filter((key) => key in builtIn.shape);
@@ -176,7 +199,7 @@ function coderSettingsSchema(ids: readonly string[], own: z.ZodRawShape | undefi
   const buildable = Object.fromEntries(
     Object.entries(own).map(([key, setting]) => [key, setting.safeParse(undefined).success ? setting : setting.optional()]),
   );
-  return builtIn.extend(buildable) as unknown as typeof builtIn;
+  return builtIn.extend(buildable);
 }
 
 /**
@@ -284,7 +307,7 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
   const resolved = resolveCoderModes(options, DEFAULT_MODE, CODER_FLOW);
   return {
     defaultMode: resolved.defaultMode,
-    modes: Object.fromEntries(Object.entries(resolved.modes).map(([name, mode]) => [name, { ...mode, spec: withChecks(mode.spec, options) }])),
+    modes: Object.fromEntries(Object.entries(resolved.modes).map(([name, mode]) => [name, { ...mode, spec: withChecks(mode.spec, { ...options, project: mode.project ?? options.project }) }])),
   };
 }
 
@@ -331,7 +354,13 @@ export function coderWorkerFlow(
     throw new Error(`${CODER_FLOW}: the default harness "${options.defaultHarness}" is not one of ${ids.join(", ")}.`);
   }
   const resolved = codingModes(options);
-  const settingsSchema = coderSettingsSchema(ids, options.worker?.settings);
+  const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
+  const declaration = codingTaskInput({
+    modes: resolved,
+    ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }),
+    harnesses: ids,
+    ...(options.project === true ? { project: true } : {}),
+  });
 
   return workerFlow(
     (installation: WorkerInstallation) => {
@@ -343,8 +372,9 @@ export function coderWorkerFlow(
           : {
               tasks: filed.tasks,
               runOf: (task: Task) => {
-                const mode = runModeOfTask(task.input, resolved);
-                return mode === undefined ? undefined : { issue: taskIssueSegment(task.id), mode };
+                const mode = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
+                // Keyed as the manager keys it: a follow-up by its root.
+                return mode === undefined ? undefined : { issue: runIssueSegment(task, (id) => filed.tasks.get(id)), mode };
               },
             };
       };
@@ -357,7 +387,7 @@ export function coderWorkerFlow(
         const name = `${CODER_FLOW}-${id}${modeName === KIT_MODE ? "" : `-${modeName}`}${reviewChanges ? "-reviewed" : ""}`;
         const mode = resolved.modes[modeName]!;
         const workspace = mode.workspace ?? options.workspace;
-        return harnessManager({
+        const built = harnessManager({
           name,
           ledgers: conversationLedgers,
           tenant: undefined,
@@ -369,12 +399,24 @@ export function coderWorkerFlow(
           ...(options.branchPrefix === undefined ? {} : { branchPrefix: options.branchPrefix }),
           harness: harness.agent,
           reviewChanges,
+          // The task's own `issue`, which the filing check validated; a stored row's plain field that isn't
+          // a tracker issue is a filer's word, as it was before tasks declared their input (BP-030).
+          trackerIssueOf: (input: unknown) => {
+            const issue = (input as { issue?: unknown } | null | undefined)?.issue;
+            return isTrackerIssue(issue) ? issue : undefined;
+          },
           ...(options.judge === false ? {} : { judge: goalJudge({ name: `${name}-judge` }) }),
           awaitPullRequests: options.pullRequests !== false,
           ...(follower === undefined ? {} : { onPullRequestRecorded: follower }),
+          ...(options.replies === undefined ? {} : { replies: options.replies }),
           ...(options.approveTools === true ? { approveTools: true } : {}),
-          ...(options.project === true ? { uses: [projectWorkspaceCapability] } : {}),
-        } as never) as unknown as BlockDefinition<any, any>;
+          // A mode may work in its task's project when the kit doesn't, or not when it does.
+          ...((mode.project ?? options.project) === true ? { uses: [projectWorkspaceCapability] } : {}),
+        });
+        // The claim gate shares a task's child session between tasks, so a harness that authors
+        // session state beneath `work` would corrupt another task's: refused here, at start, naming the entry.
+        assertDispatchEntrySupported({ name: CODER_FLOW, target: "work", block: built });
+        return built;
       };
       const modeNames = Object.keys(resolved.modes);
       /**
@@ -389,8 +431,8 @@ export function coderWorkerFlow(
           name: `${CODER_FLOW}-${id}-by-mode${reviewChanges ? "-reviewed" : ""}`,
           inputSchema: taskWorkerInputSchema.passthrough(),
           routes: Object.values(managers),
-          execute: (task: { input?: unknown }) => managers[modeOfTask(task.input, resolved)]!,
-        } as never) as BlockDefinition<any, any>;
+          execute: (task) => managers[modeOfTask(task.input, resolved)]!,
+        });
       };
       const built = Object.fromEntries(
         Object.entries(harnesses).map(([id, harness]) => [
@@ -413,25 +455,57 @@ export function coderWorkerFlow(
         if (id === undefined || found === undefined) {
           throw new Error(`worker "${worker.id}" names no \`harness:\` in its WORKER.md, and the harness kit sets no \`defaultHarness\`.`);
         }
-        const review = (worker.config.review as boolean | undefined) ?? options.review === true;
-        return { ...found, id, manager: review ? found.reviewed : found.manager };
+        // The kit's review is a floor: a worker's `review:` can turn it on, never off, so a worker anyone
+        // can hire never settles a change no user saw.
+        const review = options.review === true || worker.config.review === true;
+        return { ...found, id, manager: review ? found.reviewed : found.manager, worker };
       };
-      /** Route by the session's worker; a run that starts work first asks whether its harness can run here. */
-      const byHarness = (name: string, inputSchema: unknown, pick: (b: Built) => unknown, ready: boolean) =>
+      /**
+       * Route by the session's worker; a run that starts work first checks the mode its task's checked
+       * input names, then asks whether its harness can run here. The harness chosen is noted for the
+       * request, so a task its coding session files carries it.
+       */
+      const byHarness = (name: string, inputSchema: z.ZodTypeAny, pick: (b: Built) => BlockDefinition<any, any>, ready: boolean) =>
         router({
           name,
           inputSchema,
           routes: [...new Set(Object.values(built).flatMap((b) => [pick(b), pick({ ...b, manager: b.reviewed })]))],
           resources: installation.resources,
-          execute: async (_input: unknown, ctx: never) => {
+          execute: async (input, ctx) => {
+            const task = ((input as { input?: unknown }).input ?? {}) as Record<string, unknown>;
+            if (ready) {
+              // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
+              const problem = modeProblem(task, resolved);
+              if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
+            }
             const chosen = await harnessOf(ctx);
             if (ready) {
+              // And the worker's lock, read as this claim resolves the worker: one set after the filing refuses it here.
+              const locked = taskLockProblem(chosen.worker, task, { modes: resolved, harnesses: ids, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
+              if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
               const missing = await refusal(chosen.id);
               if (missing !== undefined) throw new Error(missing);
             }
+            noteRunSettings((ctx as { session: object }).session, { harness: chosen.id });
             return pick(chosen);
           },
-        } as never) as BlockDefinition<any, any>;
+        });
+      /**
+       * The task as a coding route reads it: its input as stored, trusted as far as the row's stamp
+       * says (`trustedCodingInput`). The row is read from the board the claim names, never from the
+       * input the route was handed, so a field a filer wrote on a row the check never stamped decides nothing.
+       */
+      const trusted = (name: string, block: BlockDefinition<any, any>) =>
+        sequencer({ name, inputSchema: taskWorkerInputSchema.passthrough() }).step(
+          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; partition?: string } }, ctx: never) => {
+            const claim = task.claim;
+            const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.partition, task.taskId);
+            const stored = ledger?.get(task.taskId);
+            const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
+            return { ...task, input: trustedCodingInput((task.input ?? {}) as Record<string, unknown>, stamped, resolved) };
+          },
+          block,
+        ) as BlockDefinition<any, any>;
       const anyDoor = Object.values(built)[0]!.door;
       // The app's documents meet the installation's by the flow-build rule: a shared accessor must be the same resource.
       const flowResources = mergeDeclaredResources(options.worker?.resources, { ...installation.resources, ...workerMessagesResources });
@@ -448,8 +522,8 @@ export function coderWorkerFlow(
         // Optional only so the shared copy, which carries no worker's settings, can be built.
         configSchema: settingsSchema,
         session: installation.session(),
-        // FIX-2725: a run's plan and pull requests, read in its own session.
-        views: { [RECORDED_WORK_VIEW]: recordedWorkView() },
+        // FIX-2725: a run's plan and pull requests; FIX-2796: what it changed, a file's patch at a time. Both read in its own session.
+        views: { [RECORDED_WORK_VIEW]: recordedWorkView(), [RUN_CHANGES_VIEW]: harnessRunChangesView({ name: CODER_FLOW, board }) },
         resources: flowResources,
         actions: {
           ...appActions,
@@ -461,8 +535,8 @@ export function coderWorkerFlow(
               inputSchema: z.object({}),
               outputSchema: z.object({ harness: z.string() }),
               resources: installation.resources,
-              execute: async (_input: unknown, ctx: never) => ({ harness: (await harnessOf(ctx)).id }),
-            } as never),
+              execute: async (_input, ctx) => ({ harness: (await harnessOf(ctx)).id }),
+            }),
           },
         },
         internal: {
@@ -477,9 +551,11 @@ export function coderWorkerFlow(
               ),
             }),
             // The turn a steer or a delivered message owes a task it woke from its pull-request wait.
+            // The steer hands the row as stored: its input is read as the claim reads it, so it runs in the mode
+            // the claim ran it in, never by a field on its raw input (FIX-2878).
             onTaskSteered: steerTurnEntry({
               name: `${CODER_FLOW}-steer-turn`,
-              block: byHarness(`${CODER_FLOW}-steer`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true),
+              block: trusted(`${CODER_FLOW}-steer-read`, byHarness(`${CODER_FLOW}-steer`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
             }),
           },
         },
@@ -487,13 +563,14 @@ export function coderWorkerFlow(
           actions: {
             work: workerTaskEntry({
               name: `${CODER_FLOW}-work`,
-              block: byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true),
-              // A task for a coder works in a project's files: one filed with none to work in is refused at filing (FIX-2894).
-              ...(options.project === true ? { inputSchema: taskInputSchema(z.record(z.string(), z.unknown()), { project: "required" }) } : {}),
+              block: trusted(`${CODER_FLOW}-work-read`, byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
+              // What a coding task takes (FIX-2878): its mode and issue, the run settings the server fills, and,
+              // with `project`, a project to work in, refused at filing when it has none (FIX-2894).
+              inputSchema: declaration,
             }),
           },
         },
-      } as never), options.worker?.settings);
+      }), options.worker?.settings);
     },
     // Each coding worker's `harness:` rides on its roster row, so a task line can name it.
     { roles: ["contributor"], showSettings: ["harness"] },
