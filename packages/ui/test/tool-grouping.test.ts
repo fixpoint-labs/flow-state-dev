@@ -100,6 +100,13 @@ describe("knownToolVerbs", () => {
     expect(knownToolVerbs("private-token")).toBeUndefined();
   });
 
+  it("names a Workforce coordinator's own tools, so its answering line and step labels never fall back to a bare tool name", () => {
+    const tools = ["retryTask", "hire", "fire", "listRoutines", "saveRoutine", "pauseRoutine", "deleteRoutine", "setGitHubReviewers", "listDelegates", "addDelegate", "removeDelegate", "setFallback"];
+    for (const tool of tools) expect(knownToolVerbs(tool), tool).toBeDefined();
+    expect(knownToolVerbs("retryTask")?.present).toBe("retrying a task");
+    expect(composeToolGroupLabel(["hire", "saveRoutine"])).toBe("Hired a teammate and saved a routine");
+  });
+
   it("gives every entry a phrase for a call under way", () => {
     for (const [tool, verbs] of Object.entries(TOOL_VERB_MAP)) {
       expect(verbs.present, tool).toMatch(/^[a-z]+ing\b/);

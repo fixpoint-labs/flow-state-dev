@@ -21,7 +21,7 @@
  * `working-tree.ts`, never through git's filters.
  */
 import { z } from "zod";
-import { checkoutGit as git } from "./safe-git";
+import { checkoutGit as git, isolatedMergeTree } from "./safe-git";
 import { countLines, workingChanges, workingPatch, type WorkingChange } from "./working-tree";
 
 /** The most commit subjects reported for one run. */
@@ -86,6 +86,65 @@ export async function effectiveCut(cwd: string, cut: string | null, tip: string 
     return cut;
   } catch {
     return tip;
+  }
+}
+
+/**
+ * The base commit a session turn merged in: the newest commit of the base
+ * branch's tip now (`tip`, as the host fetched it) that the turn's `head` has
+ * and its start (`base`) didn't. `null` when the turn brought in none of the
+ * base's commits, and for a tip that already has `head` in its history (a
+ * turn that pushed its own work to the base), one git can't read in `cwd`, or
+ * none. Read at the turn's end and kept on its record, so a later read of the
+ * turn's changes doesn't depend on where the base has moved since.
+ *
+ * Work the turn itself pushed to the base before its last commit is the
+ * base's by then, and reads as such: git can't tell it from anyone else's
+ * commit on the base, and a pull request from the branch wouldn't show it
+ * either, as {@link effectiveCut} reads a board run.
+ */
+export async function mergedBaseOf(cwd: string, base: string, head: string, tip: string | null): Promise<string | null> {
+  if (tip === null) return null;
+  try {
+    // A tip that already has the turn's head would read its work as none (the guard `effectiveCut` keeps for a board run).
+    if (await isAncestor(cwd, head, tip)) return null;
+    const merged = (await git(cwd, ["merge-base", head, tip])).trim();
+    if (merged === "" || (await isAncestor(cwd, merged, base))) return null;
+    return merged;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a session turn's diff starts when it merged the base in
+ * ({@link mergedBaseOf}): its start with that base commit merged into it, so
+ * the base's changes the merge brought are not read as the turn's. A start the
+ * base commit already descends from (a fast-forward) is that commit itself;
+ * otherwise git merges the two trees without touching any ref, and a merge
+ * with conflicts keeps the start, so the turn reads as more than its own work
+ * and never less.
+ */
+export async function turnDiffStart(cwd: string, base: string, mergedBase: string | null): Promise<string> {
+  if (mergedBase === null) return base;
+  try {
+    if (await isAncestor(cwd, base, mergedBase)) return mergedBase;
+    const [tree] = (await isolatedMergeTree(cwd, base, mergedBase)).split("\n");
+    return tree?.trim() || base;
+  } catch {
+    return base;
+  }
+}
+
+/** Whether `ancestor` is in `of`'s history (or is it). Rejects when git can't read either. */
+async function isAncestor(cwd: string, ancestor: string, of: string): Promise<boolean> {
+  try {
+    await git(cwd, ["merge-base", "--is-ancestor", ancestor, of]);
+    return true;
+  } catch (error) {
+    // Exit 1 is "no"; anything else is a read that failed.
+    if ((error as { code?: unknown }).code === 1) return false;
+    throw error;
   }
 }
 
@@ -239,6 +298,12 @@ export interface RunDiffOptions {
    */
   exactBase?: boolean;
   /**
+   * With `exactBase`, the commit or tree the diff starts at instead of the
+   * base ({@link turnDiffStart}). The base is still what the read is verified
+   * against.
+   */
+  from?: string;
+  /**
    * Read the working tree too: tracked files edited since the last commit and
    * new files git doesn't ignore, each marked `uncommitted`. For a run still
    * working; a review reads what was committed. Ignored with `head`.
@@ -296,8 +361,8 @@ const UNVERIFIED_DIFF: RunDiff = { files: [], fileCount: 0, added: 0, removed: 0
  * The commit a run's diff starts at: where `head` and the base last met, so a
  * base that moved on after the branch was cut adds nothing to the run's diff.
  */
-async function diffStart(cwd: string, head: string, bases: string[], exactBase = false): Promise<string> {
-  if (exactBase) return bases[0]!;
+async function diffStart(cwd: string, head: string, bases: string[], exactBase = false, from?: string): Promise<string> {
+  if (exactBase) return from ?? bases[0]!;
   return (await git(cwd, ["merge-base", head, ...bases])).trim();
 }
 
@@ -337,7 +402,7 @@ export async function readRunDiff(
   const bases = await resolveBases(cwd, baseRef, baseCommit);
   if (bases.length === 0) return UNVERIFIED_DIFF;
   try {
-    const start = await diffStart(cwd, head, bases, options.exactBase);
+    const start = await diffStart(cwd, head, bases, options.exactBase, options.from);
     const all: RunDiffFile[] = [];
     if (uncommitted) all.push(...(await workingFiles(cwd, await workingChanges(cwd, start))));
     else {
@@ -390,7 +455,7 @@ export async function readRunFilePatch(
   let changed: boolean;
   let read: RunFilePatch;
   try {
-    const start = await diffStart(cwd, head, bases, options.exactBase);
+    const start = await diffStart(cwd, head, bases, options.exactBase, options.from);
     // The run's own file list, exactly as the diff read lists it: the path must be one of them.
     const working = uncommitted ? (await workingChanges(cwd, start)).find((change) => change.path === path) : undefined;
     changed = uncommitted ? working !== undefined : (await committedPaths(cwd, start, head)).includes(path);

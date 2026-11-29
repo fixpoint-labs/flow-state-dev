@@ -32,8 +32,9 @@
  * all four.
  */
 
-import { devNull } from "node:os";
-import { dirname } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { devNull, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { run, runBytes } from "@flow-state-dev/workspace";
 
 /** The wall clock for one git read. */
@@ -156,5 +157,39 @@ export async function scratchDiff(root: string, args: readonly string[], onLine?
     const failed = error as { code?: unknown; stdout?: unknown };
     if (failed.code === 1) return typeof failed.stdout === "string" ? failed.stdout : "";
     throw error;
+  }
+}
+
+/**
+ * `git merge-tree --write-tree ours theirs`, run against `cwd`'s objects but
+ * none of its config, attributes or hooks, nor the person's or the system's
+ * config. A run shares its checkout's `.git` and can name a merge driver or a
+ * filter there; the merge would run that program, and its output would be the
+ * start a turn's diff is read from. Here git sees an empty repository of its
+ * own whose objects are the checkout's, so only git's built-in merge runs: a
+ * driver an in-tree `.gitattributes` names has no command, and a conflict
+ * fails the merge, as it would anyway. The merged tree is written into the
+ * checkout's objects, where the diff reads it.
+ */
+export async function isolatedMergeTree(cwd: string, ours: string, theirs: string): Promise<string> {
+  const common = (await checkoutGit(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+  const empty = await mkdtemp(join(tmpdir(), "hm-merge-tree-"));
+  const env = {
+    ...SAFE_ENV,
+    GIT_CONFIG_COUNT: "0",
+    GIT_OBJECT_DIRECTORY: join(common, "objects"),
+  };
+  try {
+    // No template, so no hooks either.
+    await run("git", ["init", "--bare", "--quiet", "--template=", empty], { cwd: empty, timeoutMs: GIT_READ_TIMEOUT_MS, env });
+    return (
+      await run("git", [...TRUE_HISTORY.args, ...NO_COMMANDS.args, "merge-tree", "--write-tree", ours, theirs], {
+        cwd: empty,
+        timeoutMs: GIT_READ_TIMEOUT_MS,
+        env: { ...env, GIT_DIR: empty },
+      })
+    ).stdout;
+  } finally {
+    await rm(empty, { recursive: true, force: true });
   }
 }
