@@ -42,7 +42,6 @@ describe("the steers a stopped request gives back", () => {
     ]);
   });
 
-
   it("taken before the request was recorded, are only the ones its own read names: another request's steer stays taken", () => {
     const task = { attempts: 1, steers: [steer("a", "step:req_1"), steer("b", "step:req_10"), steer("c", undefined)] };
     const back = untakenBy(task as never, "req_1") as typeof task;

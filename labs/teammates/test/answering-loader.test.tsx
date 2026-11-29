@@ -84,7 +84,7 @@ describe("the answering bubble's loader", () => {
     expect(loader()?.getAttribute("aria-hidden")).toBe("true");
     expect(bubble()?.firstElementChild).toBe(loader());
     // The words still say who is answering; the loader adds none.
-    expect(bubble()?.textContent).toBe("Lead · reading a file…");
+    expect(bubble()?.textContent).toBe("Lead · reading a file");
 
     // Answer text starts (the bubble goes), then a later step brings it back: the same loader.
     act(() => show({ ...turn, lines: linesOf([read, message("a", "r1", "assistant", "Looking", "in_progress")]) }));
@@ -101,7 +101,7 @@ describe("the answering bubble's loader", () => {
 
   it("gives way to the highlighter while the turn waits on you", () => {
     const { bubble, loader } = shown({ lines: linesOf([parked("read", "r1", "readProjectSource")]), running: true, stopping: false, backgroundRunning: 0 });
-    expect(bubble()?.textContent).toBe("Lead · waiting on you…");
+    expect(bubble()?.textContent).toBe("Lead · waiting on you");
     expect(loader()).toBeNull();
   });
 
