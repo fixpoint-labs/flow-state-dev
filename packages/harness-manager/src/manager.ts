@@ -3714,7 +3714,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   /**
    * The level this turn's run is fed: the narrowest of the place's level (as
    * its provision recorded it; a record from before levels reads as none), the
-   * harness value's own, and the turn's ask: read-only on the turn a person's
+   * harness value's own, and the turn's ask: read-only on the turn a user's
    * words woke after its pull requests merged or closed, as the wake found and
    * the run record keeps for a retry; full on every other turn, which narrows
    * nothing. `undefined` feeds the harness nothing: its own options.

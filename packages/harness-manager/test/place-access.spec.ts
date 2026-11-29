@@ -23,7 +23,7 @@ async function filed(options: Parameters<typeof claimHost>[0]): Promise<Lab> {
   return lab;
 }
 const attempt = async (lab: Lab) => (await lab.runAttempt(CONVERSATIONS, "t1", "conv-a")).result as { error?: unknown; items?: unknown[] };
-const row = (lab: Lab) => lab.row(CONVERSATIONS, "t1", "conv-a");
+const taskOf = (lab: Lab) => lab.row(CONVERSATIONS, "t1", "conv-a");
 const gitIn = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const said = (result: { items?: unknown[] }) => JSON.stringify(result.items ?? []);
 
@@ -60,7 +60,7 @@ describe("the level a coding run is fed", () => {
     const lab = await filed({ mode: "claim", access: "contained", enforcesAccess: ["read-only", "full"], manager: { harnessLabel: "Stub" } });
     const result = await attempt(lab);
     expect(lab.seen).toHaveLength(0);
-    const settled = await row(lab);
+    const settled = await taskOf(lab);
     expect(settled.status).not.toBe("pending");
     const why = `${messageOf(result.error)} ${said(result)} ${JSON.stringify(settled)}`;
     expect(why).toContain("contained");
@@ -80,7 +80,7 @@ describe("a contained coding run's turn", () => {
     expect(gitIn(cwd, "show", "HEAD:inside.txt")).toBe("made by the run");
     expect(gitIn(cwd, "log", "-1", "--format=%B")).toContain("t1");
     expect(gitIn(cwd, "status", "--porcelain")).toBe("");
-    const settled = await row(lab);
+    const settled = await taskOf(lab);
     expect(settled.status).toBe("completed");
     expect(settled.output).toMatchObject({ commits: 1 });
   }, 60_000);
@@ -109,7 +109,7 @@ describe("a contained coding run's turn", () => {
     });
     const result = await attempt(lab);
     expect(() => gitIn(other, "rev-parse", "HEAD")).toThrow();
-    const settled = await row(lab);
+    const settled = await taskOf(lab);
     expect(settled.status).not.toBe("completed");
     expect(`${messageOf(result.error)} ${said(result)} ${JSON.stringify(settled)}`).toMatch(/git directory/);
   }, 60_000);

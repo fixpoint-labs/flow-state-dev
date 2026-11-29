@@ -124,7 +124,7 @@ describe("a contained Claude Code run", () => {
     const options = await optionsFor("contained", { ...WIDE, cwd: () => root });
     expect(options.settingSources).toEqual([]);
     expect(options.disallowedTools).toEqual(expect.arrayContaining(["WebFetch", "EnterWorktree", "ExitWorktree"]));
-    // The host's approval seam stays: under contained a person may still approve a call.
+    // The host's approval seam stays: under contained a user may still approve a call.
     expect(options.canUseTool).toBeTypeOf("function");
   });
 
