@@ -114,7 +114,7 @@ if (legs.has("cc")) {
   const sdk = await import(
     pathToFileURL(join(realpathSync(join(repo, "packages/claude-code/node_modules/@anthropic-ai/claude-agent-sdk")), "sdk.mjs")).href
   );
-  const { claudeCodeContainmentSandbox } = await import(join(repo, "packages/claude-code/src/sdk/workspace.ts"));
+  const { claudeCodeContainmentSandbox } = await import(join(repo, "packages/claude-code/src/sdk/access.ts"));
   const key = process.env.ANTHROPIC_API_KEY ?? process.env.MY_ANTHROPIC_API_KEY;
   // The file tools' fence: a PreToolUse callback that refuses a write whose target is
   // outside the place. A callback hook still runs with `disableAllHooks` (probed).
