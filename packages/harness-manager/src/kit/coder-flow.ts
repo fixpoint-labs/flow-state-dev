@@ -330,7 +330,7 @@ export type FrozenForTask = { readonly id: string; readonly followUpOf?: string;
  * chain's run, take what an earlier task of its chain froze, and then only under its own mode
  * (`ownMode`).
  */
-export async function frozenRunSettingsFor(
+async function frozenRunSettingsFor(
   ctx: CollectionHoldingContext,
   resolved: ResolvedModes,
   board: { readonly collectionId: string; readonly partition: string | undefined; readonly lookup: (id: string) => Task | undefined },
