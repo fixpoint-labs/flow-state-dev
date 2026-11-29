@@ -43,7 +43,7 @@ const workspace: HarnessSessionWorkspace = {
       ...(setup === undefined ? {} : { setup }),
       ...(request?.onSetup === undefined ? {} : { onSetup: request.onSetup }),
     });
-    return { path: made.path, ...(made.setup === undefined ? {} : { setup: made.setup }) };
+    return { path: made.path, access: made.access, ...(made.setup === undefined ? {} : { setup: made.setup }) };
   },
   locate: (place) => locateSessionWorktree(repository(), place),
   // What the host runs in the worktree, named with its address in each turn's brief.

@@ -25,6 +25,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { localRepoWorkspaceHost, type HostProcess, type PlaceSetup, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import { readHarnessCommands, readHarnessLiveUser } from "./harness-workspace";
 
 /** The environment the root is derived from. */
@@ -49,6 +50,8 @@ export interface SessionWorktree {
   readonly branch: string;
   /** What the setup command came to, when this provision ran it: only on the worktree's first turn. */
   readonly setup?: PlaceSetup;
+  /** How far a run in the worktree reaches, as the place records it: `full`, since Kitchen Sink confines no run. */
+  readonly access: HarnessAccess | null;
 }
 
 /** What one provision is handed beyond the place. */
@@ -157,6 +160,7 @@ export async function provisionSessionWorktree(
   return {
     path: realpathSync(provisioned.cwd),
     branch: provisioned.repo?.branch ?? branch,
+    access: provisioned.access ?? null,
     ...(provisioned.setup === undefined ? {} : { setup: provisioned.setup }),
   };
 }
@@ -194,7 +198,10 @@ export async function sessionPullRequestRepository(
   return await hostFor(repository, env).pullRequestRepository?.({ cwd: locateSessionWorktree(repository, place, env), baseRef: "HEAD" });
 }
 
-/** The host for one repository. The repository is the operator's allowance; no remote is reached. */
+/**
+ * The host for one repository. The repository is the operator's allowance; no remote is reached.
+ * Its places are `full`: Kitchen Sink confines no run, so each harness runs with its own sandbox off.
+ */
 function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
   const repo = realpathSync(repository);
   const { serve } = readHarnessCommands(env);
@@ -202,6 +209,7 @@ function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
     root: worktreeRoot(repo, env),
     repo,
     baseRef: "HEAD",
+    access: "full",
     ...(setup === undefined ? {} : { setup }),
     ...(serve === undefined ? {} : { processes: { dev: serve } }),
   });
