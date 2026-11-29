@@ -476,7 +476,7 @@ describe("handleAbortRequest", () => {
     })({ id: "chat" });
     const record = (tenantId: string | undefined, at: number): RequestRecord =>
       createInitialRequestRecord(
-        { requestId: REUSED, flowKind: "chat", flowId: "chat", actionName: "run", userId: "user_1", tenantId },
+        { requestId: REUSED, flowKind: "chat", flowId: "chat", actionName: "run", userId: "user_1", orgId: DEFAULT_ORG_ID, tenantId },
         at
       );
 
@@ -1899,6 +1899,7 @@ describe("handleAbortRequest — conditional write", () => {
         flowKind: "cond-flow",
         actionName: "run",
         userId: "u_cond",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status,
         startedAtMs: now

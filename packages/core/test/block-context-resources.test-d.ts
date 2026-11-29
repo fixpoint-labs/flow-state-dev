@@ -17,7 +17,7 @@ import { expectTypeOf } from "vitest";
 import { z } from "zod";
 import { defineProjectedResourceCollection, defineResource, defineResourceCollection, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core";
-import type { AnyResourceRef, ProjectedResourceCollectionRef, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
+import type { AnyResourceRef, NamedSessionResourceRef, ProjectedResourceCollectionRef, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 
 const notes = defineResource({ scope: "session", stateSchema: z.object({ count: z.number() }) });
 const skills = defineResourceCollection({
@@ -148,8 +148,10 @@ handler({
 });
 
 /**
- * `ctx.resources.at({ session })` reaches only the session-scoped, stored
- * collections: anything else throws at runtime, so it must not compile.
+ * `ctx.resources.at({ session })` reaches the session-scoped, stored
+ * collections and the single resources, a single one through an async handle:
+ * anything else throws at runtime, so it must not compile. Its state is no
+ * property there, since every read waits on that session's admission.
  */
 const prefs = defineResourceCollection({ pattern: "prefs/*", scope: "user", stateSchema: z.object({ theme: z.string() }) });
 handler({
@@ -161,14 +163,17 @@ handler({
     readsAnyCtx(ctx);
     const theirs = ctx.resources.at({ session: "s2" });
     expectTypeOf(theirs.skills.list).returns.resolves.items.toHaveProperty("state");
-    // @ts-expect-error a single resource can't be reached in another session.
+    expectTypeOf(theirs.notes).toEqualTypeOf<NamedSessionResourceRef<{ count: number }>>();
+    expectTypeOf(theirs.notes.readState).returns.resolves.toEqualTypeOf<Readonly<{ count: number }>>();
+    expectTypeOf(theirs.get("notes")).toEqualTypeOf<NamedSessionResourceRef<{ count: number }>>();
+    // @ts-expect-error another session's single resource has no synchronous state.
     void theirs.notes.state;
-    // @ts-expect-error a user-scoped collection is no one session's copy.
+    // @ts-expect-error a user-scoped collection belongs to no one session.
     void theirs.prefs.list;
     // @ts-expect-error a projected collection can't be reached in another session.
     void theirs.portfolio.get;
     // @ts-expect-error `get` names only what `at` reaches.
-    theirs.get("notes");
+    theirs.get("prefs");
     // @ts-expect-error another session's resources have no read across sessions: its owner is the caller's either way.
     void theirs.acrossSessions;
     // The run's own registry reads across its owner's sessions, by the collections `at` reaches.
