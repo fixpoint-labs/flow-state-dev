@@ -102,7 +102,7 @@ export type { CheckoutSnapshot } from "./worktrees";
 export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullRequest, WorktreeRecording, WorktreeResourceState, WorktreeStatus } from "./worktrees";
 export { acquireLock, refreshLock, releaseLock, sleep, tryAcquireLock } from "./lock";
 export { privateTempRoot } from "./private-temp";
-export { signalProcessGroup, STOP_GRACE_MS, stopProcessGroups } from "./process-group";
+export { stopProcessGroups } from "./process-group";
 export { declaredProcesses } from "./processes";
 export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";

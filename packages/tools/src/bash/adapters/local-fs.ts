@@ -31,7 +31,8 @@ import { spawn } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import path from "node:path";
-import { signalProcessGroup, stopProcessGroups } from "@flow-state-dev/workspace";
+import { stopProcessGroups } from "@flow-state-dev/workspace";
+import { signalProcessGroup } from "@flow-state-dev/workspace/internal";
 import type { Sandbox, CommandResult } from "../types";
 import {
   assertCommandWithinWorkspace,
