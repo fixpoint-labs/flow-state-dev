@@ -1,6 +1,6 @@
 /**
  * `narrowestAccess` — the one place a run's level is composed: the place's
- * level, narrowed by every ask beside it. A run only narrows its place: an ask
+ * level, narrowed by every request beside it. A run only narrows its place: a request
  * of `full` narrows nothing, so only the place names `full`.
  */
 import { describe, expect, it } from "vitest";
@@ -26,7 +26,7 @@ describe("narrowestAccess", () => {
     expect(narrowestAccess("full", "full")).toBe("full");
   });
 
-  it("never widens: an ask of full on a place that set nothing feeds nothing", () => {
+  it("never widens: a request for full on a place that set nothing feeds nothing", () => {
     // The manager answers full on every turn that isn't read-only. Read as a
     // widening it would hand every Codex run danger-full-access.
     expect(narrowestAccess(undefined, "full")).toBeUndefined();
@@ -34,7 +34,7 @@ describe("narrowestAccess", () => {
     expect(narrowestAccess("contained", "full")).toBe("contained");
   });
 
-  it("narrows a place that set nothing by an ask below full", () => {
+  it("narrows a place that set nothing by a request below full", () => {
     expect(narrowestAccess(undefined, "contained")).toBe("contained");
     expect(narrowestAccess(undefined, "contained", "full")).toBe("contained");
     expect(narrowestAccess(undefined, "full", "read-only")).toBe("read-only");

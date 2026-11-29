@@ -362,15 +362,15 @@ export const HARNESS_ACCESS_LEVELS: readonly HarnessAccess[] = ["read-only", "co
 
 // FIX-2997.
 /**
- * The level a run is fed: the place's level, narrowed by each ask beside it
+ * The level a run is fed: the place's level, narrowed by each request beside it
  * (a harness value's own level, a turn's). The narrowest wins, `read-only`
- * below `contained` below `full`. An ask only narrows: an ask of `"full"`
+ * below `contained` below `full`. A request only narrows: a request for `"full"`
  * narrows nothing, so only the place names `full`. Unset inputs are ignored,
  * and with nothing set the answer is `undefined`: feed the harness nothing,
  * and it runs its own options.
  *
  * @param place The level the run's place sets, if any.
- * @param asks Narrower asks; `undefined` and `"full"` change nothing.
+ * @param asks Narrower requests; `undefined` and `"full"` change nothing.
  */
 export function narrowestAccess(
   place: HarnessAccess | null | undefined,
