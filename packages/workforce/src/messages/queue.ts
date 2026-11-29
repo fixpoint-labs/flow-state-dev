@@ -94,7 +94,7 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
 
 // FIX-3008.
 /**
- * End the stop the running task session's task is parked on for a person
+ * End the stop the running task session's task is parked on for the user
  * when message `row` is the close that stop names (`row.closes`, a followed
  * pull request's merge or close; the stop's `source.closedBy`, a review of
  * work on that pull request). The task goes on: its run reads the stop ended

@@ -210,7 +210,7 @@ export function messageReceivedEntry(options: {
       // wait, as the sender's words, and the task's owed turn reads it. Only the item an app
       // draws lands here: no turn of this session runs on it.
       // FIX-3008: the close of a pull request a task's review stop names ends that stop, and the
-      // run reads the pull request; queued behind the stop instead, it would wait for a person forever.
+      // run reads the pull request; queued behind the stop instead, it would wait for the user forever.
       if ((await answerExternalWait(ctx, row)) || (await releaseStopOnClose(ctx, row))) {
         const emit = storedEmitters(ctx);
         await emit.data(

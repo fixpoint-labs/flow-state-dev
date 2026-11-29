@@ -3,7 +3,7 @@
  * A followed pull request's close ends a task's stop that names it.
  *
  * Why it matters: a coding task's review of work already on a pull request is
- * a stop for a person. A message to a task held on one queues behind it until
+ * a stop for the user. A message to a task held on one queues behind it until
  * someone answers, so the pull request's merge never reached the review, and
  * the task sat "waiting on you" after the work had landed. A close that names
  * the pull request the stop names now ends the stop, without cancelling the
@@ -99,7 +99,7 @@ describe("a pull request's close delivered to a task session", () => {
     expect(resumes).toEqual([]);
   });
 
-  // BP-030: a stop mirrored before stops named their events names none, and waits for a person as before.
+  // BP-030: a stop mirrored before stops named their events names none, and waits for the user as before.
   it("leaves a stored stop that names no events to the queue", async () => {
     heldOnReview();
     const { ctx, resumes } = context();

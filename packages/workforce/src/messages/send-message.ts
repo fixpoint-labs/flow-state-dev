@@ -462,7 +462,7 @@ interface Resolved {
   readonly addressed: Pick<WorkerMessageResourceState, "addressedBy" | "toTask">;
   /** A service's forward: the mark the message carries. */
   readonly forward?: WorkerMessageResourceState["forward"];
-  /** A service's close of a thread a subscription names what it closes for: the mark the message carries. */
+  /** What a subscription's close ends: the mark the message carries. */
   readonly closes?: WorkerMessageResourceState["closes"];
 }
 
