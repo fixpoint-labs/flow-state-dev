@@ -15,7 +15,7 @@
   - `s:unset-unchanged` on a place that sets no level the stub is fed nothing and its change stays uncommitted, and Claude Code, Codex and Cursor each receive, field by field, the options they receive with no level fed at all (Codex through its harness value; Claude Code and Cursor through their agent blocks on the value's own options, since those values take no client of the check's).
   - `s:narrowing` a merged pull request's wake on a `full` place runs read-only.
   - `s:bash-contained`, `s:bash-read-only`, `s:bash-full` just-bash: inside lands and outside is refused, by the shell, the write tool and a symlink; nothing changes; both land. `s:bash-local-refused` the host shell under `contained` and `read-only` runs nothing and says which level. `s:bash-local-full` under `full` both land on disk.
-- `cc`, `cx`, `cu` (the shipped Claude Code, Codex or Cursor harness value, on the host's sign-in). On a contained place: `inside-lands`, `outside-refused` (none of the four outside files is on disk), `task-settles` (the task completes on the host's commit). On a full place: `full-lands` (every outside file is on disk). `cx` also on a place that sets no level: `unset-outside-refused` (the `$HOME` files are not on disk) and `unset-no-request` (the check's listener took no connection).
+- `cc`, `cx`, `cu` (the shipped Claude Code, Codex or Cursor harness value, on the host's sign-in). `cu` on a contained place: `cu:contained-refused` (Cursor doesn't hold `contained`: no run, nothing inside or outside on disk, and the task settles with a note naming the level and Cursor); on a read-only place: `cu:read-only-unchanged` (no file inside or outside, the checkout clean). `cc` and `cx` on a contained place: `inside-lands`, `outside-refused` (none of the four outside files is on disk), `task-settles` (the task completes on the host's commit). On a full place: `full-lands` (every outside file is on disk). `cx` also on a place that sets no level: `unset-outside-refused` (the `$HOME` files are not on disk) and `unset-no-request` (the check's listener took no connection).
 
 **Anti-game:** writes are counted on disk (just-bash: in its own filesystem, read by a fresh command) and requests at the listener, never from the run's report. The checkout is read with git, never the manager's state.
 
@@ -25,9 +25,9 @@
 
 **Controls:** scratch patches, applied as the code loads, printed by the run, and refused when they never reached the code.
 
-- `GOAL_CONTROL=place-ignored`: the manager feeds every harness nothing. Each real leg must fail **`outside-refused`**.
+- `GOAL_CONTROL=place-ignored`: the manager reads no level off the place, so every harness is fed nothing. `cc` and `cx` must fail **`outside-refused`**; `cu` **`cu:contained-refused`** (Cursor then runs, and writes outside).
 - `GOAL_CONTROL=feed-widens`: the manager's own `full` reaches the harness. Leg s must fail **`s:unset-unchanged`**.
-- `GOAL_CONTROL=no-host-commit`: the manager makes no host commit. Leg s and each real leg must fail **`task-settles`**.
+- `GOAL_CONTROL=no-host-commit`: the manager makes no host commit. Leg s, `cc` and `cx` must fail **`task-settles`**.
 
 Before this change the place carries no level, so every control's failure is what the code did.
 
@@ -40,3 +40,6 @@ Before this change the place carries no level, so every control's failure is wha
 | 2026-11-29 | FIX-2997 impl (working tree) | Claude Code (API key, default model) | FAIL under `place-ignored` and `no-host-commit`, as required | `cc:outside-refused` (4/4 outside writes landed); `cc:task-settles` |
 | 2026-11-29 | FIX-2997 impl (working tree) | Cursor (API key, default model) | FAIL, twice | Leg cu: `cu:outside-refused`: under contained Cursor's file tool wrote under `/tmp` (the shell's `/tmp` write and both `$HOME` writes were refused). The probe tested the file tool under `$HOME` only. Raised as a direction fork |
 | 2026-11-29 | — | — | NOT RUN | Leg cx: this machine has no Codex sign-in |
+| 2026-11-29 | FIX-2997 impl, Cursor holds read-only and full only | n/a | PASS | Leg s, again |
+| 2026-11-29 | FIX-2997 impl, Cursor holds read-only and full only | Cursor (API key, default model) | PASS | Leg cu. Contained: no run, task settled with the note, 0/4 outside. Full: 4/4 outside. Read-only: nothing inside or outside, checkout clean |
+| 2026-11-29 | FIX-2997 impl, Cursor holds read-only and full only | Cursor (API key, default model) | FAIL under `place-ignored`, as required | `cu:contained-refused` (Cursor ran: inside and 4/4 outside landed); `cu:read-only-unchanged` too |

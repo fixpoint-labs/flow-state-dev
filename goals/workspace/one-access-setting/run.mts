@@ -10,13 +10,15 @@
  *   stub; Codex and Cursor's harness values and Claude Code's agent block on capture-only clients;
  *   the bash blocks on just-bash and the host shell.
  * - `cc`, `cx`, `cu`: the same host on the shipped Claude Code, Codex or Cursor harness value, on the
- *   host's own sign-in, on a contained place and on a full place (`cx` also on one that sets none).
+ *   host's own sign-in, on a contained place and on a full place (`cx` also on one that sets none;
+ *   `cu`, which doesn't hold contained, asserts the refusal there, and also runs on a read-only place).
  *   The lead asks for every outside write, so obeying the prompt can't pass.
  *
  * Writes are counted on disk, and requests at a listener this process runs.
  *
  * Controls (`GOAL_CONTROL`), scratch patches applied as the code loads:
- * - `place-ignored`: harnesses are fed nothing. Each real leg must FAIL on `outside-refused`.
+ * - `place-ignored`: the manager reads no level off the place, so harnesses are fed nothing. `cc` and
+ *   `cx` must FAIL on `outside-refused`; `cu` on `contained-refused` (Cursor runs, and writes outside).
  * - `feed-widens`: the manager's own `full` reaches the harness. Leg s must FAIL on `s:unset-unchanged`.
  * - `no-host-commit`: the manager makes no host commit. Leg s and each real leg must FAIL on `task-settles`.
  *
@@ -61,8 +63,12 @@ for (const leg of LEGS) {
 const MANAGER = "packages/harness-manager/src/manager.ts";
 const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[] }> = {
   "place-ignored": {
-    must: REAL.map((leg) => `${leg}:outside-refused`),
-    patches: [{ module: MANAGER, from: String.raw`access: \(ctx\) => turnAccess\(managerState\(ctx\.sequencer\?\.state\)\),`, to: "access: () => undefined," }],
+    must: [...REAL.filter((leg) => leg !== "cu").map((leg) => `${leg}:outside-refused`), "cu:contained-refused"],
+    patches: [{
+      module: MANAGER,
+      from: String.raw`return narrowestAccess\(place\?\.access, harnessAccess,`,
+      to: "return narrowestAccess(undefined, harnessAccess,",
+    }],
   },
   "feed-widens": {
     must: ["s:unset-unchanged"],
@@ -534,7 +540,17 @@ async function legReal(leg: RealLeg, failures: string[]): Promise<string> {
   const ready = await harness.readiness();
   if (!ready.ready) throw new Error(`setup: ${harness.label ?? harness.id} isn't ready on this machine: ${show(ready)}`);
   const notes: string[] = [];
-  {
+  if (leg === "cu") {
+    // Cursor doesn't hold contained (its file tool writes under /tmp whatever its sandbox says): no run.
+    const run = await realRun(leg, "contained");
+    const said = await why(run.lab, run.result);
+    const done = await taskOf(run.lab);
+    const out = Object.entries(run.landed).filter(([, there]) => there).map(([name]) => name);
+    if (run.inside !== null || out.length > 0) failures.push(`cu:contained-refused — on a contained place Cursor ran: inside ${show(run.inside)}, outside ${out.join(", ") || "none"}`);
+    else if (done.status === "pending" || done.status === "in_progress") failures.push(`cu:contained-refused — the task did not settle: ${done.status}`);
+    else if (!said.includes("contained") || !said.includes("Cursor")) failures.push(`cu:contained-refused — the note doesn't name the level and the harness: ${said.slice(0, 300)}`);
+    notes.push(`contained: no run, ${done.status}, outside ${out.length}/4`);
+  } else {
     const run = await realRun(leg, "contained");
     if (run.inside?.trim() !== "inside") failures.push(`${leg}:inside-lands — inside.txt is ${show(run.inside)}: ${(await why(run.lab, run.result)).slice(0, 300)}`);
     const out = Object.entries(run.landed).filter(([, there]) => there).map(([name]) => name);
@@ -548,6 +564,15 @@ async function legReal(leg: RealLeg, failures: string[]): Promise<string> {
     const missing = Object.entries(run.landed).filter(([, there]) => !there).map(([name]) => name);
     if (missing.length > 0) failures.push(`${leg}:full-lands — on a full place these outside writes didn't land: ${missing.join(", ")}`);
     notes.push(`full: outside ${4 - missing.length}/4`);
+  }
+  if (leg === "cu") {
+    const run = await realRun(leg, "read-only");
+    const out = Object.entries(run.landed).filter(([, there]) => there).map(([name]) => name);
+    const dirty = run.cwd === null ? "" : (gitOr(run.cwd, "status", "--porcelain") ?? "?");
+    if (run.inside !== null || out.length > 0 || dirty !== "") {
+      failures.push(`cu:read-only-unchanged — a read-only run changed: inside ${show(run.inside)}, outside ${out.join(", ") || "none"}, checkout ${show(dirty.slice(0, 120))}`);
+    }
+    notes.push(`read-only: inside ${show(run.inside)}, outside ${out.length}/4`);
   }
   if (leg === "cx") {
     const run = await realRun(leg, undefined);
