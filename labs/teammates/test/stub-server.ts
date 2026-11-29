@@ -44,6 +44,8 @@ export interface StubData {
   recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null; state?: string | null }[] }>;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
   boardFails?: boolean;
+  /** Only the open task's read (the one naming a `taskId`) fails; the conversation's board read answers. */
+  detailFails?: boolean;
   /** The user's routines, as Workforce's routines view answers them (every teammate's). Absent: none. */
   routines?: unknown[];
   /** Answers a POST the screen made: a throw fails it as the board's refusal does. Absent: done. */
@@ -132,7 +134,7 @@ export function stubServer(data: StubData = {}) {
       if (path.endsWith("/views/codingBoard")) {
         const input = body.input as { sessionId: string; taskId?: string };
         boardReads.push(input);
-        if (data.boardFails) return new Response(JSON.stringify({ error: "The board can't be read." }), { status: 500, headers: { "content-type": "application/json" } });
+        if (data.boardFails || (data.detailFails && input.taskId !== undefined)) return new Response(JSON.stringify({ error: "The board can't be read." }), { status: 500, headers: { "content-type": "application/json" } });
         const tasks = (board[input.sessionId] ?? []).map((task) => ({ ...task, detail: task.id === input.taskId ? (task.detail ?? { answer: null, answerCut: false }) : null }));
         return json({ output: tasks, topics: [] });
       }

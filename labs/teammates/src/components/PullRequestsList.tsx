@@ -31,7 +31,7 @@ export function PullRequestsList({ rows, sessionId, onOpen }: { rows: readonly T
         <h3 className="text-xs font-medium text-text-3">{heading}</h3>
         <ul aria-label={label} className="flex flex-col gap-2">
           {list.map((pr) => (
-            <PullRequestRow key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
+            <PullRequestRow key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id, anchor: "panel" })} />
           ))}
         </ul>
       </div>

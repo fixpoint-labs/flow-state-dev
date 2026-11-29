@@ -24,7 +24,7 @@ function drawPopup(task = waitingRow) {
   const { client } = stubServer({ board: { s1: [task] }, recorded: { "run-7": { pullRequests: [{ number: 7, url: URL_7, title: "Add a welcome line" }] } } });
   render(
     <TestProvider client={client}>
-      <PopupView popup={{ kind: "task", sessionId: "s1", taskId: task.id }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} coders={[]} onClose={() => {}} />
+      <PopupView popup={{ kind: "task", sessionId: "s1", taskId: task.id, anchor: "panel" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} coders={[]} onClose={() => {}} />
     </TestProvider>,
   );
   return screen.findByRole("dialog");

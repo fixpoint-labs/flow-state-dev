@@ -145,7 +145,7 @@ describe("a teammate's panel tabs", () => {
     // The one whose task waits on you says so.
     expect(within(items(open)[0]!).getByText("waiting on you")).toBeTruthy();
     fireEvent.click(within(items(open)[1]!).getByRole("button", { name: "Task t-open" }));
-    expect(onOpen).toHaveBeenCalledWith({ kind: "task", sessionId: "s1", taskId: "t-open" });
+    expect(onOpen).toHaveBeenCalledWith({ kind: "task", sessionId: "s1", taskId: "t-open", anchor: "panel" });
   });
 
   it("hides Pull Requests while its tasks have opened none", async () => {

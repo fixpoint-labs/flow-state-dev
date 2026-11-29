@@ -10,6 +10,7 @@ import {
   useRecordedFiles,
   useTaskActions,
   useTaskDetail,
+  useTasks,
   useTaskWork,
 } from "../app";
 import { harnessName } from "../lib/harness";
@@ -40,11 +41,12 @@ import { knownToolVerbs } from "./flow-state/tool-grouping";
 
 /**
  * What a popup shows: a task one conversation filed, or one message a worker sent.
- * A task opened from the conversation (`opener: "conversation"`) floats centred over it;
- * otherwise (the panel's cards, an address) it docks beside the panel.
+ * Where a task popup draws is its `anchor`, which whatever opens it decides: `"conversation"`
+ * floats it centred over the conversation; `"panel"` (the panel's cards and pull requests, an
+ * address) docks it beside the panel, whose card for it marks itself the anchor.
  */
 export type Popup =
-  | { kind: "task"; sessionId: string; taskId: string; opener?: "conversation" }
+  | { kind: "task"; sessionId: string; taskId: string; anchor: "panel" | "conversation" }
   | { kind: "message"; from: string; to: string; messageId: string; text: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
@@ -209,7 +211,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const actions = useTaskActions(popup.sessionId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
-  const tasks = detail.value;
+  // While that read has failed and holds nothing, the conversation's board read (the panel's, shared) draws the task, without its answer.
+  const board = useTasks(detail.value === undefined && detail.stale ? popup.sessionId : undefined);
+  const tasks = detail.value ?? board.value;
   const task = tasks?.find((t) => t.id === popup.taskId);
   const missing = tasks !== undefined && task === undefined;
   useEffect(() => {
@@ -231,7 +235,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const starting =
     tasks === undefined
       ? detail.stale
-        ? "This task couldn't be loaded."
+        ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
         : "Loading…"
       : harness !== undefined && coding
         ? `Starting on ${harness}…`
@@ -387,7 +391,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   return (
     <SessionOverlay
       variant="sheet"
-      docked={popup.opener !== "conversation"}
+      docked={popup.anchor === "panel"}
       label={line}
       title={title}
       icon={coding ? <SquareTerminalIcon className="size-[18px]" /> : undefined}

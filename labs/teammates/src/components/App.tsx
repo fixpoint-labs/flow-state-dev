@@ -206,10 +206,13 @@ export function App() {
     how.current = "push";
     setPopup(next);
   }, []);
-  // The panel's cards toggle the sheet: the task already open, picked again, closes it.
+  // The panel's cards toggle the sheet: the task already open beside the panel, picked again, closes it.
+  // The same task open centred from the conversation docks beside the panel instead.
   const togglePopup = useCallback((next: Popup) => {
     how.current = "push";
-    setPopup((open) => (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId ? undefined : next));
+    setPopup((open) =>
+      next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId && open.anchor === next.anchor ? undefined : next,
+    );
   }, []);
   const closePopup = useCallback(() => {
     how.current = "push";
@@ -367,7 +370,8 @@ export function App() {
             key={worker.id}
             worker={worker}
             sessionId={sessionId}
-            openTask={popup?.kind === "task" ? popup.taskId : undefined}
+            // Only a sheet docked beside the panel marks its card: one centred over the conversation has no anchor here.
+            openTask={popup?.kind === "task" && popup.anchor === "panel" ? popup.taskId : undefined}
             nameOf={nameOf}
             isCoding={isCoding}
             onOpen={togglePopup}
@@ -408,5 +412,5 @@ export function App() {
 function taskIn(address: Address, conversations: Record<string, string>): Popup | undefined {
   if (address.session === undefined || address.task === undefined) return undefined;
   if (!Object.values(conversations).includes(address.session)) return undefined;
-  return { kind: "task", sessionId: address.session, taskId: address.task };
+  return { kind: "task", sessionId: address.session, taskId: address.task, anchor: "panel" };
 }
