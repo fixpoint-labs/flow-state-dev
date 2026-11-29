@@ -68,8 +68,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   const agents = codingAgents(options.agentGitHub);
   const workspace = localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, baseRef: (await remoteDefaultBranch(options.runsRoot, workdir)) ?? "HEAD", ...(options.setup === undefined ? {} : { setup: options.setup }), ...agents.workspace });
-  // Unset: no lab cap, so the harness-manager's idle window and default cap govern a run.
-  const runTimeoutMs = options.runTimeoutMs;
+  const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const harness = options.harness ?? "cursor";
   const models = [...new Set([options.model, ...(options.models ?? [])])];
