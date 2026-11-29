@@ -10,7 +10,8 @@
  * `reviewReplies` is the one poster a coding run's review replies go through
  * (`./review-replies`), on the same token, for the same user.
  * With `agentToken`, a subscription's self is the coding agents' own account,
- * so the operator's comments on their pull requests are heard.
+ * so the operator's comments on their pull requests are heard, and review
+ * replies are written as that account, so their echo is dropped as its own.
  *
  * Node-only (`operatorGitHubToken` asks `gh`): the server entry exports it,
  * the browser entry doesn't.
@@ -114,7 +115,8 @@ export interface OperatorGitHubOptions {
    * A token of the GitHub account the host's coding agents act as, when they
    * have their own. A subscription's self is then that account, asked of
    * GitHub with this token, so the own screen drops the agents' comments and
-   * hears the operator's. Everything else still reads GitHub with `token`.
+   * hears the operator's, and review replies are written with it, so their
+   * echo is dropped too. Everything else still reads GitHub with `token`.
    * Absent: self is the operator's own account.
    */
   agentToken?: string;
@@ -167,6 +169,8 @@ export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
     reviewReplies: reviewReplies({
       operator,
       token,
+      // Written as the agents when they have their own account: self is then theirs, so the echo is screened as own.
+      ...(agentToken === undefined ? {} : { postToken: agentToken }),
       ...(apiUrl === undefined ? {} : { apiUrl }),
       ...(reviewers === undefined ? {} : { reviewers: reviewers.read, resources: reviewers.resources })
     }),

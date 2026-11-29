@@ -158,6 +158,57 @@ describe("the agents' GitHub account as a subscription's self", () => {
     expect(await ownScreen({}, "jhoffner")).toEqual({ self: "jhoffner", refused: "the subscriber's own action" });
   });
 
+  /**
+   * A review reply posted, then heard back. GitHub writes a comment as the
+   * account whose token posted it; the echo is screened on the subscription's
+   * self. Posted as the operator while self is the agents' account, the echo
+   * reads as the operator's own steer and can start another run.
+   */
+  const replyEcho = async (options: { agentToken?: string }) => {
+    const accounts: Record<string, string> = { "Bearer ghp_op": "jhoffner", "Bearer ghp_agent": "fsd-agent" };
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const posters: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const bearer = new Headers(init?.headers).get("authorization") ?? "";
+      const path = new URL(url).pathname;
+      if (init?.method === "POST") {
+        posters.push(accounts[bearer] ?? bearer);
+        return json({ html_url: "https://github.com/acme/app/pull/7#discussion_r900" }, 201);
+      }
+      if (path === "/user") return json({ login: accounts[bearer] });
+      if (path === "/repos/acme/app/pulls/7/comments") return json([{ id: 101, user: { login: "alice", type: "User" } }]);
+      if (path.endsWith("/collaborators/alice/permission")) return json({ permission: "write" });
+      return json({ message: "Not Found" }, 404);
+    }) as typeof globalThis.fetch;
+    try {
+      const reviewers = { read: async () => ["alice"], resources: {} } as never;
+      const gh = operatorGitHub({ operator: "u_op", token: "ghp_op", reviewers, ...options });
+      const outcomes = await gh.reviewReplies.post(as("u_op"), [{ file: "r.md", link: "https://github.com/acme/app/pull/7#discussion_r101", body: "Fixed." }], {
+        pullRequests: [{ repository: "acme/app", number: 7 }]
+      });
+      const self = await gh.self!(as("u_op"), { sessionId: "s" });
+      const entry = { screens: [], userId: "u_op", orgId: "o", ...(self === undefined ? {} : { self }) };
+      return { outcomes, posters, echo: screenRefusal("own", commentBy(posters[0]!), entry as never, { trustedBots: [] }) };
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  it("with an agent account, posts a review reply as the agents, so its echo is screened as their own", async () => {
+    const { outcomes, posters, echo } = await replyEcho({ agentToken: "ghp_agent" });
+    expect(outcomes[0]?.refused).toBeUndefined();
+    expect(posters).toEqual(["fsd-agent"]);
+    expect(echo).toBe("the subscriber's own action");
+  });
+
+  it("without one, posts a review reply as the operator, as before", async () => {
+    const { outcomes, posters, echo } = await replyEcho({});
+    expect(outcomes[0]?.refused).toBeUndefined();
+    expect(posters).toEqual(["jhoffner"]);
+    expect(echo).toBe("the subscriber's own action");
+  });
+
   it("asks who the agents are only for the operator's own subscriptions", async () => {
     const real = globalThis.fetch;
     globalThis.fetch = whoAmI({ "Bearer ghp_agent": "fsd-agent" });
