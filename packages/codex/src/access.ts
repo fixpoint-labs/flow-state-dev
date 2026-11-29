@@ -1,4 +1,4 @@
-// FIX-2900, FIX-2997.
+// FIX-2900, FIX-2997, FIX-3001; per-run object store: FIX-3010.
 /**
  * How each {@link HarnessAccess} level reaches Codex: the one place this
  * package writes a sandbox option for a level. `codexAgent` hands it the level
@@ -12,7 +12,17 @@
  *   fetch and push its branch), never /tmp, `$TMPDIR` or a directory the host
  *   added, and reaches GitHub only (github.com, its subdomains, and the
  *   `GH_HOST` its environment names), through Codex's network proxy. A host
- *   that turned network off (`networkAccessEnabled: false`) gets none.
+ *   that turned network off (`networkAccessEnabled: false`) gets none. A
+ *   host client config naming a sandbox of its own (`sandbox_mode`,
+ *   `default_permissions`, `permissions`) gets no run.
+ *
+ *   What it can still write in the repository's git dir: the shared object
+ *   store's loose objects (`objects/xx/`), so it can swap the content of one
+ *   the person's repository already has. Landing re-hashes the objects the
+ *   run's branch adds (`landRun`), not ones its base already reaches. Making
+ *   the existing fan-out dirs read-only blocks the swap but also every new
+ *   object (a real run's `git add` fails), so it isn't done; a per-run object
+ *   store closes it.
  * - `full`: `danger-full-access`, never asking.
  */
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
@@ -55,6 +65,28 @@ export const CODEX_CLIENT_IGNORED_ACCESS =
  */
 export const CODEX_CLIENT_IGNORED_RUN_CONFIG =
   "This run asks the Codex client for its own config (a permission profile naming what it may write), and the host's `resolveCodexClient` returned a client not built with it. Build the client with `createDefaultResolveCodexClient(options)(ctx, overrides)`, passing what it is handed, or set `thread.sandboxMode`.";
+
+/** Why a contained run gets no run: its host's client config names a sandbox of its own, which could stand beside the run's profile. */
+export const CODEX_HOST_SANDBOX_CONFIG =
+  "This run is contained, and the host's Codex client config sets its own sandbox (`sandbox_mode`, `default_permissions` or `permissions`), which a contained run's own permission profile must be the only source of. Drop those keys from `client.config` and `client.configOverrides`, or run at another level.";
+
+/** The config keys that choose a Codex run's sandbox. */
+const SANDBOX_KEYS = ["sandbox_mode", "default_permissions", "permissions"];
+
+/**
+ * The sandbox key a host's client options set, if any: in `config` (top-level
+ * keys) or in a raw `--config` override (`key=` or `key.sub=`). A contained run
+ * refuses one, so its profile is the only sandbox it is built with. A real
+ * `codex exec` lets a profile win over `sandbox_mode` set in config either
+ * side of it; this keeps that from being the only thing that holds.
+ */
+export function hostSandboxKey(client: Pick<CodexClientOptions, "config" | "configOverrides"> | undefined): string | undefined {
+  const named = [
+    ...Object.keys(client?.config ?? {}),
+    ...(client?.configOverrides ?? []).map((override) => override.split("=", 1)[0]!.split(".", 1)[0]!.trim()),
+  ];
+  return named.find((key) => SANDBOX_KEYS.includes(key));
+}
 
 /** The permission profile each run is handed, by name. */
 const RUN_PROFILE = "fsd_run";
