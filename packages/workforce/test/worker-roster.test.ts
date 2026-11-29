@@ -396,7 +396,7 @@ describe("naming a worker, and editing a standard one", () => {
     expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully.\n\n## Additional instructions\n\nResearch twice.", tone: "plain", skills: [] });
   });
 
-  // The live miss: an edited Chief of Staff never got a capability its file gained after the edit.
+  // The live miss: an app's edited lead worker never got a capability its file gained after the edit.
   it("a capability the file gains after the edit reaches the copy; a fork keeps what it copied", async () => {
     const h = host();
     const app = h.client("alice");
