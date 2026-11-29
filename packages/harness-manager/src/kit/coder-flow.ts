@@ -362,6 +362,27 @@ export async function frozenRunSettingsFor(
 }
 
 /**
+ * A stored coding task as a claim reads it: its input trusted as far as its
+ * stamp says (`trustedCodingInput`, so an unstamped row runs the default
+ * mode), and the run settings its run froze under the mode that input names.
+ * The claim and the coding board both read a task through this, so the board
+ * shows the harness the claim will run.
+ *
+ * @throws TaskWriteRefusedError as `trustedCodingInput` does.
+ */
+export async function claimedCodingTask(
+  ctx: CollectionHoldingContext,
+  resolved: ResolvedModes,
+  board: Parameters<typeof frozenRunSettingsFor>[2],
+  task: FrozenForTask,
+  raw: Record<string, unknown>,
+  stamped: boolean,
+): Promise<{ input: Record<string, unknown>; frozen: FrozenRunSettings | undefined }> {
+  const input = trustedCodingInput(raw, stamped, resolved);
+  return { input, frozen: await frozenRunSettingsFor(ctx, resolved, board, task, modeOfTask(input, resolved)) };
+}
+
+/**
  * How long a shutdown waits for a coding run still going: its run, the
  * ownership wait, the judge and the checks. A host hands it to
  * `createFlowState` as `dispatchDrainTimeoutMs`, in place of the engine's
@@ -600,18 +621,18 @@ export function coderWorkerFlow(
             const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.partition, task.taskId);
             const stored = ledger?.get(task.taskId);
             const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
-            const input = trustedCodingInput((task.input ?? {}) as Record<string, unknown>, stamped, resolved);
+            const raw = (task.input ?? {}) as Record<string, unknown>;
             const incarnationId = stored?.incarnationId ?? claim?.incarnationId;
-            const frozen =
+            const { input, frozen } =
               claim === undefined
-                ? undefined
-                : await frozenFor(
+                ? { input: trustedCodingInput(raw, stamped, resolved), frozen: undefined }
+                : await claimedCodingTask(
                     ctx,
-                    claim.collectionId,
-                    claim.partition,
-                    (id) => ledger?.get(id),
+                    resolved,
+                    { collectionId: claim.collectionId, partition: claim.partition, lookup: (id) => ledger?.get(id) },
                     { id: task.taskId, ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }), ...(incarnationId === undefined ? {} : { incarnationId }) },
-                    modeOfTask(input, resolved),
+                    raw,
+                    stamped,
                   );
             const worker = await installation.resolveWorker(ctx, CODER_FLOW);
             const runSettings = frozen ?? resolveSettings(input, worker);

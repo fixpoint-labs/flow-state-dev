@@ -230,6 +230,20 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect((await board()).find((entry) => entry.id === followUp.id)).toMatchObject({ harness: "other" });
   }, 60_000);
 
+  it("shows an unstamped follow-up on the harness its chain froze, as its claim reads it", async () => {
+    const { fileAndSettle, rewriteRecord, rewriteTask, file, board } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    // A row stored before the filing check stamped it: the claim reads it as legacy, in the default mode.
+    await rewriteTask(followUp.id, ({ metadata, ...rest }) => {
+      const { inputFilledFor: _stamp, ...unstamped } = metadata as Record<string, unknown>;
+      return { ...rest, metadata: unstamped };
+    });
+    expect((await board()).find((entry) => entry.id === followUp.id)).toMatchObject({ harness: "other" });
+  }, 60_000);
+
   it("never adopts a frozen record under the chain's key that no task of the chain wrote", async () => {
     const { stub, other, fileAndSettle, rewriteRecord } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });

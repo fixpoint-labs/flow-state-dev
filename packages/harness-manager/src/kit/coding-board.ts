@@ -39,8 +39,8 @@ import {
 } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { isCheckedCodingTask } from "./coding-task-input";
-import { frozenRunSettingsFor } from "./coder-flow";
-import { runModeOfTask, type ResolvedModes } from "./coder-modes";
+import { claimedCodingTask } from "./coder-flow";
+import type { ResolvedModes } from "./coder-modes";
 import { RUNS, runRecordCollection } from "../run-record";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
@@ -143,15 +143,20 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         const harnessOf = async (entry: (typeof listed)[number], task: Task): Promise<string | null> => {
           const reported = entry.spend?.harness;
           if (typeof reported === "string") return reported;
-          if (ledger !== undefined && isCheckedCodingTask(task)) {
-            const own = runModeOfTask(task.input, modes, true)?.name;
+          const stamped = isCheckedCodingTask(task);
+          const worker = roster.find((entry) => entry.id === task.assignee && !entry.standard) ?? roster.find((entry) => entry.id === task.assignee);
+          // A coding task, stamped or stored before the stamp, read as its claim reads it.
+          if (ledger !== undefined && (stamped || worker?.flow === CODER_FLOW)) {
             const board = { collectionId: ledger.collectionId, partition: ledger.partition, lookup: (id: string) => full.get(id) };
-            const frozen = await frozenRunSettingsFor(ctx, modes, board, task, own);
+            // A row its claim refuses runs on nothing frozen; the board falls back as for any other.
+            const frozen = await claimedCodingTask(ctx, modes, board, task, (task.input ?? {}) as Record<string, unknown>, stamped).then(
+              (read) => read.frozen,
+              () => undefined,
+            );
             if (frozen !== undefined) return frozen.harness;
           }
           const filled = (task.input as { harness?: unknown } | undefined)?.harness;
-          if (isCheckedCodingTask(task) && typeof filled === "string") return filled;
-          const worker = roster.find((entry) => entry.id === task.assignee && !entry.standard) ?? roster.find((entry) => entry.id === task.assignee);
+          if (stamped && typeof filled === "string") return filled;
           if (worker === undefined || worker.flow !== CODER_FLOW) return null;
           const setting = worker.settings.harness;
           return typeof setting === "string" ? setting : (defaultHarness ?? null);
