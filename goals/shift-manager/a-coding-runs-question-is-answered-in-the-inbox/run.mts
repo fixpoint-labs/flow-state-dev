@@ -74,6 +74,11 @@ interface Fixture {
 const fixture = loadFixture<Fixture>(import.meta.url);
 
 const CODER = "eng.coder";
+/**
+ * How long the real run may take when DEVFORCE_LAB_RUN_MINUTES names no cap, so harness-manager's
+ * 4-hour default holds. A run gone quiet stops far sooner, at its idle window.
+ */
+const RUN_CAP_MS = 4 * 60 * 60_000;
 const SHIFT_COORDINATOR = "shift-coordinator";
 const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 const ALL_LEGS = ["a", "b", "b2", "r1", "r2", "r3", "sweep"] as const;
@@ -234,14 +239,14 @@ interface Host {
 }
 
 /** Open the DevTeam Lab on a durable SQLite store, serve it, file one coder task from a conversation, and give the legs their reads. */
-async function open(label: string, goal: string, slot: (feeds: any) => HarnessBlock, runTimeoutMs: number, seed: Record<string, string> = {}): Promise<Host> {
+async function open(label: string, goal: string, slot: (feeds: any) => HarnessBlock, runTimeoutMs: number | undefined, seed: Record<string, string> = {}): Promise<Host> {
   const remote = createBareRemote(`coding-question-${label}`, { seed: { "README.md": "# Storefront\n\n## Checkout\n\n## Catalog\n", ...seed } });
   const root = join(SCRATCH, `${label}-${RUN_STAMP}`);
   mkdirSync(join(root, "runs"), { recursive: true });
   const lab = await openLab({
     stores: sqliteStores({ filename: join(root, "lab.sqlite") }),
     harnesses: [readyHarness(slot as never)],
-    runTimeoutMs,
+    ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
     workspace: { root: join(root, "runs"), remotes: { allow: ["file"] } },
     coderWorkerId: CODER,
     inventory: true,
@@ -403,7 +408,7 @@ await runGoal(async (failures, tell) => {
         real.runTimeoutMs,
       );
       try {
-        const held = await host.until(host.task, (t) => isHeld(t) || isSettled(t), real.runTimeoutMs + 60_000);
+        const held = await host.until(host.task, (t) => isHeld(t) || isSettled(t), (real.runTimeoutMs ?? RUN_CAP_MS) + 60_000);
         // ---- a
         const item = await host.itemOf();
         const asked = tell.over("a · the item's holds", [...(item?.holds ?? [])]);
@@ -426,7 +431,7 @@ await runGoal(async (failures, tell) => {
           if (fixture.answer.includes(fact)) fail("b:anti-game", "the answer carries the fact");
           const sent = await host.answerInInbox(fixture.answer);
           if (sent !== "ok") fail("b:answered", `the Inbox's answer was refused: ${sent}`);
-          const done = await host.until(host.task, (t) => isSettled(t), real.runTimeoutMs + 60_000);
+          const done = await host.until(host.task, (t) => isSettled(t), (real.runTimeoutMs ?? RUN_CAP_MS) + 60_000);
           if (done?.attempts !== 1) fail("b:same-attempt", `the task is on attempt ${done?.attempts}; an answer spends no try`);
           const first = seen.confirmed.get(1);
           if (first === undefined || seen.resumes[1] !== first) fail("b:same-session", `the answer's run resumed ${show(seen.resumes[1])}; the first run confirmed ${show(first)}`);
