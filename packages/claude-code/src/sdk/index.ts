@@ -80,8 +80,6 @@ export { CLAUDE_CODE_HARNESS, readClaudeCodeUsage, type ReadClaudeCodeUsageOptio
 export { claudeCodeHarness, type ClaudeCodeHarnessOptions } from "./harness";
 
 export { createClaudeCodeWorkspaceCapability } from "./workspace";
-// FIX-2997: the contained mapping's pieces, beside the mapping itself.
-export { claudeCodeContainmentSandbox } from "./access";
 export type {
   ClaudeCodeWorkspaceCapabilityOptions,
   ClaudeCodeWorkspaceCollectionSpec,
