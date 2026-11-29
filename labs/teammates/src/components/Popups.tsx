@@ -15,7 +15,7 @@ import {
 import { harnessName } from "../lib/harness";
 import { runPatchReader } from "../lib/run-patch";
 import { settingOf, takesTasks } from "../lib/roster";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { plainLine, waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -55,7 +55,6 @@ export function reasonLine(task: Pick<CodingBoardTask, "error">): string | undef
   return line === "" ? undefined : line;
 }
 
-
 /**
  * The coding workers a coding task can be re-run on: each one whose
  * `harness:` differs from the harness of the worker the task was filed for.
@@ -71,9 +70,6 @@ function rerunTargets(task: Pick<CodingBoardTask, "assignee">, coders: readonly 
   });
 }
 
-/** Text compared for sameness: trimmed, every run of whitespace one space. */
-const normalised = (text: string) => text.trim().replace(/\s+/g, " ");
-
 /**
  * A run's lines without its last message when that message says what `answer`
  * says (whitespace aside): the popup's Result box shows the answer, labelled,
@@ -86,7 +82,7 @@ function withoutEchoedAnswer(lines: readonly ItemLine[], answer: string | undefi
   const at = lines.map((line) => line.kind).lastIndexOf("assistant");
   const last = lines[at];
   if (last?.kind !== "assistant" || last.streaming === true) return lines;
-  return normalised(textOf(last.item)) === normalised(answer) ? lines.filter((_, i) => i !== at) : lines;
+  return plainLine(textOf(last.item)) === plainLine(answer) ? lines.filter((_, i) => i !== at) : lines;
 }
 
 /** The line a task waiting on its pull request offers, while nothing tells it of a merge. */

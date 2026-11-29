@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
 import { getPatternPrefix, isParameterizedPattern } from "@flow-state-dev/core/types";
 import type { BlockContext, JsonObject, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import type { HarnessResolver } from "@flow-state-dev/core/harness";
+import type { HarnessAccess, HarnessResolver } from "@flow-state-dev/core/harness";
 import {
   collectionIdFor,
   createHostPlace,
@@ -38,7 +38,7 @@ import { CLAUDE_CODE_WORKSPACE_OUTCOMES, claudeCodeWorkspaceResources, claudeCod
 export type ClaudeCodeWorkspaceCollectionSpec = string | { key: string; writable?: boolean };
 
 export interface ClaudeCodeWorkspaceCapabilityOptions
-  extends Omit<ClaudeCodeAgentOptions, "cwd"> {
+  extends Omit<ClaudeCodeAgentOptions, "cwd" | "access"> {
   /**
    * Where the projection lands on disk, resolved once per run.
    *
@@ -63,43 +63,22 @@ export interface ClaudeCodeWorkspaceCapabilityOptions
   collections?: ClaudeCodeWorkspaceCollectionSpec[];
   /** Accessor keys to skip during auto-discovery. */
   exclude?: string[];
-  // BP-031.
+  // BP-031, FIX-2997.
   /**
-   * Confine the run to the workspace it was given. Default `true`.
+   * How far the run reaches. Default `"contained"`: the run writes inside the
+   * workspace it was given and nowhere else, through the file tools and the
+   * shell alike, and loads no configuration out of it. A projected directory
+   * holds whatever the mounted collections hold, and in an application those
+   * are written by its users, so a `CLAUDE.md` or a `.claude/settings.json`
+   * among them is user input the run would otherwise obey.
    *
-   * **This is the canonical explanation; everywhere else links here.** Three
-   * settings, answering different halves of the same question.
-   *
-   * `settingSources: []` stops the run reading its CONFIGURATION out of the
-   * workspace. A projected directory holds whatever the mounted collections
-   * hold, and in an application those are written by its users — so a
-   * `CLAUDE.md` or a `.claude/settings.json` among them is user input the run
-   * would otherwise obey.
-   *
-   * The sandbox settings are what constrain the run's WRITES. `cwd` is a
-   * working directory, not a fence: absolute paths still resolve, so the
-   * boundary has to be declared. `enabled: true` is the boundary, and
-   * `allowUnsandboxedCommands: false` closes the escape a command can ask for
-   * by itself.
-   *
-   * `filesystem.allowWrite` is ADDITIVE, not a fence — the SDK's own types
-   * call it "additional paths to allow writing within the sandbox", merged
-   * with the paths its permission rules already allow. Naming the root here
-   * adds it to what the run may write, which it needs because the root is not
-   * the process's own directory. It does not narrow anything, and reading it
-   * as the boundary would credit it with work `enabled` is doing.
-   *
-   * And `disallowedTools` takes away the tools that would move the run OUT of
-   * the workspace — see {@link RELOCATION_TOOLS}. A confined directory the run
-   * has already left is not a boundary.
-   *
-   * Setting `settingSources` or `sandbox` explicitly wins over the default —
-   * containment is a default, not a lock. `disallowedTools` merges instead, so
-   * a caller adding their own does not silently take the relocation ones away.
-   * `contain: false` turns all three off, which is what a trusted-workspace
-   * deployment wants and what nothing else should.
+   * Each level is the agent block's own mapping (`claudeCodeAccessOptions`),
+   * and wins over `sandbox`, `settingSources` and `disallowedTools` set here.
+   * `"full"` runs with no sandbox, which is what a trusted-workspace
+   * deployment wants and what nothing else should; `"read-only"` reads the
+   * workspace and writes nothing.
    */
-  contain?: boolean;
+  access?: HarnessAccess;
   /** Block name. Default `"workspace-agent"`. */
   name?: string;
 }
@@ -214,22 +193,6 @@ function discoverMounts(
 export { discoverMounts as discoverMountsForTest };
 
 /**
- * Tools that move a run out of the directory it was given.
- *
- * The SDK's worktree machinery relocates a run mid-flight, and only ever
- * because the MODEL asked for it. A projection that hydrated one directory and
- * flushes it afterwards would be reconciling a tree the run had already left —
- * nothing throws, the workspace is simply the wrong one.
- *
- * `disallowedTools` is the right lever rather than an allowlist: the SDK
- * documents it as removing the tools from the model's context entirely, so
- * they cannot be used "even if they would otherwise be allowed". An allowlist
- * would mean naming every tool a projected run may use, and silently removing
- * whatever the list forgot.
- */
-export const RELOCATION_TOOLS = ["EnterWorktree", "ExitWorktree"] as const;
-
-/**
  * A directory's physical path — symlinks resolved, created if it does not
  * exist yet.
  *
@@ -255,24 +218,6 @@ function physicalPath(root: string): string {
 }
 
 /**
- * The sandbox settings for a run working in `root`. See `contain`.
- *
- * `enabled` and `allowUnsandboxedCommands: false` are the constraint;
- * `allowWrite` adds the root to what the run may write, because the root is
- * not the directory the process itself is in. It is additive, not a fence.
- */
-export function claudeCodeContainmentSandbox(root: string) {
-  return {
-    enabled: true,
-    // A command asking to run unsandboxed is asking for the boundary to be
-    // lifted. Refusing here is what makes it a boundary rather than a default
-    // the run can talk its way out of.
-    allowUnsandboxedCommands: false,
-    filesystem: { allowWrite: [root] },
-  };
-}
-
-/**
  * Create the workspace-agent capability.
  *
  * Every `claudeCodeAgent` option is forwarded except `cwd`, which this
@@ -286,7 +231,7 @@ export function createClaudeCodeWorkspaceCapability(
     root: resolveRoot,
     collections,
     exclude,
-    contain = true,
+    access = "contained",
     name = "workspace-agent",
     ...agentOptions
   } = options;
@@ -435,21 +380,8 @@ export function createClaudeCodeWorkspaceCapability(
     // Owned by this capability: the directory is the projection's, and it is
     // read from the sequencer state that hydrate wrote.
     cwd: rootFor,
-    ...(contain
-      ? {
-          // An explicit setting wins. Containment is a default, not a lock.
-          settingSources: agentOptions.settingSources ?? [],
-          // Merged, not replaced: a caller disallowing tools of their own
-          // should not have to remember to re-add these, and re-adding them is
-          // what an override would silently make them responsible for.
-          disallowedTools: [
-            ...new Set([...(agentOptions.disallowedTools ?? []), ...RELOCATION_TOOLS]),
-          ],
-          sandbox:
-            agentOptions.sandbox ??
-            ((ctx) => claudeCodeContainmentSandbox(rootFor(ctx))),
-        }
-      : {}),
+    // The level is the agent's to hold: its mapping fences the run to `cwd`, the projection's root.
+    access: () => access,
   });
 
   const workspaceAgent = sequencer({
