@@ -79,7 +79,7 @@ import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type Completion
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, readModeRunRecord, RUNS, runRecordCollection, type FrozenRunSettings } from "../run-record";
+import { frozenRunSettingsOf, readModeRunRecord, RUNS, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runBoardSegment, runIssueSegment, sameSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { codingTaskInput, modeProblem, noteRunSettings, taskHarness, taskLockProblem, trustedCodingInput, workerLockSchema } from "./coding-task-input";
@@ -315,6 +315,52 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
   };
 }
 
+/** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
+export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly incarnationId?: string };
+
+// BP-030.
+/**
+ * The run settings `task`'s run froze, or `undefined` for a task whose run froze none. Read
+ * under any of the app's modes (a row stored before this change keys its run by the mode its
+ * first claim read). A frozen mode that is a mode's `formerName` reads as that mode's name now:
+ * the former name only finds the record.
+ *
+ * Keyed as the manager keys the run: a follow-up by its chain's root. A record the task wrote
+ * itself wins, under any mode. Only when there is none does a follow-up, which continues its
+ * chain's run, take what an earlier task of its chain froze, and then only under its own mode
+ * (`ownMode`).
+ */
+export async function frozenRunSettingsFor(
+  ctx: CollectionHoldingContext,
+  resolved: ResolvedModes,
+  board: { readonly collectionId: string; readonly partition: string | undefined; readonly lookup: (id: string) => Task | undefined },
+  task: FrozenForTask,
+  ownMode: string | undefined,
+): Promise<FrozenRunSettings | undefined> {
+  const epic = runBoardSegment(board.collectionId, board.partition);
+  const { lookup } = board;
+  const root = followUpRootId(task, lookup);
+  const ofThisChain = (recordedTaskId: string) => followUpRootId({ id: recordedTaskId, followUpOf: lookup(recordedTaskId)?.followUpOf }, lookup) === root;
+  const current = (frozen: FrozenRunSettings): FrozenRunSettings => {
+    if (Object.hasOwn(resolved.modes, frozen.mode)) return frozen;
+    const renamed = Object.values(resolved.modes).find(({ spec: { formerName } }) => formerName !== undefined && sameSegment(frozen.mode, formerName));
+    return renamed === undefined ? frozen : { ...frozen, mode: renamed.spec.name };
+  };
+  const read = async ({ spec }: ResolvedModes["modes"][string], chain: boolean) => {
+    const mode = spec.formerName === undefined ? { name: spec.name } : { name: spec.name, formerName: spec.formerName };
+    const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chain ? (id: string) => id === task.id || ofThisChain(id) : task.id)).record;
+    // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
+    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chain ? { ofThisChain } : {}) });
+  };
+  for (const mode of Object.values(resolved.modes)) {
+    const own = await read(mode, false);
+    if (own !== undefined) return current(own);
+  }
+  if (ownMode === undefined || !Object.hasOwn(resolved.modes, ownMode)) return undefined;
+  const chained = await read(resolved.modes[ownMode]!, true);
+  return chained === undefined ? undefined : current(chained);
+}
+
 /**
  * How long a shutdown waits for a coding run still going: its run, the
  * ownership wait, the judge and the checks. A host hands it to
@@ -483,41 +529,14 @@ export function coderWorkerFlow(
           mode: modeOfTask(input, resolved),
         };
       };
-      // BP-030.
-      /**
-       * The run settings the task's run record froze, under any of the app's modes (a row stored
-       * before this change keys its run by the mode its first claim read), or `undefined` for a task
-       * whose record froze none. A frozen mode that is a mode's `formerName` reads as that mode's
-       * name now: the former name only finds the record.
-       *
-       * Keyed as the manager keys the run: a follow-up by its chain's root. A follow-up continues
-       * its chain's run, so under its own mode (`ownMode`) what an earlier task of the chain froze
-       * is its own; under any other mode, only what it froze itself.
-       */
-      const frozenFor = async (
+      const frozenFor = (
         ctx: Ctx,
         collectionId: string,
         partition: string | undefined,
         lookup: (id: string) => Task | undefined,
-        task: { readonly id: string; readonly followUpOf?: string; readonly incarnationId?: string },
+        task: FrozenForTask,
         ownMode: string | undefined,
-      ): Promise<FrozenRunSettings | undefined> => {
-        const epic = runBoardSegment(collectionId, partition);
-        const root = followUpRootId(task, lookup);
-        const ofThisChain = (recordedTaskId: string) => followUpRootId({ id: recordedTaskId, followUpOf: lookup(recordedTaskId)?.followUpOf }, lookup) === root;
-        for (const { spec } of Object.values(resolved.modes)) {
-          const mode = spec.formerName === undefined ? { name: spec.name } : { name: spec.name, formerName: spec.formerName };
-          const chain = spec.name === ownMode;
-          const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chain ? (id: string) => id === task.id || ofThisChain(id) : task.id)).record;
-          // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-          const frozen = frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chain ? { ofThisChain } : {}) });
-          if (frozen === undefined) continue;
-          if (Object.hasOwn(resolved.modes, frozen.mode)) return frozen;
-          const renamed = Object.values(resolved.modes).find(({ spec: { formerName } }) => formerName !== undefined && sameSegment(frozen.mode, formerName));
-          return renamed === undefined ? frozen : { ...frozen, mode: renamed.spec.name };
-        }
-        return undefined;
-      };
+      ) => frozenRunSettingsFor(ctx, resolved, { collectionId, partition, lookup }, task, ownMode);
       /** The built harness a run settings' harness names, and its manager by their review mode. */
       const builtFor = (settings: FrozenRunSettings) => {
         const found = built[settings.harness];

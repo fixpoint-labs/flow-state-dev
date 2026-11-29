@@ -16,8 +16,9 @@
  * where a running session would be (`readFor`), so its board notices are
  * heard, on an empty board too.
  *
- * No action runs here. A task's harness is what its run reported, else its
- * worker's `harness:` setting from the roster. Review, landing and error come
+ * No action runs here. A task's harness is what its run reported, else what
+ * its run froze (a follow-up's chain's), else what the server filled on it,
+ * else its worker's `harness:` setting from the roster. Review, landing and error come
  * from the row, read on the server and cut to those fields. With a `taskId`
  * in the input, the row it names also carries its answer (`detail`), cut as
  * `getTask` cuts output: the read an open task's popup makes. No other row,
@@ -38,6 +39,9 @@ import {
 } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { isCheckedCodingTask } from "./coding-task-input";
+import { frozenRunSettingsFor } from "./coder-flow";
+import { runModeOfTask, type ResolvedModes } from "./coder-modes";
+import { RUNS, runRecordCollection } from "../run-record";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait } from "../pull-request-wait";
@@ -90,10 +94,12 @@ export type CodingBoardTask = z.infer<typeof codingTaskSchema>;
 
 /**
  * The coding board view over `installation`'s roster and the conversation
- * ledger. `defaultHarness` is what a coding worker with no `harness:` setting
- * runs through. Install it in the `harnesses` flow's `views` as `codingBoard`.
+ * ledger. `modes` are the coding flow's, which a task's frozen settings are
+ * read under. `defaultHarness` is what a coding worker with no `harness:`
+ * setting runs through. Install it in the `harnesses` flow's `views` as
+ * `codingBoard`.
  */
-export function codingBoardView(installation: WorkerInstallation, defaultHarness?: string) {
+export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, defaultHarness?: string) {
   return defineView({
     scope: "user",
     key: (task) => task.id,
@@ -101,7 +107,7 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
       name: "harness-manager-coding-board",
       inputSchema: codingBoardInputSchema,
       outputSchema: codingBoardSchema,
-      resources: { ...rosterResources(installation), ...conversationLedgerResources },
+      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection },
       execute: async (input, ctx) => {
         const sessions = requireRequestHost(ctx).sessions;
         if (sessions === undefined) throw new Error("This host can't read your sessions, so the coding board can't answer here.");
@@ -131,11 +137,18 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
         );
         const roster = await readRosterEntries(ctx, installation);
         // The harness its runs reported, as the list folds the stored spend into the entry's view of it;
-        // a task no run reported on yet shows the harness the server filled on it, which its first claim
-        // runs (FIX-2878), and only one that carries none takes its worker's setting.
-        const harnessOf = (entry: (typeof listed)[number], task: Task): string | null => {
+        // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
+        // follow-up's chain's, which it continues), then the harness the server filled on it, which its
+        // first claim runs (FIX-2878), and only one that carries none takes its worker's setting.
+        const harnessOf = async (entry: (typeof listed)[number], task: Task): Promise<string | null> => {
           const reported = entry.spend?.harness;
           if (typeof reported === "string") return reported;
+          if (ledger !== undefined && isCheckedCodingTask(task)) {
+            const own = runModeOfTask(task.input, modes, true)?.name;
+            const board = { collectionId: ledger.collectionId, partition: ledger.partition, lookup: (id: string) => full.get(id) };
+            const frozen = await frozenRunSettingsFor(ctx, modes, board, task, own);
+            if (frozen !== undefined) return frozen.harness;
+          }
           const filled = (task.input as { harness?: unknown } | undefined)?.harness;
           if (isCheckedCodingTask(task) && typeof filled === "string") return filled;
           const worker = roster.find((entry) => entry.id === task.assignee && !entry.standard) ?? roster.find((entry) => entry.id === task.assignee);
@@ -143,9 +156,13 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
           const setting = worker.settings.harness;
           return typeof setting === "string" ? setting : (defaultHarness ?? null);
         };
-        return listed.map((entry) => {
+        const harnesses = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
-          const harness = task === undefined ? null : harnessOf(entry, task);
+          return task === undefined ? null : harnessOf(entry, task);
+        }));
+        return listed.map((entry, at) => {
+          const task = full.get(entry.id);
+          const harness = harnesses[at]!;
           const output = (task?.output ?? {}) as Record<string, unknown>;
           const review = harness !== null && entry.status === "completed" && (output.review === "accepted" || output.review === "deadline") ? output.review : null;
           const wait = task === undefined ? null : pullRequestWait(task);

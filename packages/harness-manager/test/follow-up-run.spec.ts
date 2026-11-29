@@ -19,6 +19,7 @@ import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessStub } from "../src/harness-stub";
+import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { harnesses } from "../src/kit";
 import { seedRepo } from "./fixtures";
 
@@ -46,7 +47,16 @@ function team(root: string): string {
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
-async function boot() {
+/** Two modes, `first` the default, each run's prompt naming its mode. */
+const twoModes = {
+  modes: {
+    first: { instructions: (_run: PromptRunContext) => "first", doneWhen: (run: CompletionRunContext) => run.stopReport === "finished" },
+    second: { instructions: (_run: PromptRunContext) => "second", doneWhen: (run: CompletionRunContext) => run.stopReport === "finished" },
+  },
+  defaultMode: "first",
+};
+
+async function boot(modes: Partial<typeof twoModes> = {}) {
   const root = mkdtempSync(join(tmpdir(), "fsd-follow-up-run-"));
   dirs.push(root);
   const repo = join(root, "repo");
@@ -70,7 +80,7 @@ async function boot() {
   const directory = team(root);
   const workspace = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
   const state = createFlowState({
-    kits: [harnesses({ workspace, judge: false }), workforce({ directory })],
+    kits: [harnesses({ workspace, judge: false, ...modes }), workforce({ directory })],
     fill: { [harnesses.slots.harnesses]: [harness, otherHarness] },
     stores: { default: { primary: inMemoryStores() } },
   });
@@ -117,7 +127,34 @@ async function boot() {
     const [[key, entry]] = Object.entries(await stores.resourceState.getByPrefix("user", userKey, "runs/"));
     await stores.resourceState.set("user", userKey, key!, change(entry!.state as Record<string, unknown>) as never, "any");
   };
-  return { stub, other, logs, send, fileAndSettle, rewriteRecord };
+  /** The stored task `taskId`, rewritten. */
+  const rewriteTask = async (taskId: string, change: (task: Record<string, any>) => Record<string, unknown>) => {
+    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as { id?: string }).id === taskId)!;
+    await stores.resourceState.set("user", userKey, key, change(entry.state as Record<string, any>) as never, "any");
+  };
+  /** Wait for the stored task `taskId` to end. */
+  const settled = async (taskId: string) => {
+    let task = await stored(taskId);
+    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+      await new Promise((r) => setTimeout(r, 20));
+      task = await stored(taskId);
+    }
+    return task;
+  };
+  /** The conversation's coding board, as a screen reads it. */
+  const board = async () => {
+    const answer = await post(["harnesses", "views", "codingBoard"], { userId: "alice", input: { sessionId: conversation } });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    return answer.body.output as Array<{ id: string; harness: string | null }>;
+  };
+  /** File a task in the conversation, and answer it as stored once the filing settled. */
+  const file = async (input: Record<string, unknown>) => {
+    const filed = (await send(["agent", conversation, "actions", "createTask_tasks"], input)).result?.output as { ok: boolean; taskId?: string; task?: { id: string } };
+    expect(filed.ok, JSON.stringify(filed)).toBe(true);
+    return stored(filed.taskId ?? filed.task!.id);
+  };
+  return { stub, other, logs, send, fileAndSettle, rewriteRecord, rewriteTask, settled, board, file };
 }
 
 describe("a follow-up of a finished coding task, on the harness kit's coder", () => {
@@ -157,6 +194,40 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect(stub.runs).toHaveLength(1);
     expect(other.runs).toHaveLength(1);
     expect(other.runs[0]!.resume).toBe(stub.runs[0]!.session);
+  }, 60_000);
+
+  it("keeps a follow-up that froze its own mode on it, and its session, though it now reads as the mode its root froze", async () => {
+    const { stub, fileAndSettle, rewriteTask, settled } = await boot(twoModes);
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The follow-up runs in another mode than its root: its own run, frozen in `second`.
+    const followUp = await fileAndSettle({ goal: "Now say what else reads it", followUpOf: root.id, input: { mode: "second" } });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(stub.runs.map((run) => run.prompt)).toEqual(["first", "second"]);
+    // A legacy row naming no mode, so it reads as the default, the mode its root froze; then retried.
+    await rewriteTask(followUp.id, ({ output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, input, ...rest }) => {
+      const { mode: _mode, ...unmoded } = input as Record<string, unknown>;
+      return { ...rest, input: unmoded, status: "pending" };
+    });
+    await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
+    expect((await settled(followUp.id)).status).toBe("completed");
+    // The retry ran in the mode it froze, resuming its own session, never its root's. The task the
+    // pass was started with runs in a checkout of its own.
+    const ran = JSON.stringify(stub.runs.map((run) => [run.prompt, run.resume]));
+    expect(stub.runs.slice(2).filter((run) => run.resume === stub.runs[0]!.session), ran).toEqual([]);
+    const retry = stub.runs.slice(2).filter((run) => run.cwd === stub.runs[1]!.cwd);
+    expect(retry.length, JSON.stringify(stub.runs.map((run) => [run.prompt, run.resume]))).toBeGreaterThan(0);
+    for (const run of retry) expect(run).toMatchObject({ prompt: "second", resume: stub.runs[1]!.session });
+  }, 60_000);
+
+  it("shows a queued follow-up on the harness its chain froze, which it will run on", async () => {
+    const { fileAndSettle, rewriteRecord, file, board } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    // Its own filing resolves to its worker's `stub`; the chain froze `other`.
+    expect((await board()).find((entry) => entry.id === followUp.id)).toMatchObject({ harness: "other" });
   }, 60_000);
 
   it("never adopts a frozen record under the chain's key that no task of the chain wrote", async () => {
