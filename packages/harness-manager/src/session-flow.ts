@@ -144,7 +144,7 @@ import {
   type WorktreeOwner,
   type WorktreeRecording,
 } from "@flow-state-dev/workspace";
-import { headCommit, readRunChanges, runChangesSchema } from "./commits";
+import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "./commits";
 import { z } from "zod";
 import {
   assertCommandCheckOptions,
@@ -207,6 +207,15 @@ export const harnessTurnRecordSchema = z.object({
   base: z.string().nullable().default(null),
   /** The commit the checkout was on when the turn ended: where its changes end. `null` while it runs. */
   head: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The newest commit of the base branch the turn merged in, read at its end
+   * against the host's base tip (`HarnessSessionWorkspace.baseTip`), so its
+   * changes leave out what the merge brought. `null` on a turn that merged
+   * none, for a host that can't say where its base is, and on a turn recorded
+   * before this field.
+   */
+  mergedBase: z.string().nullable().default(null),
   /** The checks `verify` ran when the turn ended, in order; `null` when none ran. */
   checks: z.array(commandCheckResultSchema).nullable().default(null),
   /**
@@ -371,6 +380,14 @@ export interface HarnessSessionWorkspace {
    */
   branch(place: HarnessSessionPlace): string | null;
   /**
+   * The GitHub repository (`host/owner/name`) the turn-end check asks about
+   * the branch: the one the host pinned for the session's checkout
+   * (`WorkspaceHost.pullRequestRepository`), never read from the checkout,
+   * which the run can configure. Optional: without it, or with `undefined`,
+   * the check is skipped with a note.
+   */
+  pullRequestRepository?(place: HarnessSessionPlace): Promise<string | undefined>;
+  /**
    * Remove the session's worktree, and with `deleteBranch` its branch, through
    * the host's one removal path (`WorkspaceHost.remove`). Optional: without
    * it, `removeWorktree` is refused.
@@ -391,6 +408,38 @@ export interface HarnessSessionWorkspace {
    * keeps what provision wrote.
    */
   recordCheckout?(place: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by?: WorktreeOwner }): Promise<unknown>;
+  /**
+   * The commit the session's base branch is at now, from a source the run
+   * can't move (`WorkspaceHost.baseTip`), or `undefined` when the host can't
+   * say. Read when a turn ends, so a turn that merged the base in reads as
+   * only its own changes. Optional: without it, a turn's changes are
+   * everything between the commits it started and ended on.
+   */
+  baseTip?(place: HarnessSessionPlace): Promise<string | undefined>;
+}
+
+/** The longest a host's base tip read may hold up a turn's end. */
+const BASE_TIP_TIMEOUT_MS = 30_000;
+
+/**
+ * The host's base tip for `place` (`HarnessSessionWorkspace.baseTip`), or
+ * `undefined` for a host without one. A host that can't say, throws, rejects,
+ * or takes longer than {@link BASE_TIP_TIMEOUT_MS} leaves the turn's changes
+ * read from its start, and never fails or holds the turn.
+ */
+async function readBaseTip(workspace: HarnessSessionWorkspace, place: HarnessSessionPlace): Promise<string | undefined> {
+  if (workspace.baseTip === undefined) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, BASE_TIP_TIMEOUT_MS, undefined);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(() => workspace.baseTip!(place)), timeout]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The session a start attaches to, when it attaches (`{ worktreeOf }`). */
@@ -912,9 +961,11 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
         const cwd = options.workspace.locate(place);
         if (!existsSync(cwd)) return;
         // Only what was opened since the turn began: a branch the agent switched to may hold older pull requests.
+        const repository = await options.workspace.pullRequestRepository?.(place).catch(() => undefined);
         const result = await recordBranchPullRequests(ctx, {
           cwd,
           branches: [branch],
+          ...(repository === undefined ? {} : { repository }),
           openedSince: turnRecord.at ?? undefined,
           ...(key !== null && worktrees !== undefined
             ? {
@@ -954,7 +1005,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     if (!existsSync(cwd)) return;
     const head = await headCommit(cwd);
     if (head === null) return;
-    await ctx.session.atomicState((state) => withTurn(state, requestId, (record) => ({ ...record, head })));
+    const base = ctx.session.state.turns![requestId]!.base!;
+    const tip = await readBaseTip(options.workspace, workPlaceOf(options.kind, ctx));
+    const mergedBase = await mergedBaseOf(cwd, base, head, tip ?? null);
+    await ctx.session.atomicState((state) => withTurn(state, requestId, (record) => ({ ...record, head, mergedBase })));
   }
   const recordTurnHead = sessionHandler({
     name: "record-turn-head",
@@ -1011,10 +1065,14 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       // A turn that never reached a git checkout has no base: an unverified, empty answer.
       // `== null`: a turn recorded before these fields has neither, and reads unverified (BP-030).
       const base = record.base ?? null;
+      const checkout = existsSync(cwd) ? cwd : "";
+      // From the commit the turn started on, with the base it merged in merged into it: what that merge brought isn't the turn's.
+      const from = base === null || record.mergedBase == null ? undefined : await turnDiffStart(checkout, base, record.mergedBase);
       // With a base commit the read uses it alone; the ref only has to be non-null (`resolveBases`).
-      return readRunChanges(existsSync(cwd) ? cwd : "", base === null ? null : "HEAD", base, {
+      return readRunChanges(checkout, base === null ? null : "HEAD", base, {
         // From the commit the turn started on, exactly: a turn that amended the last one's commit is still only its own work.
         exactBase: true,
+        ...(from !== undefined ? { from } : {}),
         ...(record.head != null ? { head: record.head } : {}),
         ...(input.path !== undefined ? { path: input.path } : {}),
       });

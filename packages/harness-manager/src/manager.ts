@@ -31,6 +31,8 @@
  * path of its own.
  */
 import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
   SuspensionTimeoutError,
@@ -144,6 +146,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
 import {
   CLOSED_WITHOUT_MERGING,
@@ -181,6 +184,7 @@ import {
   runPrincipal,
   type RequestIdentityContext,
 } from "./run-owner";
+import { chainTaskRunning } from "./follow-up-chain";
 
 export type { RequestIdentityContext } from "./run-owner";
 import { issueSpecOptions, readIssueSpecSection, type IssueSpecOption } from "./issue-spec";
@@ -204,6 +208,7 @@ import {
   worktreeNameFor,
   runIdentityKey,
   taskIssueSegment,
+  followUpRootId,
   type RunLocation,
   type RunPrincipal,
   type OwnershipBounds,
@@ -299,6 +304,11 @@ export interface PromptRunContext extends ModeRunContext {
   answers: readonly AnsweredQuestion[];
   /** Where THIS run must write a question if it has one: a new path for every run. */
   askMarkerPath: string;
+  /**
+   * Where THIS run writes its replies to review comments, one file each
+   * (`./replies`): set only when the manager has a poster (`replies`).
+   */
+  replyFolder?: string;
 }
 
 /**
@@ -668,6 +678,17 @@ export interface ManagerOptions {
    * nothing follows a pull request. A follower that throws is a status note.
    */
   onPullRequestRecorded?: PullRequestFollower;
+  // FIX-2831 D1.
+  /**
+   * The host's poster for a run's replies to review comments. Set, a run's
+   * brief names its reply folder, and when its turn ends (after its push or
+   * landing, before the settle) the manager reads the drafts there and hands
+   * them to it, with the pull requests recorded for the task's run and the
+   * task itself. Each draft ends as a line in the run's session: its reply's
+   * link, or why it wasn't posted. A turn that only answers on a merged or
+   * closed pull request posts nothing. Unset, nothing is read or posted.
+   */
+  replies?: ReviewReplyPoster;
   /**
    * Open the brief of a task that names an issue with the issue's spec, read
    * from the run's checkout once it is provisioned (`./issue-spec`). Off by
@@ -1516,7 +1537,13 @@ function openPullRequestOf(open: ExistingPullRequest | null): ReviewPullRequest 
 
 // FIX-2920.
 /** The review's line for a pull request open from the branch that no accept on this task landed on yet. */
-function openPullRequestLine(open: ExistingPullRequest): string {
+function openPullRequestLine(open: ExistingPullRequest, tip: ExistingPullRequest["tip"] | null): string {
+  if (tip === "pushed") {
+    return `The run's work is already on pull request #${open.number}, open from ${open.branch}: ${open.url}. Nothing is left to push: accept to settle the task, and the pull request is where it lands.`;
+  }
+  if (tip === "diverged") {
+    return `Pull request #${open.number}, open from ${open.branch} (${open.url}), has commits the run's branch doesn't, so nothing is pushed to it: a push wouldn't fast-forward. Ask for changes to reconcile them, or accept without landing.`;
+  }
   return `Pull request #${open.number} is already open from ${open.branch}: ${open.url}. An accept that lands as a pull request puts the work on it; no second pull request is opened.`;
 }
 
@@ -1861,6 +1888,8 @@ function createManagerCapability(options: {
   name: string;
   /** What the follower writes, declared beside the run's own collections. */
   followerResources?: Readonly<Record<string, DeclaredResourceEntry>>;
+  /** What the reply poster reads. */
+  replyResources?: Readonly<Record<string, DeclaredResourceEntry>>;
   /** The fixed board's ledger collection id — also the accessor the fence reads it under. */
   boardCollectionId: string | undefined;
   /** The fixed board's ledger declaration — the same object the board itself registers. */
@@ -1895,6 +1924,7 @@ function createManagerCapability(options: {
         ? { [boardCollectionId]: boardCollection }
         : {}),
       ...(options.followerResources ?? {}),
+      ...(options.replyResources ?? {}),
     },
   });
 }
@@ -1907,14 +1937,20 @@ function createManagerCapability(options: {
  * other way. A run with no repository, or with no checkout yet, has no branch
  * to check. Never throws: a missing or signed-out `gh` is a status note.
  */
-async function checkBranchPullRequests(ctx: ManagerContext, worktree?: string | null): Promise<void> {
+async function checkBranchPullRequests(ctx: ManagerContext, host: WorkspaceHost, worktree?: string | null): Promise<void> {
   // Read raw, not through `managerState`: a run that failed before its checkout has none, and that is not an error here.
   const state = ctx.sequencer?.state;
   if (state?.workspacePath == null || state.branch == null || !existsSync(state.workspacePath)) return;
   const worktrees = worktreesOf(ctx);
+  // The repository the host pinned for the run's base: `gh` is told it, and never reads the run's checkout.
+  // A host that rejects is a host with no pinned repository: this check never throws.
+  const repository = await host
+    .pullRequestRepository?.({ cwd: state.workspacePath, baseRef: state.baseRef ?? null, remote: state.remote ?? null })
+    .catch(() => undefined);
   const result = await recordBranchPullRequests(ctx, {
     cwd: state.workspacePath,
     branches: [state.branch],
+    ...(repository === undefined ? {} : { repository }),
     openedSince: state.openedAt ?? undefined,
     // The whole check, however many branches, inside the one network-call bound the drain budget reserves.
     timeoutMs: NETWORK_CALL_TIMEOUT_MS,
@@ -1950,6 +1986,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     landAttempts = 3,
     awaitPullRequests = false,
     onPullRequestRecorded,
+    replies,
     issueSpec,
     trackerIssueOf,
     approveTools = false,
@@ -2140,6 +2177,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     boardCollectionId,
     boardCollection,
     ...(onPullRequestRecorded?.resources !== undefined ? { followerResources: onPullRequestRecorded.resources } : {}),
+    ...(replies?.resources !== undefined ? { replyResources: replies.resources } : {}),
   });
 
   /**
@@ -2201,10 +2239,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     return readCommittedTask(board, taskId);
   };
 
-  /** Take this attempt's untaken steers in `takenIn`, fenced to the claim, then return what `select` reads. */
+  /** Take this attempt's untaken steers in `takenIn` by request `requestId`, fenced to the claim, then return what `select` reads. */
   const takeSteersFor = async (
     ctx: ManagerContext,
     takenIn: string,
+    requestId: string,
     select: (row: Task, takenIn: string) => NonNullable<Task["steers"]>,
   ): Promise<{ steers: ShownSteer[]; taken: TaskSteer[] } | null> => {
     const board = await runBoard(ctx);
@@ -2216,7 +2255,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // turn of the attempt holds another ticket, and its steers are its own.
       const claim = ctx.sequencer?.state.ticket ?? null;
       if (claim === null) return null;
-      const outcome = await board.takeSteers(row.id, { claim, takenIn });
+      const outcome = await board.takeSteers(row.id, { claim, takenIn, requestId });
       // Declined: the attempt no longer holds the row (claimed again, finished).
       if (outcome.outcome === "declined") return null;
       taken = outcome.taken ?? [];
@@ -2241,6 +2280,26 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       );
     }
     return board;
+  };
+
+  /**
+   * Say on the task which phase of the run this is (*Preparing worktree…*,
+   * *Checking the work…*, *Judge reviewing…*), through the same fenced
+   * `reportProgress` the harness step's notes take, so a replaced attempt's
+   * note declines. A reading, never part of the work: a failure only warns.
+   * Each phase writes once, so the row is written a bounded number of times.
+   */
+  const notePhase = async (ctx: ManagerContext, statusNote: string): Promise<void> => {
+    try {
+      const state = ctx.sequencer?.state;
+      const claim = state?.ticket ?? null;
+      const taskId = managerState(state).taskId;
+      if (claim === null || taskId === null) return;
+      const board = await runBoard(ctx);
+      await board.reportProgress?.(taskId, { statusNote }, { claim });
+    } catch (error) {
+      console.warn(`[harness-manager] noting the run's phase failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
   /**
@@ -2589,9 +2648,28 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const payload = taskPayload(input, claim === null, trackerIssueOf);
       // A legacy feature payload's own `phase` names the segment its run is keyed by.
       const segment = payload?.phase ?? mode.name;
-      const issue = payload === undefined || claim !== null ? taskIssueSegment(input.taskId) : payload.issue;
+      // **A follow-up continues its root's run**: the same checkout, branch,
+      // run record and coding session, so it works on what the root did. Its
+      // run is keyed by its follow-up root, as every reader keys it.
+      const rootOf = (id: string) => followUpRootId({ id, followUpOf: board.get(id)?.followUpOf }, (other) => board.get(other));
+      const rootId = rootOf(input.taskId);
+      // **One task of a chain runs at a time**: two would share one checkout and
+      // one coding session. The claim keeps a task waiting, unclaimed and
+      // uncharged, while another task of its chain runs: Workforce's one-open-task
+      // start test, or `followUpChainClaimOrder` (`./follow-up-chain`). This is the
+      // backstop for a board wired with neither: it refuses after the claim, so
+      // the attempt is spent, and it is refused before anything is opened.
+      const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "in_progress", input: input.input }, board.list());
+      if (running !== undefined) {
+        throw new HarnessAttemptFailed(
+          `[harness-manager] task ${input.taskId} continues the run of ${rootId}, and ${running.id} is still running ` +
+            `in it. Refusing: the two would share one checkout and one coding session. Wire the board's claim ` +
+            `order with \`followUpChainClaimOrder()\` so a follow-up waits for its chain unclaimed.`,
+        );
+      }
+      const issue = payload === undefined || claim !== null ? taskIssueSegment(rootId) : payload.issue;
       if (payload !== undefined) {
-        assertFeatureRowIdentity(input.taskId, payload.issue, segment, mode, claim === null);
+        assertFeatureRowIdentity(input.taskId, rootId, payload.issue, segment, mode, claim === null);
       }
       // The issue the task is for, when it names one. On a board read from
       // the claim it also leads the branch (see `branchFor`), checked as an
@@ -2694,7 +2772,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         sameSegment(segment, mode.name)
           ? { name: keyed, ...(mode.formerName === undefined ? {} : { formerName: assertSafeSegment("mode", mode.formerName) }) }
           : { name: keyed },
-        input.taskId,
+        // A follow-up's run is its chain's: a record of an earlier task of the chain is this run.
+        (recordedTaskId) => recordedTaskId === input.taskId || rootOf(recordedTaskId) === rootId,
         // BP-030: before the key folded, the payload's own spelling was the key.
         segment,
       );
@@ -2822,7 +2901,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         : undefined;
       // The pull requests an accept on this task landed on (FIX-2781), kept the same
       // way whether or not this manager waits on pull requests.
-      const landedPullRequests = sameTask ? (recorded.landedPullRequests ?? []) : [];
+      // A follow-up continues its root's branch, so a pull request an accept on an
+      // earlier task of its chain landed on (the root, or an earlier follow-up) is open
+      // from its branch too, and is the work's: kept as well. Only the pull requests:
+      // the requests stay this task's own, and so do the attempt and turn fences.
+      const sameChain = recorded?.taskId != null && rootOf(recorded.taskId) === rootId;
+      const landedPullRequests = sameTask || sameChain ? (recorded.landedPullRequests ?? []) : [];
       await fenced(
         openRunRecord(
           ctx,
@@ -2925,6 +3009,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     uses: [managerCapability, ...(guardedUses ?? [])],
     execute: async (input, ctx): Promise<HarnessRunInput> => {
       const state = managerState(ctx.sequencer?.state);
+      // First, so a retried task never shows its last attempt's note while this one provisions.
+      await notePhase(ctx, "Preparing worktree…");
       // FIX-2522; FIX-2519. The brief's files go to every run of the task, so
       // a re-run sees what the first run saw. A harness that declares what it
       // takes refuses any other type itself, by name, before its run starts;
@@ -2971,6 +3057,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // the ask FORCED rather than spontaneous — the harness offers no seam
         // for a question to leave through (see `./ask`).
         askMarkerPath: askMarkerPath(state.workspacePath, input.attempts, state.run!),
+        ...(replies === undefined ? {} : { replyFolder: replyFolderPath(state.workspacePath, input.attempts, state.run!) }),
       };
 
       // **Bounded for the same reason the completion check is.** This await
@@ -3066,7 +3153,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       let news: ShownSteer[] = [];
       const steers =
         (
-          await takeSteersFor(ctx, `brief:${ctx.request.identity.id}`, (row) => {
+          await takeSteersFor(ctx, `brief:${ctx.request.identity.id}`, ctx.request.identity.id, (row) => {
             const mine = (row.steers ?? []).filter((steer) => steer.takenBy === row.attempts && !isAnswer(row, steer));
             // What woke this turn's pull-request wait (FIX-2578) is news on the pull request, under its own lead.
             const woke = (steer: TaskSteer) => state.wake !== null && steer.answers === state.wake;
@@ -3186,7 +3273,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const identity = identityOf(ctx, state);
       const succeeded = handle.status === "completed";
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-      await checkBranchPullRequests(ctx, await recordRunCheckout(ctx));
+      await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
       /**
        * The cut every read below starts from, resolved once per settle
@@ -3354,6 +3441,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // aborts, and the lease is let go only once the check has stopped or
         // the grace has passed. A check that honours the signal (`commandCheck`)
         // kills its running command and starts none after it.
+        // The harness step's notes stopped with it; until the check ends, the task says it is being checked.
+        await notePhase(ctx, "Checking the work…");
         const stopCheck = new AbortController();
         const checking = Promise.resolve().then(() =>
           runMode.doneWhen.check({
@@ -3437,6 +3526,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 diff: diff?.verified === true ? diff : null,
               }
             : null;
+          // The judge step runs next on exactly this input: the task says so while it reads.
+          if (judgeInput !== null) await notePhase(ctx, "Judge reviewing…");
           return keep("complete", commits, judgeInput, verdict.checks ?? null, diff);
         }
       }
@@ -3538,7 +3629,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       await saveKeptFiles(ctx).catch(() => undefined);
       // A failed run's pull requests are still its own.
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-      await checkBranchPullRequests(ctx, await recordRunCheckout(ctx));
+      await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
       const reason = error instanceof Error ? error.message : String(error);
       const state = ctx.sequencer?.state;
@@ -3917,7 +4008,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // request's own merge or close, a deadline) settles here with no run. Everything owed is taken first, in
       // one write, and the choice reads what that write took: a line sent while GitHub was read is never taken
       // with a settle that doesn't answer it. A taken steer is this attempt's, so the brief still shows it.
-      const take = await takeSteersFor(ctx, `pull-request-wake:${ctx.request.identity.id}`, () => []);
+      const take = await takeSteersFor(ctx, `pull-request-wake:${ctx.request.identity.id}`, ctx.request.identity.id, () => []);
       const now = await committedRow(ctx);
       if (personSpokeOnWake(now === undefined ? undefined : answerOf(now, wait.id), take?.taken ?? [])) {
         await ctx.sequencer!.patchState({ wakeNews: settledPullRequestNews(reads.read) });
@@ -4113,7 +4204,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // The pull request the review names for a user's `pull-request` accept (FIX-2920): it goes only
       // there, so it never opens a second one the card didn't offer; one closed since is dropped, and asked again.
       let named = probed.notOurs;
-      let lands: LandHow[] = onPullRequest === null ? ways : ["pull-request"];
+      // **A pull request that already holds the branch's tip, or has commits it lacks, takes no push.**
+      // The run pushed its work itself, so a push would do nothing; or the head moved on without it, so a
+      // push wouldn't fast-forward. Neither is offered, and nothing is pushed unasked: the person accepts
+      // without landing (the pull request is where the work lands) or asks for changes. A local merge is
+      // not offered either: it would land the work beside the pull request it is under review on.
+      const openTip = (onPullRequest ?? named)?.tip ?? null;
+      if (onPullRequest !== null && openTip === "diverged") {
+        named = onPullRequest;
+        onPullRequest = null;
+      }
+      const noPush = named !== null && (openTip === "pushed" || openTip === "diverged");
+      let lands: LandHow[] = onPullRequest !== null ? ["pull-request"] : noPush ? [] : ways;
       // **Where a person looks at the work** (FIX-2782): the task's recorded pull requests, as the settle
       // reads them, and the one open from its branch, whoever opened it (FIX-2920); each once. Read once, as the ways are.
       // Only shown on the card: a failed read shows none rather than failing the review.
@@ -4164,7 +4266,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               (onPullRequest !== null
                 ? `${onPullRequestLine(onPullRequest)}\n\n`
                 : named !== null
-                  ? `${openPullRequestLine(named)}\n\n`
+                  ? `${openPullRequestLine(named, openTip)}\n\n`
                   : "") +
               reviewPrompt(changes, decision.output.branch, read, decision.diff ?? null, decision.checks ?? null, {
                 goal: state.goal ?? null,
@@ -4194,6 +4296,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               pullRequests,
               // The pull request a `pull-request` accept puts the work on, rather than opening one (FIX-2920).
               openPullRequest: openPullRequestOf(onPullRequest ?? named),
+              // Whether that pull request already holds the work, so the card offers no push that would do nothing.
+              openPullRequestTip: (onPullRequest ?? named) === null ? null : openTip,
               round: thisRound,
               // The review card reads these fields through reviewDetail: the type keeps writer and reader in step.
             } satisfies ReviewDetail & Record<string, unknown>,
@@ -4377,8 +4481,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       try {
         if (host.land === undefined) throw new WorkspaceRefusedError("land-unsupported", "this host can't push or merge a run's branch");
         // The base commit lets the host land the branch the checkout is on when
-        // the run moved its work off its own (FIX-2658).
-        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit };
+        // the run moved its work off its own (FIX-2658). A pull request open from that
+        // branch is pushed to only when an accept on this task landed on it (FIX-2973): one seen
+        // on the branch or opened by the coding session may be someone else's, as above.
+        const ownPullRequests = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
+        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests };
         const landed =
           how === "merge"
             ? await host.land(target, { kind: "merge" })
@@ -4457,7 +4564,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const takenIn = `live:${requestId}:${state.steerSteps ?? 0}:${watch.handed}`;
           const nextStep = owedFor(requestId);
           const taking = (async () => {
-            const take = await takeSteersFor(ctx, takenIn, (now, id) => steersTakenIn(now, id));
+            const take = await takeSteersFor(ctx, takenIn, requestId, (now, id) => steersTakenIn(now, id));
             if (take === null || take.steers.length === 0) return;
             await showTakenSteers(ctx, take.taken);
             // The step ended, or its run withdrew the offer, while the take wrote
@@ -4663,7 +4770,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         `[harness-manager] the run has already taken ${MAX_STEERS} steps for steers, the most a task's steers can ask for.`,
       );
     }
-    const take = await takeSteersFor(ctx, `step:${ctx.request.identity.id}:${loop}`, (now, takenIn) => steersTakenIn(now, takenIn));
+    const take = await takeSteersFor(ctx, `step:${ctx.request.identity.id}:${loop}`, ctx.request.identity.id, (now, takenIn) => steersTakenIn(now, takenIn));
     if (take === null) {
       if (!stopped) return undefined;
       throw new HarnessAttemptFailed(STALE_AFTER_STOP);
@@ -4835,6 +4942,78 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     maxIterations: MAX_STEERS + MAX_APPROVAL_STEPS + 1,
   };
 
+  // FIX-2831 D1.
+  /**
+   * **The run's replies, when its turn ends**: after its push or landing,
+   * before the settle. A pass-through unless the host hands a poster
+   * (`replies`). The drafts this run wrote are read from its checkout
+   * (`readReplyDrafts`: a link out, or an oversized file, is refused unread),
+   * removed so a replay never posts one twice, and handed to the poster with
+   * the task's pull requests and the task itself. Those are the ones its
+   * landings opened or pushed to, and the one GitHub says is open from the
+   * run's own branch (not a fallback one) on the pinned remote (`existingPullRequest`), on github.com;
+   * never one the recorder took from the run's own output. At most once, deliberately: a draft
+   * GitHub then fails to take is gone from the checkout, and its session line
+   * says why it wasn't posted. Each ends as a line in the session. A
+   * turn that only answers on a merged or closed pull request (`wakeNews`)
+   * posts nothing, and says so. Never fails the run.
+   */
+  const postReplies = handler({
+    name: `${name}-post-replies`,
+    inputSchema: z.unknown(),
+    outputSchema: z.void(),
+    sequencerStateSchema: managerStateSchema,
+    uses: [managerCapability],
+    execute: async (_input, ctx) => {
+      if (replies === undefined) return;
+      const state = managerState(ctx.sequencer?.state);
+      if (state.decided?.reviewed === "cancelled" || state.run == null || state.attempt == null) return;
+      const say = (line: string) => ctx.emit.status(line, { transient: false });
+      try {
+        const { attempt, run } = state;
+        const read = await readReplyDrafts(state.workspacePath, attempt, run);
+        for (const { file, reason } of read.refused) say(`Reply ${file} was not posted: ${reason}.`);
+        if (read.drafts.length === 0) return;
+        // Taken before it is posted: a replay of this step finds nothing left to post twice.
+        await Promise.all(read.drafts.map((draft) => rm(join(replyFolderPath(state.workspacePath, attempt, run), draft.file), { force: true })));
+        if (state.wakeNews !== null) {
+          for (const draft of read.drafts) say(`Reply to ${draft.link} was not posted: this turn only answers on a pull request that merged or closed, so it can't change GitHub.`);
+          return;
+        }
+        // Never the pull requests the recorder took from the run's own output: the run holds `gh`, so a
+        // create against another repository would read as its own. Only the ones a landing opened or pushed
+        // to (`landedPullRequests`), and the one GitHub, asked with the pinned remote's `--repo`, says is
+        // open from the run's branch. On github.com only: the poster answers github.com's links, keyed without a host.
+        const recorded = await readRunRecord(ctx, state.topic!);
+        const landed = await waitedPullRequests(ctx, recorded?.landedPullRequests ?? []);
+        let open: { host: string; repository: string; number: number } | null = null;
+        if (host.existingPullRequest !== undefined && state.branch != null) {
+          try {
+            const found = await host.existingPullRequest({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef, baseCommit: state.baseCommit });
+            // Only from the run's own branch: with it gone, the lookup falls back to whatever branch the
+            // checkout is on, and `gh pr list --head` matches by name, so an unrelated pull request's
+            // branch checked out here would otherwise count as this task's.
+            const ref = found === null || found.branch !== state.branch ? null : pullRequestRefFromUrl(found.url);
+            if (ref !== null) open = { host: ref.host, repository: `${ref.owner}/${ref.name}`, number: ref.number };
+          } catch (error) {
+            say(`Couldn't tell whether a pull request is open from ${state.branch}, so replies go only to one this task landed on: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        const prs = [...landed, ...(open === null ? [] : [open])].filter((pr) => pr.host.toLowerCase() === "github.com");
+        const task = await committedRow(ctx);
+        const outcomes = await replies.post(ctx, read.drafts, {
+          pullRequests: [...new Map(prs.map((pr) => [`${pr.repository.toLowerCase()}#${pr.number}`, { repository: pr.repository, number: pr.number }])).values()],
+          ...(task === undefined ? {} : { task: { metadata: task.metadata ?? null, steers: task.steers ?? null } }),
+        });
+        for (const outcome of outcomes) {
+          say(outcome.posted !== undefined ? `Replied to ${outcome.link}: ${outcome.posted}` : `Reply to ${outcome.link} was not posted: ${outcome.refused ?? "no reason given"}.`);
+        }
+      } catch (error) {
+        say(`The run's replies were not posted: ${error instanceof Error ? error.message : String(error)}.`);
+      }
+    },
+  });
+
   const chain = sequencer({
     name,
     inputSchema: harnessManagerInputSchema,
@@ -4865,6 +5044,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     .step(reviewStep)
     .step(steerBeforeSettle)
     .loopBack(harnessStep.name, steerLoop)
+    .tap(postReplies)
     .step(settle)
     .rescue([{ when: [SettledOnPullRequests], block: settledOnPullRequests }, { block: recordFailure }]);
 
@@ -4875,13 +5055,16 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 /**
  * A feature row's identity checks: the row's segment is the manager's mode, by
  * its name or its former name (a row filed before the rename), and, on a
- * fixed board, its id is the one its `{ issue, phase }` payload derives. A row
- * with no payload (a task a conversation filed) has neither to check. A row on
+ * fixed board, its id (a follow-up's root's id) is the one its
+ * `{ issue, phase }` payload derives. A row with no payload (a task a
+ * conversation filed) has neither to check. A row on
  * a board read from the claim is keyed by its own task id, so it has no
  * derived id to match.
  */
 function assertFeatureRowIdentity(
   taskId: string,
+  // A follow-up continues its root's run, so its root's id is the one checked.
+  rootId: string,
   issue: string,
   phaseName: string,
   mode: Pick<ModeSpec, "name" | "formerName">,
@@ -4917,8 +5100,10 @@ function assertFeatureRowIdentity(
   }
 
   // **And the row's ID must be the one its payload derives**, for the same
-  // reason and by the same route. The board capability this flow returns
-  // lets a sibling or outer block add a row with an ID of its choosing, and
+  // reason and by the same route. A follow-up's own id is not: it continues
+  // its root's run, so its root's id is the one compared. The board
+  // capability this flow returns lets a sibling or outer block add a row
+  // with an ID of its choosing, and
   // every partition below — checkout, branch, run topic — is built from the
   // PAYLOAD. Two rows carrying one `{ issue, phase }` under two different
   // IDs therefore both pass every guard here and land on one tree, one
@@ -4931,9 +5116,9 @@ function assertFeatureRowIdentity(
   // payload, so the collapse can't happen there, and its ids are minted.
   if (!fixedBoard) return;
   const canonicalId = harnessTaskId(issue, phaseName);
-  if (taskId !== canonicalId) {
+  if (rootId !== canonicalId) {
     throw new HarnessAttemptFailed(
-      `[harness-manager] task ${taskId} carries the payload for ${canonicalId}. ` +
+      `[harness-manager] task ${taskId}${rootId === taskId ? "" : ` (a follow-up of ${rootId})`} carries the payload for ${canonicalId}. ` +
         `Refusing: the checkout, the branch and the run record are all derived from ` +
         `that payload, so a second task under a different id would run the same work ` +
         `in the same tree.`,

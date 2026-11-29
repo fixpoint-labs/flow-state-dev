@@ -967,6 +967,14 @@ describe("defineFlow", () => {
       );
     });
 
+    // `ctx.resources.acrossSessions()` is the registry's own verb too.
+    it("reserves the `acrossSessions` accessor", () => {
+      const notes = defineResourceCollection({ pattern: "notes/*", scope: "session", stateSchema: z.object({}) });
+      expect(() =>
+        defineFlow({ kind: "reserved-across", actions: {}, resources: { acrossSessions: notes } })({ id: "reserved-across" })
+      ).toThrow(/Resource accessor "acrossSessions" in flow "reserved-across" is reserved/);
+    });
+
     // A key two wakeEntry collections both match would wake one of the two
     // entries, picked by declaration order.
     it("rejects two collections whose patterns overlap and name different wake entries", () => {
@@ -983,6 +991,22 @@ describe("defineFlow", () => {
       expect(build({ inbox, byTopic })).toThrow(/overlap/);
       expect(build({ inbox, outbox })).not.toThrow();
       expect(build({ inbox, sameEntry })).not.toThrow();
+    });
+
+    // A write at a single resource's key wakes the single's entry, so a waking
+    // collection matching that key with another entry would never be woken there.
+    it("rejects a waking single resource whose key a waking collection matches with a different entry", () => {
+      const entrySchema = z.object({});
+      const inbox = defineResourceCollection({ pattern: "inbox/*", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const pinned = defineResource({ ref: "inbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "pinnedChanged" });
+      const pinnedSame = defineResource({ ref: "inbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const elsewhere = defineResource({ ref: "outbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "pinnedChanged" });
+      const build = (resources: Record<string, unknown>) => () =>
+        defineFlow({ kind: "wake-overlap-single", actions: {}, resources: resources as never })({ id: "wake-overlap-single" });
+      expect(build({ inbox, pinned })).toThrow(/"pinned" \(inbox\/pinned\) and "inbox" \(inbox\/\*\).*"pinnedChanged".*"inboxChanged"/);
+      expect(build({ pinned, inbox })).toThrow(/overlap/);
+      expect(build({ inbox, pinned: pinnedSame })).not.toThrow();
+      expect(build({ inbox, pinned: elsewhere })).not.toThrow();
     });
 
     // FIX-1068: `defineResource` guards this too, but a resource can reach a

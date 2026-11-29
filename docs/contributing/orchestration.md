@@ -206,6 +206,25 @@ The `preview-mode` skill runs it while working on several features at once from 
 `preview/<user>` branch. `.husky/pre-push` runs `scripts/check-preview-push.mjs`, which refuses to
 push a preview by name, or by its tip when that tip carries work no feature branch has.
 
+### Building the preview
+
+`pnpm wt:preview` (`fsdev worktrees .claude/worktrees --preview`, `buildPreview` in
+`@flow-state-dev/workspace`) is the one writer of `preview/<user>`, under a lock in the repository's
+git directory: a second caller is told who holds it and since when. It moves the primary checkout to
+the preview, resets it to a fresh fetch of `main` with `reset --keep`, and merges each in-flight
+branch (the `preview.branch` list, then each worktree under the root, less any whose work merged)
+with `--no-ff`. A branch is left out, and named, when it holds a commit made on the preview (it was
+cut from the preview, not from `main`), changes the lockfile (install owed; the tool never installs),
+has red checks at its tip, conflicts, or keeps the merged tree from booting
+(`apps/super-app/apps.mjs` → `PREVIEW_BOOTS`). It refuses to rebuild over a commit on the preview
+that no listed branch and no build made, and stops rather than overwrite an uncommitted edit.
+`pnpm wt:preview --status` reports the last build against the branches now.
+
+**While the primary sits on the preview, work lands by pull request only.** A local merge-landing
+merges into the branch the base names where it is checked out, and `main` isn't (`land.ts` refuses
+a base that isn't). Worktrees branch from `main`, never from the preview: Teammates cuts runs from
+the remote's default branch, and worker worktrees follow "Worktree branching" above.
+
 ## The epic-spec (canonical artifact)
 
 An **epic-spec** is a coordination artifact for a set of related issues. It exists so

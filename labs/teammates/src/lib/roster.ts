@@ -12,6 +12,14 @@ import { useAppClient } from "../app/provider";
 /** The name the user reads: its own, else its id's last part. */
 export const displayName = (w: RosterEntry): string => w.name ?? w.id.slice(w.id.lastIndexOf(".") + 1);
 
+/** The short role beside a name: the worker id's last segment, with separators read as words. */
+export const roleWord = (w: RosterEntry): string => w.id.slice(w.id.lastIndexOf(".") + 1).replace(/[-_]+/g, " ");
+
+const labelKey = (s: string) => s.trim().toLowerCase().replace(/[-_\s]+/g, " ");
+
+/** The id-derived role label when it is not the same words as the display name. */
+export const showRoleLabel = (w: RosterEntry): boolean => labelKey(roleWord(w)) !== labelKey(displayName(w));
+
 /** Coding tasks run on it: it is not a teammate, so it is off the list and has no conversation. */
 export const takesTasks = (w: RosterEntry): boolean => w.flow === CODER_FLOW;
 

@@ -10,6 +10,7 @@ import type {
 } from "./scope";
 import type { JsonObject, JsonValue } from "../schema/common";
 import type { ResourceCollectionRef, DefinedResourceCollection } from "./resource-collection";
+import type { ResourceIndexValue } from "./resource-index";
 import type { ResourceTemplate } from "../resource-template/resource-template";
 import { validateClientProjection } from "../helpers/client-projection";
 import type { ProjectedClient } from "../helpers/client-projection";
@@ -240,7 +241,7 @@ export type ResourceConfig<TState extends JsonObject = JsonObject> = {
    * the same resource through the ordinary resource API.
    *
    * Default `false`: a session-scoped resource resolves against the running
-   * session, so a child session hydrates its own empty copy. Set `true` and it
+   * session, so each child session has its own, starting empty. Set `true` and it
    * resolves against the **lineage root** instead — the top-most session in the
    * chain — which every session in that lineage agrees on.
    *
@@ -256,6 +257,16 @@ export type ResourceConfig<TState extends JsonObject = JsonObject> = {
    * Session **state** is never shared — this flag reaches resources only.
    */
   sharedToLineage?: boolean;
+  /**
+   * The internal entry a write from another session starts a turn of, in the
+   * session written (`ctx.resources.at({ session })`). The same option, and
+   * the same rule, as a collection's `wakeEntry`: the turn is a wake on that
+   * session and entry, so writes that land before it runs fold into one turn,
+   * which reads what changed and settles its wake. Absent, a write from
+   * another session is heard on the change bus and starts no turn. A write
+   * from the session itself never starts one. Session-scope only.
+   */
+  wakeEntry?: string;
   stateSchema: ZodTypeAny;
   default?: JsonValue;
   content?: string;
@@ -530,6 +541,35 @@ export interface ResourceRef<TState extends JsonObject = JsonObject> {
   edges?: ResourceEdgeApi;
 }
 
+/**
+ * Another session's single resource, as `ctx.resources.at({ session }).<name>`
+ * hands it out. The verbs of {@link ResourceRef}, each returning a Promise,
+ * since every one waits on that session's admission first; the state, a
+ * property on the run's own handle, is read with `readState()`. A session the
+ * caller may not reach rejects every verb with `SessionNotFoundError`, as an
+ * id no one holds does.
+ */
+export interface NamedSessionResourceRef<TState extends JsonObject = JsonObject> {
+  /** The storage path in that session, as {@link ResourceRef.path} names it. */
+  readonly path: string;
+  readonly scope: "session";
+  readonly config: Readonly<ResourceConfig>;
+  /** The resource's state in that session: its declared default when it holds none. */
+  readState(): Promise<Readonly<TState>>;
+  patchState(updates: Partial<TState>): Promise<void>;
+  setState(nextState: TState): Promise<void>;
+  updateState(updater: (state: TState) => TState | Promise<TState>): Promise<void>;
+  /** @see ResourceRef.incState */
+  incState(increments: ResourceIncrements<TState>): Promise<void>;
+  /** @see ResourceRef.pushState */
+  pushState<K extends ResourceArrayKeys<TState>>(field: K, value: ResourceArrayElement<TState[K]>): Promise<void>;
+  /** @see ResourceRef.getOrPatchState */
+  getOrPatchState<K extends keyof TState & string>(key: K, compute: () => TState[K] | Promise<TState[K]>): Promise<TState[K]>;
+  readContent(): Promise<string | null>;
+  readContentRaw(): Promise<string | null>;
+  writeContent(content: string): Promise<void>;
+}
+
 /** Union of handle types that can appear in a resource registry. */
 export type AnyResourceRef =
   | ResourceRef<any>
@@ -553,10 +593,13 @@ export type ResourceRegistry<
   get: (<TKey extends keyof TResources>(name: TKey) => NonNullable<TResources[TKey]>) & ResourceRef<any>;
   list: (() => Array<NonNullable<TResources[keyof TResources]>>) & ResourceRef<any>;
   /**
-   * Another session's copy of this run's session-scoped collections, by the
-   * calling flow's definitions: `ctx.resources.at({ session }).notes`. Reads,
-   * lists and writes act on that one copy, as its own session's would, and
-   * the session written hears each write as it hears its own.
+   * Another session's resources: this run's session-scoped collections and
+   * single resources in that session, by the calling flow's definitions:
+   * `ctx.resources.at({ session }).notes`. Reads, lists and writes act on
+   * that one session's resources, as its own session's would, and
+   * the session written hears each write as it hears its own. A single
+   * resource there is a {@link NamedSessionResourceRef}: its verbs are async,
+   * and its state is read with `readState()`.
    *
    * The session is reached only when it is the run's owner's, by the same
    * admission the HTTP routes apply. Any other session (another user's,
@@ -567,15 +610,80 @@ export type ResourceRegistry<
    * For what isn't a resource (another session's flow, its readable state,
    * its history), use `ctx.sessions`.
    */
-  at: ((target: SessionReachTarget) => ResourceRegistry<SessionReachable<TResources>>) & ResourceRef<any>;
+  at: ((target: SessionReachTarget) => NamedSessionRegistry<TResources>) & ResourceRef<any>;
+  /**
+   * This run's session-scoped collections read across every session the
+   * run's owner has: `ctx.resources.acrossSessions().notes.list()`. One store
+   * query a page, each entry with the session it belongs to. Read-only.
+   *
+   * A session is answered only when `ctx.resources.at` would reach it: the
+   * same owner (user, organization and tenant) and the same admission. Any
+   * other session's entries are left out, as though it held none. A turn a
+   * webhook delivery started can't call it.
+   *
+   * In a view, the read is heard on the owner's change topic for each
+   * collection it lists, which every write to any session's resources publishes
+   * on, so a session made after the view ran is heard too.
+   */
+  acrossSessions: (() => AcrossSessions<SessionReachable<TResources>>) & ResourceRef<any>;
+};
+
+/** The collections `ctx.resources.acrossSessions()` reads, by the registry's accessors. */
+export type AcrossSessions<TResources extends Record<string, AnyResourceRef>> = {
+  [K in keyof TResources as NonNullable<TResources[K]> extends ResourceCollectionRef<any, any> ? K : never]: NonNullable<
+    TResources[K]
+  > extends ResourceCollectionRef<infer TState, any>
+    ? AcrossSessionsCollection<TState>
+    : never;
+};
+
+/** One collection read across the owner's sessions. */
+export interface AcrossSessionsCollection<TState extends JsonObject = JsonObject> {
+  /**
+   * One page of the collection's entries, ordered by session, then by path. Pass
+   * the previous page's `next` as `after` for the next one; the listing ends
+   * only when `next` is absent. A page can be short, even empty, while `next`
+   * is set: entries of a session the caller isn't answered are read and dropped.
+   *
+   * @throws When `where.index` names an index the collection doesn't declare.
+   */
+  list(query?: AcrossSessionsListQuery): Promise<AcrossSessionsPage<TState>>;
+}
+
+/**
+ * What `list` reads: after a page's cursor, and filtered by the entry's key
+ * (its path, one row a session) or by a declared index's value. No other filter: a
+ * field filters only through an index the collection declares.
+ */
+export type AcrossSessionsListQuery = {
+  /** The `next` of the previous page, as it was handed back. */
+  after?: string;
+  where?: { key: string } | { index: string; value: ResourceIndexValue };
+};
+
+/** One entry read across sessions: the session it belongs to, its path there, and its state. */
+export type AcrossSessionsEntry<TState extends JsonObject = JsonObject> = {
+  /** The session's id, as `ctx.resources.at({ session })` takes it. */
+  readonly session: string;
+  /** The entry's storage path in that session, as `ResourceRef.path` names it. */
+  readonly key: string;
+  readonly value: Readonly<TState>;
+};
+
+/** One page of {@link AcrossSessionsCollection.list}. */
+export type AcrossSessionsPage<TState extends JsonObject = JsonObject> = {
+  readonly entries: readonly AcrossSessionsEntry<TState>[];
+  /** An opaque cursor, while more entries may remain. It names no entry. */
+  readonly next?: string;
 };
 
 /**
- * The handles `ctx.resources.at` reaches in another session: the stored
- * collections whose scope may be `session`. A single resource, a projected
- * collection and a collection declared at user or org scope drop out, since
- * each throws there at runtime. A collection whose declaration doesn't name
- * its scope literally stays, as the open registry stays whole.
+ * The collections `ctx.resources.at` and `ctx.resources.acrossSessions()`
+ * reach in another session: the stored collections whose scope may be
+ * `session`. A projected collection and a collection declared at user or org
+ * scope drop out, since each throws there at runtime. A collection whose
+ * declaration doesn't name its scope literally stays, as the open registry
+ * stays whole.
  */
 export type SessionReachable<TResources extends Record<string, AnyResourceRef>> = string extends keyof TResources
   ? TResources
@@ -586,6 +694,36 @@ export type SessionReachable<TResources extends Record<string, AnyResourceRef>> 
           : never
         : never]: TResources[K];
     };
+
+/**
+ * The handles `ctx.resources.at` hands out in another session: the
+ * collections {@link SessionReachable} keeps, and each single resource as a
+ * {@link NamedSessionResourceRef}. A single resource's handle doesn't carry
+ * its scope, so a user- or org-scoped one stays here too, and throws at
+ * runtime when named. The open registry reads any name as either.
+ */
+export type NamedSessionResources<TResources extends Record<string, AnyResourceRef>> = string extends keyof TResources
+  ? Record<string, AnyResourceRef | NamedSessionResourceRef<any>>
+  : SessionReachable<TResources> & {
+      [K in keyof TResources as NonNullable<TResources[K]> extends ResourceRef<any> ? K : never]: NonNullable<
+        TResources[K]
+      > extends ResourceRef<infer TState>
+        ? NamedSessionResourceRef<TState> | Extract<TResources[K], undefined>
+        : never;
+    };
+
+/**
+ * What `ctx.resources.at({ session })` returns: another session's handles
+ * ({@link NamedSessionResources}), by property and by `get`, with `list` and
+ * a further `at`. `get` and `list` are typed as a ref for the reason
+ * {@link ResourceRegistry} gives.
+ */
+export type NamedSessionRegistry<TResources extends Record<string, AnyResourceRef>> = NamedSessionResources<TResources> & {
+  get: (<TKey extends keyof NamedSessionResources<TResources>>(name: TKey) => NonNullable<NamedSessionResources<TResources>[TKey]>) &
+    ResourceRef<any>;
+  list: (() => Array<NonNullable<NamedSessionResources<TResources>[keyof NamedSessionResources<TResources>]>>) & ResourceRef<any>;
+  at: ((target: SessionReachTarget) => NamedSessionRegistry<TResources>) & ResourceRef<any>;
+};
 
 /** The session `ctx.resources.at` names: its id, as the session routes take it. */
 export type SessionReachTarget = { readonly session: string };
@@ -673,6 +811,12 @@ export function defineResource<
     throw new Error(
       `defineResource() rejects sharedToLineage:true on ${config.scope}-scoped resources — ` +
         `${config.scope} scope already spans every session in a lineage`
+    );
+  }
+
+  if (config.wakeEntry !== undefined && (config.scope !== "session" || typeof config.wakeEntry !== "string" || config.wakeEntry.length === 0)) {
+    throw new Error(
+      `defineResource() takes wakeEntry only on a session-scoped resource, as the name of an internal entry (got ${JSON.stringify(config.wakeEntry)} at ${config.scope} scope)`
     );
   }
 

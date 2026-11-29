@@ -35,7 +35,7 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { readTree } from "../../../lib/workers.mts";
-import { claudeCodeHarness, CLAUDE_CODE_RUN_TIMEOUT_MS, errorReporterHarness, readyHarness } from "../../../../packages/shift-manager/teams/devteam/harness.mts";
+import { claudeCodeHarness, errorReporterHarness, readyHarness } from "../../../../packages/shift-manager/teams/devteam/harness.mts";
 import { LAB_CROWD, LAB_TREE, LAB_USERS, openLab } from "../../../../packages/shift-manager/teams/devteam/host.mts";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { EM_FLOW } from "../../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
@@ -242,7 +242,6 @@ if (harness === undefined) throw new Error(`TASK_SPEND_GOAL_HARNESS "${HARNESS}"
 const lab = await openLab({
   stores: sqliteStores({ filename: STORE }),
   harnesses: [readyHarness(harness as never, HARNESS)],
-  runTimeoutMs: CLAUDE_CODE_RUN_TIMEOUT_MS,
   workspace: { root: join(STORE, "..", "runs"), remotes: { allow: [] } },
   coderWorkerId,
   inventory: true,
