@@ -344,32 +344,32 @@ describe("the teammates screen", () => {
     expect(within(panel("writer")).queryByRole("tab", { name: /^Tasks/ })).toBeNull();
   });
 
-  it("counts running, failed and done tasks on its tiles, lists the selected tile's, and moves a task that ends off Running live", async () => {
+  it("counts failed and done tasks on their sections, lists an opened section's, and moves a task that ends off Running live", async () => {
     const ended = (id: string, title: string, status: "completed" | "errored" | "cancelled") => codingTask({ id, assignee: "teammates.researcher", title, status });
     const { server } = renderOnBoard({
       [LEAD]: [ended("t-1", "Look up the launch date", "completed"), ended("t-2", "Check the beta numbers", "errored"), ended("t-3", "Find a customer quote", "completed"), ended("t-4", "Pull the survey", "cancelled")],
     });
     const side = await screen.findByRole("complementary", { name: "Lead's panel" });
-    const tiles = () => within(within(side).getByRole("tablist", { name: "Task status" })).getAllByRole("tab").map((t) => t.textContent);
-    await waitFor(() => expect(tiles()).toEqual(["Running0", "Idle0", "Failed1", "Done3"]));
-    // A failure is one click away, on its tile.
-    fireEvent.click(within(side).getByRole("tab", { name: /Failed/ }));
+    const sections = () => [...side.querySelectorAll("[data-section]")].map((s) => s.querySelector("[aria-expanded]")!.textContent);
+    // No open task: no Running, Waiting on You or Idle section.
+    await waitFor(() => expect(sections()).toEqual(["Failed1", "Done3"]));
+    // A failure is one click away, under its section.
+    fireEvent.click(within(side).getByRole("button", { name: /^Failed\s*1$/ }));
     const failed = within(side).getByRole("list", { name: "Failed" });
     expect(within(failed).getByRole("button", { name: "Asked researcher to check the beta numbers" })).toBeTruthy();
     // Finished work stays findable: completed and cancelled together under Done.
-    fireEvent.click(within(side).getByRole("tab", { name: /Done/ }));
+    fireEvent.click(within(side).getByRole("button", { name: /^Done\s*3$/ }));
     expect(within(within(side).getByRole("list", { name: "Done" })).getAllByRole("button").map((b) => b.getAttribute("aria-label")).sort()).toEqual(
       ["Asked researcher to find a customer quote", "Asked researcher to look up the launch date", "Asked researcher to pull the survey"],
     );
 
     // A task filed now counts on Running, and leaves it when it ends, with no reload.
-    fireEvent.click(within(side).getByRole("tab", { name: /Running/ }));
     const board = server.board[LEAD]!;
-    board.push(coding("t-5", "cursor"));
+    board.push(coding("t-5", "cursor", { leaseUntil: Date.now() + 60 * 60_000 }));
     const active = await within(side).findByRole("list", { name: "Running" }, { timeout: 2000 });
     expect(within(active).getByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" })).toBeTruthy();
     board[4] = { ...board[4]!, status: "completed", completedAt: Date.now() };
-    await waitFor(() => expect(tiles()[0]).toBe("Running0"), { timeout: 4000 });
+    await waitFor(() => expect(sections()).toEqual(["Failed1", "Done4"]), { timeout: 4000 });
     expect(within(side).queryByRole("list", { name: "Running" })).toBeNull();
   });
 
@@ -385,7 +385,7 @@ describe("the teammates screen", () => {
     expect(document.body.textContent).not.toMatch(/project/i);
 
     server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "completed", completedAt: Date.now() };
-    // Done, it leaves Running: done tasks have no tile.
+    // Done, it leaves Running for Done, which starts closed.
     await waitFor(() => expect(within(side).queryByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" })).toBeNull(), { timeout: 2000 });
     expect(document.body.textContent).not.toMatch(/project/i);
   });
@@ -518,7 +518,7 @@ describe("the teammates screen", () => {
     const reason = "Cursor isn't set up on this machine: no sign-in found. Sign in to Cursor, then start the task again.";
     renderOnBoard({ [LEAD]: [coding("t-1", "cursor", { status: "errored", completedAt: Date.now(), error: reason })] });
     const side = await screen.findByRole("complementary", { name: "Lead's panel" });
-    fireEvent.click(await within(side).findByRole("tab", { name: /^Failed\s*1/ }, POPUP_READ));
+    fireEvent.click(await within(side).findByRole("button", { name: /^Failed\s*1$/ }, POPUP_READ));
     const line = await within(within(side).getByRole("list", { name: "Failed" })).findByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" });
     expect(line.getAttribute("data-task")).toBe("failed");
     expect(line.textContent).toMatch(/Cursor isn't set up on this machine/);

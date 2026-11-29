@@ -13,7 +13,7 @@
  * (the no-bar case fails), the line drawn from nothing (every note case
  * fails), the note drawn unsanitised (the newline case fails).
  */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { rosterEntry } from "./scripted-server";
@@ -75,6 +75,8 @@ describe("a running task's card", () => {
       "Judge reviewing…",
     ];
     const shown = await panel(notes.map((note, i) => running(`n${i}`, note)));
+    // Running shows its first five; the rest are a click away.
+    fireEvent.click(await within(shown).findByRole("button", { name: "Show 2 more" }));
     for (const [i, note] of notes.entries()) {
       const line = (await card(shown, `n${i}`)).querySelector("[data-now]");
       expect(line?.textContent).toBe(note);
@@ -96,11 +98,14 @@ describe("a running task's card", () => {
     expect(line.className).toContain("truncate");
   });
 
-  it("keeps its pill for a task waiting on you, and says what it waits on", async () => {
+  it("says just the question for a task waiting on you: its section, Waiting on You, says the rest", async () => {
     const shown = await panel([running("h", "Running pnpm test", { asks: [hold("question", "Which branch?\nmain or next", { taskId: "h" })] })]);
     const h = await card(shown, "h");
-    expect(h.querySelector("[data-status]")?.textContent).toBe("waiting on you");
-    expect(h.querySelector("[data-now]")?.textContent).toBe("Waiting on your answer: Which branch?");
+    expect(h.closest("[data-section]")?.getAttribute("data-section")).toBe("waiting");
+    expect(h.querySelector("[data-status]")).toBeNull();
+    expect(h.querySelector("[data-now]")?.textContent).toBe("Which branch?");
+    // Outside the section the line keeps its full words.
+    expect(nowLine(running("h2", null, { asks: [hold("question", "Which branch?")] }))).toBe("Waiting on your answer: Which branch?");
   });
 });
 
