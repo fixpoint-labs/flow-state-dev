@@ -66,9 +66,8 @@ export interface ClaudeCodeWorkspaceCapabilityOptions
   // BP-031, FIX-2997.
   /**
    * How far the run reaches. Default `"contained"`: the run writes inside the
-   * workspace it was given and nowhere else, through its sandboxed shell (a
-   * contained run has no file tool that writes), and loads no configuration
-   * out of it. A projected directory
+   * workspace it was given and nowhere else, through the file tools and the
+   * shell alike, and loads no configuration out of it. A projected directory
    * holds whatever the mounted collections hold, and in an application those
    * are written by its users, so a `CLAUDE.md` or a `.claude/settings.json`
    * among them is user input the run would otherwise obey.

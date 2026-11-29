@@ -116,9 +116,8 @@ exist: yes, it is the epic's substance.
   $HOME. Cursor's SDK offers no hook before an edit to refuse one. Cursor holds `read-only` and
   `full` only: a contained place gets no Cursor run, under the rule that a level not held is no run.
 - **Reviewed (Nov 29)**: review found the file-tool check before a write can't hold, since the
-  sandboxed shell can swap a folder for a link between the check and the write. A contained Claude
-  Code run has no file tool that writes, and writes through its shell (on Jake's card). The host's
+  sandboxed shell can swap a folder for a link between the check and the write. On Jake's card, a
+  contained Claude Code run keeps its edit tools and the check, and the race is documented as a gap. The host's
   commit runs no filter from any scope and never looks inside a submodule. A probe showed a
   repointed submodule's clean filter ran during `git add`.
 
-**Open: the Claude Code file-tool card (recommended: shell only).**

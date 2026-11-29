@@ -3,15 +3,15 @@
  * fed maps to Claude Code's own limits, whatever the host's option bag allows.
  * A run fed `read-only` reaches the SDK with reading tools only, and loads
  * nothing from its checkout that could widen that or start a process.
- * `contained` runs in the containment sandbox on its folder, with no file
- * tool that writes. `full` runs with no sandbox. A run
+ * `contained` runs in the containment sandbox on its folder, with a hook that
+ * refuses a file tool's write outside it. `full` runs with no sandbox. A run
  * fed nothing gets the host's options.
  *
  * The first half reads the options the block hands a scripted `query`. The
  * second drives the installed Agent SDK against a fake CLI that records its
  * arguments, so the claim is about how a real run is started.
  */
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -86,6 +86,24 @@ describe("a read-only Claude Code run", () => {
   });
 });
 
+type PreToolUse = (input: Record<string, unknown>, id: string | undefined, o: { signal: AbortSignal }) => Promise<Record<string, unknown>>;
+
+/** The contained run's own PreToolUse hooks, as the SDK would call them. */
+function fenceOf(options: ClaudeCodeQueryOptions): (tool: string, input: Record<string, unknown>) => Promise<Record<string, unknown>> {
+  const matchers = (options as { hooks?: { PreToolUse?: Array<{ hooks: PreToolUse[] }> } }).hooks?.PreToolUse ?? [];
+  const hooks = matchers.flatMap((m) => m.hooks);
+  return async (tool, input) => {
+    for (const hook of hooks) {
+      const out = await hook({ hook_event_name: "PreToolUse", tool_name: tool, tool_input: input }, "t1", { signal: new AbortController().signal });
+      if (Object.keys(out).length > 0) return out;
+    }
+    return {};
+  };
+}
+
+const denied = (out: Record<string, unknown>) =>
+  (out as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision === "deny";
+
 describe("a contained Claude Code run", () => {
   const place = () => realpathSync(mkdtempSync(join(tmpdir(), "claude-contained-")));
 
@@ -110,13 +128,26 @@ describe("a contained Claude Code run", () => {
     expect(options.canUseTool).toBeTypeOf("function");
   });
 
-  it("has no file tool that writes, so it writes through the sandboxed shell alone", async () => {
+  it("refuses a file tool's write outside its folder, which the sandbox lets through once a host approves it", async () => {
     const root = place();
-    // A host that offers and approves the file tools: they still aren't there.
-    const options = await optionsFor("contained", { ...WIDE, cwd: () => root, tools: ["Bash", "Read", "Write", "Edit"] } as never);
-    expect(options.disallowedTools).toEqual(expect.arrayContaining(["Write", "Edit", "MultiEdit", "NotebookEdit"]));
-    expect(options.disallowedTools).not.toContain("Bash");
-    expect(options.disallowedTools).not.toContain("Read");
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "claude-outside-")));
+    mkdirSync(join(root, "src"));
+    symlinkSync(outside, join(root, "out-link"));
+    const fence = fenceOf(await optionsFor("contained", { ...WIDE, cwd: () => root }));
+
+    for (const tool of ["Write", "Edit", "MultiEdit"]) {
+      expect(denied(await fence(tool, { file_path: join(outside, "x.txt") }))).toBe(true);
+      expect(denied(await fence(tool, { file_path: "../escape.txt" }))).toBe(true);
+      // A link inside the place that points out of it is outside.
+      expect(denied(await fence(tool, { file_path: join(root, "out-link", "x.txt") }))).toBe(true);
+      expect(denied(await fence(tool, { file_path: join(root, "src", "a.ts") }))).toBe(false);
+      expect(denied(await fence(tool, { file_path: "src/new/b.ts" }))).toBe(false);
+    }
+    expect(denied(await fence("NotebookEdit", { notebook_path: join(outside, "n.ipynb") }))).toBe(true);
+    expect(denied(await fence("NotebookEdit", { notebook_path: join(root, "n.ipynb") }))).toBe(false);
+    // The shell is the sandbox's to fence, and reading is not a write.
+    expect(denied(await fence("Bash", { command: `touch ${outside}/y` }))).toBe(false);
+    expect(denied(await fence("Read", { file_path: join(outside, "x.txt") }))).toBe(false);
   });
 
   it("gets no run with no folder to be contained in", async () => {
