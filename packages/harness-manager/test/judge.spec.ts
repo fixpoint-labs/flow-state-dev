@@ -199,9 +199,9 @@ describe("a judged run on a board read from the claim", () => {
 
     expect(read).toHaveLength(1);
     expect(lab.seen).toHaveLength(1);
-    const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(row).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
-    expect(row.feedback ?? undefined).toBeUndefined();
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
+    expect(task.feedback ?? undefined).toBeUndefined();
     expect(JSON.stringify((result as { items?: unknown[] }).items ?? [])).toContain("the answer never reads the repository");
   }, 60_000);
 
@@ -212,9 +212,9 @@ describe("a judged run on a board read from the claim", () => {
 
     const { result } = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
 
-    const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(row).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
-    expect(openOwnHolds(row)).toEqual([]);
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task).toMatchObject({ status: "completed", attempts: 1, output: { judged: true } });
+    expect(openOwnHolds(task)).toEqual([]);
     expect(JSON.stringify((result as { items?: unknown[] }).items ?? [])).toContain("which repository did you mean?");
   }, 60_000);
 
