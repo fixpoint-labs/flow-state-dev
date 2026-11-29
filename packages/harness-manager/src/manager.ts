@@ -1035,6 +1035,13 @@ const managerOutputSchema = z.object({
     )
     .nullable()
     .default(null),
+  // BP-030.
+  /**
+   * The checks the phase's completion check ran on the attempt that settled
+   * (`commandCheck`), as the run record keeps them: what a screen shows beside
+   * the answer. `null` when none ran. Defaulted so an output kept before it parses.
+   */
+  checks: z.array(commandCheckResultSchema).nullable().default(null),
 });
 type ManagerOutput = z.infer<typeof managerOutputSchema>;
 
@@ -3356,6 +3363,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           review: null,
           landed: null,
           pullRequests: null,
+          checks,
         };
         // Read once here, so the review's prompt and data come from state alone.
         const diff: RunDiff | null =

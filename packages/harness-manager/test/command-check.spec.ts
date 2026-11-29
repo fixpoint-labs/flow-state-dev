@@ -326,6 +326,18 @@ describe("a run is done only when its checks pass", () => {
     }
   }, 90_000);
 
+  it("puts a done run's checks on its output, so a screen shows them with no review stop to read", async () => {
+    const h = host({ script: ["fixes"] });
+    try {
+      await h.start();
+      const done = await h.until((t) => t.status === "completed", "the run completed");
+      expect((done.output as { checks?: unknown }).checks).toEqual([expect.objectContaining({ command: "node check.mjs", exitCode: 0 })]);
+      expect((done.output as { checks?: unknown }).checks).toEqual((await h.runRow()).checks);
+    } finally {
+      await h.dispose();
+    }
+  }, 90_000);
+
   it("runs no command for a run its own check refused", async () => {
     const h = host({ script: ["stops-at-limit", "stops-at-limit"] });
     try {

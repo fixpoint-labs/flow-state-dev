@@ -38,6 +38,7 @@ import {
 } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { CODER_FLOW } from "../coder-flow-name";
+import { commandCheckResultSchema } from "../command-check";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait } from "../pull-request-wait";
 
@@ -75,9 +76,13 @@ const codingTaskSchema = listedTaskSchema.extend({
   /**
    * Only on the row the input's `taskId` names, `null` on every other: what it
    * came back with (a teammate's text, a coding run's `answer`), cut as
-   * `getTask` cuts output, with `answerCut` set when it was.
+   * `getTask` cuts output, with `answerCut` set when it was; and `checks`, the
+   * checks the harness ran on a coding run's last attempt (`commandCheck`),
+   * `null` when none ran or the output predates them. Always set here; optional
+   * so a client reading a server from before it guards with `== null`.
    */
-  detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
+  // BP-030.
+  detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean(), checks: z.array(commandCheckResultSchema).nullable().optional() }).nullable(),
 });
 
 const codingBoardSchema = z.array(codingTaskSchema);
@@ -167,13 +172,17 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
   });
 }
 
-/** An open task's answer once it ended, cut by `getTask`'s own cut so the two never differ. */
-function detailOf(task: Task | undefined): { answer: string | null; answerCut: boolean } {
+/** An open task's answer and its run's checks once it ended, the answer cut by `getTask`'s own cut so the two never differ. */
+function detailOf(task: Task | undefined): CodingBoardTask["detail"] & object {
   // Only an ended task's output is its answer: a retried one keeps its last attempt's output while it runs again.
-  const answer = task !== undefined && isTerminalStatus(task.status) ? answerTextOf(task.output) : undefined;
-  if (answer === undefined) return { answer: null, answerCut: false };
+  const ended = task !== undefined && isTerminalStatus(task.status);
+  // BP-030: an output kept before it carried checks, or a teammate's text, has none.
+  const parsed = ended ? z.array(commandCheckResultSchema).safeParse((task.output as { checks?: unknown } | null | undefined)?.checks) : undefined;
+  const checks = parsed?.success === true ? parsed.data : null;
+  const answer = ended ? answerTextOf(task.output) : undefined;
+  if (answer === undefined) return { answer: null, answerCut: false, checks };
   const { value, cut } = readable(answer);
-  return { answer: value as string, answerCut: cut };
+  return { answer: value as string, answerCut: cut, checks };
 }
 
 /** The coding board view, as {@link codingBoardView} builds it. Import as a type in client code. */

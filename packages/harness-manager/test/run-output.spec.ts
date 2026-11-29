@@ -91,6 +91,8 @@ describe("a completed run's output", () => {
       landed: null,
       // And no pull request was waited on: a manager built without `awaitPullRequests` (FIX-2578).
       pullRequests: null,
+      // And no completion check ran a command: a mode with none.
+      checks: null,
     });
   }, 60_000);
 });

@@ -210,10 +210,10 @@ describe("the coding board view, for one open task", () => {
     // Named, every entry still comes back, and only the named one carries its answer.
     const longRead = await read({ taskId: long!.entry.id });
     expect(longRead).toHaveLength(2);
-    expect(longRead.find((entry) => entry.id === long!.entry.id)!.detail).toEqual({ answer: text.slice(0, 20_000), answerCut: true });
+    expect(longRead.find((entry) => entry.id === long!.entry.id)!.detail).toEqual({ answer: text.slice(0, 20_000), answerCut: true, checks: null });
     expect(longRead.find((entry) => entry.id === short!.entry.id)!.detail).toBeNull();
     const shortRead = await read({ taskId: short!.entry.id });
-    expect(shortRead.find((entry) => entry.id === short!.entry.id)!.detail).toEqual({ answer: "Fixed: the lockfile was stale.", answerCut: false });
+    expect(shortRead.find((entry) => entry.id === short!.entry.id)!.detail).toEqual({ answer: "Fixed: the lockfile was stale.", answerCut: false, checks: null });
     expect(shortRead.find((entry) => entry.id === long!.entry.id)!.detail).toBeNull();
   });
 
@@ -222,9 +222,23 @@ describe("the coding board view, for one open task", () => {
     const [{ key, entry }] = entries as [(typeof entries)[number]];
     // Answered once, then failed and retried: the board keeps the earlier output on the entry.
     await write(key, { ...entry, status: "in_progress", attempts: 2, output: { answer: "The first attempt's answer." } });
-    expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: null, answerCut: false });
+    expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: null, answerCut: false, checks: null });
     await write(key, { ...entry, status: "completed", attempts: 2, output: { answer: "The second attempt's answer." } });
-    expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: "The second attempt's answer.", answerCut: false });
+    expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: "The second attempt's answer.", answerCut: false, checks: null });
+  });
+
+  it("carries the checks the harness ran on the task's last attempt, never an earlier attempt's", async () => {
+    const { entries, write, read } = await filed(["Fix the build"]);
+    const [{ key, entry }] = entries as [(typeof entries)[number]];
+    const checks = [{ command: "pnpm test", exitCode: 0, timedOut: false, skipped: false, durationMs: 900, tail: "ok" }];
+    await write(key, { ...entry, status: "completed", output: { answer: "Fixed.", checks } });
+    expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: "Fixed.", answerCut: false, checks });
+    // Retried: the output still holds the first attempt's checks, which say nothing about this one.
+    await write(key, { ...entry, status: "in_progress", attempts: 2, output: { answer: "Fixed.", checks } });
+    expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: null, answerCut: false, checks: null });
+    // BP-030: an output kept before checks were, or one whose checks don't parse, carries none.
+    await write(key, { ...entry, status: "completed", output: { answer: "Fixed.", checks: "not a list" } });
+    expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: "Fixed.", answerCut: false, checks: null });
   });
 
   it("gives each task its title and the state the user sees it in, from one taskView of the row with its asks", async () => {
