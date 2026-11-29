@@ -39,6 +39,8 @@ Written by `docs-writer` (sonnet), 1366 words. Scenario: hello-chat: flow `hello
 
 - After the loop (review): the owner's security decision on the Architect's review: the route sample's `allowUnauthenticated` is now an explicit local-only opt-in, `process.env.ALLOW_UNAUTHENTICATED === "true"`, set in `.env.local`, instead of `NODE_ENV !== "production"`, which put the default resolver on the network under `next dev` (packages/engine/src/routes/network-auth.ts:61-66). The paragraph after it says the variable is the app's own, that while it is set anyone who can reach the dev server can call the flow as any user, and never to set it in a deployment. The route sample type-checks against packages/next (`allowUnauthenticated` is `boolean`, createNextHandler.ts:45). 1407 words. Page sha256 310c387d2e4b.
 
+- After the loop (docs fix): the install command pins `zod@3`, since `@flow-state-dev/core` depends on zod `^3.25.76` and a bare `zod` now installs zod 4, which fails the page's `inputSchema` with TS2740 (packages/core/package.json). Install-line change only. Exit 0, 1407 words. Page sha256 4ace3256614a.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 4351258abf7c, and the 9 Reference row(s) pass 6 moved.
@@ -49,6 +51,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 435
 - Re-run after the review edit: `createNextHandler(flowstate, { allowUnauthenticated })` builds the guard from that option (packages/next/src/createNextHandler.ts:43-53); every request gets 500 `{"error":"Internal server error"}` while any flow resolves to the default body-userId resolver, independent of NODE_ENV, unless `allowUnauthenticated` (packages/engine/src/routes/network-auth.ts:72-86, :44-60).
 
 - Re-run after the review edit: the changed sample and paragraph were read against the guard and handler code; no untrue claim remains open.
+
+- Re-run after the docs fix: `zod@3` resolves to 3.25.76, inside core's `^3.25.76` range (packages/core/package.json); a fresh install with the pinned line type-checks against core 0.6.0. No untrue claim found.
 
 ## 6 · Depth pass
 
