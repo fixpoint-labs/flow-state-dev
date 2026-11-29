@@ -54,23 +54,21 @@ import {
   replacePlanList,
   reportHarnessActivity,
   reportHarnessEvent,
-  type PlanListCollection,
   reportHarnessSpend,
+  type HarnessActivityHook,
+  type HarnessCallbackContext,
+  type HarnessEventHook,
+  type HarnessResolver,
+  type HarnessRunOutcome,
+  type HarnessSessionHook,
+  type HarnessSteer,
+  type HarnessSteerHook,
+  type PlanListCollection,
+  type PlanListItem,
 } from "@flow-state-dev/core/harness";
 import { ATTACHMENT_IMAGE_TYPES, type AttachmentAccepts } from "@flow-state-dev/core/attachments";
 import { randomUUID } from "node:crypto";
 import type { DeclaredResourceEntry } from "@flow-state-dev/core/types";
-import type {
-  HarnessActivityHook,
-  HarnessEventHook,
-  HarnessCallbackContext,
-  HarnessResolver,
-  HarnessRunOutcome,
-  HarnessSessionHook,
-  HarnessSteer,
-  HarnessSteerHook,
-  PlanListItem,
-} from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
 import {
   createDefaultResolveCursorClient,
