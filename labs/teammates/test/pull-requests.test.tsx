@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { hasOpenRecordedPullRequest, teammatePullRequests } from "../src/lib/pull-requests";
 import { codingTask, stubServer, TestProvider, type StubData } from "./stub-server";
@@ -15,6 +15,8 @@ import type { SessionPullRequest } from "@flow-state-dev/harness-manager/browser
 const worker = rosterEntry({ id: "cursor", name: "Cursor", description: "Codes" });
 
 afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -83,5 +85,31 @@ describe("the Pull Requests tab", () => {
     const item = within(panel).getByRole("listitem");
     expect(within(item).getByText("merged")).toBeTruthy();
     expect(within(panel).queryByRole("list", { name: "Open pull requests" })).toBeNull();
+  });
+
+  it("shows the tab from what a finished task's run recorded, and reads GitHub only once the tab is opened", async () => {
+    const refreshed: string[] = [];
+    // A failed task waits on nothing, so the board names no pull request: only its run's record does.
+    const task = codingTask({ id: "i-done", title: "Done", status: "failed", run: { sessionId: "run-done", requestId: "q-done", attempt: 1 } });
+    const { client } = stubServer({
+      board: { s1: [task] },
+      recorded: { "run-done": { pullRequests: [{ number: 42, url: "https://github.com/o/r/pull/42", title: "Recorded", state: "open" }] } },
+      refreshPullRequests: (sessionId) => {
+        refreshed.push(sessionId);
+      },
+    });
+    render(
+      createElement(
+        TestProvider,
+        { client },
+        createElement(TeammatePanel, { sessionId: "s1", worker, openTask: undefined, nameOf: (id: string) => id, isCoding: () => true, onOpen: () => {} }),
+      ),
+    );
+    const panel = await screen.findByRole("complementary");
+    // The record has been read (the tab counts its open pull request), and GitHub has not.
+    await waitFor(() => expect(within(panel).getByRole("tab", { name: /^Pull Requests/ }).textContent).toMatch(/1$/));
+    expect(refreshed).toEqual([]);
+    fireEvent.click(within(panel).getByRole("tab", { name: /^Pull Requests/ }));
+    await waitFor(() => expect(refreshed).toEqual(["run-done"]));
   });
 });

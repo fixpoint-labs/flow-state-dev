@@ -21,12 +21,10 @@ function load(): Record<string, string> {
 }
 
 /**
- * Teammate `workerId`'s open tab among `visible` (in {@link PANEL_TABS}' order),
- * and a call that opens another and remembers it. A remembered tab that isn't
- * visible now opens the first visible one instead, and stays remembered, so it
- * opens again once it shows.
+ * Teammate `workerId`'s chosen tab, as remembered whether it shows now or not
+ * (see {@link openPanelTab}), and a call that opens another and remembers it.
  */
-export function usePanelTab(workerId: string, visible: readonly PanelTab[]): [PanelTab, (tab: PanelTab) => void] {
+export function usePanelTab(workerId: string): [PanelTab, (tab: PanelTab) => void] {
   const [tab, setTab] = useState<PanelTab>(() => {
     const kept = load()[workerId];
     return (PANEL_TABS as readonly string[]).includes(kept ?? "") ? (kept as PanelTab) : "tasks";
@@ -42,5 +40,14 @@ export function usePanelTab(workerId: string, visible: readonly PanelTab[]): [Pa
     },
     [workerId],
   );
-  return [visible.includes(tab) ? tab : (visible[0] ?? tab), choose];
+  return [tab, choose];
+}
+
+/**
+ * The tab open among `visible` (in {@link PANEL_TABS}' order) for the `chosen`
+ * one: a chosen tab that isn't visible now opens the first visible one instead,
+ * and stays chosen, so it opens again once it shows.
+ */
+export function openPanelTab(chosen: PanelTab, visible: readonly PanelTab[]): PanelTab {
+  return visible.includes(chosen) ? chosen : (visible[0] ?? chosen);
 }

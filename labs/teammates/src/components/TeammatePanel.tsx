@@ -16,7 +16,7 @@ import { taskSignal } from "./flow-state/task-signals";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { PullRequestsList } from "./PullRequestsList";
-import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
+import { PANEL_TABS, openPanelTab, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
 
@@ -160,12 +160,14 @@ export function TeammatePanel({
   const name = displayName(worker);
   // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
   const panelTabs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ tasks: null, routines: null, "pull-requests": null });
-  const boardHasPullRequest = tasks.some((t) => (t.pullRequests?.length ?? 0) > 0);
+  const [chosenTab, setPanelTab] = usePanelTab(worker.id);
+  // The recorded pull requests are always read; only reading them again from GitHub waits for the Pull Requests tab.
+  const pullRequests = useTeammatePullRequests(useMemo(() => newestFirst(tasks), [tasks]), chosenTab === "pull-requests");
+  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines always shows.
   const visibleTabs = PANEL_TABS.filter((id) =>
-    id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? boardHasPullRequest : true,
+    id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
   );
-  const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
-  const pullRequests = useTeammatePullRequests(useMemo(() => newestFirst(tasks), [tasks]), panelTab === "pull-requests");
+  const panelTab = openPanelTab(chosenTab, visibleTabs);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
   // Something in the tab waits on you: a running task's hold, or a pull request whose task holds one.

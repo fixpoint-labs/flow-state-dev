@@ -105,7 +105,7 @@ async function readSessions(
 
 /**
  * {@link teammatePullRequests} for `tasks`, read again when a task's run or
- * status changes. `undefined` until the first reads settle. A run session that
+ * status changes. `undefined` until every task's run session has been read once. A run session that
  * can't be read counts as recording none.
  *
  * While `active` is true (the panel's *Pull Requests* tab is open and the page
@@ -130,10 +130,6 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[], activ
   useEffect(() => {
     let current = true;
     const ids = key.slice(0, key.indexOf("|")).split("\n").filter((id) => id !== "");
-    if (ids.length === 0) {
-      setRecorded(new Map());
-      return;
-    }
     let timer: ReturnType<typeof setInterval> | undefined;
     const load = async (fromGitHub: boolean) => {
       const read = await readSessions(client as RefreshPullRequestsClient, ids, fromGitHub);
@@ -141,7 +137,8 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[], activ
       return read;
     };
     void load(refresh);
-    if (!refresh) {
+    // With no run session the read settles on none, as a read does: after this render, so the tab shows until it answers.
+    if (!refresh || ids.length === 0) {
       return () => {
         current = false;
       };
@@ -161,5 +158,7 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[], activ
     };
   }, [client, key, refresh, pollIntervalMs]);
 
-  return useMemo(() => (recorded === undefined ? undefined : teammatePullRequests(tasks, recorded)), [tasks, recorded]);
+  // A run session not read yet (the first read, or a task's new run) leaves the answer pending.
+  const pending = recorded === undefined || sessions.some((id) => !recorded.has(id));
+  return useMemo(() => (pending || recorded === undefined ? undefined : teammatePullRequests(tasks, recorded)), [pending, tasks, recorded]);
 }
