@@ -24,6 +24,8 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { cursorStateRemover } from "@flow-state-dev/cursor";
 import { localRepoWorkspaceHost, type HostProcess, type PlaceSetup, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import { readHarnessCommands, readHarnessLiveUser } from "./harness-workspace";
@@ -201,6 +203,7 @@ export async function sessionPullRequestRepository(
 /**
  * The host for one repository. The repository is the operator's allowance; no remote is reached.
  * Its places are `full`: Kitchen Sink confines no run, so each harness runs with its own sandbox off.
+ * Removing a session's worktree takes what Cursor and Claude Code kept for its path.
  */
 function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
   const repo = realpathSync(repository);
@@ -210,6 +213,7 @@ function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
     repo,
     baseRef: "HEAD",
     access: "full",
+    onRemoved: [cursorStateRemover(), claudeCodeStateRemover()],
     ...(setup === undefined ? {} : { setup }),
     ...(serve === undefined ? {} : { processes: { dev: serve } }),
   });

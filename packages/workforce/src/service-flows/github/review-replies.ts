@@ -19,6 +19,11 @@
  *    comment.
  * 5. **The body as data.** It goes as a JSON field, never through a shell.
  *
+ * Every check reads GitHub with the operator's token. The reply itself is
+ * written with `postToken` when the host's coding agents have their own
+ * account (`operatorGitHub({ agentToken })`), so it comes from the agents and
+ * the own screen drops its echo; otherwise with the operator's token.
+ *
  * "The operator linked it" is a link in a message the operator typed: the one
  * that started the filing turn (stamped as `OPERATOR_LINKS`), or a steer the
  * session's own user sent (`from: "user"`, `by` the session's user). A link in
@@ -86,6 +91,12 @@ export interface ReviewReplies {
 export interface ReviewRepliesOptions {
   readonly operator: string;
   readonly token: string | undefined;
+  /**
+   * The token the reply is written with: the agents' own account's, so the
+   * subscription's own screen, whose self is that account, drops the echo.
+   * Absent: written with `token`, as the operator.
+   */
+  readonly postToken?: string;
   readonly apiUrl?: string;
   /** The trusted accounts, read for each post. Absent: only comments the operator linked are answered. */
   readonly reviewers?: (ctx: BlockContext) => readonly string[] | Promise<readonly string[]>;
@@ -113,7 +124,8 @@ interface PullRequestComments {
 export function reviewReplies(options: ReviewRepliesOptions): ReviewReplies {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   const { operator, token } = options;
-  const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
+  const headers = (bearer: string | undefined) => ({ authorization: `Bearer ${bearer}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" });
+  const writer = options.postToken ?? token;
 
   return {
     ...(options.resources === undefined ? {} : { resources: options.resources }),
@@ -127,7 +139,9 @@ export function reviewReplies(options: ReviewRepliesOptions): ReviewReplies {
       }
       const signal = ctx.signal;
       const ask = async (path: string, init?: RequestInit) => {
-        const res = await fetch(`${api}${path}`, { ...init, headers: { ...headers, ...(init?.body === undefined ? {} : { "content-type": "application/json" }) }, ...(signal === undefined ? {} : { signal }) });
+        // A write goes as the poster; every read as the operator.
+        const bearer = init?.method === "POST" ? writer : token;
+        const res = await fetch(`${api}${path}`, { ...init, headers: { ...headers(bearer), ...(init?.body === undefined ? {} : { "content-type": "application/json" }) }, ...(signal === undefined ? {} : { signal }) });
         if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${init?.method ?? "GET"} ${path.split("?")[0]}`);
         return (await res.json()) as unknown;
       };

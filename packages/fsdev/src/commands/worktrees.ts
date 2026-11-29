@@ -3,7 +3,8 @@
  * for coding runs, from a terminal.
  *
  * Built on `@flow-state-dev/workspace`'s host: the listing is `list`, and
- * removal is `remove`, the one removal path, so a terminal refuses exactly
+ * removal is `remove`, the one removal path (which also takes what Cursor and
+ * Claude Code kept for the path, and prints what it left), so a terminal refuses exactly
  * what a session's Worktree menu refuses (uncommitted work, a worktree a run
  * is working in, a place being provisioned, a branch holding the only copy of
  * a commit unless forced).
@@ -35,6 +36,8 @@ import { userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Command } from "commander";
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { cursorStateRemover } from "@flow-state-dev/cursor";
 import {
   buildPreview,
   checkCommandsFrom,
@@ -136,9 +139,10 @@ function formatProcess(running: HostProcess): string {
 /** One line per worktree the sweep judged, then what it judged against and how many GitHub wasn't asked about. */
 function formatSweep(report: RemoveMergedReport): string {
   const label = { removed: "removed      ", "would-remove": "would remove ", kept: "kept         ", failed: "failed       " } as const;
-  const lines = report.worktrees.map(
-    (entry) => `${label[entry.outcome]}${entry.worktree.branch ?? "(detached)"}  ${entry.reason}  ${entry.worktree.cwd}`,
-  );
+  const lines = report.worktrees.flatMap((entry) => [
+    `${label[entry.outcome]}${entry.worktree.branch ?? "(detached)"}  ${entry.reason}  ${entry.worktree.cwd}`,
+    ...(entry.leftBehind ?? []).map((left) => `  left behind  ${left.path}  ${left.reason}`),
+  ]);
   if (lines.length === 0) lines.push("No worktrees.");
   for (const target of report.judgedAgainst) {
     lines.push(
@@ -251,6 +255,8 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
     source: () => ({ kind: "refused", reason: "listing-only", message: "fsdev worktrees provisions nothing." }),
     // What an app's host on this root declared, so --serve starts one by its name.
     ...(Object.keys(declared).length === 0 ? {} : { processes: declared }),
+    // A removal takes what Cursor and Claude Code kept for the path, under this account's home, as their runs do by default.
+    onRemoved: [cursorStateRemover(), claudeCodeStateRemover()],
   });
   if ((options.serve !== undefined || options.stop !== undefined) && options.name === undefined) {
     console.error("--serve and --stop name the process with --name.");
@@ -314,6 +320,7 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
         `Removed ${removed.cwd}` +
           (removed.branch === null ? "." : removed.branchDeleted ? ` and deleted branch ${removed.branch}.` : `; branch ${removed.branch} kept.`),
       );
+      for (const left of removed.leftBehind) console.log(`left behind  ${left.path}  ${left.reason}`);
       return EXIT_SUCCESS;
     }
     if (options.serve !== undefined) {
