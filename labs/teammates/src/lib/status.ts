@@ -12,12 +12,13 @@
 import { useView, type ItemLine } from "@flow-state-dev/react";
 import type { SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
-import { RECEIVED_MESSAGE_DATA_TYPE, sessionTurnsViewRef, workerSessionsViewRef, type ListedTurn, type ListedWorkerSession, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, sessionTurnsViewRef, workerSessionsViewRef, type ListedTurn, type ListedWorkerSession, type SentMessageValue, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useConversation, useTasks } from "../app";
-import { knownToolVerbs } from "../components/flow-state/tool-grouping";
+import { knownToolVerbs, TOOL_VERB_MAP } from "../components/flow-state/tool-grouping";
+import { toolBaseName } from "../components/flow-state/tool-naming";
 import { stepOf } from "../components/flow-state/conversation-lines";
-import { activeCoding, attemptStartedAt, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
+import { activeCoding, attemptStartedAt, elapsedText, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
 import { taskPresentation } from "./task-presentation";
 import { owedRepliesFrom, useTalk } from "./talk";
@@ -132,28 +133,124 @@ export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: stri
   return plain(activity.lastActiveAt > 0 ? `Idle · ${age(activity.lastActiveAt, now)}` : "Idle", "idle");
 }
 
+/** The longest name a step's target shows; a longer one is cut short. */
+const TARGET_MAX = 32;
+
+/**
+ * Whom a tool's call acts on, for the tools that name a worker: the field
+ * holding its id and the word before its name ("for Cursor").
+ */
+const TARGETS: Record<string, { field: string; word: string }> = {
+  createTask: { field: "assignee", word: "for" },
+  sendMessage: { field: "to", word: "to" },
+  consultSessionHistory: { field: "of", word: "with" },
+};
+
+/**
+ * " for Cursor": whom a call acts on, as the roster names it, cut to
+ * {@link TARGET_MAX}. Only a worker id the roster knows shows, and only as its
+ * roster name: the id is read as a key, never shown, so whatever else a call's
+ * arguments carry never reaches the line. Empty for any other value.
+ */
+function targetOf(tool: string, fields: unknown, nameOf: ((id: string) => string | undefined) | undefined): string {
+  const target = TARGETS[toolBaseName(tool)];
+  const id = target === undefined || fields === null || typeof fields !== "object" ? undefined : (fields as Record<string, unknown>)[target.field];
+  const name = typeof id === "string" ? nameOf?.(id) : undefined;
+  if (name === undefined) return "";
+  return ` ${target!.word} ${name.length > TARGET_MAX ? `${name.slice(0, TARGET_MAX - 1)}…` : name}`;
+}
+
+/** A call's arguments, as an object; empty when they don't parse. */
+function argsOf(call: ToolOutputItem): unknown {
+  try {
+    return JSON.parse(call.toolCall.arguments);
+  } catch {
+    return {};
+  }
+}
+
+const doing = (text: string): Status => ({ text, tone: PLAIN, needsYou: false, state: "running" });
+const WAITING_ON_YOU: Status = { text: "waiting on you", tone: NEEDS_OK, needsYou: true, state: "needs" };
+const THINKING = doing("thinking");
+/** Between steps: the one just done, and the model choosing what comes next. */
+const decidingAfter = (done: string) => doing(`${done}, deciding next`);
+
+/**
+ * What a turn's tail says it is doing, from its lines: a steps line's call
+ * under way or the one it last finished, or a line a call wrote itself (a
+ * filed task, a sent message). `THINKING` for any other tail: its input, the
+ * model's reasoning, or a turn that already ended.
+ */
+function tailStep(last: ItemLine, nameOf: ((id: string) => string | undefined) | undefined): Status {
+  if (last.kind === "suspension") return last.resolution === undefined ? WAITING_ON_YOU : THINKING;
+  if (last.kind === "data" && last.item.dataType === FILED_TASK_DATA_TYPE) {
+    return decidingAfter(`${TOOL_VERB_MAP.createTask!.singular}${targetOf("createTask", last.item.value, nameOf)}`);
+  }
+  if (last.kind === "data" && last.item.dataType === SENT_MESSAGE_DATA_TYPE) {
+    const value = last.item.value as Partial<SentMessageValue>;
+    if (value.refused !== undefined) return decidingAfter("a step failed");
+    const target = targetOf("sendMessage", value, nameOf);
+    // A send that waits on its answer in this turn is still under way.
+    const waits = value.wait?.status === "waiting" || value.wait?.status === "running";
+    return waits ? doing(`${TOOL_VERB_MAP.sendMessage!.present}${target}`) : decidingAfter(`${TOOL_VERB_MAP.sendMessage!.singular}${target}`);
+  }
+  // A turn that is over describes nothing now: a call still marked running there never finished.
+  if (last.kind !== "steps" || last.ended === true) return THINKING;
+  const calls = last.items.filter((item): item is ToolOutputItem => item.type === "tool_output");
+  for (let i = calls.length - 1; i >= 0; i--) {
+    const step = stepOf(calls[i]!, false);
+    if (step.state === "waiting") return WAITING_ON_YOU;
+    if (step.state === "running") return doing(`${knownToolVerbs(step.tool)?.present ?? "using a tool"}${targetOf(step.tool, argsOf(calls[i]!), nameOf)}`);
+  }
+  const done = calls.at(-1);
+  if (done === undefined) return THINKING;
+  const step = stepOf(done, false);
+  if (step.state === "error") return decidingAfter("a step failed");
+  return decidingAfter(`${knownToolVerbs(step.tool)?.singular ?? "used a tool"}${targetOf(step.tool, argsOf(done), nameOf)}`);
+}
+
 /**
  * How far an answer has got, for the line under the conversation while it
- * answers: the tool step under way at the conversation's tail, in the
- * registry's words ("reading a file"), or "waiting on you" for a call parked
- * on your approval or answer. `undefined` when the tail is no run of steps or
- * none of its steps is under way; the line then just says it is answering.
- * The header's line ({@link statusOf}) says whom it answers; this says what it
- * is doing for them. Only the registry's phrases are shown: an unknown tool
- * name may itself carry a payload, so it reads "using a tool".
+ * answers: "thinking" before its turn's first step, the step under way in the
+ * registry's words with whom it acts on ("starting a task for Cursor"), the
+ * step it last finished while it picks the next ("read a file, deciding
+ * next"), or "waiting on you" for a call parked on your approval or answer.
+ * `undefined` once its answer is on screen. The header's line
+ * ({@link statusOf}) says whom it answers; this says what it is doing for them.
+ *
+ * Only the registry's phrases and the roster's names are shown: an unknown
+ * tool name may itself carry a payload, so it reads "using a tool", and a
+ * target shows only as the roster's name for a worker id it knows
+ * (`nameOf` answers `undefined` for any other).
  */
-export function answeringStep(lines: readonly ItemLine[]): Status | undefined {
+export function answeringStep(lines: readonly ItemLine[], nameOf?: (id: string) => string | undefined): Status | undefined {
   // Only the tail can describe current work. Never revive a tool from an earlier turn.
   const last = lines[lines.length - 1];
-  if (last?.kind !== "steps") return undefined;
-  for (let i = last.items.length - 1; i >= 0; i--) {
-    const item = last.items[i]!;
-    if (item.type !== "tool_output") continue;
-    const step = stepOf(item as ToolOutputItem, last.ended === true);
-    if (step.state === "waiting") return { text: "waiting on you", tone: NEEDS_OK, needsYou: true, state: "needs" };
-    if (step.state === "running") return { text: knownToolVerbs(step.tool)?.present ?? "using a tool", tone: PLAIN, needsYou: false, state: "running" };
-  }
-  return undefined;
+  if (last === undefined) return THINKING;
+  if (last.kind === "assistant") return undefined;
+  return tailStep(last, nameOf);
+}
+
+/** Every item a line was read from. */
+const itemsOfLine = (line: ItemLine): readonly { ts: number }[] => (line.kind === "steps" ? line.items : "item" in line ? [line.item] : []);
+
+/**
+ * When the turn at the tail started, in ms: its first item's time, the
+ * server's stamp. `undefined` with no lines, or none stamped.
+ */
+export function turnStartedAt(lines: readonly ItemLine[]): number | undefined {
+  const turn = lines.at(-1)?.requestId;
+  const times = lines.filter((line) => line.requestId === turn).flatMap((line) => itemsOfLine(line).map((item) => item.ts)).filter((ts) => ts > 0);
+  return times.length === 0 ? undefined : Math.min(...times);
+}
+
+/**
+ * The answering line's words after the name: what it does, then how long its
+ * turn has run ("thinking · 8s", task cards' `elapsedText`). No clock while it
+ * waits on you, or with no start to count from.
+ */
+export function answeringText(step: Status, startedAt: number | undefined, now: number): string {
+  return step.needsYou || startedAt === undefined ? step.text : `${step.text} · ${elapsedText(now - startedAt)}`;
 }
 
 /**

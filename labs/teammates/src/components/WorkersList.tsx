@@ -6,7 +6,7 @@ import { useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
-import { displayName } from "../lib/roster";
+import { displayName, roleWord, showRoleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
 import { useTalk } from "../lib/talk";
 import { useSeen } from "../lib/unread";
@@ -336,9 +336,11 @@ function WorkerItem({
       <span className={compact ? "sr-only" : "min-w-0 flex-1"}>
         <span className="flex min-w-0 items-baseline gap-2">
           <span className={cn("max-w-full shrink-0 truncate text-sm font-medium text-foreground", unread > 0 && "font-semibold")}>{displayName(worker)}</span>
-          <span className="min-w-0 truncate text-xs font-medium tracking-[0.06em] text-text-3 uppercase" data-role>
-            {roleWord(worker)}
-          </span>
+          {showRoleLabel(worker) ? (
+            <span className="min-w-0 truncate text-xs font-medium tracking-[0.06em] text-text-3 uppercase" data-role>
+              {roleWord(worker)}
+            </span>
+          ) : null}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           {status.needsYou ? <YouPill /> : null}
@@ -354,9 +356,6 @@ function WorkerItem({
     </button>
   );
 }
-
-/** The short role under a name: the worker's id, its last part in words (`lead-writer` reads "lead writer"). */
-const roleWord = (worker: RosterEntry) => worker.id.slice(worker.id.lastIndexOf(".") + 1).replace(/[-_]+/g, " ");
 
 /**
  * A status line's colour: live work in blue, a line that needs you in the

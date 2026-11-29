@@ -459,7 +459,11 @@ describe("a project view (V8: BR-12, BR-18)", () => {
     const workstreamReads = () => seen.filter((r) => /\/resources\/(org|user)\/workstreams\//.test(r.path));
     await eventually(async () => (workstreamReads().length >= 4 ? true : undefined), "each workstream reader's connect read");
     const rowReads = seen.filter((r) => /\/resources\/(org|user)\/projects\/\*\/entries\/projects\/apollo\b/.test(r.path));
-    expect(workstreamReads().map((r) => r.path.replace(/^.*\?(userId=[^&]*&)?/, "?")).sort()).toEqual([
+    const reads = workstreamReads();
+    for (const { path } of reads) {
+      expect(path.split("?")[0]).toMatch(/\/resources\/org\/workstreams\/.*\/entries$/);
+    }
+    expect(reads.map((r) => r.path.replace(/^.*\?(userId=[^&]*&)?/, "?")).sort()).toEqual([
       "?limit=10000&topicPrefix=workstreams/apollo/&manifest=1",
       "?limit=10000&topicPrefix=workstreams/apollo/&manifest=1",
       "?limit=200&topicPrefix=workstreams/apollo/",
@@ -655,7 +659,7 @@ describe("a project view (V8: BR-12, BR-18)", () => {
   });
 
   it("keeps the list on screen when a later read fails, and doesn't swap it for the failure", async () => {
-    // A read again that fails must not blank a list the user is reading; only a first read that fails shows the failure.
+    // A failed refresh must leave the entries the user is already reading on screen.
     const { screen, act, fireEvent } = dom!;
     const { baseUrl, setup, as } = await open();
     const alice = await as(ALICE);
@@ -673,10 +677,11 @@ describe("a project view (V8: BR-12, BR-18)", () => {
       }
       return real(input, init);
     });
-    // With push heard, nothing reads on a timer: R is the later read, made on demand rather than waited for.
-    act(() => void fireEvent.keyDown(window, { key: "r" }));
-    await eventually(async () => (failed > 0 ? true : undefined), "a read again that fails", 15_000);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Push keeps the list current. Press R to trigger the failed read on demand.
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "r" });
+      await eventually(async () => (failed > 0 ? true : undefined), "the refresh to fail", 15_000);
+    });
     expect(screen.queryByTestId("project-read-failure")).toBeNull();
     expect(screen.getAllByTestId("project-entry").map((li) => li.getAttribute("data-workstream-id"))).toEqual(["checkout"]);
   });
