@@ -222,6 +222,27 @@ is the same: break it on purpose and confirm the signal changes.
 
 *Derives:* BP-003 (verification evidence), the two-kinds-of-test discipline.
 
+### 8. Untrusted input has its own path
+
+What listens to the outside world is not what trusts the user. A comment, a webhook
+delivery, a message from another system: each enters through a path of its own, and
+that path is where we look at what came in and decide whether it is safe to act on.
+The path that acts for a user carries that user's principal and the owner check, and
+nothing more clever. It does not inspect content, and it does not grow special cases
+for where a run happened to start.
+
+The two failures this prevents mirror each other. Guards scattered across the trusted
+path turn every access rule into a list of exceptions, one for each legitimate flow
+that happens to look unusual. And input that rides the trusted path borrows trust it
+never earned. Keep them apart, and each stays simple: one owner check everywhere, and
+one guarded door where the content is visible enough to judge.
+
+So when a new source of input arrives, the question is not "what extra rule do we add
+to the owner check" but "where is this input's own door, and what does that door
+check?" If the answer is the owner check, the input was trusted all along.
+
+*Derives:* the owner-only reach rule and the webhook guard (`docs/architecture/authentication.md`).
+
 ---
 
 ## When tenets collide
