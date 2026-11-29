@@ -146,7 +146,7 @@ import {
   type WorktreeOwner,
   type WorktreeRecording,
 } from "@flow-state-dev/workspace";
-import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "./commits";
+import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import {
   assertCommandCheckOptions,

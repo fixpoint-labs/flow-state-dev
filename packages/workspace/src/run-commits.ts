@@ -14,13 +14,15 @@
  * Only what the run committed is read: a change left uncommitted in the
  * checkout is not on its branch, so it is not what a review accepts.
  *
- * Git runs through the workspace package's bounded `run`, the one place a
- * child process is started for this package.
+ * One reader for every surface that shows a run's work: a worktree row's
+ * count (`WorkspaceHost.recordCheckout`), a review's commits and files, and a
+ * session turn's changes. Git runs through this package's bounded `run`
+ * (`./exec`).
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
-import { run } from "@flow-state-dev/workspace";
+import { run } from "./exec";
 import { z } from "zod";
 
 /** How long one git read may take. */
@@ -255,7 +257,7 @@ export async function readRunCommits(
     return { count, subjects, verified: true };
   } catch (error) {
     console.warn(
-      `[harness-manager] could not read the run's commits against ${bases.join(" and ")} in ${cwd} ` +
+      `[workspace] could not read the run's commits against ${bases.join(" and ")} in ${cwd} ` +
         `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
     );
     return { count: 0, subjects: [], verified: false };
@@ -413,7 +415,7 @@ export async function readRunDiff(
     return diff;
   } catch (error) {
     console.warn(
-      `[harness-manager] could not read the run's diff against ${bases.join(" and ")} in ${cwd} ` +
+      `[workspace] could not read the run's diff against ${bases.join(" and ")} in ${cwd} ` +
         `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
     );
     return UNVERIFIED_DIFF;
@@ -453,7 +455,7 @@ export async function readRunFilePatch(
     return { path, patch, truncated, verified: true };
   } catch (error) {
     console.warn(
-      `[harness-manager] could not read the run's patch of ${path} against ${bases.join(" and ")} in ${cwd} ` +
+      `[workspace] could not read the run's patch of ${path} against ${bases.join(" and ")} in ${cwd} ` +
         `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
     );
     return unverified;
