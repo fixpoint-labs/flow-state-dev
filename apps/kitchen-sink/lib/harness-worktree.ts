@@ -181,6 +181,19 @@ export async function sessionProcesses(repository: string, place: SessionPlace, 
   return await hostFor(repository, env).processes!({ cwd: locateSessionWorktree(repository, place, env) });
 }
 
+/**
+ * The GitHub repository (`host/owner/name`) a session's pull requests are in:
+ * the one the repository's pinned remote names, never the session worktree's
+ * own remotes, which the run can change. `undefined` when there is none.
+ */
+export async function sessionPullRequestRepository(
+  repository: string,
+  place: SessionPlace,
+  env: WorktreeEnv = process.env,
+): Promise<string | undefined> {
+  return await hostFor(repository, env).pullRequestRepository?.({ cwd: locateSessionWorktree(repository, place, env), baseRef: "HEAD" });
+}
+
 /** The host for one repository. The repository is the operator's allowance; no remote is reached. */
 function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
   const repo = realpathSync(repository);
