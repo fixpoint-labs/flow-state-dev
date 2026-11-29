@@ -119,6 +119,27 @@ describe("the host's commit for a turn", () => {
     expect(git(place.cwd, "show", "HEAD:inside.txt")).toBe("made by the run");
   });
 
+  it("runs no filter the run's attributes pick, even one the host's own config names", async () => {
+    const place = await provisioned({ hostAccess: "contained" });
+    const marker = join(tempDir("marker"), "ran");
+    const globalConfig = join(tempDir("global"), "gitconfig");
+    // A host filter, as Git LFS sets one: global, and required.
+    writeFileSync(globalConfig, `[filter "hostf"]\n\tclean = sh -c 'touch ${marker}; cat'\n\tprocess = sh -c 'touch ${marker}'\n\trequired = true\n`);
+    writeFileSync(join(place.cwd, ".gitattributes"), "*.txt filter=hostf\n");
+    writeFileSync(join(place.cwd, "inside.txt"), "made by the run\n");
+    const before = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = globalConfig;
+    try {
+      const made = await commitTurn(place, { message: "host filter" });
+      expect(made.commit).not.toBeNull();
+    } finally {
+      if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = before;
+    }
+    expect(existsSync(marker)).toBe(false);
+    expect(git(place.cwd, "show", "HEAD:inside.txt")).toBe("made by the run");
+  });
+
   it("runs no program a run planted in a submodule, and leaves the submodule out", async () => {
     const place = await provisioned({ hostAccess: "contained" });
     const library = tempDir("library");

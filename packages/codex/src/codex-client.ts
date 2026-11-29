@@ -72,13 +72,27 @@ export function createDefaultResolveCodexClient(
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
     // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
     if (overrides?.config === undefined) return new Ctor(clientOptions);
-    const client = new Ctor({ ...clientOptions, config: deepMerge(clientOptions.config ?? {}, overrides.config) });
+    // Raw `configOverrides` are passed after `config` and win, so the level's keys go last there too.
+    const client = new Ctor({
+      ...clientOptions,
+      config: deepMerge(clientOptions.config ?? {}, overrides.config),
+      configOverrides: [...(clientOptions.configOverrides ?? []), ...dottedOverrides(overrides.config)],
+    });
     builtWithConfig.set(client, overrides.config);
     return client;
   };
 }
 
 // FIX-2997.
+/** `config` as `key.path=value` overrides, one per leaf. Leaves are booleans, numbers or strings. */
+function dottedOverrides(config: Record<string, unknown>, prefix = ""): string[] {
+  return Object.entries(config).flatMap(([key, value]) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? dottedOverrides(value as Record<string, unknown>, `${prefix}${key}.`)
+      : [`${prefix}${key}=${JSON.stringify(value)}`],
+  );
+}
+
 /** Each client this module's resolver built with a level's config, and that config. */
 const builtWithConfig = new WeakMap<object, NonNullable<CodexClientOptions["config"]>>();
 

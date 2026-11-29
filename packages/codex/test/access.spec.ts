@@ -142,18 +142,26 @@ describe("a contained Codex run", () => {
         built.push(options);
       }
     }
-    const resolve = createDefaultResolveCodexClient(
-      { apiKey: "k", config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: false } } },
-      async () => ({ Codex: FakeCodex }),
-    );
+    // The host's raw overrides are passed after `config` and win, so the level's go after them.
+    const host = {
+      apiKey: "k",
+      config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: false } },
+      configOverrides: ["sandbox_workspace_write.exclude_slash_tmp=false"],
+    };
+    const resolve = createDefaultResolveCodexClient(host, async () => ({ Codex: FakeCodex }));
     await resolve({} as never, { config: { sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } } });
     await resolve({} as never);
     expect(built).toEqual([
       {
         apiKey: "k",
         config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } },
+        configOverrides: [
+          "sandbox_workspace_write.exclude_slash_tmp=false",
+          "sandbox_workspace_write.exclude_slash_tmp=true",
+          "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        ],
       },
-      { apiKey: "k", config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: false } } },
+      host,
     ]);
   });
 });
