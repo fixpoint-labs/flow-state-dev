@@ -2865,10 +2865,15 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // rather than asking for a dead id again.
       // **The first claim freezes the run settings** (FIX-2878 D1). A record that froze none and still
       // names a session is from before the freeze: that session may be another harness's, so this
-      // attempt starts fresh, once (D2).
+      // attempt starts fresh, once (D2). A follow-up continues its chain's run, so what an earlier task
+      // of its chain froze is its own: it neither freezes again nor starts fresh.
       const freezing =
         input.runSettings !== undefined &&
-        frozenRunSettingsOf(recorded, { taskId: input.taskId, incarnationId: ticket.incarnationId ?? null }) === undefined;
+        frozenRunSettingsOf(recorded, {
+          taskId: input.taskId,
+          incarnationId: ticket.incarnationId ?? null,
+          ofThisChain: (recordedTaskId) => rootOf(recordedTaskId) === rootId,
+        }) === undefined;
       const previousSessionId = freezing ? null : (recorded?.sessionId ?? null);
       // **Which run this is**, counted on the record and never reset: the
       // second number of the ask marker, so this run is never pointed at a

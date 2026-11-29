@@ -79,6 +79,18 @@ is checked at claim only, as the epic allows, and this card goes.
 
 It comes down to who hears it: claim-only turns a refusal into a failed task later.
 
+<a name="follow-up-chain"></a>
+## Amendment, 2026-11-29 · A follow-up runs on its chain's frozen settings
+
+The EM's call while merging FIX-2274 into this PR ([#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)).
+
+| | |
+|---|---|
+| **Instead of** | A follow-up freezing its own settings at its first claim, like any other task |
+| **Because** | FIX-2274 makes a follow-up (`followUpOf`) continue the same run as the task it follows up: the same run record, checkout, branch and coding session. D1 freezes a run's settings at that run's first claim, so the settings its chain froze are this run's settings. Nothing new is decided, and switching harness mid-session can't work anyway, since a session only resumes on the harness that made it (D2) |
+| **Scope** | Only under the follow-up's own mode. A follow-up in another mode gets its own run, as before. The record must have been written by a task of the follow-up's chain, resolved through `followUpOf` the way the manager keys the run; a record naming any other task is never adopted. Only a record naming the follow-up itself is held to its incarnation |
+| **Costs** | For a continuing run, a follow-up's own fill is ignored: the harness, model and plan its filing resolved to |
+
 ## Decided, not asked
 
 - **One resolver, one reader.** The first claim writes the frozen settings and returns them
@@ -332,3 +344,6 @@ facts:* four `byHarness` routes and the `harness` action, by `grep` on `coder-fl
 - **Legacy table fold** — a stored marker maps by FIX-2877's old-to-new phase table (the kit's
   `code` becomes `default`, Shift Manager's `implement` stays `implement`), with a kit case in the
   Legacy feature signal; the unknown-mode check is an own-key lookup.
+- **Amendment: follow-up chains** (2026-11-29, the EM's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a follow-up
+  continues its chain's run under FIX-2274, so it runs on the settings that run froze, under its
+  own mode only ([the amendment](#follow-up-chain)).

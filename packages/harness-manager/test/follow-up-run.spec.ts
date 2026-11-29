@@ -64,10 +64,14 @@ async function boot() {
     },
   });
   const harness: Harness = { id: "stub", label: "Stub", agent: stub.slot, readiness: async () => ({ ready: true }), pass: [] };
+  // A second harness, for a follow-up filed while another is in force.
+  const other = harnessStub({ finalMessage: "done" });
+  const otherHarness: Harness = { id: "other", label: "Other", agent: other.slot, readiness: async () => ({ ready: true }), pass: [] };
+  const directory = team(root);
   const workspace = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
   const state = createFlowState({
-    kits: [harnesses({ workspace, judge: false }), workforce({ directory: team(root) })],
-    fill: { [harnesses.slots.harnesses]: [harness] },
+    kits: [harnesses({ workspace, judge: false }), workforce({ directory })],
+    fill: { [harnesses.slots.harnesses]: [harness, otherHarness] },
     stores: { default: { primary: inMemoryStores() } },
   });
   states.push(state);
@@ -108,7 +112,12 @@ async function boot() {
     }
     return task;
   };
-  return { stub, logs, send, fileAndSettle };
+  /** Rewrite the one run record. */
+  const rewriteRecord = async (change: (record: Record<string, unknown>) => Record<string, unknown>) => {
+    const [[key, entry]] = Object.entries(await stores.resourceState.getByPrefix("user", userKey, "runs/"));
+    await stores.resourceState.set("user", userKey, key!, change(entry!.state as Record<string, unknown>) as never, "any");
+  };
+  return { stub, other, logs, send, fileAndSettle, rewriteRecord };
 }
 
 describe("a follow-up of a finished coding task, on the harness kit's coder", () => {
@@ -135,5 +144,32 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect(talked.status, JSON.stringify(talked.result ?? talked)).toBe("completed");
     expect(stub.runs).toHaveLength(3);
     expect(stub.runs[2]).toMatchObject({ prompt: "What did you change?", resume: second!.session, cwd: first!.cwd });
+  }, 60_000);
+  it("runs on the harness its chain froze, resuming the session, whatever its own filing resolves to", async () => {
+    const { stub, other, fileAndSettle, rewriteRecord } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The chain froze `other`; the follow-up's own filing resolves to its worker's `stub`.
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    // It continues the chain's run: on the chain's harness, resuming the chain's session.
+    expect(stub.runs).toHaveLength(1);
+    expect(other.runs).toHaveLength(1);
+    expect(other.runs[0]!.resume).toBe(stub.runs[0]!.session);
+  }, 60_000);
+
+  it("never adopts a frozen record under the chain's key that no task of the chain wrote", async () => {
+    const { stub, other, fileAndSettle, rewriteRecord } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The record under the chain's key names a task outside the chain, frozen on `other`.
+    await rewriteRecord((record) => ({ ...record, taskId: "task_outside_the_chain", frozenHarness: "other" }));
+    const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    // Not this run's: the follow-up freezes its own settings, on its worker's `stub`, and starts fresh.
+    expect(other.runs).toHaveLength(0);
+    expect(stub.runs).toHaveLength(2);
+    expect(stub.runs[1]!.resume).toBeNull();
   }, 60_000);
 });

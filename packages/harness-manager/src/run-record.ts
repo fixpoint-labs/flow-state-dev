@@ -759,17 +759,29 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  * `task`, a record another task wrote, or another incarnation of this task's
  * id (a task deleted and filed again under it), froze none for this one. A
  * record naming no incarnation is taken only by a task that names none either.
+ *
+ * `task.ofThisChain` takes a record another task wrote when that task is of
+ * `task`'s follow-up chain: a follow-up continues its chain's run, so the
+ * settings that run froze are the follow-up's (FIX-2878, 2026-11-29). Only a
+ * record naming `task` itself is held to its incarnation.
  */
 export function frozenRunSettingsOf(
   record: Partial<RunRecordState> | undefined,
-  task?: { readonly taskId: string; readonly incarnationId?: string | null },
+  task?: {
+    readonly taskId: string;
+    readonly incarnationId?: string | null;
+    readonly ofThisChain?: (recordedTaskId: string) => boolean;
+  },
 ): FrozenRunSettings | undefined {
   if (record == null || typeof record.frozenHarness !== "string" || typeof record.frozenMode !== "string") return undefined;
   if (task !== undefined) {
-    if (record.taskId != null && record.taskId !== task.taskId) return undefined;
-    // A task with an incarnation never takes a record naming none: that record is from a task
-    // stored before incarnation ids, which this one, filed again under its id, is not.
-    if (task.incarnationId != null && record.incarnationId !== task.incarnationId) return undefined;
+    if (record.taskId != null && record.taskId !== task.taskId) {
+      if (task.ofThisChain?.(record.taskId) !== true) return undefined;
+    } else if (task.incarnationId != null && record.incarnationId !== task.incarnationId) {
+      // A task with an incarnation never takes a record naming none: that record is from a task
+      // stored before incarnation ids, which this one, filed again under its id, is not.
+      return undefined;
+    }
   }
   return {
     harness: record.frozenHarness,
