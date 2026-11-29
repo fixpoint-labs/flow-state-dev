@@ -68,7 +68,8 @@ export async function openTeammates(options: TeammatesOptions) {
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   const agents = codingAgents(options.agentGitHub);
   const workspace = localRepoWorkspaceHost({ root: options.runsRoot, repo: workdir, baseRef: (await remoteDefaultBranch(options.runsRoot, workdir)) ?? "HEAD", ...(options.setup === undefined ? {} : { setup: options.setup }), ...agents.workspace });
-  const runTimeoutMs = options.runTimeoutMs ?? 20 * 60_000;
+  // Unset: no lab cap, so the harness-manager's idle window and default cap govern a run.
+  const runTimeoutMs = options.runTimeoutMs;
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const harness = options.harness ?? "cursor";
   const models = [...new Set([options.model, ...(options.models ?? [])])];
@@ -100,14 +101,14 @@ export async function openTeammates(options: TeammatesOptions) {
         hire: { models },
         github: { provider: github, poll: true },
       }),
-      harnesses({ workspace, defaultHarness: harness, review: true, checks, runTimeoutMs, branchPrefix: "teammates/", logReadiness: true, onPullRequestRecorded: reviewers.follow(github) }),
+      harnesses({ workspace, defaultHarness: harness, review: true, checks, ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), branchPrefix: "teammates/", logReadiness: true, onPullRequestRecorded: reviewers.follow(github) }),
     ],
     // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
     fill: { [harnesses.slots.harnesses]: scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")] },
     flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates }))],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
-    dispatchDrainTimeoutMs: codingDrainBudgetMs({ runTimeoutMs, checks }),
+    dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks }),
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: "teammates-lab" }),
     devtool: { userId: options.userId },

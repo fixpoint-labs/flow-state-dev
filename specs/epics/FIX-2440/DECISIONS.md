@@ -12,9 +12,9 @@ flowchart TD
   E["FIX-2440"] --> D1["D1 · the place carries the setting · option b"]
   D1 -.->|"rejected"| X1["a · two mechanisms, shared sweeper only"]
   D1 -.->|"rejected"| X2["c · Place and Sandbox merge"]
-  E --> D2["D2 · default full everywhere"]
+  E --> D2["D2 · unset keeps each harness's options · full only from the place"]
   D2 -.->|"rejected"| X3["contained by default"]
-  D2 -.->|"rejected"| X4["each vendor keeps its own default"]
+  D2 -.->|"rejected"| X4["full everywhere"]
   E --> D3["D3 · each folder kind removed by its own lifecycle"]
   E --> D4["D4 · container runs and per-worker providers held"]
   E --> D5["D5 · FIX-2252 narrowed to vendor state"]
@@ -35,7 +35,7 @@ folder" joins that same setting.
 | **Because** | (b) is one value with three levels (`read-only`, `contained`, `full`), set on the place, that each harness and bash provider turns into a setting it already has. Every mapping exists today: Claude Code's `claudeCodeContainmentSandbox`, Codex's `sandboxMode`, Cursor's `sandboxOptions` with `probeCursorSandbox`, and the bash providers. The bash tools are already the place's execution side: `createSandboxPlace` wraps a `Sandbox` as a `Place`, and FIX-2935 moved their folders onto the workspace. (a) leaves the eight places and lets our own harness pick a ninth. (c) breaks a deliberate line: `Place` is "deliberately not a `Sandbox`" (`workspace/src/types.ts`), so a memory place and the projection never run a command |
 | **Locks in** | FIX-2900's `access` gains `contained`, and its fail-closed rule covers it. Apps set `access`, not vendor options. Running a harness inside a bash container stays a later question (D4) |
 
-**Jake chose (b) on 2026-11-28; [FIX-2997](https://linear.app/fixpoint-labs/issue/FIX-2997) builds it.** My recommendation was (b). It is your framing on this issue, built from pieces we already ship.
+**Jake chose (b) on 2026-11-28, and merged it with #5893; [FIX-2997](https://linear.app/fixpoint-labs/issue/FIX-2997) builds it.** My recommendation was (b). It is your framing on this issue, built from pieces we already ship.
 It adds one value and one table of mappings, and it stops the next harness from inventing its own.
 
 **What would change my mind:** if FIX-1930 picks a container per run as the secrets boundary.
@@ -62,9 +62,9 @@ write outside it, has no network, and can't commit (FIX-2504). Kitchen Sink opts
 |---|---|
 | **Instead of** | `full` everywhere · `contained` everywhere |
 | **Because** | You decided on FIX-2808 that there is no sandbox-by-default work and FIX-1930 is the real boundary. That rules out adding a sandbox by default. It does not mean removing the one Codex already has. `full` everywhere would turn Codex into `danger-full-access` on every host that never asked for it (the package default, the Teammates and Claude Code-style labs), so text a run reads could make it write outside its folder and send a host file over HTTPS. The security review on this PR found that, and it holds on `main` |
-| **Locks in** | Unset `access` keeps each harness's options byte for byte, as FIX-2900 already does for its `full`. Widening is a host's explicit choice: `full` gives Codex `danger-full-access`, the opt-in Kitchen Sink already makes. `contained` gives every harness a sandbox or no run |
+| **Locks in** | Unset `access` keeps each harness's options byte for byte. Widening is a host's explicit choice on the place: `full` gives Codex `danger-full-access`, the opt-in Kitchen Sink already makes. A harness value or a turn can only narrow the place, so FIX-2900's per-turn `full` answer means "narrow nothing" and never widens ([FIX-2997 D2](../../issues/FIX-2997/DECISIONS.md#d2), amended by the spec set). `contained` gives every harness a sandbox or no run |
 
-**My recommendation: unchanged per harness.** No host loses a sandbox it has today, and none
+**Approved by Jake by merging #5893 (2026-11-28): unchanged per harness.** No host loses a sandbox it has today, and none
 gains one. A contained Codex that has to commit uses the host-commit seam below, not a wider
 default.
 
@@ -113,8 +113,10 @@ back to the workforce access work it came from. Either rejoins this set only by 
 
 FIX-2904 took the merged case and deferred idle time and disk caps with a named trigger
 ([FIX-2904 D2](../../issues/FIX-2904/DECISIONS.md#d2)). What is left in FIX-2252 that nobody
-owns is Cursor's agent store, kept per worktree path and never read again. FIX-2252 removes it
-through a hook the vendor package gives `host.remove`, so the workspace never imports a vendor.
+owns is the agent state a harness keeps per worktree path and never reads again: Cursor's agent
+store, and Claude Code's project folder (added by the spec set, found by FIX-2252; Codex keeps none
+per path). FIX-2252 removes each through a hook its vendor package gives `host.remove`, so the
+workspace never imports a vendor.
 
 ### Process notes
 
@@ -147,10 +149,10 @@ Each rule has one owner. A *uses* cell is a place a child must not decide again.
 | Seam | Between | Rule |
 |---|---|---|
 | The access type and the declaration | FIX-2900 (#5803) and FIX-2997 | FIX-2997 starts after #5803 merges and extends it. It does not reshape it while it is open |
-| Codex under `contained` | FIX-2997 and [FIX-2504](https://linear.app/fixpoint-labs/issue/FIX-2504) (FIX-2369) | Codex's sandbox keeps `.git` read-only, so a contained Codex run can't commit. The containment spec picks: Codex does not declare `contained`, or the host commits. Not decided here |
+| Commits under `contained` | FIX-2997 and [FIX-2504](https://linear.app/fixpoint-labs/issue/FIX-2504) (FIX-2369) | No contained run can commit: the git dir is outside the place on every host, for Claude Code as for Codex. Settled by [FIX-2997 D1](../../issues/FIX-2997/DECISIONS.md#d1): the host commits, and Codex declares `contained` |
 | The core harness type | FIX-2997 and [FIX-2929](https://linear.app/fixpoint-labs/issue/FIX-2929) (FIX-2927) | FIX-2929 puts FIX-2900's vocabulary on the core type; FIX-2997 extends that type, never a copy |
-| `host.remove` | FIX-2904, FIX-2251, FIX-2252 | FIX-2904 lands the remover; the other two hook into it, one hook each |
-| The preview's server | FIX-2905 and FIX-2251 | FIX-2905 builds the preview; FIX-2251 serves it. Neither starts a process the other's way |
+| `host.remove` | FIX-2904, FIX-2251, FIX-2252 | FIX-2904 lands the remover. Order: FIX-2251's stop of the worktree's processes, git's removal, then FIX-2252's vendor hooks |
+| The preview and host processes | FIX-2905 and FIX-2251 | FIX-2905's preview lives in the primary checkout, served by the app already running ([FIX-2905 D1, D3](../../issues/FIX-2905/DECISIONS.md)); FIX-2251 serves no preview. A live-checkout session and the preview never hold the primary at once |
 | Where a worktree branches from | FIX-2905 and every child that cuts a worktree | Every worktree branches from `main`, never from the preview branch; FIX-2905's build leaves out and names a branch holding preview-only commits. The access setting does not touch this |
 
 ## What the end-state POC showed
@@ -172,10 +174,23 @@ the worktree feed is `HarnessFeeds.worktree` in core; local-fs `stop()` now ends
 group it started, not only on timeout. FIX-1287 is still open: `releaseEntry` stops the sandbox
 and removes nothing.
 
+## Amended by the spec set (Nov 28)
+
+Each edit is listed at the top of the spec-set PR.
+
+- D2 *Locks in*: `full` comes only from the place; a turn only narrows. Found by FIX-2997.
+- Coordination seams: commits under `contained` settled by FIX-2997 D1; the preview's server row
+  corrected to FIX-2905 D1 and D3, found by FIX-2251; the removal order written down.
+- D5: Claude Code's per-path folder joins Cursor's store. Found by FIX-2252.
+- Stale surfaces: the tree's D2 node, the open-decision lines, and the two figures.
+
 ## How it got here
 
 - **Filed (Nov 1)** with options a, b and c and no pick.
 - **Moved under FIX-2927 (Nov 24)**: containment attaches to the workspace.
 - **Drafted (Nov 28)**: option b recommended; FIX-2252 narrowed; FIX-2066 and FIX-1382 held.
 
-**Open: D1 and D2**, both for Jake.
+- **Approved (Nov 28)**: Jake merged #5893, signing D1 and D2.
+- **Spec set (Nov 28)**: the amendments above.
+
+**Open: none.**
