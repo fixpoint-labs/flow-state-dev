@@ -24,10 +24,13 @@
  * Loose objects stay writable, so a run could swap one's content: landing
  * re-hashes what it lands (`@flow-state-dev/workspace`'s `landRun`).
  *
- * A host that names `thread.sandboxMode` gets that mode instead, with the fed
- * git dirs added to it as writable directories.
+ * That is a run fed no level. A host that names `thread.sandboxMode` gets that
+ * mode instead, with the fed git dirs added to it as writable directories; a
+ * run fed a level works in that level's sandbox (`codexAccessOptions`), and
+ * neither the profile nor the git dirs apply. With `access`, the value's own
+ * level, every run is narrowed to at most it.
  */
-import { harnessEnv, type Harness, type HarnessFeeds } from "@flow-state-dev/core/harness";
+import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { basename, dirname, join } from "node:path";
 import { checkCodexReadiness } from "./account-probe";
 import { codexAgent, type CodexAgentOptions } from "./agent";
@@ -38,8 +41,14 @@ import { readCodexUsage } from "./usage";
 /** What `codexHarness` takes: the Codex block's options, less what each run feeds it. */
 export type CodexHarnessOptions = Omit<
   CodexAgentOptions,
-  "cwd" | "resume" | "writableDirectories" | "runConfig" | "onSession" | "onActivity" | "onEvent"
+  "cwd" | "resume" | "writableDirectories" | "runConfig" | "onSession" | "onActivity" | "onEvent" | "access"
 > & {
+  // FIX-2997.
+  /**
+   * The value's own level: every run is narrowed to at most it, whatever its
+   * place sets (`narrowestAccess`); it never widens one. Absent: no narrowing.
+   */
+  access?: HarnessAccess;
   /**
    * Variables set on every run over the pass-list, as given: values, not
    * names to pass. For what the host means a run to have, such as the GitHub
@@ -113,9 +122,11 @@ function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Pa
       ...(feeds.gitDirs === undefined ? {} : { writableDirectories: feeds.gitDirs }),
     };
   }
-  const { additionalDirectories = [], networkAccessEnabled = true, ...rest } = thread ?? {};
+  // Network kept on the thread too, where a level's sandbox mode reads it.
+  const { additionalDirectories = [], ...rest } = thread ?? {};
+  const networkAccessEnabled = rest.networkAccessEnabled ?? true;
   return {
-    thread: rest,
+    thread: { ...rest, networkAccessEnabled },
     runConfig: async (run, ctx) =>
       runProfile(
         run.workingDirectory ?? process.cwd(),
@@ -130,23 +141,30 @@ function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Pa
  *
  * @param options The Codex block's options. Its client's environment is always Codex's own.
  */
-export function codexHarness(harnessOptions: CodexHarnessOptions = {}): Harness {
-  const { extraEnv, ...options } = harnessOptions;
+export function codexHarness(options: CodexHarnessOptions = {}): Harness {
+  const { access: own, extraEnv, ...agentOptions } = options;
   const env = () => ({ ...harnessEnv({ pass: CODEX_PASS }), ...extraEnv });
   return {
     id: "codex",
     label: "Codex",
+    ...(own === undefined ? {} : { access: own }),
     agent: (feeds) =>
       codexAgent({
         name: "codex",
-        ...options,
-        ...sandboxOf(options.thread, feeds),
-        client: { ...options.client, env: withGitConfig(env(), LOOSE_OBJECTS) },
+        ...agentOptions,
+        ...sandboxOf(agentOptions.thread, feeds),
+        client: { ...agentOptions.client, env: withGitConfig(env(), LOOSE_OBJECTS) },
         cwd: feeds.cwd,
         resume: feeds.resume,
         onSession: feeds.onSession,
         ...(feeds.onActivity === undefined ? {} : { onActivity: feeds.onActivity }),
         ...(feeds.onEvent === undefined ? {} : { onEvent: feeds.onEvent }),
+        // Its own level narrows what the runner fed; with none, the feed goes as it came.
+        ...(own !== undefined
+          ? { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }
+          : feeds.access === undefined
+            ? {}
+            : { access: feeds.access }),
       }),
     readiness: (check) => checkCodexReadiness({ env: env(), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CODEX_PASS,

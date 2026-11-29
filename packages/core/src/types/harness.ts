@@ -29,6 +29,9 @@
  * - {@link HarnessBlock} — the conformance alias.
  * - {@link HarnessResolver} and {@link HarnessSessionHook} — the signatures a
  *   host feeds per-run configuration through.
+ * - {@link HarnessAccess} — how far one run reaches, `"read-only"`,
+ *   `"contained"` or `"full"`, fed per run and held by a harness that lists
+ *   the level in `enforcesAccess`.
  * - {@link HarnessFailureKind} / {@link harnessFailureKind} — the neutral
  *   classification a harness puts on the error it fails with.
  * - {@link HarnessUsageWindow} / {@link harnessUsageWindowSchema},
@@ -246,6 +249,15 @@ export type HarnessBlock = BlockDefinition<any, any, HarnessRunInput, HarnessRun
    * returns, as `stopsOnAbort` is.
    */
   readonly accepts?: AttachmentAccepts;
+  // FIX-2900, FIX-2997.
+  /**
+   * The {@link HarnessAccess} levels this harness holds with its vendor's own
+   * limit, never the prompt, when its run is fed one (through
+   * {@link HarnessFeeds}'s `access`). A host reads it before the run and runs
+   * no harness under a level it doesn't list (`includes(level)`). Absent means
+   * none. Stamped on the block the factory returns, as `stopsOnAbort` is.
+   */
+  readonly enforcesAccess?: readonly HarnessAccess[];
 };
 
 /**
@@ -323,6 +335,54 @@ export type HarnessCallbackContext = BlockContext<
  * cast is the honest spelling of that split rather than a hole in it.
  */
 export type HarnessResolver<T> = (ctx: HarnessCallbackContext) => T | Promise<T>;
+
+// FIX-2900, FIX-2997.
+/**
+ * How far one run reaches, as its place sets it and a host may narrow it:
+ *
+ * - `"read-only"`: read the working folder and nothing else. No file write,
+ *   no command that changes anything, no network.
+ * - `"contained"`: read and write inside the working folder, through the file
+ *   tool and the shell alike, and write nothing outside it. Not a secrets
+ *   boundary: what the run can read is the vendor's to say.
+ * - `"full"`: wherever the harness's process can reach.
+ *
+ * A harness lists the levels it holds with its vendor's own limit in
+ * `enforcesAccess`, and is fed one level or nothing; nothing is its own
+ * options, unchanged. Compose a run's level with {@link narrowestAccess}.
+ *
+ * Fed through {@link HarnessFeeds}'s `access`, never on {@link HarnessRunInput}:
+ * a model could set a field there.
+ */
+export type HarnessAccess = "read-only" | "contained" | "full";
+
+// FIX-2997.
+/** Every {@link HarnessAccess} level, narrowest first. */
+export const HARNESS_ACCESS_LEVELS: readonly HarnessAccess[] = ["read-only", "contained", "full"];
+
+// FIX-2997.
+/**
+ * The level a run is fed: the place's level, narrowed by each request beside it
+ * (a harness value's own level, a turn's). The narrowest wins, `read-only`
+ * below `contained` below `full`. A request only narrows: a request for `"full"`
+ * narrows nothing, so only the place names `full`. Unset inputs are ignored,
+ * and with nothing set the answer is `undefined`: feed the harness nothing,
+ * and it runs its own options.
+ *
+ * @param place The level the run's place sets, if any.
+ * @param asks Narrower requests; `undefined` and `"full"` change nothing.
+ */
+export function narrowestAccess(
+  place: HarnessAccess | null | undefined,
+  ...asks: ReadonlyArray<HarnessAccess | null | undefined>
+): HarnessAccess | undefined {
+  let level: HarnessAccess | undefined = place ?? undefined;
+  for (const ask of asks) {
+    if (ask == null || ask === "full") continue;
+    if (level === undefined || HARNESS_ACCESS_LEVELS.indexOf(ask) < HARNESS_ACCESS_LEVELS.indexOf(level)) level = ask;
+  }
+  return level;
+}
 
 /**
  * Called by a harness the moment its vendor names a session, so the host can
@@ -756,6 +816,15 @@ export interface HarnessFeeds {
    * unset.
    */
   readonly model?: HarnessResolver<string | undefined>;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches ({@link HarnessAccess}), or `undefined` for the
+   * harness's own options, unchanged. A harness reads it once per run, a
+   * resumed one included, and sets its vendor's limit for the level it is
+   * handed. Filled by a runner from {@link narrowestAccess} over the place's
+   * level and its own asks; absent is `undefined`.
+   */
+  readonly access?: HarnessResolver<HarnessAccess | undefined>;
   /**
    * Called by a harness whose run can take a line into its turn in flight,
    * with the steer that does it, and with `null` once it can't. Both runners
@@ -803,6 +872,13 @@ export interface Harness {
   readonly usage?: HarnessUsageReader;
   /** The models it offers, when it can list them. */
   readonly models?: (options?: { signal?: AbortSignal }) => Promise<HarnessModelList>;
+  // FIX-2997.
+  /**
+   * The value's own level ({@link HarnessAccess}): every run of it is narrowed
+   * to at most this, whatever its place sets. A runner composes it with
+   * {@link narrowestAccess}; it never widens a place. Absent: no narrowing.
+   */
+  readonly access?: HarnessAccess;
 }
 
 const harnessFunction = (message: string) =>
@@ -818,5 +894,6 @@ export const harnessSchema: z.ZodType<Harness, z.ZodTypeDef, unknown> = z
     pass: z.array(z.string()).readonly(),
     usage: harnessFunction("a harness's `usage` reads its subscription usage").optional(),
     models: harnessFunction("a harness's `models` lists its models").optional(),
+    access: z.enum(["read-only", "contained", "full"]).optional(),
   })
   .passthrough() as never;

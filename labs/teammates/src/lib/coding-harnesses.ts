@@ -21,6 +21,6 @@ export function codingAgents(account: GitHubAccount | undefined) {
   return {
     workspace: account === undefined ? {} : { pullRequestsAs: { token: account.token } },
     github: account === undefined ? {} : { agentToken: account.token },
-    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], ...runAs }), codexHarness({ recordPlan: true, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...runAs })],
+    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], ...runAs }), codexHarness({ access: "contained", recordPlan: true, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...runAs })],
   };
 }

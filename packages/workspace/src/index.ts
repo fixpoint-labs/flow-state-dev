@@ -105,6 +105,8 @@ export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./r
 export { checkoutGitDirs, type CheckoutGitDirsRequest } from "./checkout-git-dirs";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
+// FIX-2997: the host's commit of a turn a contained run could not make.
+export { commitTurn, type CommitTurnOptions, type TurnCommit } from "./turn-commit";
 export { buildPreview, previewStatus } from "./preview";
 export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {

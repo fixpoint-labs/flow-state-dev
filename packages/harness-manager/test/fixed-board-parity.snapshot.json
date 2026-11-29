@@ -3,6 +3,7 @@
   "checkout": "checkouts/fix-1-implement-fba6a9",
   "record": {
     "attempt": 1,
+    "baseBranch": "main",
     "baseCommit": "string",
     "baseRef": "main",
     "branch": "fsd/fix-1-implement-fba6a9",
@@ -32,6 +33,7 @@
     "updatedAt": "number",
     "usage": null,
     "waitOutput": null,
+    "wakeNews": null,
     "wokeFor": null,
     "workspacePath": "checkouts/fix-1-implement-fba6a9"
   }

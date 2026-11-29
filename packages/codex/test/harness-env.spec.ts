@@ -77,7 +77,7 @@ describe("the sandbox a codexHarness() run works in", () => {
   it("is a permission profile of its own, not a sandbox mode: it reads everything and writes its checkout and temp dirs", async () => {
     codexHarness().agent(feeds as never);
     const built = seen.options[0]!;
-    expect(built.thread).toEqual({});
+    expect(built.thread).toEqual({ networkAccessEnabled: true });
     expect(built.writableDirectories).toBeUndefined();
     const { overrides, entries } = await profileOf(built);
     expect(overrides).toContain('default_permissions="fsd_run"');
@@ -97,7 +97,7 @@ describe("the sandbox a codexHarness() run works in", () => {
     expect((await profileOf(seen.options[0]!)).overrides).toContain("permissions.fsd_run.network.enabled=true");
     codexHarness({ thread: { networkAccessEnabled: false } }).agent(feeds as never);
     const off = seen.options[1]!;
-    expect(off.thread).toEqual({});
+    expect(off.thread).toEqual({ networkAccessEnabled: false });
     expect((await profileOf(off)).overrides).toContain("permissions.fsd_run.network.enabled=false");
   });
 
@@ -122,7 +122,7 @@ describe("the sandbox a codexHarness() run works in", () => {
 
   it("writes the host's own additional directories through the profile too", async () => {
     codexHarness({ thread: { additionalDirectories: ["/shared/cache"] } }).agent(feeds as never);
-    expect(seen.options[0]!.thread).toEqual({});
+    expect(seen.options[0]!.thread).toEqual({ networkAccessEnabled: true });
     expect((await profileOf(seen.options[0]!)).entries["/shared/cache"]).toBe("write");
   });
 

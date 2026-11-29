@@ -265,14 +265,19 @@ export interface ResolvedCodexClient {
  *
  * Accepts the block context loosely so a fully parameterized `execute` context
  * passes without a cast — the same reason `ResolveClaudeCodeAgent` does.
- *
- * `run.configOverrides` are the run's own raw `--config` overrides (the
- * block's `runConfig`), to add after the client's own. A resolver that drops
- * them drops what they say, a run's sandbox included.
  */
 export type ResolveCodexClient = (
   ctx: BlockContext<any, any, any, any, any, any, any, any, any>,
-  run?: { readonly configOverrides: readonly string[] },
+  // FIX-2997.
+  /**
+   * What this run asks of the client, when it asks anything: its level's
+   * config laid over the client's own (a contained run's /tmp exclusion), or
+   * the run's own raw `--config` overrides added after the client's (the
+   * block's `runConfig`, such as a permission profile). Hand it to
+   * `createDefaultResolveCodexClient`: a client built any other way gets no
+   * run. Absent, the client as it is.
+   */
+  overrides?: Pick<CodexClientOptions, "config" | "configOverrides">,
 ) => ResolvedCodexClient | Promise<ResolvedCodexClient>;
 
 // ---------------------------------------------------------------------------

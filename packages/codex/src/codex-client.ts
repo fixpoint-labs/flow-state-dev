@@ -15,6 +15,7 @@
  * real SDK — the shape `claude-code/sdk/sdk-client.ts` already uses.
  */
 import { CodexSdkNotInstalledError } from "./errors";
+import { deepMerge } from "@flow-state-dev/core/helpers";
 import { readInstalledSdkVersion, type InstalledSdkVersion } from "@flow-state-dev/core/internal";
 import type {
   CodexClientOptions,
@@ -53,7 +54,7 @@ export function createDefaultResolveCodexClient(
   clientOptions: CodexClientOptions = {},
   importSdk: CodexSdkImporter = defaultImporter,
 ): ResolveCodexClient {
-  return async (_ctx, run): Promise<ResolvedCodexClient> => {
+  return async (_ctx, overrides): Promise<ResolvedCodexClient> => {
     let mod: { Codex?: unknown };
     try {
       mod = await importSdk();
@@ -71,9 +72,45 @@ export function createDefaultResolveCodexClient(
       );
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
-    const extra = run?.configOverrides ?? [];
-    return new Ctor(
-      extra.length === 0 ? clientOptions : { ...clientOptions, configOverrides: [...(clientOptions.configOverrides ?? []), ...extra] },
-    );
+    // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
+    if (overrides?.config === undefined && overrides?.configOverrides === undefined) return new Ctor(clientOptions);
+    // Raw `configOverrides` are passed after `config` and win, so the level's keys go last there too,
+    // and the run's own raw overrides after those.
+    const client = new Ctor({
+      ...clientOptions,
+      ...(overrides.config === undefined ? {} : { config: deepMerge(clientOptions.config ?? {}, overrides.config) }),
+      configOverrides: [
+        ...(clientOptions.configOverrides ?? []),
+        ...(overrides.config === undefined ? [] : dottedOverrides(overrides.config)),
+        ...(overrides.configOverrides ?? []),
+      ],
+    });
+    builtWithConfig.set(client, overrides);
+    return client;
   };
 }
+
+// FIX-2997.
+/** `config` as `key.path=value` overrides, one per leaf. Leaves are booleans, numbers or strings. */
+function dottedOverrides(config: Record<string, unknown>, prefix = ""): string[] {
+  return Object.entries(config).flatMap(([key, value]) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? dottedOverrides(value as Record<string, unknown>, `${prefix}${key}.`)
+      : [`${prefix}${key}=${JSON.stringify(value)}`],
+  );
+}
+
+/** Each client this module's resolver built with a run's asks, and those asks. */
+const builtWithConfig = new WeakMap<object, Pick<CodexClientOptions, "config" | "configOverrides">>();
+
+/**
+ * Whether `client` was built by {@link createDefaultResolveCodexClient} with
+ * `asked` (a level's config, or a run's own raw overrides) laid over its own.
+ * A run whose level asks its client for config, or that asks raw overrides,
+ * runs only on such a client: a host resolver that builds its own client, or
+ * drops the config, gets no run rather than a sandbox wider than its level.
+ */
+export function clientAppliesConfig(client: object, asked: Pick<CodexClientOptions, "config" | "configOverrides">): boolean {
+  return builtWithConfig.get(client) === asked;
+}
+

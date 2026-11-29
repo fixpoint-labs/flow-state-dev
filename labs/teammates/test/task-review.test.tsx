@@ -160,6 +160,32 @@ describe("the review's foot", () => {
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", land: "pull-request" });
   });
 
+  // The work was already on #5659, from the branch the checkout moved to, yet the footer still led with
+  // "Open pull request". With the pull request the work is on, it names it and its state, and never offers a second.
+  it("names the pull request the work is already on, with its state, and never offers to open another", () => {
+    const pr = { number: 5659, url: "https://github.com/acme/widgets/pull/5659" };
+    for (const state of ["open", "merged", "closed"] as const) {
+      const { unmount } = render(<Footer detail={review({ lands: ["merge"], pullRequests: [pr], openPullRequest: null, pullRequest: { ...pr, state } })} answer={async () => {}} />);
+      const foot = screen.getByRole("region", { name: "Your review" });
+      expect(within(foot).queryByRole("button", { name: /pull request|Push/ })).toBeNull();
+      expect(within(foot).getByRole("link", { name: `PR #5659 · ${state}` }).getAttribute("href")).toBe(pr.url);
+      expect(foot.querySelector("[data-land-hint]")?.textContent).not.toContain("Opens a PR");
+      unmount();
+    }
+  });
+
+  it("labels the push onto the open pull request the work is on Push update, and lands onto it", async () => {
+    const answer = vi.fn(async () => {});
+    const pr = { number: 5661, url: "https://github.com/acme/widgets/pull/5661" };
+    render(<Footer detail={review({ pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead", pullRequest: { ...pr, state: "open" } })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).queryByRole("button", { name: /Open pull request/ })).toBeNull();
+    expect(within(foot).getByRole("link", { name: "PR #5661 · open" }).getAttribute("href")).toBe(pr.url);
+    fireEvent.click(within(foot).getByRole("button", { name: "Push update" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", land: "pull-request" });
+  });
+
   // The run pushed its branch to #5809 itself, and the foot still offered "Push to PR #5809" and "Merge locally":
   // a push that would do nothing, with nothing saying the work was already there.
   it("offers no push when the work is already on the open pull request: says so, links it, and settles with Accept", async () => {

@@ -44,7 +44,7 @@ const workspace: HarnessSessionWorkspace = {
       ...(setup === undefined ? {} : { setup }),
       ...(request?.onSetup === undefined ? {} : { onSetup: request.onSetup }),
     });
-    return { path: made.path, ...(made.setup === undefined ? {} : { setup: made.setup }) };
+    return { path: made.path, access: made.access, ...(made.setup === undefined ? {} : { setup: made.setup }) };
   },
   locate: (place) => locateSessionWorktree(repository(), place),
   // What a sandboxed harness (Codex) may write for git to work in the worktree.
