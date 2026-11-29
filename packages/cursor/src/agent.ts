@@ -82,8 +82,7 @@ import { closeOpenText, createEmitState, emitTranslatedEvent, finalizeOpenItems 
 import { addUsage, normalizeUsage, translateCursorMessage } from "./translate";
 import { estimateCursorCost } from "./cost";
 import { cursorWorkingDirectory } from "./workspace-alias";
-import { CURSOR_ACCESS, cursorCreateOptionsFor, cursorSendOptionsFor, layContainedPolicy } from "./access";
-import { probeCursorSandbox, type CursorSandboxProbeOptions, type CursorSandboxSupport } from "./sandbox-probe";
+import { CURSOR_ACCESS, cursorCreateOptionsFor, cursorSendOptionsFor } from "./access";
 import {
   CursorAgentAbortedError,
   CursorAgentConfigError,
@@ -168,11 +167,10 @@ export interface CursorAgentOptions {
    * tools only (`read`, `grep`, `glob`, `ls`, `semSearch`, `readLints`,
    * `readTodos`, an allowlist), with no MCP server, custom tool or subagent and
    * no settings loaded from the checkout; a Cursor that refuses one of those
-   * tool names fails the run. `"contained"` runs in Cursor's sandbox, with no
-   * `local.dirs` and no checkout settings, under the harness's own
-   * `.cursor/sandbox.json` for the turn; with no sandbox on this machine, or a
-   * checkout holding its own policy, the run fails before it starts. `"full"`
-   * runs with the sandbox off. The block lists all three in `enforcesAccess`.
+   * tool names fails the run. `"full"` runs with the sandbox off. The block
+   * lists those two in `enforcesAccess`: Cursor can't hold `"contained"` (its
+   * file tool writes under /tmp whatever its sandbox policy says), so a run fed
+   * it fails before it starts.
    */
   access?: HarnessResolver<HarnessAccess | undefined>;
   /**
@@ -325,19 +323,10 @@ export const INTERNAL_CURSOR_SDK_VERSION_READER = Symbol("cursor.internal.readIn
  */
 export const INTERNAL_CHILD_SDK_MODULE = Symbol("cursor.internal.childSdkModule");
 
-// FIX-2997.
-/**
- * The sandbox probe a contained run asks, keyed by a symbol for the same
- * reason as {@link INTERNAL_CURSOR_SDK_VERSION_READER}: the specs answer for a
- * machine they are not on, and no host can.
- */
-export const INTERNAL_CURSOR_SANDBOX_PROBE = Symbol("cursor.internal.probeSandbox");
-
 /** The shape the specs pass through the symbols above. */
 interface InternalTestSeams {
   [INTERNAL_CURSOR_SDK_VERSION_READER]?: InstalledSdkVersionReader;
   [INTERNAL_CHILD_SDK_MODULE]?: string;
-  [INTERNAL_CURSOR_SANDBOX_PROBE]?: (options: CursorSandboxProbeOptions) => CursorSandboxSupport;
 }
 
 /**
@@ -494,11 +483,6 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
           sdkModule: (options as InternalTestSeams)[INTERNAL_CHILD_SDK_MODULE],
         })
       : (options.resolveCursorClient ?? createDefaultResolveCursorClient());
-  // FIX-2997: asked once, by the first contained run, about the machine the block runs on.
-  const probe = (options as InternalTestSeams)[INTERNAL_CURSOR_SANDBOX_PROBE] ?? probeCursorSandbox;
-  let sandboxSupport: CursorSandboxSupport | undefined;
-  const sandboxHere = (cwd: string): CursorSandboxSupport =>
-    (sandboxSupport ??= probe({ cwd, env: env !== undefined ? ownStrings(env) : ownStrings(process.env as Record<string, string>) }));
 
   // Declares `accepts` (core's harness contract): the image types a turn may
   // carry, read by a host before it starts the turn.
@@ -549,9 +533,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       let steering: SteerOffer | null = null;
       let sessionId: string | null = null;
       let runModel: CursorModelSelection | undefined;
-      let level: HarnessAccess | undefined;
-      // What takes away the policy a contained turn laid in the checkout, once the run is over.
-      let releasePolicy: (() => void) | undefined;
+      let level: "read-only" | "full" | undefined;
       const spendRunId = `cursor:${randomUUID()}`;
       // What the run has spent so far, kept as it streams so a run that is
       // stopped or fails still reports the turns it finished (FIX-2145).
@@ -562,19 +544,21 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         // Resolved once, before the agent is opened, beside its directory and conversation.
         runModel = selectionOf(typeof model === "function" ? await model(ctx) : model);
         // FIX-2900, FIX-2997: resolved beside them; the level's limits win over the host's options.
-        level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
-        const opened = await openAgent({
+        const fed: HarnessAccess | undefined = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
+        // FIX-2997: not a level Cursor holds (`CURSOR_ACCESS`), so no run.
+        if (fed === "contained") {
+          throw new CursorAgentRunError("Cursor can't hold a contained run: its file tool writes outside the place, under /tmp, whatever its sandbox says. Nothing ran.");
+        }
+        level = fed;
+        agent = await openAgent({
           ctx,
           resolveCwd,
           resolveResume,
           onSession,
           agentOptions: runModel === undefined ? agentOptions : { ...agentOptions, model: runModel },
           level,
-          sandboxHere,
           resolveCursorClient,
         });
-        agent = opened.agent;
-        releasePolicy = opened.releasePolicy;
         sessionId = agent.agentId;
         // Opened once the agent is known: the plan is the agent's conversation's.
         if (recordPlan) writePlan = await openPlanWriter(ctx, agent.agentId);
@@ -636,7 +620,6 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         // an estimate and its billing unknown.
         spent?.report();
         closeQuietly(agent);
-        releasePolicy?.();
       }
     },
   }), { accepts: CURSOR_ACCEPTS, enforcesAccess: CURSOR_ACCESS });
@@ -745,40 +728,10 @@ async function openAgent(args: {
   resolveResume: HarnessResolver<string | null | undefined> | undefined;
   onSession: HarnessSessionHook | undefined;
   agentOptions: CursorCreateOptions | undefined;
-  level: HarnessAccess | undefined;
-  sandboxHere: (cwd: string) => CursorSandboxSupport;
+  level: "read-only" | "full" | undefined;
   resolveCursorClient: ResolveCursorClient;
-}): Promise<{ agent: CursorAgentLike; releasePolicy: (() => void) | undefined }> {
+}): Promise<CursorAgentLike> {
   const workingDirectory = args.resolveCwd === undefined ? undefined : await args.resolveCwd(args.ctx);
-  // FIX-2997: a contained run needs Cursor's sandbox on this machine, and its own policy in the checkout.
-  let releasePolicy: (() => void) | undefined;
-  if (args.level === "contained") {
-    if (workingDirectory === undefined) {
-      throw new CursorAgentRunError("Cursor can't hold a contained run with no working directory to contain it in.");
-    }
-    const support = args.sandboxHere(workingDirectory);
-    if (!support.supported) {
-      throw new CursorAgentRunError(`Cursor can't hold a contained run on this machine: ${support.reason}`);
-    }
-    try {
-      releasePolicy = layContainedPolicy(workingDirectory);
-    } catch (err) {
-      throw new CursorAgentRunError(`Cursor can't hold a contained run here: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-  try {
-    return { agent: await openAgentIn(args, workingDirectory), releasePolicy };
-  } catch (err) {
-    releasePolicy?.();
-    throw err;
-  }
-}
-
-/** {@link openAgent} once the run's directory is resolved and, for a contained run, its policy laid. */
-async function openAgentIn(
-  args: Parameters<typeof openAgent>[0],
-  workingDirectory: string | undefined,
-): Promise<CursorAgentLike> {
   const resumeIdRaw = args.resolveResume === undefined ? null : await args.resolveResume(args.ctx);
   // `""` is treated as `null`: a host reading an unset field out of its own
   // state should get a fresh agent, not a resume of the empty id.

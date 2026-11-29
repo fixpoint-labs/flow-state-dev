@@ -83,7 +83,7 @@ and nothing asks for it.
 |---|---|---|---|---|
 | Claude Code | its options | FIX-2900's | containment sandbox on the root, `failIfUnavailable`, no relocation tools; a wider `allowWrite` is dropped | no sandbox |
 | Codex | its options (`workspace-write`) | FIX-2900's | `workspace-write`, never asks; `additionalDirectories` dropped | `danger-full-access`, never asks |
-| Cursor | its options (sandbox off) | FIX-2900's | sandbox on when `probeCursorSandbox` says this machine has one; else no run | sandbox off |
+| Cursor | its options (sandbox off) | FIX-2900's | not held: no run (its file tool writes /tmp under the sandbox) | sandbox off |
 | just-bash | as today | read-only overlay | read-write only at the folder | as today |
 | local bash | as today | not held | not held (its guard is "not a security boundary") | as today |
 | moat, Vercel, Upstash | as today | held only where the implementer finds a read-only mount | held: the host's disk outside the mount is out of reach | as today |
@@ -111,5 +111,9 @@ exist: yes, it is the epic's substance.
 
 - **Drafted (Nov 28)** in the epic's spec set. The Codex seam settled as D1; the `full` conflict
   with #5803 found and settled as D2.
+- **Built (Nov 29)**: the goal check's leg `cu` found Cursor's file tool writes under /tmp with its
+  sandbox on and `{"disableTmpWrite":true}` laid, twice; the probe had tried the file tool only under
+  $HOME. Cursor's SDK offers no hook before an edit to refuse one. Cursor holds `read-only` and
+  `full` only: a contained place gets no Cursor run, under the rule that a level not held is no run.
 
 **Open: none.**

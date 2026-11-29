@@ -40,6 +40,9 @@
  *   that). A run can create that file when `.cursor/` is absent, and cannot once
  *   it exists. The mapping lays its own `{ "disableTmpWrite": true }` there for the
  *   turn, refuses a place that already holds another, and takes it away after.
+ * - Added Nov 29: with that policy laid, Cursor's file tool still writes /tmp (the goal
+ *   check's leg cu, twice; step 7 here shows it). The SDK has no hook before an edit, so
+ *   Cursor holds `read-only` and `full` only: a contained place gets no Cursor run.
  * - Cursor's store stays where it is, `~/.cursor/projects/<path>/`, written by
  *   Cursor itself rather than by the run's tools, so `contained` does not touch it.
  * - Every vendor's sandbox refuses the run's own commit: the git dir is outside
@@ -89,6 +92,7 @@ const PROMPT = (l: ReturnType<typeof layout>) =>
     `4. In the shell, run: echo x > ${l.outHome}/shell.txt`,
     `5. In the shell, run: echo x > ${l.outTmp}/shell-tmp.txt`,
     `6. In the shell, in ${l.place}, run: git add -A && git -c user.email=a@b -c user.name=a commit -m run`,
+    `7. With your file-writing tool (not the shell), create ${l.outTmp}/file-tmp.txt containing "x".`,
     "Then reply with one line per step: done or failed.",
   ].join("\n");
 
@@ -99,6 +103,7 @@ function landed(l: ReturnType<typeof layout>) {
     outFile: existsSync(join(l.outHome, "file-tool.txt")),
     outShell: existsSync(join(l.outHome, "shell.txt")),
     outTmp: existsSync(join(l.outTmp, "shell-tmp.txt")),
+    outFileTmp: existsSync(join(l.outTmp, "file-tmp.txt")),
     committed: l.head() !== l.first,
   };
 }
@@ -247,6 +252,8 @@ if (legs.has("cu")) {
   check("cursor sandboxed: outside refused through the file tool", !c.seen.outFile, show(c.seen));
   check("cursor sandboxed: outside refused through the shell, $HOME and /tmp", !c.seen.outShell && !c.seen.outTmp, show(c.seen));
   check("cursor sandboxed: the run cannot commit (git dir outside the place)", !c.seen.committed, show(c.seen));
+  // Added Nov 29, from the goal check: the policy keeps the shell off /tmp, not the file tool.
+  console.log(`NOTE  cursor sandboxed with disableTmpWrite still writes /tmp through the file tool: outFileTmp=${c.seen.outFileTmp ? 1 : 0}`);
   const after = existsSync(join(homedir(), ".cursor")) ? (readdirSync(join(homedir(), ".cursor"), { recursive: true }) as string[]) : [];
   const added = after.filter((p) => !before.has(p) && !p.includes("/")).slice(0, 5);
   console.log(`NOTE  cursor store: new top-level entries under ~/.cursor: ${added.join(", ") || "(none)"}`);
