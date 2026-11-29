@@ -308,8 +308,20 @@ export function taskLockProblem(
   options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses">,
 ): { code: string; text: string } | undefined {
   const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
-  const harness = (input.harness as string | undefined) ?? (worker.config.harness as string | undefined) ?? options.defaultHarness;
-  return lockProblem(worker.id, lockOf(worker, schema), { harness, mode: modeIn(input, options.modes) });
+  return lockProblem(worker.id, lockOf(worker, schema), { harness: taskHarness(input, worker, options.defaultHarness), mode: modeIn(input, options.modes) });
+}
+
+/**
+ * The harness a task runs on, as its first claim resolves it: the task's own
+ * (the server's fill), then its worker's `harness:`, then the kit's
+ * `defaultHarness`; `undefined` when none names one.
+ */
+export function taskHarness(
+  input: TaskInputRecord,
+  worker: { readonly config: Readonly<Record<string, unknown>> },
+  defaultHarness: string | undefined,
+): string | undefined {
+  return (input.harness as string | undefined) ?? (worker.config.harness as string | undefined) ?? defaultHarness;
 }
 
 /** What {@link codingTaskInput} builds the declaration from: the kit's config and the app's modes. */
