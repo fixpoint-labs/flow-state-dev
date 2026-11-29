@@ -52,6 +52,7 @@ import {
   pullRequestRefFromUrl,
   writePullRequests,
   type FollowingRun,
+  type HarnessAccess,
   type HarnessBlock,
   type HarnessFeeds,
   type HarnessRunInput,
@@ -61,6 +62,7 @@ import {
   type PullRequestCollection,
   type PullRequestFollower,
   harnessRunInputSchema,
+  narrowestAccess,
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
 import { withTimeout } from "@flow-state-dev/core/helpers";
@@ -96,11 +98,13 @@ import {
   type TaskWorker,
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
+import { notHeldNote } from "./access-held";
 import {
   CHECKOUT_CLEANUP_TIMEOUT_MS,
   GIT_TIMEOUT_MS,
   HeldWorkMismatchError,
   WorkspaceRefusedError,
+  commitTurn,
   readPullRequest,
   recordBranchPullRequests,
   WORKTREES,
@@ -764,6 +768,14 @@ export interface ManagerOptions {
    * fails with. Default `"the harness"`.
    */
   harnessLabel?: string;
+  // FIX-2997.
+  /**
+   * The harness value's own level (`Harness.access`): every run is narrowed to
+   * at most it, whatever its place sets. Composed with the place's level and
+   * the turn's ask through `narrowestAccess`; it never widens a place.
+   * Absent: no narrowing.
+   */
+  harnessAccess?: HarnessAccess;
   /**
    * What each run's branch starts with: the app's own name for its runs, such
    * as `teammates/`, so a branch says which app cut it. Lower-case letters and
@@ -1988,6 +2000,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     workspace,
     runTimeoutMs,
     harnessLabel,
+    harnessAccess,
     harness,
     uses: hostUses,
     name = "harness-manager",
@@ -3106,6 +3119,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
+      // FIX-2997: the turn's level is known once the place is; a level the harness doesn't hold gets no run.
+      const level = turnAccess(managerState(ctx.sequencer?.state));
+      if (level !== undefined && !holds(level)) throw runRefused(ctx, notHeldNote("task", level, harnessLabel));
       // A checkout rebuilt or started over on another machine has no vendor
       // conversation to continue: that lives on the machine it ran on.
       if (place.origin === "held" || place.origin === "base") {
@@ -3160,8 +3176,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           : await readIssueSpecSection(place.cwd, state.trackerIssue, specOptions);
       const briefed = specSection === undefined ? withRestored : `${specSection}\n\n${withRestored}`;
       const withSteers = steers.length === 0 ? briefed : `${briefed}\n\n${renderSteers(steers, STEERS_IN_BRIEF)}`;
+      const briefPrompt = news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`;
       return {
-        prompt: news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`,
+        // A contained run can't commit, and is told so before anything else.
+        prompt: level === "contained" ? `${CONTAINED_LEAD}\n\n${briefPrompt}` : briefPrompt,
         ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
       };
     },
@@ -3220,6 +3238,29 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * bookkeeping. A fourth outcome here would be a second answer to a question
    * the board already answers.
    */
+  // FIX-2997 D1.
+  /**
+   * Commit what a contained turn changed in its checkout, as the host
+   * (`commitTurn`): one commit for a turn that changed files, none for one
+   * that didn't, named for the task. A checkout the host can't commit in
+   * safely (its `.git` file moved, no git directory recorded) refuses the run,
+   * with the reason, and its changes stay in the checkout.
+   */
+  // A files-only place has no repository to commit to: its turn's changes stay as files, uncommitted.
+  const commitContainedTurn = async (ctx: ManagerContext, state: ManagerState): Promise<void> => {
+    if (state.place?.repo === undefined || state.filesOnly === true) return;
+    const message =
+      `${state.issue ?? "Task"}: turn ${state.attempt ?? 1} of task ${state.taskId ?? "?"}\n\n` +
+      "Committed by the host: the run was contained to its checkout, so it couldn't commit.";
+    try {
+      const made = await commitTurn(state.place, { message });
+      if (made.commit !== null) ctx.emit.status(`The host committed this turn's changes (${made.commit.slice(0, 12)}).`, { transient: false });
+    } catch (cause) {
+      if (cause instanceof WorkspaceRefusedError) throw runRefused(ctx, refusedMessage("host", cause));
+      throw cause;
+    }
+  };
+
   const decide = handler({
     name: "harness-manager-decide",
     // **The NEUTRAL contract's fields, and no vendor field at all.** This used
@@ -3260,6 +3301,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const state = managerState(ctx.sequencer?.state);
       const identity = identityOf(ctx, state);
       const succeeded = handle.status === "completed";
+      // FIX-2997 D1: a contained run can't commit, so its turn's changes are committed here, before anything reads them.
+      if (turnAccess(state) === "contained") await commitContainedTurn(ctx, state);
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
       await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
@@ -3711,6 +3754,21 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * rather than a convention this manager keeps: a resolver is handed the
    * context alone, so the caller's prompt is not reachable from here at all.
    */
+  // FIX-2900, FIX-2997.
+  /**
+   * The level this turn's run is fed: the narrowest of the place's level (as
+   * its provision recorded it; a record from before levels reads as none), the
+   * harness value's own, and the turn's ask: read-only on the turn a user's
+   * words woke after its pull requests merged or closed, as the wake found and
+   * the run record keeps for a retry; full on every other turn, which narrows
+   * nothing. `undefined` feeds the harness nothing: its own options.
+   * Invariant: `wakeNews` is set only on that settled-pull-request path.
+   */
+  const turnAccess = (state: Readonly<Record<string, unknown>>): HarnessAccess | undefined => {
+    const { place, wakeNews } = state as Partial<Pick<ManagerState, "place" | "wakeNews">>;
+    return narrowestAccess(place?.access, harnessAccess, wakeNews != null ? "read-only" : "full");
+  };
+
   const harnessBlock = harness({
     // The run edits ITS checkout, and the record of what it touched is keyed
     // there too.
@@ -3767,10 +3825,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const note = progressNoteOf(activity);
       if (note !== null) progressNotes.get(ctx.request.identity.id)?.report(note);
     },
-    // FIX-2900: read-only on the turn a person's words woke after its pull requests merged or closed, as
-    // the wake found and the run record keeps for a retry; full on every other turn. Never from the prompt.
-    // Invariant: `wakeNews` is set only on that settled-pull-request path (the wake, or its retry from the record).
-    access: (ctx) => (managerState(ctx.sequencer?.state).wakeNews !== null ? "read-only" : "full"),
+    // FIX-2900, FIX-2997: the turn's level (`turnAccess`), from the place and never from the prompt.
+    access: (ctx) => turnAccess(managerState(ctx.sequencer?.state)),
     // Each call the harness asks about (FIX-2389): one a grant of this try
     // covers runs; any other is held, and the step is stopped for it.
     ...(approveTools ? { onToolApproval: askAboutToolCall } : {}),
@@ -3778,9 +3834,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   // FIX-2312.
   /** The host's word, else what the harness declares. */
   const stopsOnAbort = options.stopsOnAbort ?? harnessBlock.stopsOnAbort === true;
-  // FIX-2900.
-  /** The harness's word that it holds a run fed `read-only` to it: without it, such a turn runs no harness. */
-  const enforcesReadOnly = harnessBlock.enforcesReadOnly === true;
+  // FIX-2900, FIX-2997.
+  /** The harness's word that it holds a run fed `level`: without it, such a turn runs no harness. */
+  const holds = (level: HarnessAccess): boolean => harnessBlock.enforcesAccess?.includes(level) === true;
 
   // FIX-2290.
   /**
@@ -3962,7 +4018,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * run, by ending the chain on {@link SettledOnPullRequests}. Words a person
    * sent run, led by what became of the pull requests, with the harness fed
    * `read-only`, and the settle after the run ends the task; a
-   * harness that doesn't declare `enforcesReadOnly` gets no run, and the task
+   * harness that doesn't list `read-only` in `enforcesAccess` gets no run, and the task
    * settles with a note. A retry of that turn reads what the wake found back
    * from the run record. Open or unreadable goes on, and the
    * wake's words reach the run as its brief. A pass-through
@@ -4028,7 +4084,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const now = await committedRow(ctx);
       if (personSpokeOnWake(now === undefined ? undefined : answerOf(now, wait.id), take?.taken ?? [])) {
         // FIX-2900 D1: that run is read-only, so a harness that can't hold one there gets no run.
-        if (enforcesReadOnly) {
+        if (holds("read-only")) {
           const wakeNews = settledPullRequestNews(reads.read);
           await woke(wakeNews);
           await ctx.sequencer!.patchState({ wakeNews });
@@ -5415,6 +5471,13 @@ function settledPullRequestNews(read: readonly PullRequestRead[]): string {
     "that changes anything, or push. If the message asks for more changes, say they need a new task:"
   );
 }
+
+// FIX-2997.
+/** The lead a contained run's brief opens with: it writes only its checkout, and the host commits for it. */
+const CONTAINED_LEAD =
+  "You are contained to your checkout: you can change files inside it, and nothing outside it. " +
+  "You can't commit, since git's own directory is outside the checkout, so don't run `git commit`: " +
+  "the host commits your changes when your turn ends.";
 
 // FIX-2900.
 /** The note a person's words on a merged or closed pull request get when the harness can't run read-only there. */

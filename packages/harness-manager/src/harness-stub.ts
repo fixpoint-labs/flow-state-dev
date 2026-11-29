@@ -13,12 +13,14 @@
  * tools: handed one, it says in the run's session which servers it runs
  * without. Given `toolCalls`, it makes them as a coding run does, asking
  * through `onToolApproval` when the manager hands it (`approveTools`). It
- * declares `enforcesReadOnly`, and a run the `access` feed makes `read-only`
- * does nothing in its checkout.
+ * lists every level in `enforcesAccess`, and a run the `access` feed makes
+ * `read-only` does nothing in its checkout. It fences nothing itself: under
+ * `contained` its `duringRun` is the check's, and writes where it writes.
  */
 
 import { handler } from "@flow-state-dev/core";
 import {
+  HARNESS_ACCESS_LEVELS,
   harnessRunHandleSchema,
   harnessRunInputSchema,
   reportHarnessEvent,
@@ -145,14 +147,14 @@ export interface HarnessStubOptions {
    * Absent, the run reports nothing.
    */
   spend?: { inputTokens: number; outputTokens: number; costUsd: number | null };
-  // FIX-2900.
+  // FIX-2900, FIX-2997.
   /**
-   * Whether the stub declares `enforcesReadOnly`. Default `true`: a run fed
-   * `read-only` makes none of its `toolCalls` and skips `duringRun`, so it
-   * changes nothing in its checkout. `false` declares nothing, as a harness
-   * that can't hold a run read-only.
+   * The levels the stub lists in `enforcesAccess`. Default all three. A run
+   * fed `read-only`, listed, makes none of its `toolCalls` and skips
+   * `duringRun`, so it changes nothing in its checkout. A list without a
+   * level is a harness that can't hold it: a host runs no stub under it.
    */
-  enforcesReadOnly?: boolean;
+  enforcesAccess?: readonly HarnessAccess[];
 }
 
 /** The part of a host's MCP relay the stub asks: which servers a run's project names. */
@@ -196,6 +198,7 @@ export interface HarnessStub {
 export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
   const runs: StubRun[] = [];
   const toolCalls: StubToolCallRecord[] = [];
+  const enforcesAccess: readonly HarnessAccess[] = options.enforcesAccess ?? HARNESS_ACCESS_LEVELS;
   let sessions = 0;
   // Where each coding session is in the script, by session id: a held call is
   // made again by the run that resumes that session; a cold run starts over.
@@ -224,7 +227,7 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
             ...(runAccess !== undefined ? { access: runAccess } : {}),
           };
           // A read-only run changes nothing: no scripted call, no work in the checkout.
-          const readOnly = runAccess === "read-only" && options.enforcesReadOnly !== false;
+          const readOnly = runAccess === "read-only" && enforcesAccess.includes("read-only");
           runs.push(run);
           try {
 
@@ -306,7 +309,7 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
         block,
         // A held call waits for the stop, and the run ends with it: the stop waits for nothing more.
         options.toolCalls === undefined ? {} : { stopsOnAbort: true },
-        options.enforcesReadOnly === false ? {} : { enforcesReadOnly: true },
+        enforcesAccess.length === 0 ? {} : { enforcesAccess },
       );
     },
   };

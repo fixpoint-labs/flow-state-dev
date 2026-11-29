@@ -1,18 +1,26 @@
 /**
- * `cursorAgent({ access })` (FIX-2900): a run fed `read-only` creates or
- * resumes its agent offered reading tools only, with no MCP server, no custom
- * tool, no subagent and no checkout settings, whatever the host's options say.
- * A full run, or one with no feed, keeps the host's options.
+ * `cursorAgent({ access })` (FIX-2900, FIX-2997): each level the run is fed
+ * maps to Cursor's own limits, whatever the host's options say. A run fed
+ * `read-only` creates or resumes its agent offered reading tools only, with no
+ * MCP server, no custom tool, no subagent and no checkout settings.
+ * `contained` is not a level Cursor holds (its file tool writes under /tmp
+ * whatever its sandbox says): a run fed it fails before any agent opens.
+ * `full` runs with the sandbox off. A run fed nothing keeps the host's options
+ * exactly.
  */
+import { existsSync, mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testBlock } from "@flow-state-dev/testing";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import { cursorAgent, INTERNAL_CURSOR_SDK_VERSION_READER, type CursorAgentOptions } from "../src/agent";
+import { cursorHarness } from "../src/harness";
 import { TESTED_CURSOR_SDK, type CursorCreateOptions, type CursorSendOptions, type ResolvedCursorClient } from "../src/types";
 
 const GATE_OFF = {
   [INTERNAL_CURSOR_SDK_VERSION_READER]: () => ({ kind: "version", version: TESTED_CURSOR_SDK.range }),
-} as CursorAgentOptions;
+} as Record<never, never>;
 
 /** A Cursor client that records what each create, resume and send was handed. */
 function recording() {
@@ -34,8 +42,8 @@ function recording() {
   });
   const resolve = (): ResolvedCursorClient =>
     ({
-      create: async (options: CursorCreateOptions) => (opened.push(options), agent("agent_1")),
-      resume: async (id: string, options: CursorCreateOptions) => (opened.push(options), agent(id)),
+      create: async (options: CursorCreateOptions & { local?: { cwd?: string } }) => (opened.push(options), agent("agent_1")),
+      resume: async (id: string, options: CursorCreateOptions & { local?: { cwd?: string } }) => (opened.push(options), agent(id)),
     }) as never;
   return { opened, sent, resolve };
 }
@@ -89,17 +97,46 @@ describe("a read-only Cursor run", () => {
     expect(sent?.local?.customTools).toBeUndefined();
   });
 
-  it("control: a full run, and a run with no access feed, keep the host's options", async () => {
-    for (const access of ["full", undefined] as const) {
-      const { opened, sent } = await openedFor(access, null);
-      expect(opened.tools).toEqual(HOST.agent!.tools);
-      expect(opened.mcpServers).toEqual(HOST.agent!.mcpServers);
-      expect(opened.local?.settingSources).toEqual(["project"]);
-      expect(sent).toEqual(HOST.send);
-    }
+  it("the block lists read-only and full, and not contained", () => {
+    expect(cursorAgent({ ...GATE_OFF }).enforcesAccess).toEqual(["read-only", "full"]);
   });
+});
 
-  it("the block declares enforcesReadOnly", () => {
-    expect(cursorAgent({ ...GATE_OFF }).enforcesReadOnly).toBe(true);
+describe("a Cursor run fed contained", () => {
+  it("fails before any agent opens, says why, and lays nothing in the checkout", async () => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cursor-access-")));
+    const client = recording();
+    const result = await testBlock(
+      cursorAgent({ ...GATE_OFF, ...HOST, resolveCursorClient: client.resolve, cwd: () => cwd, resume: () => null, access: () => "contained" }),
+      { input: { prompt: "Is it in?" } },
+    );
+    expect(client.opened).toHaveLength(0);
+    expect(client.sent).toHaveLength(0);
+    expect(result.error?.message).toMatch(/contained/);
+    expect(existsSync(join(cwd, ".cursor"))).toBe(false);
+  });
+});
+
+describe("a full Cursor run", () => {
+  it("runs with Cursor's sandbox off, and the host's other options", async () => {
+    const { opened, sent } = await openedFor("full", null);
+    expect(opened.local?.sandboxOptions).toEqual({ enabled: false });
+    expect(opened.tools).toEqual(HOST.agent!.tools);
+    expect(sent).toEqual(HOST.send);
+  });
+});
+
+describe("a Cursor run fed nothing", () => {
+  it("keeps the host's options exactly", async () => {
+    const { opened, sent } = await openedFor(undefined, null);
+    expect(opened).toEqual({ ...HOST.agent, local: { ...HOST.agent!.local, cwd: "/work" } });
+    expect(sent).toEqual(HOST.send);
+  });
+});
+
+describe("a Cursor harness value", () => {
+  it("says its own level", () => {
+    expect(cursorHarness({ access: "read-only" }).access).toBe("read-only");
+    expect(cursorHarness().access).toBeUndefined();
   });
 });

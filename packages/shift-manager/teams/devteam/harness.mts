@@ -40,7 +40,7 @@
  */
 
 import { CLAUDE_CODE_PASS, checkClaudeCodeReadiness, claudeCodeAgent } from "@flow-state-dev/claude-code";
-import { checkCodexReadiness, CODEX_PASS, codexAgent } from "@flow-state-dev/codex";
+import { checkCodexReadiness, CODEX_PASS, codexHarness as codexHarnessValue } from "@flow-state-dev/codex";
 import { harnessEnv } from "@flow-state-dev/core/harness";
 import { checkCursorReadiness, CURSOR_PASS, cursorAgent } from "@flow-state-dev/cursor";
 import {
@@ -106,26 +106,24 @@ export function cursorEnv(): Record<string, string> {
   return harnessEnv({ pass: CURSOR_PASS });
 }
 
+// FIX-2997.
+/**
+ * Codex as the package's harness value, `contained`: it writes only its
+ * checkout, and the manager commits each turn's changes for it. A project with
+ * no repository runs in its files, outside git, which Codex refuses without
+ * `skipGitRepoCheck`.
+ */
+const CODEX = codexHarnessValue({ access: "contained", thread: { skipGitRepoCheck: true } });
+
 /**
  * Codex in the slot. It works where the manager places it and continues the
- * session the manager names, on {@link codexEnv} only. The Lab's relayed MCP
- * servers are not handed to it: Codex takes no relayed tools. Its sandbox is
- * `workspace-write`: Codex's own default is read-only, and a coder that can't
- * write can't make the commit the phase waits for.
+ * session the manager names, on {@link codexEnv} only, with every feed the
+ * manager hands it (`onEvent` keeps a busy run from being stopped for
+ * silence). The Lab's relayed MCP servers are not handed to it: Codex takes no
+ * relayed tools.
  */
-export function codexHarness({ cwd, resume, onSession, onActivity, onEvent }: HarnessFeeds): HarnessBlock {
-  return codexAgent({
-    cwd,
-    resume,
-    onSession,
-    onActivity,
-    // Every event the run sends keeps it from being stopped for silence.
-    onEvent,
-    client: { env: codexEnv() },
-    // A project with no repository runs in its files, outside git, which Codex refuses without `skipGitRepoCheck`.
-    thread: { sandboxMode: "workspace-write", skipGitRepoCheck: true },
-    name: "codex",
-  } as never) as unknown as HarnessBlock;
+export function codexHarness(feeds: HarnessFeeds): HarnessBlock {
+  return CODEX.agent(feeds) as unknown as HarnessBlock;
 }
 
 /** The model a Cursor run uses: Cursor's own pick ("Auto"), which every account's catalog has. */
@@ -285,6 +283,7 @@ function labHarnesses(stepEveryMs: number, check?: HarnessReadinessCheck): Recor
     codex: {
       id: "codex",
       label: "Codex",
+      access: CODEX.access!,
       agent: codexHarness as Harness["agent"],
       readiness: (o) => checkCodexReadiness({ env: codexEnv(), timeoutMs: CODEX_READINESS_TIMEOUT_MS, ...signalOf(o) }),
       pass: CODEX_PASS,
