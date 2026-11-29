@@ -33,7 +33,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, mkdtemp, mkdir, open, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkoutGit, checkoutGitBytes, scratchDiff } from "./safe-git";
+import { checkoutGit, checkoutGitBytes, pathsOf, scratchDiff } from "./safe-git";
 
 /** The largest file a working-tree read copies to count its lines or draw its patch. Past it, the file is listed with no lines. */
 export const MAX_COPIED_BYTES = 4 * 1024 * 1024;
@@ -77,9 +77,6 @@ class Budget {
   }
 }
 
-/** Paths from a `-z` listing. */
-const pathsOf = (out: string) => out.split("\0").filter((path) => path !== "");
-
 /** A blob a tree or the index names: its id, and its size when the listing gave one. */
 interface Blob {
   id: string;
@@ -107,8 +104,18 @@ async function treeOf(cwd: string, rev: string): Promise<Map<string, Blob>> {
   return blobsOf(await checkoutGit(cwd, ["ls-tree", "-r", "-l", "-z", "--full-tree", rev]), 2, 3);
 }
 
-/** A segment git writes into a tree; anything else is no file the run could have. */
-const isSegment = (segment: string) => segment !== "" && segment !== "." && segment !== ".." && segment !== ".git" && !segment.includes("\0");
+/**
+ * A segment git writes into a tree that names one entry of one folder here;
+ * anything else is no file the run could have. On Windows a `\\` or `:` would
+ * reach another folder or a drive, so a name holding one is none either.
+ */
+const isSegment = (segment: string) =>
+  segment !== "" &&
+  segment !== "." &&
+  segment !== ".." &&
+  segment.toLowerCase() !== ".git" &&
+  !segment.includes("\0") &&
+  !(process.platform === "win32" && /[\\:]/.test(segment));
 
 /** Last reads' blob ids, by checkout and path, kept while the file's stat is unchanged: a poll re-hashes only what moved. */
 const seen = new Map<string, Map<string, { stamp: string; id: string }>>();
@@ -171,8 +178,8 @@ class WorkingTree {
   private async stat(path: string): Promise<{ full: string; stat: BigIntStats } | null> {
     this.budget.tick();
     const segments = path.split("/");
-    if (!segments.every(isSegment)) throw new Error(`"${path}" isn't a path a checkout holds.`);
-    if (!(await this.reachable(segments))) return null;
+    // A name no checkout can hold on disk (a raw tree entry can be anything): nothing there to read.
+    if (!segments.every(isSegment) || !(await this.reachable(segments))) return null;
     const full = join(this.root, ...segments);
     const stat = await lstat(full, { bigint: true }).catch(() => null);
     if (stat === null || !(stat.isFile() || stat.isSymbolicLink())) return null;
@@ -409,13 +416,14 @@ export async function countLines(cwd: string, changes: readonly WorkingChange[])
 
 /**
  * One change's patch, line by line to `onLine`, its header naming `path`
- * rather than the scratch copies. Nothing for a side not copyable.
+ * rather than the scratch copies. `false`, drawing nothing, when a side isn't
+ * copyable (past {@link MAX_COPIED_BYTES}, or changed as it was read).
  */
-export async function workingPatch(cwd: string, change: WorkingChange, onLine: (line: string) => void): Promise<void> {
+export async function workingPatch(cwd: string, change: WorkingChange, onLine: (line: string) => void): Promise<boolean> {
   const tree = new WorkingTree(cwd, await formatOf(cwd));
-  await inScratch(async (root) => {
+  return await inScratch(async (root) => {
     const [copied] = await copySides(cwd, tree, root, [change]);
-    if (!copied) return;
+    if (!copied) return false;
     const old = change.base === null ? "/dev/null" : "old/0";
     const fresh = (await tree.exists(change.path)) ? "new/0" : "/dev/null";
     let header = true;
@@ -423,5 +431,6 @@ export async function workingPatch(cwd: string, change: WorkingChange, onLine: (
       if (header && line.startsWith("@@")) header = false;
       onLine(header ? line.replaceAll(/\b(a|b)\/(old|new)\/0\b/g, (_, side: string) => `${side}/${change.path}`) : line);
     });
+    return true;
   });
 }

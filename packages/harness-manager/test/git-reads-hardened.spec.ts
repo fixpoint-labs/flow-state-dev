@@ -15,6 +15,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, uti
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { checkoutGit } from "../src/safe-git";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, readRunFilePatch } from "../src/commits";
 import { runChangedFiles } from "../src/kit/coder-flow";
 import type { CompletionRunContext } from "../src/manager";
@@ -241,5 +242,82 @@ describe("a working-tree read through a folder the run swapped for a link", () =
     expect(listed).toBeUndefined();
     const patch = JSON.stringify(diff);
     expect(patch).not.toContain("secret");
+  }, 60_000);
+});
+
+/**
+ * `checkoutGit` is the boundary, so it holds for a caller that passes a new
+ * argument, not only for the ones it has today: each command takes only the
+ * argument shapes this package uses.
+ */
+describe("checkoutGit, given an argument shape no read here uses", () => {
+  const refused: Array<readonly string[]> = [
+    ["ls-files", "-mo", "-z"],
+    ["ls-files", "--mod", "-z"],
+    ["ls-files", "-s", "-z", "--eol"],
+    ["diff", "HEAD"],
+    ["diff", "--numstat", "HEAD"],
+    ["diff", "HEAD", "HEAD~1", "--ext-diff"],
+    ["diff", "--textconv", "HEAD", "HEAD~1"],
+    ["diff", "HEAD", "HEAD~1", "--", "a.txt"],
+    ["log", "--show-signature", "HEAD"],
+    ["log", "-p", "--textconv", "HEAD"],
+    ["cat-file", "--batch", "--filters"],
+    ["cat-file", "-p", "HEAD:a.txt"],
+    ["status"],
+  ];
+  it.each(refused)("refuses git %s", async (...args) => {
+    const { dir } = checkout();
+    await expect(checkoutGit(dir, args)).rejects.toThrow(/isn't run/);
+  });
+
+  it("still runs the shapes the reads here use", async () => {
+    const { dir, cut } = checkout();
+    await expect(checkoutGit(dir, ["ls-files", "-s", "-z"])).resolves.toContain("a.txt");
+    await expect(checkoutGit(dir, ["diff", "--name-only", "--no-renames", "-z", cut, "HEAD"])).resolves.toContain("a.txt");
+    await expect(checkoutGit(dir, ["diff", "--no-renames", "--no-color", cut, "HEAD", "--", ":(literal)a.txt"])).resolves.toContain("+changed");
+  });
+});
+
+/** Settings the checkout's own config can point outside it are pinned: the read takes nothing from a file it names. */
+describe("a read whose checkout config names a file outside it", () => {
+  it("orders a diff as git does, not by a planted order file", async () => {
+    const { dir, cut } = checkout();
+    const order = join(dir, "..", `${dir.split("/").pop()}-order`);
+    dirs.push(order);
+    writeFileSync(order, "b.txt\n.gitattributes\na.txt\n");
+    writeFileSync(join(dir, "b.txt"), "two\ncommitted\n");
+    git(dir, "add", "b.txt");
+    git(dir, "commit", "-q", "-m", "b");
+    git(dir, "config", "diff.orderFile", order);
+    expect((await readRunDiff(dir, "main", cut)).files.map((file) => file.path)).toEqual([".gitattributes", "a.txt", "b.txt"]);
+  }, 60_000);
+
+  it("lists untracked files without a planted excludes file", async () => {
+    const { dir, cut } = checkout();
+    const excludes = join(dir, "..", `${dir.split("/").pop()}-excludes`);
+    dirs.push(excludes);
+    writeFileSync(excludes, "new.txt\n");
+    git(dir, "config", "core.excludesFile", excludes);
+    expect((await readRunDiff(dir, "main", cut, { uncommitted: true })).files.map((file) => file.path)).toContain("new.txt");
+  }, 60_000);
+});
+
+/** On Windows a backslash separates folders, so a tree entry holding one would reach outside the folder it names. */
+describe("a tree entry whose name holds a platform separator", () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  afterEach(() => Object.defineProperty(process, "platform", platform));
+
+  it("is never read from disk on Windows: the file reads as not there", async () => {
+    const { dir } = checkout();
+    // Legal on POSIX, so committed here; on Windows `..\\x` is a parent folder's file.
+    writeFileSync(join(dir, "..\\x"), "same\n");
+    git(dir, "add", "--", "..\\x");
+    git(dir, "commit", "-q", "-m", "a backslash name");
+    const at = git(dir, "rev-parse", "HEAD").trim();
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    const diff = await readRunDiff(dir, "main", at, { uncommitted: true, exactBase: true });
+    expect(diff.verified).toBe(true);
+    expect(diff.files.map((file) => file.path)).toContain("..\\x");
   }, 60_000);
 });

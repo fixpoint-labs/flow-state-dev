@@ -21,7 +21,7 @@
  * `working-tree.ts`, never through git's filters.
  */
 import { z } from "zod";
-import { checkoutGit as git, isolatedMergeTree } from "./safe-git";
+import { checkoutGit as git, isolatedMergeTree, pathsOf } from "./safe-git";
 import { countLines, workingChanges, workingPatch, type WorkingChange } from "./working-tree";
 
 /** The most commit subjects reported for one run. */
@@ -229,7 +229,7 @@ export async function readRunCommits(
 /** The most files one diff read lists. The totals still count every file. */
 export const MAX_DIFF_FILES = 200;
 
-/** The most files a working-tree read counts lines in, copied for one diff. More still count as files, with no lines. */
+/** The most files changed in the working tree a read copies to count their lines. More still count as files, with no lines; a file only committed is counted from its commits. */
 export const MAX_COUNTED_FILES = 200;
 
 /** The most characters of one file's patch a read hands back. */
@@ -366,9 +366,6 @@ async function diffStart(cwd: string, head: string, bases: string[], exactBase =
   return (await git(cwd, ["merge-base", head, ...bases])).trim();
 }
 
-/** Paths from a `-z` listing. */
-const pathsOf = (out: string) => out.split("\0").filter((path) => path !== "");
-
 /** One numstat row's counts: a number, `null` for binary (`-`), `NaN` for anything git didn't write as a count. */
 const countOf = (field: string | undefined) => (field === "-" ? null : Number.parseInt(field ?? "", 10));
 
@@ -377,11 +374,31 @@ async function committedPaths(cwd: string, start: string, head: string): Promise
   return pathsOf(await git(cwd, ["diff", "--name-only", "--no-renames", "-z", start, head]));
 }
 
-/** The working tree's changes as a diff's files: lines counted for the first {@link MAX_COUNTED_FILES}. */
-async function workingFiles(cwd: string, changes: readonly WorkingChange[]): Promise<RunDiffFile[]> {
-  const counts = await countLines(cwd, changes.slice(0, MAX_COUNTED_FILES));
-  return changes.map((change, i): RunDiffFile => {
-    const { added, removed } = counts[i] ?? { added: 0, removed: 0 };
+/** Each file's lines between two commits, as `diff --numstat` counts them: blob to blob, no working tree. */
+async function committedCounts(cwd: string, start: string, head: string): Promise<RunDiffFile[]> {
+  const files: RunDiffFile[] = [];
+  // `-z` keeps every path exactly as it is, whatever characters it holds.
+  for (const record of (await git(cwd, ["diff", "--numstat", "--no-renames", "-z", start, head])).split("\0")) {
+    if (record === "") continue;
+    const [added, removed, ...path] = record.split("\t");
+    files.push({ path: path.join("\t"), added: countOf(added), removed: countOf(removed) });
+  }
+  return files;
+}
+
+/**
+ * The working tree's changes as a diff's files. A file whose working content
+ * is HEAD's takes its lines from the commits, as the committed read does, so
+ * every one of those counts in the totals; one changed in the working tree is
+ * copied to count its lines, the first {@link MAX_COUNTED_FILES} of them, and
+ * past that has none.
+ */
+async function workingFiles(cwd: string, start: string, changes: readonly WorkingChange[]): Promise<RunDiffFile[]> {
+  const committed = new Map((await committedCounts(cwd, start, "HEAD")).map((file) => [file.path, file]));
+  const copied = changes.filter((change) => change.uncommitted || !committed.has(change.path)).slice(0, MAX_COUNTED_FILES);
+  const counts = new Map((await countLines(cwd, copied)).map((count, i) => [copied[i]!.path, count]));
+  return changes.map((change): RunDiffFile => {
+    const { added, removed } = counts.get(change.path) ?? (change.uncommitted ? undefined : committed.get(change.path)) ?? { added: null, removed: null };
     return { path: change.path, added, removed, ...(change.uncommitted ? { uncommitted: true as const } : {}) };
   });
 }
@@ -404,15 +421,7 @@ export async function readRunDiff(
   try {
     const start = await diffStart(cwd, head, bases, options.exactBase, options.from);
     const all: RunDiffFile[] = [];
-    if (uncommitted) all.push(...(await workingFiles(cwd, await workingChanges(cwd, start))));
-    else {
-      // `-z` keeps every path exactly as it is, whatever characters it holds.
-      for (const record of (await git(cwd, ["diff", "--numstat", "--no-renames", "-z", start, head])).split("\0")) {
-        if (record === "") continue;
-        const [added, removed, ...path] = record.split("\t");
-        all.push({ path: path.join("\t"), added: countOf(added), removed: countOf(removed) });
-      }
-    }
+    all.push(...(uncommitted ? await workingFiles(cwd, start, await workingChanges(cwd, start)) : await committedCounts(cwd, start, head)));
     const diff: RunDiff = { files: [], fileCount: 0, added: 0, removed: 0, verified: true };
     for (const file of all) {
       // A row git didn't write as a count: say the diff couldn't be read rather than total a NaN.
@@ -472,9 +481,10 @@ export async function readRunFilePatch(
         patch = next.slice(0, MAX_PATCH_CHARS);
       } else patch = next;
     };
-    if (working !== undefined) await workingPatch(cwd, working, take);
-    else if (changed) await git(cwd, ["diff", "--no-renames", "--no-color", start, head, "--", `:(literal)${path}`], take);
-    read = { path, patch, truncated, lines, verified: true };
+    // A changed file too large to copy draws nothing: say it couldn't be read, never that it has no changes.
+    const drawn = working === undefined || (await workingPatch(cwd, working, take));
+    if (working === undefined && changed) await git(cwd, ["diff", "--no-renames", "--no-color", start, head, "--", `:(literal)${path}`], take);
+    read = { path, patch, truncated, lines, verified: drawn };
   } catch (error) {
     console.warn(
       `[harness-manager] could not read the run's patch of ${path} against ${bases.join(" and ")} in ${cwd} ` +

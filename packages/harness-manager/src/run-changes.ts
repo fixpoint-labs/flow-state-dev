@@ -5,8 +5,11 @@
  *
  * A session view, not an action: it is answered in the response and stored nowhere,
  * so a patch a person opens never lands in a request record or a session log.
- * It runs no harness and takes no checkout lease: git reads the
- * run's committed history, which a running step only adds to.
+ * It runs no harness and takes no checkout lease: it reads the run's committed
+ * history, which a running step only adds to, and with `uncommitted` the
+ * working tree as it is at that moment (see `working-tree.ts`), never through
+ * the checkout's own git config. Overlapping reads of the same checkout and
+ * input share one read, so a view polled while a run works can't stack them.
  *
  * The task is the one the session ran, found from server state as the door
  * finds it. A caller may name one of that session's own tasks, a
@@ -21,6 +24,7 @@ import { z } from "zod";
 import { effectiveCut, readRunChanges, readRunCommits, runChangesSchema, runCommitEntrySchema } from "./commits";
 import { RUNS, runRecordCollection } from "./run-record";
 import { readSessionRunRecord, sessionTask, type SessionDoorBoard } from "./session-door";
+import { singleFlight } from "./single-flight";
 
 /** What the changes view takes: optionally which of the session's tasks, and optionally one file. */
 export const harnessRunChangesInputSchema = z.object({
@@ -81,6 +85,7 @@ export class HarnessRunChangesRefused extends Error {
  */
 export function harnessRunChangesView(options: HarnessRunChangesViewOptions) {
   const name = options.name ?? "harness-manager";
+  const shared = singleFlight<Pick<z.infer<typeof harnessRunChangesOutputSchema>, "diff" | "patch" | "commits">>();
   const block = handler({
     name: `${name}-changes`,
     inputSchema: harnessRunChangesInputSchema,
@@ -107,9 +112,13 @@ export function harnessRunChangesView(options: HarnessRunChangesViewOptions) {
       }
       // The cut the settle read against, re-guarded: never a commit the recorded cut isn't in.
       const cut = await effectiveCut(record.workspacePath, record.baseCommit ?? null, record.effectiveCut ?? null);
-      const changes = await readRunChanges(record.workspacePath, record.baseRef ?? null, cut, at);
-      const commits = input.path === undefined ? await readRunCommits(record.workspacePath, record.baseRef ?? null, cut, { log: true }) : null;
-      return { taskId: row.id, ...changes, commits };
+      const cwd = record.workspacePath;
+      const baseRef = record.baseRef ?? null;
+      const read = await shared(JSON.stringify([cwd, baseRef, cut, at]), async () => ({
+        ...(await readRunChanges(cwd, baseRef, cut, at)),
+        commits: input.path === undefined ? await readRunCommits(cwd, baseRef, cut, { log: true }) : null,
+      }));
+      return { taskId: row.id, ...read };
     },
   });
   return defineView({ scope: "session", block, description: "What this session's coding run changed: its files and lines, or one file's patch." });

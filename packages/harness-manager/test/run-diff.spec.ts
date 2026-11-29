@@ -235,6 +235,16 @@ describe("a running run's changes, uncommitted ones included", () => {
     expect((await readRunDiff(dir, "main", cut)).files.map((file) => file.path)).toEqual([".gitignore", "b.txt"]);
   });
 
+  it(`counts every committed file's lines in the totals, past the ${MAX_DIFF_FILES} it lists`, async () => {
+    // The running row's totals must match the review's: a file listed past the copy cap is still the run's lines.
+    const { dir, cut } = repo();
+    const files = Object.fromEntries(Array.from({ length: MAX_DIFF_FILES + 5 }, (_, i) => [`f${String(i).padStart(3, "0")}.txt`, "x\n"]));
+    commitFiles(dir, "many", files);
+    const diff = await readRunDiff(dir, "main", cut, { uncommitted: true });
+    expect(diff.files).toHaveLength(MAX_DIFF_FILES);
+    expect(diff).toMatchObject({ fileCount: MAX_DIFF_FILES + 5, added: MAX_DIFF_FILES + 5, verified: true });
+  }, 60_000);
+
   it("opens an uncommitted file's patch, tracked or new, and refuses an ignored or untouched one", async () => {
     const { dir, cut } = working();
     expect((await readRunFilePatch(dir, "main", cut, "a.txt", { uncommitted: true })).patch).toContain("+TWO");

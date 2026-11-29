@@ -88,6 +88,8 @@ describe("a file copied for its lines", () => {
     Object.assign(growth, { path, onOpen: 1, grow: MAX_COPIED_BYTES + 1024 });
     const read = await readRunFilePatch(dir, "main", cut, "grows.txt", { uncommitted: true });
     expect(read.patch).not.toContain("grown");
+    // Listed as changed, so its patch can't claim it has none: it says the diff couldn't be read.
+    expect(read).toMatchObject({ patch: "", verified: false });
   }, 60_000);
 });
 
