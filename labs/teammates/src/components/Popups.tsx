@@ -30,6 +30,7 @@ import { StreamingIndicator } from "./flow-state/streaming-indicator";
 import { TaskActions, type TaskRerunOption } from "./flow-state/task-actions";
 import { workingStatus } from "./flow-state/working-status";
 import { SessionOverlay } from "./flow-state/session-overlay";
+import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
 import { Fold, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
@@ -41,12 +42,11 @@ import { knownToolVerbs } from "./flow-state/tool-grouping";
 
 /**
  * What a popup shows: a task one conversation filed, or one message a worker sent.
- * Where a task popup draws is its `anchor`, which whatever opens it decides: `"conversation"`
- * floats it centred over the conversation; `"panel"` (the panel's cards and pull requests, an
- * address) docks it beside the panel, whose card for it marks itself the anchor.
+ * A task popup docks beside the panel while the panel shows a card or row for its task
+ * (`task-anchors`), and floats centred over the conversation otherwise, whatever opened it.
  */
 export type Popup =
-  | { kind: "task"; sessionId: string; taskId: string; anchor: "panel" | "conversation" }
+  | { kind: "task"; sessionId: string; taskId: string }
   | { kind: "message"; from: string; to: string; messageId: string; text: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
@@ -211,6 +211,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const actions = useTaskActions(popup.sessionId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
+  const anchored = useTaskAnchored(popup.taskId);
   // While that read has failed and holds nothing, the conversation's board read (the panel's, shared) draws the task, without its answer.
   const board = useTasks(detail.value === undefined && detail.stale ? popup.sessionId : undefined);
   const tasks = detail.value ?? board.value;
@@ -391,7 +392,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   return (
     <SessionOverlay
       variant="sheet"
-      docked={popup.anchor === "panel"}
+      docked={anchored}
       label={line}
       title={title}
       icon={coding ? <SquareTerminalIcon className="size-[18px]" /> : undefined}

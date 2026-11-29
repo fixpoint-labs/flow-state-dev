@@ -45,7 +45,7 @@ function open(task: CodingBoardTask = RUNNING, extra: Omit<StubData, "board"> = 
   const server = stubServer(data);
   render(
     <TestProvider client={server.client}>
-      <PopupView popup={{ kind: "task", sessionId: "conversation", taskId: task.id, anchor: "panel" }} nameOf={(id) => id} lookOf={() => ({}) as never} isCoding={() => true} coders={[]} onClose={() => {}} />
+      <PopupView popup={{ kind: "task", sessionId: "conversation", taskId: task.id }} nameOf={(id) => id} lookOf={() => ({}) as never} isCoding={() => true} coders={[]} onClose={() => {}} />
     </TestProvider>,
   );
   const setTask = (next: Partial<CodingBoardTask>) => (data.board!.conversation![0] = { ...data.board!.conversation![0]!, ...next });

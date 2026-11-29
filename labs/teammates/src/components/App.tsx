@@ -7,6 +7,7 @@ import { ConversationFollower, useAppClient, useConversationCalls } from "../app
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "./KeysSheet";
 import { PopupView, type FollowUp, type Popup } from "./Popups";
+import { TaskAnchorsProvider } from "./task-anchors";
 import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
 import { WorkersList } from "./WorkersList";
@@ -206,13 +207,10 @@ export function App() {
     how.current = "push";
     setPopup(next);
   }, []);
-  // The panel's cards toggle the sheet: the task already open beside the panel, picked again, closes it.
-  // The same task open centred from the conversation docks beside the panel instead.
+  // The panel's cards toggle the sheet: the task already open, picked again, closes it.
   const togglePopup = useCallback((next: Popup) => {
     how.current = "push";
-    setPopup((open) =>
-      next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId && open.anchor === next.anchor ? undefined : next,
-    );
+    setPopup((open) => (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId ? undefined : next));
   }, []);
   const closePopup = useCallback(() => {
     how.current = "push";
@@ -312,98 +310,100 @@ export function App() {
   return (
     // A task's sheet draws over the conversation's area, wherever it is opened from.
     <SessionOverlayProvider>
-      <div
-        className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
-        style={{ gridTemplateColumns: columns }}
-      >
-        {/* One follower per conversation: every screen on it reads what it read. */}
-        {Object.values(sessions).map((id) => (
-          <ConversationFollower key={id} sessionId={id} />
-        ))}
-        <WorkersList
-          workers={teammates}
-          sessions={sessions}
-          selected={worker?.id}
-          nameOf={nameOf}
-          lookOf={lookOf}
-          isCoding={isCoding}
-          onSelect={selectWorker}
-          onHire={hire}
-          hiring={hiring}
-          onHiring={setHiring}
-          workspace={context === undefined ? undefined : { name: context.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? context.folder, path: context.folder }}
-          choices={{ models: context?.models }}
-          defaults={{ model: context?.model }}
-          collapsed={sidebar.collapsed}
-          overlay={sidebar.narrow && !sidebar.collapsed}
-          onToggle={sidebar.toggle}
-          onClose={sidebar.collapse}
-        />
-        <SessionOverlayArea>
-          {worker && sessionId ? (
-            <Conversation
-              // One conversation per session: a draft typed to one worker never carries over to another.
-              key={sessionId}
+      {/* What the panel shows, for the task popup to dock beside. */}
+      <TaskAnchorsProvider>
+        <div
+          className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
+          style={{ gridTemplateColumns: columns }}
+        >
+          {/* One follower per conversation: every screen on it reads what it read. */}
+          {Object.values(sessions).map((id) => (
+            <ConversationFollower key={id} sessionId={id} />
+          ))}
+          <WorkersList
+            workers={teammates}
+            sessions={sessions}
+            selected={worker?.id}
+            nameOf={nameOf}
+            lookOf={lookOf}
+            isCoding={isCoding}
+            onSelect={selectWorker}
+            onHire={hire}
+            hiring={hiring}
+            onHiring={setHiring}
+            workspace={context === undefined ? undefined : { name: context.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? context.folder, path: context.folder }}
+            choices={{ models: context?.models }}
+            defaults={{ model: context?.model }}
+            collapsed={sidebar.collapsed}
+            overlay={sidebar.narrow && !sidebar.collapsed}
+            onToggle={sidebar.toggle}
+            onClose={sidebar.collapse}
+          />
+          <SessionOverlayArea>
+            {worker && sessionId ? (
+              <Conversation
+                // One conversation per session: a draft typed to one worker never carries over to another.
+                key={sessionId}
+                worker={worker}
+                sessionId={sessionId}
+                nameOf={nameOf}
+                lookOf={lookOf}
+                isCoding={isCoding}
+                onFire={() => fire(worker.id)}
+                onOpen={openPopup}
+                prefill={prefill?.sessionId === sessionId ? prefill : undefined}
+                onPrefilled={consumePrefill}
+                workers={workers}
+                context={context}
+                harnesses={harnesses}
+                onRecheck={recheck}
+                // The panel beside the conversation lists its tasks: View brings that list into sight.
+                onViewTasks={() => document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" })}
+              />
+            ) : (
+              <main aria-label="Conversation" />
+            )}
+          </SessionOverlayArea>
+          {panelShown ? (
+            <TeammatePanel
+              // One panel per teammate: an opened group or an edit doesn't carry over to another.
+              key={worker.id}
               worker={worker}
               sessionId={sessionId}
+              openTask={popup?.kind === "task" ? popup.taskId : undefined}
               nameOf={nameOf}
-              lookOf={lookOf}
               isCoding={isCoding}
-              onFire={() => fire(worker.id)}
-              onOpen={openPopup}
-              prefill={prefill?.sessionId === sessionId ? prefill : undefined}
-              onPrefilled={consumePrefill}
-              workers={workers}
-              context={context}
-              harnesses={harnesses}
-              onRecheck={recheck}
-              // The panel beside the conversation lists its tasks: View brings that list into sight.
-              onViewTasks={() => document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" })}
+              onOpen={togglePopup}
+              // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
+              onNewRoutine={() => {
+                followUps.current += 1;
+                setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
+              }}
             />
-          ) : (
-            <main aria-label="Conversation" />
-          )}
-        </SessionOverlayArea>
-        {panelShown ? (
-          <TeammatePanel
-            // One panel per teammate: an opened group or an edit doesn't carry over to another.
-            key={worker.id}
-            worker={worker}
-            sessionId={sessionId}
-            // Only a sheet docked beside the panel marks its card: one centred over the conversation has no anchor here.
-            openTask={popup?.kind === "task" && popup.anchor === "panel" ? popup.taskId : undefined}
-            nameOf={nameOf}
-            isCoding={isCoding}
-            onOpen={togglePopup}
-            // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
-            onNewRoutine={() => {
-              followUps.current += 1;
-              setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
+          ) : null}
+          <Switcher
+            open={switching}
+            onOpenChange={setSwitching}
+            teammates={teammates}
+            onPick={(id) => {
+              // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.
+              setSwitching(false);
+              setKeysOpen(false);
+              setPopup(undefined);
+              selectWorker(id);
+            }}
+            onHire={() => {
+              setSwitching(false);
+              setKeysOpen(false);
+              setPopup(undefined);
+              setHiring(true);
+              focusWhenDrawn('input[aria-label="Teammate name"]');
             }}
           />
-        ) : null}
-        <Switcher
-          open={switching}
-          onOpenChange={setSwitching}
-          teammates={teammates}
-          onPick={(id) => {
-            // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.
-            setSwitching(false);
-            setKeysOpen(false);
-            setPopup(undefined);
-            selectWorker(id);
-          }}
-          onHire={() => {
-            setSwitching(false);
-            setKeysOpen(false);
-            setPopup(undefined);
-            setHiring(true);
-            focusWhenDrawn('input[aria-label="Teammate name"]');
-          }}
-        />
-        <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
-        {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} /> : null}
-      </div>
+          <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
+          {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} /> : null}
+        </div>
+      </TaskAnchorsProvider>
     </SessionOverlayProvider>
   );
 }
@@ -412,5 +412,5 @@ export function App() {
 function taskIn(address: Address, conversations: Record<string, string>): Popup | undefined {
   if (address.session === undefined || address.task === undefined) return undefined;
   if (!Object.values(conversations).includes(address.session)) return undefined;
-  return { kind: "task", sessionId: address.session, taskId: address.task, anchor: "panel" };
+  return { kind: "task", sessionId: address.session, taskId: address.task };
 }

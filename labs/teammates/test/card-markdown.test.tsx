@@ -25,7 +25,7 @@ function drawTask(task: CodingBoardTask) {
     <TestProvider client={client}>
     <PopupView
      
-      popup={{ kind: "task", sessionId: "s1", taskId: "t1", anchor: "panel" }}
+      popup={{ kind: "task", sessionId: "s1", taskId: "t1" }}
       nameOf={(id) => id}
       lookOf={(id) => lookOf({ id, name: id })}
       isCoding={() => true}

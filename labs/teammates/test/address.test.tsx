@@ -143,7 +143,7 @@ describe("the page's address", () => {
     const missing: string[] = [];
     const draw = (sessionId: string, taskId: string) => (
       <TestProvider server={adapter} client={client}>
-        <PopupView popup={{ kind: "task", sessionId, taskId, anchor: "panel" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} onMissing={() => missing.push(taskId)} />
+        <PopupView popup={{ kind: "task", sessionId, taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} onMissing={() => missing.push(taskId)} />
       </TestProvider>
     );
     const { rerender } = render(draw("session-a", "task-a"));

@@ -16,6 +16,7 @@ import { taskSignal } from "./flow-state/task-signals";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { PullRequestsList } from "./PullRequestsList";
+import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
@@ -133,7 +134,7 @@ export function TeammatePanel({
   worker: RosterEntry;
   /** The teammate's one conversation: the tasks listed are the ones it filed. */
   sessionId: string;
-  /** The task open in the sheet docked beside the panel, if one is: its card is marked as the sheet's anchor. */
+  /** The task open in the sheet, if one is: its card is marked. */
   openTask: string | undefined;
   nameOf: (id: string) => string;
   isCoding: (id: string) => boolean;
@@ -213,7 +214,7 @@ export function TeammatePanel({
           aria-current={t.id === openTask ? "true" : undefined}
           aria-label={coding ? taskLabel(line, runs) : line}
           data-task={status}
-          onClick={() => onOpen({ kind: "task", sessionId, taskId: t.id, anchor: "panel" })}
+          onClick={() => onOpen({ kind: "task", sessionId, taskId: t.id })}
           className={cn(
             "relative flex w-full flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-left shadow-(--shadow-card) transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring",
             // The task open in the sheet beside the panel: ringed, with a mark pointing at the sheet.
@@ -222,6 +223,7 @@ export function TeammatePanel({
             stale && STALE_CLASS,
           )}
         >
+          <TaskAnchor taskId={t.id} />
           {t.id === openTask ? (
             <span aria-hidden data-open-mark className="absolute top-1/2 -left-2 -translate-y-1/2 border-y-[5px] border-r-[6px] border-y-transparent border-r-info" />
           ) : null}

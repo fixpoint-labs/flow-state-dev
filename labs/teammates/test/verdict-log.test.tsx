@@ -30,7 +30,7 @@ const task = (id: string, review = false) =>
   });
 
 const view = (client: Parameters<typeof TestProvider>[0]["client"], taskId: string) => {
-  const popup: Popup = { kind: "task", sessionId: SESSION, taskId, anchor: "panel" };
+  const popup: Popup = { kind: "task", sessionId: SESSION, taskId };
   return (
     <TestProvider client={client}>
       <PopupView popup={popup} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} coders={[]} onClose={() => {}} />
