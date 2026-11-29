@@ -38,7 +38,7 @@
  *
  * ## A run's name
  *
- * The branch is `conductor/<name>` and the folder `<root>/<name>`, where the
+ * The branch is `<prefix><name>` and the folder `<root>/<name>`, where the
  * name is a slug of the task's title and 6 hex of everything that keeps one
  * run apart from another (`runName`). The principal and the board are in the
  * hex rather than spelled out, so the ref stays short whatever the identity:
@@ -59,63 +59,27 @@
  * against a strict grammar before they reach a path, so a task filed by some
  * future caller that skips the schema still cannot escape the root.
  */
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { createHash } from "node:crypto";
 import { resolve, sep } from "node:path";
 import {
   acquireLock,
-  localWorkspaceHost,
+  encodeSegment,
+  refreshLock,
   releaseLock,
+  tenantSegment,
   WorkspaceRefusedError,
+  WORKTREES,
   worktreeLockPath,
   type IgnoredDirectory,
+  type WorktreeCollection,
   type WorkspaceHost,
-  type WorkspaceSetup,
+  type RunSourceAnswer,
 } from "@flow-state-dev/workspace";
-import { refreshLock } from "@flow-state-dev/workspace/internal";
 import { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, isAskMarkerPath } from "./ask";
 import { DERIVED_IDENTITY, LOCK_SUFFIX, OWNED_SEGMENT } from "./identity";
 
 export { isStrictlyInside } from "@flow-state-dev/workspace";
-
-/** Where checkouts and their lock files live, and what they are cut from. */
-export interface WorkspaceConfig {
-  /** Directory holding every issue-phase checkout. Host-set, never per-task. */
-  root: string;
-  /** The repository checkouts are cut from. Host-set. */
-  sourceRepo: string;
-  /** The ref a fresh checkout branches from. */
-  baseRef: string;
-  /**
-   * How long **the whole of provisioning** may take, in milliseconds.
-   *
-   * One budget for the operation, not one per git call. That distinction is the
-   * entire point: provisioning runs up to three git commands back to back
-   * (`worktree prune`, a `rev-parse` to test the branch, then `worktree add`),
-   * so a per-call timeout of N bounds the operation at 3N. The ownership
-   * arithmetic reads this number as the longest provisioning can hold the lock,
-   * and a number that is wrong by a factor of the command count is worse than no
-   * number: a live attempt could still be inside `worktree add` when its lock is
-   * declared stale, letting a reclaimed attempt steal the tree and edit the same
-   * checkout concurrently.
-   *
-   * Expressing it as one deadline also means adding a fourth git command cannot
-   * silently widen the bound.
-   */
-  provisionTimeoutMs?: number;
-  /**
-   * A command run in each fresh checkout before a run gets it, such as
-   * `pnpm install`. Passed to the workspace host as its `setup`; it draws from
-   * `provisionTimeoutMs`. Absent, nothing runs.
-   */
-  setup?: WorkspaceSetup;
-  /**
-   * The GitHub repository (`host/owner/name`) the source repository's pinned
-   * remote URL stands for, for an accept that opens a pull request. Passed to
-   * the workspace host as its `pullRequestRepo`. Absent, it is read from a
-   * GitHub-shaped URL, and a remote that names none offers no pull request.
-   */
-  pullRequestRepo?: (url: string) => string | undefined;
-}
 
 /** One provisioned checkout. */
 export interface Checkout {
@@ -350,92 +314,9 @@ function principalSegments(location: RunLocation): string[] {
     : [tenantSegment(principal.tenantId), encodeSegment(principal.orgId), encodeSegment(principal.userId)];
 }
 
-/**
- * One tenant, as one identity component. **Presence is tagged, never
- * defaulted.**
- *
- * `t0` for an untenanted request, `t1<digest>` for a tenanted one — so an
- * absent tenant and a tenant *named* like whatever placeholder someone picks
- * can never produce the same component.
- *
- * This exists as a shared function because collapsing absence into a value is a
- * bug that was fixed here and then reintroduced one file away: the board's
- * identity used `?? "single-tenant"`, which made a real tenant called
- * `single-tenant` indistinguishable from no tenant at all. Same user id, same
- * user-scoped board, each able to claim the other's rows — while THIS function
- * kept them in different checkouts, so a task could execute and report against
- * a tree that was not its own.
- *
- * Absent and `"single-tenant"` are different facts. The type carries that
- * (`string | undefined`), and every derivation reads it through here.
- */
-export function tenantSegment(tenantId: string | undefined): string {
-  return tenantId === undefined ? "t0" : `t1${encodeSegment(tenantId)}`;
-}
-
-/**
- * Encode an identifier into one path segment. **Encode, never validate.**
- *
- * The framework's user and tenant ids are unrestricted strings — `auth0|abc`
- * and `alice@example.com` are ordinary values, and neither matches a filesystem
- * grammar. Validating them would fail every attempt during workspace derivation
- * and burn the retry budget on a configuration mismatch the run cannot fix.
- *
- * Worse, a grammar is a rule someone else's identifier space never agreed to,
- * and enforcing it is a list that is never finished: separators, `..`, trailing
- * dots (Windows strips them, so `acme` and `acme.` are one directory), reserved
- * device names, case folding. Encoding removes the list — the output is
- * injective, so two distinct ids can never share a directory, and its alphabet
- * contains nothing any filesystem treats specially.
- *
- * A SHA-256 digest in hex, behind a literal `h`: `h[0-9a-f]{64}`, which cannot
- * spell a reserved device name, cannot end in a dot, and cannot contain a
- * separator or the identity frame.
- *
- * **A digest and not a reversible encoding, because the output has to be
- * bounded.** Hex of the input doubles it, so a 128-character id — an ordinary
- * length for an opaque subject claim — produced a 257-character component.
- * Measured: a filesystem name is refused at 256, and `ENAMETOOLONG` arrives
- * from `worktree add`, which is to say *after* the row is claimed. Every retry
- * would then be spent on a length no retry can change. A fixed 65 characters
- * cannot do that.
- *
- * The cost is honest: the path no longer says which user it belongs to. What it
- * keeps is the property the derivation actually needs — distinct ids give
- * distinct components — since a SHA-256 collision is not a failure mode this
- * system will meet.
- *
- * **The prefix is load-bearing, not decoration.** A bare digest of an empty id
- * is still a digest, but the prefix keeps the alphabet closed under `h[0-9a-f]`
- * for every input including the empty one, and it is what a reader recognises
- * as "this segment is derived, not typed".
- *
- * **The issue and phase segments stay validated.** Those identifiers are ours,
- * the grammar is one we set, and rejecting a malformed issue key is a real
- * signal rather than an imposition.
- */
-export function encodeSegment(value: string): string {
-  // **`utf16le`, and the encoding is the load-bearing part.**
-  //
-  // A JavaScript string is a sequence of UTF-16 code units, lone surrogates
-  // included. UTF-8 has no representation for a lone surrogate, so encoding
-  // through it substitutes U+FFFD BEFORE the hash runs — measured:
-  // `"\ud800"`, `"\ud801"`, `"\udfff"` and a literal `"\ufffd"` produce ONE
-  // digest, so four distinct caller-supplied identifiers share one checkout and
-  // one lock.
-  //
-  // This is not the collision the digest's safety argument covers. That
-  // argument is about SHA-256, and it holds. This is a collision in the
-  // TRANSCODING STEP UPSTREAM of the hash — deliberate, trivial to reproduce,
-  // and available to anyone who can supply an identifier. Collision resistance
-  // is simply not the property that was broken.
-  //
-  // `utf16le` is total over the domain: every JavaScript string has an exact
-  // representation, so there is no substitution left to collapse anything. The
-  // general rule, and the one worth carrying: **never transcode an identifier
-  // through an encoding that cannot represent it.**
-  return `h${createHash("sha256").update(Buffer.from(value, "utf16le")).digest("hex")}`;
-}
+// The checkout encoder (`encodeSegment`, `tenantSegment`) is workspace's, imported
+// above and re-exported here for `./checkout` and this package's tests.
+export { encodeSegment, tenantSegment };
 
 /**
  * Everything that makes one run's state distinct from another's.
@@ -494,6 +375,13 @@ export interface RunLocation {
    */
   bump?: number;
   /**
+   * What the run's branch starts with ({@link branchFor}): the app's own, such
+   * as `teammates/`, else {@link DEFAULT_BRANCH_PREFIX}. A run found from its
+   * record keeps the prefix its branch was cut with. Not part of the run's
+   * identity: two runs that differ only here are the same run.
+   */
+  branchPrefix?: string;
+  /**
    * Derive the place and branch in the long shape every run had before runs
    * were named: the principal, board and issue-phase as nested segments, with
    * full digests. **Only for a run whose record already names that branch**
@@ -515,8 +403,34 @@ const MAX_NAME_SLUG = 32;
 /** Hex characters of a run name's suffix. */
 const NAME_HASH_LENGTH = 6;
 
-/** The prefix every run's branch carries. */
-const BRANCH_PREFIX = "conductor/";
+/** What a run's branch starts with when its app names no prefix of its own. */
+const DEFAULT_BRANCH_PREFIX = "fsd/";
+
+/** What the long shape's branches start with, kept so a run recorded on one finds it. */
+const LONG_SHAPE_BRANCH_PREFIX = "conductor/";
+
+/** How long a branch prefix may be, so a run's ref stays short. */
+const MAX_BRANCH_PREFIX = 32;
+
+/** A branch prefix: lower-case segments of letters and digits with single `-` or `_`, each ending in `/`. */
+const BRANCH_PREFIX_PATTERN = /^(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)+$/;
+
+/**
+ * `prefix` when it can lead a run's branch: lower-case letters and digits,
+ * single `-` or `_`, `/` between segments and at the end (`teammates/`), at
+ * most 32 characters.
+ *
+ * @throws When it can't, naming the value.
+ */
+export function assertBranchPrefix(prefix: string): string {
+  if (prefix.length > MAX_BRANCH_PREFIX || !BRANCH_PREFIX_PATTERN.test(prefix)) {
+    throw new Error(
+      `[harness-manager] branchPrefix ${JSON.stringify(prefix)} can't lead a branch: use lower-case letters and ` +
+        `digits with single "-" or "_", end it with "/" (such as "teammates/"), and keep it to ${MAX_BRANCH_PREFIX} characters.`,
+    );
+  }
+  return prefix;
+}
 
 /** A run's name as a branch carries it: a slug, 6 hex, and an optional bump. */
 const RUN_NAME = /^([a-z0-9]+(?:-[a-z0-9]+)*)-([0-9a-f]{6})(?:-([2-9]|[1-9][0-9]+))?$/;
@@ -565,8 +479,8 @@ export function runIdentityKey(location: RunLocation): string {
 /**
  * A run's name: a slug of the task's title (or of its issue-phase, when the
  * title has none), led by the tracker issue when the task names one, then 6 hex of its identity, then `-<n>` when it was bumped.
- * The branch is `conductor/<name>` and the folder is `<root>/<name>`, so
- * `refs/heads/conductor/<name>` is at most 59 bytes however deep the run's
+ * The branch is `<prefix><name>` and the folder is `<root>/<name>`, so
+ * `refs/heads/<prefix><name>` is at most 81 bytes however deep the run's
  * identity is.
  */
 export function runName(location: RunLocation): string {
@@ -647,12 +561,17 @@ export function locationFor(
 ): RunLocation {
   if (recordedBranch == null) return location;
   // A run that already has a short name keeps it: the record's own spelling,
-  // bump included, so a retitle never moves the tree.
-  const named = recordedBranch.startsWith(BRANCH_PREFIX)
-    ? RUN_NAME.exec(recordedBranch.slice(BRANCH_PREFIX.length))
-    : null;
+  // bump and prefix included, so a retitle or an app's new prefix never moves
+  // the tree. A run cut as `conductor/<name>` keeps that branch.
+  const cut = recordedBranch.lastIndexOf("/") + 1;
+  const named = cut > 0 ? RUN_NAME.exec(recordedBranch.slice(cut)) : null;
   if (named !== null) {
-    const kept: RunLocation = { ...location, slug: named[1]!, ...(named[3] !== undefined ? { bump: Number(named[3]) - 1 } : {}) };
+    const kept: RunLocation = {
+      ...location,
+      branchPrefix: recordedBranch.slice(0, cut),
+      slug: named[1]!,
+      ...(named[3] !== undefined ? { bump: Number(named[3]) - 1 } : {}),
+    };
     // The slug is the record's own, so only the hex has to agree: with the
     // tracker issue, or without it for a run recorded before it named one.
     if (branchFor(kept) === recordedBranch) return kept;
@@ -682,11 +601,11 @@ function issuePhaseSegment(location: RunLocation): string {
  * A pure function of the durable task, the authenticated identity, and the
  * epic whose board filed it.
  */
-export function checkoutPathFor(config: WorkspaceConfig, location: RunLocation): string {
+export function checkoutPathFor(root: string, location: RunLocation): string {
   // **Absolute, always.** The derived path is consumed from two different
   // working directories: the lock, the existence checks, the recorded path and
   // the agent's `cwd` all resolve it against the dispatcher's directory, while
-  // `git worktree add` runs with `cwd: config.sourceRepo`. A relative
+  // `git worktree add` runs with `cwd` set to the source repository. A relative
   // `workspace.root` therefore split in two — reproduced: the worktree lands
   // under the SOURCE REPO while everything else looks for it under the
   // dispatcher, so the agent is handed a directory that does not exist and no
@@ -704,7 +623,7 @@ export function checkoutPathFor(config: WorkspaceConfig, location: RunLocation):
   // from. This comment used to say a host "should" pass an absolute one and call
   // the rest unguarded — which is the unenforced convention every other guard at
   // that door exists to replace.
-  return resolve(config.root, ...placeFor(location));
+  return resolve(root, ...placeFor(location));
 }
 
 /** An encoded {@link taskIssueSegment}: `h-` and a {@link hashKeySegment}. */
@@ -722,11 +641,54 @@ const ENCODED_TASK_ISSUE = /^h-[0-9a-f]{16}$/i;
  * shaped like an encoding is encoded too, so no id lands on another's.
  *
  * Every reader of a run keyed this way (a session door's `runOf`) derives the
- * issue through this, so it reads the record the manager wrote.
+ * issue through {@link runIssueSegment}, which applies this to the task's
+ * follow-up root, so it reads the record the manager wrote.
  */
 export function taskIssueSegment(taskId: string): string {
   const fits = OWNED_SEGMENT.test(taskId) && taskId.length <= MAX_OWNED_SEGMENT && !ENCODED_TASK_ISSUE.test(taskId);
   return fits ? taskId : `h-${hashKeySegment(taskId)}`;
+}
+
+/**
+ * The task whose run `task` continues: the root of its follow-up chain
+ * (`followUpOf`, walked through `lookup`), or `task` itself when it follows
+ * up nothing. A follow-up of a follow-up continues the same root. A link
+ * whose task `lookup` no longer finds ends the walk there, on the id it named.
+ * A chain that loops back on itself ends on the last id reached before the
+ * loop closes, so which id wins depends on the task the walk started from.
+ *
+ * A follow-up is more work on what its root did, so its run is the root's:
+ * the same checkout, branch, run record and coding session. The manager keys
+ * a run by this, and so does every reader of the run (a session door's
+ * `runOf`), so the two never disagree. The mode stays part of the run's key:
+ * a follow-up run in another mode than its root's has a run of its own
+ * (`<board>/<root>/<its mode>`), with its own checkout and branch.
+ */
+export function followUpRootId(
+  task: { readonly id: string; readonly followUpOf?: string },
+  lookup: (id: string) => { readonly followUpOf?: string } | undefined,
+): string {
+  let root = task.id;
+  let next = task.followUpOf;
+  const walked = new Set([root]);
+  while (next !== undefined && !walked.has(next)) {
+    walked.add(next);
+    root = next;
+    next = lookup(next)?.followUpOf;
+  }
+  return root;
+}
+
+/**
+ * The issue a task's run is keyed by on a board that mints its ids: its
+ * follow-up root's id ({@link followUpRootId}) as {@link taskIssueSegment}
+ * encodes it. A task that follows up nothing keeps the key of its own id.
+ */
+export function runIssueSegment(
+  task: { readonly id: string; readonly followUpOf?: string },
+  lookup: (id: string) => { readonly followUpOf?: string } | undefined,
+): string {
+  return taskIssueSegment(followUpRootId(task, lookup));
 }
 
 /**
@@ -757,8 +719,9 @@ export function runBoardSegment(ledgerId: string, partition: string | undefined)
 }
 
 /**
- * This issue-phase's branch, for this principal: `conductor/<name>`
- * ({@link runName}), or the long shape for a run recorded on it.
+ * This issue-phase's branch, for this principal: `<prefix><name>`
+ * ({@link RunLocation.branchPrefix}, {@link runName}), or the long shape,
+ * under `conductor/`, for a run recorded on it.
  *
  * Carries the principal (in the name's hex) for the same reason the path
  * does, and it is the half that is easier to miss: two users could be given separate directories and
@@ -767,7 +730,7 @@ export function runBoardSegment(ledgerId: string, partition: string | undefined)
  * check. Separate trees pushing one ref is not isolation.
  */
 export function branchFor(location: RunLocation): string {
-  if (!isNested(location)) return `${BRANCH_PREFIX}${runName(location)}`;
+  if (!isNested(location)) return `${location.branchPrefix ?? DEFAULT_BRANCH_PREFIX}${runName(location)}`;
   const scope = locationSegments(location).join("/");
   // The same leaf the checkout path uses. It was spelled with a SINGLE dash
   // here while the path used `--`, so the branch aliased on inputs the path
@@ -775,8 +738,8 @@ export function branchFor(location: RunLocation): string {
   // agree, which is the whole reason the leaf is now derived in one function.
   const leaf = issuePhaseSegment(location);
   return location.trackerIssue === undefined
-    ? `conductor/${scope}/${leaf}`
-    : `conductor/${scope}/${joinIdentity(assertSafeSegment("issue", location.trackerIssue), leaf)}`;
+    ? `${LONG_SHAPE_BRANCH_PREFIX}${scope}/${leaf}`
+    : `${LONG_SHAPE_BRANCH_PREFIX}${scope}/${joinIdentity(assertSafeSegment("issue", location.trackerIssue), leaf)}`;
 }
 /**
  * The place segments of a run, under whatever root its host keeps: the run's
@@ -810,53 +773,28 @@ export const ASK_MARKER_IGNORED: IgnoredDirectory = {
 };
 
 /**
- * The workspace host a fixed repository runs through: `sourceRepo` is a
- * repository on this machine the operator named, so the host cuts worktrees
- * from it directly and keeps every run's branch in it. It reaches only the
- * base's upstream, to cut a new branch from the newer of the two. The run
- * source is constant.
- */
-export function hostForConfig(config: WorkspaceConfig, now: () => number = Date.now): WorkspaceHost {
-  // Absolute, because the host takes only an absolute path as a repository on
-  // this machine; a relative `sourceRepo` would otherwise be judged a remote.
-  const sourceRepo = resolve(config.sourceRepo);
-  return localWorkspaceHost({
-    root: config.root,
-    remotes: { allow: [] },
-    localRepositories: [sourceRepo],
-    source: () => ({ kind: "repo", repo: sourceRepo, baseRef: config.baseRef }),
-    ...(config.provisionTimeoutMs !== undefined ? { provisionTimeoutMs: config.provisionTimeoutMs } : {}),
-    ...(config.setup !== undefined ? { setup: config.setup } : {}),
-    ...(config.pullRequestRepo !== undefined ? { pullRequestRepo: config.pullRequestRepo } : {}),
-    now,
-  });
-}
-
-/**
- * Give this issue-phase a checkout of `config.sourceRepo`, or hand back the
- * one the last attempt left.
+ * Give this issue-phase a checkout from `host`, or hand back the one the last
+ * attempt left.
  *
  * Provisioned through the workspace host (`@flow-state-dev/workspace`), which
  * runs every git command: idempotent, never resets, forces or discards work,
- * one budget for the whole operation (`provisionTimeoutMs`, on `now`'s clock),
- * and a checkout whose branch was deleted or that was cut from another
- * repository is refused rather than recreated. A checkout a run switched to
- * another branch is moved back onto the run's branch, keeping what the run made
- * on the other, so the attempt commits where the prompt says. One left there
- * with uncommitted changes is refused (`checkout-moved`): those changes are the
- * run's to commit, stash or discard. The checkout is exactly
- * {@link checkoutPathFor}'s path and the branch lives in `sourceRepo`.
+ * one budget for the whole operation (the host's `provisionTimeoutMs`), and a
+ * checkout whose branch was deleted or that was cut from another repository is
+ * refused rather than recreated. A checkout a run switched to another branch is
+ * moved back onto the run's branch, keeping what the run made on the other, so
+ * the attempt commits where the prompt says. One left there with uncommitted
+ * changes is refused (`checkout-moved`): those changes are the run's to commit,
+ * stash or discard. For a host built by `localRepoWorkspaceHost`, the checkout
+ * is exactly {@link checkoutPathFor}'s path under the host's root and the
+ * branch lives in its repository.
  */
 export async function provisionCheckout(
-  config: WorkspaceConfig,
+  host: WorkspaceHost,
+  answer: RunSourceAnswer,
   location: RunLocation,
-  now: () => number = Date.now,
 ): Promise<Checkout> {
   const branch = branchFor(location);
-  const place = await hostForConfig(config, now).provision(
-    { kind: "repo", repo: resolve(config.sourceRepo), baseRef: config.baseRef },
-    { place: placeFor(location), branch, ignored: ASK_MARKER_IGNORED },
-  );
+  const place = await host.provision(answer, { place: placeFor(location), branch, ignored: ASK_MARKER_IGNORED });
   if (place.repo?.offBranch !== undefined) {
     throw new WorkspaceRefusedError("checkout-moved", place.repo.offBranch.message);
   }
@@ -873,6 +811,18 @@ export interface CheckoutLease {
    * and what stops a displaced holder from releasing its replacement's lock.
    */
   token: string;
+}
+
+/** The user's worktree collection when the host registered it on this flow. */
+export function worktreesOf(ctx: Pick<BlockContext, "resources">): WorktreeCollection | undefined {
+  const collection = ctx.resources?.[WORKTREES] as WorktreeCollection | undefined;
+  return typeof collection?.upsert === "function" ? collection : undefined;
+}
+
+/** Read the lock and its ownership token from the state persisted by a manager run or a talk turn. */
+export function checkoutLeaseFromState(state: Readonly<Record<string, unknown>> | undefined): CheckoutLease | undefined {
+  if (typeof state?.lockPath !== "string" || typeof state.leaseToken !== "string") return undefined;
+  return { lockPath: state.lockPath, token: state.leaseToken };
 }
 
 /**

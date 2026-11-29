@@ -2,6 +2,7 @@
  * Shared utilities for route handlers: response builders, parsing, and validation helpers.
  */
 import { isOrgAttributed, UnattributedOrgError, type OrgAttributedRecord } from "../context/org-attribution";
+import { LegacySessionlessRequestError } from "../context/record-session";
 import type { JsonObject, ResourceConfig } from "@flow-state-dev/core/types";
 import {
   extractBareTopic,
@@ -11,7 +12,7 @@ import {
 } from "@flow-state-dev/core/types";
 import { hasClientProjection, resolveClientData } from "@flow-state-dev/core/helpers";
 import type { OutputItem, RequestStatusEvent, RequestStreamEvent } from "@flow-state-dev/core/items";
-import type { RuntimeItem } from "@flow-state-dev/core/internal";
+import { isTraceObservabilityEnabled, warnOnce, type RuntimeItem } from "@flow-state-dev/core/internal";
 import { collapseToCanonicalLog, resolveItemVisibility } from "@flow-state-dev/core/items";
 import { ValidationError, FlowError } from "../errors/flow-error";
 import type { RequestActionResult, RequestRecord, SessionRecord, SessionStore } from "../stores/types";
@@ -19,12 +20,13 @@ import { terminalAtMs } from "../stores/request-ended-at";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import { principalOwnsRequest } from "../context/request-principal";
+import { principalOwns } from "../context/principal";
 import type { SessionCreateRefusedError } from "../context/session-birth";
 import type { ResolvedPrincipal } from "../transports/types";
 import { ownerKeyAdmits } from "../resources/owner-private";
 import { isSameSession, resolveSessionStorageKey, tenantMatches } from "../stores/scope-keys";
 import { isJsonObject } from "../utils/json-helpers";
+import { isJsonMediaType } from "@flow-state-dev/contracts/helpers";
 import { isCollectionConfig } from "../resources/is-collection-config";
 import { resourceStorageKeys } from "../resources/storage-keys";
 import { normalizeResourceState } from "../resources/normalize-resource-state";
@@ -153,6 +155,16 @@ export function unknownRequestResponse(requestId: string): Response {
 }
 
 /**
+ * What a route that would run a request again answers for one recorded with
+ * no session (before every request named its session): refused by name, and
+ * the record is left as it is. See `context/record-session.ts`.
+ */
+export function legacySessionlessResponse(seam: string): Response {
+  const refused = new LegacySessionlessRequestError(seam);
+  return jsonResponse(409, { error: refused.reason, message: refused.message });
+}
+
+/**
  * What the request stream answers for an id with no request and no events
  * behind it, and (from the route guard) for a request the caller may not
  * read, so the two cannot be told apart. An unknown flow is named first, as
@@ -186,10 +198,11 @@ export function unknownRequestStreamResponse(
 /**
  * Whether the caller may act on `record` through a request-control route
  * (retry, continue, resume, abort). With a principal, the record must be that
- * principal's in the caller's tenant (`principalOwnsRequest`: user, tenant,
- * and organization when the record carries one). Without one, nothing in the
- * app authenticates, so there is no user to compare and the tenant is the only
- * boundary.
+ * principal's in the caller's tenant (`principalOwns`: user, organization
+ * and tenant, exact, so a record with no organization is no one's; the route
+ * guard has already told its owner it needs migrating). Without one, nothing
+ * in the app authenticates, so there is no user to compare and the tenant is
+ * the only boundary.
  *
  * Another user's or another tenant's request is answered as a missing one
  * ({@link unknownRequestResponse}), and each handler asks this before any
@@ -208,7 +221,28 @@ export function callerReachesRequest(
   principal: ResolvedPrincipal | undefined
 ): boolean {
   if (principal === undefined) return tenantMatches(record.tenantId, tenantId);
-  return principalOwnsRequest(record, { userId: principal.userId, orgId: principal.orgId, tenantId });
+  return principalOwns(record, { userId: principal.userId, orgId: principal.orgId, tenantId });
+}
+
+/**
+ * The `409 migration-required` for a request record stored before
+ * organizations were required, or `undefined` for one that names its
+ * organization. Each request route asks it right after
+ * {@link callerReachesRequest}: where some flow authenticates, the route guard
+ * has refused such a record already, but where nothing does the guard checks
+ * nothing, and this is the refusal. Its session's organization is never read
+ * for it: nothing says which incarnation of the session wrote it.
+ */
+export function unattributedRequestResponse(record: OrgAttributedRecord): Response | undefined {
+  return isOrgAttributed(record) ? undefined : unattributedOrgResponse();
+}
+
+/** The `409 migration-required` body for a record with no organization. */
+export function unattributedOrgResponse(): Response {
+  return jsonResponse(409, {
+    error: "migration-required",
+    message: new UnattributedOrgError("this route").message
+  });
 }
 
 /**
@@ -532,8 +566,9 @@ export async function buildResourceSnapshot(options: {
  * The request's physical log is collapsed to its canonical view first:
  * a resumed request's suspending block re-emits its pre-suspension
  * items, and the superseded copies must not surface. Per request, because
- * logical ids are scoped by request id. Then either the caller's type filter
- * or, without one, client visibility decides what stays.
+ * logical ids are scoped by request id. Without a type filter, client
+ * visibility decides what stays; with one, the named types stay, and a
+ * client-hidden item of a named type only while trace observability is on.
  *
  * The one filter behind both the session snapshot (`GET /sessions/:id/state`)
  * and the session stream (`GET /sessions/:id/stream`), so a live view and a
@@ -548,10 +583,32 @@ export function snapshotItemsOf(
   itemTypes?: ReadonlySet<string>
 ): OutputItem[] {
   if (items === undefined) return [];
-  // Visibility drops trace rows unless `itemTypes` names one.
-  return collapseToCanonicalLog(items).filter((item) =>
-    itemTypes !== undefined ? itemTypes.has(item.type) : resolveItemVisibility(item).client
-  ) as OutputItem[];
+  // Visibility drops client-hidden rows unless `itemTypes` names one and
+  // trace observability is on: naming a type is the caller's request, not a grant.
+  // Asked at most once per call: `traceRequestAllowed` warns when it refuses.
+  let hiddenAllowed: boolean | undefined;
+  return collapseToCanonicalLog(items).filter((item) => {
+    if (itemTypes === undefined) return resolveItemVisibility(item).client;
+    if (!itemTypes.has(item.type)) return false;
+    return resolveItemVisibility(item).client || (hiddenAllowed ??= traceRequestAllowed());
+  }) as OutputItem[];
+}
+
+/**
+ * Whether a caller's request for client-hidden items (`?include=trace`, or an
+ * `item_types` filter naming a hidden item) may be honoured. Call it only when
+ * such a request was made. The answer is the server's trace-observability gate
+ * (`isTraceObservabilityEnabled`: on outside production, and in production
+ * only with `FSDEV_TRACE_OBSERVABILITY=true`), never the query string. A
+ * refused request is logged once per process, and the caller gets the client view.
+ */
+export function traceRequestAllowed(): boolean {
+  if (isTraceObservabilityEnabled()) return true;
+  warnOnce(
+    "engine/trace-request-ignored",
+    "a request for trace items (`?include=trace` or `item_types` naming a client-hidden item) was ignored because trace observability is off; set FSDEV_TRACE_OBSERVABILITY=true to serve them"
+  );
+  return false;
 }
 
 export function sortItems(items: OutputItem[] | undefined): OutputItem[] {
@@ -680,11 +737,6 @@ export class JsonMediaTypeError extends Error {
   }
 }
 
-function isJsonMediaType(contentType: string | null): boolean {
-  if (contentType === null) return false;
-  const essence = contentType.split(";", 1)[0]?.trim().toLowerCase();
-  return essence === "application/json";
-}
 
 /**
  * The one JSON body reader for mutating routes. An empty body is `{}`; a
@@ -761,11 +813,6 @@ export function refuseUnattributedRecord(
   if (!owner.ok && owner.reason === "migration-required") {
     return jsonResponse(409, { error: "migration-required", message: owner.detail });
   }
-  if (!isOrgAttributed(record)) {
-    return jsonResponse(409, {
-      error: "migration-required",
-      message: new UnattributedOrgError("this route").message
-    });
-  }
+  if (!isOrgAttributed(record)) return unattributedOrgResponse();
   return undefined;
 }

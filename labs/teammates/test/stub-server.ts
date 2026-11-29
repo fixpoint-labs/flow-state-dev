@@ -8,13 +8,17 @@
  * answered done, or as `answer` says. The screen still reads through
  * `src/app/` and the real client; only the host behind them is stood in for.
  * `TestProvider` puts a tree under the lab's provider on a client over it,
- * with the calls a test hands it.
+ * merged with the scripted server's when a test hands it one, inside an area
+ * a task's sheet draws over.
  */
-import { createElement, type ReactNode } from "react";
-import { createClient, type Client, type ClientFetch } from "@flow-state-dev/client";
+import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { createClient, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { AppProvider, type AppCalls } from "../src/app";
+import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
+import { AppProvider, useAppClient } from "../src/app";
+import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
+import type { ConversationView, WindowMark } from "../src/lib/conversation";
+import type { ScriptedServer } from "./scripted-server";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
@@ -28,6 +32,8 @@ export interface StubData {
   board?: Record<string, CodingBoardTask[]>;
   /** Each session's stored items, by session id. */
   items?: Record<string, unknown[]>;
+  /** Request start times as replayed in their request-created events. */
+  requestStarts?: Record<string, number>;
   /** Each run's recorded plan, by request id, as the recorded work view answers it. */
   plan?: Record<string, { title: string; status: string | null }[]>;
   /**
@@ -35,9 +41,11 @@ export interface StubData {
    * requests, as harness-manager's direct reads read them. A section left out is one the run's
    * harness records none of.
    */
-  recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null }[] }>;
+  recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null; state?: string | null }[] }>;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
   boardFails?: boolean;
+  /** The user's routines, as Workforce's routines view answers them (every teammate's). Absent: none. */
+  routines?: unknown[];
   /** Answers a POST the screen made: a throw fails it as the board's refusal does. Absent: done. */
   answer?: (posted: Posted) => unknown;
 }
@@ -51,21 +59,28 @@ export interface Posted {
 /** How long a test waits for what the first board read draws (a popup's title, a panel's row): the page draws, reads, then draws again, and a full suite's load can stretch that to seconds. */
 export const POPUP_READ = { timeout: 5_000 };
 
-/** A coding board row: the fields a test names over a plain pending row with nothing open. */
-export const codingTask = (fields: Partial<CodingBoardTask> & { id: string }): CodingBoardTask => ({
-  goal: fields.title ?? fields.id,
-  status: "pending",
-  attempts: 0,
-  asks: [],
-  harness: null,
-  review: null,
-  landed: null,
-  error: null,
-  pullRequests: [],
-  runFlow: null,
-  detail: null,
-  ...fields,
-});
+/**
+ * A coding board row: the fields a test names over a plain pending row with nothing open. Its
+ * `title` and `state` are the view's own (`taskView` of the row with its `asks`) unless the test names them.
+ */
+export const codingTask = (fields: Partial<CodingBoardTask> & { id: string }): CodingBoardTask => {
+  const task = {
+    goal: fields.title ?? fields.id,
+    status: "pending",
+    attempts: 0,
+    asks: [],
+    harness: null,
+    review: null,
+    landed: null,
+    error: null,
+    pullRequests: [],
+    runFlow: null,
+    detail: null,
+    ...fields,
+  };
+  const seen = taskView({ ...task, board: "s1" }, task.asks);
+  return { ...task, title: fields.title ?? seen.title, state: fields.state ?? seen.state };
+};
 
 /**
  * An open hold on task `taskId` of Lead's board, as the view's `asks` carries it: a question,
@@ -83,9 +98,13 @@ export class Refused extends Error {
   }
 }
 
+/**
+ * A hold as the board's read hands it over. A review is the run's stop, and its id is the Inbox's for a
+ * suspension (`suspensionHoldId`, request `q1`): `id` names the stop, as the run's suspension item does.
+ */
 export const hold = (kind: "question" | "review", prompt: string, { id = `hold-${kind}`, taskId = "t1", unanswerable = null as string | null } = {}): InboxHold =>
   ({
-    id,
+    id: kind === "question" ? id : suspensionHoldId("q1", id),
     source:
       kind === "question"
         ? { kind: "task", flowId: "agent", sessionId: "conversation:teammates.chief-of-staff", action: "updateTask_tasks", taskId }
@@ -124,6 +143,7 @@ export function stubServer(data: StubData = {}) {
         return json({ output: { plan: steps === undefined ? null : { rows: steps.map((r, i) => ({ id: `p${i}`, ...r })), truncated: false }, pullRequests: { rows: [], truncated: false } }, topics: [] });
       }
       if (path.endsWith("/views/sessionTurns")) return json({ output: [], topics: [] });
+      if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
       const posted = { path, body };
       posts.push(posted);
       requests += 1;
@@ -140,6 +160,11 @@ export function stubServer(data: StubData = {}) {
       const sessionId = path.split("/").at(-2)!;
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
+          const startedAt = data.requestStarts?.[sessionId];
+          if (path.includes("/requests/") && startedAt !== undefined) {
+            const event = { stream: "request", type: "request.created", requestId: sessionId, sequence_number: 1, status: "in_progress", ts: startedAt };
+            controller.enqueue(new TextEncoder().encode(`event: request.created\ndata: ${JSON.stringify(event)}\n\n`));
+          }
           streams.set(sessionId, (frame) => {
             // A stream the screen already closed takes nothing more.
             try {
@@ -154,7 +179,11 @@ export function stubServer(data: StubData = {}) {
     if (path.endsWith("/state")) {
       const sessionId = path.split("/").at(-2)!;
       const items = data.items?.[sessionId] ?? [];
-      return json({ sessionId, flowKind: "f", at: 1, sessionCreatedAt: 1, clientData: {}, items, pagination: { offset: 0, limit: 200, total: items.length, hasMore: false, nextOffset: items.length } });
+      const offset = Number(parsed.searchParams.get("offset") ?? 0);
+      const limit = Number(parsed.searchParams.get("limit") ?? 200);
+      const page = items.slice(offset, offset + limit);
+      const nextOffset = offset + page.length;
+      return json({ sessionId, flowKind: "f", at: 1, sessionCreatedAt: 1, clientData: {}, items: page, pagination: { offset, limit, total: items.length, hasMore: nextOffset < items.length, nextOffset } });
     }
     // A session's resources, as harness-manager's direct reads list them: a run's files and pull requests.
     const manifest = /^\/api\/flows\/sessions\/([^/]+)\/manifest$/.exec(path);
@@ -203,58 +232,106 @@ export function stubServer(data: StubData = {}) {
 }
 
 /**
- * The lab's provider for a test: its calls, on `client` (a stand-in server's, or none). A double's calls
- * that carry a client of their own (`fake-app.ts`, which answers the roster and its other package views)
- * keep it, and the stand-in answers what the double leaves to it: the coding board and the recorded work
- * views, a task's run sessions and flows, and their resources. With no client at all, an empty stand-in.
+ * The lab's provider for a test, on `client` (a stand-in server's, or none). With the scripted server
+ * (`scripted-server.ts`, which answers the roster, the conversations and their other package views) it
+ * keeps that one's client and connection, and the stand-in answers what the scripted one leaves to it:
+ * the coding board and the recorded work views, a task's run sessions and flows, its board's actions, and
+ * their resources. With neither, an empty stand-in.
  */
-export function TestProvider({ calls, client, children }: { calls: AppCalls; client?: Client; children?: ReactNode }) {
-  const own = (calls as { client?: Client }).client;
-  const merged = own === undefined ? (client ?? emptyClient(calls)) : client === undefined ? own : mergedClient(own, client);
-  return createElement(AppProvider, { calls, client: merged, pollIntervalMs: 100 }, children);
+export function TestProvider({ server, client, children }: { server?: ScriptedServer; client?: Client; children?: ReactNode }) {
+  const merged = server === undefined ? (client ?? EMPTY()) : client === undefined ? server.client : mergedClient(server, client);
+  // An area for a task's sheet to draw over, as the app's conversation is: a popup drawn on its own has one too.
+  const sheetArea = createElement(SessionOverlayProvider, null, createElement(SessionOverlayArea, null, children));
+  return createElement(AppProvider, { client: merged, connection: server?.connection, pollIntervalMs: 100 }, sheetArea);
 }
 
 /** One merged client per pair, so a provider that draws again keeps its client. */
-const merges = new WeakMap<Client, WeakMap<Client, Client>>();
-function mergedClient(own: Client, stand: Client): Client {
-  const known = merges.get(own)?.get(stand);
+const merges = new WeakMap<ScriptedServer, WeakMap<Client, Client>>();
+function mergedClient(server: ScriptedServer, stand: Client): Client {
+  const known = merges.get(server)?.get(stand);
   if (known !== undefined) return known;
-  /** The double's conversations are `conversation:<worker>`: every other session is the stand-in's. */
-  const ofDouble = (sessionId: unknown) => typeof sessionId === "string" && sessionId.startsWith("conversation:");
+  const own = server.client;
+  /** The scripted conversations are `conversation:<worker>`: every other session is the stand-in's. */
+  const ofScripted = (sessionId: unknown) => typeof sessionId === "string" && sessionId.startsWith("conversation:");
   const sessions = new Proxy(own.sessions, {
-    get: (target, key) => {
-      if (key === "get") return stand.sessions.get.bind(stand.sessions);
-      return (sessionId: unknown, ...rest: unknown[]) => {
-        const from = (ofDouble(sessionId) ? target : stand.sessions) as unknown as Record<PropertyKey, (...args: unknown[]) => unknown>;
-        return from[key]!(sessionId, ...rest);
-      };
+    // A list is the scripted server's: it is what workforce's client reads to open a conversation.
+    get: (target, key) => (sessionId: unknown, ...rest: unknown[]) => {
+      const from = (key === "list" || ofScripted(sessionId) ? target : stand.sessions) as unknown as Record<PropertyKey, (...args: unknown[]) => unknown>;
+      return from[key]!(sessionId, ...rest);
     },
   });
+  /**
+   * A flow's handle: a conversation's door (`respond`), its opening and its turns' aborts and retries are
+   * the scripted server's; a board's actions (the Inbox client's posts) and a task's requests, the stand-in's.
+   */
+  const flow = (address: string) => {
+    const scripted = own.flow(address) as unknown as Record<string, (...args: unknown[]) => unknown>;
+    const stood = stand.flow(address) as unknown as Record<string, (...args: unknown[]) => unknown>;
+    return new Proxy(stood, {
+      get: (target, key) => {
+        if (key === "send") return (action: unknown, ...rest: unknown[]) => (action === "respond" ? scripted : target).send!(action, ...rest);
+        if (key === "createSession" || key === "identity") return scripted[key];
+        if (key === "request") {
+          return (id: string) => {
+            const mine = own.flow(address).request(id) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+            const theirs = stand.flow(address).request(id) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+            // A scripted turn's request is the scripted server's; one it doesn't know is the stand-in's.
+            return new Proxy(theirs, {
+              get: (handle, verb) =>
+                typeof mine[verb as string] === "function"
+                  ? (...args: unknown[]) => mine[verb as string]!(...args).catch((error: { status?: number }) => (error?.status === 404 ? handle[verb as string]!(...args) : Promise.reject(error)))
+                  : handle[verb as string],
+            });
+          };
+        }
+        return target[key as string];
+      },
+    });
+  };
   const merged = {
     ...own,
     view: (ref: { view: string }, input: unknown, options?: unknown) =>
       (ref.view === "codingBoard" || ref.view === "recordedWork" ? stand : own).view(ref as never, input as never, options as never),
-    // Both: the double's notices wake a read at once, and the stand-in, a host with no push socket, has each read on its pace too.
+    // Both: the scripted server's notices wake a read at once, and the stand-in, a host with no push socket, has each read on its pace too.
     subscribe: (topics: unknown, options: unknown) => {
       const subscriptions = [own.subscribe(topics as never, options as never), stand.subscribe(topics as never, options as never)];
       return { close: () => subscriptions.forEach((subscription) => subscription.close()) };
     },
     sessions,
-    flow: stand.flow.bind(stand),
+    flow,
     resources: stand.resources,
   } as unknown as Client;
-  if (!merges.has(own)) merges.set(own, new WeakMap());
-  merges.get(own)!.set(stand, merged);
+  if (!merges.has(server)) merges.set(server, new WeakMap());
+  merges.get(server)!.set(stand, merged);
   return merged;
 }
 
-/** One empty server per calls double, so a provider that draws again keeps its client. */
-const empties = new WeakMap<object, Client>();
-const emptyClient = (calls: AppCalls): Client => {
-  let client = empties.get(calls);
-  if (client === undefined) {
-    client = stubServer().client;
-    empties.set(calls, client);
+/** An empty stand-in, once: a provider that draws again keeps its client. */
+let empty: Client | undefined;
+const EMPTY = (): Client => (empty ??= stubServer().client);
+
+/**
+ * A conversation's follower stood in for, for a screen test that draws the views it names:
+ * `Follower` publishes them for `sessionId` as the real follower (`ConversationFollower`) publishes
+ * what it read, and `show` and `connect` change what it publishes. The screen's own hooks read it;
+ * only the reads behind the follower are skipped.
+ */
+export function standInFollower(sessionId: string, view: ConversationView, connection: SessionConnectionStatus = "live", mark?: WindowMark) {
+  let current = { view, connection, mark, follow: (_response: Response) => {} };
+  const tells = new Set<() => void>();
+  const set = (next: Partial<typeof current>) => {
+    current = { ...current, ...next };
+    tells.forEach((tell) => tell());
+  };
+  const subscribe = (tell: () => void) => {
+    tells.add(tell);
+    return () => void tells.delete(tell);
+  };
+  function Follower(): null {
+    const { conversations } = useAppClient();
+    const read = useSyncExternalStore(subscribe, () => current);
+    useEffect(() => conversations.publish(sessionId, read), [conversations, read]);
+    return null;
   }
-  return client;
-};
+  return { Follower, show: (next: ConversationView) => set({ view: next }), connect: (next: SessionConnectionStatus) => set({ connection: next }) };
+}

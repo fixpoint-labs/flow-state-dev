@@ -1,20 +1,20 @@
-import { ClientHttpError } from "@flow-state-dev/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { appContextView } from "../../flows/lab-context-ref.mts";
-import { useApp, useAppClient } from "../app";
+import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "./KeysSheet";
 import { PopupView, type FollowUp, type Popup } from "./Popups";
 import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
 import { WorkersList } from "./WorkersList";
+import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
 import { ConnectionScreen, type ConnectionFailure } from "./flow-state/connection-screen";
+import { SessionOverlayArea, SessionOverlayProvider } from "./flow-state/session-overlay";
 import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
-import { harnessName } from "../lib/harness";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
@@ -25,8 +25,11 @@ import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster"
  * tasks its conversation filed. Coding is a background task, not a teammate:
  * the worker coding tasks run on is off the list, and each coding task is a
  * row in the panel of the teammate that started it.
- * A task or a message between workers, and a coding task, opens in a popup
- * over the conversation, read only and live. The app opens on the first teammate,
+ * A task opens in a sheet over the conversation, which blurs behind it, and
+ * the panel stays live beside it: the open task is marked there, another task
+ * picked there takes the sheet, and the open one picked again closes it, as a
+ * click outside the sheet does. A message between workers opens in a popup
+ * over the page. Both are read only and live. The app opens on the first teammate,
  * unless the page's address names what was open (`lib/address`): a reload, a
  * link and Back reopen the teammate and the task popup.
  *
@@ -57,14 +60,18 @@ const KEYS = [
   ["Enter", "Send, in the composer"],
   ["Esc", "Close a dialog"],
 ] as const;
-/** A failed roster read as the connection screen shows it: a status the server answered with, apart from a dead socket. */
+/**
+ * A failed roster read as the connection screen shows it: a status the server answered with, read off the error
+ * itself, apart from a dead socket, which has none.
+ */
 function failureOf(error: unknown): ConnectionFailure {
-  if (error instanceof ClientHttpError) return { httpStatus: error.status, message: error.message };
-  return { message: error instanceof Error ? error.message : String(error) };
+  const message = error instanceof Error ? error.message : String(error);
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? { httpStatus: status, message } : { message };
 }
 
 export function App() {
-  const adapter = useApp();
+  const calls = useConversationCalls();
   const { client, pollIntervalMs } = useAppClient();
   const workforce = useWorkforce();
   const [workers, setWorkers] = useState<RosterEntry[]>([]);
@@ -115,7 +122,7 @@ export function App() {
     const stop = workforce.watchRoster((roster) => {
       const mine = ++latest;
       const talking = roster.filter((w) => !takesTasks(w));
-      Promise.allSettled(talking.map((w) => adapter.openConversation(w.id))).then((opened) => {
+      Promise.allSettled(talking.map((w) => calls.open(w.id))).then((opened) => {
         if (!current || mine !== latest) return;
         // Before the page lands, a conversation that won't open is the lab being unreachable.
         const refused = opened.find((o): o is PromiseRejectedResult => o.status === "rejected");
@@ -146,7 +153,7 @@ export function App() {
       current = false;
       stop();
     };
-  }, [adapter, workforce, attempt]);
+  }, [calls, workforce, attempt]);
 
   // The watch brings the new row and its conversation; the pick waits for them.
   // What the lab works on and with (its context view), and which harnesses can run (the harness kit's readiness view);
@@ -181,12 +188,6 @@ export function App() {
     return found === undefined ? id : displayName(found);
   }, [workers]);
   const isCoding = useCallback((id: string) => workers.some((w) => w.id === id && takesTasks(w)), [workers]);
-  // A coding worker's harness, for a task line drawn before its row arrives.
-  const harnessOf = useCallback((id: string) => {
-    const found = workers.find((w) => w.id === id);
-    const harness = found === undefined ? undefined : settingOf(found, "harness");
-    return harness === undefined ? undefined : harnessName(harness);
-  }, [workers]);
   const lookOf = useCallback((id: string) => {
     const found = workers.find((w) => w.id === id);
     return lookOfRow(found === undefined ? { id, name: id } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color") });
@@ -204,6 +205,11 @@ export function App() {
   const openPopup = useCallback((next: Popup) => {
     how.current = "push";
     setPopup(next);
+  }, []);
+  // The panel's cards toggle the sheet: the task already open, picked again, closes it.
+  const togglePopup = useCallback((next: Popup) => {
+    how.current = "push";
+    setPopup((open) => (next.kind === "task" && open?.kind === "task" && open.taskId === next.taskId && open.sessionId === next.sessionId ? undefined : next));
   }, []);
   const closePopup = useCallback(() => {
     how.current = "push";
@@ -267,7 +273,7 @@ export function App() {
   useEffect(() => {
     if (unopened === undefined) return;
     let current = true;
-    adapter.openConversation(unopened).then((id) => {
+    calls.open(unopened).then((id) => {
       if (!current || conversations.current[unopened] !== undefined) return;
       conversations.current = { ...conversations.current, [unopened]: id };
       setSessions(conversations.current);
@@ -275,9 +281,13 @@ export function App() {
     return () => {
       current = false;
     };
-  }, [adapter, unopened]);
+  }, [calls, unopened]);
   // No teammate open, no panel column held for one.
   const panelShown = worker !== undefined && sessionId !== undefined;
+  const sidebar = useSidebar();
+  // On a narrow window an opened sidebar lies over the conversation, so its column keeps the rail's width.
+  const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
+  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? ["22rem"] : [])].join(" ");
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
@@ -297,84 +307,100 @@ export function App() {
     );
   }
   return (
-    <div
-      className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
-      style={{ gridTemplateColumns: panelShown ? "15rem minmax(0,1fr) 18rem" : "15rem minmax(0,1fr)" }}
-    >
-      <WorkersList
-        adapter={adapter}
-        workers={teammates}
-        sessions={sessions}
-        selected={worker?.id}
-        nameOf={nameOf}
-        lookOf={lookOf}
-        isCoding={isCoding}
-        onSelect={selectWorker}
-        onHire={hire}
-        hiring={hiring}
-        onHiring={setHiring}
-      />
-      {worker && sessionId ? (
-        <Conversation
-          // One conversation per session: a draft typed to one worker never carries over to another.
-          key={sessionId}
-          adapter={adapter}
-          worker={worker}
-          sessionId={sessionId}
+    // A task's sheet draws over the conversation's area, wherever it is opened from.
+    <SessionOverlayProvider>
+      <div
+        className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
+        style={{ gridTemplateColumns: columns }}
+      >
+        {/* One follower per conversation: every screen on it reads what it read. */}
+        {Object.values(sessions).map((id) => (
+          <ConversationFollower key={id} sessionId={id} />
+        ))}
+        <WorkersList
+          workers={teammates}
+          sessions={sessions}
+          selected={worker?.id}
           nameOf={nameOf}
           lookOf={lookOf}
           isCoding={isCoding}
-          harnessOf={harnessOf}
-          onFire={() => fire(worker.id)}
-          onOpen={openPopup}
-          prefill={prefill?.sessionId === sessionId ? prefill : undefined}
-          onPrefilled={consumePrefill}
-          workers={workers}
-          context={context}
-          harnesses={harnesses}
-          onRecheck={recheck}
-          // The panel beside the conversation lists its tasks: View brings that list into sight.
-          onViewTasks={() => document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" })}
+          onSelect={selectWorker}
+          onHire={hire}
+          hiring={hiring}
+          onHiring={setHiring}
+          workspace={context === undefined ? undefined : { name: context.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? context.folder, path: context.folder }}
+          choices={{ models: context?.models }}
+          defaults={{ model: context?.model }}
+          collapsed={sidebar.collapsed}
+          overlay={sidebar.narrow && !sidebar.collapsed}
+          onToggle={sidebar.toggle}
+          onClose={sidebar.collapse}
         />
-      ) : (
-        <main aria-label="Conversation" />
-      )}
-      {panelShown ? (
-        <TeammatePanel
-          // One panel per teammate: an opened group or an edit doesn't carry over to another.
-          key={worker.id}
-          adapter={adapter}
-          worker={worker}
-          sessionId={sessionId}
-          openTask={popup?.kind === "task" ? popup.taskId : undefined}
-          nameOf={nameOf}
-          lookOf={lookOf}
-          isCoding={isCoding}
-          onOpen={openPopup}
+        <SessionOverlayArea>
+          {worker && sessionId ? (
+            <Conversation
+              // One conversation per session: a draft typed to one worker never carries over to another.
+              key={sessionId}
+              worker={worker}
+              sessionId={sessionId}
+              nameOf={nameOf}
+              lookOf={lookOf}
+              isCoding={isCoding}
+              onFire={() => fire(worker.id)}
+              onOpen={openPopup}
+              prefill={prefill?.sessionId === sessionId ? prefill : undefined}
+              onPrefilled={consumePrefill}
+              workers={workers}
+              context={context}
+              harnesses={harnesses}
+              onRecheck={recheck}
+              // The panel beside the conversation lists its tasks: View brings that list into sight.
+              onViewTasks={() => document.getElementById("tasks-heading")?.scrollIntoView({ block: "start" })}
+            />
+          ) : (
+            <main aria-label="Conversation" />
+          )}
+        </SessionOverlayArea>
+        {panelShown ? (
+          <TeammatePanel
+            // One panel per teammate: an opened group or an edit doesn't carry over to another.
+            key={worker.id}
+            worker={worker}
+            sessionId={sessionId}
+            openTask={popup?.kind === "task" ? popup.taskId : undefined}
+            nameOf={nameOf}
+            isCoding={isCoding}
+            onOpen={togglePopup}
+            // Routines are asked for in words: *New routine* starts the sentence in this teammate's composer.
+            onNewRoutine={() => {
+              followUps.current += 1;
+              setPrefill({ sessionId, text: "Set up a routine: ", n: followUps.current });
+            }}
+          />
+        ) : null}
+        <Switcher
+          open={switching}
+          onOpenChange={setSwitching}
+          teammates={teammates}
+          onPick={(id) => {
+            // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.
+            setSwitching(false);
+            setKeysOpen(false);
+            setPopup(undefined);
+            selectWorker(id);
+          }}
+          onHire={() => {
+            setSwitching(false);
+            setKeysOpen(false);
+            setPopup(undefined);
+            setHiring(true);
+            focusWhenDrawn('input[aria-label="Teammate name"]');
+          }}
         />
-      ) : null}
-      <Switcher
-        open={switching}
-        onOpenChange={setSwitching}
-        teammates={teammates}
-        onPick={(id) => {
-          // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.
-          setSwitching(false);
-          setKeysOpen(false);
-          setPopup(undefined);
-          selectWorker(id);
-        }}
-        onHire={() => {
-          setSwitching(false);
-          setKeysOpen(false);
-          setPopup(undefined);
-          setHiring(true);
-          focusWhenDrawn('input[aria-label="Teammate name"]');
-        }}
-      />
-      <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
-      {popup ? <PopupView adapter={adapter} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} /> : null}
-    </div>
+        <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
+        {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} /> : null}
+      </div>
+    </SessionOverlayProvider>
   );
 }
 

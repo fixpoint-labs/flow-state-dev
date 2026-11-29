@@ -21,7 +21,7 @@ import { observedPullRequestsCollection, planKeySegment } from "@flow-state-dev/
 import { declaredIndexes } from "@flow-state-dev/core/types";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import type { Harness } from "../src/harness";
+import type { Harness } from "@flow-state-dev/core/harness";
 import { scriptedHarness } from "../src/scripted-harness";
 import { harnesses } from "../src/kit";
 
@@ -227,6 +227,29 @@ describe("the coding board view, for one open task", () => {
     expect((await read({ taskId: entry.id }))[0]!.detail).toEqual({ answer: "The second attempt's answer.", answerCut: false });
   });
 
+  it("gives each task its title and the state the user sees it in, from one taskView of the row with its asks", async () => {
+    const { entries, write, read } = await filed(["Fix the build"]);
+    const [{ key, entry }] = entries as [(typeof entries)[number]];
+    type Seen = { title: string; state: string; asks: unknown[] };
+    const seen = async () => (await read())[0] as unknown as Seen;
+    // Filed with no title: the screen's words are its goal. Filed held: it isn't queued.
+    expect(await seen()).toMatchObject({ title: "Fix the build", state: "held" });
+    // Its own title wins over the goal.
+    await write(key, { ...entry, title: "Build fix", status: "pending" });
+    expect(await seen()).toMatchObject({ title: "Build fix", state: "queued" });
+    // A question for you on a running task: it waits on you, and its ask says so.
+    const question = { id: "q1", actor: "user", openedAt: 1, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind: "question", prompt: "EU or US?" } };
+    await write(key, { ...entry, status: "in_progress", holds: [question] });
+    const waiting = await seen();
+    expect(waiting.state).toBe("waiting");
+    expect(waiting.asks).toHaveLength(1);
+    // Nothing waits on you: running. Ended: done, whatever hold it kept.
+    await write(key, { ...entry, status: "in_progress", holds: [] });
+    expect((await seen()).state).toBe("running");
+    await write(key, { ...entry, status: "completed", holds: [question] });
+    expect((await seen()).state).toBe("done");
+  });
+
   it("names the reason a cancelled task was cancelled with, as it names why a failed one failed", async () => {
     const { entries, write, read } = await filed(["Fix the build"]);
     const [{ key, entry }] = entries as [(typeof entries)[number]];
@@ -235,5 +258,18 @@ describe("the coding board view, for one open task", () => {
     // A completed task's stale error is still none.
     await write(key, { ...entry, status: "completed", error: "a stale error" });
     expect((await read())[0]).toMatchObject({ status: "completed", error: null });
+  });
+});
+
+// FIX-2796: a review card opens a changed file's diff in place, with no pull request to link to,
+// by calling this view in the run's session. The coder flow must serve it there.
+describe("the run changes view", () => {
+  it("is served on a coding run's session, reading the task that session ran", async () => {
+    const { post } = await boot();
+    const created = await post(["coder", "sessions"], { userId: "alice", state: { workerId: "core.codex" } });
+    const session = created.body.session.id as string;
+    const answer = await post(["coder", session, "views", "changes"], { userId: "alice", input: { path: "src/a.ts" } });
+    // The view ran and looked for the session's task: this session ran none, so it says so, rather than the flow having no such view.
+    expect(JSON.stringify(answer.body)).toContain("This session ran no coding task");
   });
 });

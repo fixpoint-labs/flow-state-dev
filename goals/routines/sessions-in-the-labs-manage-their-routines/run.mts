@@ -13,7 +13,7 @@ import { REPO_ROOT, goalTmpDir, loadFixture, runGoal, silentLogger, sleep } from
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import * as contract from "../../../labs/test-support/contract.ts";
 import type { ScriptedCall, ScriptedStep } from "../../../labs/test-support/contract.ts";
-import type { Routine } from "../../../packages/shift-manager/src/lib/routines.ts";
+import type { ListedRoutine as Routine } from "@flow-state-dev/workforce/browser";
 import { build } from "esbuild";
 import { openTeammates } from "../../../labs/teammates/host.mts";
 import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
@@ -220,7 +220,7 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
     bearer = { [LAB_USERS.owner.userId]: LAB_USERS.owner.bearer, [LAB_USERS.member.userId]: LAB_USERS.member.bearer };
     const lab = await openDevTeam({
       stores: sqliteStores({ filename: store }),
-      harness: harness.slot,
+      harnesses: [harness.value],
       runTimeoutMs: harness.runTimeoutMs,
       workspace: { root: join(dir, "runs"), remotes: { allow: ["file"] } },
       coderWorkerId: "eng.coder",

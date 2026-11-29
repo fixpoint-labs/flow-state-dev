@@ -2,13 +2,10 @@ import type { ZodTypeAny } from "zod";
 import type { AuthenticationConfig } from "./auth";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, RetryPolicy } from "./block";
 import type {
-  DefinedResource,
   ResourceConfig,
-  ResourceRef,
-  StateOf
+  ResourceRef
 } from "./resource";
 import type {
-  DefinedResourceCollection,
   ResourceCollectionConfig,
   ResourceCollectionRef
 } from "./resource-collection";
@@ -29,21 +26,6 @@ import type { FileContent } from "../items/content";
 
 /** Legacy scope-keyed config alias preserved for type-internal usage. */
 export type ScopeResourceConfig = ResourceConfig | ResourceCollectionConfig;
-
-type InferResourceRefs<TResources extends Record<string, DeclaredResourceEntry>> = {
-  // All collection refs expose async reads regardless of prefetchMode
-  // — FIX-700 collapsed the eager/lazy type split. An `projected`-branded
-  // collection (FIX-858) resolves to the read-only ref — tested FIRST because
-  // it is a narrower `DefinedResourceCollection`, so the plain-collection branch
-  // would otherwise swallow it.
-  [K in keyof TResources]: TResources[K] extends DefinedResourceCollection<infer S> & { projected: true }
-    ? ProjectedResourceCollectionRef<S>
-    : TResources[K] extends DefinedResourceCollection<infer S>
-      ? ResourceCollectionRef<S>
-      : TResources[K] extends DefinedResource<infer S>
-        ? ResourceRef<S>
-        : ResourceRef<StateOf<TResources[K]>>;
-};
 
 /** Union of handle types that can appear in a resource registry. */
 export type AnyResourceHandle =
@@ -143,12 +125,12 @@ export interface ActionMcpConfig {
   // BP-031.
   /**
    * How the MCP adapter derives the dispatch `sessionId` for this action.
-   * MCP is sessionless — by default every `tools/call` mints a fresh
-   * ephemeral session. This directive lets a specific action reuse or hand
+   * MCP is sessionless — by default every `tools/call` runs in a fresh
+   * one-off session the adapter makes (`oneOffSessionId()`). This directive lets a specific action reuse or hand
    * out a session id, so a client can group related calls together.
    *
-   * - Omitted (default): stateless — every `tools/call` mints a fresh
-   *   ephemeral session (v1 behavior).
+   * - Omitted (default): stateless — every `tools/call` runs in a fresh
+   *   one-off session.
    * - `string`: a template for a freshly minted id. Only the FIRST `*` is
    *   replaced by a random token (`"conv_*"` → `"conv_1784…_a1b2"`; extra `*`
    *   stay literal); with no `*` the token is appended. Use to hand the caller
@@ -405,12 +387,34 @@ export type SessionConfig = {
    */
   serverOwned?: readonly string[];
   /**
+   * What a reader calls one of this flow's sessions when it has no title:
+   * "Amy" rather than `wks_9b74…`. Runs on every read of a session
+   * (the listing and the single read) and goes out as the session's `label`.
+   * It sees only the state the session shows (its readonly and `client.expose`
+   * fields), so it cannot publish a private one. Keep it cheap and pure.
+   * Called once per session per read. Return `undefined` to name nothing; a
+   * throw leaves that session unlabelled and is warned about once per flow kind.
+   * Display only, never an address or an authority.
+   */
+  label?: SessionLabel;
+  /**
    * Framework-facing, not a flow-author field: a request-end hook the package
    * that built this session config adds to every request of the flow (see
    * `SESSION_REQUEST_END_HOOK` in `./request-end`).
    */
   readonly [SESSION_REQUEST_END_HOOK]?: SessionRequestEndHook;
 };
+
+/** What {@link SessionConfig.label} is handed: the session as a reader sees it. */
+export type SessionLabelInput = {
+  /** The session's id, as a caller addresses it. */
+  readonly id: string;
+  /** The state fields the session shows, with the schema's defaults applied. */
+  readonly state: Readonly<JsonObject>;
+};
+
+/** See {@link SessionConfig.label}. */
+export type SessionLabel = (session: SessionLabelInput) => string | undefined;
 
 export type RequestConfig = {
   stateSchema?: ZodTypeAny;
@@ -538,6 +542,12 @@ export type FlowDefinition<
   TConfigSchema extends ZodTypeAny | undefined = undefined
 > = {
   kind: string;
+  /**
+   * What the flow is for, in a sentence a person reads beside its name in a
+   * flow list (the developer tool shows it on an empty session list). Display
+   * only; it goes out on the flow list.
+   */
+  description?: string;
   /**
    * Instance cardinality — see {@link FlowCardinality}. Omitted means
    * `"singleton"`. Definition-only: `rejectDefinitionOnlyOptions` refuses it
@@ -786,6 +796,8 @@ export type FlowInstance<
    */
   id: string;
   kind: string;
+  /** See {@link FlowDefinition.description}. Absent when the definition has none. */
+  description?: string;
   /** Normalized from the definition; see {@link FlowCardinality}. */
   cardinality: FlowCardinality;
   requireUser: boolean;

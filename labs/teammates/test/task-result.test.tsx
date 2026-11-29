@@ -14,7 +14,6 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AppCalls } from "../src/app";
 import { PopupView } from "../src/components/Popups";
 import { lookOf } from "../src/lib/looks";
 import { codingTask, stubServer, TestProvider } from "./stub-server";
@@ -29,10 +28,9 @@ const doneRow = (answer: string | null, fields: Partial<CodingBoardTask> = {}) =
 
 const openTask = (row: CodingBoardTask) => {
   const server = stubServer({ board: { wks_cos: [row] } });
-  const calls = {} as AppCalls;
   render(
-    <TestProvider calls={calls} client={server.client}>
-      <PopupView adapter={calls} popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+    <TestProvider client={server.client}>
+      <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
     </TestProvider>,
   );
   return { popup: screen.getByRole("dialog"), server };
@@ -67,5 +65,64 @@ describe("a teammate's finished task's popup", () => {
     const { popup } = openTask(doneRow(null, { status: "in_progress" }));
     await within(popup).findByText("Not started yet.");
     expect(within(popup).queryByRole("region", { name: "No result" })).toBeNull();
+  });
+});
+
+describe("a task's popup before its own read answers", () => {
+  // A running task whose line reads "working · 24m": its popup must never say it hasn't started.
+  const started = doneRow(null, { status: "in_progress", run: { sessionId: "run_r", requestId: "q1", attempt: 1, startedAt: 1 }, leaseUntil: Date.now() + 60_000 });
+
+  it("says it is loading, never \"Not started yet.\", while the read hasn't answered", async () => {
+    const { popup } = openTask(started);
+    expect(popup.textContent).not.toContain("Not started yet.");
+    expect(within(popup).getByText("Loading…")).toBeTruthy();
+    // Once it answers, the task's own state shows: its run started.
+    await within(popup).findByText("Starting…");
+  });
+
+  it("says the task couldn't be loaded when its read fails, never \"Not started yet.\"", async () => {
+    const server = stubServer({ board: { wks_cos: [started] }, boardFails: true });
+    render(
+      <TestProvider client={server.client}>
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+      </TestProvider>,
+    );
+    const popup = screen.getByRole("dialog");
+    await within(popup).findByText("This task couldn't be loaded.");
+    expect(popup.textContent).not.toContain("Not started yet.");
+  });
+});
+
+describe("a finished task's popup shows its result once", () => {
+  // The run's last message is the answer the board stored: the Result box shows it, so the feed doesn't again.
+  const PLAN = "## Plan: keeping PR state from going stale\n\nPoll the pull requests every minute.";
+  const ran = (finalText: string) => [
+    { id: "m1", type: "message", role: "assistant", status: "completed", requestId: "q_run", content: [{ type: "output_text", text: "Looking at the PR tab first." }] },
+    { id: "m2", type: "message", role: "assistant", status: "completed", requestId: "q_run", content: [{ type: "output_text", text: finalText }] },
+  ];
+  const openRun = (finalText: string) => {
+    const task = doneRow(PLAN, { run: { sessionId: "run_r", requestId: "q_run", attempt: 1, startedAt: 1 } });
+    const server = stubServer({ board: { wks_cos: [task] }, items: { run_r: ran(finalText) } });
+    render(
+      <TestProvider client={server.client}>
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+      </TestProvider>,
+    );
+    return screen.getByRole("dialog");
+  };
+  const count = (popup: HTMLElement, text: string) => popup.textContent!.split(text).length - 1;
+
+  it("drops the run's final message when it says what the Result box says, whitespace aside", async () => {
+    const popup = openRun(`\n${PLAN.replace("\n\n", "\n\n\n")}  `);
+    await within(popup).findByText("Looking at the PR tab first.");
+    await within(popup).findByRole("region", { name: "Result" });
+    expect(count(popup, "Poll the pull requests every minute.")).toBe(1);
+  });
+
+  it("control: keeps a final message that says something else", async () => {
+    const popup = openRun("Done. One more thing: the tab also needs a refresh button.");
+    await within(popup).findByText("Done. One more thing: the tab also needs a refresh button.");
+    await within(popup).findByRole("region", { name: "Result" });
+    expect(count(popup, "Poll the pull requests every minute.")).toBe(1);
   });
 });

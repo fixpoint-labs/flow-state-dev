@@ -10,6 +10,8 @@
  * its readers import it from; core and contracts names are imported from core.
  */
 export { createExecutionContext } from "./context/createExecutionContext";
+export { SessionNotFoundError, UntrustedReachError } from "./context/named-session";
+export { AcrossSessionsCursorError } from "./context/across-sessions";
 export {
   type CapabilitySlot,
   type CapabilitySlotMap,
@@ -34,8 +36,7 @@ export {
   createFlowApiRouter,
   createInProcessFetch,
   decodePathSegments,
-  disposeFlowApiRouter,
-  PUBLIC_REENTRY_SOURCES
+  disposeFlowApiRouter
 } from "./routes";
 export {
   createBearerSecretPrincipalResolver,

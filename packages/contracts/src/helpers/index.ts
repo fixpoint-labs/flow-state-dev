@@ -11,6 +11,16 @@ export { mapLimit } from "./concurrency";
 export { toError } from "./to-error";
 export { isWindowsReservedName } from "./windows-reserved-name";
 export { extractBareTopic, getPatternPrefix } from "./pattern-prefix";
+export { isJsonMediaType } from "./json-media-type";
+export { ONE_OFF_SESSION_PREFIX, isOneOffSessionId, oneOffSessionId } from "./one-off-session";
+export {
+  COLLECTION_MANIFEST_PAGE,
+  COLLECTION_RESYNC_READS,
+  compareNewest,
+  isAfterNewest,
+  sentAtOf,
+  type NewestPlace
+} from "./collection-list";
 export {
   assertSetExpectedVersion,
   assertDeleteExpectedVersion,

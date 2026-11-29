@@ -172,7 +172,7 @@ async function settleOwedNotices(
       await ledger.patchMetadata(task.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, Date.now()) });
       // A refused `dispatch` and a refused notice entry can read the same
       // notice at once (two concurrency keys): only the first says it.
-      if ((await noteSeen(ctx, noticeKey(notice))) === true) {
+      if ((await noteSeen(ctx as Parameters<typeof noteSeen>[0], noticeKey(notice))) === true) {
         ctx.emit.message(`The conversation that filed task "${task.title ?? task.goal}" couldn't be told it ${notice.ending}: ${detail}`);
       }
     }

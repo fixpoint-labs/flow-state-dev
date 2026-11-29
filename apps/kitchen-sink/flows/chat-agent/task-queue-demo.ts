@@ -42,13 +42,13 @@ function getCollection(ctx: BlockContext) {
 
 const handleSearch = handler({
   name: "handle-search",
-  inputSchema: taskWorkerInputSchema,
+  inputSchema: taskWorkerInputSchema.extend({ input: searchInputSchema }),
   outputSchema: z.object({ found: z.string() }),
   execute: async (input, ctx) => {
-    const { query } = searchInputSchema.parse(input.input);
+    const { query } = input.input;
     const found = `Search results for "${query}": [doc-1, doc-2, doc-3]`;
 
-    const collection = await getCollection(ctx as unknown as BlockContext);
+    const collection = await getCollection(ctx);
     await collection.createTask({
       goal: `analyze: ${query}`,
       assignee: "ANALYZE",
@@ -62,15 +62,15 @@ const handleSearch = handler({
 
 const handleAnalyze = handler({
   name: "handle-analyze",
-  inputSchema: taskWorkerInputSchema,
+  inputSchema: taskWorkerInputSchema.extend({ input: analyzeInputSchema }),
   outputSchema: z.object({ analysis: z.string() }),
   execute: async (input, ctx) => {
-    const { data } = analyzeInputSchema.parse(input.input);
+    const { data } = input.input;
     const hasStructuredData = data.includes("doc-");
     const analysis = `Analyzed: ${data.slice(0, 60)}`;
 
     if (hasStructuredData) {
-      const collection = await getCollection(ctx as unknown as BlockContext);
+      const collection = await getCollection(ctx);
       await collection.createTask({
         goal: "extract fields",
         assignee: "EXTRACT",
@@ -85,10 +85,10 @@ const handleAnalyze = handler({
 
 const handleExtract = handler({
   name: "handle-extract",
-  inputSchema: taskWorkerInputSchema,
+  inputSchema: taskWorkerInputSchema.extend({ input: extractInputSchema }),
   outputSchema: z.object({ extracted: z.record(z.string()) }),
   execute: async (input, ctx) => {
-    const { fields } = extractInputSchema.parse(input.input);
+    const { fields } = input.input;
     const extracted: Record<string, string> = {};
     for (const field of fields) {
       extracted[field] = `<${field} from source>`;
@@ -109,15 +109,11 @@ export const taskQueueDemoInputSchema = z.object({
 const board = taskBoard({
   name: "task-queue-demo",
   collection: { collectionId: COLLECTION_ID },
-  // Cast: TaskWorkerRegistry expects TaskWorker<unknown, unknown>; our
-  // handlers are typed-narrower (z.object outputs). The taskBoard
-  // pipeline only reads task.input/output as `unknown`, so the runtime
-  // contract is satisfied.
   workers: {
     SEARCH: handleSearch,
     ANALYZE: handleAnalyze,
     EXTRACT: handleExtract,
-  } as Record<string, any>,
+  },
   concurrency: 1,
   claimOrder: "fifo",
   onIdle: "complete",

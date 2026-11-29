@@ -14,6 +14,7 @@ export {
   type SessionCreateRequest,
   type SessionRecordSeed
 } from "./context/session-birth";
+export { type Principal, type PrincipalKind } from "./context/principal";
 export {
   type CreateExecutionContextOptions,
   type ExecutionContext,
@@ -44,12 +45,16 @@ export {
   type ResourceStateRow,
   type ResourceStateSetOptions,
   type ResourceStateStore,
+  type AcrossSessionsOwner,
+  type AcrossSessionsQuery,
+  type AcrossSessionsStoredRow,
   type SessionListOptions,
   type SessionParentage,
   type SessionRecord,
   type SessionStore,
   type SetResult,
   type StorageScopeType,
+  type StorageSize,
   type SubscribeToEventsOptions,
   type SuspensionStore,
   type TraceEvent,
@@ -193,6 +198,7 @@ export {
   type QueueWaitStep,
   resolveInProcessPrincipal,
   type RunnerHandle,
+  SessionRequiredError,
   type SlackWebhookVerifierOptions,
   type StreamBridge,
   type StreamBridgeEvent,
@@ -227,6 +233,7 @@ export {
 export { type OwnedRecord, ownsRecord } from "./context/record-owner";
 export { type InstancePinCaller, pinRejectsCaller } from "./context/instance-pin";
 export { isOrgAttributed, UnattributedOrgError } from "./context/org-attribution";
+export { LEGACY_SESSIONLESS_REQUEST, LegacySessionlessRequestError } from "./context/record-session";
 export {
   type DurabilityProvider,
   type Lease,

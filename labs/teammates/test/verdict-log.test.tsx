@@ -9,7 +9,6 @@
  */
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AppCalls } from "../src/app";
 import { placeDecisions, PopupView, type Popup } from "../src/components/Popups";
 import { lookOf } from "../src/lib/looks";
 import { codingTask, hold, stubServer, TestProvider } from "./stub-server";
@@ -30,12 +29,11 @@ const task = (id: string, review = false) =>
     ...(review ? { asks: [hold("review", "Review the change.", { taskId: id })] } : {}),
   });
 
-const calls = {} as AppCalls;
 const view = (client: Parameters<typeof TestProvider>[0]["client"], taskId: string) => {
   const popup: Popup = { kind: "task", sessionId: SESSION, taskId };
   return (
-    <TestProvider calls={calls} client={client}>
-      <PopupView adapter={calls} popup={popup} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} coders={[]} onClose={() => {}} />
+    <TestProvider client={client}>
+      <PopupView popup={popup} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} coders={[]} onClose={() => {}} />
     </TestProvider>
   );
 };
@@ -47,7 +45,7 @@ describe("a verdict's line in a task popup's feed", () => {
     const { client } = stubServer({ board: { [SESSION]: [task("t1", true), task("t2")] }, items: { run_t1: said("run_t1", 3), run_t2: said("run_t2", 2) } });
     const { rerender, getByRole } = render(view(client, "t1"));
     const popup = getByRole("dialog");
-    const card = await within(popup).findByRole("region", { name: "Ready for review" });
+    const card = await within(popup).findByRole("region", { name: "Your review" });
     fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(decisions(popup)).toContain("Accepted"));
 

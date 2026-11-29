@@ -115,7 +115,10 @@ const sessionTurnSchema = z.object({
   endedAt: z.number().nullable(),
   error: z.object({ code: z.string(), message: z.string() }).nullable(),
   /** The first turn its history window held, once earlier turns had left it; null while none had. */
-  historyStart: z.object({ requestId: z.string() }).nullable()
+  historyStart: z.object({ requestId: z.string() }).nullable(),
+  // FIX-2848 D3.
+  /** Whether the engine's retry route runs it again for the user: what a screen offers Retry on a failed turn from. */
+  retryable: z.boolean()
 });
 
 const sessionTurnsSchema = z.array(sessionTurnSchema);
@@ -148,15 +151,7 @@ async function waitingTasksOf(ctx: BlockContext, sessionId: string, lineageId: s
   const tasks = ledger?.list() ?? [];
   const held = new Set(
     inboxItems({
-      rows: tasks.map((task) => ({
-        board: sessionId,
-        id: task.id,
-        title: task.title ?? null,
-        status: task.status,
-        run: task.run ?? null,
-        holds: task.holds ?? [],
-        steers: task.steers ?? []
-      })),
+      rows: tasks.map((task) => ({ ...task, board: sessionId })),
       suspensions: [],
       // Only which tasks hold the user is read here, not where an answer goes.
       flowOf: () => null
@@ -223,8 +218,9 @@ export function defineWorkerSessionsView(installation: WorkerInstallation): Work
 
 /**
  * The session turns view: a session's turns, oldest first, each its status,
- * times, source, error and where its history window began (`historyStart`,
- * which a screen draws as the divider), never its words (those stay on the session
+ * times, source, error, where its history window began (`historyStart`,
+ * which a screen draws as the divider) and whether the engine retries it for
+ * the user (`retryable`, the retry route's own answer), never its words (those stay on the session
  * stream). A turn is a request of one of the turn actions (`TURN_ACTIONS`),
  * at most the 50 newest requests of the session. A session the caller may not
  * read answers nothing. Install it in the roster flow's `views`.
@@ -248,7 +244,8 @@ export function defineSessionTurnsView(): SessionTurnsView {
           completedAt: turn.completedAtMs ?? null,
           endedAt: turn.endedAtMs ?? null,
           error: turn.error ?? null,
-          historyStart: turn.historyStart ?? null
+          historyStart: turn.historyStart ?? null,
+          retryable: turn.retryable === true
         }));
       }
     })

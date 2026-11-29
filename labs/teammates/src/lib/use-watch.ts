@@ -1,35 +1,24 @@
 import { useEffect, useState } from "react";
-import type { AppCalls, Unsubscribe } from "../app";
+import { useConversation } from "../app";
 import { isFeedStale } from "../components/flow-state/connection-banner";
 
-/**
- * The latest value a keyed `watch*` reports. `undefined` until the first
- * report, and while `key` is missing.
- */
-export function useWatch<T>(watch: (key: string, onChange: (value: T) => void) => Unsubscribe, key: string | undefined): T | undefined {
-  const [value, setValue] = useState<T>();
-  useEffect(() => {
-    setValue(undefined);
-    if (key === undefined) return;
-    return watch(key, setValue);
-  }, [watch, key]);
-  return value;
-}
-
 /** Whether a conversation's feed has lost the server, so what it last said may be out of date. */
-export function useStale(adapter: AppCalls, sessionId: string | undefined): boolean {
-  const connection = useWatch(adapter.watchConnection, sessionId);
+export function useStale(sessionId: string | undefined): boolean {
+  const connection = useConversation(sessionId)?.connection;
   return connection !== undefined && isFeedStale(connection);
 }
 
 /**
  * The current time, in ms, re-read every `everyMs`. With `running` false it
- * holds where it was, so an age drawn from it stops with the data.
+ * holds where it was, so an age drawn from it stops with the data; it reads
+ * the time again the moment it runs again, so a clock that resumes never
+ * starts from where it stopped.
  */
 export function useNow(everyMs = 30_000, running = true): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), everyMs);
     return () => clearInterval(timer);
   }, [everyMs, running]);

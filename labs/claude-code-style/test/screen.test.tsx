@@ -522,9 +522,7 @@ describe("the session-mode screen", () => {
     await pick();
     await ask("Compare Acme and Globex for us.");
     await waitFor(() => expect(row("Research Globex").dataset.taskStatus).toBe("in_progress"), SLOW);
-    // The two calls that filed the tasks are one run of the turn's: open it to its line per call.
-    const run = await within(thread()).findByRole("button", { name: /Start/, expanded: false }, SLOW);
-    fireEvent.click(run);
+    // Each call that filed a task is that task's line, not a step of the turn's run.
     await waitFor(() => expect(within(thread()).getAllByText(/Start a task: Research Globex/).length).toBeGreaterThan(0), SLOW);
     const start = within(thread())
       .getAllByText(/Start a task: Research Globex/)
@@ -565,7 +563,9 @@ describe("the session-mode screen", () => {
   });
 
   it("answers a line sent while a turn runs at once, beside the turn, and never says it waits", async () => {
-    await renderApp({ vendor: { mainTurn: "until-stopped" } });
+    // Acme's research is held: a result that settles while your line is answered is taken into that
+    // turn, which then answers a second time. Here the one answer is to your line.
+    await renderApp({ vendor: { mainTurn: "until-stopped", holdAcme: true } });
     await pick();
     await ask("Compare Acme and Globex for us.");
     await within(thread()).findByRole("status", OUTSIDE_COMPOSER, SLOW);
@@ -580,13 +580,17 @@ describe("the session-mode screen", () => {
     await renderApp({ vendor: { mainTurn: "until-stopped" } });
     await pick();
     await ask("Compare Acme and Globex for us.");
-    await within(thread()).findByRole("status", OUTSIDE_COMPOSER, SLOW);
+    const working = await within(thread()).findByRole("status", OUTSIDE_COMPOSER, SLOW);
+    const stoppedTurn = working.getAttribute("data-request-id");
+    expect(stoppedTurn).toBeTruthy();
     fireEvent.click(within(thread()).getByRole("button", { name: "Stop" }));
-    await within(thread()).findByText(/Interrupted by you/, undefined, SLOW);
-    // The working line goes; the one status left is the stopped line. Waited on, not read once: the
-    // research result the worker takes once its stopped turn ends is a turn of its own, which Stop
-    // never reached and which can show working for a moment. The stopped turn would work for a minute.
-    await waitFor(() => expect(within(thread()).queryByText(/working ·/)).toBeNull(), { timeout: 8_000 });
+    const stopped = await within(thread()).findByText(/Interrupted by you/, undefined, SLOW);
+    // The turn Stop reached is the one that reads Interrupted, and its working line is gone. Asked of
+    // that turn, not of any working line: the research result the worker takes once the stopped turn
+    // ends is a turn of its own, which Stop never reached and which can be working by now. The stopped
+    // line and the working line come from one read of the session's turns, so this is read once.
+    expect(stopped.closest("[data-request-id]")?.getAttribute("data-request-id")).toBe(stoppedTurn);
+    expect(thread().querySelector(`[role="status"][data-request-id="${stoppedTurn}"]`)).toBeNull();
   });
 
   it("never stops the turn on one Esc, in the composer or when it closes a sheet", async () => {

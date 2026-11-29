@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/orchestration",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Orchestration substrate for flow-state-dev: task collections, dispatchers, the task-board primitive, and the skills runtime.",
   "keywords": [
     "ai",
@@ -106,7 +106,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/add-esm-extensions.mjs dist",
-    "typecheck": "node ../../scripts/typecheck.mjs",
+    "typecheck": "node ../../scripts/typecheck.mjs && tsc -p tsconfig.test-d-strict.json",
     "test": "vitest run --root .",
     "test:watch": "vitest --root ."
   }

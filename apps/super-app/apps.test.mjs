@@ -57,3 +57,17 @@ describe("pnpm dev's lab servers", () => {
     }
   });
 });
+
+describe("the preview's app boots", () => {
+  it("each listen on the port the preview hands them, and keep their store in its scratch folder", () => {
+    // A boot runs beside the person's running app, on the merged tree: on the app's own port it
+    // would fail to listen, and on the app's own store it would write what the running server reads.
+    const booted = APPS.filter((app) => app.preview !== undefined);
+    assert.ok(booted.length > 0, "no app declares a preview boot");
+    for (const app of booted) {
+      assert.ok(app.preview.command.includes("{port}"), `${app.id}: the boot doesn't take {port}`);
+      assert.ok(!app.preview.command.includes(String(app.port)), `${app.id}: the boot names the running app's port`);
+      assert.ok(Object.values(app.preview.env ?? {}).some((value) => value.startsWith("{scratch}")), `${app.id}: the boot names no store in {scratch}`);
+    }
+  });
+});

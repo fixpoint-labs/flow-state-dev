@@ -190,6 +190,41 @@ git checkout -B <branch> origin/main        # e.g. spec/<ISSUE-ID> or fix/<ISSUE
 This lives here so `issue-spec` and `issue-implement` share one guarantee rather than each
 half-solving it.
 
+### Reclaiming agent worktrees
+
+Agent worktrees pile up under `.claude/worktrees/`, each a full checkout. `pnpm wt:prune` lists the
+ones whose work has landed (the tip, branch or detached, is in the `origin/main` commit the run just
+fetched, which holds because PRs merge with merge commits); `pnpm wt:prune --yes` removes them and
+their branches and forgets worktrees whose folder is gone. If the fetch fails, `--yes` removes
+nothing. It keeps a locked worktree (a running agent), anything with uncommitted changes or commits
+not in `origin/main`, a branch listed in `git config preview.branch`, and a branch or worktree path
+named in an `.orchestration/` handle cache, since a lifecycle reclaims its own. It never considers a
+worktree outside `.claude/worktrees/`: the run checkouts apps create under `.fsdev/` belong to those
+apps. A squash-merged branch reads as unlanded and is kept, which is the safe direction.
+
+The `preview-mode` skill runs it while working on several features at once from a local-only
+`preview/<user>` branch. `.husky/pre-push` runs `scripts/check-preview-push.mjs`, which refuses to
+push a preview by name, or by its tip when that tip carries work no feature branch has.
+
+### Building the preview
+
+`pnpm wt:preview` (`fsdev worktrees .claude/worktrees --preview`, `buildPreview` in
+`@flow-state-dev/workspace`) is the one writer of `preview/<user>`, under a lock in the repository's
+git directory: a second caller is told who holds it and since when. It moves the primary checkout to
+the preview, resets it to a fresh fetch of `main` with `reset --keep`, and merges each in-flight
+branch (the `preview.branch` list, then each worktree under the root, less any whose work merged)
+with `--no-ff`. A branch is left out, and named, when it holds a commit made on the preview (it was
+cut from the preview, not from `main`), changes the lockfile (install owed; the tool never installs),
+has red checks at its tip, conflicts, or keeps the merged tree from booting
+(`apps/super-app/apps.mjs` → `PREVIEW_BOOTS`). It refuses to rebuild over a commit on the preview
+that no listed branch and no build made, and stops rather than overwrite an uncommitted edit.
+`pnpm wt:preview --status` reports the last build against the branches now.
+
+**While the primary sits on the preview, work lands by pull request only.** A local merge-landing
+merges into the branch the base names where it is checked out, and `main` isn't (`land.ts` refuses
+a base that isn't). Worktrees branch from `main`, never from the preview: Teammates cuts runs from
+the remote's default branch, and worker worktrees follow "Worktree branching" above.
+
 ## The epic-spec (canonical artifact)
 
 An **epic-spec** is a coordination artifact for a set of related issues. It exists so

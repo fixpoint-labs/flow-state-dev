@@ -26,8 +26,11 @@
  *   sidebar   the Roster entry's and the footer's counts equal the store's
  *   TEAMS     one row per team, General first, a square per worker with its status
  *   filter    a TEAMS row opens Roster for exactly that team
+ *   one answer  (spread 1) a worker off shift stops for an approval, then it is
+ *             approved from Inbox: in every state the page draws, the Inbox
+ *             lists the ask exactly when the worker's TEAMS square is on shift
  *
- * Controls rebuild Shift Manager with `src/lib/derive.ts` swapped for a module
+ * Controls rebuild Shift Manager with `src/lib/shift.ts` swapped for a module
  * under `controls/` (a Vite `resolveId` plugin; the build fails if the swap
  * never fired):
  *
@@ -39,16 +42,14 @@
  * Run:      PLAYWRIGHT_BROWSERS_PATH=<pool> pnpm tsx goals/shift-manager/it-shows-who-is-on-shift/run.mts
  * Control:  GOAL_CONTROL=ignore-asks pnpm tsx goals/shift-manager/it-shows-who-is-on-shift/run.mts
  */
-import { onClosed } from "../../lib/server.mts";
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, loadFixture, runGoal } from "../../lib/index.mts";
-import { SHIFT_MANAGER_COMMAND, pendingSeatAsks, servedAddresses } from "../../lib/shift-manager.mts";
+import { REPO_ROOT, goalTmpDir, loadFixture, runGoal } from "../../lib/index.mts";
+import { pendingSeatAsks, buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { createClient } from "@flow-state-dev/client";
+import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const CONTROLS = ["ignore-asks", "count-queued"] as const;
@@ -66,7 +67,6 @@ const fixture = loadFixture<{ spreads: Array<Record<string, ShiftState[]>> }>(im
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SHIFT_MANAGER = join(REPO_ROOT, "packages", "shift-manager");
-const TSX = join(REPO_ROOT, "node_modules", ".bin", "tsx");
 const SCRATCH = goalTmpDir("shift-manager-roster");
 const CONFIG = join(HERE, "lab", "fsdev.config.mts");
 
@@ -91,67 +91,20 @@ const diff = (want: Iterable<string>, got: Iterable<string>) => {
 /** Build Shift Manager's pages into a scratch directory, with the control's swap if one is set. */
 async function buildShiftManager(control: string): Promise<string> {
   const outDir = join(SCRATCH, `pages-${control === "" ? "as-written" : control}`);
-  const viteEntry = createRequire(join(SHIFT_MANAGER, "package.json")).resolve("vite");
-  const vite = (await import(pathToFileURL(viteEntry).href)) as { build(config: Record<string, unknown>): Promise<unknown> };
-  const swap = control === "" ? undefined : { target: join(SHIFT_MANAGER, "src", "lib", "derive.ts"), with: join(HERE, "controls", `${control}.ts`) };
-  let swapped = 0;
-  await vite.build({
-    root: SHIFT_MANAGER,
-    configFile: join(SHIFT_MANAGER, "vite.config.ts"),
-    logLevel: "warn",
-    build: { outDir, emptyOutDir: true },
-    plugins:
-      swap === undefined
-        ? []
-        : [
-            {
-              name: "goal-control-swap",
-              enforce: "pre",
-              async resolveId(this: any, source: string, importer: string | undefined, options: Record<string, unknown>) {
-                if (importer === undefined || importer === swap.with) return null;
-                const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
-                if (resolved?.id !== swap.target) return null;
-                swapped += 1;
-                return swap.with;
-              },
-            },
-          ],
+  const swap = control === "" ? undefined : { target: join(SHIFT_MANAGER, "src", "lib", "shift.ts"), with: join(HERE, "controls", `${control}.ts`) };
+  return buildShiftManagerPages(outDir, SHIFT_MANAGER, {
+    swap: swap === undefined ? undefined : { targets: [swap.target], with: swap.with },
+    logLevel: "warn"
   });
-  if (swap !== undefined && swapped === 0) throw new Error(`control ${control}: the build never imported ${swap.target}, so nothing was swapped`);
-  return outDir;
 }
 
 // ---- serving the Lab ---------------------------------------------------------
 
-type Running = { origin: string; child: ChildProcess; exited: Promise<void> };
-
 /** Shift Manager's command over the shift-lab, booted under `spread`. */
-async function startLab(pages: string, spread: Record<string, ShiftState[]>): Promise<Running> {
-  mkdirSync(join(SCRATCH, "labs"), { recursive: true });
-  const workDir = mkdtempSync(join(SCRATCH, "labs", "shift-lab-"));
-  let log = "";
-  const child = spawn(TSX, [SHIFT_MANAGER_COMMAND, "--config", CONFIG, "--port", "0", "--no-open", "--assets", pages], {
-    cwd: workDir,
-    env: intentFreeEnv(process.env, { INIT_CWD: workDir, GOAL_CONTROL: "", SHIFT_LAB_SPREAD: JSON.stringify(spread) }),
-    stdio: ["ignore", "pipe", "pipe"],
+function startLab(pages: string, spread: Record<string, ShiftState[]>): Promise<ServedShiftManager> {
+  return startShiftManager({
+    scratch: SCRATCH, label: "shift-lab", config: CONFIG, pages, env: { SHIFT_LAB_SPREAD: JSON.stringify(spread) }
   });
-  child.stdout!.on("data", (d) => (log += String(d)));
-  child.stderr!.on("data", (d) => (log += String(d)));
-  let gone = false;
-  const exited = new Promise<void>((resolve) =>
-    onClosed(child, () => {
-      gone = true;
-      resolve();
-    }),
-  );
-  for (let waited = 0; waited < 90_000; waited += 250) {
-    const served = servedAddresses(log);
-    if (served !== undefined) return { origin: served.origin, child, exited };
-    if (gone) break;
-    await sleep(250);
-  }
-  child.kill("SIGTERM");
-  throw new Error(`Shift Manager's command never served the shift-lab. Log tail:\n${log.slice(-2000)}`);
 }
 
 // ---- the store, read by this script ------------------------------------------
@@ -197,6 +150,8 @@ type LabApi = ReturnType<typeof labApi>;
 /** One worker, as the store says. */
 type Worker = {
   id: string;
+  /** The flow its inventory entry names. */
+  kind: string | null;
   team: string;
   status: Status;
   /** `<boardRef>/<taskId>` of each row it holds that is running, held on a question included. */
@@ -274,6 +229,7 @@ async function readStore(api: LabApi, userId: string): Promise<Store & { unmatch
     const myAsks = asks.filter((a) => a.seat === id);
     return {
       id,
+      kind: workerRows.find((s) => s.id === id)?.kind ?? null,
       team: id.includes(".") ? id.slice(0, id.indexOf(".")) : GENERAL,
       status: running.length > 0 || asked.length > 0 || myAsks.length > 0 ? "on shift" : "off shift",
       held: [...running, ...asked].map((r) => r.key),
@@ -342,6 +298,75 @@ async function gradeRoster(page: Page, store: Store, team: string | null, fail: 
   if (team !== null) {
     const title = (await page.getByTestId("roster-title").textContent()) ?? "";
     if (!title.endsWith(team)) fail("filter", `${where}: the title "${title}" doesn't name the team`);
+  }
+}
+
+// ---- one answer ----------------------------------------------------------------
+
+/** One state of the page, read after each change React committed to it. */
+type Frame = { count: string | null; status: string | null; listed: boolean };
+
+/**
+ * A worker off shift stops for an approval, then the person approves it from
+ * Inbox. In every state the page draws, the Inbox lists the ask exactly when
+ * the worker's TEAMS square reads on shift: they move in one update, both ways.
+ * The page's states are read by a MutationObserver, whose callback runs once
+ * per committed change, so no state is skipped and none is read half-drawn.
+ */
+async function oneAnswer(page: Page, origin: string, userId: string, store: Store, fail: (leg: string, why: string) => void, evidence: string[]) {
+  const asker = store.workers.find((w) => w.status === "off shift" && w.kind === "seat");
+  if (asker === undefined) return fail("one answer", "setup: no worker on the seat flow is off shift to ask");
+  await open(page, origin, "/inbox");
+  const client = createClient({ userId, baseUrl: origin });
+  const sessionId = (await client.flow("seat").createSession({ state: { [WORKER_ID_STATE_KEY]: asker.id } })).id;
+  // A string, not a function: tsx names this file's functions with a helper the page doesn't have.
+  await page.evaluate(`(() => {
+    const workerId = ${JSON.stringify(asker.id)};
+    const sessionId = ${JSON.stringify(sessionId)};
+    window.__frames = [];
+    function read() {
+      return {
+        count: document.querySelector("[data-testid=nav-inbox-count]")?.textContent ?? null,
+        status: document.querySelector('[data-testid=team] [data-testid=worker][data-worker-id="' + workerId + '"]')?.getAttribute("data-status") ?? null,
+        listed: [...document.querySelectorAll("[data-testid=inbox-item]")].some((e) => e.getAttribute("data-session-id") === sessionId),
+      };
+    }
+    window.__frames.push(read());
+    new MutationObserver(() => window.__frames.push(read())).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  })()`);
+  const frames = async () => (await page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames)) as Frame[];
+  const until = async (done: (all: Frame[]) => boolean) => {
+    for (let waited = 0; waited < 20_000; waited += 100) {
+      if (done(await frames())) return true;
+      await sleep(100);
+    }
+    return false;
+  };
+  /** Every drawn state where the list and the square disagree. */
+  const split = (all: Frame[]) => all.filter((f) => f.listed !== (f.status === "on shift"));
+
+  await client.flow("seat").send("ask", { what: `${asker.id} wants to go ahead` }, { sessionId });
+  if (!(await until((all) => all.some((f) => f.listed)))) return fail("one answer", `the Inbox never listed ${asker.id}'s approval`);
+  const asked = await frames();
+  const askedSplit = split(asked);
+  if (askedSplit.length > 0) {
+    fail("one answer", `${asker.id}'s approval: ${askedSplit.length} of ${asked.length} drawn states disagree, the first ${JSON.stringify(askedSplit[0])}`);
+  }
+
+  const item = page.locator(`[data-testid=inbox-item][data-session-id="${sessionId}"]`);
+  await item.click();
+  await page.getByTestId("inbox-detail").getByRole("button", { name: "Approve" }).first().click();
+  const from = asked.length;
+  if (!(await until((all) => all.slice(from).some((f) => !f.listed && f.status === "off shift")))) {
+    return fail("one answer", `after Approve, ${asker.id}'s approval never left the Inbox with its square off shift: last state ${JSON.stringify((await frames()).at(-1))}`);
+  }
+  const answered = (await frames()).slice(from);
+  const answeredSplit = split(answered);
+  if (answeredSplit.length > 0) {
+    fail("one answer", `after Approve: ${answeredSplit.length} of ${answered.length} drawn states disagree, the first ${JSON.stringify(answeredSplit[0])}`);
+  }
+  if (askedSplit.length === 0 && answeredSplit.length === 0) {
+    evidence.push(`one answer: ${asker.id}'s approval listed and its square on shift in one update, over ${asked.length} drawn states; after Approve both cleared together, over ${answered.length}`);
   }
 }
 
@@ -428,10 +453,10 @@ async function checkSpread(n: number, spread: Record<string, ShiftState[]>, page
         .map((w) => `${w.id} ${w.status} ${w.held.length} held ${w.waits.length} waits${w.queued > 0 ? ` ${w.queued} queued` : ""}`)
         .join("; ")}`,
     );
+    if (n === 1) await oneAnswer(page, served.origin, userId, store, fail, evidence);
   } finally {
     await browser?.close();
-    served.child.kill("SIGTERM");
-    await served.exited;
+    await served.stop();
   }
 }
 

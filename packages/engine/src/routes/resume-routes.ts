@@ -6,17 +6,20 @@ import type { Schema } from "@cfworker/json-schema";
 import type { ResumeAction } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { ownsRecord } from "../context/record-owner";
+import { namesSession } from "../context/record-session";
 import type { StoreRegistry } from "../stores/types";
 import type { InboundTransportHost, ResolvedPrincipal } from "../transports/types";
 import type { DurabilityProvider } from "../durability/types";
-import { isPublicReentryAllowed } from "./public-reentry";
+import { isRequestPublicReentryAllowed } from "./public-reentry";
 import { isWaitGate } from "@flow-state-dev/core/internal";
 import { expireUnderLease, resumeUnderLease } from "../durability/resume-under-lease";
 import {
   callerReachesRequest,
+  unattributedRequestResponse,
   jsonResponse,
   parseJsonBody,
   getString,
+  legacySessionlessResponse,
   SSE_HEADERS,
   unknownRequestResponse
 } from "./route-utils";
@@ -109,13 +112,15 @@ export async function handleResumeSuspension(
   ) {
     return unknownRequestResponse(route.requestId);
   }
+  const unattributed = unattributedRequestResponse(originalRequest);
+  if (unattributed !== undefined) return unattributed;
 
   // Only a caller-facing source may be resumed here: resuming re-enters the
   // handler with caller-supplied gate data. Shares the allow-list with the
   // retry/continue routes (FIX-999) and runs before anything else can act on the
   // record, returning the same not-found shape as a missing record so a refused
   // request is indistinguishable from one that does not exist.
-  if (!isPublicReentryAllowed(originalRequest.source, ctx.publicReentrySources)) {
+  if (!isRequestPublicReentryAllowed(originalRequest, ctx.publicReentrySources)) {
     return unknownRequestResponse(route.requestId);
   }
 
@@ -152,6 +157,10 @@ export async function handleResumeSuspension(
       error: `Request is "${originalRequest.status}", not "suspended"`
     });
   }
+
+  // A request recorded with no session is history: it is stopped, never
+  // resumed. Refused before its gate is touched, so the gate stays pending.
+  if (!namesSession(originalRequest)) return legacySessionlessResponse("resuming this request");
 
   const suspension = await provider.loadSuspension(route.requestId, suspensionId);
   // A wait gate is never resumed from here, whatever source the waiting turn

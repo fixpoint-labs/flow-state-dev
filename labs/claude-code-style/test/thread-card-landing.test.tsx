@@ -6,7 +6,8 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppTask, ReviewDetail } from "../src/app";
+import type { CodingBoardTask, ReviewDetail } from "../src/app";
+import { codingBoardTask } from "./coding-board-task";
 import { ThreadCard } from "../src/components/ThreadCard";
 import { RUN, reviewStop, stubServer, underReview, verdictOf, type Posted } from "./stub-server";
 
@@ -21,11 +22,12 @@ const REVIEW: ReviewDetail = {
   lands: ["pull-request", "merge"],
 };
 
-const codingTask = (patch: Partial<AppTask> = {}): AppTask =>
-  ({
-    ...underReview({ id: "t-1", title: "Add a CHANGELOG line", goal: "Add a line", status: "in_progress", harness: "claude-code" }),
+const codingTask = (patch: Partial<CodingBoardTask> = {}): CodingBoardTask =>
+  codingBoardTask({
+    ...underReview(codingBoardTask({ id: "t-1", title: "Add a CHANGELOG line", goal: "Add a line", harness: "claude-code" })),
     ...patch,
-  }) as AppTask;
+    state: patch.state,
+  });
 
 /**
  * A run session holding `review` as its review stop (none: no stop yet), and the review answers
@@ -42,12 +44,12 @@ function stubRun(review: ReviewDetail | undefined, answer?: (posted: Posted) => 
 }
 
 /** Draws `task`'s card, its board holding `task` as drawn; `rerender` draws `next`, and the board holds it from then. */
-function renderCard(task: AppTask, run: ReturnType<typeof stubRun>, onOpen = vi.fn()) {
+function renderCard(task: CodingBoardTask, run: ReturnType<typeof stubRun>, onOpen = vi.fn()) {
   run.server.board["s-1"] = [task];
   const { rerender } = render(run.server.wrap(<ThreadCard sessionId="s-1" task={task} onOpen={onOpen} />));
   return {
     onOpen,
-    rerender: (next: AppTask) => {
+    rerender: (next: CodingBoardTask) => {
       run.server.board["s-1"] = [next];
       rerender(run.server.wrap(<ThreadCard sessionId="s-1" task={next} onOpen={onOpen} />));
     },
@@ -71,6 +73,16 @@ describe("a thread card's accept", () => {
     renderCard(codingTask(), stubRun({ ...REVIEW, lands: ["pull-request"] }));
     await waitFor(() => expect(within(card()).getByRole("button", { name: "Open a PR" })).toBeTruthy());
     expect(within(card()).queryByRole("button", { name: "Merge locally" })).toBeNull();
+  });
+
+  // FIX-2920: a run on a branch with a pull request already open was offered "Open a PR"; its accept goes onto that one.
+  it("offers the pull request already open from the branch, not a new one", async () => {
+    const run = stubRun({ ...REVIEW, openPullRequest: { number: 5661, url: "https://github.com/acme/widgets/pull/5661" } });
+    renderCard(codingTask(), run);
+    const push = await waitFor(() => within(card()).getByRole("button", { name: "Push to PR #5661" }));
+    expect(within(card()).queryByRole("button", { name: "Open a PR" })).toBeNull();
+    fireEvent.click(push);
+    await waitFor(() => expect(run.accepted()).toEqual(["pull-request"]));
   });
 
   it("is a plain Resolve when the review lists no landing, sending no land", async () => {
@@ -157,7 +169,6 @@ describe("a thread card's accept", () => {
     renderCard(
       codingTask({
         status: "completed",
-        openHold: undefined,
         asks: [],
         landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: "t-1--code", base: "main" },
       }),

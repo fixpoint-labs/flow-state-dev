@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 /**
  * A teammate's panel says at a glance what is running, what
- * failed and why, and what finished most recently (FIX-2395); a task's line
+ * failed and why, and what finished (FIX-2395); a task's line
  * in the conversation uses the same word and colour as its panel row, so the
- * two never disagree on how a task stands.
+ * two never disagree on how a task stands. Every ended task stays findable
+ * under *Done*: completed, cancelled (marked so), and failed ones you cleared.
  *
  * Red states produced before this was trusted: on `main` (filing order, no
  * order by time, *Failed* collapsed with no reason, *Done* uncapped) every panel case
@@ -13,14 +14,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AppCalls, ConversationView } from "../src/app";
-import { createFixtureApp, rosterEntry } from "./fake-app";
+import type { ConversationView } from "../src/lib/conversation";
+import { scriptedServer, rosterEntry } from "./scripted-server";
 import { Conversation } from "../src/components/Conversation";
-import { attemptStartedAt, viewOf } from "../src/lib/task";
-import { codingTask, hold, POPUP_READ, stubServer, TestProvider } from "./stub-server";
+import { attemptStartedAt, timeSignalOf } from "../src/lib/task";
+import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider } from "./stub-server";
 import { TaskCard } from "../src/components/TaskCard";
+import { taskPresentation } from "../src/lib/task-presentation";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { lookOf } from "../src/lib/looks";
+import { filed, linesOf } from "./lines";
 
 afterEach(() => {
   cleanup();
@@ -34,9 +37,14 @@ const MIN = 60_000;
 const task = (id: string, over: Partial<CodingBoardTask>, times: { createdAt?: number; startedAt?: number; completedAt?: number } = {}): CodingBoardTask =>
   codingTask({ id, assignee: "researcher", title: `Task ${id}`, status: "in_progress", ...over, ...times });
 
+/** A run holds it now: its lease runs an hour past the test's start. */
+const LIVE: Partial<CodingBoardTask> = { leaseUntil: NOW + 60 * MIN };
+
 const TASKS: CodingBoardTask[] = [
-  task("r-old", {}, { startedAt: NOW - 42 * MIN }),
+  task("r-old", LIVE, { startedAt: NOW - 42 * MIN }),
   task("r-asks", { asks: [hold("question", "Which branch?")] }, { startedAt: NOW - 3 * MIN }),
+  // Its run opened a pull request and waits on it to merge or close: open, but nothing runs.
+  task("i-pr", { pullRequests: [5512], updatedAt: NOW - 2 * 24 * 60 * MIN }, { startedAt: NOW - 3 * 24 * 60 * MIN }),
   task("f-old", { status: "errored", error: "Tests did not pass\nstack…" }, { completedAt: NOW - 50 * MIN }),
   task("f-new", { status: "errored", error: "No sign-in found" }, { completedAt: NOW - 5 * MIN }),
   ...Array.from({ length: 7 }, (_, i) => task(`d${i}`, { status: "completed" }, { completedAt: NOW - (10 + i) * MIN })),
@@ -45,94 +53,218 @@ const TASKS: CodingBoardTask[] = [
 
 const worker = rosterEntry({ id: "chief", name: "Lead", description: "Routes work" });
 
-/** Just what the panel watches beside the board: a connection that never went stale. */
-const adapter = { watchConnection: () => () => {} } as unknown as AppCalls;
-
 /** The panel over a stand-in board holding `tasks`, once its rows are drawn. */
-async function renderPanel(tasks: CodingBoardTask[] = TASKS) {
+async function renderPanel(tasks: CodingBoardTask[] = TASKS, workerEntry = worker) {
   const { client } = stubServer({ board: { s1: tasks } });
   render(
-    <TestProvider calls={adapter} client={client}>
-      <TeammatePanel adapter={adapter} worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={() => lookOf({ id: "x", name: "x" })} isCoding={() => false} onOpen={() => {}} />
+    <TestProvider client={client}>
+      <TeammatePanel worker={workerEntry} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
     </TestProvider>,
   );
-  const panel = screen.getByRole("complementary", { name: "Lead's panel" });
-  await within(panel).findByText(/^Tasks \(/);
+  const panel = screen.getByRole("complementary", { name: `${workerEntry.name}'s panel` });
+  await waitFor(() => expect(panel.querySelector("[data-section]")).not.toBeNull(), POPUP_READ);
   return panel;
 }
 
 const rows = (list: HTMLElement) => within(list).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-const statusOf = (list: HTMLElement, i: number) => list.querySelectorAll("[data-status]")[i]!.textContent;
+const statusOf = (list: HTMLElement, i: number) => within(list).getAllByRole("button")[i]!.querySelector("[data-status]")?.textContent ?? null;
+/** A section's header: the button that opens and closes it. */
+const header = (panel: HTMLElement, name: string) => within(panel).getByRole("button", { name: new RegExp(`^${name}\\s*\\d+$`) });
+/** Each section drawn, in order: its header's text and whether it is open. */
+const sections = (panel: HTMLElement) =>
+  [...panel.querySelectorAll("[data-section]")].map((s) => {
+    const button = s.querySelector("[aria-expanded]")!;
+    return [button.textContent, button.getAttribute("aria-expanded")];
+  });
 
 describe("a teammate's tasks in its panel", () => {
-  it("counts them in the heading", async () => {
+  it("totals the open ones in the heading, and sections them Running, Waiting on You, Idle, Failed, Done, each counted, Failed and Done closed", async () => {
     const panel = await renderPanel();
-    // The total, then FIX-2394's counts by state.
-    expect(panel.querySelector("#tasks-heading")!.textContent).toMatch(/^Tasks \(12\) · /);
+    expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
+    // One list of sections, no second tab bar to flip through. Done counts completed and cancelled alike.
+    expect(within(panel).queryByRole("tablist", { name: "Task status" })).toBeNull();
+    expect(sections(panel)).toEqual([
+      ["Running1", "true"],
+      ["Waiting on You1", "true"],
+      ["Idle1", "true"],
+      ["Failed2", "false"],
+      ["Done8", "false"],
+    ]);
+    // A closed section lists nothing until it is opened.
+    expect(within(panel).queryByRole("list", { name: "Failed" })).toBeNull();
+    expect(within(panel).queryByRole("list", { name: "Done" })).toBeNull();
   });
 
-  it("puts a task waiting on you first among the running ones", async () => {
+  it("draws no section with no tasks in it, open kinds and ended ones alike", async () => {
+    const panel = await renderPanel([task("r1", LIVE, { startedAt: NOW - MIN }), task("d1", { status: "completed" }, { completedAt: NOW - MIN })]);
+    expect(sections(panel).map(([text]) => text)).toEqual(["Running1", "Done1"]);
+  });
+
+  it("lists a task waiting on you under Waiting on You, its card with no waiting-on-you badge: the section says it", async () => {
     const panel = await renderPanel();
+    const waiting = within(panel).getByRole("list", { name: "Waiting on You" });
+    expect(rows(waiting)).toEqual(["Asked researcher to task r-asks"]);
+    expect(statusOf(waiting, 0)).toBeNull();
+    expect(waiting.textContent).not.toMatch(/waiting on/i);
+    // Its now line is just the question: no "Waiting on your answer:" before it.
+    expect(waiting.querySelector("[data-now]")?.textContent).toBe("Which branch?");
     const running = within(panel).getByRole("list", { name: "Running" });
-    expect(rows(running)).toEqual(["Asked researcher to task r-asks", "Asked researcher to task r-old"]);
-    expect(statusOf(running, 0)).toBe("waiting on you");
-    expect(statusOf(running, 1)).not.toContain("waiting on you");
+    expect(rows(running)).toEqual(["Asked researcher to task r-old"]);
+    // A running task with nothing for you says nothing more than its clock.
+    expect(statusOf(running, 0)).toBeNull();
   });
 
-  it("shows the failed ones without a click, newest first, each with its reason's first line", async () => {
+  it("puts a task in Running only while a run holds it: queued and parked ones are Idle, and a lapsed lease moves it there", async () => {
+    const lapsesAt = Date.now() + 1_500;
+    const panel = await renderPanel([
+      task("queued", { status: "pending" }, { createdAt: NOW - MIN }),
+      // Open, owing a turn, no run on it: nothing is running.
+      task("parked", { updatedAt: NOW - 3 * MIN }, { startedAt: NOW - 5 * MIN }),
+      task("lapsing", { leaseUntil: lapsesAt }, { startedAt: NOW - 2 * MIN }),
+    ]);
+    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toEqual(["Asked researcher to task lapsing"]);
+    expect(rows(within(panel).getByRole("list", { name: "Idle" })).sort()).toEqual(["Asked researcher to task parked", "Asked researcher to task queued"]);
+    // Its lease lapses: the run stopped, so on the card's next tick it is Idle, and Running goes.
+    await waitFor(() => expect(within(panel).queryByRole("list", { name: "Running" })).toBeNull(), { timeout: 4_000 });
+    expect(rows(within(panel).getByRole("list", { name: "Idle" }))).toContain("Asked researcher to task lapsing");
+    expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
+  });
+
+  it("keeps a held task under Waiting on You whether or not a run holds it", async () => {
+    const panel = await renderPanel([
+      task("held-live", { ...LIVE, asks: [hold("question", "Ship it?")] }, { startedAt: NOW - MIN }),
+      task("held-queued", { status: "pending", asks: [hold("review", "Look it over")] }, { createdAt: NOW - MIN }),
+    ]);
+    expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You2"]);
+  });
+
+  it("keeps a task waiting on its pull request out of Running: Idle lists it, says PR open, with no clock counting up or Long-running", async () => {
     const panel = await renderPanel();
+    expect(rows(within(panel).getByRole("list", { name: "Running" }))).not.toContain("Asked researcher to task i-pr");
+    const idle = within(panel).getByRole("list", { name: "Idle" });
+    expect(rows(idle)).toEqual(["Asked researcher to task i-pr"]);
+    expect(statusOf(idle, 0)).toBe("PR open");
+    const card = within(idle).getAllByRole("button")[0]!;
+    // Its age is since it last moved, not its three days open, and in the quiet colour: it is not working.
+    expect(card.querySelector("[data-elapsed]")?.textContent).toBe("2d 0h");
+    expect(card.querySelector("[data-elapsed]")?.className).toContain("text-text-3");
+    expect(card.querySelector("[data-progress]")).toBeNull();
+    expect(card.querySelector("[data-long-running]")).toBeNull();
+  });
+
+  it("keeps a task waiting on you under Waiting on You even while its pull request is open: the next move is yours", async () => {
+    const panel = await renderPanel([task("both", { pullRequests: [7], asks: [hold("review", "Review the work")] }, { startedAt: NOW - MIN })]);
+    expect(rows(within(panel).getByRole("list", { name: "Waiting on You" }))).toEqual(["Asked researcher to task both"]);
+    expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You1"]);
+  });
+
+  it("lists the failed ones newest first once Failed is opened, each with its reason's first line", async () => {
+    const panel = await renderPanel();
+    fireEvent.click(header(panel, "Failed"));
+    expect(header(panel, "Failed").getAttribute("aria-expanded")).toBe("true");
     const failed = within(panel).getByRole("list", { name: "Failed" });
     expect(rows(failed)).toEqual(["Asked researcher to task f-new", "Asked researcher to task f-old"]);
-    expect(statusOf(failed, 0)).toMatch(/^failed · .* · No sign-in found$/);
-    expect(statusOf(failed, 1)).toMatch(/^failed · .* · Tests did not pass$/);
+    expect(statusOf(failed, 0)).toBe("failed · No sign-in found");
+    expect(statusOf(failed, 1)).toBe("failed · Tests did not pass");
   });
 
-  it("opens Done to its newest five, and Show all to the rest", async () => {
+  it("closes and reopens a section from its header, and remembers that per teammate", async () => {
+    let panel = await renderPanel();
+    fireEvent.click(header(panel, "Running"));
+    expect(header(panel, "Running").getAttribute("aria-expanded")).toBe("false");
+    expect(within(panel).queryByRole("list", { name: "Running" })).toBeNull();
+    fireEvent.click(header(panel, "Done"));
+    cleanup();
+    // The same teammate again: Running stays closed, Done stays open.
+    panel = await renderPanel();
+    expect(header(panel, "Running").getAttribute("aria-expanded")).toBe("false");
+    expect(header(panel, "Done").getAttribute("aria-expanded")).toBe("true");
+    cleanup();
+    // Another teammate keeps its own: the defaults.
+    panel = await renderPanel(TASKS, rosterEntry({ id: "other", name: "Other", description: "Another" }));
+    expect(header(panel, "Running").getAttribute("aria-expanded")).toBe("true");
+    expect(header(panel, "Done").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens on the defaults when storage is blocked", async () => {
+    window.localStorage.setItem("teammates.taskSections", "not json");
     const panel = await renderPanel();
-    expect(within(panel).queryByRole("list", { name: "Done" })).toBeNull();
-    fireEvent.click(within(panel).getByRole("button", { name: /Done \(7\)/ }));
+    expect(sections(panel).map(([, open]) => open)).toEqual(["true", "true", "true", "false", "false"]);
+    fireEvent.click(header(panel, "Failed"));
+    expect(header(panel, "Failed").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("keeps finished work findable under Done: newest first, a cancelled task marked as cancelled", async () => {
+    // Without a Done section a completed task left the panel entirely, and a cancelled one sat apart from it.
+    const panel = await renderPanel();
+    fireEvent.click(header(panel, "Done"));
     const done = within(panel).getByRole("list", { name: "Done" });
-    expect(rows(done)).toEqual(["d0", "d1", "d2", "d3", "d4"].map((id) => `Asked researcher to task ${id}`));
-    fireEvent.click(within(panel).getByRole("button", { name: "Show all 7" }));
-    expect(rows(within(panel).getByRole("list", { name: "Done" }))).toHaveLength(7);
-    expect(within(panel).queryByRole("button", { name: "Show all 7" })).toBeNull();
+    expect(rows(done)).toEqual(["c1", "d0", "d1", "d2", "d3"].map((id) => `Asked researcher to task ${id}`));
+    expect(statusOf(done, 0)).toBe("cancelled");
+    // A completed one needs no word: being under Done says it.
+    expect(statusOf(done, 1)).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 3 more" }));
+    expect(rows(within(panel).getByRole("list", { name: "Done" }))).toHaveLength(8);
+  });
+
+  it("has no other filter: no status tabs, no Show cleared, no All, no New task", async () => {
+    const panel = await renderPanel();
+    expect(within(panel).queryByRole("tablist", { name: "Task status" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /cleared|^All/ })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /New task/ })).toBeNull();
   });
 });
 
 /** A busy conversation: six running tasks and seven failed ones. */
 const BUSY: CodingBoardTask[] = [
-  ...Array.from({ length: 6 }, (_, i) => task(`r${i}`, {}, { startedAt: NOW - (i + 1) * MIN })),
+  ...Array.from({ length: 6 }, (_, i) => task(`r${i}`, LIVE, { startedAt: NOW - (i + 1) * MIN })),
   ...Array.from({ length: 7 }, (_, i) =>
     task(`f${i}`, { status: "errored", error: "boom" }, { completedAt: NOW - (i + 1) * MIN }),
   ),
 ];
 
 describe("a busy panel stays short", () => {
-  // Red state: on the parent commit Failed lists all seven, with no Show all and no Clear.
-  it("never caps the running tasks: active work is always in sight", async () => {
+  it("shows a section's first five, and Show N more / Show fewer for the rest, Running too", async () => {
     const panel = await renderPanel(BUSY);
-    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toHaveLength(6);
+    const runningIds = () => rows(within(panel).getByRole("list", { name: "Running" }));
+    expect(runningIds()).toEqual(["r0", "r1", "r2", "r3", "r4"].map((id) => `Asked researcher to task ${id}`));
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 1 more" }));
+    expect(runningIds()).toHaveLength(6);
+    fireEvent.click(within(panel).getByRole("button", { name: "Show fewer" }));
+    expect(runningIds()).toHaveLength(5);
   });
 
-  it("shows the newest five failed, and Show all / Show fewer to reach the older ones", async () => {
+  it("shows the newest five failed, and Show N more / Show fewer to reach the older ones", async () => {
     const panel = await renderPanel(BUSY);
+    fireEvent.click(header(panel, "Failed"));
     const failedIds = () => rows(within(panel).getByRole("list", { name: "Failed" }));
     expect(failedIds()).toEqual(["f0", "f1", "f2", "f3", "f4"].map((id) => `Asked researcher to task ${id}`));
-    fireEvent.click(within(panel).getByRole("button", { name: "Show all 7" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 2 more" }));
     expect(failedIds()).toHaveLength(7);
-    fireEvent.click(within(panel).getByRole("button", { name: "Show fewer" }));
+    fireEvent.click(within(panel).getAllByRole("button", { name: "Show fewer" }).at(-1)!);
     expect(failedIds()).toHaveLength(5);
   });
 
-  it("clears failed rows from the panel only: the heading still counts them, and they can come back", async () => {
+  it("doesn't remember Show N more: a reload shows the first five again", async () => {
+    let panel = await renderPanel(BUSY);
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 1 more" }));
+    cleanup();
+    panel = await renderPanel(BUSY);
+    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toHaveLength(5);
+  });
+
+  it("Clear moves failed tasks to Done, not out of reach: the heading still counts them, Failed goes", async () => {
     const panel = await renderPanel(BUSY);
     fireEvent.click(within(panel).getByRole("button", { name: "Clear failed (7)" }));
-    expect(within(panel).queryByRole("list", { name: "Failed" })).toBeNull();
-    // Not deleted: the task is still the board's, so the heading's total keeps it.
-    expect(panel.querySelector("#tasks-heading")!.textContent).toMatch(/^Tasks \(13\)/);
-    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toHaveLength(6);
-    fireEvent.click(within(panel).getByRole("button", { name: "Show 7 cleared" }));
-    expect(rows(within(panel).getByRole("list", { name: "Failed" }))).toHaveLength(5);
+    expect(within(panel).queryByRole("button", { name: /^Failed/ })).toBeNull();
+    // Clearing moves no open task: the Tasks tab still counts the six running ones.
+    expect(within(panel).getByRole("tab", { name: "Tasks 6" })).toBeTruthy();
+    // Clear was a dead end; now a cleared failure is under Done, still saying it failed and why.
+    expect(sections(panel).map(([text]) => text)).toEqual(["Running6", "Done7"]);
+    fireEvent.click(header(panel, "Done"));
+    const done = within(panel).getByRole("list", { name: "Done" });
+    expect(rows(done)[0]).toBe("Asked researcher to task f0");
+    expect(statusOf(done, 0)).toBe("failed · boom");
   });
 
   it("remembers a clear across a reload, but shows a task again when it fails anew", async () => {
@@ -140,34 +272,31 @@ describe("a busy panel stays short", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Clear failed (7)" }));
     cleanup();
     panel = await renderPanel(BUSY);
-    expect(within(panel).queryByRole("list", { name: "Failed" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /^Failed/ })).toBeNull();
     cleanup();
     // f0 was retried and failed again: it ended at a new time, so it shows.
     const refailed = BUSY.map((t) => (t.id === "f0" ? task("f0", { status: "errored" }, { completedAt: NOW }) : t));
     panel = await renderPanel(refailed);
+    fireEvent.click(header(panel, "Failed"));
     expect(rows(within(panel).getByRole("list", { name: "Failed" }))).toEqual(["Asked researcher to task f0"]);
-    expect(within(panel).getByRole("button", { name: "Show 6 cleared" })).toBeTruthy();
   });
 });
 
 describe("a task's line in the conversation", () => {
   it("draws a filed task the moment it is filed and fills it in place from its board row: the same card from filing to done", async () => {
     // The conversation names the filing; the board has no row for it yet.
-    const view: ConversationView = { entries: [{ kind: "task", id: "k1", taskId: "t1", title: "Fix the typo", to: "teammates.cursor" }], running: false, stopping: false, backgroundRunning: 0 };
-    // The double answers the roster and the conversation's other package views; its conversation is this one entry.
-    const calls = {
-      ...createFixtureApp({ speed: 0.05 }),
-      watchConversation: (_: string, onChange: (v: ConversationView) => void) => (onChange(view), () => {}),
-      watchConnection: () => () => {},
-      watchWindow: () => () => {},
-    } as AppCalls;
+    const view: ConversationView = { lines: linesOf([filed("k1", "q1", { taskId: "t1", title: "Fix the typo", assignee: "teammates.cursor" })]), running: false, stopping: false, backgroundRunning: 0 };
+    // The scripted server answers the roster and the conversation's other package views; its conversation is this one line.
+    const { Follower } = standInFollower("s1", view);
     const server = stubServer({ board: { s1: [] } });
     render(
-      <TestProvider calls={calls} client={server.client}>
-        <Conversation adapter={calls} worker={worker} sessionId="s1" nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} harnessOf={() => "Cursor"} onFire={async () => {}} onOpen={() => {}} />
+      <TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}>
+        <Follower />
+        <Conversation worker={worker} sessionId="s1" nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} onFire={async () => {}} onOpen={() => {}} />
       </TestProvider>,
     );
-    const card = screen.getByRole("button", { name: "Coding task: Fix the typo, on Cursor" }).closest("[data-entry=task]")!;
+    // Which worker codes, and on what, is the roster's: the app's own roster watch shares that read, so the card has it on the page as it is filed.
+    const card = (await screen.findByRole("button", { name: "Coding task: Fix the typo, on Cursor" }, POPUP_READ)).closest("[data-entry=task]")!;
     expect(card.querySelector("[data-task-status]")?.textContent).toBe("running");
     // The row arrives, then ends: the same card reads it.
     server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "completed" }));
@@ -176,27 +305,52 @@ describe("a task's line in the conversation", () => {
   });
 
   it("uses its panel row's word and colour", () => {
-    for (const t of [TASKS[1]!, TASKS[2]!, TASKS[0]!]) {
-      const { unmount } = render(<TaskCard task={t} nameOf={(id) => id} lookOf={() => lookOf({ id: "x", name: "x" })} onOpen={() => {}} />);
+    const byId = (id: string) => TASKS.find((t) => t.id === id)!;
+    // The highlighter only for the task that waits on you; blue running, red failed, a dashed ring for an open PR.
+    const cases: [CodingBoardTask, string, string][] = [
+      [byId("r-asks"), "waiting on you", "bg-attention"],
+      [byId("f-new"), "failed", "text-destructive"],
+      [byId("r-old"), "running", "text-brand"],
+      [byId("i-pr"), "PR open", "border-dashed"],
+    ];
+    for (const [t, text, pill] of cases) {
+      const { unmount } = render(<TaskCard task={t} nameOf={(id) => id} onOpen={() => {}} />);
       const word = document.querySelector("[data-task-status]")!;
-      const asks = t.asks.length > 0;
-      expect(word.textContent).toBe(asks ? "waiting on you" : t.status === "errored" ? "failed" : "running");
-      expect(word.className).toContain(asks ? "text-attention" : t.status === "errored" ? "text-destructive" : "text-muted-foreground");
+      expect(word.textContent).toBe(text);
+      expect(document.querySelector("[data-task-pill]")!.className).toContain(pill);
+      // The same pill as the task's own reader, which the panel's card draws too.
+      expect(document.querySelector("[data-task-pill]")!.className).toContain(taskPresentation(t).pill);
+      // An idle task doesn't count up as if it were working.
+      if (t.id === "i-pr") expect(document.querySelector("[data-task-since]")).toBeNull();
       unmount();
     }
+  });
+
+  it("is one control: a keyboard reaches the card once, and one press opens it once", () => {
+    // A clickable card wrapping its own Open button gave two targets for one action, the card itself mouse-only.
+    const opened: string[] = [];
+    const { container } = render(<TaskCard task={TASKS[0]!} nameOf={(id) => id} onOpen={(id) => opened.push(id)} />);
+    const buttons = within(container).getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(opened).toEqual([TASKS[0]!.id]);
+    // The card's own box has no handler: in a browser the button's ::after covers it, so a click there is the button's.
+    fireEvent.click(container.querySelector("[data-entry=task]")!);
+    expect(opened).toHaveLength(1);
   });
 });
 
 describe("a board row's times, as the screen reads them", () => {
-  it("passes when it was filed, first started and ended through to the task's view", () => {
-    const row = codingTask({ id: "t1", status: "completed", createdAt: 1, startedAt: 2, completedAt: 3, updatedAt: 3 });
-    expect(viewOf(row).times).toMatchObject({ createdAt: 1, startedAt: 2, completedAt: 3 });
+  it("passes when it ended through to its time signal", () => {
+    const row = codingTask({ id: "t1", status: "completed", createdAt: 1, startedAt: 2, completedAt: 3, updatedAt: 4 });
+    expect(timeSignalOf(row).view).toEqual({ state: "done", times: { updatedAt: 4, completedAt: 3 } });
   });
 
   it("keeps the feed's start on this attempt, not the task's first start", () => {
     // A retried task: its first run started at 2, this attempt at 5.
     const row = codingTask({ id: "t1", status: "in_progress", createdAt: 1, startedAt: 2, run: { sessionId: "r", requestId: "q", attempt: 2, startedAt: 5 } });
     expect(attemptStartedAt(row)).toBe(5);
-    expect(viewOf(row).times.startedAt).toBe(2);
+    expect(timeSignalOf(row).run.startedAt).toBe(5);
+    expect(row.startedAt).toBe(2);
   });
 });

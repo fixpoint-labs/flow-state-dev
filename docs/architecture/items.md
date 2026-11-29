@@ -15,7 +15,7 @@ Every item's visibility is derived from two things: its `type` and the optional 
 - **`client`** — whether the item is sent to connected clients (browser, mobile, CLI)
 - **`history`** — whether the item is included in LLM conversation history
 
-Visibility is a pure function of `(item.type, item.itemVisibility)`. The devtool always sees everything.
+Visibility is a pure function of `(item.type, item.itemVisibility)`. The devtool can ask for client-hidden items over HTTP (`?include=trace` on a request's stream and `/continue`, `item_types` naming a hidden type on the session snapshot and stream, or `include_items=true` on the session request list), and the server honours that only while trace observability is on (`isTraceObservabilityEnabled()`: outside production, or with `FSDEV_TRACE_OBSERVABILITY=true`). Otherwise the caller gets the client view.
 
 ### Four type categories
 
@@ -67,7 +67,7 @@ Structural items ignore `itemVisibility` for visibility resolution. `itemVisibil
 
 **`status`** is a transient progress update — "Searching the web...", "Running analysis...". Streams to the client but is never persisted. Backed by a request-scoped single slot: the latest `emit.status` value wins, and the UI renders it as a single in-flight indicator (falling back to "Thinking..." when the slot is empty). Emit declaratively via `activeStatusMessage` on any block config, or imperatively via `ctx.emit.status()` — see [Status slot semantics](#status-slot-semantics).
 
-**`state_change`** records that a state mutation happened. In production it's transient; the client uses it to know something changed so it can update its view. In development it's persisted to support the devtool state timeline. The framework suppresses emission when the proposed write is structurally equal to the current state (no-op guard) and when the mutation only touches keys marked `transientSlot()` on a sequencer's `stateSchema`.
+**`state_change`** records that a state mutation happened. In production it's transient; the client uses it to know something changed so it can update its view. In development it's persisted to support the devtool state timeline. The framework suppresses emission when the proposed write is structurally equal to the current state (no-op guard) and when the mutation only touches keys marked `transientSlot()` on a sequencer's `stateSchema`. A session, user or org `state_change` carries only the fields that scope's `client.expose` lists, the same list client data reads: a value delta keeps exposed keys, and a field-addressed change (`push`, a record write or delete, `patchState(key, updater)`) on an unexposed field keeps its operation and loses its `path` and `delta`. This holds for every caller, `?include=trace` included; the DevTool reads full state from the debug routes.
 
 **`resource_change`** records that a resource was created, updated, or deleted. A notification — the real state lives in the resource store. Transient by default.
 
@@ -336,6 +336,42 @@ Use `data` for structured content: a record code reads, or output that needs cus
 - Errors → `error`
 
 Using `data` for things native types cover bypasses built-in history assembly and adds renderer maintenance overhead.
+
+## Conversation lines
+
+A conversation screen draws **lines**, not items. React's `conversationLines(items, turns)` (`packages/react/src/components/conversation-lines.ts`) is the one model that turns a session's items, and its turns (`{ id, status, retryable }`), into them; `ItemsRenderer` draws them through the registry. An app never reads items to decide what a line is: the model decides each kind, once, and a renderer decides only how it looks.
+
+| Line (`ItemLine.kind`) | From | What the model decides |
+|---|---|---|
+| `user`, `assistant` | `message` | An assistant line is `streaming` while its turn runs, `incomplete` when its turn failed or was stopped first; a reply that ended saying nothing is no line |
+| `steps` | `tool_output`, `reasoning` | One turn's calls and the thinking between them, one after another; never spans two turns. `ended` once its turn is over. `ItemsRenderer` hands a `toolGroupRenderer` the line itself |
+| `failed` | `error` | `retryable` only on the newest turn that drew a line, and only when that turn's `retryable` (set by the engine, see [action forms](./action-forms.md)) says so |
+| `stopped` | the turn (`aborted`) | Not an item: placed after that turn's last line. The registry's `stopped` slot draws it |
+| `suspension` | `suspension` | Carries its `resolution` once a `suspension_resume` answers it |
+| `data` | `data` | Drawn by the renderer registered for its `dataType`. Given the registry in use (`renderers`), a `data` item it has no renderer for, or turns off, is a record and makes no line (no renderer, no line), so a board pass's change record never takes Retry off the failed turn before it |
+| `item` | anything else | Drawn by the registry |
+
+The filters `ItemsRenderer` always applied run first (latest keyed snapshot, sub-agent and trace items out, container-owned items left to their container). Records that draw nothing (`state_change`, `resource_change`, `suspension_resume`, `continuation`) make no line.
+
+**A tool call that wrote a line is that line, not a step.** A `data` item written inside a tool call and keyed by that call's logical id (`${requestId}:${path}`, whose last segment is `tool[name][callId]`) stands for the call, and the call's `tool_output` draws no step. Workforce writes its conversation lines this way:
+
+| `dataType` | Written by | Value |
+|---|---|---|
+| `workforce:received` | the message entry | `ReceivedMessageValue` |
+| `workforce:sent` | `sendMessage`, keyed by its call; refused sends too; a waited send is written again with its answer | `SentMessageValue` |
+| `workforce:task` | the conversation board's filing, keyed by the `createTask` call | `FiledTaskValue` |
+| `workforce:result` | the board's ending line for a task the conversation filed, keyed by the task | `TaskResultValue` |
+
+All four are client-only (`history: false`): the model reads the call and the board's message. Where a result line says a task's ending, the board's message saying it is the model's only (`{ client: false, history: true }`), so a client draws the ending once. A feed that names its item types (`itemTypes`) still receives such an item, so `conversationLines` drops every item whose `itemVisibility.client` is `false`.
+
+**The lines' look is the UI registry's, configured per screen.** Two registry items (`packages/ui/registry/components/`), installed into an app as byte-equal copies, draw every line kind but the plain `user`/`assistant` ones:
+
+- `conversation-lines`: the `failed` line (Retry when `line.retryable` and the screen gives `retry`), the `stopped` line, the approval card for a `user_approval` suspension, and `CompactSteps`, a compact `toolGroupRenderer`; the default steps look is the `tool` item's `ToolGroup`. One `LineContext` carries what each screen supplies (names, pictures, what a click opens, Retry, whether it can answer), each field optional: outside a provider a line shows ids and opens nothing.
+- `workforce-lines`: `workforceLineRenderers` for the four `dataType`s above, for a registry's `data` slot (`data: { ...workforceLineRenderers, ...appRenderers.data }`), and `withBrief(Message)`, which folds a task's brief to one line.
+
+An app keeps only what is its own in its registry, built once at module level. `workforce/react` holds no line renderers.
+
+Each line has an `id` that stays the same as it changes, for a key. The return type is `ItemLine`, not `ConversationLine`: that name is workforce's coordinator line (`coordinator-lines.ts`), a different thing.
 
 ## What doesn't belong in items
 
