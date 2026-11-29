@@ -20,6 +20,10 @@
     "typecheck": {
       "dependsOn": ["^build"]
     },
+    "@flow-state-dev/goals#typecheck": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/**", "$TURBO_ROOT$/labs/**", "$TURBO_ROOT$/apps/kitchen-sink/**", "$TURBO_ROOT$/examples/**", "$TURBO_ROOT$/scripts/**", "!$TURBO_ROOT$/**/node_modules/**", "!$TURBO_ROOT$/**/dist/**", "!$TURBO_ROOT$/**/.next/**"]
+    },
     "test": {
       "dependsOn": ["^build"],
       "env": ["CI", "REDIS_URL", "FSD_TEST_POSTGRES_URL"]

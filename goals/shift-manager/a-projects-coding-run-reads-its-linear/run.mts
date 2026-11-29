@@ -48,6 +48,7 @@ import { createModelResolver } from "@flow-state-dev/core";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { fail, goalTmpDir, REPO_ROOT, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { DEFAULT_RUN_CAP_MS } from "../../../packages/harness-manager/src/run-stops.ts";
 import { claudeCodeHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { CHECKOUTS } from "../../../packages/shift-manager/teams/devteam/fsd-checkouts.mts";
 import { FSD_MCP_SERVERS, FSD_PROJECTS } from "../../../packages/shift-manager/teams/devteam/fsd-projects.mts";
@@ -77,11 +78,6 @@ if (CONTROL === "key-in-run") {
 }
 
 const CODER = "eng.coder";
-/**
- * How long the Lab's run may take: the Lab names no cap, so harness-manager's
- * 4-hour default holds. A run gone quiet stops far sooner, at its idle window.
- */
-const RUN_CAP_MS = 4 * 60 * 60_000;
 const FSD = { visibility: "shared", id: "fsd" } as const;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const normal = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
@@ -242,7 +238,7 @@ await runGoal(async (failures) => {
     // While the run works, read every process working in the runs' places.
     const seen = new Map<number, ReadProcess>();
     let task: Record<string, any> | undefined;
-    for (const deadline = Date.now() + RUN_CAP_MS + 60_000; Date.now() < deadline; await sleep(250)) {
+    for (const deadline = Date.now() + DEFAULT_RUN_CAP_MS + 60_000; Date.now() < deadline; await sleep(250)) {
       for (const [pid, proc] of processesUnder(runsRoot)) if (!seen.has(pid)) seen.set(pid, proc);
       task = ((await act(LIST_TASKS_ACTION, {})).output as { tasks?: Array<Record<string, any>> } | undefined)?.tasks?.[0];
       if (["completed", "errored", "cancelled", "failed"].includes(task?.status)) break;
