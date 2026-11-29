@@ -93,7 +93,7 @@ import {
 import { createHostPlace } from "./host-place";
 import { acquireLock, HOST_LOCK_BOUNDS, releaseLock, tryAcquireLock } from "./lock";
 import { assertScope, createProjection, type Projection } from "./projection";
-import { existingPullRequest, landRun, landWays, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
+import { existingPullRequest, landRun, landWays, pullRequestRepository, repoOf, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
 import { allowedProtocols, checkRemote, checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { RepoRunSource, RunFiles, RunSource, RunSourceAnswer } from "./run-source";
 import {
@@ -244,6 +244,18 @@ export interface LocalWorkspaceHostOptions {
    * `git@github.com:owner/name.git`); `undefined` offers no pull request.
    */
   pullRequestRepo?: (url: string) => string | undefined;
+  /**
+   * The GitHub account `land` pushes a run's branch and opens its pull request
+   * as, by a token of it, when the host's coding agents have one of their own.
+   * The push goes to that pull request's repository over https, with the
+   * token as GitHub's only credential, whatever the pinned remote's scheme;
+   * `gh` is handed the token as `GH_TOKEN`. github.com only: a pull request
+   * whose repository is on any other host is refused (`pull-request-host`)
+   * before anything is pushed or `gh` starts. Absent: the host's own
+   * credentials, as its remote calls always get them. A merge is the
+   * person's, and never uses it.
+   */
+  pullRequestsAs?: { readonly token: string };
   /**
    * How long one whole provision may take, every git command in it included,
    * in milliseconds. Defaults to ten minutes. A caller that holds a lock
@@ -640,6 +652,19 @@ export interface WorkspaceHost {
    * (git or GitHub can't be read), so the caller can say so.
    */
   existingPullRequest?(target: LandTarget): Promise<ExistingPullRequest | null>;
+  /**
+   * The GitHub repository (`host/owner/name`) a pull request from this
+   * checkout would be in: the one its base's pinned remote names, never read
+   * from the checkout, which the run can configure. What the turn-end check
+   * (`recordBranchPullRequests`) is told to ask. For a worktree of a listed
+   * repository, the remote its base's pin names; for a worktree of the
+   * host's clone of a remote, `remote`, the one the run's record names
+   * (`WorkspacePlace.repo.remote`), when it is allowed and the checkout is a
+   * worktree of that remote's clone. `undefined` otherwise. Never rejects.
+   */
+  pullRequestRepository?(
+    target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly remote?: string | null },
+  ): Promise<string | undefined>;
   /**
    * The commit the run's base branch is at now, fetched from the remote the
    * host pinned: what a pull request from the run's branch would be diffed
@@ -2384,7 +2409,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     );
   }
 
-  const landHost = (repo: string) => ({ repo, pins: fetchPins.get(repo), env, remotePass, pullRequestRepo: options.pullRequestRepo });
+  const landHost = (repo: string) => ({ repo, pins: fetchPins.get(repo), env, remotePass, pullRequestRepo: options.pullRequestRepo, pullRequestsAs: options.pullRequestsAs });
 
   /** `WorkspaceHost.land`: the run's checkout must be a worktree of a listed repository. */
   async function land(target: LandTarget, request: LandRequest): Promise<Landed> {
@@ -2401,6 +2426,27 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   async function existing(target: LandTarget): Promise<ExistingPullRequest | null> {
     const repo = await listedRepositoryOf(target.cwd).catch(() => undefined);
     return repo === undefined ? null : await existingPullRequest(landHost(repo), target);
+  }
+
+  /** `WorkspaceHost.pullRequestRepository`: none where `land` would refuse as `land-unsupported`. */
+  async function repositoryFor(
+    target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly remote?: string | null },
+  ): Promise<string | undefined> {
+    const repo = await listedRepositoryOf(target.cwd).catch(() => undefined);
+    if (repo !== undefined) return await pullRequestRepository(landHost(repo), target);
+    // A clone of a remote: the record's remote, never the clone's config, which its worktrees share with the run.
+    if (target.remote == null) return undefined;
+    const remote = checkRemote(target.remote, allow);
+    if ("reason" in remote) return undefined;
+    try {
+      const common = async (dir: string) =>
+        realpathSync(await git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"], GIT_TIMEOUT_MS));
+      const clone = join(root, CLONES_DIR, `${remote.cloneKey}.git`);
+      if ((await common(target.cwd)) !== (await common(clone))) return undefined;
+    } catch {
+      return undefined;
+    }
+    return (options.pullRequestRepo ?? repoOf)(target.remote);
   }
 
   /** `WorkspaceHost.baseTip`: the fetched commit `localBase` would compare, and never the local one. */
@@ -2591,6 +2637,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     land,
     landWays: ways,
     existingPullRequest: existing,
+    pullRequestRepository: repositoryFor,
     baseTip,
     async checkpoint(place, recorded) {
       const holding = place.holding;
