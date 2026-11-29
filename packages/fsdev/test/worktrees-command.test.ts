@@ -6,13 +6,13 @@
  * that host kept in the root.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeWorktreesCommand } from "../src/commands/worktrees";
-import { EXIT_EXECUTION_ERROR, EXIT_SUCCESS } from "../src/exit-codes";
+import { EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_SUCCESS } from "../src/exit-codes";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd, encoding: "utf8" }).trim();
@@ -76,4 +76,73 @@ describe("fsdev worktrees", () => {
     await executeWorktreesCommand(root, {});
     expect(out.join("\n")).toBe("No worktrees.");
   });
+
+  describe("--remove-merged", () => {
+    /** A session whose branch has a commit, merged into main by a merge commit, as `origin/main` then says. */
+    async function mergedSession(run: string) {
+      const place = await session(run);
+      writeFileSync(join(place.cwd, `${run}.txt`), run);
+      git(place.cwd, "add", ".");
+      git(place.cwd, "commit", "-q", "-m", run);
+      git(repo, "merge", "-q", "--no-ff", "-m", `Merge ${run}`, `sessions/${run}`);
+      git(repo, "update-ref", "refs/remotes/origin/main", "main");
+      return place;
+    }
+
+    /** A `gh` that names `main` as GitHub's default-branch tip, and answers the pull-request listing with `pulls` (a shell line). */
+    function stubGh(pulls: string): string {
+      const gh = join(mkdtempSync(join(tmpdir(), "fsdev-gh-")), "gh");
+      writeFileSync(
+        gh,
+        `#!/bin/sh\ncase "$*" in\n  *commits/HEAD*) printf '{"sha":"%s"}' "$(git -C '${repo}' rev-parse main)" ;;\n  *) ${pulls} ;;\nesac\n`,
+      );
+      chmodSync(gh, 0o755);
+      return gh;
+    }
+
+    beforeEach(() => {
+      // `.invalid` never resolves, so nothing here reaches the network.
+      git(repo, "remote", "add", "origin", "https://github.invalid/acme/widgets.git");
+      git(repo, "update-ref", "refs/remotes/origin/main", "main");
+    });
+
+    it("removes a merged worktree, keeps its branch and a fresh one, and names why", async () => {
+      const merged = await mergedSession("s-1");
+      const fresh = await session("s-2");
+      const gh = stubGh("echo '[]'");
+
+      expect(await executeWorktreesCommand(root, { removeMerged: true, gh })).toBe(EXIT_SUCCESS);
+
+      expect(existsSync(merged.cwd)).toBe(false);
+      expect(git(repo, "branch", "--list", "sessions/s-1")).not.toBe("");
+      expect(existsSync(fresh.cwd)).toBe(true);
+      const printed = out.join("\n");
+      expect(printed).toMatch(new RegExp(`^removed +sessions/s-1  merged by [0-9a-f]{12}  ${merged.cwd}$`, "m"));
+      expect(printed).toContain(`kept         sessions/s-2  no commit of its own since it was cut at`);
+      expect(printed).toContain(
+        `against github.invalid/acme/widgets's default branch at ${git(repo, "rev-parse", "main").slice(0, 12)} and GitHub github.invalid/acme/widgets.`,
+      );
+    });
+
+    it("removes nothing on a dry run, and says how many GitHub could not be read for", async () => {
+      const merged = await mergedSession("s-1");
+      const squashed = await session("s-2");
+      writeFileSync(join(squashed.cwd, "s.txt"), "s");
+      git(squashed.cwd, "add", ".");
+      git(squashed.cwd, "commit", "-q", "-m", "s");
+      const gh = stubGh("echo 'offline' >&2; exit 1");
+
+      expect(await executeWorktreesCommand(root, { removeMerged: true, dryRun: true, gh })).toBe(EXIT_SUCCESS);
+
+      expect(existsSync(merged.cwd) && existsSync(squashed.cwd)).toBe(true);
+      expect(out.join("\n")).toContain("would remove sessions/s-1");
+      expect(out.join("\n")).toContain("1 kept worktree could not be read on GitHub.");
+    });
+
+    it("refuses to mix with --remove, --delete-branch or --force, and --dry-run alone", async () => {
+      expect(await executeWorktreesCommand(root, { removeMerged: true, deleteBranch: true })).toBe(EXIT_INVALID_ARGS);
+      expect(await executeWorktreesCommand(root, { dryRun: true })).toBe(EXIT_INVALID_ARGS);
+    });
+  });
 });
+

@@ -14,16 +14,16 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import type { Client } from "@flow-state-dev/client";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { LIST_ROUTINES_ACTION, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
+import { createWorkforceClient, LIST_ROUTINES_ACTION, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
 import { runAction } from "./helpers/run-action";
 import { connect } from "../src/lib/connection";
 import { readProject, type ProjectAddress } from "../src/lib/projects";
-import { createLabReader } from "../src/lib/reads";
 import { toRoutines } from "../src/lib/routines";
 import { LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
 import { createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { EM_FLOW, EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
 import { serveLab, type ServedLab } from "./helpers/serve-lab";
+import { readyHarness } from "../teams/devteam/harness.mts";
 
 const STOREFRONT: ProjectAddress = { visibility: "shared", id: "storefront" };
 const ALICE = LAB_USERS.owner;
@@ -89,7 +89,7 @@ describe("the EM manages its routines", () => {
     lab = await openLab({
       modelResolver: resolver,
       stores: inMemoryStores(),
-      harness: harnessStub({ finalMessage: "Done." }).slot,
+      harnesses: [readyHarness(harnessStub({ finalMessage: "Done." }).slot)],
       workspace: { root, remotes: { allow: ["file"] } },
       coderWorkerId: "eng.coder",
       inventory: true,
@@ -97,7 +97,8 @@ describe("the EM manages its routines", () => {
     });
     served = await serveLab(lab.state);
     const client: Client = connect({ userId: ALICE.userId, baseUrl: served.baseUrl, bearerToken: ALICE.bearer });
-    await createLabReader(client).read();
+    // The read the app makes first: the gate's organization read.
+    await createWorkforceClient(client).organization();
     // The session on the projects flow the workstream is opened through, made on its first send.
     const opener = `projects-${ALICE.userId}`;
     await runAction(client, "projects", opener, "openWorkstream", { project: STOREFRONT, id: "feature", title: "Feature", lead: EM });

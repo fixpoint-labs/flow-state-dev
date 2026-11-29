@@ -3,19 +3,23 @@
  * state only. First, anything it needs from you: an approval it asked for and
  * you haven't answered, or a task of its that waits on you. Then it is
  * answering in its conversation (a running request), a coding task it
- * started is running (the board's row), a coding task of its just ended (for
+ * started is running (its task holds a live lease), a coding task of
+ * its waits on its pull request, a coding task of its just ended (for
  * two minutes after), it sent a message and waits for the reply (the message
  * log), or it is idle. Nothing is guessed: with no request, no running task
  * and no open message, it is idle.
  */
 import { useView, type ItemLine } from "@flow-state-dev/react";
 import type { SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
-import { RECEIVED_MESSAGE_DATA_TYPE, sessionTurnsViewRef, workerSessionsViewRef, type ListedTurn, type ListedWorkerSession, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { suspendForUserKindOf } from "@flow-state-dev/core/types";
+import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, sessionTurnsViewRef, workerSessionsViewRef, type ListedTurn, type ListedWorkerSession, type SentMessageValue, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useConversation, useTasks } from "../app";
-import { knownToolVerbs } from "../components/flow-state/tool-grouping";
+import { knownToolVerbs, TOOL_VERB_MAP } from "../components/flow-state/tool-grouping";
+import { toolBaseName } from "../components/flow-state/tool-naming";
 import { stepOf } from "../components/flow-state/conversation-lines";
-import { activeCoding, attemptStartedAt, holdOf, taskStatus, workerOf } from "./task";
+import { activeCoding, attemptStartedAt, elapsedText, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
+import type { BotStatus } from "./looks";
 import { taskPresentation } from "./task-presentation";
 import { owedRepliesFrom, useTalk } from "./talk";
 import { age, useNow } from "./use-watch";
@@ -34,8 +38,8 @@ export interface StatusInputs {
 /** How long a coding task's ending stays on the line: long enough for a glance; the panel keeps it after. */
 export const ENDING_SHOWN_MS = 2 * 60_000;
 
-/** An approval's tone: the attention colour, you must act. A task's tone is `taskPresentation`'s. */
-const NEEDS_OK = "text-attention";
+/** An approval's tone: plain readable text; the highlighter is drawn as a fill behind the words, never as their colour. A task's tone is `taskPresentation`'s. */
+const NEEDS_OK = "text-text-2";
 /** The tone of a line that only reports (replying, idle), not a task's state or something you owe. */
 export const PLAIN = "text-muted-foreground";
 
@@ -45,13 +49,15 @@ export interface Status {
   tone: string;
   /** It asks you to act: an approval, or a task waiting on you. */
   needsYou: boolean;
+  /** How its bot shows it: what the status line says, as a state (`lib/looks`). */
+  state: BotStatus;
 }
 
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** An approval it asked for that you haven't answered yet. */
 const openApproval = (line: ItemLine): line is Extract<ItemLine, { kind: "suspension" }> =>
-  line.kind === "suspension" && line.item.reason === "user_approval" && line.resolution === undefined;
+  line.kind === "suspension" && suspendForUserKindOf(line.item) === "approval" && line.resolution === undefined;
 
 /** One thing a teammate needs from you: its key (one per approval, or per hold of a task, for the notifier), what it asks, and, for a task, the task. */
 export type Need = { key: string; text: string } & ({ kind: "approval" } | { kind: "task"; task: CodingBoardTask });
@@ -88,61 +94,163 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
 /**
  * The status line, in plain words, and its tone: "Needs your OK: …",
  * "Waiting on you: …", "Replying to you", "Replying to researcher",
- * "Running coding task: X", "Running 3 tasks · X" (X the newest), "Coding task finished: X", "Coding task
+ * "Running coding task: X", "Running 3 tasks · X" (X the newest; only while a
+ * run holds its lease), "Waiting on its pull request: X", "Coding task
+ * finished: X", "Coding task
  * failed: X", "Messaging writer", or "Idle".
  */
 export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
   const { activity, lines, talk, tasks, now } = inputs;
   const need = needsOf(inputs)[0];
-  if (need?.kind === "approval") return { text: `Needs your OK: ${need.text}`, tone: NEEDS_OK, needsYou: true };
+  if (need?.kind === "approval") return { text: `Needs your OK: ${need.text}`, tone: NEEDS_OK, needsYou: true, state: "needs" };
   if (need?.kind === "task") {
     const state = taskPresentation(need.task);
-    return { text: `${upperFirst(state.word)}: ${need.text}`, tone: state.tone, needsYou: true };
+    return { text: `${upperFirst(state.word)}: ${need.text}`, tone: state.tone, needsYou: true, state: "needs" };
   }
-  const plain = (text: string): Status => ({ text, tone: PLAIN, needsYou: false });
+  const plain = (text: string, state: BotStatus): Status => ({ text, tone: PLAIN, needsYou: false, state });
   if (activity?.running) {
     // What it is answering: the last line it was given, yours or another worker's.
     const given = [...lines].reverse().find((line) => line.kind === "user" || (line.kind === "data" && line.item.dataType === RECEIVED_MESSAGE_DATA_TYPE));
     const from = given?.kind === "data" ? (given.item.value as { from?: string })?.from : undefined;
-    return plain(from !== undefined ? `Replying to ${nameOf(from)}` : "Replying to you");
+    return plain(from !== undefined ? `Replying to ${nameOf(from)}` : "Replying to you", "running");
   }
-  // The newest running task names the line: an old one left running must not hide the one you just started. An idle one (a pull request open) isn't running.
-  const coding = activeCoding(tasks, isCoding).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
-  if (coding.length === 1) return plain(`Running coding task: ${coding[0]!.title}`);
-  if (coding.length > 1) return plain(`Running ${coding.length} tasks · ${coding[0]!.title}`);
+  // The newest running task names the line: an old one left running must not hide the one you just started.
+  // Running only while a run holds its lease: an idle one (a pull request open) or one kept open with no run on it claims nothing.
+  const coding = activeCoding(tasks, isCoding).filter((t) => runsNow(t, now)).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
+  if (coding.length === 1) return plain(`Running coding task: ${coding[0]!.title}`, "running");
+  if (coding.length > 1) return plain(`Running ${coding.length} tasks · ${coding[0]!.title}`, "running");
+  const merging = tasks.find((t) => waitsOnPullRequest(t) && isCoding(workerOf(t)));
+  if (merging) return plain(`Waiting on its pull request: ${merging.title}`, "queued");
   const ended = freshEndings(tasks, now, isCoding)[0];
   if (ended) {
     const state = taskPresentation(ended);
-    return { text: `Coding task ${ended.status === "errored" ? state.word : "finished"}: ${ended.title}`, tone: state.tone, needsYou: false };
+    // A failed task leaves the bot idle (no done smile); the words and their red tone say it failed.
+    return { text: `Coding task ${ended.status === "errored" ? state.word : "finished"}: ${ended.title}`, tone: state.tone, needsYou: false, state: ended.status === "errored" ? "idle" : "done" };
   }
   const waiting = owedRepliesFrom(worker, [...talk]);
-  if (waiting.length > 0) return plain(`Messaging ${waiting.map(nameOf).join(", ")}`);
-  if (activity === undefined) return plain("");
-  return plain(activity.lastActiveAt > 0 ? `Idle · ${age(activity.lastActiveAt, now)}` : "Idle");
+  if (waiting.length > 0) return plain(`Messaging ${waiting.map(nameOf).join(", ")}`, "queued");
+  if (activity === undefined) return plain("", "idle");
+  return plain(activity.lastActiveAt > 0 ? `Idle · ${age(activity.lastActiveAt, now)}` : "Idle", "idle");
+}
+
+/** The longest name a step's target shows; a longer one is cut short. */
+const TARGET_MAX = 32;
+
+/**
+ * Whom a tool's call acts on, for the tools that name a worker: the field
+ * holding its id and the word before its name ("for Cursor").
+ */
+const TARGETS: Record<string, { field: string; word: string }> = {
+  createTask: { field: "assignee", word: "for" },
+  sendMessage: { field: "to", word: "to" },
+  consultSessionHistory: { field: "of", word: "with" },
+};
+
+/**
+ * " for Cursor": whom a call acts on, as the roster names it, cut to
+ * {@link TARGET_MAX}. Only a worker id the roster knows shows, and only as its
+ * roster name: the id is read as a key, never shown, so whatever else a call's
+ * arguments carry never reaches the line. Empty for any other value.
+ */
+function targetOf(tool: string, fields: unknown, nameOf: ((id: string) => string | undefined) | undefined): string {
+  const target = TARGETS[toolBaseName(tool)];
+  const id = target === undefined || fields === null || typeof fields !== "object" ? undefined : (fields as Record<string, unknown>)[target.field];
+  const name = typeof id === "string" ? nameOf?.(id) : undefined;
+  if (name === undefined) return "";
+  return ` ${target!.word} ${name.length > TARGET_MAX ? `${name.slice(0, TARGET_MAX - 1)}…` : name}`;
+}
+
+/** A call's arguments, as an object; empty when they don't parse. */
+function argsOf(call: ToolOutputItem): unknown {
+  try {
+    return JSON.parse(call.toolCall.arguments);
+  } catch {
+    return {};
+  }
+}
+
+const doing = (text: string): Status => ({ text, tone: PLAIN, needsYou: false, state: "running" });
+const WAITING_ON_YOU: Status = { text: "waiting on you", tone: NEEDS_OK, needsYou: true, state: "needs" };
+const THINKING = doing("thinking");
+/** Between steps: the one just done, and the model choosing what comes next. */
+const decidingAfter = (done: string) => doing(`${done}, deciding next`);
+
+/**
+ * What a turn's tail says it is doing, from its lines: a steps line's call
+ * under way or the one it last finished, or a line a call wrote itself (a
+ * filed task, a sent message). `THINKING` for any other tail: its input, the
+ * model's reasoning, or a turn that already ended.
+ */
+function tailStep(last: ItemLine, nameOf: ((id: string) => string | undefined) | undefined): Status {
+  if (last.kind === "suspension") return last.resolution === undefined ? WAITING_ON_YOU : THINKING;
+  if (last.kind === "data" && last.item.dataType === FILED_TASK_DATA_TYPE) {
+    return decidingAfter(`${TOOL_VERB_MAP.createTask!.singular}${targetOf("createTask", last.item.value, nameOf)}`);
+  }
+  if (last.kind === "data" && last.item.dataType === SENT_MESSAGE_DATA_TYPE) {
+    const value = last.item.value as Partial<SentMessageValue>;
+    if (value.refused !== undefined) return decidingAfter("a step failed");
+    const target = targetOf("sendMessage", value, nameOf);
+    // A send that waits on its answer in this turn is still under way.
+    const waits = value.wait?.status === "waiting" || value.wait?.status === "running";
+    return waits ? doing(`${TOOL_VERB_MAP.sendMessage!.present}${target}`) : decidingAfter(`${TOOL_VERB_MAP.sendMessage!.singular}${target}`);
+  }
+  // A turn that is over describes nothing now: a call still marked running there never finished.
+  if (last.kind !== "steps" || last.ended === true) return THINKING;
+  const calls = last.items.filter((item): item is ToolOutputItem => item.type === "tool_output");
+  for (let i = calls.length - 1; i >= 0; i--) {
+    const step = stepOf(calls[i]!, false);
+    if (step.state === "waiting") return WAITING_ON_YOU;
+    if (step.state === "running") return doing(`${knownToolVerbs(step.tool)?.present ?? "using a tool"}${targetOf(step.tool, argsOf(calls[i]!), nameOf)}`);
+  }
+  const done = calls.at(-1);
+  if (done === undefined) return THINKING;
+  const step = stepOf(done, false);
+  if (step.state === "error") return decidingAfter("a step failed");
+  return decidingAfter(`${knownToolVerbs(step.tool)?.singular ?? "used a tool"}${targetOf(step.tool, argsOf(done), nameOf)}`);
 }
 
 /**
  * How far an answer has got, for the line under the conversation while it
- * answers: the tool step under way at the conversation's tail, in the
- * registry's words ("reading a file"), or "waiting on you" for a call parked
- * on your approval or answer. `undefined` when the tail is no run of steps or
- * none of its steps is under way; the line then just says it is answering.
- * The header's line ({@link statusOf}) says whom it answers; this says what it
- * is doing for them. Only the registry's phrases are shown: an unknown tool
- * name may itself carry a payload, so it reads "using a tool".
+ * answers: "thinking" before its turn's first step, the step under way in the
+ * registry's words with whom it acts on ("starting a task for Cursor"), the
+ * step it last finished while it picks the next ("read a file, deciding
+ * next"), or "waiting on you" for a call parked on your approval or answer.
+ * `undefined` once its answer is on screen. The header's line
+ * ({@link statusOf}) says whom it answers; this says what it is doing for them.
+ *
+ * Only the registry's phrases and the roster's names are shown: an unknown
+ * tool name may itself carry a payload, so it reads "using a tool", and a
+ * target shows only as the roster's name for a worker id it knows
+ * (`nameOf` answers `undefined` for any other).
  */
-export function answeringStep(lines: readonly ItemLine[]): Status | undefined {
+export function answeringStep(lines: readonly ItemLine[], nameOf?: (id: string) => string | undefined): Status | undefined {
   // Only the tail can describe current work. Never revive a tool from an earlier turn.
   const last = lines[lines.length - 1];
-  if (last?.kind !== "steps") return undefined;
-  for (let i = last.items.length - 1; i >= 0; i--) {
-    const item = last.items[i]!;
-    if (item.type !== "tool_output") continue;
-    const step = stepOf(item as ToolOutputItem, last.ended === true);
-    if (step.state === "waiting") return { text: "waiting on you", tone: NEEDS_OK, needsYou: true };
-    if (step.state === "running") return { text: knownToolVerbs(step.tool)?.present ?? "using a tool", tone: PLAIN, needsYou: false };
-  }
-  return undefined;
+  if (last === undefined) return THINKING;
+  if (last.kind === "assistant") return undefined;
+  return tailStep(last, nameOf);
+}
+
+/** Every item a line was read from. */
+const itemsOfLine = (line: ItemLine): readonly { ts: number }[] => (line.kind === "steps" ? line.items : "item" in line ? [line.item] : []);
+
+/**
+ * When the turn at the tail started, in ms: its first item's time, the
+ * server's stamp. `undefined` with no lines, or none stamped.
+ */
+export function turnStartedAt(lines: readonly ItemLine[]): number | undefined {
+  const turn = lines.at(-1)?.requestId;
+  const times = lines.filter((line) => line.requestId === turn).flatMap((line) => itemsOfLine(line).map((item) => item.ts)).filter((ts) => ts > 0);
+  return times.length === 0 ? undefined : Math.min(...times);
+}
+
+/**
+ * The answering line's words after the name: what it does, then how long its
+ * turn has run ("thinking · 8s", task cards' `elapsedText`). No clock while it
+ * waits on you, or with no start to count from.
+ */
+export function answeringText(step: Status, startedAt: number | undefined, now: number): string {
+  return step.needsYou || startedAt === undefined ? step.text : `${step.text} · ${elapsedText(now - startedAt)}`;
 }
 
 /**

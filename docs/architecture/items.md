@@ -15,7 +15,7 @@ Every item's visibility is derived from two things: its `type` and the optional 
 - **`client`** — whether the item is sent to connected clients (browser, mobile, CLI)
 - **`history`** — whether the item is included in LLM conversation history
 
-Visibility is a pure function of `(item.type, item.itemVisibility)`. The devtool always sees everything.
+Visibility is a pure function of `(item.type, item.itemVisibility)`. The devtool can ask for client-hidden items over HTTP (`?include=trace` on a request's stream and `/continue`, `item_types` naming a hidden type on the session snapshot and stream, or `include_items=true` on the session request list), and the server honours that only while trace observability is on (`isTraceObservabilityEnabled()`: outside production, or with `FSDEV_TRACE_OBSERVABILITY=true`). Otherwise the caller gets the client view.
 
 ### Four type categories
 
@@ -67,7 +67,7 @@ Structural items ignore `itemVisibility` for visibility resolution. `itemVisibil
 
 **`status`** is a transient progress update — "Searching the web...", "Running analysis...". Streams to the client but is never persisted. Backed by a request-scoped single slot: the latest `emit.status` value wins, and the UI renders it as a single in-flight indicator (falling back to "Thinking..." when the slot is empty). Emit declaratively via `activeStatusMessage` on any block config, or imperatively via `ctx.emit.status()` — see [Status slot semantics](#status-slot-semantics).
 
-**`state_change`** records that a state mutation happened. In production it's transient; the client uses it to know something changed so it can update its view. In development it's persisted to support the devtool state timeline. The framework suppresses emission when the proposed write is structurally equal to the current state (no-op guard) and when the mutation only touches keys marked `transientSlot()` on a sequencer's `stateSchema`.
+**`state_change`** records that a state mutation happened. In production it's transient; the client uses it to know something changed so it can update its view. In development it's persisted to support the devtool state timeline. The framework suppresses emission when the proposed write is structurally equal to the current state (no-op guard) and when the mutation only touches keys marked `transientSlot()` on a sequencer's `stateSchema`. A session, user or org `state_change` carries only the fields that scope's `client.expose` lists, the same list client data reads: a value delta keeps exposed keys, and a field-addressed change (`push`, a record write or delete, `patchState(key, updater)`) on an unexposed field keeps its operation and loses its `path` and `delta`. This holds for every caller, `?include=trace` included; the DevTool reads full state from the debug routes.
 
 **`resource_change`** records that a resource was created, updated, or deleted. A notification — the real state lives in the resource store. Transient by default.
 

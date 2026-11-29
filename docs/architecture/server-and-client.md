@@ -104,6 +104,8 @@ custom) mount alongside it via the `adapters` option — see
 
 Every route that answers with a session record (detail, listing, create, metadata edit) sends it projected the same way. Scope state is private by default, so a client receives only the fields the flow exposes, plus its readonly fields: those are the session's identity, set at create and already a listing filter. Server-side code that needs the whole record reads the session store.
 
+Two display-only fields say what a flow and its sessions are, so a reader such as the DevTool flow tree does not show hashed ids (FIX-2875). `defineFlow({ description })` goes out on `GET /api/flows` as each entry's `description`. `session.label: ({ id, state }) => string | undefined` goes out as the session's `label`. The same projection (`toClientSession`, `client-session.ts`) calls it, once per session per read, on the detail and listing routes and every other route that answers with a session record. It gets only the projected state (exposed and readonly fields, with the schema defaults), so it cannot publish a private field. A label that throws, or names nothing, leaves that session with no `label`. The read does not fail, and the engine warns once per flow kind (`warnOnce`). A label is never an address or an authority: nothing routes or authorizes on it.
+
 `:flowId` is the instance id (a singleton's kind, a collection member's own id). Every session and request records its owner as `flowId` beside the definition's `flowKind`, and every response that projects a session or request (`GET /api/flows` entries also carry `cardinality`) includes `flowId`. Routes that name a flow and a record check the two agree before the resolver runs (`409 wrong-instance-session` / `wrong-instance-request`, or `409 migration-required` for an ownerless record under a collection kind); routes that name only a record resolve the governing flow — whose resolver authorizes the read, and which decides the anonymous-listing filter (`anonymousFlowIds`) — from the record's owner. Retry, continue, resume, and interrupted-request recovery re-enter the recorded owner. Clients bind an instance id in `flowKind` and re-enter through the `flowId` on the records they hold.
 
 ### Custom Model Resolution
@@ -410,6 +412,22 @@ session id, so the key is keyed rather than a plain hash, which could be
 matched by hashing guessed ids. The push secret is the one every process
 behind an address already shares for tickets; a host with no push names no
 partition in its answers.
+
+A view that reads a collection across the caller's sessions
+(`ctx.resources.acrossSessions()`) is heard on that owner's change topic for
+the collection (`bus/owner-topic.ts`, `state-and-scopes.md` → "Looking across
+sessions"). A client names it as the user topic narrowed to
+`/sessions/<view flow>/<pattern>`, which no storage path can be; the mint grants it from
+the verified principal's user *and* organization, and on the bus it has a scope
+of its own (`owner`), so a socket in another of the user's organizations, or
+one holding the bare user topic, never hears it. Every write to any session's
+resources publishes one owner notice, narrowed to the session's flow instance and
+carrying the written key, on the bus only. The mint resolves the caller at the
+view's flow and grants a change topic only for the flow instances the read's
+own admission admits for that principal (`namedRecordAdmission`); a session's
+delete publishes one owner notice for the whole session; the socket matches the key against each
+change topic's pattern and sends a match on that topic with no ids and no
+origin, its `partition` (the session written) keyed like a board's.
 
 Three points every notice passes, so each rule lives once:
 

@@ -11,7 +11,15 @@
 import type { ResumeAction, WireTopic } from "@flow-state-dev/contracts";
 import type { FileContent } from "@flow-state-dev/contracts/items";
 import type { ActionConfig, FlowActionInput, RequestStatusSnapshot, ViewHearing } from "@flow-state-dev/core/types";
-import { clientError, createTransport, requireValue, seg, topicPath, type Transport } from "./internal/http";
+import {
+  type AnswerLimit,
+  clientError,
+  createTransport,
+  requireValue,
+  seg,
+  topicPath,
+  type Transport
+} from "./internal/http";
 import { pause } from "./internal/pause";
 import {
   openRequestStream,
@@ -30,6 +38,7 @@ import type {
   CollectionListPage,
   DebugCollectionResourcesResponse,
   DebugResourcesResponse,
+  DebugStorageResponse,
   DebugSuspensionsResponse,
   ExecuteActionRequestBody,
   ExecuteActionResponse,
@@ -77,6 +86,16 @@ export type CreateClientOptions = {
    * `fetch`.
    */
   fetcher?: ClientFetch;
+  /**
+   * How long `flow().send` waits for the server to answer, in milliseconds.
+   * The server answers a send as soon as it takes it, so a send with no
+   * answer by then is lost on the way (a dropped connection, a proxy gone
+   * down): it rejects with a `ClientHttpError` of status 0, and a message box
+   * keeps its text for a Retry. Only the wait for the answer to start is
+   * timed; a stream that has started runs as long as it runs. Default
+   * `30_000`; `0` waits for ever.
+   */
+  sendTimeoutMs?: number;
 };
 
 /** What a session listing can add to its rows ({@link ListSessionsOptions.include}). */
@@ -211,7 +230,12 @@ export type UploadRequest = {
 
 /** How a send is addressed and labelled. */
 export type SendOptions = {
-  sessionId?: string;
+  /**
+   * The session the action runs in. **Required**: every send names its
+   * session. One from `createSession()`, or, for a one-shot send that belongs
+   * to no conversation, `oneOffSessionId()` from `@flow-state-dev/core/helpers`.
+   */
+  sessionId: string;
   requestId?: string;
   metadata?: Record<string, unknown>;
   /**
@@ -436,7 +460,7 @@ export interface FlowHandle<TFlow extends TypedFlow = UntypedFlow> {
   send<TAction extends ActionNameOf<TFlow>>(
     action: TAction,
     input: ActionInputOf<TFlow, TAction>,
-    options?: SendOptions
+    options: SendOptions
   ): Promise<SentRequest>;
   send<TAction extends ActionNameOf<TFlow>>(
     action: TAction,
@@ -539,6 +563,14 @@ export interface Client {
   sessions: SessionsApi;
   resources: ResourcesApi;
   /**
+   * Privileged host-wide reads for the DevTool. The server must opt in
+   * (`debugEndpointsEnabled` / `FSDEV_DEBUG_ENDPOINTS=1`); otherwise 403.
+   */
+  debug: {
+    /** How much space the host's store takes, or `storage: null` when it can't measure itself. */
+    storage(): Promise<DebugStorageResponse>;
+  };
+  /**
    * One user or org resource or collection, by its definition: read by scope
    * and key with no session, and written through the flow its `runBy` names. A
    * collection's handle reads and writes its entries one at a time. Its key is
@@ -605,11 +637,18 @@ export interface Client {
 const RESUME_ACTIONS: readonly ResumeAction[] = ["approve", "reject", "submit", "skip"];
 const JSON_HEADERS = { "content-type": "application/json" };
 const SSE_HEADERS = { accept: "text/event-stream" };
+/** How long a send waits for its answer by default: {@link CreateClientOptions.sendTimeoutMs}. */
+const DEFAULT_SEND_TIMEOUT_MS = 30_000;
 
 /** Build the one client. Another user or another server is another client. */
 export function createClient(options: CreateClientOptions): Client {
   const userId = requireValue(options.userId, "userId");
   const t = createTransport(options);
+  const sendTimeoutMs = options.sendTimeoutMs ?? DEFAULT_SEND_TIMEOUT_MS;
+  const sendLimit: AnswerLimit | undefined =
+    sendTimeoutMs > 0
+      ? { ms: sendTimeoutMs, message: `The server didn't answer the send within ${formatSeconds(sendTimeoutMs)}.` }
+      : undefined;
 
   const sessions: SessionsApi = {
     list: async (listOptions = {}) => {
@@ -742,9 +781,12 @@ export function createClient(options: CreateClientOptions): Client {
     userId,
     flows: async () => (await t.json<{ flows: FlowListEntry[] }>("/api/flows")).flows,
     capabilities,
-    flow: <TFlow extends TypedFlow = UntypedFlow>(address: string) => flowHandle<TFlow>(t, userId, address),
+    flow: <TFlow extends TypedFlow = UntypedFlow>(address: string) => flowHandle<TFlow>(t, userId, address, sendLimit),
     sessions,
     resources,
+    debug: {
+      storage: () => t.json<DebugStorageResponse>("/api/flows/debug/storage")
+    },
     resource: (def, resourceOptions) =>
       scopeResourceHandle(
         t,
@@ -846,6 +888,12 @@ export function createClient(options: CreateClientOptions): Client {
   return client;
 }
 
+/** `30_000` as "30 seconds", `1_500` as "1.5 seconds". */
+function formatSeconds(ms: number): string {
+  const seconds = ms / 1000;
+  return `${seconds} second${seconds === 1 ? "" : "s"}`;
+}
+
 /** POST one file's raw bytes to an upload route and resolve to its reference. */
 async function uploadTo(t: Transport, path: string, userId: string, request: UploadRequest): Promise<FileContent> {
   const mediaType = request.mediaType ?? (request.data instanceof Blob ? request.data.type : "");
@@ -863,39 +911,45 @@ async function uploadTo(t: Transport, path: string, userId: string, request: Upl
 // Flow and request handles
 // ---------------------------------------------------------------------------
 
-function flowHandle<TFlow extends TypedFlow>(t: Transport, userId: string, address: string): FlowHandle<TFlow> {
+function flowHandle<TFlow extends TypedFlow>(
+  t: Transport,
+  userId: string,
+  address: string,
+  sendLimit: AnswerLimit | undefined
+): FlowHandle<TFlow> {
   const flow = requireValue(address, "flow address");
 
   async function send(
     action: string,
     input: unknown,
-    sendOptions?: SendOptions & Partial<StreamOption>
+    sendOptions: SendOptions & Partial<StreamOption>
   ): Promise<SentRequest | Response> {
     const actionName = requireValue(action, "action");
+    // Refused before anything is sent, as the server would refuse it. The id
+    // itself is sent as given.
+    requireValue(sendOptions?.sessionId, "sessionId");
+    const sessionId = sendOptions.sessionId;
     const body: ExecuteActionRequestBody = {
       input,
       userId,
-      sessionId: sendOptions?.sessionId,
-      requestId: sendOptions?.requestId,
-      metadata: sendOptions?.metadata,
-      ...(sendOptions?.attachments !== undefined && sendOptions.attachments.length > 0
+      sessionId,
+      requestId: sendOptions.requestId,
+      metadata: sendOptions.metadata,
+      ...(sendOptions.attachments !== undefined && sendOptions.attachments.length > 0
         ? { attachments: sendOptions.attachments }
         : {})
     };
-    const path =
-      sendOptions?.sessionId === undefined
-        ? `/api/flows/${seg(flow)}/actions/${seg(actionName)}`
-        : `/api/flows/${seg(flow)}/${seg(sendOptions.sessionId)}/actions/${seg(actionName)}`;
+    const path = `/api/flows/${seg(flow)}/${seg(sessionId)}/actions/${seg(actionName)}`;
     const init: RequestInit = { method: "POST", body: JSON.stringify(body) };
-    if (sendOptions?.stream === true) {
-      return t.raw(path, { ...init, headers: { ...JSON_HEADERS, ...SSE_HEADERS } });
+    if (sendOptions.stream === true) {
+      return t.raw(path, { ...init, headers: { ...JSON_HEADERS, ...SSE_HEADERS } }, undefined, sendLimit);
     }
-    const response = await t.json<ExecuteActionResponse>(path, { ...init, headers: JSON_HEADERS });
+    const response = await t.json<ExecuteActionResponse>(path, { ...init, headers: JSON_HEADERS }, undefined, sendLimit);
     const handle = requestHandle(
       t,
       response.request.flowId ?? flow,
       response.request.id,
-      response.session?.id ?? sendOptions?.sessionId ?? null
+      response.session?.id ?? sessionId
     );
     return Object.assign(handle, { response });
   }

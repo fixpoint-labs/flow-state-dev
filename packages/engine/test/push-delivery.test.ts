@@ -30,6 +30,7 @@ import {
 } from "../src/host";
 import { openPushSocket, PUSH_SOCKET_TIMINGS } from "../src/push/socket-session";
 import { signPushTicket } from "../src/push/ticket";
+import { ownerTopic } from "../src/bus/owner-topic";
 
 const SECRET = "test-secret";
 
@@ -667,7 +668,9 @@ describe("the socket session · ids on notices, per scope", () => {
     await flush();
     await flush();
     const wakes = ws.notices();
-    expect(wakes.length).toBe(3);
+    // The session write and the request write. The write session's write wakes nothing on the
+    // user topic at all, since no listing shows a write session (FIX-2864).
+    expect(wakes.length).toBe(2);
     expect(wakes).toEqual(wakes.map(() => ({ type: "notice", topic: topic.user(), kind: "run" })));
     expect(JSON.stringify(wakes)).not.toContain("acme");
     expect(JSON.stringify(wakes)).not.toContain("fsd-write");
@@ -788,5 +791,49 @@ describe("enablePushDelivery", () => {
     await bus.publish({ topic: { scope: "org", id: DEFAULT_ORG_ID, tenantId: "" }, kind: "request" });
     await flush();
     expect(ws.notices()).toHaveLength(1);
+  });
+});
+
+describe("the socket session · an owner's change topic", () => {
+  // The topic a read across the owner's sessions is heard on: the user topic
+  // narrowed to `/sessions/<root>` on the wire, the owner's own on the bus.
+  const changeTopic = topic.user({ resource: "/sessions/demo/notes/*" });
+  async function ticketFor(router: FlowApiRouter, headers = ALICE) {
+    const { answer } = await mint(router, [changeTopic, topic.user()], headers);
+    if (answer.transport !== "websocket") throw new Error("expected a websocket answer");
+    return answer.ticket;
+  }
+  /** A resource notice on the owner's bus topic, as a session write publishes it. */
+  const sampleResourceNotice = (userId: string, orgId: string, tenantId?: string) => ({
+    topic: ownerTopic({ userId, orgId, tenantId }, "demo"),
+    kind: "resource" as const,
+    ids: ["notes/1"]
+  });
+
+  it("hears its own organization's change, naming the session only as a keyed digest, and no ids", async () => {
+    const bus = createInMemoryBus();
+    const { router, delivery } = app({ bus });
+    const ws = socket(delivery!);
+    ws.send({ type: "subscribe", ticket: await ticketFor(router) });
+    await bus.publish({ ...sampleResourceNotice("alice", "acme"), partition: "s-new" });
+    await flush();
+    const notices = ws.notices() as Array<{ topic: unknown; kind: string; partition?: string; ids?: unknown }>;
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ topic: changeTopic, kind: "resource" });
+    expect(notices[0]!.ids).toBeUndefined();
+    expect(notices[0]!.partition).toBeTypeOf("string");
+    expect(JSON.stringify(notices[0])).not.toContain("s-new");
+  });
+
+  it("never hears the same user's change in another organization, nor any other owner's, on either topic it holds", async () => {
+    const bus = createInMemoryBus();
+    const { router, delivery } = app({ bus });
+    const ws = socket(delivery!);
+    ws.send({ type: "subscribe", ticket: await ticketFor(router) });
+    await bus.publish({ ...sampleResourceNotice("alice", "globex"), partition: "s-other-org" });
+    await bus.publish({ ...sampleResourceNotice("bob", "acme"), partition: "s-bob" });
+    await bus.publish({ ...sampleResourceNotice("alice", "acme", "t9"), partition: "s-other-tenant" });
+    await flush();
+    expect(ws.notices()).toEqual([]);
   });
 });

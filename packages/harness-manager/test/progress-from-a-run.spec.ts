@@ -7,6 +7,8 @@
  * The throttle's window (`PROGRESS_NOTE_MS`) is graded with a fake clock in
  * `progress-note.spec.ts`; here a burst lands inside the first window.
  */
+import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, describe, expect, it } from "vitest";
 import { heard } from "./heard";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -19,7 +21,7 @@ import type { HarnessActivity, HarnessBlock } from "@flow-state-dev/core/harness
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { defineTaskCollection, type Task } from "@flow-state-dev/orchestration/tasks";
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
-import { harnessManager, harnessTaskInputSchema, runOwnerClaimOrder, type HarnessFeeds } from "../src";
+import { harnessManager, harnessTaskInputSchema, runOwnerClaimOrder } from "../src";
 import { harnessTaskId } from "../src/workspace";
 import { seedRepo } from "./fixtures";
 
@@ -90,8 +92,8 @@ function host(script: Script) {
     boardCollectionId: BOARD_ID,
     boardCollection: ledger,
     tenant: undefined,
-    phase: { phase: PHASE, buildPrompt: async (run) => `Work on ${run.issue}.`, isDone: async () => true },
-    workspace: { root: join(dir, "checkouts"), sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 },
+    mode: { name: PHASE, instructions: async (run) => `Work on ${run.issue}.`, doneWhen: { check: async () => true } },
+    workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
     harness: stubHarness(script, started, reported),
@@ -181,15 +183,16 @@ describe("a running coding task says how it's doing", () => {
       void h.act("drain");
       await h.activityReported;
       // `moves`: the note is on the row while the run is still working.
-      const running = await h.until((t) => t.statusNote !== undefined, "the first note");
-      expect(running).toMatchObject({ status: "in_progress", statusNote: "Edit: src/a.ts" });
+      const running = await h.until((t) => t.statusNote === "Editing src/a.ts", "the first note");
+      expect(running).toMatchObject({ status: "in_progress", statusNote: "Editing src/a.ts" });
       // `bounded`: none of the 50 calls after it was written in this window.
       await settle();
-      expect((await h.row()).statusNote).toBe("Edit: src/a.ts");
+      expect((await h.row()).statusNote).toBe("Editing src/a.ts");
 
       finish.open();
-      // The run's ending speaks now: the note stays as the last thing it did, beside its status.
-      await h.until((t) => t.status === "completed", "the run to complete");
+      // The run's ending speaks now: the note stays as the last thing it did, its completion check, beside its status.
+      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      expect(done.statusNote).toBe("Checking the work…");
     } finally {
       // A failed check must not leave the run waiting, or the flow state never closes.
       finish.open();
@@ -204,26 +207,29 @@ describe("a running coding task says how it's doing", () => {
       await h.act("seed");
       void h.act("drain");
       await h.stepStarted;
+      // While it held the row, it said it was preparing its worktree.
+      expect((await h.row()).statusNote).toBe("Preparing worktree…");
       // `stale`: the row is claimed again while this attempt's step still runs.
       await h.claimedAgain();
       claimed.open();
       await h.activityReported;
       await settle();
-      expect((await h.row()).statusNote).toBeUndefined();
+      // Its edit never lands on the row the next attempt holds.
+      expect((await h.row()).statusNote).toBe("Preparing worktree…");
     } finally {
       claimed.open();
       await h.dispose();
     }
   }, 60_000);
 
-  it("leaves no note when the harness reports no activity", async () => {
+  it("says only the phases it went through when the harness reports no activity", async () => {
     const h = host({ activity: [] });
     try {
       await h.act("seed");
       await h.act("drain");
       const done = await h.until((t) => t.status === "completed", "the run to complete");
-      // `quiet`: nothing made up in its place.
-      expect(done.statusNote).toBeUndefined();
+      // `quiet`: nothing made up for the run, only the manager's own last phase.
+      expect(done.statusNote).toBe("Checking the work…");
     } finally {
       await h.dispose();
     }

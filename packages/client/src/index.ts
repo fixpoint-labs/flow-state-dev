@@ -111,6 +111,8 @@ export {
 } from "./resource-client/read-every-page";
 export {
   ResourceWriteError,
+  type CollectionManifestEntry,
+  type CollectionManifestPage,
   type ScopeCollectionHandle,
   type ScopeEntry,
   type ScopeEntryHandle,
@@ -130,6 +132,7 @@ export type {
   DebugResourceClientConfig,
   DebugResourceEntry,
   DebugResourcesResponse,
+  DebugStorageResponse,
   DebugSuspensionsResponse,
   ListDebugCollectionResourcesOptions,
   ListDebugSuspensionsOptions,

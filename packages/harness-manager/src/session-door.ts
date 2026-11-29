@@ -20,7 +20,7 @@
  * finished task and a coder runs for a message about one: there is
  * one talk path. A message never steers, so the turn refuses an open task.
  */
-import { defineCapability, handler, sequencer, type DefinedCapability } from "@flow-state-dev/core";
+import { handler, sequencer, type DefinedCapability } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import {
@@ -36,9 +36,9 @@ import {
 } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
-import { readRunRecord, RUNS, runRecordCollection, runTopic } from "./run-record";
+import { readModeRunRecord, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { acquireCheckout, releaseCheckout, runBoardSegment } from "./workspace";
+import { acquireCheckout, checkoutLeaseFromState, followUpRootId, releaseCheckout, runBoardSegment } from "./workspace";
 
 /** What the door takes: the line. Shift Manager builds it without knowing the kind. */
 export const sessionDoorInputSchema = z.object({ message: z.string() });
@@ -83,8 +83,13 @@ export class SessionDoorRefused extends Error {
 export interface SessionDoorBoard {
   /** The board's rows, as the managers that ran them read them. */
   readonly tasks: TaskCollectionRef;
-  /** The issue and phase a row's run is keyed by, or `undefined` for a row no manager behind this door runs. */
-  readonly runOf: (row: Task) => { issue: string; phase: string } | undefined;
+  // BP-030.
+  /**
+   * The issue and mode a row's run is keyed by, or `undefined` for a row no
+   * manager behind this door runs. A mode's `formerName` finds a run stored
+   * under it before the rename.
+   */
+  readonly runOf: (row: Task) => { issue: string; mode: { readonly name: string; readonly formerName?: string } } | undefined;
 }
 
 /** How a host builds a talk turn: the door's options but the steer's. */
@@ -112,9 +117,10 @@ export interface HarnessSessionDoorOptions extends HarnessTalkTurnOptions {
   /**
    * Called after a steer that left the task waiting on it (it was running
    * nothing): start the turn the steer is owed. A Workforce host passes
-   * `startOwedSteerTurn`.
+   * `startOwedSteerTurn`, which resolves to whether it started one; the door
+   * reads nothing from the result.
    */
-  readonly onSteered?: (ctx: BlockContext, row: Task) => Promise<void>;
+  readonly onSteered?: (ctx: BlockContext, row: Task) => Promise<unknown>;
 }
 
 /** The newest of `rows`, by filing time, then attempts. */
@@ -138,6 +144,22 @@ export function sessionTask(tasks: TaskCollectionRef, sessionId: string): Task |
   const open = rows.filter((task) => !isTerminalStatus(task.status));
   const here = open.filter((task) => task.run?.sessionId === sessionId);
   return newest(here.length > 0 ? here : open.length > 0 ? open : linked);
+}
+
+/**
+ * The run record of `task`'s run, as a session reads it: keyed by the board's
+ * `runOf`. Under a mode's former key, a record any task of `task`'s follow-up
+ * chain wrote is this run's, since a follow-up takes its root's record over,
+ * so the root and each of its follow-ups read the one run.
+ */
+export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoorBoard, task: Task): Promise<RunRecordState | undefined> {
+  const identity = board.runOf(task);
+  if (identity === undefined) return undefined;
+  const epic = runBoardSegment(board.tasks.collectionId, board.tasks.partition);
+  const lookup = (id: string) => board.tasks.get(id);
+  const root = followUpRootId(task, lookup);
+  const ofThisChain = (recorded: string) => followUpRootId({ id: recorded, followUpOf: lookup(recorded)?.followUpOf }, lookup) === root;
+  return (await readModeRunRecord(ctx, epic, identity.issue, identity.mode, ofThisChain)).record;
 }
 
 /** The default bound on one talk run. */
@@ -173,26 +195,25 @@ const talkStateSchema = z.object({
  */
 export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
   const name = options.name ?? "harness-manager";
-  const capability = defineCapability({
-    name: `harness-manager-talk:${name}`,
-    // The usage record a talk's harness writes its windows into, as a run's does.
-    resources: { [RUNS]: runRecordCollection, [HARNESS_USAGE]: harnessUsageCollection },
-  }) as unknown as DefinedCapability;
-  const uses = [capability, ...(options.uses ?? [])];
   const talkTimeoutMs = options.talkTimeoutMs ?? DEFAULT_TALK_TIMEOUT_MS;
   const { ownership } = resolveOwnership({ runTimeoutMs: talkTimeoutMs });
-  const stateOf = (ctx: { sequencer?: { state?: unknown } }) => (ctx.sequencer?.state ?? {}) as z.infer<typeof talkStateSchema>;
-  const releaseTalkLease = (ctx: { sequencer?: { state?: unknown } }) => {
-    const state = stateOf(ctx);
-    if (state.lockPath != null && state.leaseToken != null) releaseCheckout({ lockPath: state.lockPath, token: state.leaseToken });
-  };
 
   // The talk's harness, fed from this turn's own state: the checkout the
   // finished run worked in and the session it confirmed. Outside any
   // attempt, so it records no session of its own.
   const talkHarness: HarnessBlock = options.harness({
-    cwd: (ctx) => stateOf(ctx).cwd ?? "",
-    resume: (ctx) => stateOf(ctx).resume,
+    cwd: ({ sequencer }) => {
+      const cwd = sequencer?.state.cwd;
+      return typeof cwd === "string" ? cwd : "";
+    },
+    worktree: ({ sequencer }) => {
+      const cwd = sequencer?.state.cwd;
+      return typeof cwd === "string" ? cwd : "";
+    },
+    resume: ({ sequencer }) => {
+      const resume = sequencer?.state.resume;
+      return typeof resume === "string" ? resume : null;
+    },
     onSession: () => undefined,
     // A talk is one turn the person waits on: a line while it runs is its own talk.
     onSteerable: () => undefined,
@@ -207,17 +228,15 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
     inputSchema: harnessTalkInputSchema,
     outputSchema: talkPromptSchema,
     sequencerStateSchema: talkStateSchema,
-    uses,
-    execute: async (input, ctx: BlockContext) => {
+    // A talk reads the finished run and records its harness usage.
+    resources: { [RUNS]: runRecordCollection, [HARNESS_USAGE]: harnessUsageCollection },
+    uses: options.uses,
+    execute: async (input, ctx) => {
       const board = await options.board(ctx);
       const row = board === undefined ? undefined : sessionTask(board.tasks, ctx.session.identity.id);
       if (board === undefined || row === undefined) throw new SessionDoorRefused("not-started");
       if (!isTerminalStatus(row.status)) throw new SessionDoorRefused("task-running");
-      const identity = board.runOf(row);
-      const record =
-        identity === undefined
-          ? undefined
-          : await readRunRecord(ctx, runTopic(runBoardSegment(board.tasks.collectionId, board.tasks.partition), identity.issue, identity.phase));
+      const record = await readSessionRunRecord(ctx, board, row);
       if (record?.sessionId == null || record.workspacePath == null) throw new SessionDoorRefused("cannot-continue");
       // The checkout is held for the talk, as for any run, so a follow-up
       // claimed meanwhile waits rather than resume the same session beside it.
@@ -239,9 +258,9 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
     outputSchema: harnessTalkOutputSchema,
     sequencerStateSchema: talkStateSchema,
     execute: async (value, ctx) => {
-      releaseTalkLease(ctx);
+      releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
       const handle = value as { finalMessage?: string | null };
-      return { reply: handle.finalMessage ?? null, taskId: stateOf(ctx).taskId ?? "" };
+      return { reply: handle.finalMessage ?? null, taskId: ctx.sequencer?.state.taskId ?? "" };
     },
   });
 
@@ -257,7 +276,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
           outputSchema: z.unknown(),
           sequencerStateSchema: talkStateSchema,
           execute: (error: unknown, ctx) => {
-            releaseTalkLease(ctx);
+            releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
             throw error;
           },
         }),

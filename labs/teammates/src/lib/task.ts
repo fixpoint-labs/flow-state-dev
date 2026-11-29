@@ -7,6 +7,7 @@
  */
 import type { InboxAnswer, RefileOverrides } from "@flow-state-dev/orchestration/inbox";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { leaseLapsed } from "@flow-state-dev/orchestration/tasks";
 import type { ReviewAnswer } from "../components/flow-state/review-hold";
 import { durationText } from "../components/flow-state/spend";
 import type { TaskSignalRun, TaskSignalView } from "../components/flow-state/task-signals";
@@ -50,6 +51,54 @@ export function waitsFor(task: Pick<CodingBoardTask, "asks">): "question" | "rev
   return kind === undefined ? undefined : kind === "question" || kind === "review" ? kind : "other";
 }
 
+/**
+ * Text as one plain line: control characters, line and paragraph separators
+ * and bidi overrides become spaces, runs of whitespace one space, and the ends
+ * trimmed. For words a model wrote, such as the command in a run's note, so
+ * they can't break a line or reorder what is drawn. React draws it as text.
+ */
+export function plainLine(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The first line of what its oldest hold asks you, as one plain line
+ * ({@link plainLine}); `""` with no hold or an empty prompt. Under the
+ * panel's *Waiting on You* this is a card's whole now line: the section
+ * already says it waits on you.
+ */
+export const holdPrompt = (task: Pick<CodingBoardTask, "asks">): string =>
+  plainLine(holdOf(task)?.ask.prompt?.split("\n").find((line) => line.trim() !== "") ?? "");
+
+/** "PR #5661", "PR #5661, #5662": the pull requests a task waits on. */
+const pullRequestNames = (numbers: readonly (number | null)[]) =>
+  `PR ${numbers.flatMap((n) => (n === null ? [] : [`#${n}`])).join(", ")}`;
+
+/**
+ * What an open task is doing now, in one line for its card: what it waits on
+ * (your answer or review, its pull request), else what its run last said on
+ * the row (`statusNote`: harness-manager's note of the run's latest activity
+ * or phase, the same for every harness), else *Queued* before a run claims it
+ * and *Starting…* after. Plain text, one line ({@link plainLine}).
+ */
+export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote">): string {
+  const hold = holdOf(task);
+  if (hold !== undefined) {
+    const kind = waitsFor(task);
+    if (kind === "review") return "Waiting on your review";
+    const prompt = holdPrompt(task);
+    const what = kind === "question" ? "Waiting on your answer" : "Waiting on you";
+    return prompt === "" ? what : `${what}: ${prompt}`;
+  }
+  if (waitsOnPullRequest(task)) return `Waiting on ${pullRequestNames(task.pullRequests)}`;
+  if (task.status === "pending") return "Queued";
+  const note = plainLine(task.statusNote ?? "");
+  return note === "" ? "Starting…" : note;
+}
+
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
 
@@ -58,6 +107,16 @@ export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefine
 
 /** When this attempt's run started: its run link's start, else the task's own (a retry keeps its first start). */
 export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt">): number | undefined => task.run?.startedAt ?? task.startedAt;
+
+/**
+ * Whether a run is on it now: it is running and holds a lease that hasn't
+ * lapsed (the board's rule, `leaseLapsed`: lapsed at its deadline). A task kept
+ * open, owing a turn or waiting on its pull request holds none.
+ */
+export const runsNow = (task: Pick<CodingBoardTask, "status" | "leaseUntil">, now: number): boolean =>
+  taskStatus(task) === "running" &&
+  task.leaseUntil != null &&
+  !leaseLapsed({ status: "in_progress", leaseUntil: task.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
 
 /**
  * How long a still-active task may run before its card calls it

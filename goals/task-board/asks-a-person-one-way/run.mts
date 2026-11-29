@@ -10,7 +10,7 @@
  * the real tools: a model's `holdTaskForUser` and `suspendForUser` (the worker's
  * `questions` capability), and the filer's `updateTask` (its task tools). A
  * block's review is `ctx.suspendForUser({ kind: "review" })`. The Inbox is Shift
- * Manager's own snapshot (`createLabReader().read()`), every Inbox answer goes
+ * Manager's own read, workforce's inbox view (`useInbox`), every Inbox answer goes
  * through orchestration's Inbox client, a line typed in a task's session goes
  * to the run session's door, as Shift Manager's composer sends it, and a task is read through
  * the board's `getTask` action. Nothing is read off the suspension store or
@@ -47,8 +47,7 @@
  * Run: pnpm tsx goals/task-board/asks-a-person-one-way/run.mts
  * Legs: GOAL_LEGS=a,b,c,d,e,g,h (default: all; a runs first, b to e read its tasks)
  */
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
@@ -59,7 +58,6 @@ import { askMidway, taskBoard, taskWorkerInputSchema } from "@flow-state-dev/orc
 import { getOrCreateTaskCollection, openHolds, type Task } from "@flow-state-dev/orchestration/tasks";
 import { createInboxClient, type InboxHold, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { reconcileInbox, taskTruthOf, suspensionTruthOf, type InboxTruth } from "@flow-state-dev/orchestration/inbox/check";
-import { TASK_ID_STATE_KEY } from "../../../packages/workforce/src/workers/keys.ts";
 import { steerOrTalk } from "../../../packages/workforce/src/conversation-board/steer.ts";
 import {
   defineSessionBoard,
@@ -75,15 +73,12 @@ import {
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { createLabReader } from "../../../packages/shift-manager/src/lib/reads.ts";
+import { inboxViewRef } from "@flow-state-dev/workforce/browser";
 import {
-  REPO_ROOT,
   RUN_STAMP,
   actingAs,
-  assertPatched,
-  describePatches,
+  runPatchedGoal,
   goalTmpDir,
-  modulePatchEnv,
   runGoal,
   silentLogger,
   untilIdle,
@@ -146,15 +141,13 @@ const PATCHES = CONTROLS[CONTROL]?.patches ?? [];
 
 // A control re-runs this file with its patches applied as it loads.
 if (PATCHES.length > 0 && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, GOAL_LEGS: process.env.GOAL_LEGS ?? CONTROLS[CONTROL]!.legs.join(","), ...modulePatchEnv(PATCHES, REPO_ROOT, mark) }
-  });
-  if (child.status !== 2) assertPatched(PATCHES, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
+  process.exit(runPatchedGoal({
+    patches: PATCHES,
+    scratch: SCRATCH,
+    label: `control ${CONTROL}:`,
+    env: { GOAL_SCRATCH: SCRATCH, GOAL_LEGS: process.env.GOAL_LEGS ?? CONTROLS[CONTROL]!.legs.join(",") },
+    verify: "unless-usage-error"
+  }).status);
 }
 const legs = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
 
@@ -251,6 +244,7 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     builtOn = installation;
     const doorInput = z.object({ message: z.string() });
     const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
+    const sessionStateSchema = z.object(installation.sessionStateShape);
     const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     // The desk's turn: the filer's model (its task tools, and `suspendForUser` off a task row), or a note.
@@ -272,10 +266,10 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     const proveTurn = handler({
       name: "asks-doer-prove",
       inputSchema: doorInput,
+      sessionStateSchema,
       outputSchema: z.unknown(),
-      execute: async (input, rawCtx) => {
-        const ctx = rawCtx as unknown as BlockContext;
-        const taskId = (ctx.session.state as Record<string, unknown> | undefined)?.[TASK_ID_STATE_KEY] as string | undefined;
+      execute: async (input, ctx) => {
+        const { taskId } = ctx.session.state;
         const board = await filingConversationBoard(ctx);
         const row = taskId === undefined ? undefined : (board?.tasks.get(taskId) as Task | undefined);
         prove({ kind: "turn", requestId: ctx.request.identity.id, sessionId: ctx.session.identity.id, ...(taskId !== undefined ? { taskId } : {}), attempt: row?.attempts, turn: row?.turn, message: input.message });
@@ -298,11 +292,11 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     const doerCode = handler({
       name: "asks-doer-code",
       inputSchema: doorInput,
+      sessionStateSchema,
       outputSchema: z.unknown(),
-      execute: async (input, rawCtx) => {
-        const ctx = rawCtx as unknown as BlockContext;
+      execute: async (input, ctx) => {
         const message = input.message;
-        const taskId = (ctx.session.state as Record<string, unknown> | undefined)?.[TASK_ID_STATE_KEY] as string | undefined;
+        const { taskId } = ctx.session.state;
         const base = { requestId: ctx.request.identity.id, sessionId: ctx.session.identity.id, ...(taskId !== undefined ? { taskId } : {}) };
         const answered = /answering "/.test(message);
         if (message.includes("[review]") && !answered) {
@@ -484,12 +478,9 @@ async function getTask(run: Run, id: string): Promise<Record<string, any> | unde
   const read = await run.h.http.act("desk", run.conversation, "getTask_tasks", { id });
   return read?.ok === true ? read.task : undefined;
 }
-/** The Inbox as Shift Manager reads it: its own snapshot's `inbox` section. */
+/** The Inbox as Shift Manager reads it: the inbox view's items (`useInbox`). */
 async function inbox(run: Run): Promise<InboxItem<unknown>[]> {
-  const snapshot = await createLabReader(run.h.http.client).read();
-  if (!("inbox" in snapshot) || snapshot.inbox === undefined) throw new Error(`Shift Manager's read came back ${show(snapshot)}`);
-  if (!snapshot.inbox.ok) throw new Error(`Shift Manager's Inbox didn't load: ${snapshot.inbox.failure.message}`);
-  return snapshot.inbox.value;
+  return (await run.h.http.client.view(inboxViewRef, {})).value.items;
 }
 const itemOf = async (run: Run, id: string) => (await inbox(run)).find((item) => item.task?.taskId === id);
 /** Answer one hold as the Inbox does. What it said: `ok`, or the refusal's words. */

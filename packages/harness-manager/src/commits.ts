@@ -17,6 +17,9 @@
  * Git runs through the workspace package's bounded `run`, the one place a
  * child process is started for this package.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { devNull, tmpdir } from "node:os";
+import { join } from "node:path";
 import { run } from "@flow-state-dev/workspace";
 import { z } from "zod";
 
@@ -34,8 +37,30 @@ export interface RunCommits {
   verified: boolean;
 }
 
-async function git(cwd: string, args: string[]): Promise<string> {
-  return (await run("git", args, { cwd, timeoutMs: GIT_READ_TIMEOUT_MS })).stdout;
+/**
+ * Git as the commit history really is, not as the checkout says it is. A run
+ * shares its checkout's object store and refs, so it can plant a replace ref,
+ * a graft or a commit-graph that gives the base its own work as history, or a
+ * shallow file that cuts its own history short, and its work would count
+ * none. Every read here ignores all four. `--shallow-file ""` is how git's own
+ * fetch says "no shallow file"; in a checkout whose history really is cut
+ * short, a read then fails on the missing parents and answers unverified.
+ */
+const TRUE_HISTORY = {
+  env: { GIT_NO_REPLACE_OBJECTS: "1", GIT_GRAFT_FILE: devNull },
+  args: ["--shallow-file", "", "-c", "core.commitGraph=false"],
+};
+
+/** One git read in `cwd`, as {@link TRUE_HISTORY} reads it. With `onLine`, standard output is handed over line by line instead of returned. */
+async function git(cwd: string, args: string[], onLine?: (line: string) => void): Promise<string> {
+  return (
+    await run("git", [...TRUE_HISTORY.args, ...args], {
+      cwd,
+      timeoutMs: GIT_READ_TIMEOUT_MS,
+      env: TRUE_HISTORY.env,
+      ...(onLine === undefined ? {} : { onLine }),
+    })
+  ).stdout;
 }
 
 /** The commit `cwd`'s checkout is on, or `null` when git can't read one there. */
@@ -44,6 +69,128 @@ export async function headCommit(cwd: string): Promise<string | null> {
     return (await git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).trim() || null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The base a run's reads start from: the base branch's tip now (`tip`, as the
+ * workspace host fetched it, `WorkspaceHost.baseTip`) when it has the recorded
+ * cut in its history, else the cut. A run that merged the moved-on base into
+ * its branch then owns none of the base's commits, as its pull request
+ * doesn't. Any other tip (one that doesn't descend from the cut, one that
+ * already has `cwd`'s HEAD in its history, one git can't read in `cwd`, or
+ * none) leaves the cut, so a tip can only ever take the
+ * base's own commits out of a read. `null` for a record with no cut: the reads
+ * fall back to the base's named copies, as {@link readRunCommits} says.
+ */
+export async function effectiveCut(cwd: string, cut: string | null, tip: string | null): Promise<string | null> {
+  if (cut === null || tip === null) return cut;
+  try {
+    await git(cwd, ["merge-base", "--is-ancestor", cut, tip]);
+  } catch {
+    return cut;
+  }
+  // A tip that already has the run's HEAD (a run that pushed its own branch to the base) would read its work as none.
+  try {
+    await git(cwd, ["merge-base", "--is-ancestor", "HEAD", tip]);
+    return cut;
+  } catch {
+    return tip;
+  }
+}
+
+/**
+ * The base commit a session turn merged in: the newest commit of the base
+ * branch's tip now (`tip`, as the host fetched it) that the turn's `head` has
+ * and its start (`base`) didn't. `null` when the turn brought in none of the
+ * base's commits, and for a tip that already has `head` in its history (a
+ * turn that pushed its own work to the base), one git can't read in `cwd`, or
+ * none. Read at the turn's end and kept on its record, so a later read of the
+ * turn's changes doesn't depend on where the base has moved since.
+ *
+ * Work the turn itself pushed to the base before its last commit is the
+ * base's by then, and reads as such: git can't tell it from anyone else's
+ * commit on the base, and a pull request from the branch wouldn't show it
+ * either, as {@link effectiveCut} reads a board run.
+ */
+export async function mergedBaseOf(cwd: string, base: string, head: string, tip: string | null): Promise<string | null> {
+  if (tip === null) return null;
+  try {
+    // A tip that already has the turn's head would read its work as none (the guard `effectiveCut` keeps for a board run).
+    if (await isAncestor(cwd, head, tip)) return null;
+    const merged = (await git(cwd, ["merge-base", head, tip])).trim();
+    if (merged === "" || (await isAncestor(cwd, merged, base))) return null;
+    return merged;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a session turn's diff starts when it merged the base in
+ * ({@link mergedBaseOf}): its start with that base commit merged into it, so
+ * the base's changes the merge brought are not read as the turn's. A start the
+ * base commit already descends from (a fast-forward) is that commit itself;
+ * otherwise git merges the two trees without touching any ref, and a merge
+ * with conflicts keeps the start, so the turn reads as more than its own work
+ * and never less.
+ */
+export async function turnDiffStart(cwd: string, base: string, mergedBase: string | null): Promise<string> {
+  if (mergedBase === null) return base;
+  try {
+    if (await isAncestor(cwd, base, mergedBase)) return mergedBase;
+    const [tree] = (await isolatedMergeTree(cwd, base, mergedBase)).split("\n");
+    return tree?.trim() || base;
+  } catch {
+    return base;
+  }
+}
+
+/**
+ * `git merge-tree --write-tree ours theirs`, run against `cwd`'s objects but
+ * none of its config, attributes or hooks, nor the person's or the system's
+ * config. A run shares its checkout's `.git` and can name a merge driver or a
+ * filter there; the merge would run that program, and its output would be the
+ * start a turn's diff is read from. Here git sees an empty repository of its
+ * own whose objects are the checkout's, so only git's built-in merge runs: a
+ * driver an in-tree `.gitattributes` names has no command, and a conflict
+ * fails the merge, as it would anyway. The merged tree is written into the
+ * checkout's objects, where the diff reads it.
+ */
+async function isolatedMergeTree(cwd: string, ours: string, theirs: string): Promise<string> {
+  const common = (await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+  const empty = await mkdtemp(join(tmpdir(), "hm-merge-tree-"));
+  const env = {
+    ...TRUE_HISTORY.env,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_COUNT: "0",
+    GIT_OBJECT_DIRECTORY: join(common, "objects"),
+  };
+  try {
+    // No template, so no hooks either.
+    await run("git", ["init", "--bare", "--quiet", "--template=", empty], { cwd: empty, timeoutMs: GIT_READ_TIMEOUT_MS, env });
+    return (
+      await run("git", [...TRUE_HISTORY.args, "merge-tree", "--write-tree", ours, theirs], {
+        cwd: empty,
+        timeoutMs: GIT_READ_TIMEOUT_MS,
+        env: { ...env, GIT_DIR: empty },
+      })
+    ).stdout;
+  } finally {
+    await rm(empty, { recursive: true, force: true });
+  }
+}
+
+/** Whether `ancestor` is in `of`'s history (or is it). Rejects when git can't read either. */
+async function isAncestor(cwd: string, ancestor: string, of: string): Promise<boolean> {
+  try {
+    await git(cwd, ["merge-base", "--is-ancestor", ancestor, of]);
+    return true;
+  } catch (error) {
+    // Exit 1 is "no"; anything else is a read that failed.
+    if ((error as { code?: unknown }).code === 1) return false;
+    throw error;
   }
 }
 
@@ -80,14 +227,24 @@ async function resolveBases(cwd: string, baseRef: string | null, baseCommit: str
  * shares the checkout's refs and config, so any named copy of the base is one
  * it could point at its own work. A record without it falls back to the named
  * copies: the remote's (`origin/<baseRef>`) and the local branch. No base, or
- * no checkout git can read, answers none, unverified.
+ * no checkout git can read, answers none, unverified. A caller passes
+ * {@link effectiveCut} as `baseCommit`, so a run that merged the moved-on base
+ * owns none of its commits.
+ *
+ * With `since`, only the commits past that one count too: a round's own. A
+ * round needs both exclusions, the base (so the base's commits it merged in
+ * aren't its work) and its start (so an earlier round's aren't), and one base
+ * argument carries only the first.
  */
 export async function readRunCommits(
   cwd: string,
   baseRef: string | null,
   baseCommit: string | null = null,
+  options: { since?: string | null } = {},
 ): Promise<RunCommits> {
-  const bases = await resolveBases(cwd, baseRef, baseCommit);
+  const resolved = await resolveBases(cwd, baseRef, baseCommit);
+  // `since` counts on its own too, as a round read always has: a record with no cut and no named copy still has its round.
+  const bases = options.since == null || baseRef === null || resolved.includes(options.since) ? resolved : [...resolved, options.since];
   if (bases.length === 0) return { count: 0, subjects: [], verified: false };
   try {
     const count = Number.parseInt((await git(cwd, ["rev-list", "--count", "HEAD", "--not", ...bases])).trim(), 10);
@@ -157,6 +314,12 @@ export interface RunDiffOptions {
    * meeting point back, and would read that earlier turn's work as its own.
    */
   exactBase?: boolean;
+  /**
+   * With `exactBase`, the commit or tree the diff starts at instead of the
+   * base ({@link turnDiffStart}). The base is still what the read is verified
+   * against.
+   */
+  from?: string;
 }
 
 /** {@link RunDiff}, as a schema: what a review's data and a changes read carry. */
@@ -208,8 +371,8 @@ const UNVERIFIED_DIFF: RunDiff = { files: [], fileCount: 0, added: 0, removed: 0
  * The commit a run's diff starts at: where `head` and the base last met, so a
  * base that moved on after the branch was cut adds nothing to the run's diff.
  */
-async function diffStart(cwd: string, head: string, bases: string[], exactBase = false): Promise<string> {
-  if (exactBase) return bases[0]!;
+async function diffStart(cwd: string, head: string, bases: string[], exactBase = false, from?: string): Promise<string> {
+  if (exactBase) return from ?? bases[0]!;
   return (await git(cwd, ["merge-base", head, ...bases])).trim();
 }
 
@@ -228,7 +391,7 @@ export async function readRunDiff(
   const bases = await resolveBases(cwd, baseRef, baseCommit);
   if (bases.length === 0) return UNVERIFIED_DIFF;
   try {
-    const start = await diffStart(cwd, head, bases, options.exactBase);
+    const start = await diffStart(cwd, head, bases, options.exactBase, options.from);
     // `-z` keeps every path exactly as it is, whatever characters it holds.
     const out = await git(cwd, ["diff", "--numstat", "--no-renames", "-z", start, head]);
     const diff: RunDiff = { files: [], fileCount: 0, added: 0, removed: 0, verified: true };
@@ -275,21 +438,17 @@ export async function readRunFilePatch(
   const bases = await resolveBases(cwd, baseRef, baseCommit);
   if (bases.length === 0) return unverified;
   try {
-    const start = await diffStart(cwd, head, bases, options.exactBase);
+    const start = await diffStart(cwd, head, bases, options.exactBase, options.from);
     let patch = "";
     let truncated = false;
     // Line by line, so a huge patch is never held whole: past the cut, lines are dropped.
-    await run("git", ["diff", "--no-renames", "--no-color", start, head, "--", `:(literal)${path}`], {
-      cwd,
-      timeoutMs: GIT_READ_TIMEOUT_MS,
-      onLine: (line) => {
-        if (truncated) return;
-        const next = patch === "" ? line : `${patch}\n${line}`;
-        if (next.length > MAX_PATCH_CHARS) {
-          truncated = true;
-          patch = next.slice(0, MAX_PATCH_CHARS);
-        } else patch = next;
-      },
+    await git(cwd, ["diff", "--no-renames", "--no-color", start, head, "--", `:(literal)${path}`], (line) => {
+      if (truncated) return;
+      const next = patch === "" ? line : `${patch}\n${line}`;
+      if (next.length > MAX_PATCH_CHARS) {
+        truncated = true;
+        patch = next.slice(0, MAX_PATCH_CHARS);
+      } else patch = next;
     });
     return { path, patch, truncated, verified: true };
   } catch (error) {

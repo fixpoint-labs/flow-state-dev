@@ -11,12 +11,10 @@
 import { describe, expect, it } from "vitest";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { askSessionOf } from "../src/lib/ask-session";
-import { inboxItems, taskActionName } from "@flow-state-dev/orchestration/inbox";
+import { inboxItems, suspensionHoldId, taskActionName } from "@flow-state-dev/orchestration/inbox";
 import { elapsed, isQueued, nothingWaitingSentence, summaryLine } from "../src/lib/tasks";
 import type { InboxAsk, InboxViewValue } from "../src/lib/inbox";
 import { itemAtRoute } from "../src/lib/inbox-list";
-import type { LoadedSnapshot } from "../src/lib/derive";
-import { inboxSection, type Ask } from "../src/lib/reads";
 import type { BoardTaskView } from "../src/lib/boards";
 import type { Worker } from "../src/lib/workers";
 
@@ -86,20 +84,6 @@ const row = (id: string, status: string, extra: Partial<BoardTaskView> = {}): Bo
   ...extra,
 });
 
-function snapshot(rows: BoardTaskView[], asks: Ask[] = [], workers: Worker[] = []): LoadedSnapshot {
-  const byHolder = new Map<string, BoardTaskView[]>();
-  for (const r of rows) byHolder.set(r.ownerSessionId, [...(byHolder.get(r.ownerSessionId) ?? []), r]);
-  const boards: LoadedSnapshot["boards"] = Object.fromEntries([...byHolder].map(([id, rs]) => [id, { ok: true, value: { refs: [rs[0]!.boardRef], rows: rs } }]));
-  return {
-    orgId: "org",
-    readAt: 0,
-    inventory: { ok: true, value: { workers } },
-    boards,
-    asks: { ok: true, value: asks },
-    inbox: inboxSection({ ok: true, value: asks }, boards, []),
-  } as unknown as LoadedSnapshot;
-}
-
 /**
  * The inbox view's answer over `tasks` and the asks no row claims, as the
  * server builds it: orchestration's list over the rows (each answered on its
@@ -145,7 +129,6 @@ describe("Tasks (BR-14, K1, K4, K8)", () => {
       { id: "eng.em", workerId: "eng.em", name: "em", team: "eng", kind: null },
       { id: "eng.idle", workerId: "eng.idle", name: "idle", team: "eng", kind: null },
     ] as unknown as Worker[];
-    const asks = [{ workerId: "eng.em", item: { suspensionId: "a1" }, since: 0 }] as unknown as Ask[];
     const tasks = [
       row("A", "in_progress", { assignee: "eng.coder" }),
       // Held on a question for you: running, and one Inbox item of its own (FIX-2131).
@@ -160,23 +143,25 @@ describe("Tasks (BR-14, K1, K4, K8)", () => {
     expect(summaryLine({ ok: true, value: viewOf(tasks, [{ suspensionId: "a1", workerId: "eng.em" }]) }, workers)).toBe("2 in flight · 2 need you · 2 on shift · 2 streams");
   });
 
-  it("an Inbox link written with a suspension id still opens the task's item that holds it", () => {
+  it("an Inbox link written with a stop's hold id opens the task's item that holds it, and a bare suspension id opens nothing", () => {
     const held = row("T", "in_progress", {
       run: { sessionId: "s_run", requestId: "req_1", attempt: 1 },
       holds: [
         {
-          id: "susp_legacy",
+          id: "susp_1",
           actor: "user",
           openedAt: 1,
-          source: { kind: "suspension", requestId: "req_1", suspensionId: "susp_legacy" },
+          source: { kind: "suspension", requestId: "req_1", suspensionId: "susp_1" },
           ask: { kind: "approval", prompt: "Ship it?" },
         },
       ],
     });
     const { items } = viewOf([held]);
-    const item = itemAtRoute(items, "susp_legacy");
+    const item = itemAtRoute(items, suspensionHoldId("req_1", "susp_1"));
     expect(item?.id).toBe(`task:${held.boardRef}:T`);
     expect(itemAtRoute(items, item!.id)).toBe(item);
+    // A suspension id is unique only within its request: alone it names no hold.
+    expect(itemAtRoute(items, "susp_1")).toBeNull();
     expect(itemAtRoute(items, "nothing")).toBeNull();
   });
 
@@ -188,7 +173,7 @@ describe("Tasks (BR-14, K1, K4, K8)", () => {
       { suspensionId: "sp_report", workerId: "error-reporter", sessionId: report },
       { suspensionId: "sp_task", workerId: "eng.coder", sessionId: "s_run" },
     ]);
-    expect(itemAtRoute(items, report)?.id).toBe("sp_report");
+    expect(itemAtRoute(items, report)?.id).toBe(suspensionHoldId("req_sp_report", "sp_report"));
     // Anything else opens what an unknown id opens: another user's report session, one whose ask was answered, a task's run.
     expect(itemAtRoute(items, "error-report~fp-fedcba9876543210")).toBeNull();
     expect(itemAtRoute(items, "s_run")).toBeNull();

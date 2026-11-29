@@ -17,7 +17,9 @@ import {
 import { type StoreRegistry } from "../../src";
 import { createInMemoryStores } from "../../src/host";
 import { resolveStores } from "../../src/routes/http-handlers";
-import { storeIdentity } from "../../src/bus/publish-writes";
+import { publishSessionOwnerRun, storeIdentity } from "../../src/bus/publish-writes";
+import { writeSessionId } from "../../src/resources/default-write-flow";
+import { ownerTopic } from "../../src/bus/owner-topic";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -330,6 +332,47 @@ describe("withChangeBus · every request and session write publishes its session
     expect(bob).toEqual([]);
   });
 
+  // FIX-2864: a client's write runs in a write session, which no listing
+  // shows (FIX-2624). A `run` on the owner's topic for it made every open
+  // session list read again for a change it could never show.
+  it("names no owner's user topic for a write session's writes, which no list of their sessions shows", async () => {
+    const { stores, bus } = wired();
+    const alice = hear(bus, { scope: "user", id: "alice", tenantId: "" });
+    const write = writeSessionId({ scope: "user", key: "schedules", writer: "fsd-default-write" }, { userId: "alice", orgId: DEFAULT_ORG_ID });
+    const own = hear(bus, sessionTopic(write));
+
+    await stores.session.set(write, session(write), "absent");
+    await stores.request.set("w1", request("w1", write), "any");
+    await tick();
+    await tick();
+    await stores.request.set("w1", request("w1", write, { status: "completed" } as never), "any");
+    await tick();
+    await tick();
+    expect(alice).toEqual([]);
+    // The write session's own topic still hears its writes.
+    expect([...new Set(own.map((n) => n.kind))].sort()).toEqual(["request", "run", "state"]);
+
+    // Under a tenant, by the namespaced storage key.
+    const t1 = hear(bus, { scope: "user", id: "alice", tenantId: "t1" });
+    await stores.session.set(`t1:${write}`, session(`t1:${write}`, { tenantId: "t1" }), "absent");
+    await stores.request.set("w2", request("w2", write, { tenantId: "t1" } as never), "any");
+    await tick();
+    await tick();
+    expect(t1).toEqual([]);
+
+    // Nor an exposed field's delta, which the execution context publishes beside the store.
+    publishSessionOwnerRun(bus, session(write));
+    await tick();
+    expect(alice).toEqual([]);
+
+    // A session a list shows still names its owner's topic, for a write and for an exposed field's delta.
+    await stores.session.set("s_listed", session("s_listed"), "absent");
+    await tick();
+    publishSessionOwnerRun(bus, session("s_listed"));
+    await tick();
+    expect(alice.map((n) => n.kind)).toEqual(["run", "run"]);
+  });
+
   // FIX-2625: a notice names what changed, from the ids the wrapper already
   // holds, so a reader of one row reads that row; items and own-session run
   // notices name nothing.
@@ -526,5 +569,36 @@ describe("withChangeBus · applied at every entry, once", () => {
     await tick();
     await tick();
     expect(heard.map((n) => n.kind)).toEqual(["request"]);
+  });
+});
+
+describe("withChangeBus · a session's delete, when another handle replaced the session", () => {
+  // Two processes over one store: this handle saw alice's session; the other
+  // deleted it and made it again for bob. Deleting it here takes bob's
+  // entries out of the reads across his sessions, so the notice must reach
+  // bob's change topic, never alice's.
+  it("publishes the owner notice for the session as stored at delete time", async () => {
+    const raw = createInMemoryStores();
+    const bus = createInMemoryBus();
+    const here = withChangeBus({ ...raw, bus });
+    // Another handle over the same data: its own objects, so its own wrapper.
+    const handle = <T extends object>(store: T): T => Object.create(store) as T;
+    const elsewhere = withChangeBus({
+      ...raw,
+      session: handle(raw.session),
+      request: handle(raw.request),
+      suspensions: handle(raw.suspensions),
+      bus: createInMemoryBus()
+    });
+    await here.session.set("s1", session("s1", { userId: "alice", flowId: "desk" }), "absent");
+    await elsewhere.session.delete("s1");
+    await elsewhere.session.set("s1", session("s1", { userId: "bob", orgId: "other", flowId: "desk" }), "absent");
+    const alice = hear(bus, ownerTopic({ userId: "alice", orgId: DEFAULT_ORG_ID, tenantId: undefined }, "desk"));
+    const bob = hear(bus, ownerTopic({ userId: "bob", orgId: "other", tenantId: undefined }, "desk"));
+    await here.session.delete("s1");
+    await tick();
+    await tick();
+    expect(alice).toEqual([]);
+    expect(bob.length).toBe(1);
   });
 });
