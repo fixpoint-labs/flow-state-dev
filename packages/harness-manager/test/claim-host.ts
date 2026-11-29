@@ -79,6 +79,9 @@ export interface HarnessStep {
   during?: (ctx: BlockContext) => Promise<unknown>;
   /** Write these files, by name, to the reply folder the prompt names (`REPLIES:`); a function writes its own. */
   replies?: Record<string, string> | ((folder: string) => void);
+  // FIX-2997.
+  /** Write these files, by path in the checkout, and commit nothing: a contained run's work. */
+  writes?: Record<string, string>;
 }
 
 /** What the stub harness saw on one call. */
@@ -104,7 +107,7 @@ function commitIn(cwd: string, count: number, tag: string): void {
   }
 }
 
-function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlock["accepts"], enforcesReadOnly: boolean) {
+function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlock["accepts"], enforcesAccess: readonly HarnessAccess[]) {
   return (feeds: HarnessFeeds): HarnessBlock =>
     Object.assign(handler({
       name: "claim-host-harness",
@@ -125,6 +128,10 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
         const sessionId = resume ?? `sess_${seen.length}`;
         await feeds.onSession(sessionId, ctx as never);
         if (step.commits !== undefined) commitIn(cwd, step.commits, `call${seen.length}`);
+        for (const [path, text] of Object.entries(step.writes ?? {})) {
+          mkdirSync(dirname(join(cwd, path)), { recursive: true });
+          writeFileSync(join(cwd, path), text);
+        }
         if (step.during !== undefined) await step.during(ctx as unknown as BlockContext);
         if (step.replies !== undefined) {
           const folder = /REPLIES: (\S+)/.exec(input.prompt)?.[1];
@@ -152,7 +159,7 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
           cost: null,
         };
       },
-    }), accepts === undefined ? {} : { accepts }, enforcesReadOnly ? { enforcesReadOnly: true } : {}) as unknown as HarnessBlock;
+    }), accepts === undefined ? {} : { accepts }, enforcesAccess.length > 0 ? { enforcesAccess } : {}) as unknown as HarnessBlock;
 }
 
 /** The claim a test puts on the manager's input, playing the entry adapter. */
@@ -168,9 +175,11 @@ export interface HostOptions {
   script?: HarnessStep[];
   /** The file types the stub harness says it takes. Default: none, as a harness that declares nothing. */
   accepts?: HarnessBlock["accepts"];
-  // FIX-2900.
-  /** Whether the stub harness declares `enforcesReadOnly`. Default `true`, as the shipped harnesses do. */
-  enforcesReadOnly?: boolean;
+  // FIX-2900, FIX-2997.
+  /** The levels the stub harness lists in `enforcesAccess`. Default all three, as the shipped harnesses do. */
+  enforcesAccess?: readonly HarnessAccess[];
+  /** The workspace host's level for every place (`localWorkspaceHost`'s `access`). Default none. */
+  access?: HarnessAccess;
   /** A harness slot in place of the scripted stub (a goal check's real harness). `seen` then records nothing. */
   harness?: (feeds: HarnessFeeds) => HarnessBlock;
   /** The mode's name, which keys its runs. Default `PHASE`. */
@@ -251,7 +260,13 @@ export function claimHost(options: HostOptions) {
 
   const seen: SeenRun[] = [];
   const answersSeen: Array<string | null | undefined> = [];
-  const host = localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 });
+  const host = localRepoWorkspaceHost({
+    root: join(dir, "checkouts"),
+    repo: sourceRepo,
+    baseRef: "main",
+    provisionTimeoutMs: 10_000,
+    ...(options.access === undefined ? {} : { access: options.access }),
+  });
   const manager = harnessManager({
     ...(options.mode === "fixed"
       ? { boardCollectionId: FIXED_BOARD, boardCollection: fixedLedger }
@@ -283,7 +298,7 @@ export function claimHost(options: HostOptions) {
     ),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
-    harness: options.harness ?? stubHarness(options.script ?? [], seen, options.accepts, options.enforcesReadOnly ?? true),
+    harness: options.harness ?? stubHarness(options.script ?? [], seen, options.accepts, options.enforcesAccess ?? ["read-only", "contained", "full"]),
     ...(options.manager ?? {}),
   } as never);
 

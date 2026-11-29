@@ -576,19 +576,20 @@ describe("a judged run that opened a pull request", () => {
   }, 60_000);
 });
 
-// FIX-2900.
+// FIX-2900, FIX-2997.
 /**
  * A message on a task whose pull request merged or closed is answered read-only:
  * the manager feeds the harness `access: "read-only"`, on that wake and on a
- * retry of it, and runs no harness that doesn't declare it can hold a run
- * there. Every other turn, an unreadable wake included, is fed `"full"`.
+ * retry of it, and runs no harness that doesn't list it can hold a run there.
+ * Every other turn, an unreadable wake included, asks `"full"`, which narrows
+ * nothing: on a place that sets no level, the harness is fed nothing.
  */
 describe("the access a coding run is fed", () => {
-  it("a first turn is fed full", async () => {
+  it("a first turn is fed nothing on a place that sets no level", async () => {
     setGh({ listed: [7], states: { 7: "open" } });
     const lab = await waitingLab();
     await run(lab);
-    expect(lab.seen.map((seen) => seen.access)).toEqual(["full"]);
+    expect(lab.seen.map((seen) => seen.access)).toEqual([undefined]);
   }, 60_000);
 
   it("merged: the run that answers a message is fed read-only", async () => {
@@ -598,7 +599,7 @@ describe("the access a coding run is fed", () => {
     setGh({ listed: [7], states: { 7: "merged" } });
     await line(lab, "Add a line to the README and push it.");
     await run(lab);
-    expect(lab.seen.map((seen) => seen.access)).toEqual(["full", "read-only"]);
+    expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, "read-only"]);
     // The run is told why it can't change anything, so it explains instead of trying.
     expect(lab.seen[1]!.prompt).toContain("read-only");
     expect((await row(lab)).status).toBe("completed");
@@ -611,26 +612,26 @@ describe("the access a coding run is fed", () => {
     setGh({ listed: [7], states: { 7: "closed" } });
     await line(lab, "closed it, why?");
     await run(lab);
-    expect(lab.seen.map((seen) => seen.access)).toEqual(["full", "read-only"]);
+    expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, "read-only"]);
   }, 60_000);
 
-  it("open: a line's run keeps full access", async () => {
+  it("open: a line's run is fed nothing, as before", async () => {
     setGh({ listed: [7], states: { 7: "open" } });
     const lab = await waitingLab();
     await run(lab);
     await line(lab, "also fix the lint");
     await run(lab);
-    expect(lab.seen.map((seen) => seen.access)).toEqual(["full", "full"]);
+    expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, undefined]);
   }, 60_000);
 
-  it("unreadable: a line's run keeps full access, as before", async () => {
+  it("unreadable: a line's run is fed nothing, as before", async () => {
     setGh({ listed: [7], states: { 7: "open" } });
     const lab = await waitingLab();
     await run(lab);
     setGh({ listed: [7], states: { 7: "merged" }, fail: true });
     await line(lab, "is it in?");
     await run(lab);
-    expect(lab.seen.map((seen) => seen.access)).toEqual(["full", "full"]);
+    expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, undefined]);
     expect((await record(lab))?.wakeNews).toBeNull();
   }, 60_000);
 
@@ -650,7 +651,7 @@ describe("the access a coding run is fed", () => {
     expect((await row(lab)).status).toBe("pending");
     await run(lab);
 
-    expect(lab.seen.map((seen) => seen.access)).toEqual(["full", "read-only", "read-only"]);
+    expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, "read-only", "read-only"]);
     // Not under "follow them": the retry shows the words under the lead that says the pull request merged.
     expect(lab.seen[2]!.prompt).toContain("Pull request #7 has merged.");
     expect(lab.seen[2]!.prompt).not.toContain("They are part of the task: follow them.");
@@ -659,9 +660,9 @@ describe("the access a coding run is fed", () => {
     expect(done.output).toMatchObject({ pullRequests: [{ number: 7, state: "merged" }] });
   }, 60_000);
 
-  it("a harness that doesn't declare enforcesReadOnly gets no run on a merged pull request, and the task completes with a note", async () => {
+  it("a harness that doesn't list read-only gets no run on a merged pull request, and the task completes with a note", async () => {
     setGh({ listed: [7], states: { 7: "open" } });
-    const lab = claimHost({ mode: "claim", enforcesReadOnly: false, manager: { awaitPullRequests: true } });
+    const lab = claimHost({ mode: "claim", enforcesAccess: [], manager: { awaitPullRequests: true } });
     await lab.seed({ ...AT, id: "t1", goal: "fix the bug", input: {} });
     await run(lab);
     setGh({ listed: [7], states: { 7: "merged" } });
@@ -676,13 +677,13 @@ describe("the access a coding run is fed", () => {
     expect(statusText(result)).toContain("start a new task");
   }, 60_000);
 
-  it("a harness that doesn't declare enforcesReadOnly still runs on an open pull request, with full access", async () => {
+  it("a harness that lists no level still runs on an open pull request, fed nothing", async () => {
     setGh({ listed: [7], states: { 7: "open" } });
-    const lab = claimHost({ mode: "claim", enforcesReadOnly: false, manager: { awaitPullRequests: true } });
+    const lab = claimHost({ mode: "claim", enforcesAccess: [], manager: { awaitPullRequests: true } });
     await lab.seed({ ...AT, id: "t1", goal: "fix the bug", input: {} });
     await run(lab);
     await line(lab, "also fix the lint");
     await run(lab);
-    expect(lab.seen.map((seen) => seen.access)).toEqual(["full", "full"]);
+    expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, undefined]);
   }, 60_000);
 });

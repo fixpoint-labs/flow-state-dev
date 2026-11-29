@@ -113,6 +113,7 @@ import {
   OBSERVED_PULL_REQUESTS,
   harnessFailureKind,
   harnessSteering,
+  narrowestAccess,
   observedPullRequestsCollection,
   refuseUnacceptedAttachments,
   type HarnessSteering,
@@ -122,6 +123,7 @@ import { requestSpendView } from "@flow-state-dev/orchestration/internal";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type {
+  HarnessAccess,
   HarnessBlock,
   HarnessFeeds,
   HarnessResolver,
@@ -154,6 +156,7 @@ import {
   type CommandCheckOptions,
 } from "./command-check";
 import { worktreesOf } from "./workspace";
+import { notHeldNote } from "./access-held";
 import { assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops, type RunStops } from "./run-stops";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
@@ -352,6 +355,12 @@ export interface HarnessSessionProvisioned {
   readonly worktree?: string;
   /** What the host's setup command came to, when this provision ran it (`WorkspacePlace.setup`). */
   readonly setup?: PlaceSetup;
+  /**
+   * How far a run in the place reaches (`WorkspacePlace.access`): the level the
+   * turn's harness is fed. Absent or `null`, the harness is fed none and keeps
+   * its own options.
+   */
+  readonly access?: HarnessAccess | null;
 }
 
 /** Where the host's sessions work. Each call is one session's, keyed on its place. */
@@ -615,6 +624,7 @@ export function harnessSessionFeeds(
   steering: HarnessSteering = harnessSteering(),
   inUse?: Map<string, LockLease>,
   attachedHeads: Map<string, string | null> = new Map(),
+  levels?: Map<string, HarnessAccess | null>,
 ): HarnessFeeds {
   return {
     onSteerable: (steer, ctx) => steering.onSteerable(steer, ctx),
@@ -683,6 +693,8 @@ export function harnessSessionFeeds(
           : {}),
       });
       const made: HarnessSessionProvisioned = typeof provisioned === "string" ? { path: provisioned } : provisioned;
+      // FIX-2997: the place's level, for this turn's `access` feed.
+      levels?.set(requestId, made.access ?? null);
       if (made.setup !== undefined) {
         await recordSetup(
           made.setup.status === "done" ? { state: "done", tail: null } : { state: "failed", tail: made.setup.tail },
@@ -752,7 +764,9 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     options.harnessLabel,
     resolveRunCap("harnessSessionFlow's turnTimeoutMs", options.turnTimeoutMs),
   );
-  const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads);
+  // FIX-2997. Each turn's place level, by request id, as its provision recorded it; gone with the turn's directory.
+  const levels = new Map<string, HarnessAccess | null>();
+  const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads, levels);
   // One working directory per turn, by request id: the turn's brief and its harness both ask
   // for it, and the workspace is set up once (a setup command runs once). A request for the
   // directory that is rejected isn't kept, so the next ask tries again. A setup command that
@@ -770,6 +784,16 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       turnCwds.set(requestId, made);
       made.catch(() => turnCwds.delete(requestId));
       return made;
+    },
+    // FIX-2997. The place's level, read once the turn's directory is provisioned. A level the
+    // harness doesn't list refuses the turn before the harness runs.
+    access: async (ctx) => {
+      await feeds.cwd!(ctx);
+      const level = narrowestAccess(levels.get(ctx.request.identity.id));
+      if (level !== undefined && agent.enforcesAccess?.includes(level) !== true) {
+        throw new Error(notHeldNote("session", level, options.harnessLabel));
+      }
+      return level;
     },
   };
   // The approval feed, its stop and the calls it held, kept per request.
@@ -933,6 +957,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       } finally {
         // The turn is done with its worktree, however it ended.
         turnCwds.delete(requestId);
+        levels.delete(requestId);
         const lease = inUse.get(requestId);
         if (lease !== undefined) {
           inUse.delete(requestId);

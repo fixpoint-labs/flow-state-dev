@@ -1,6 +1,6 @@
 /**
- * The package's stub harness and the `access` feed (FIX-2900): it declares
- * `enforcesReadOnly`, and a run fed `read-only` does nothing in its checkout,
+ * The package's stub harness and the `access` feed (FIX-2900, FIX-2997): it
+ * lists every level in `enforcesAccess`, and a run fed `read-only` does nothing in its checkout,
  * so a model-free check of a read-only turn grades what a real harness holds.
  */
 import { describe, expect, it } from "vitest";
@@ -18,9 +18,10 @@ const feeds = (access?: HarnessAccess): HarnessFeeds => ({
 });
 
 describe("the stub harness's read-only runs", () => {
-  it("declares enforcesReadOnly, and drops it when told", () => {
-    expect(harnessStub().slot(feeds()).enforcesReadOnly).toBe(true);
-    expect(harnessStub({ enforcesReadOnly: false }).slot(feeds()).enforcesReadOnly).toBeUndefined();
+  it("lists every level, and the levels it is told", () => {
+    expect(harnessStub().slot(feeds()).enforcesAccess).toEqual(["read-only", "contained", "full"]);
+    expect(harnessStub({ enforcesAccess: ["read-only"] }).slot(feeds()).enforcesAccess).toEqual(["read-only"]);
+    expect(harnessStub({ enforcesAccess: [] }).slot(feeds()).enforcesAccess).toBeUndefined();
   });
 
   it("a run fed read-only does no work in its checkout and makes no tool call; a full run does both", async () => {
