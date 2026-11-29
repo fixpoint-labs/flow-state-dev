@@ -93,6 +93,34 @@ describe("a task's popup before its own read answers", () => {
   });
 });
 
+describe("a finished coding task's result", () => {
+  const ANSWER = "## What changed\nFixed the typo.\n\n## Checks\n- passed: pnpm test — 12 tests passed";
+  const checks = [{ command: "pnpm typecheck", exitCode: 0, timedOut: false, skipped: false, durationMs: 1200, tail: "" }];
+  /** The run's review stop as its session keeps it, in request `stoppedIn`. */
+  const stop = (stoppedIn: string) => ({ id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "completed", requestId: stoppedIn, itemIndex: 0, ts: 1, data: { branch: "b", commits: 1, subjects: ["fix"], judge: null, checks } });
+  const open = (stoppedIn: string) => {
+    const task = doneRow(ANSWER, { assignee: "coder", run: { sessionId: "run_c", requestId: "q_run", attempt: 1, startedAt: 1 } });
+    const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [stop(stoppedIn)] } });
+    render(
+      <TestProvider client={server.client}>
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} coders={[]} onClose={() => {}} />
+      </TestProvider>,
+    );
+    return screen.getByRole("dialog");
+  };
+
+  it("draws the checks the harness recorded on its run as chips, before the run's own", async () => {
+    const box = await within(open("q_run")).findByRole("region", { name: "Result" });
+    await waitFor(() => expect([...box.querySelectorAll("[data-check-chip]")].map((chip) => [chip.textContent, chip.hasAttribute("data-project")])).toEqual([["pnpm typecheck", true], ["pnpm test", false]]));
+  });
+
+  it("control: never a stop from another of the task's runs", async () => {
+    const box = await within(open("q_earlier")).findByRole("region", { name: "Result" });
+    await waitFor(() => expect(box.querySelectorAll("[data-check-chip]")).toHaveLength(1));
+    expect(box.querySelector("[data-project]")).toBeNull();
+  });
+});
+
 describe("a finished task's popup shows its result once", () => {
   // The run's last message is the answer the board stored: the Result box shows it, so the feed doesn't again.
   const PLAN = "## Plan: keeping PR state from going stale\n\nPoll the pull requests every minute.";

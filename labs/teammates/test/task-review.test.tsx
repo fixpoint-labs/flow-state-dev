@@ -254,3 +254,92 @@ describe("a task's answer outside a review", () => {
     expect(teammate.container.textContent).toContain("passed: pnpm test");
   });
 });
+
+describe("a coding run's answer, drawn compact", () => {
+  const LONG = [
+    "Done. The answer cards now read as cards.",
+    "",
+    "## What changed",
+    "Compacts the run's answer.",
+    "- `labs/teammates/src/components/TaskReview.tsx`: chips for checks",
+    "",
+    "## Checks",
+    "- passed: pnpm test in labs/teammates — 478 tests passed",
+    "- not done: visual check — no browser opened",
+    "- ran it by hand once",
+    "",
+    "## Worth knowing",
+    "- `days.ts` is duplicated in both apps.",
+    "",
+    "## Next steps",
+    "Restart the dev server.",
+  ].join("\n");
+
+  it("labels its sections small, never as document headings, and keeps every line of the answer", () => {
+    const { container } = render(<RunAnswer answer={LONG} report />);
+    expect(container.querySelector("h1, h2")).toBeNull();
+    for (const label of ["What changed", "Checks", "Worth knowing"]) expect(screen.getByRole("region", { name: label })).toBeTruthy();
+    // Text around the report (a lead line, another heading) is drawn too, as compact Markdown.
+    expect(container.textContent).toContain("Done. The answer cards now read as cards.");
+    expect(container.textContent).toContain("Next steps");
+    expect(container.textContent).toContain("Restart the dev server.");
+    expect(container.textContent).not.toContain("## ");
+  });
+
+  it("draws the run's reported checks as chips, the line's detail on expand, and a line it can't read as text", () => {
+    render(<RunAnswer answer={LONG} report />);
+    const checks = screen.getByRole("region", { name: "Checks" });
+    const chips = [...checks.querySelectorAll("[data-check-chip]")];
+    expect(chips.map((chip) => chip.getAttribute("data-check-chip"))).toEqual(["passed", "not done"]);
+    expect(chips[0]!.textContent).toBe("pnpm test in labs/teammates");
+    expect(checks.textContent).not.toContain("478 tests passed");
+    fireEvent.click(chips[0]!);
+    expect(checks.querySelector("[data-check-detail]")?.textContent).toContain("478 tests passed");
+    // Without a status it isn't a check the chip could vouch for: plain text.
+    expect(checks.querySelector("[data-check-text]")?.textContent).toContain("ran it by hand once");
+  });
+
+  it("puts the checks the harness recorded first, as the authoritative ones, with their output on expand", () => {
+    const recorded = [{ command: "pnpm typecheck", exitCode: 1, timedOut: false, skipped: false, durationMs: 3100, tail: "error TS2322" }];
+    render(<RunAnswer answer={LONG} report checks={recorded} />);
+    const checks = screen.getByRole("region", { name: "Checks" });
+    const chips = [...checks.querySelectorAll("[data-check-chip]")];
+    expect(chips.map((chip) => [chip.getAttribute("data-check-chip"), chip.hasAttribute("data-project")])).toEqual([
+      ["failed", true],
+      ["passed", false],
+      ["not done", false],
+    ]);
+    // A failed recorded check opens by itself: the failure is the first thing seen.
+    expect(checks.querySelector("[data-check-detail]")?.textContent).toContain("error TS2322");
+  });
+
+  it("shows recorded checks even when the answer reported none", () => {
+    const recorded = [{ command: "pnpm test", exitCode: 0, timedOut: false, skipped: false, durationMs: 900, tail: "" }];
+    render(<RunAnswer answer="Fixed the typo in README.md." report checks={recorded} />);
+    expect(screen.getByRole("region", { name: "Checks" }).querySelector('[data-check-chip="passed"]')?.textContent).toBe("pnpm test");
+  });
+
+  it("notes what is worth knowing in a quiet callout", () => {
+    render(<RunAnswer answer={LONG} report />);
+    const notes = screen.getByRole("region", { name: "Worth knowing" });
+    expect(notes.querySelectorAll("[data-note]")).toHaveLength(1);
+    expect(notes.hasAttribute("data-callout")).toBe(true);
+  });
+
+  it("folds a long What changed behind Show more", () => {
+    const changed = ["## What changed", ...Array.from({ length: 12 }, (_, i) => `- part ${i + 1}`)].join("\n");
+    render(<RunAnswer answer={changed} report />);
+    const section = screen.getByRole("region", { name: "What changed" });
+    expect(section.querySelector("[data-folded]")).not.toBeNull();
+    fireEvent.click(within(section).getByRole("button", { name: "Show more" }));
+    expect(section.querySelector("[data-folded]")).toBeNull();
+    expect(within(section).getByRole("button", { name: "Show less" })).toBeTruthy();
+  });
+
+  it("draws an answer without the report's headings as compact Markdown", () => {
+    const { container } = render(<RunAnswer answer={"Fixed **two** things:\n\n- one\n- two"} report />);
+    const markdown = container.querySelector("[data-compact-markdown]");
+    expect(markdown?.querySelectorAll("li")).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+  });
+});

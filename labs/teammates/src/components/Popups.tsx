@@ -4,6 +4,7 @@ import { conversationLines, useSessionFeed, type ItemLine } from "@flow-state-de
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
 import type { RosterEntry, WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
 import {
   useAppClient,
   usePullRequestLinks,
@@ -262,6 +263,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const setWords = (text: string) => setDrafts((all) => ({ ...all, [popup.taskId]: text }));
   // A coding run's review leads the body; one it can't read leaves the foot with the hold's prompt.
   const review = task && waiting === "review" ? work.review : undefined;
+  // The checks the harness ran on this run, from its last review stop: only the current run's, so a retry never shows the last attempt's.
+  // The stop's hold id leads with its request (`suspensionHoldId`), so a prefix names the run it stopped in.
+  const recordedChecks = task?.run?.requestId !== undefined && work.reviewStop?.startsWith(suspensionHoldId(task.run.requestId, "")) ? (work.review?.checks ?? null) : null;
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, including waits; the live line counts only its reply.
@@ -363,7 +367,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
             Result
           </h3>
           <div data-result-answer className="flex flex-col gap-3 text-foreground">
-            {answer ? <RunAnswer answer={answer} report={coding} /> : null}
+            {answer ? <RunAnswer answer={answer} report={coding} checks={recordedChecks} /> : null}
             {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
             {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
           </div>
