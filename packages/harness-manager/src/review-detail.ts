@@ -65,6 +65,15 @@ export interface ReviewDetail {
    */
   openPullRequest?: ReviewPullRequest | null;
   /**
+   * How the run's branch tip stands against {@link openPullRequest}'s head:
+   * `pushed` when the pull request already holds the work (no push is
+   * offered: an accept settles the task, and the pull request is where it
+   * lands), `ahead` when a push adds commits, `diverged` when the pull
+   * request has commits the branch lacks (no push is offered). `null` when
+   * none is open, or it couldn't be told. Optional, as `lands` is.
+   */
+  openPullRequestTip?: ReviewPullRequestTip | null;
+  /**
    * The pull request the run's work is already on, as GitHub had it when the
    * review was asked: the one open from the branch, else a recorded one verified
    * against the checkout's repository and run branch. `null` when none is verified.
@@ -93,12 +102,15 @@ export interface ReviewPullRequest {
   url: string;
 }
 
-/** The pull request a run's work is already on, and what it lacks. */
+/** How a run's branch tip stands against the head of the pull request open from it. */
+export type ReviewPullRequestTip = "pushed" | "ahead" | "diverged";
+
+const isTip = (value: unknown): value is ReviewPullRequestTip => value === "pushed" || value === "ahead" || value === "diverged";
+
+/** The pull request a run's work is already on, and its state. Whether a push adds anything is {@link ReviewDetail.openPullRequestTip}. */
 export interface ReviewWorkPullRequest extends ReviewPullRequest {
   /** `open`, `merged` or `closed`; `null` when GitHub couldn't be asked. */
   state: "open" | "merged" | "closed" | null;
-  /** How many of the branch's commits it lacks; `null` when that couldn't be told. */
-  unpushed: number | null;
 }
 
 /** One file the run changed. `added`/`removed` are `null` for a binary file. */
@@ -172,7 +184,7 @@ function workPullRequestOf(value: unknown): ReviewWorkPullRequest | null {
   const pr = pullRequestOf(value);
   if (pr === null || !isRecord(value)) return null;
   const state = value.state === "open" || value.state === "merged" || value.state === "closed" ? value.state : null;
-  return { ...pr, state, unpushed: isCount(value.unpushed) ? value.unpushed : null };
+  return { ...pr, state };
 }
 
 /** This round's commits, or `null` when they aren't readable. */
@@ -213,6 +225,7 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
       ? data.pullRequests.map(pullRequestOf).filter((pr): pr is ReviewPullRequest => pr !== null)
       : [],
     openPullRequest: pullRequestOf(data.openPullRequest),
+    openPullRequestTip: isTip(data.openPullRequestTip) ? data.openPullRequestTip : null,
     pullRequest: workPullRequestOf(data.pullRequest),
     round: roundOf(data.round),
     files: Array.isArray(data.files) ? data.files.map(fileOf).filter((file): file is ReviewFile => file !== null) : null,

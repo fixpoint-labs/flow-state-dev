@@ -165,7 +165,7 @@ describe("the review's foot", () => {
   it("names the pull request the work is already on, with its state, and never offers to open another", () => {
     const pr = { number: 5659, url: "https://github.com/acme/widgets/pull/5659" };
     for (const state of ["open", "merged", "closed"] as const) {
-      const { unmount } = render(<Footer detail={review({ lands: ["merge"], pullRequests: [pr], openPullRequest: null, pullRequest: { ...pr, state, unpushed: 0 } })} answer={async () => {}} />);
+      const { unmount } = render(<Footer detail={review({ lands: ["merge"], pullRequests: [pr], openPullRequest: null, pullRequest: { ...pr, state } })} answer={async () => {}} />);
       const foot = screen.getByRole("region", { name: "Your review" });
       expect(within(foot).queryByRole("button", { name: /pull request|Push/ })).toBeNull();
       expect(within(foot).getByRole("link", { name: `PR #5659 · ${state}` }).getAttribute("href")).toBe(pr.url);
@@ -174,32 +174,44 @@ describe("the review's foot", () => {
     }
   });
 
-  it("offers Push update only while the branch has commits the open pull request lacks, and lands onto it", async () => {
+  it("labels the push onto the open pull request the work is on Push update, and lands onto it", async () => {
     const answer = vi.fn(async () => {});
     const pr = { number: 5661, url: "https://github.com/acme/widgets/pull/5661" };
-    const behind = render(<Footer detail={review({ pullRequests: [pr], openPullRequest: pr, pullRequest: { ...pr, state: "open", unpushed: 2 } })} answer={answer} />);
-    let foot = screen.getByRole("region", { name: "Your review" });
-    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Pushes the 2 commits PR #5661 lacks");
+    render(<Footer detail={review({ pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead", pullRequest: { ...pr, state: "open" } })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).queryByRole("button", { name: /Open pull request/ })).toBeNull();
+    expect(within(foot).getByRole("link", { name: "PR #5661 · open" }).getAttribute("href")).toBe(pr.url);
     fireEvent.click(within(foot).getByRole("button", { name: "Push update" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", land: "pull-request" });
-    behind.unmount();
-    // GitHub couldn't be asked: the push stays, since nothing says there is nothing to push.
-    const unread = render(<Footer detail={review({ pullRequests: [pr], openPullRequest: pr, pullRequest: { ...pr, state: null, unpushed: null } })} answer={answer} />);
-    expect(within(screen.getByRole("region", { name: "Your review" })).getByRole("button", { name: "Push update" })).toBeTruthy();
-    unread.unmount();
-    // Nothing the pull request lacks: nothing to push.
-    render(<Footer detail={review({ lands: ["merge"], pullRequests: [pr], openPullRequest: pr, pullRequest: { ...pr, state: "open", unpushed: 0 } })} answer={answer} />);
-    foot = screen.getByRole("region", { name: "Your review" });
-    expect(within(foot).queryByRole("button", { name: /Push|Open pull request/ })).toBeNull();
+  });
+
+  // The run pushed its branch to #5809 itself, and the foot still offered "Push to PR #5809" and "Merge locally":
+  // a push that would do nothing, with nothing saying the work was already there.
+  it("offers no push when the work is already on the open pull request: says so, links it, and settles with Accept", async () => {
+    const answer = vi.fn(async () => {});
+    const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed" })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).queryByRole("button", { name: /Push to PR/ })).toBeNull();
+    expect(within(foot).queryByRole("button", { name: /Merge locally/ })).toBeNull();
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("already on PR #5809");
+    expect(within(foot).getByRole("link", { name: "View PR #5809" }).getAttribute("href")).toBe(pr.url);
+    expect(within(foot).getByRole("button", { name: "Request changes" })).toBeTruthy();
+    fireEvent.click(within(foot).getByRole("button", { name: "Accept" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
+  });
+
+  it("says the open pull request has commits the branch lacks, rather than offer a blind push", () => {
+    const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
+    render(<Footer detail={review({ lands: [], openPullRequest: pr, openPullRequestTip: "diverged" })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).queryByRole("button", { name: /Push to PR/ })).toBeNull();
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("PR #5809 has commits");
   });
 
   it("says what the primary button does, and what is still open", () => {
-    expect(landHint("pull-request", {
-      branch: "a/b",
-      openPullRequest: { number: 41, url: "https://github.com/acme/widgets/pull/41" },
-      pullRequest: { number: 42, url: "https://github.com/acme/widgets/pull/42", state: "open", unpushed: 2 },
-    }, 0)).toBe("Pushes …/b to PR #41, already open from it; no second PR is opened.");
     expect(landHint("pull-request", { branch: "a/b" }, 1)).toBe("Opens a PR from …/b, with the goal, commits, checks and the judge's verdict as its description. 1 check is still open.");
     expect(landHint(null, { branch: null }, 0)).toBe("Completes the task; the branch stays as it is.");
   });

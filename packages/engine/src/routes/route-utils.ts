@@ -15,12 +15,12 @@ import type { OutputItem, RequestStatusEvent, RequestStreamEvent } from "@flow-s
 import { isTraceObservabilityEnabled, warnOnce, type RuntimeItem } from "@flow-state-dev/core/internal";
 import { collapseToCanonicalLog, resolveItemVisibility } from "@flow-state-dev/core/items";
 import { ValidationError, FlowError } from "../errors/flow-error";
-import type { RequestActionResult, RequestRecord, SessionRecord, SessionStore, StoreRegistry } from "../stores/types";
+import type { RequestActionResult, RequestRecord, SessionRecord, SessionStore } from "../stores/types";
 import { terminalAtMs } from "../stores/request-ended-at";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import { principalOwns, withRequestOrg } from "../context/principal";
+import { principalOwns } from "../context/principal";
 import type { SessionCreateRefusedError } from "../context/session-birth";
 import type { ResolvedPrincipal } from "../transports/types";
 import { ownerKeyAdmits } from "../resources/owner-private";
@@ -195,16 +195,14 @@ export function unknownRequestStreamResponse(
   return new Response("", { status: 200, headers: SSE_HEADERS });
 }
 
-// BP-030.
 /**
  * Whether the caller may act on `record` through a request-control route
  * (retry, continue, resume, abort). With a principal, the record must be that
  * principal's in the caller's tenant (`principalOwns`: user, organization
- * and tenant, exact). A record written before organizations were stamped
- * takes its session's organization first (`withRequestOrg`), so its
- * owner keeps it and nobody else gains it. Without a principal, nothing in the
- * app authenticates, so there is no user to compare and the tenant is the only
- * boundary.
+ * and tenant, exact, so a record with no organization is no one's; the route
+ * guard has already told its owner it needs migrating). Without one, nothing
+ * in the app authenticates, so there is no user to compare and the tenant is
+ * the only boundary.
  *
  * Another user's or another tenant's request is answered as a missing one
  * ({@link unknownRequestResponse}), and each handler asks this before any
@@ -217,14 +215,34 @@ export function unknownRequestStreamResponse(
  * handler runs, with the same answer. This is the handler's own check, and the
  * only one of the two that compares the tenant.
  */
-export async function callerReachesRequest(
-  stores: Pick<StoreRegistry, "session">,
-  record: Pick<RequestRecord, "userId" | "orgId" | "tenantId" | "sessionId" | "createdAt">,
+export function callerReachesRequest(
+  record: Pick<RequestRecord, "userId" | "orgId" | "tenantId">,
   tenantId: string | undefined,
   principal: ResolvedPrincipal | undefined
-): Promise<boolean> {
+): boolean {
   if (principal === undefined) return tenantMatches(record.tenantId, tenantId);
-  return principalOwns(await withRequestOrg(stores, record), { userId: principal.userId, orgId: principal.orgId, tenantId });
+  return principalOwns(record, { userId: principal.userId, orgId: principal.orgId, tenantId });
+}
+
+/**
+ * The `409 migration-required` for a request record stored before
+ * organizations were required, or `undefined` for one that names its
+ * organization. Each request route asks it right after
+ * {@link callerReachesRequest}: where some flow authenticates, the route guard
+ * has refused such a record already, but where nothing does the guard checks
+ * nothing, and this is the refusal. Its session's organization is never read
+ * for it: nothing says which incarnation of the session wrote it.
+ */
+export function unattributedRequestResponse(record: OrgAttributedRecord): Response | undefined {
+  return isOrgAttributed(record) ? undefined : unattributedOrgResponse();
+}
+
+/** The `409 migration-required` body for a record with no organization. */
+export function unattributedOrgResponse(): Response {
+  return jsonResponse(409, {
+    error: "migration-required",
+    message: new UnattributedOrgError("this route").message
+  });
 }
 
 /**
@@ -795,11 +813,6 @@ export function refuseUnattributedRecord(
   if (!owner.ok && owner.reason === "migration-required") {
     return jsonResponse(409, { error: "migration-required", message: owner.detail });
   }
-  if (!isOrgAttributed(record)) {
-    return jsonResponse(409, {
-      error: "migration-required",
-      message: new UnattributedOrgError("this route").message
-    });
-  }
+  if (!isOrgAttributed(record)) return unattributedOrgResponse();
   return undefined;
 }

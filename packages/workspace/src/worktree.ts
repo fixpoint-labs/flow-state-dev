@@ -349,7 +349,12 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   const branchPreexisted = await branchExists();
   let base: { ref: string; commitish: string; commit?: string; branch?: string } | undefined;
   if (!branchPreexisted) base = await request.base(left);
-  const args = base === undefined ? ["worktree", "add", "--quiet", checkout, branch] : ["worktree", "add", "--quiet", "-b", branch, checkout, base.commitish];
+  // A new branch's reflog records where it was cut, even in a bare clone, which keeps none by default:
+  // the proof that its work merged (`./merged`) counts its own commits from there.
+  const args =
+    base === undefined
+      ? ["worktree", "add", "--quiet", checkout, branch]
+      : ["-c", "core.logAllRefUpdates=always", "worktree", "add", "--quiet", "-b", branch, checkout, base.commitish];
 
   // Up before the call that creates the tree and down only once it returns,
   // so it covers exactly the window in which a kill leaves a partial tree. A

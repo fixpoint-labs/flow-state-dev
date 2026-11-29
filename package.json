@@ -34,7 +34,8 @@
     "release:snapshot": "changeset version --snapshot && pnpm release:build && changeset publish --tag canary --no-git-tag --provenance",
     "fsdev": "tsx packages/fsdev/bin/fsdev.ts",
     "goal:all": "pnpm --filter @flow-state-dev/goals goal:all",
-    "wt:prune": "node scripts/worktree.mjs prune"
+    "wt:prune": "node scripts/worktree.mjs prune",
+    "wt:preview": "tsx packages/fsdev/bin/fsdev.ts worktrees .claude/worktrees --preview --boot apps/super-app/apps.mjs --checks 'pnpm typecheck'"
   },
   "devDependencies": {
     "@changesets/cli": "^2.29.5",

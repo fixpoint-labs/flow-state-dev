@@ -15,8 +15,7 @@
  * is a machine's reaches no session but its own.
  */
 import type { ResolvedPrincipal } from "@flow-state-dev/core/types";
-import { resolveSessionStorageKey, tenantMatches } from "../stores/scope-keys";
-import type { StoreRegistry } from "../stores/types";
+import { tenantMatches } from "../stores/scope-keys";
 import { CLI_SOURCE, INTERNAL_SOURCE, TASK_SOURCE } from "../execution/transport-sources";
 
 /** Who a principal names: a person, or a machine (a schedule's gateway, the system user, a delivery). */
@@ -59,8 +58,9 @@ export type OwnedIdentity = {
 /**
  * Whether `record` is `principal`'s: the same user, the same organization and
  * the same tenant, each exact (absent equals only absent). Every principal a
- * door sets names an organization, so a record with none is no one's here; a
- * door that tolerates one (the request-id claim) normalises it before asking.
+ * door sets names an organization, so a record with none is no one's here,
+ * and nothing gives it one from elsewhere: its owner is told it needs
+ * migrating (`assertRequestOwner`).
  * The one owner comparison: the session and request routes, the view host
  * rule, the own-resolver verdict and a block's named reach all call it.
  */
@@ -79,38 +79,6 @@ export function principalOwns(
  */
 export function resolvedByMatches(resolvedBy: string | undefined, target: string | undefined): boolean {
   return resolvedBy !== undefined && target !== undefined && resolvedBy === target;
-}
-
-// FIX-2942; BP-030.
-/**
- * `record` with the organization it belongs to: its own, or, for a record
- * written before organizations were stamped, its session's. The request-id
- * claim's tolerance for those records, applied at read so the one exact owner
- * comparison (`principalOwns`) decides: an owner retrying such an id reuses
- * it, and nobody else gains it, since user and tenant still compare exactly.
- *
- * The session's organization speaks for the record only when that session is
- * the one the record was written in: the same user and tenant, and born no
- * later than the record (its `createdAt`, an in-flight entry's `startedAt`;
- * a record with neither proves nothing).
- * Deleting a session leaves its requests behind and the id can be taken
- * again, in another organization; a session born after the record may be
- * that replacement. A request written just before its session was born (an
- * action's first) is not told apart from a predecessor's, so it is not
- * normalised either. A record left unattributed is no one's: visibility
- * answers it as an unknown id, and execution refuses it as unattributed
- * (`requireAttributedOrg`, which reads the stored record, not this).
- */
-export async function withRequestOrg<
-  T extends OwnedIdentity & { sessionId?: string | null; createdAt?: number; startedAt?: number }
->(stores: Pick<StoreRegistry, "session">, record: T): Promise<T> {
-  if (record.orgId != null || record.sessionId == null) return record;
-  const session = await stores.session.get(resolveSessionStorageKey(record.sessionId, record.tenantId ?? undefined));
-  if (session?.orgId == null || session.userId !== record.userId) return record;
-  if ((session.tenantId ?? undefined) !== (record.tenantId ?? undefined)) return record;
-  const writtenAt = record.createdAt ?? record.startedAt;
-  if (writtenAt === undefined || session.createdAt > writtenAt) return record;
-  return { ...record, orgId: session.orgId };
 }
 
 // FIX-2942.

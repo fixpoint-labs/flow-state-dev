@@ -1320,7 +1320,9 @@ export interface ContentStore {
 
   /**
    * Read every content entry in a scope whose resourceKey starts with
-   * `keyPrefix`. An empty `keyPrefix` returns all keys in the scope
+   * `keyPrefix`. The match is on the start of the key string: whole path
+   * segments (`notes/shared/`) or part of a name (`notes/sh`); `/` is not
+   * special. An empty `keyPrefix` returns all keys in the scope
    * (equivalent to `getAll`). Used during context initialization to load
    * only the content a flow declares — fixed resources by exact key, and
    * collections by their pattern prefix.
@@ -1644,7 +1646,9 @@ export interface ResourceStateStore {
 
   /**
    * Read every live state entry in a scope whose resourceKey starts with
-   * `keyPrefix`, each carrying its version. An empty `keyPrefix` returns all
+   * `keyPrefix`, each carrying its version. The match is on the start of the
+   * key string: whole path segments (`notes/shared/`) or part of a name
+   * (`notes/sh`); `/` is not special. An empty `keyPrefix` returns all
    * live keys in the scope (equivalent to `getAll`). Used during context
    * initialization to load only the state a flow declares — fixed resources
    * by exact key, collections by their pattern prefix.
@@ -1731,7 +1735,74 @@ export interface ResourceStateStore {
    * scanning, with the same result.
    */
   indexes?: ResourceStateIndexes;
+
+  /**
+   * One collection's live rows across every session one owner has, a page at
+   * a time ({@link AcrossSessionsQuery}). Absent on a store built without the
+   * session store it joins to: the engine then refuses the read.
+   */
+  listAcrossSessions?(query: AcrossSessionsQuery): Promise<AcrossSessionsStoredRow[]>;
 }
+
+/**
+ * The owner a read across sessions is scoped to: the same user, tenant and
+ * organization, each exact, absent matching only absent.
+ */
+export type AcrossSessionsOwner = {
+  userId: string;
+  tenantId: string | undefined;
+  orgId: string | undefined;
+};
+
+/**
+ * One page of {@link ResourceStateStore.listAcrossSessions}: the live
+ * session-scoped rows under `keyPrefix` in every session `owner` holds (any
+ * parentage), ordered by the session's storage key, then the row's key, both
+ * in byte (code-point) order. Rows strictly after `after`, at most `limit`.
+ *
+ * A SQL store answers it in one statement joined to the sessions table on the
+ * full owner; a store that keeps records in JavaScript walks the owner's
+ * sessions. Rows are a superset: the engine checks each against the
+ * collection's pattern, the owner's per-row admission and, for an `index`
+ * filter, the declared index, after the read.
+ */
+export type AcrossSessionsQuery = {
+  owner: AcrossSessionsOwner;
+  /** The collection's storage prefix: `""` or ending in `/`. */
+  keyPrefix: string;
+  /** Only the row at this exact key in each session. */
+  key?: string;
+  /**
+   * Only rows with an entry of `value` for the stored index `index` of
+   * `collection`, plus every row of a session whose index is not built there
+   * (a store without index verbs ignores it and answers every row).
+   */
+  index?: { collection: string; index: string; value: string };
+  /** The last row of the previous page, by session storage key and row key. */
+  after?: { sessionKey: string; key: string };
+  limit: number;
+};
+
+/** One row {@link ResourceStateStore.listAcrossSessions} answers. */
+export type AcrossSessionsStoredRow = {
+  /** The session's storage key (`resolveSessionStorageKey`). */
+  sessionKey: string;
+  /**
+   * The session's owner and flow, as its record holds them, read in the same
+   * statement: what the engine's per-row admission judges, so a page costs no
+   * session read of its own.
+   */
+  session: Pick<SessionRecord, "flowKind" | "flowId" | "userId" | "orgId" | "tenantId">;
+  key: string;
+  state: JsonObject;
+  version: number;
+  /**
+   * With an `index` filter, on a store with index verbs: whether the row's
+   * session has that index built, read in the same statement. The engine
+   * builds a session's index the first time a read meets it unbuilt.
+   */
+  indexBuilt?: boolean;
+};
 
 // FIX-401; FIX-141; see FIX-401 spec.
 /**
@@ -1993,6 +2064,28 @@ export type StoreRegistry = {
    * and read routes answer `attachments_not_configured`.
    */
   blobs?: BlobStore;
+  /**
+   * How much space this registry's storage takes, measured now. Optional: a
+   * store that keeps nothing on disk (the in-memory one) or cannot measure
+   * leaves it out (so does an SQLite `:memory:` database), and so does any
+   * registry built before it existed. Read by the DevTool through the debug
+   * route `GET /api/flows/debug/storage`.
+   */
+  storageSize?: () => Promise<StorageSize>;
+};
+
+/**
+ * One reading of a store's size, as {@link StoreRegistry.storageSize} gives it.
+ * `kind` names the backend (`"sqlite"`, `"filesystem"`, `"postgres"`, or a
+ * third-party adapter's own name). `location` says what was measured, for a
+ * person to read: a file or folder path, or a database name. Never a
+ * credential.
+ */
+export type StorageSize = {
+  kind: string;
+  /** Bytes the store's files or tables take. */
+  bytes: number;
+  location?: string;
 };
 
 // FIX-406 6B.
