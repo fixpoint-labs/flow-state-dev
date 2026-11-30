@@ -81,6 +81,18 @@ describe("a coding task's popup has its buttons", () => {
     expect((within(popup).getByLabelText("Steer this task") as HTMLTextAreaElement).value).toBe("half a thought");
   });
 
+  it("tells you when the board kept your steer but no turn started for it, instead of saying it was sent", async () => {
+    // Otherwise you'd assume the teammate is acting on words nothing is running on.
+    const note = "The message was recorded on the task, but no turn could be started for it.";
+    const server = stubServer({ board: { [BOARD]: [coding("t1", "cursor")] }, answer: () => ({ ok: true, note }) });
+    const popup = await openTask(server);
+    const steer = await within(popup).findByRole("region", { name: "Steer" }, POPUP_READ);
+    fireEvent.change(within(steer).getByLabelText("Steer this task"), { target: { value: "Keep the old wording." } });
+    fireEvent.keyDown(within(steer).getByLabelText("Steer this task"), { key: "Enter" });
+    expect((await within(popup).findByTestId("task-action-note")).textContent).toBe(note);
+    expect(within(popup).queryByTestId("task-action-outcome")).toBeNull();
+  });
+
   it("offers no quick replies to a run that isn't waiting on a pull request", async () => {
     const popup = await openTask(onBoard([coding("t1", "cursor")]));
     await within(popup).findByRole("region", { name: "Steer" }, POPUP_READ);

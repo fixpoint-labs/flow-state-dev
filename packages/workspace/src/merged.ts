@@ -40,7 +40,7 @@ import { repoOf } from "./land";
 import { fetchedFile, type LeftBehind, type ListedWorktree, type WorkspaceHost } from "./local-host";
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
-import { pinFetchSettings } from "./repository";
+import { pinFetchSettings, type KeptFetchPins } from "./repository";
 import { checkRemoteShape } from "./remotes";
 import { firstLine, isAncestor, isStrictlyInside, NO_HOOKS, remoteCallConfig } from "./worktree";
 
@@ -372,7 +372,19 @@ async function readRemoteHead(
  *   branch: starting on `HEAD` then would cut from whatever is checked out.
  */
 export async function remoteDefaultBranch(root: string, repository: string, options: { timeoutMs?: number } = {}): Promise<string | undefined> {
-  const pins = pinFetchSettings(root, repository);
+  return await pinnedDefaultBranch(pinFetchSettings(root, repository), repository, options);
+}
+
+/**
+ * {@link remoteDefaultBranch}, from pins the caller already holds: a host
+ * reads the ones it pinned when it started, so nothing a run wrote to the
+ * repository's config since is pinned or asked.
+ */
+export async function pinnedDefaultBranch(
+  pins: Pick<KeptFetchPins, "remotes" | "credentialHelpers">,
+  repository: string,
+  options: { timeoutMs?: number } = {},
+): Promise<string | undefined> {
   const names = [...pins.remotes.keys()];
   const remote = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
   if (remote === undefined) return undefined;

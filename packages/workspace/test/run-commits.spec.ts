@@ -12,9 +12,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localWorkspaceHost } from "../src/index";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { effectiveCut, readRunCommits, turnDiffStart } from "../src/commits";
+import { effectiveCut, readRunCommits, turnDiffStart } from "../src/run-commits";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -266,6 +266,37 @@ describe("effectiveCut", () => {
     expect(await effectiveCut(dir, cut, tip)).toBe(tip);
   });
 
+  it("takes the base's tip for a run cut from a checkout that isn't on the base, once the base is merged in, so it reads as its pull request does", async () => {
+    // A run cut from a preview branch: the cut is a merge only the preview has,
+    // never in the base's history. Read from that cut, every commit the run
+    // brought in by merging the base counts as its own work (hundreds, where
+    // its pull request shows a handful), and the judge reads that diff too.
+    const dir = repo("local");
+    git(dir, "checkout", "-q", "-b", "feature", "main");
+    commit(dir, "a teammate's feature");
+    git(dir, "checkout", "-q", "-b", "preview", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Merge feature into preview", "feature");
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-b", "run");
+    commit(dir, "the run's change");
+    git(dir, "checkout", "-q", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Merge feature into main", "feature");
+    for (let i = 0; i < 5; i++) commit(dir, `a teammate's change ${i}`);
+    const tip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "run");
+    git(dir, "merge", "-q", "--no-edit", "-m", "Merge main into run", "main");
+    commit(dir, "the run's second change");
+
+    const base = await effectiveCut(dir, cut, tip);
+    expect(base).toBe(tip);
+    // What the pull request shows: the commits on HEAD the base doesn't have, and the diff from where they met.
+    const prCount = Number(git(dir, "rev-list", "--count", "HEAD", "--not", tip).trim());
+    const read = await readRunCommits(dir, "HEAD", base);
+    expect(read.count).toBe(prCount);
+    expect(read.subjects).not.toContain("a teammate's change 0");
+    expect(read.subjects).toEqual(expect.arrayContaining(["the run's change", "the run's second change"]));
+  });
+
   it("keeps the cut for a tip that doesn't descend from it, one git can't read, or none", async () => {
     const dir = repo("local");
     const cut = git(dir, "rev-parse", "HEAD").trim();
@@ -289,6 +320,46 @@ describe("effectiveCut", () => {
   it("answers no cut for a record with none, whatever the tip", async () => {
     const dir = repo("local");
     expect(await effectiveCut(dir, null, git(dir, "rev-parse", "HEAD").trim())).toBeNull();
+  });
+});
+
+describe("readRunCommits, with its log", () => {
+  it("names each commit newest first: sha, subject, author, when, and whether it is a merge", async () => {
+    // What a timeline draws: a merge of the base folds away, a sha copies, a time reads as "4m ago".
+    const dir = repo("local");
+    git(dir, "checkout", "-q", "-b", "run", "main");
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    commit(dir, "fix(x): the run's change");
+    git(dir, "checkout", "-q", "main");
+    commit(dir, "a teammate's change");
+    git(dir, "checkout", "-q", "run");
+    git(dir, "merge", "-q", "--no-edit", "-m", "Merge branch 'main' into run", "main");
+    commit(dir, "test: cover it");
+    const read = await readRunCommits(dir, "main", cut, { log: true });
+    // Newest first; commits made in the same second come in git's own order, so the rest are checked as a set.
+    expect(read.log?.map((entry) => entry.subject)).toEqual(read.subjects);
+    expect(read.log?.[0]?.subject).toBe("test: cover it");
+    expect(Object.fromEntries(read.log!.map((entry) => [entry.subject, entry.merge]))).toEqual({
+      "test: cover it": false,
+      "Merge branch 'main' into run": true,
+      "a teammate's change": false,
+      "fix(x): the run's change": false,
+    });
+    expect(read.log?.[0]).toMatchObject({ sha: git(dir, "rev-parse", "HEAD").trim(), author: "t" });
+    expect(Number.isNaN(Date.parse(read.log![0]!.at))).toBe(false);
+    // Asked without it, the read is what it always was.
+    expect(await readRunCommits(dir, "main", cut)).not.toHaveProperty("log");
+  });
+
+  it("logs no more commits than it names subjects for", async () => {
+    const dir = repo("local");
+    git(dir, "checkout", "-q", "-b", "run", "main");
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    for (let i = 0; i < 23; i++) commit(dir, `change ${i}`);
+    const read = await readRunCommits(dir, "main", cut, { log: true });
+    expect(read.count).toBe(23);
+    expect(read.log).toHaveLength(20);
+    expect(read.log?.[0]?.subject).toBe("change 22");
   });
 });
 
