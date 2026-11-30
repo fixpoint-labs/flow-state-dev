@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 426" role="img" aria-label="D1 of FIX-3019: where a run&#x27;s report is read out of its final message. Chosen: once, by harness-manager when the run settles, written beside the answer. Instead of: each screen reads it from the answer when it draws. It comes down to the first line: a registry review card is handed only the review stop&#x27;s data, which carries the answer cut to its first 8,000 characters, and the registry cannot import harness-manager, so only a written report reaches it. Second line: a long message keeps its report, against losing it past the cut. Third line: a published field on the output, carried by the stop and the board, against nothing stored. Locks in: report and its parts are published fields. Flips if: the registry may import harness-manager and the stop carries the uncut message."
+<svg viewBox="0 0 940 426" role="img" aria-label="D1 of FIX-3019: where a run&#x27;s report is read out of its final message. Chosen: when it is read, by harness-manager&#x27;s reviewDetail and the coding board view, from an answer whose cut keeps the report at the message&#x27;s end. Instead of: read once at settle and written as a report field beside the answer. It comes down to the first line: every card is handed a review that reviewDetail builds, and reviewDetail is in harness-manager, so it can read the report itself. Second line: both keep a long message&#x27;s report, the chosen way by cutting the answer to keep its end. Third line: nothing new is stored, against a published field to carry. Locks in: the cut keeps the end of a long message. Flips if: a card is handed raw stop data that no harness-manager reader has built."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -42,58 +42,58 @@
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Once, at settle; written beside the answer</text>
+    <text class="t-h c-code" x="228" y="112">When read, from an answer cut to keep it</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">By each screen, from the answer, when drawn</text>
+    <text class="t-h c-lost" x="592" y="112">Once, at settle; written beside the answer</text>
   </g>
 
   <g id="row-0">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">A REGISTRY CARD GETS</text>
-    <text class="t-lbl" x="32" y="169">ONLY THE STOP&#x27;S DATA</text>
+    <text class="t-lbl" x="32" y="156">EVERY CARD GETS A REVIEW</text>
+    <text class="t-lbl" x="32" y="169">THAT REVIEWDETAIL BUILT</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Draws the written report</text>
-    <text class="t-s" x="248" y="179">any app that passes the stop&#x27;s review</text>
+    <text class="t-b" x="248" y="161">reviewDetail reads the report</text>
+    <text class="t-s" x="248" y="179">in harness-manager, where the reader is</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Raw Markdown, or a fourth reader</text>
-    <text class="t-s" x="612" y="179">the registry can&#x27;t import harness-manager</text>
+    <text class="t-b" x="612" y="161">Written to be read the same way</text>
+    <text class="t-s" x="612" y="179">the stored field adds nothing a card needs</text>
   </g>
 <g id="row-1">
-    <text class="t-lbl" x="32" y="222">THE REPORT IS AT THE END;</text>
-    <text class="t-lbl" x="32" y="235">THE ANSWER KEEPS THE START</text>
+    <text class="t-lbl" x="32" y="222">THE REPORT IS AT THE END</text>
+    <text class="t-lbl" x="32" y="235">OF A LONG MESSAGE</text>
     <text class="mark plus" x="228" y="228">+</text>
-    <text class="t-b" x="248" y="227">Read from the whole message</text>
-    <text class="t-s" x="248" y="245">a long message keeps its report</text>
-    <text class="mark minus" x="592" y="228">−</text>
-    <text class="t-b" x="612" y="227">Read from the cut answer</text>
-    <text class="t-s" x="612" y="245">past 8,000 characters the report is gone</text>
+    <text class="t-b" x="248" y="227">The cut keeps the end</text>
+    <text class="t-s" x="248" y="245">one stopAnswer cut, both writers</text>
+    <text class="mark plus" x="592" y="228">+</text>
+    <text class="t-b" x="612" y="227">Read from the whole message</text>
+    <text class="t-s" x="612" y="245">before the head-only cut</text>
     <line class="row" x1="16" y1="258" x2="924" y2="258"/>
   </g>
 <g id="row-2">
     <text class="t-lbl" x="32" y="288">WHAT IS STORED</text>
-    <text class="mark minus" x="228" y="294">−</text>
-    <text class="t-b" x="248" y="293">A report field on the output</text>
-    <text class="t-s" x="248" y="311">the stop and board carry it; old ones filled</text>
-    <text class="mark plus" x="592" y="294">+</text>
-    <text class="t-b" x="612" y="293">Nothing new</text>
-    <text class="t-s" x="612" y="311">no published shape to keep</text>
+    <text class="mark plus" x="228" y="294">+</text>
+    <text class="t-b" x="248" y="293">Nothing new</text>
+    <text class="t-s" x="248" y="311">no published shape to keep</text>
+    <text class="mark minus" x="592" y="294">−</text>
+    <text class="t-b" x="612" y="293">A report field on the output</text>
+    <text class="t-s" x="612" y="311">carried by stop and board; BP-030 to change</text>
     <line class="row" x1="16" y1="324" x2="924" y2="324"/>
   </g>
 
   <g id="locks-in">
     <rect class="foot" x="16" y="336" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="357">LOCKS IN</text>
-    <text class="t-b" x="32" y="377">report and its parts are published fields</text>
-    <text class="t-s" x="32" y="395">lead, changed, checks, notes, extra; BP-030 to change</text>
+    <text class="t-b" x="32" y="377">The answer&#x27;s cut keeps a long message&#x27;s end</text>
+    <text class="t-s" x="32" y="395">the judge and the Inbox read the same cut</text>
   </g>
 
   <g id="flips-if">
     <rect class="foot" x="478" y="336" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="357">FLIPS IF</text>
-    <text class="t-b" x="494" y="377">The registry may import harness-manager</text>
-    <text class="t-s" x="494" y="395">and the stop carries the uncut message</text>
+    <text class="t-b" x="494" y="377">A card is handed raw stop data</text>
+    <text class="t-s" x="494" y="395">that no harness-manager reader built</text>
   </g>
 </svg>
