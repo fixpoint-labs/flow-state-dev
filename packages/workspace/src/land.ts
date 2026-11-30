@@ -19,8 +19,13 @@
  * - **A merge never resolves a conflict.** It runs in the person's checkout
  *   of the base branch, refuses one with uncommitted changes, and on a
  *   conflict aborts, so the checkout is as it was, and says which files.
- * - **The run's branch is never touched.** Whatever fails, its commits stay
- *   where they are, so the person can try again.
+ * - **The run's branch only ever moves forward, to the run's own commits.**
+ *   A run that switched its checkout to a branch it named and committed there
+ *   has the run's branch fast-forwarded to that commit, and that lands; one
+ *   whose branches each hold commits the other lacks is refused `off-branch`.
+ *   Whatever fails, its commits stay where they are, so the person can try again.
+ * - **A run with no commits over its base lands nothing**: refused
+ *   `no-commits` before anything is pushed or merged.
  *
  * - **A pull request goes into a branch the remote has.** When the run's base
  *   is gone from the remote (its pull request merged and the branch was
@@ -250,7 +255,7 @@ export async function existingPullRequest(
   const left = () => Math.max(1, deadline - Date.now());
   const git = async (cwd: string, args: string[]) =>
     (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS })).stdout.trim();
-  const { branch } = await branchToLand(git, target);
+  const { branch, catchUp } = await branchToLand(git, target);
   const { remote, repo } = await pullRequestPlace(git, host, target.baseRef);
   if (remote === undefined || repo === undefined) return null;
   const ghDir = scratchDir();
@@ -263,7 +268,7 @@ export async function existingPullRequest(
     const open = await openPullRequestOf(gh, branch, base, left());
     const ref = open === undefined ? null : pullRequestRefFromUrl(open.url);
     if (open === undefined || ref === null) return null;
-    const tip = open.head === undefined ? undefined : await tipAgainst(git, target.cwd, branch, open.head);
+    const tip = open.head === undefined ? undefined : await tipAgainst(git, target.cwd, catchUp?.tip ?? `refs/heads/${branch}`, open.head);
     return { url: open.url, number: ref.number, branch, ...(tip === undefined ? {} : { tip }) };
   } finally {
     try {
@@ -278,7 +283,7 @@ export async function existingPullRequest(
  * A pull request already open from the branch into its base is the
  * landing: the branch is pushed to it, and no second one is opened.
  *
- * @throws WorkspaceRefusedError `branch-gone`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
+ * @throws WorkspaceRefusedError `branch-gone`, `off-branch`, `no-commits`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
  *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `foreign-branch`, `push-failed`, `pull-request-failed`, `pull-request-gone`, `pull-request-host`,
  *   `moved-branch`, `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
  *   `merge-failed`, each saying what happened.
@@ -290,10 +295,12 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
     (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: left(), env: { ...host.env, ...env }, pass: HOST_GIT_PASS })).stdout.trim();
   const restoreGit = async (cwd: string, args: string[], env: Record<string, string> = {}) =>
     (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: { ...host.env, ...env }, pass: HOST_GIT_PASS })).stdout.trim();
-  const { branch, moved } = await branchToLand(git, target);
+  const { branch, moved, catchUp } = await branchToLand(git, target);
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
   if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
+  if (catchUp !== undefined) await moveUp(git, target, catchUp);
+  await refuseEmpty(git, target, branch);
   return request.kind === "merge"
     ? await merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }))
     : await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left);
@@ -306,10 +313,13 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
  * it named, lands from there. `moved` says which: such a branch may be
  * someone else's, which a pull request landing checks before it pushes.
  */
-async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: string; moved: boolean }> {
+async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: string; moved: boolean; catchUp?: CatchUp }> {
   const has = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
-  if (await has(`refs/heads/${target.branch}`)) return { branch: target.branch, moved: false };
   const head = await git(target.cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
+  if (await has(`refs/heads/${target.branch}`)) {
+    const catchUp = head === target.branch ? undefined : await catchUpTo(git, target, head);
+    return { branch: target.branch, moved: false, ...(catchUp === undefined ? {} : { catchUp }) };
+  }
   const base = target.baseCommit ?? undefined;
   if (head !== undefined && base !== undefined && (await has(base))) {
     const holds =
@@ -322,6 +332,72 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
     `The run's branch "${target.branch}" no longer exists, and the checkout in ${target.cwd} is ` +
       (head === undefined ? "on no branch" : `on "${head}", which holds no commits over the run's base`) +
       `, so there is nothing to land.`,
+  );
+}
+
+/** The run's branch moved forward to the commit its checkout is on: see {@link catchUpTo}. */
+interface CatchUp {
+  /** The run's branch's tip now. */
+  readonly from: string;
+  /** The checkout's HEAD commit, which holds `from` and more. */
+  readonly tip: string;
+  /** What the checkout is on, for messages: a branch's name or `a detached HEAD`. */
+  readonly on: string;
+}
+
+/**
+ * When the run's checkout is off the run's branch (the run switched to a
+ * branch of its own and committed there), the move that lands its commits on
+ * the run's branch: a fast-forward, only when HEAD holds the branch's tip and
+ * more. `undefined` when HEAD is at the branch's tip, or can't be read.
+ * A branch with commits HEAD lacks is refused `off-branch`: neither can
+ * stand for the other without dropping work.
+ */
+async function catchUpTo(git: Git, target: LandTarget, head: string | undefined): Promise<CatchUp | undefined> {
+  const rev = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => undefined);
+  const from = await rev(`refs/heads/${target.branch}`);
+  const tip = await rev("HEAD");
+  if (from === undefined || tip === undefined || from === tip) return undefined;
+  const on = head === undefined ? "a detached HEAD" : `"${head}"`;
+  if (await git(target.cwd, ["merge-base", "--is-ancestor", from, tip]).then(() => true, () => false)) return { from, tip, on };
+  throw new WorkspaceRefusedError(
+    "off-branch",
+    `The run's checkout in ${target.cwd} is on ${on}, not the run's branch "${target.branch}", and "${target.branch}" has commits ` +
+      `${on} lacks, so nothing was landed. Put all of the run's work on "${target.branch}" (merge ${on} into it there), then land again.`,
+  );
+}
+
+/**
+ * Fast-forward the run's branch to the checkout's HEAD, only from the tip it
+ * was read at, and only when no checkout has it checked out: moving a branch
+ * under a checkout would leave that checkout's files behind it.
+ */
+async function moveUp(git: Git, target: LandTarget, catchUp: CatchUp): Promise<void> {
+  const listed = await git(target.cwd, ["worktree", "list", "--porcelain"]);
+  if (listed.split("\n").includes(`branch refs/heads/${target.branch}`)) {
+    throw new WorkspaceRefusedError(
+      "off-branch",
+      `The run's checkout in ${target.cwd} is on ${catchUp.on}, not the run's branch "${target.branch}", which another checkout has checked out, ` +
+        `so it wasn't moved up to the run's commits and nothing was landed. Merge ${catchUp.on} into "${target.branch}" there, then land again.`,
+    );
+  }
+  await git(target.cwd, ["update-ref", "-m", `land: fast-forward to ${catchUp.on}`, `refs/heads/${target.branch}`, catchUp.tip, catchUp.from]);
+}
+
+/**
+ * Refuse a branch with no commits over the run's base commit, before anything
+ * is pushed or merged: a pull request of it is one GitHub refuses, and a merge
+ * of it lands nothing. Not told without a base commit.
+ */
+async function refuseEmpty(git: Git, target: LandTarget, branch: string): Promise<void> {
+  const base = target.baseCommit ?? undefined;
+  if (base === undefined) return;
+  const counted = await git(target.cwd, ["rev-list", "--count", `${base}..refs/heads/${branch}`]).catch(() => undefined);
+  if (counted === undefined || Number(counted) > 0) return;
+  throw new WorkspaceRefusedError(
+    "no-commits",
+    `The run made no commits on "${branch}", so there is nothing to land and nothing was pushed or merged. ` +
+      `If its work is on another branch, put it on "${branch}", then land again.`,
   );
 }
 
@@ -895,12 +971,13 @@ async function openPullRequestsFrom(
 }
 
 /**
- * The branch's tip against a pull request's `head` commit, read from git's
- * own objects; `undefined` when the branch can't be read. A head this
+ * The branch's tip (`rev`: the branch, or the commit a landing would move it
+ * up to) against a pull request's `head` commit, read from git's own
+ * objects; `undefined` when the branch can't be read. A head this
  * repository doesn't have is commits the tip lacks, so it is `diverged`.
  */
-async function tipAgainst(git: Git, cwd: string, branch: string, head: string): Promise<PullRequestTip | undefined> {
-  const tip = await git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`]).catch(() => undefined);
+async function tipAgainst(git: Git, cwd: string, rev: string, head: string): Promise<PullRequestTip | undefined> {
+  const tip = await git(cwd, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]).catch(() => undefined);
   if (tip === undefined) return undefined;
   if (tip === head) return "pushed";
   const known = await git(cwd, ["cat-file", "-e", `${head}^{commit}`]).then(() => true, () => false);

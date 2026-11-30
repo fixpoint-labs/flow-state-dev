@@ -1124,3 +1124,72 @@ describe("a run whose base branch is gone from the remote", () => {
     expect(await h.existingPullRequest!({ cwd: place.cwd, branch: "fsd/run-1" })).toMatchObject({ number: 9 });
   });
 });
+
+// A run with GitHub network can switch to a branch it names, commit there and even push it, leaving
+// the task's branch at its base: landing that pushed an empty branch, and GitHub refused its pull request.
+describe("landing a run that committed on a branch of its own beside the task's", () => {
+  async function runOnItsOwnBranch() {
+    const h = host();
+    const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
+    git(place.cwd, "checkout", "-q", "-b", "teammates/its-own-name");
+    writeFileSync(join(place.cwd, "change.txt"), "the run's change\n");
+    git(place.cwd, "add", "change.txt");
+    git(place.cwd, "commit", "-q", "-m", "The run's change");
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit };
+    return { h, place, target, commit: git(place.cwd, "rev-parse", "HEAD") };
+  }
+
+  it("moves the task's branch up to the commits and opens the pull request from it", async () => {
+    const { h, target, commit } = await runOnItsOwnBranch();
+
+    const landed = await h.land!(target, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(commit);
+    expect(upstream.rev("refs/heads/fsd/run-1")).toBe(commit);
+    expect(ghCalls().some((call) => call.startsWith("pr create") && call.includes("--head acme:fsd/run-1"))).toBe(true);
+    expect(landed).toMatchObject({ kind: "pull-request", branch: "fsd/run-1", url: PR_URL });
+  });
+
+  it("moves the task's branch up to the commits and merges it", async () => {
+    const { h, target, commit } = await runOnItsOwnBranch();
+
+    const landed = await h.land!(target, { kind: "merge" });
+
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(commit);
+    git(repo, "merge-base", "--is-ancestor", commit, "refs/heads/main");
+    expect(landed).toMatchObject({ kind: "merge", branch: "main", from: "fsd/run-1" });
+  });
+
+  it("refuses, naming both branches and touching neither, when the task's branch has commits the checkout's lacks", async () => {
+    const { h, place, target } = await runOnItsOwnBranch();
+    git(place.cwd, "checkout", "-q", "fsd/run-1");
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "Only on the task's branch");
+    const taskTip = git(place.cwd, "rev-parse", "HEAD");
+    git(place.cwd, "checkout", "-q", "teammates/its-own-name");
+
+    for (const request of [{ kind: "pull-request", title: "t", body: "b", gh }, { kind: "merge" }] as const) {
+      await expect(h.land!(target, request)).rejects.toMatchObject({
+        reason: "off-branch",
+        message: expect.stringMatching(/"teammates\/its-own-name".*"fsd\/run-1"/s),
+      });
+    }
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(taskTip);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(ghCalls()).toEqual([]);
+  });
+
+  it("refuses a run that made no commits, before pushing anything", async () => {
+    const h = host();
+    const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit };
+
+    for (const request of [{ kind: "pull-request", title: "t", body: "b", gh }, { kind: "merge" }] as const) {
+      await expect(h.land!(target, request)).rejects.toMatchObject({
+        reason: "no-commits",
+        message: expect.stringContaining(`The run made no commits on "fsd/run-1"`),
+      });
+    }
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(ghCalls()).toEqual([]);
+  });
+});
