@@ -60,13 +60,13 @@ function openRequest() {
   fireEvent.click(screen.getByText("respond"));
 }
 
-function toggleFor(name: string): HTMLElement {
+function toggleFor(name: string | RegExp): HTMLElement {
   // The name also shows in an open detail's header; the row is the toggle.
   const toggle = screen
     .getAllByText(name)
     .map((el) => el.closest("[aria-expanded]"))
     .find((el): el is HTMLElement => el instanceof HTMLElement);
-  if (!toggle) throw new Error(`no toggle for ${name}`);
+  if (!toggle) throw new Error(`no toggle for ${String(name)}`);
   return toggle;
 }
 
@@ -207,19 +207,10 @@ function renderHarnessTraceTab() {
   );
 }
 
-/** The item row whose preview contains `text`. */
-function itemToggle(text: string | RegExp): HTMLElement {
-  const toggle = screen.getAllByText(text)
-    .map((el) => el.closest("[aria-expanded]"))
-    .find((el): el is HTMLElement => el instanceof HTMLElement);
-  if (!toggle) throw new Error(`no item toggle for ${String(text)}`);
-  return toggle;
-}
-
 describe("Trace tab — a harness item row expands under its row", () => {
   it("opens a tool call's detail directly beneath its row, not in the rail, and closes on a second click", () => {
     renderHarnessTraceTab();
-    fireEvent.click(screen.getByText("respond"));
+    openRequest();
 
     // What was seen: clicking the row filled the rail, off-screen below the
     // session's resources, and nothing opened under the row.
@@ -228,7 +219,7 @@ describe("Trace tab — a harness item row expands under its row", () => {
     expect(within(rail).queryByText("call-1")).toBeNull();
     expect(within(rail).queryByTitle("Copy raw JSON")).toBeNull();
 
-    const toggle = itemToggle(/read_file\(/);
+    const toggle = toggleFor(/read_file\(/);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const detail = detailOf(toggle);
     expect(detail).not.toBeNull();
@@ -244,24 +235,24 @@ describe("Trace tab — a harness item row expands under its row", () => {
 
   it("keeps one detail open at a time across item and block rows", () => {
     renderHarnessTraceTab();
-    fireEvent.click(screen.getByText("respond"));
-    fireEvent.click(itemToggle(/read_file\(/));
-    fireEvent.click(itemToggle("The entry point exports app."));
+    openRequest();
+    fireEvent.click(toggleFor(/read_file\(/));
+    fireEvent.click(toggleFor("The entry point exports app."));
 
-    expect(itemToggle(/read_file\(/)).toHaveAttribute("aria-expanded", "false");
-    const reasoning = itemToggle("The entry point exports app.");
+    expect(toggleFor(/read_file\(/)).toHaveAttribute("aria-expanded", "false");
+    const reasoning = toggleFor("The entry point exports app.");
     expect(reasoning).toHaveAttribute("aria-expanded", "true");
     expect(within(detailOf(reasoning)!).getByText("The entry point exports app.")).toBeInTheDocument();
 
     fireEvent.click(toggleFor("cursor-agent"));
-    expect(itemToggle("The entry point exports app.")).toHaveAttribute("aria-expanded", "false");
+    expect(toggleFor("The entry point exports app.")).toHaveAttribute("aria-expanded", "false");
     expect(toggleFor("cursor-agent")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("toggles from the keyboard with Enter and Space", () => {
     renderHarnessTraceTab();
-    fireEvent.click(screen.getByText("respond"));
-    const toggle = itemToggle(/read_file\(/);
+    openRequest();
+    const toggle = toggleFor(/read_file\(/);
 
     fireEvent.keyDown(toggle, { key: "Enter" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");

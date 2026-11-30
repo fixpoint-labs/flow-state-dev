@@ -658,17 +658,11 @@ function TraceDividerView({ item, depth }: { item: DevtoolItem; depth: number })
  * than pushing the rest of the tree a screen away.
  */
 function InlineBlockDetail({ id, node, depth }: { id: string; node: TraceNode; depth: number }) {
+  // Aligns with the block name column, like the in/out preview.
   return (
-    <div
-      id={id}
-      className="pb-2.5 pr-[18px] pt-1 select-text"
-      // Aligns with the block name column, like the in/out preview.
-      style={{ paddingLeft: `${depth * 16 + 76}px` }}
-    >
-      <div className="max-h-[28rem] overflow-auto">
-        <BlockNodeDetail node={node} />
-      </div>
-    </div>
+    <InlineTraceDetail id={id} paddingLeft={depth * 16 + 76}>
+      <BlockNodeDetail node={node} />
+    </InlineTraceDetail>
   );
 }
 
@@ -677,16 +671,19 @@ function InlineBlockDetail({ id, node, depth }: { id: string; node: TraceNode; d
  * item from the tree, so a row still streaming keeps updating.
  */
 function InlineItemDetail({ id, item, depth }: { id: string; item: DevtoolItem; depth: number }) {
+  // Aligns with the item's preview text: row padding + indent + glyph and gap.
   return (
-    <div
-      id={id}
-      className="pb-2.5 pr-[18px] pt-1 select-text"
-      // Aligns with the item's preview text: row padding + indent + glyph and gap.
-      style={{ paddingLeft: `${depth * 16 + 30}px` }}
-    >
-      <div className="max-h-[28rem] overflow-auto">
-        <ItemDetailContent item={item} stateSnapshots={null} />
-      </div>
+    <InlineTraceDetail id={id} paddingLeft={depth * 16 + 30}>
+      <ItemDetailContent item={item} stateSnapshots={null} />
+    </InlineTraceDetail>
+  );
+}
+
+/** The shell both inline details share: indented, bounded height, selectable text. */
+function InlineTraceDetail({ id, paddingLeft, children }: { id: string; paddingLeft: number; children: React.ReactNode }) {
+  return (
+    <div id={id} className="pb-2.5 pr-[18px] pt-1 select-text" style={{ paddingLeft: `${paddingLeft}px` }}>
+      <div className="max-h-[28rem] overflow-auto">{children}</div>
     </div>
   );
 }
