@@ -14,6 +14,7 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { taskHoldSchema, taskView, type TaskHold, type TaskViewInput } from "@flow-state-dev/orchestration/inbox";
 import { taskSpendViewSchema, type TaskSpendView } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 const runLinkSchema = z.object({ sessionId: z.string(), requestId: z.string(), attempt: z.number() });
 
@@ -116,7 +117,7 @@ export function boardTaskOf(boardRef: string, ownerSessionId: string, fallbackId
     boardRef,
     ownerSessionId,
     id: text(field(stored, "id")) ?? fallbackId,
-    title: text(field(stored, "title")) ?? text(field(stored, "goal")) ?? fallbackId,
+    title: taskTitle({ title: text(field(stored, "title")), goal: text(field(stored, "goal")) }) ?? fallbackId,
     goal: text(field(stored, "goal")),
     context: text(field(stored, "context")),
     attachments: filesOf(field(stored, "attachments")),
