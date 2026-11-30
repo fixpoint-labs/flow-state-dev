@@ -108,7 +108,6 @@ import {
   commitTurn,
   readPullRequest,
   recordBranchPullRequests,
-  switchedBranch,
   WORKTREES,
   worktreeKey,
   worktreesCollection,
@@ -120,6 +119,7 @@ import {
   type WorkspaceHost,
   type WorkspacePlace,
 } from "@flow-state-dev/workspace";
+import { switchedBranch } from "@flow-state-dev/workspace/internal";
 import { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";
 import { MAX_TIMER_MS, assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops } from "./run-stops";

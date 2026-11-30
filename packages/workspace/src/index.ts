@@ -110,7 +110,6 @@ export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
-export { switchedBranch } from "./land";
 // FIX-2997: the host's commit of a turn a contained run could not make.
 export { commitTurn, type CommitTurnOptions, type TurnCommit } from "./turn-commit";
 export {
