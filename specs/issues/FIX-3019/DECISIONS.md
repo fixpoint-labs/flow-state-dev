@@ -92,6 +92,9 @@ the answer last.
   requests: `run.requestId` and its earlier attempts' requests, which the board view exposes from
   the task's `spend.requests` (deduped; the listing has no ids today). A keyed item can move to a
   later request (`groupItemsByRequest`'s note), so the filter is tested on that case.
+- **One fill helper.** Both readers fill an old record through one harness-manager export (name
+  the implementer's) that calls `runReport`, so the two fills can't drift as `wholeReport` and
+  `runReport` did.
 - **Old records: one source per reader.** The coding board view fills `report` from the run
   record's uncut `finalMessage`. `reviewDetail` has only the stop's cut `answer`; when the report
   was past the cut, `report` stays empty and the card draws the cut answer compactly, as today. A
@@ -137,6 +140,7 @@ the answer last.
 | One shared reader at draw time, nothing stored | D1. Simpler, and it was the first draft. It loses a report past 8,000 characters and leaves the registry's cards raw |
 | A fuzzier echo filter (normalized text, prefix match) | Still matches text: it misses a cut answer, each earlier round, and a run whose last item isn't its message |
 | A Teammates-only report view | Shrinks Teammates, but the registry card stays raw in three other apps and the split comes back with the next copy |
+| Keep the tail, or align the 8,000 and ~20,000 cuts | Either may still be worth doing for consistency, but neither gives a registry card a report it can draw without parsing, so neither replaces D1 |
 | Structured data on holds | An orchestration contract change; the review stop already carries the data |
 | Override Streamdown headings in the lab's theme | Changes chat messages too, where document headings are right |
 
@@ -173,3 +177,11 @@ the answer last.
   the board carries the report for a task waiting on review; D1 rests on the stop data the
   registry is handed, since the run record keeps the uncut message; the goal check grades parts
   against the fixture and gains result-first, reachable and an old-record control.
+
+## Notes from review
+
+- "Consider separating (a) persist `report` on output + stop as the hard decision from (b) extra schema fields and (c) board-list denormalization — unless waiting cards truly cannot reuse the same structured path as the open popup without (c)." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/5964#discussion_r4746521366))
+- "Trim 'Decided, not asked' — three-PR ordering, per-PR line counts, byte-identical copies, and px table are fine Notes from review fodder unless they change product direction." — cursor ([review](https://github.com/fixpoint-labs/flow-state-dev/pull/5964#pullrequestreview-6121850779))
+
+These are inputs, not instructions. Adopt, adapt, or discard; you owe no justification for
+discarding one.
