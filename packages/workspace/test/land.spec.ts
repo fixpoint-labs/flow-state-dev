@@ -1151,6 +1151,129 @@ describe("landing a run that committed on a branch of its own beside the task's"
     expect(landed).toMatchObject({ kind: "pull-request", branch: "fsd/run-1", url: PR_URL });
   });
 
+  /** Pull request 5946's key: the one the run opened from its own branch. */
+  const OWN_5946 = pullRequestKey({ host: "github.com", owner: "acme", name: "widgets", number: 5946 });
+
+  /** `gh` that lists pull request 5946 open from `branch` at `head`, and none from any other. */
+  function ghListing(branch: string, head: string) {
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\n` +
+        `if [ "$2" = "list" ] && echo "$*" | grep -q -- "--head ${branch} "; then ` +
+        `echo '[{"number":5946,"url":"https://github.com/acme/widgets/pull/5946","baseRefName":"main","isCrossRepository":false,"headRefOid":"${head}"}]'; ` +
+        `elif [ "$2" = "list" ]; then echo '[]'; else echo '${PR_URL}'; fi\n`,
+    );
+  }
+
+  // The run pushed its own branch and opened a pull request from it: that one is the landing,
+  // and a second pull request of the same commits from the task's branch is never opened.
+  it("lands on the pull request the run opened from its own branch, when it is recorded as the run's, moving and pushing nothing", async () => {
+    const { h, place, target, commit } = await runOnItsOwnBranch();
+    git(place.cwd, "push", "-q", "origin", "teammates/its-own-name");
+    ghListing("teammates/its-own-name", commit);
+
+    const landed = await h.land!({ ...target, ownPullRequests: [OWN_5946] }, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(landed).toMatchObject({ kind: "pull-request", url: "https://github.com/acme/widgets/pull/5946", number: 5946, branch: "teammates/its-own-name", existing: true });
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(place.repo!.baseCommit);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+  });
+
+  // A pull request whose head is HEAD may be someone else's the run checked out: only a recorded one is the run's.
+  it("refuses a pull request open from the checkout's branch that isn't recorded as the run's, pushing and opening nothing", async () => {
+    const { h, place, target, commit } = await runOnItsOwnBranch();
+    ghListing("teammates/its-own-name", commit);
+
+    await expect(h.land!(target, { kind: "pull-request", title: "t", body: "b", gh })).rejects.toMatchObject({
+      reason: "foreign-pull-request",
+      message: expect.stringContaining("#5946"),
+    });
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(place.repo!.baseCommit);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+  });
+
+  it("refuses a run with no commits before adopting a pull request open from its branch", async () => {
+    const h = host();
+    const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
+    git(place.cwd, "checkout", "-q", "-b", "teammates/its-own-name");
+    ghListing("teammates/its-own-name", place.repo!.baseCommit!);
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit, ownPullRequests: [OWN_5946] };
+
+    await expect(h.land!(target, { kind: "pull-request", title: "t", body: "b", gh })).rejects.toMatchObject({ reason: "no-commits" });
+    expect(ghCalls()).toEqual([]);
+  });
+
+  it("lands the task's branch when the checkout was left behind it", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "checkout", "-q", "--detach", place.repo!.baseCommit!);
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit };
+
+    const landed = await h.land!(target, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(upstream.rev("refs/heads/fsd/run-1")).toBe(commit);
+    expect(landed).toMatchObject({ kind: "pull-request", branch: "fsd/run-1" });
+  });
+
+  // Commits the run didn't make in its checkout (another branch's, checked out or detached onto) are never
+  // taken onto the task's branch: they may be someone else's, and landing pushes and merges with the person's credentials.
+  describe.each([
+    ["checked out on a branch of its own", (cwd: string) => git(cwd, "checkout", "-q", "-b", "launder", "someone/feature")],
+    ["detached onto it", (cwd: string) => git(cwd, "checkout", "-q", "--detach", "someone/feature")],
+  ])("another branch's commits, %s", (_, checkOut) => {
+    for (const request of [{ kind: "pull-request", title: "t", body: "b" }, { kind: "merge" }] as const) {
+      it(`refuses a ${request.kind}, touching neither branch and pushing nothing`, async () => {
+        const h = host();
+        const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
+        git(repo, "branch", "someone/feature", place.repo!.baseCommit!);
+        const scratch = join(tempDir("land-someone"), "wt");
+        git(repo, "worktree", "add", "-q", scratch, "someone/feature");
+        writeFileSync(join(scratch, "theirs.txt"), "someone else's work\n");
+        git(scratch, "add", "theirs.txt");
+        git(scratch, "-c", "user.name=Someone", "-c", "user.email=s@example.com", "commit", "-q", "-m", "Theirs");
+        const theirs = git(repo, "rev-parse", "refs/heads/someone/feature");
+        const main = git(repo, "rev-parse", "refs/heads/main");
+        checkOut(place.cwd);
+        const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit };
+
+        await expect(h.land!(target, request.kind === "merge" ? request : { ...request, gh })).rejects.toMatchObject({ reason: "off-branch" });
+        expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(place.repo!.baseCommit);
+        expect(git(repo, "rev-parse", "refs/heads/someone/feature")).toBe(theirs);
+        expect(git(repo, "rev-parse", "refs/heads/main")).toBe(main);
+        expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+        expect(ghCalls()).toEqual([]);
+      });
+    }
+  });
+
+  it("refuses, moving nothing, when another checkout has the task's branch checked out", async () => {
+    const { h, target } = await runOnItsOwnBranch();
+    git(repo, "worktree", "add", "-q", join(tempDir("land-other"), "wt"), "fsd/run-1");
+
+    await expect(h.land!(target, { kind: "pull-request", title: "t", body: "b", gh })).rejects.toMatchObject({ reason: "branch-checked-out" });
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(target.baseCommit);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+  });
+
+  it("puts the task's branch back when a merge is refused after it was moved up", async () => {
+    const { h, target } = await runOnItsOwnBranch();
+    writeFileSync(join(repo, "marker.txt"), "uncommitted\n");
+
+    await expect(h.land!(target, { kind: "merge" })).rejects.toMatchObject({ reason: "checkout-dirty" });
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(target.baseCommit);
+  });
+
+  it("tells the review how the commits a landing would take stand against the task's open pull request", async () => {
+    const { h, target } = await runOnItsOwnBranch();
+    ghListing("fsd/run-1", target.baseCommit!);
+    vi.stubEnv("PATH", `${join(gh, "..")}:${process.env.PATH ?? ""}`);
+
+    const found = await h.existingPullRequest!(target);
+
+    expect(found).toMatchObject({ number: 5946, branch: "fsd/run-1", tip: "ahead" });
+  });
+
   it("moves the task's branch up to the commits and merges it", async () => {
     const { h, target, commit } = await runOnItsOwnBranch();
 

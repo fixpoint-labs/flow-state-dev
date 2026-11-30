@@ -174,8 +174,13 @@ export type BoardActions = {
   get(id: string): Promise<BoardTaskRead>;
   /** Cancel a task. Resolves to the ids of the dependents the board cancelled with it. */
   cancel(id: string): Promise<string[]>;
-  /** Send words to an open task: they join its brief. Uses no try, never cancels. */
-  steer(id: string, message: string): Promise<void>;
+  /**
+   * Send words to an open task: they join its brief. Uses no try, never
+   * cancels. Resolves to the board's note when it kept the words but what
+   * should follow didn't (no turn could start for them), so the sender can be
+   * told; to `undefined` otherwise.
+   */
+  steer(id: string, message: string): Promise<string | undefined>;
   /** Release a held task: it goes back to pending. */
   release(id: string): Promise<void>;
   /** Retry a failed or cancelled task as the same task: its id, history and spend kept, one more try counted. */
@@ -258,7 +263,8 @@ export function createInboxClient(client: Client): InboxClient {
           return output.cancelled as string[];
         },
         async steer(id, message) {
-          await send("updateTask", { id, message }, "message");
+          const output = await send("updateTask", { id, message }, "message");
+          return typeof output.note === "string" ? output.note : undefined;
         },
         async release(id) {
           await send("updateTask", { id, status: "pending" }, "release");

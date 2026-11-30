@@ -163,7 +163,7 @@ import {
 import { PULL_REQUEST_EVENT } from "./pull-request-wait";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "./commits";
+import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
@@ -1162,7 +1162,7 @@ const managerStateSchema = z.object({
        * its one test of "made changes": skipped only on a verified zero.
        */
       changes: z
-        .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), verified: z.boolean() })
+        .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
         .nullable()
         .default(null),
       // FIX-2384; BP-030.
@@ -1181,7 +1181,7 @@ const managerStateSchema = z.object({
        * kept before it was read.
        */
       round: z
-        .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), verified: z.boolean() })
+        .object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()), log: z.array(runCommitEntrySchema).optional(), verified: z.boolean() })
         .nullable()
         .default(null),
       // FIX-2163.
@@ -2994,7 +2994,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           state.branch,
         ),
       );
-      const read = await host.recordCheckout({ place }, { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } });
+      // The run's base, so the row counts what the review counts (`WorkspaceHost.recordCheckout`).
+      const read = await host.recordCheckout(
+        { place, baseRef: state.filesOnly === true ? null : (state.baseBranch ?? state.baseRef) },
+        { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } },
+      );
       // A null read means the place has no row.
       return read === null ? null : worktreeKey(host.hostId(), place);
     } catch (error) {
@@ -3095,6 +3099,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Safe in this order because `acquireCheckout` needs only the path, not a
       // provisioned tree: it creates the parent directory and locks beside the
       // checkout.
+      let waited: Promise<void> | undefined;
       const lease = await acquireCheckout(
         state.workspacePath,
         `${input.taskId}#${input.attempts}`,
@@ -3105,7 +3110,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // longer record — and the wait is now long enough for that to cost a
         // replacement most of an hour.
         ctx.signal,
+        // FIX-2995. A live holder makes this wait as long as its run: the task
+        // says whose it is, not that it is still preparing.
+        (holder) => {
+          waited = notePhase(ctx, `Waiting for the worktree, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
+        },
       );
+      // Back to preparing once the wait is over, after the wait note has landed so it can't overwrite this one.
+      if (waited !== undefined) await waited.then(() => notePhase(ctx, "Preparing worktree…"));
       // **Persisted immediately, before anything that can throw.** The window
       // between taking the lock and recording how to release it is a window in
       // which a crash orphans the lock until the stale bound expires — the same
@@ -3369,7 +3381,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // This round's commits, apart from the branch's earlier ones (FIX-2782): only when the round began past the base.
         const round: RunCommits | null =
           diff !== null && state.roundStart != null && state.roundStart !== state.baseCommit
-            ? await readRunCommits(state.workspacePath, state.baseRef, await settleCut(), { since: state.roundStart })
+            ? await readRunCommits(state.workspacePath, state.baseRef, await settleCut(), { since: state.roundStart, log: true })
             : null;
         // The cut this settle read against, on every settle, so a file's patch read later reads as the review's files and the judge's did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
@@ -3380,7 +3392,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const commitsOf = (): Promise<RunCommits> =>
         state.filesOnly === true
           ? Promise.resolve({ count: 0, subjects: [], verified: true })
-          : settleCut().then((cut) => readRunCommits(state.workspacePath, state.baseRef, cut));
+          : settleCut().then((cut) => readRunCommits(state.workspacePath, state.baseRef, cut, { log: true }));
 
       // Everything the run reported goes on the row before anything is decided,
       // so a failed attempt's row is as complete as a successful one's.
@@ -4339,7 +4351,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           if (pullRequestRefFromUrl(now.url ?? "")?.url !== ref.url) return null;
           // A recorded one may be open from the branch the run switched its checkout to beside its own,
           // as a landing reads it (`switchedBranch`).
-          if (target === null && now.branch !== branch && now.branch !== (await switchedBranch({ cwd: state.workspacePath, branch }))) return null;
+          if (target === null && now.branch !== branch && now.branch !== (await switchedBranch({ cwd: state.workspacePath, branch, baseRef: state.baseRef }))) return null;
           return { number: ref.number, url: ref.url, state: now.merged ? "merged" : now.state };
         } catch {
           return target === null ? null : { number: ref.number, url: ref.url, state: null };
@@ -4349,7 +4361,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ctx.runOnce === undefined ? await readWorkPullRequest() : await ctx.runOnce(`review:work-pull-request:${state.steerSteps ?? 0}`, readWorkPullRequest);
       // This round's commits, read by `decide`; `null` when the round is the whole branch, or added
       // nothing, so the card falls back to the branch's commits rather than an empty list.
-      const thisRound = decision.round?.verified === true && decision.round.count > 0 ? { commits: decision.round.count, subjects: decision.round.subjects } : null;
+      const thisRound =
+        decision.round?.verified === true && decision.round.count > 0
+          ? { commits: decision.round.count, subjects: decision.round.subjects, ...(decision.round.log ? { log: decision.round.log } : {}) }
+          : null;
       // A landing the coding session was handed is tried again first, as the
       // person asked it the first time (FIX-2658).
       const pending = state.landing ?? null;
@@ -4401,6 +4416,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               branch: decision.output.branch,
               commits: changes?.verified === true ? changes.count : null,
               subjects: changes?.subjects ?? [],
+              // Each commit as a timeline draws it; `null` on a decision kept before commits carried one.
+              log: changes?.log ?? null,
               // Each changed file's lines, when they were read (FIX-2384); `null` when they couldn't be.
               files: decision.diff?.verified === true ? decision.diff.files : null,
               fileCount: decision.diff?.verified === true ? decision.diff.fileCount : null,
