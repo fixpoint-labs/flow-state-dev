@@ -987,6 +987,11 @@ const landedSchema = z.discriminatedUnion("kind", [
 /** A review that found the run's work already on its base. */
 type InBase = Extract<z.infer<typeof landedSchema>, { kind: "in-base" }>;
 
+/** The run's base as a person reads it: its branch's name, or "the base" when it names only `HEAD`. */
+function baseNameOf(baseRef: string | null | undefined): string {
+  return baseRef == null || baseRef === "HEAD" ? "the base" : baseRef.replace(/^refs\/heads\//, "");
+}
+
 /** How often an open review looks again at whether its work landed without it, by default. */
 const REVIEW_RECHECK_MS = 5 * 60_000;
 
@@ -4315,7 +4320,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // none), so a resume that runs this step again reads the state it started on.
       const reviewed = async (
         outcome: "accepted" | "deadline" | "revise" | "cancelled" | null,
-        landed: Landed | InBase | null = null,
+        landed: Landed | z.infer<typeof landedSchema> | null = null,
         landing: ManagerState["landing"] = null,
       ) => ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed }, landing });
 
@@ -4487,7 +4492,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ctx.emit.status(`Pull request #${looked.merged.number} was merged, so the review is settled as accepted. Nothing more lands.`, {
               transient: false,
             });
-            await reviewed("accepted");
+            // Shown as the task's landing: merged in that pull request.
+            const pr = looked.merged;
+            await reviewed("accepted", {
+              kind: "pull-request",
+              url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
+              number: pr.number,
+              branch: pr.branch ?? state.branch ?? "",
+              base: pr.base ?? baseNameOf(state.baseBranch ?? state.baseRef),
+              remote: `https://${pr.host}/${pr.repository}`,
+              existing: true,
+              state: "merged",
+            });
             return input;
           }
           if ("inBase" in looked) {
@@ -4764,7 +4780,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (host.baseTip !== undefined && state.branch != null && existsSync(cwd)) {
         const tip = await host.baseTip({ cwd, baseRef }).catch(() => undefined);
         const commit = tip === undefined ? null : await headInBase(cwd, tip);
-        if (commit !== null) return { inBase: { kind: "in-base" as const, base: baseRef == null || baseRef === "HEAD" ? "the base" : baseRef.replace(/^refs\/heads\//, ""), commit } };
+        if (commit !== null) return { inBase: { kind: "in-base" as const, base: baseNameOf(baseRef), commit } };
       }
       return { reads, open };
     };

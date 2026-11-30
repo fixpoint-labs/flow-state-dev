@@ -1762,7 +1762,8 @@ process.stdout.write(out);
       writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
       writeFileSync(pr42, "merged");
       const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
-      expect(done.output).toMatchObject({ review: "accepted" });
+      // The task shows how its work landed: merged in #42, into the run's base.
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 42, url: PR_URL, base: "main", state: "merged" } });
       expect(h.review(done)).toBeUndefined();
       expect(await h.statuses()).toContain("Pull request #42 was merged, so the review is settled as accepted. Nothing more lands.");
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
@@ -2088,7 +2089,7 @@ process.stdout.write(out);
       await h.until(h.waiting, "the review");
       writeFileSync(merged44, "");
       const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
-      expect(done.output).toMatchObject({ review: "accepted" });
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 44, url: PR_URL, state: "merged" } });
       expect(await h.statuses()).toContain("Pull request #44 was merged, so the review is settled as accepted. Nothing more lands.");
     } finally {
       await h.dispose();

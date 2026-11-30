@@ -348,6 +348,9 @@ export interface PullRequestRead {
   readonly merged: boolean;
   /** The branch its work is on. */
   readonly branch: string | null;
+  // FIX-3022.
+  /** The branch it merges into; `null` when GitHub named none. */
+  readonly base: string | null;
   /** The commit at its head when asked. */
   readonly commit: string | null;
   /** `owner/name` of the repository its head is in; another repository's for a fork's. `null` once that repository is gone. */
@@ -371,7 +374,7 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     merged?: unknown;
     merged_at?: unknown;
     head?: { ref?: unknown; sha?: unknown; repo?: { full_name?: unknown } | null };
-    base?: { repo?: { full_name?: unknown } | null };
+    base?: { ref?: unknown; repo?: { full_name?: unknown } | null };
   };
   const repo = options.repository ?? "{owner}/{repo}";
   // Named, it is passed on even when it is github.com: left to gh, a `GH_HOST` set for an Enterprise host would win.
@@ -395,6 +398,7 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     state: answer.state === "open" || answer.state === "closed" ? answer.state : null,
     merged: answer.merged === true || typeof answer.merged_at === "string",
     branch: text(answer.head?.ref),
+    base: text(answer.base?.ref),
     commit: text(answer.head?.sha),
     headRepository: text(answer.head?.repo?.full_name),
     baseRepository: text(answer.base?.repo?.full_name),

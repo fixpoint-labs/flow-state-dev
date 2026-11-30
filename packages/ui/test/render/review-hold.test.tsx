@@ -230,6 +230,16 @@ describe("a review whose host can land the work offers two labelled accepts", ()
     expect(screen.getByText(/Next: push main when you're ready\./)).toBeTruthy();
   });
 
+  // FIX-3022: work that reached the base while its review waited.
+  it("work found already on its base says it landed there, and asks for nothing next", () => {
+    render(<LandedOutcome landed={{ kind: "in-base", base: "main", commit: "c15d6f098abc0123" }} />);
+    expect(screen.getByText(/Landed on/)).toBeTruthy();
+    expect(screen.getByText("main")).toBeTruthy();
+    expect(screen.getByText("c15d6f098abc")).toBeTruthy();
+    expect(screen.queryByText(/Next:/)).toBeNull();
+    expect(screen.queryByText(/Merged into/)).toBeNull();
+  });
+
   it("a pull request that has since merged or closed says so, and asks for no review", () => {
     const pr = { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: "b", base: "main" } as const;
     render(<LandedOutcome landed={{ ...pr, state: "merged" }} />);
