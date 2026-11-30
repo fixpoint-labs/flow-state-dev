@@ -229,6 +229,14 @@ export interface ExistingPullRequest {
    * the branch couldn't be read.
    */
   readonly tip?: PullRequestTip;
+  /**
+   * Set when the pull request is open from the branch the run's checkout
+   * switched to, beside the run's own branch: a landing moves the run's
+   * branch up and pushes that instead, so it never reaches this one, and a
+   * pull-request landing would open a second. `tip` is the checkout's HEAD
+   * against its head.
+   */
+  readonly unreachable?: true;
 }
 
 /** How a run's branch tip stands against the head of the pull request open from it: see {@link ExistingPullRequest.tip}. */
@@ -241,8 +249,10 @@ export type PullRequestTip = "pushed" | "ahead" | "diverged";
  * work goes onto an open pull request is never offered a second one. The
  * same checks `landRun` makes before it pushes (the branch, the pinned
  * remote, the GitHub repository it names), then `gh pr list --head <branch>
- * --state open`. `null` when there is none, or no pull request can be opened
- * here.
+ * --state open`. With none, a run whose checkout switched to a branch it
+ * named (one a landing moves the run's branch up to) is asked about that
+ * branch too, and a pull request open from it comes back `unreachable`.
+ * `null` when there is none, or no pull request can be opened here.
  *
  * @throws when it can't be told: the branch, the base or GitHub can't be read.
  */
@@ -265,11 +275,20 @@ export async function existingPullRequest(
     const judged = checkRemoteShape(remote.url);
     // A base gone with no default to fall back on throws `base-gone`: it can't be told where a pull request would be.
     const base = "reason" in judged ? remote.base : (await baseOnRemote(host, remote, judged, left)).base;
-    const open = await openPullRequestOf(gh, branch, base, left());
+    const own = await openPullRequestOf(gh, branch, base, left());
+    // A run that switched to a branch it named may have opened its pull request from there (FIX-3021).
+    const beside = own === undefined && catchUp?.head !== undefined ? await openPullRequestOf(gh, catchUp.head, base, left()) : undefined;
+    const open = own ?? beside;
     const ref = open === undefined ? null : pullRequestRefFromUrl(open.url);
     if (open === undefined || ref === null) return null;
     const tip = open.head === undefined ? undefined : await tipAgainst(git, target.cwd, catchUp?.tip ?? `refs/heads/${branch}`, open.head);
-    return { url: open.url, number: ref.number, branch, ...(tip === undefined ? {} : { tip }) };
+    return {
+      url: open.url,
+      number: ref.number,
+      branch: beside === undefined ? branch : catchUp!.head!,
+      ...(tip === undefined ? {} : { tip }),
+      ...(beside === undefined ? {} : { unreachable: true as const }),
+    };
   } finally {
     try {
       rmSync(ghDir, { recursive: true, force: true });
@@ -343,6 +362,8 @@ interface CatchUp {
   readonly tip: string;
   /** What the checkout is on, for messages: a branch's name or `a detached HEAD`. */
   readonly on: string;
+  /** The branch the checkout is on; absent on a detached HEAD. */
+  readonly head?: string;
 }
 
 /**
@@ -359,7 +380,9 @@ async function catchUpTo(git: Git, target: LandTarget, head: string | undefined)
   const tip = await rev("HEAD");
   if (from === undefined || tip === undefined || from === tip) return undefined;
   const on = head === undefined ? "a detached HEAD" : `"${head}"`;
-  if (await git(target.cwd, ["merge-base", "--is-ancestor", from, tip]).then(() => true, () => false)) return { from, tip, on };
+  if (await git(target.cwd, ["merge-base", "--is-ancestor", from, tip]).then(() => true, () => false)) {
+    return { from, tip, on, ...(head === undefined ? {} : { head }) };
+  }
   throw new WorkspaceRefusedError(
     "off-branch",
     `The run's checkout in ${target.cwd} is on ${on}, not the run's branch "${target.branch}", and "${target.branch}" has commits ` +

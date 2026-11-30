@@ -72,6 +72,15 @@ export async function headCommit(cwd: string): Promise<string | null> {
   }
 }
 
+/** The branch `cwd`'s checkout is on, or `null` on a detached HEAD or when git can't read one there. */
+export async function currentBranch(cwd: string): Promise<string | null> {
+  try {
+    return (await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The base a run's reads start from: the base branch's tip now (`tip`, as the
  * workspace host fetched it, `WorkspaceHost.baseTip`) when it has the recorded
