@@ -1,0 +1,99 @@
+<svg viewBox="0 0 940 426" role="img" aria-label="D1 of FIX-3019: where a run&#x27;s report is read out of its final message. Chosen: once, by harness-manager when the run settles, written beside the answer. Instead of: each screen reads it from the answer when it draws. It comes down to the first line: a registry review card is handed only the review stop&#x27;s data, which carries the answer cut to its first 8,000 characters, and the registry cannot import harness-manager, so only a written report reaches it. Second line: a long message keeps its report, against losing it past the cut. Third line: a published field on the output, carried by the stop and the board, against nothing stored. Locks in: report and its parts are published fields. Flips if: the registry may import harness-manager and the stop carries the uncut message."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="426"/>
+
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Where is a run&#x27;s report read out of its final message?</text>
+  </g>
+
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">Once, at settle; written beside the answer</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">By each screen, from the answer, when drawn</text>
+  </g>
+
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">A REGISTRY CARD GETS</text>
+    <text class="t-lbl" x="32" y="169">ONLY THE STOP&#x27;S DATA</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">Draws the written report</text>
+    <text class="t-s" x="248" y="179">any app that passes the stop&#x27;s review</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Raw Markdown, or a fourth reader</text>
+    <text class="t-s" x="612" y="179">the registry can&#x27;t import harness-manager</text>
+  </g>
+<g id="row-1">
+    <text class="t-lbl" x="32" y="222">THE REPORT IS AT THE END;</text>
+    <text class="t-lbl" x="32" y="235">THE ANSWER KEEPS THE START</text>
+    <text class="mark plus" x="228" y="228">+</text>
+    <text class="t-b" x="248" y="227">Read from the whole message</text>
+    <text class="t-s" x="248" y="245">a long message keeps its report</text>
+    <text class="mark minus" x="592" y="228">−</text>
+    <text class="t-b" x="612" y="227">Read from the cut answer</text>
+    <text class="t-s" x="612" y="245">past 8,000 characters the report is gone</text>
+    <line class="row" x1="16" y1="258" x2="924" y2="258"/>
+  </g>
+<g id="row-2">
+    <text class="t-lbl" x="32" y="288">WHAT IS STORED</text>
+    <text class="mark minus" x="228" y="294">−</text>
+    <text class="t-b" x="248" y="293">A report field on the output</text>
+    <text class="t-s" x="248" y="311">the stop and board carry it; old ones filled</text>
+    <text class="mark plus" x="592" y="294">+</text>
+    <text class="t-b" x="612" y="293">Nothing new</text>
+    <text class="t-s" x="612" y="311">no published shape to keep</text>
+    <line class="row" x1="16" y1="324" x2="924" y2="324"/>
+  </g>
+
+  <g id="locks-in">
+    <rect class="foot" x="16" y="336" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="357">LOCKS IN</text>
+    <text class="t-b" x="32" y="377">report and its parts are published fields</text>
+    <text class="t-s" x="32" y="395">lead, changed, checks, notes, extra; BP-030 to change</text>
+  </g>
+
+  <g id="flips-if">
+    <rect class="foot" x="478" y="336" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="357">FLIPS IF</text>
+    <text class="t-b" x="494" y="377">The registry may import harness-manager</text>
+    <text class="t-s" x="494" y="395">and the stop carries the uncut message</text>
+  </g>
+</svg>
