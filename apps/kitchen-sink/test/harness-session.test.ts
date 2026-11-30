@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
+import { declaredProcesses, localWorkspaceHost, stopProcessGroups } from "@flow-state-dev/workspace";
 import { testFlow } from "@flow-state-dev/testing";
 import type { ClaudeCodeQueryOptions, ResolveClaudeCodeAgent } from "@flow-state-dev/claude-code";
 
@@ -79,6 +80,7 @@ afterEach(() => {
 /** The scripted Claude Code, recording what each run was handed. */
 function recorded(onRun?: (options: ClaudeCodeQueryOptions) => void) {
   const runs: ClaudeCodeQueryOptions[] = [];
+  const prompts: unknown[] = [];
   const scripted = scriptedClaudeCode();
   const resolve: ResolveClaudeCodeAgent = async (...args) => {
     const agent = await scripted(...args);
@@ -86,12 +88,13 @@ function recorded(onRun?: (options: ClaudeCodeQueryOptions) => void) {
       query: (query) => {
         const options = query.options ?? ({} as ClaudeCodeQueryOptions);
         runs.push(options);
+        prompts.push(query.prompt);
         onRun?.(options);
         return agent.query(query);
       },
     };
   };
-  return { runs, resolve };
+  return { runs, prompts, resolve };
 }
 
 type Recorder = ReturnType<typeof recorded>;
@@ -102,11 +105,12 @@ async function turn(
   sessionId: string,
   prompt: string,
   extra: Record<string, unknown> = {},
+  userId = "u",
 ) {
   return testFlow({
     flow: claudeCodeSessionFlow({ resolveClaudeAgent: recorder.resolve, approveTools: false }),
     action: "turn",
-    userId: "u",
+    userId,
     sessionId,
     input: { prompt, ...extra },
     stores,
@@ -362,7 +366,8 @@ describe("where a session works (V6)", () => {
     await turn(stores, recorder, "s-untrusted", "hello");
     const run = recorder.runs[0]!;
     expect(run.settingSources).toEqual([]);
-    expect(run.settings).toBeUndefined();
+    // Nothing from the repository loads, and hooks stay off by the package's own default.
+    expect(run.settings).toEqual({ disableAllHooks: true });
     expect((run.env as Record<string, string | undefined>).KITCHEN_SINK_NAMED_KEY).toBeUndefined();
   });
 
@@ -412,6 +417,72 @@ describe("where a session works (V6)", () => {
     const flows = await availableHarnessFlows({ "claude-code": () => claudeCodeSessionFlow({ resolveClaudeAgent: recorder.resolve, approveTools: false }) });
     expect(flows["claude-code"]).toBeUndefined();
     expect((await stores.session.get("s-kept"))?.state).toMatchObject({ binding: { confirmed: expect.stringMatching(/^scripted-/) } });
+  });
+});
+
+describe("the live checkout", () => {
+  it("is where the one user the setting names works: their edit lands in the checkout itself", async () => {
+    vi.stubEnv("KITCHEN_SINK_HARNESS_LIVE_USER", "u");
+    const worktreesBefore = git(repo, "worktree", "list", "--porcelain");
+    const recorder = recorded((options) => writeFileSync(join(options.cwd!, "live-edit.txt"), "by the run\n"));
+    try {
+      const result = await turn(createInMemoryStores(), recorder, "s-live", "edit a file");
+
+      expect(result.error).toBeUndefined();
+      expect(recorder.runs[0]!.cwd).toBe(repo);
+      expect(git(repo, "status", "--porcelain")).toContain("live-edit.txt");
+      expect(git(repo, "worktree", "list", "--porcelain")).toBe(worktreesBefore);
+    } finally {
+      rmSync(join(repo, "live-edit.txt"), { force: true });
+    }
+  });
+
+  it("gives every other user a worktree, and leaves the checkout as it was", async () => {
+    vi.stubEnv("KITCHEN_SINK_HARNESS_LIVE_USER", "u");
+    const before = git(repo, "status", "--porcelain");
+    const recorder = recorded((options) => writeFileSync(join(options.cwd!, "other-edit.txt"), "by the run\n"));
+
+    await turn(createInMemoryStores(), recorder, "s-other", "edit a file", {}, "v");
+
+    expect(recorder.runs[0]!.cwd!.startsWith(realpathSync(worktreeRoot(repo)) + sep)).toBe(true);
+    expect(git(repo, "status", "--porcelain")).toBe(before);
+  });
+
+  it("refuses while the checkout is on the preview, and runs nothing", async () => {
+    vi.stubEnv("KITCHEN_SINK_HARNESS_LIVE_USER", "u");
+    git(repo, "switch", "-q", "-c", "preview/u");
+    const recorder = recorded();
+    try {
+      const result = await turn(createInMemoryStores(), recorder, "s-live-preview", "edit a file");
+
+      expect(String((result.error as { message?: string } | undefined)?.message ?? result.error)).toContain("preview");
+      expect(recorder.runs).toEqual([]);
+    } finally {
+      git(repo, "switch", "-q", "main");
+      git(repo, "branch", "-q", "-D", "preview/u");
+    }
+  });
+});
+
+describe("the dev server the host runs in a session's worktree", () => {
+  it("is declared from the setting, started by name on the host's root, and named with its address in the next turn's brief", async () => {
+    const server = join(scratch, "server.cjs");
+    writeFileSync(server, `require("node:http").createServer((q, s) => s.end("up")).listen(Number(process.env.PORT), "127.0.0.1");`);
+    vi.stubEnv("KITCHEN_SINK_HARNESS_SERVE", `${process.execPath} ${server}`);
+    const stores = createInMemoryStores();
+    const recorder = recorded();
+    await turn(stores, recorder, "s-serve", "one");
+    const root = worktreeRoot(repo);
+    // What `fsdev worktrees <root> --serve <dir> --name dev` does: a host on the root, with what the app declared there.
+    const cli = localWorkspaceHost({ root, remotes: { allow: [] }, localRepositories: [repo], source: () => ({ kind: "refused", reason: "unused", message: "unused" }), processes: declaredProcesses(root) });
+    const running = await cli.startProcess!({ cwd: recorder.runs[0]!.cwd! }, "dev");
+    try {
+      await turn(stores, recorder, "s-serve", "two");
+
+      expect(String(recorder.prompts.at(-1))).toContain(`- \`dev\`, at http://127.0.0.1:${running.port}`);
+    } finally {
+      await stopProcessGroups([running.pid], { graceMs: 100 });
+    }
   });
 });
 

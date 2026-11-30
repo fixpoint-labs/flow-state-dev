@@ -74,6 +74,18 @@ type BoardRoute = { flowId: string; sessionId: string; action: string };
 type BoardOutput = { ok?: boolean; error?: string } & Record<string, unknown>;
 
 /**
+ * A 4xx refusal as an error carrying the route's own words (its body's
+ * `error`, else its `message`), not the transport's "Request failed (409)"; any other failure as it came.
+ */
+function refusalOf(error: unknown): unknown {
+  if (!(error instanceof ClientHttpError) || error.status < 400 || error.status >= 500) return error;
+  const body = error.body as { error?: unknown; message?: unknown } | null | undefined;
+  const said = [body?.error, body?.message].find((text): text is string => typeof text === "string" && text !== "");
+  // Still the route's refusal, status and body kept: only its message is the route's own words.
+  return new ClientHttpError(said ?? error.message, { status: error.status, body: error.body });
+}
+
+/**
  * Send one board action and read what it said back: the one routine every
  * board action and every row answer goes through. Resolves to the action's
  * output when the board said `ok: true`. Rejects with the board's own words
@@ -88,8 +100,7 @@ async function sendBoardAction(client: Client, route: BoardRoute, input: Record<
   try {
     requestId = (await flow.send(action, input, { sessionId })).id;
   } catch (error) {
-    if (error instanceof ClientHttpError && error.status >= 400 && error.status < 500) throw new Error(error.message);
-    throw error;
+    throw refusalOf(error);
   }
   let settled: RequestResult;
   try {
@@ -163,8 +174,13 @@ export type BoardActions = {
   get(id: string): Promise<BoardTaskRead>;
   /** Cancel a task. Resolves to the ids of the dependents the board cancelled with it. */
   cancel(id: string): Promise<string[]>;
-  /** Send words to an open task: they join its brief. Uses no try, never cancels. */
-  steer(id: string, message: string): Promise<void>;
+  /**
+   * Send words to an open task: they join its brief. Uses no try, never
+   * cancels. Resolves to the board's note when it kept the words but what
+   * should follow didn't (no turn could start for them), so the sender can be
+   * told; to `undefined` otherwise.
+   */
+  steer(id: string, message: string): Promise<string | undefined>;
   /** Release a held task: it goes back to pending. */
   release(id: string): Promise<void>;
   /** Retry a failed or cancelled task as the same task: its id, history and spend kept, one more try counted. */
@@ -214,7 +230,12 @@ export function createInboxClient(client: Client): InboxClient {
     const { flowId, requestId, suspensionId } = hold.source;
     if (flowId === null) throw new Error(`Inbox question "${hold.id}" names no flow`);
     const resume = resumeOf(hold.ask.kind, answer);
-    await client.flow(flowId).request(requestId).answer({ suspensionId, ...resume });
+    // A refusal (the round already answered, say) rejects with the route's own words.
+    try {
+      await client.flow(flowId).request(requestId).answer({ suspensionId, ...resume });
+    } catch (error) {
+      throw refusalOf(error);
+    }
   };
   return {
     answerOne,
@@ -242,7 +263,8 @@ export function createInboxClient(client: Client): InboxClient {
           return output.cancelled as string[];
         },
         async steer(id, message) {
-          await send("updateTask", { id, message }, "message");
+          const output = await send("updateTask", { id, message }, "message");
+          return typeof output.note === "string" ? output.note : undefined;
         },
         async release(id) {
           await send("updateTask", { id, status: "pending" }, "release");

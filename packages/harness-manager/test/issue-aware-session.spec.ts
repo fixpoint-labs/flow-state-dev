@@ -16,6 +16,7 @@
  *   - containment checked on the path alone: a linked spec reads a file
  *     outside the checkout into the prompt.
  */
+import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,7 +32,6 @@ import {
   harnessSessionFlow,
   readIssueSpecSection,
   ISSUE_SPEC_MAX_BYTES,
-  type HarnessSessionFeeds,
   type HarnessSessionFlowOptions,
   type HarnessSessionPlace,
   type HarnessSessionWorkspace,
@@ -66,7 +66,7 @@ function specWorkspace(): HarnessSessionWorkspace & { places: HarnessSessionPlac
 
 /** A harness that records each prompt and confirms a conversation, as a real one does on its first turn. */
 function recordingAgent(prompts: string[]) {
-  return (feeds: HarnessSessionFeeds) =>
+  return (feeds: HarnessFeeds) =>
     handler({
       name: "recording-harness",
       inputSchema: z.object({ prompt: z.string() }),
@@ -130,7 +130,7 @@ describe("a session born with its issue", () => {
   it("hands the workspace the issue on the session's place, so a host can name the branch after it", async () => {
     const workspace = specWorkspace();
     await turn(createInMemoryStores(), { workspace, agent: recordingAgent([]) }, "s-2", "Go.", { model: "m", issue: ISSUE });
-    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-2", issue: ISSUE });
+    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-2", userId: "u", issue: ISSUE });
   });
 
   it("gets no spec when the host leaves the brief off", async () => {
@@ -154,7 +154,7 @@ describe("a session born with its issue", () => {
     const workspace = specWorkspace();
     await turn(createInMemoryStores(), { workspace, agent: recordingAgent(prompts), issueSpec: true }, "s-4", "Go.", { model: "m" });
     expect(prompts).toEqual(["Go."]);
-    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-4" });
+    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-4", userId: "u" });
   });
 });
 

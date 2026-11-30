@@ -19,19 +19,19 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testBlock } from "@flow-state-dev/testing";
-import type { BlockDefinition } from "@flow-state-dev/core/types";
+import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { defineFlow, defineResourceCollection, generator } from "@flow-state-dev/core";
 import { z, type ZodType } from "zod";
 import {
   createClaudeCodeWorkspaceCapability,
-  claudeCodeContainmentSandbox,
   discoverMountsForTest,
-  RELOCATION_TOOLS,
 } from "../../src/sdk/workspace";
+import { claudeCodeContainmentSandbox, RELOCATION_TOOLS } from "../../src/sdk/access";
 import { CLAUDE_CODE_WORKSPACE_OUTCOMES } from "../../src/sdk/workspace-collections";
 import {
   claimKey,
   collectionIdFor,
+  hashContent,
   principalFromContext,
   sharedClaimRegistry,
 } from "@flow-state-dev/workspace";
@@ -124,7 +124,7 @@ describe("what auto-discovery will and will not mount", () => {
       resources,
       session: { identity: { id: "s1" } },
       request: { identity: { id: "r1" } },
-    } as never).map((m) => m.prefix);
+    }).map((m) => m.prefix);
 
   const ordinary = {
     pattern: "artifacts/**",
@@ -220,7 +220,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     const options = spy.mock.calls[0][0].options;
     const expected = join(base, "run-1");
     expect(options?.cwd).toBe(expected);
-    expect(options?.sandbox).toEqual(claudeCodeContainmentSandbox(expected));
+    expect(options?.sandbox).toEqual({ ...claudeCodeContainmentSandbox(expected), failIfUnavailable: true });
     // Once. Not once per reader.
     expect(calls).toBe(1);
     expect(existsSync(expected)).toBe(true);
@@ -252,7 +252,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     const options = spy.mock.calls[0][0].options;
     const physical = realpathSync(real);
     expect(options?.cwd).toBe(physical);
-    expect(options?.sandbox).toEqual(claudeCodeContainmentSandbox(physical));
+    expect(options?.sandbox).toEqual({ ...claudeCodeContainmentSandbox(physical), failIfUnavailable: true });
 
     discard(base);
   });
@@ -487,25 +487,29 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     discard(base);
   });
 
-  it("lets a caller's own setting win over the containment default", async () => {
-    // Containment is a default, not a lock: a deployment that trusts its
-    // workspace has to be able to say so without giving up the projection.
+  it("keeps a contained run contained over a caller's own settings and sandbox", async () => {
+    // The level is a lock, not a default: an option a caller passes never
+    // widens a contained run. A deployment that trusts its workspace says so
+    // with `access: "full"`, and keeps the projection.
     const base = scratch();
     const spy = vi.fn();
     const cap = createClaudeCodeWorkspaceCapability({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       settingSources: ["user"],
+      sandbox: { enabled: true, filesystem: { allowWrite: ["/"] } },
     });
 
     await testBlock(toolOf(cap), { input: { prompt: "go" } });
 
-    expect(spy.mock.calls[0][0].options?.settingSources).toEqual(["user"]);
+    const options = spy.mock.calls[0][0].options;
+    expect(options?.settingSources).toEqual([]);
+    expect(options?.sandbox).toEqual({ ...claudeCodeContainmentSandbox(realpathSync(base)), failIfUnavailable: true });
 
     discard(base);
   });
 
-  it("applies no containment at all when it is turned off", async () => {
+  it("applies no containment at all on a full run", async () => {
     // BP-035's off state, and both halves of it: leaving either one on would
     // be a partial boundary nobody asked for.
     const base = scratch();
@@ -513,7 +517,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     const cap = createClaudeCodeWorkspaceCapability({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
-      contain: false,
+      access: "full",
     });
 
     await testBlock(toolOf(cap), { input: { prompt: "go" } });
@@ -527,6 +531,55 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     expect(options.cwd).toBe(base);
 
     discard(base);
+  });
+
+  it.each([
+    { recordsOutcomes: true, expected: "records the hydrated, stored and local hashes" },
+    { recordsOutcomes: false, expected: "names the missing outcomes collection" },
+  ])("$expected when both writers edit the same file", async ({ recordsOutcomes }) => {
+    const base = scratch();
+    const cap = createClaudeCodeWorkspaceCapability({
+      root: async (ctx) => {
+        // Seed the file before hydrate records its baseline.
+        const artifacts = ctx.resources.artifacts;
+        if (artifacts == null || !("getOrCreate" in artifacts)) throw new Error("Missing artifacts collection");
+        const shared = await artifacts.getOrCreate("shared.md");
+        await shared.writeContent("original");
+        return base;
+      },
+      resolveClaudeAgent: (ctx) => ({
+        query: async function* () {
+          const shared = await ctx.resources.artifacts.get("shared.md");
+          await shared.writeContent("stored edit");
+          writeFileSync(join(base, "artifacts", "shared.md"), "local edit");
+          yield RESULT_OK;
+        },
+      }),
+    });
+
+    try {
+      const flow = recordsOutcomes
+        ? flowWith(cap)
+        : defineFlow({ kind: "without-outcomes", actions: {}, resources: { artifacts: artifactsCollection } })();
+      const result = await testBlock(toolOf(cap), { input: { prompt: "go" }, flow });
+      if (!recordsOutcomes) {
+        expect(result.error?.message).toContain(`The flow must declare the "${CLAUDE_CODE_WORKSPACE_OUTCOMES}" collection`);
+        return;
+      }
+      expect(result.error).toBeFalsy();
+      const log = result.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES] as ResourceCollectionRef;
+      const outcomes = await log.list();
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0]!.state).toMatchObject({
+        kind: "conflict",
+        path: "artifacts/shared.md",
+        base: hashContent("original"),
+        theirs: hashContent("stored edit"),
+        ours: hashContent("local edit"),
+      });
+    } finally {
+      discard(base);
+    }
   });
 
   it("stands off a path another run is holding, and records which one", async () => {
@@ -571,8 +624,13 @@ describe("createClaudeCodeWorkspaceCapability", () => {
       // is to stop two runs sharing it, which needs its name.
       const rows = await result.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES]!.list();
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.state.kind).toBe("contested");
-      expect(rows[0]!.state.path).toBe("artifacts/shared.md");
+      expect(rows[0]!.state).toMatchObject({
+        kind: "contested",
+        path: "artifacts/shared.md",
+        base: null,
+        theirs: null,
+        ours: null,
+      });
     } finally {
       sharedClaimRegistry.releaseAll(otherRun);
       discard(base);

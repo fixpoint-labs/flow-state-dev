@@ -7,7 +7,7 @@ Legend: **[page]** the page states it. **[ref]** belongs on `reference/harness-r
 Abbreviations:
 
 - `hk` = `packages/harness-manager/src/kit/harnesses-kit.ts` · `cf` = `packages/harness-manager/src/kit/coder-flow.ts` · `ki` = `packages/harness-manager/src/kit/index.ts`
-- `hn` = `packages/harness-manager/src/harness.ts` · `rd` = `packages/harness-manager/src/readiness.ts` · `rr` = `packages/harness-manager/src/run-record.ts` · `rc` = `packages/harness-manager/src/run-changes.ts` · `cm` = `packages/harness-manager/src/commits.ts` · `ws` = `packages/harness-manager/src/workspace.ts` · `gj` = `packages/harness-manager/src/goal-judge.ts` · `cb` = `packages/harness-manager/src/coding-brief.ts` · `br` = `packages/harness-manager/src/browser.ts` · `rw` = `packages/harness-manager/src/recorded-work.ts` · `rv` = `packages/harness-manager/src/review-detail.ts` · `mg` = `packages/harness-manager/src/manager.ts` · `ix` = `packages/harness-manager/src/index.ts`
+- `hn` = `packages/harness-manager/src/harness.ts` · `rd` = `packages/harness-manager/src/readiness.ts` · `rr` = `packages/harness-manager/src/run-record.ts` · `rc` = `packages/harness-manager/src/run-changes.ts` · `cm` = `packages/workspace/src/run-commits.ts` · `ws` = `packages/harness-manager/src/workspace.ts` · `gj` = `packages/harness-manager/src/goal-judge.ts` · `cb` = `packages/harness-manager/src/coding-brief.ts` · `br` = `packages/harness-manager/src/browser.ts` · `rw` = `packages/harness-manager/src/recorded-work.ts` · `rv` = `packages/harness-manager/src/review-detail.ts` · `mg` = `packages/harness-manager/src/manager.ts` · `ix` = `packages/harness-manager/src/index.ts`
 - `kt` = `packages/harness-manager/test/harnesses-kit.spec.ts` · `cp` = `packages/harness-manager/test/coding-phase.spec.ts` · `rn` = `packages/harness-manager/test/root-imports-no-workforce.spec.ts` · `rt` = `packages/harness-manager/test/review-changes.spec.ts` · `at` = `packages/harness-manager/test/await-pull-requests.spec.ts`
 - `hm` = `apps/docs/docs/orchestration/harness-manager.md` · `pj` = `apps/docs/docs/workforce/projects.md` · `rm` = `packages/harness-manager/README.md`
 - `cck` = `packages/claude-code/src/sdk/kit.ts` · `cx` = `packages/codex/src/harness.ts` · `cu` = `packages/cursor/src/harness.ts`
@@ -86,7 +86,7 @@ Config is the kit's own object. It is strict: an unknown key is refused. `hk:46-
 |---|---|---|---|
 | `workspace` | The workspace host a run works in, from `@flow-state-dev/workspace` (`localWorkspaceHost(...)`). Required. | none | `hk:48-50`; `cf:74-75` |
 | `defaultHarness` | The harness a worker whose file names none runs on. Absent: such a worker's task is refused. | absent | `cf:76-77`; `cf:228-230` |
-| `review` | A run that committed waits for a user's review before its task completes, unless the worker's own `review:` says otherwise. | `false` | `cf:78-79`; `cf:231` |
+| `review` | A run that committed waits for a user's review before its task completes, whatever the worker's own `review:` says; a worker's `review: true` turns it on alone. | `false` | `cf:78-79`; `cf:231` |
 | `pullRequests` | A task whose run opened a pull request waits for it to merge or close. | `true` | `cf:80-81`; `cf:206` |
 | `judge` | `goalJudge` reads each run against its task's goal. | `true` | `cf:82-83`; `cf:205` |
 | `checks` | `{ commands, timeoutMs? }`: the commands a run that changed files must pass in its worktree, and how long they may take together. | none; 10 minutes when `timeoutMs` is left out | `cf:84-85`; `cf:70`, `cf:144` |

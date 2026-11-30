@@ -8,8 +8,8 @@
  * panel says "Codex reports no plan": the pinned Codex gives its model no
  * to-do tool in the headless mode the package drives.
  *
- * **Kitchen Sink confines no run.** Codex runs without approval prompts and
- * with its sandbox off (`danger-full-access`), so it writes, commits and runs
+ * **Kitchen Sink confines no run.** Its places are `full`, so Codex runs
+ * without approval prompts and with its sandbox off, and it writes, commits and runs
  * commands wherever the server's OS user can — this checkout included, not
  * just the session's worktree. Kitchen Sink is a showcase meant to run on a
  * machine where that is fine. Run the server as a separate OS user, or in a
@@ -54,14 +54,13 @@ import {
   listCodexModels,
   type CodexAgentOptions,
   type CodexClientOptions,
-  type CodexThreadOptions,
   type ResolveCodexClient,
 } from "@flow-state-dev/codex";
 
 import { goalControl } from "./goal-control";
 import { harnessTrust, type RepoLine } from "./harness-trust";
 import type { HarnessTrust } from "./harness-workspace";
-import type { HarnessSessionFeeds } from "@flow-state-dev/harness-manager";
+import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import type { HarnessBlock, HarnessModelList, HarnessReadiness } from "@flow-state-dev/core/harness";
 import { kitchenSinkHarnessFlow } from "./harness-session-flow";
 import { worktreeRoot } from "./harness-worktree";
@@ -128,16 +127,6 @@ function codexIsScripted(env: Record<string, string | undefined> = process.env):
   return env.KITCHEN_SINK_TEST_MODE === "1" && env.KITCHEN_SINK_REAL_HARNESS !== "1";
 }
 
-/** The SDK's thread options Codex mode runs with. The model is the session's, through the block's `model`. */
-function codexThreadOptions(): CodexThreadOptions {
-  return {
-    // No approval prompts: nobody is there to answer one, and nothing fences
-    // the run either — Kitchen Sink confines no run (see the header).
-    approvalPolicy: "never",
-    sandboxMode: "danger-full-access",
-  };
-}
-
 /** A listed MCP server and the transport needed to keep a disabled override valid. */
 export interface CodexMcpServer {
   readonly name: string;
@@ -190,7 +179,8 @@ export function codexClient(
   trust: HarnessTrust = harnessTrust(),
 ): ResolveCodexClient {
   let resolver: Promise<ResolveCodexClient> | undefined;
-  return async (ctx) => {
+  // A level's own client config (`overrides`) goes on through the SDK's resolver, which lays it over these options.
+  return async (ctx, overrides) => {
     if (trust.trusted) resolver ??= Promise.resolve(createDefaultResolveCodexClient(codexClientOptions(process.env, [], trust)));
     resolver ??= listMcpServers(codexEnv(process.env, trust)).then(
       (names) => createDefaultResolveCodexClient(codexClientOptions(process.env, names, trust)),
@@ -206,7 +196,7 @@ export function codexClient(
       },
     );
     const stopped = ctx.signal;
-    if (stopped === undefined) return (await resolver)(ctx);
+    if (stopped === undefined) return (await resolver)(ctx, overrides);
     let onAbort: (() => void) | undefined;
     const aborted = new Promise<never>((_, reject) => {
       onAbort = () => reject(new CodexAgentAbortedError(null, stopped.reason));
@@ -214,7 +204,7 @@ export function codexClient(
       else stopped.addEventListener("abort", onAbort, { once: true });
     });
     try {
-      return (await Promise.race([resolver, aborted]))(ctx);
+      return (await Promise.race([resolver, aborted]))(ctx, overrides);
     } finally {
       stopped.removeEventListener("abort", onAbort!);
     }
@@ -230,7 +220,7 @@ export interface CodexSeams {
 }
 
 /** The Codex block's options, built from the session flow's feeds. */
-export function codexBlockOptions(feeds: HarnessSessionFeeds, seams: CodexSeams = {}): CodexAgentOptions {
+export function codexBlockOptions(feeds: HarnessFeeds, seams: CodexSeams = {}): CodexAgentOptions {
   return {
     cwd: feeds.cwd,
     resume: feeds.resume,
@@ -239,8 +229,9 @@ export function codexBlockOptions(feeds: HarnessSessionFeeds, seams: CodexSeams 
     ...(feeds.onEvent !== undefined ? { onEvent: feeds.onEvent } : {}),
     // A session stored before models could be picked names none; it runs
     // Codex's own default, never the model your Codex settings name.
-    model: async (ctx) => (await feeds.model(ctx)) ?? (await codexDefaultModel(seams)),
-    thread: codexThreadOptions(),
+    model: async (ctx) => (await feeds.model?.(ctx)) ?? (await codexDefaultModel(seams)),
+    // The place's level (`full`: Kitchen Sink confines no run), mapped by the Codex package alone.
+    access: feeds.access,
     resolveCodexClient: seams.resolveCodexClient ?? (codexIsScripted() ? scriptedCodex() : codexClient()),
     // Records no pull request in the turn, so goal leg **r1** can be seen to fail.
     recordPullRequests: goalControl() !== "no-pr-record",
@@ -256,7 +247,7 @@ export function codexBlockOptions(feeds: HarnessSessionFeeds, seams: CodexSeams 
  * neutral `HarnessBlock` (core's own note on that type). The other modes cast
  * the same way.
  */
-function codexBlock(feeds: HarnessSessionFeeds, seams: CodexSeams = {}): HarnessBlock {
+function codexBlock(feeds: HarnessFeeds, seams: CodexSeams = {}): HarnessBlock {
   return codexAgent(codexBlockOptions(feeds, seams)) as unknown as HarnessBlock;
 }
 

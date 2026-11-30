@@ -16,10 +16,24 @@ export {
   type GitHubSubscriptionProvider,
   type GitHubSubscriptionProviderOptions
 } from "./github/provider";
-export { operatorGitHub, operatorGitHubToken, type OperatorGitHubOptions } from "./github/operator";
+export { checkGitHubToken, operatorGitHub, operatorGitHubToken, readOperatorGitHubToken, type GhRunner, type OperatorGitHub, type OperatorGitHubOptions, type OperatorGitHubTokenRead } from "./github/operator";
+export {
+  type ReviewReplies,
+  type ReviewReplyDraft,
+  type ReviewReplyOutcome,
+  type ReviewReplyPullRequest,
+  type ReviewReplyTask
+} from "./github/review-replies";
 export { githubServiceFlow, type GitHubServiceFlowOptions } from "./github/service-flow";
 export { followPullRequest, type FollowPullRequestOptions } from "./github/follow-pull-request";
-export { githubLoginsListed, githubTrustedReviewersScreen, type GitHubTrustedReviewersOptions } from "./github/trusted-reviewers";
+export {
+  githubTrustedReviewers,
+  githubTrustedReviewersScreen,
+  type GitHubTrustedReviewers,
+  type GitHubTrustedReviewersOptions,
+  type GitHubTrustedReviewersScreenOptions
+} from "./github/trusted-reviewers";
+export { GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument } from "./github/reviewers-document";
 export {
   internalServiceFlow,
   type InternalServiceFlow,

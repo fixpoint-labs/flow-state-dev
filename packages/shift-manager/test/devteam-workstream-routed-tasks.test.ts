@@ -41,13 +41,13 @@ import { runAction } from "./helpers/run-action";
 import type { Client } from "@flow-state-dev/client";
 import { connect } from "../src/lib/connection";
 import { readProject, type ProjectAddress } from "../src/lib/projects";
-import { createLabReader } from "../src/lib/reads";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
 import { commitAll, createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
+import { readyHarness } from "../teams/devteam/harness.mts";
 
 const STOREFRONT: ProjectAddress = { visibility: "shared", id: "storefront" };
 const ALICE = LAB_USERS.owner;
@@ -241,7 +241,7 @@ async function handOn(lead: Lead, coderRuns: ReturnType<typeof gate>, options: {
   lab = await openLab({
     modelResolver: scripted(lead),
     stores: inMemoryStores(),
-    harness: stub.slot,
+    harnesses: [readyHarness(stub.slot)],
     runTimeoutMs: 30_000,
     workspace: { root, remotes: { allow: ["file"] } },
     coderWorkerId: CODER,
@@ -252,7 +252,8 @@ async function handOn(lead: Lead, coderRuns: ReturnType<typeof gate>, options: {
   });
   served = await serveLab(lab.state);
   const client: Client = connect({ userId: ALICE.userId, baseUrl: served.baseUrl, bearerToken: ALICE.bearer });
-  await createLabReader(client).read();
+  // The read the app makes first: the gate's organization read.
+  await createWorkforceClient(client).organization();
   // The session on the projects flow the workstream is opened through, made on its first send.
   const opener = `projects-${ALICE.userId}`;
   await runAction(client, "projects", opener, "openWorkstream", { project: STOREFRONT, id: "feature", title: "Feature", lead: lead.id });

@@ -19,7 +19,7 @@
  */
 import { createHash } from "node:crypto";
 import { readlink, symlink, unlink } from "node:fs/promises";
-import { privateTempRoot } from "@flow-state-dev/workspace/internal";
+import { privateTempRoot } from "@flow-state-dev/workspace";
 import { join, resolve } from "node:path";
 
 /** The longest directory name the filesystems Cursor runs on accept, in bytes. */
@@ -39,11 +39,10 @@ export function cursorProjectName(cwd: string): string {
  * repointed here).
  */
 export async function cursorWorkingDirectory(cwd: string): Promise<string> {
-  if (cursorProjectName(cwd).length <= CURSOR_PROJECT_NAME_LIMIT) return cwd;
+  const link = await cursorShortLink(cwd);
+  if (link === undefined) return cwd;
 
   const target = resolve(cwd);
-  const root = await privateTempRoot("fsd-cursor", "the short links deep working directories reach Cursor through");
-  const link = join(root, createHash("sha256").update(target).digest("hex").slice(0, 16));
   try {
     // `junction` is Windows' directory link that needs no privilege; the type
     // is ignored everywhere else.
@@ -58,4 +57,16 @@ export async function cursorWorkingDirectory(cwd: string): Promise<string> {
     }
   }
   return link;
+}
+
+/**
+ * Where the short link for `cwd` is, created or not: `undefined` when its
+ * state name fits and `cwd` is handed over as it is. The one rule
+ * {@link cursorWorkingDirectory} and the removal of a worktree's state
+ * (`./state-remover`) share.
+ */
+export async function cursorShortLink(cwd: string): Promise<string | undefined> {
+  if (cursorProjectName(cwd).length <= CURSOR_PROJECT_NAME_LIMIT) return undefined;
+  const root = await privateTempRoot("fsd-cursor", "the short links deep working directories reach Cursor through");
+  return join(root, createHash("sha256").update(resolve(cwd)).digest("hex").slice(0, 16));
 }

@@ -123,9 +123,24 @@ describe("the inventory module, on its fixture app", () => {
       const app = copy();
       appendFileSync(at(app, "host.mts"), "// configuration\n".repeat(400));
       expect(checkInventory(app, AT_HEAD)).toEqual([
-        expect.stringMatching(/^configuration \d+ lines, cap 300 .* \(L2: not on the allowlist\)$/),
-        expect.stringMatching(/^configuration: \d+ lines, past its merge-base total of \d+, while over its cap of 300$/),
+        expect.stringMatching(/^configuration \d+ lines, cap 310 .* \(L2: not on the allowlist\)$/),
+        expect.stringMatching(/^configuration: \d+ lines, past its merge-base total of \d+, while over its cap of 310$/),
       ]);
+    });
+
+    it("the configuration past an app's own cap, when its settings set one", () => {
+      const app: AppInventory = { ...copy(), configLines: 1 };
+      expect(checkInventory(app, AT_HEAD)).toEqual(["configuration 2 lines, cap 1 (host.mts 2) (L2: not on the allowlist)"]);
+    });
+
+    it("team and worker instruction files counted as configuration, unless the settings count them as content", () => {
+      const app = copy();
+      plant(app, "workforce/teams/fixture/TEAM.md", "An instruction.\n".repeat(400));
+      expect(checkInventory(app, AT_HEAD)).toEqual([
+        "configuration 402 lines, cap 310 (host.mts 2, workforce/teams/fixture/TEAM.md 400) (L2: not on the allowlist)",
+        "configuration: 402 lines, past its merge-base total of 2, while over its cap of 310",
+      ]);
+      expect(checkInventory({ ...app, instructions: "content" }, AT_HEAD)).toEqual([]);
     });
 
     it("a type moved from the allowlist to the screen-type list with no reason, an empty one, or a blank one; with one, it passes", () => {

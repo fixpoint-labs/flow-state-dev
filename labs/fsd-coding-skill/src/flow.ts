@@ -8,7 +8,7 @@ import { withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import type { HarnessCallbackContext, HarnessRunHandle } from "@flow-state-dev/core/harness";
 import type { z } from "zod";
-import { claudeCodeAgent, claudeCodeContainmentSandbox, type ClaudeCodeAgentOptions } from "@flow-state-dev/claude-code";
+import { claudeCodeAgent, type ClaudeCodeAgentOptions } from "@flow-state-dev/claude-code";
 import { codexAgent, type CodexAgentOptions } from "@flow-state-dev/codex";
 import { cursorAgent, type CursorAgentOptions } from "@flow-state-dev/cursor";
 import {
@@ -56,14 +56,6 @@ export interface FsdCodingHostOptions {
   claude?: ClaudeCodeAgentOptions;
 }
 
-function readStateId(
-  state: z.infer<typeof sessionStateSchema>,
-  harness: HostHarness,
-): string | null {
-  const id = state.harnessSessions[harness];
-  return typeof id === "string" && id !== "" ? id : null;
-}
-
 /**
  * Hand the stored vendor id to this resume, then drop it. `onSession` writes
  * it back only when the adapter reconfirms a live session. A failed
@@ -74,9 +66,8 @@ async function consumeStateId(ctx: HarnessCallbackContext, harness: HostHarness)
   return (await withOutcome(
     (mutator) => ctx.session.atomicState(mutator),
     (state: z.infer<typeof sessionStateSchema>) => {
-      const id = readStateId(state, harness);
-      if (id === null) return { state, result: null };
-      const { [harness]: _removed, ...rest } = state.harnessSessions;
+      const { [harness]: id, ...rest } = state.harnessSessions;
+      if (typeof id !== "string" || id === "") return { state, result: null };
       return { state: { ...state, harnessSessions: rest }, result: id };
     },
   )) ?? null;
@@ -181,7 +172,8 @@ export function createFsdCodingFlow(options: FsdCodingHostOptions) {
       agent = claudeCodeAgent({
         // Coding doors do their own work instead of spawning unbounded subagents.
         disallowedTools: ["Agent", "Task"],
-        sandbox: () => ({ ...claudeCodeContainmentSandbox(cwd), failIfUnavailable: true }),
+        // FIX-2997: contained, mapped by the Claude Code package: writes only in cwd, its sandbox required.
+        access: () => "contained",
         ...options.claude,
         ...resolvers,
         permissionMode,

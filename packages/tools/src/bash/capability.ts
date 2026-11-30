@@ -32,6 +32,7 @@
 import { defineCapability, handler } from "@flow-state-dev/core";
 import type { CapabilityPresetCtx } from "@flow-state-dev/core";
 import type { ProjectedEntryExtra } from "@flow-state-dev/workspace";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import type { SandboxProvider } from "./types";
 import { createBashBlocks, defaultDestinationFor, releaseBashSandbox, type BashCollectionSpec } from "./blocks";
 import path from "node:path";
@@ -66,6 +67,13 @@ export interface CreateBashCapabilityOptions {
    * for one of those keys is ignored.
    */
   createState?: (relativePath: string) => ProjectedEntryExtra;
+
+  /**
+   * How far the workspace's commands and its write tool reach
+   * (`CreateBashBlocksOptions.access`). A provider that can't hold the level
+   * refuses every call with the reason. Default: unset.
+   */
+  access?: HarnessAccess;
 }
 
 // ---------------------------------------------------------------------------
@@ -218,6 +226,7 @@ export function createBashCapability(options: CreateBashCapabilityOptions = {}) 
     exclude,
     provider = { type: "just-bash" },
     destination,
+    access,
     createState = (relativePath) => ({
       title: path.basename(relativePath),
     }),
@@ -229,6 +238,7 @@ export function createBashCapability(options: CreateBashCapabilityOptions = {}) 
     provider,
     destination,
     createState,
+    ...(access === undefined ? {} : { access }),
   });
 
   const resolvedDestination = destination ?? defaultDestinationFor(provider);

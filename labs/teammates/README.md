@@ -5,9 +5,10 @@ is one half of the evidence that the same package pieces make familiar apps: an 
 configuration, React UI and a few small flows, and anything else it needs is a gap filed against the
 package.
 
-Its theme is its own: a dark, chat-first look like Grok Bot's, in `src/lib/theme.css`, over the
-registry's `tokens` item. The other labs take theirs from the design system; this one keeps a local
-theme so it reads as the app it copies.
+It draws in the Flow State design's two themes, Paper (light) and Night (near-black, warm), from
+one set of tokens in `src/lib/theme.css`, mapped onto the registry's `tokens` item so the installed
+components read them too. A switch in the sidebar picks the theme and keeps the pick; with none, the
+page follows the system's light or dark setting. Yellow marks only the user needing to act.
 
 - **Left:** the teammates, Lead, researcher and writer. Each row is a teammate with an
   ongoing role, never a list of sessions. A row shows the teammate's icon on its color, a line
@@ -46,17 +47,35 @@ theme so it reads as the app it copies.
   over it: the other worker's session, live. A task's popup also has the task's buttons (below). It closes with Esc, its close button, or
   a click outside it, and the conversation under it keeps its place. While a task runs, its feed
   ends in a live line: the command or file it is on, else its plan step, else its last progress
-  note, else "Working...", with how long it has been running.
-- **Right:** the open teammate's panel. At the top, *Tasks* and their count: the tasks its
-  conversation started, coding tasks and teammates' jobs alike. Under it, three count tiles,
-  *Running*, *Failed* and *Done*, which are the panel's tabs; the selected one lists its tasks
-  as cards, newest first. A running task waiting on you leads, and every running task shows,
-  however many there are. *Failed* gives each task the first line of its reason. *Failed* and
-  *Done* show their newest five, with *Show all* and *Show fewer*. *Clear* moves the failed tasks
-  to *Done* in this browser; it deletes nothing, and a task that fails again shows again. *Done*
-  holds completed and cancelled tasks too, a cancelled one marked so. A task that ends moves to
-  its tile as it ends. Each card opens the task in a popup, and a task's line in the conversation
-  uses the same word and colour as its card. A *Routines* section sits at the foot, empty for now.
+  note, else "Working...", with how long it has been running. Above the feed, a collapsible
+  checklist shows the harness's own to-do list for the run, and keeps it after the task ends.
+- **Right:** the open teammate's panel, in tabs, each with its count: *Tasks* (its open tasks,
+  the ones *Running*, *Waiting on You* and *Idle* list), *Pull Requests* (its open ones) and *Routines*. *Tasks* shows once the teammate has a task and *Pull Requests* once it has a
+  pull request; *Routines* always shows, so a new teammate's panel is one *Routines* tab. The tab
+  you last picked for a teammate stays picked in this browser, and while it is hidden the panel
+  opens on the first tab shown. A tab you are not on shows a yellow dot when something in it
+  waits on you. *Pull Requests* lists the pull requests the runs of this teammate's tasks
+  opened, so a coordinator's are those of the coding tasks it handed out: open ones first, then
+  merged or closed, each with its state as its run last saw it and its task, which opens in the
+  popup. A pull request links to GitHub only when its address is an `https://github.com` one;
+  any other shows as plain text. *Tasks* holds the tasks its
+  conversation started, coding tasks and teammates' jobs alike, in one list of collapsible
+  sections, each headed by its name and count: *Running* (a run is on it right now), *Waiting on
+  You* (a task holding a question, approval or review for you), *Idle* (open, with nothing
+  running: queued, owing a turn, or waiting on its pull request), *Failed* and *Done*. Each lists
+  its tasks as cards, newest first. A section with no tasks isn't drawn. The first three start
+  open and *Failed* and *Done* start closed; what you open or close stays so for that teammate in
+  this browser. A section shows its first five cards, then *Show N more* and *Show fewer*.
+  *Failed* gives each task the first line of its reason. *Clear* moves the failed tasks to *Done*
+  in this browser; it deletes nothing, and a task that fails again shows again. *Done* holds
+  completed and cancelled tasks too, a cancelled one marked so. A task moves to its section as it
+  changes, a run whose lease lapses from *Running* to *Idle*. An open card says in one line under
+  its title what its run is doing now, the same for every harness: the command it runs, the file
+  it edits or reads, *Thinking…*, or its phase (*Preparing worktree…*, *Checking the work…*,
+  *Judge reviewing…*), else what it waits on (*Waiting on PR #5661*; under *Waiting on You*, just
+  the question), and *Starting…* until its run says. Each card opens the task in a popup, and a
+  task's line in the conversation uses the same word and colour as its card. *Routines* lists the
+  routines that act through the teammate.
 - **Keys:** ⌘K (Ctrl+K) finds a teammate by its name or role, or opens *Hire a teammate*. Alt+↑
   and Alt+↓ move to the previous or next teammate. `/` puts the cursor in the composer, and `?`
   lists every key. Opening a teammate puts the cursor in its composer. Firing a teammate you hired
@@ -171,11 +190,12 @@ name another one.
 ### Your own teammates
 
 You can hire teammates of your own (*Hire a teammate*, under the list): a name, one line on what it
-does, its instructions, and optionally its model and default coding harness. It joins the list at once, you can talk to it, and Lead can
-hand it tasks. *Edit teammate* in a conversation's header opens a dialog to rename a teammate, replace its
-instructions, or change its model (what its replies run on, from the next reply) and default coding harness
-(where the composer's *Code with* starts). A teammate from the files can be edited too, and *Reset to default*
-puts its file back. Your own teammates' header has *Fire*, which takes them off the list; their conversation stays readable.
+does, its instructions, and optionally its model. It joins the list at once, you can talk to it, and Lead can
+hand it tasks. *Edit teammate* in a conversation's header opens a dialog to rename a teammate, rewrite
+its instructions, or change its model (what its replies run on, from the next reply). A teammate has no coding
+harness of its own: coding work starts on the lab's default. A teammate from the files can be edited too,
+but its core instructions can't be replaced: the dialog shows them read-only, and you add *Additional
+instructions*, which it reads after the core ones. *Reset to default* puts its file back. Your own teammates' header has *Fire*, which takes them off the list; their conversation stays readable.
 
 ### Routines
 
@@ -208,15 +228,43 @@ The command builds the pages and serves them with the lab's server (`fsdev.confi
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
 | `TEAMMATES_WORKDIR` | the working folder: an absolute path to a git checkout on this machine | the root of this repository |
-| `TEAMMATES_HARNESS` | the harness a coding worker whose file names none runs on, and where *Code with* starts for a teammate with no default harness of its own: `claude-code`, `codex` or `cursor` | `cursor` |
+| `TEAMMATES_HARNESS` | the lab's default coder: Lead starts coding work on the coding worker with this harness unless you name another, and *Code with* starts there: `claude-code`, `codex` or `cursor` | `cursor` |
 | `TEAMMATES_STORE` | the SQLite file | `.fsdev/teammates.sqlite` here |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_TREE` | the workers' tree | `workforce/` here |
 | `TEAMMATES_RUNS` | the folder each coding run's worktree goes in | `.fsdev/teammates-runs/` here |
-| `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | `1200000` (20 minutes) |
+| `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
 | `TEAMMATES_SETUP` | a command each fresh worktree runs before its coding run starts, such as `pnpm install --frozen-lockfile`; no shell | none |
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
+| `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't Renamed from `TEAMMATES_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
 | `TEAMMATES_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
+| `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME`, `TEAMMATES_AGENT_GIT_EMAIL` | the coding agents' own GitHub account: a token of it, and the name and email their commits carry. Set all three or none; some of them stops the lab at start. See "The agents' own GitHub account" | none: the agents commit, push and comment as you |
+
+### The agents' own GitHub account
+
+Without one, a coding run commits, pushes and comments with your git and `gh` sign-in, so on
+GitHub its pull request and its replies are yours. The pull-request follow drops the
+subscriber's own comments, and the subscriber is you, so your own review comments never reach
+the run. With the three `TEAMMATES_AGENT_*` settings, every run commits as that account, pushes
+and runs `gh` with its token (an ssh remote is reached over https, so your key isn't used), the
+lab opens each run's pull request and posts its review replies with it, and the follow's own
+account is the agents'. Their comments and replies are dropped as their own; yours are heard,
+once you are on the trusted-reviewers list.
+
+1. Create a GitHub account for the agents and give it write access to the repository (a
+   collaborator with *Write*, or a member of a team that has it).
+2. Signed in as that account, create a fine-grained token (*Settings → Developer settings →
+   Fine-grained tokens*) with the repository's owner as resource owner and only that repository,
+   with *Contents: Read and write*, *Pull requests: Read and write*, *Issues: Read and write*
+   (pull request conversation comments) and *Metadata: Read*. An organization that requires
+   approval for fine-grained tokens has to approve it first.
+3. In this folder's `.env.local`, set `TEAMMATES_AGENT_GITHUB_TOKEN` to the token,
+   `TEAMMATES_AGENT_GIT_NAME` to the account's name, and `TEAMMATES_AGENT_GIT_EMAIL` to its
+   email or its `<id>+<login>@users.noreply.github.com` address, so commits link to it.
+4. Add your own login to the trusted reviewers: in `GITHUB_REVIEWERS` while the list was never
+   saved, otherwise ask Lead to add you and approve it in Inbox.
+5. Restart the lab. A pull request followed before the restart keeps the account it was
+   followed as; one opened after it is followed as the agents'.
 
 The model needs a credential the gateway takes (`AI_GATEWAY_API_KEY`). Each coding agent needs its
 own sign-in: Claude Code signed in, or `ANTHROPIC_API_KEY`; Codex signed in (`codex login`), or
@@ -265,11 +313,24 @@ checkout that doesn't. The checkout's own branch and working tree are never chan
   draws its context strip and first-run lines from it.
 - **Teammates** you hire from the page are rows of your own roster, written through the workforce
   kit's roster flow; nothing restarts.
+- **Hiring from the conversation:** Lead holds workforce's `hire` and `fire` tools (the `hireWorkers`
+  capability), so you can ask it for a teammate or to let one go. They are the roster's own hire and
+  fire, the same as the page's. A hire you ask for lands at once; a fire waits for your Approve in
+  Inbox. Only your own message can start either. A hire's
+  model must be one of `TEAMMATES_MODELS` with a key or gateway set, on the page's form too; a taken
+  id, an unlisted model or one with no key is refused before anything is written. It never takes an
+  API key.
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a
   GitHub pull request or to do something on a clock, and to list, pause or delete what it follows.
   A pull request's events are polled (no public URL) on the operator's own GitHub token, for the
   operator alone (workforce's `operatorGitHub`); `fsdev dev` ticks the polls and the clock routines,
   each from a SQLite file of its own beside the store.
+- **Trusted reviewers** are workforce's one stored list (`githubTrustedReviewers`), `GITHUB_REVIEWERS`
+  its default until it is first saved. A coding run follows its pull request through the list's
+  follow, which hears a listed bot or a listed person who can push, and nobody else; the GitHub
+  service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which
+  Lead alone picks, through the `githubReviewers` capability rather than a `tools:` line, so it
+  keeps every tool it had. No HTTP action writes the list.
 - Every request is the lab's own user in the lab's own org, never a user the request names: the
   operator-only GitHub token is gated on it. `openTeammates`'s `user` option, which names the user
   each request is (the lab's own when it names none), is for a goal's host that needs two users
@@ -341,9 +402,13 @@ when the server says they changed, and on a host whose push can miss a change, s
 store the lab runs on, every 1.5 seconds as well. A long reply costs them no more reads than a
 short one.
 
-`color:` names one of the lab's palette, `blue`, `green`, `amber`, `rose`, `violet` or `teal`,
-each a `--teammate-*` token in the theme. A teammate whose file sets neither line, such as one you
-hire here, gets its initial on a palette color picked from its id.
+`icon:` names one of eleven bot faces, `pip`, `tally`, `bolt`, `dot`, `hex`, `sprocket`, `visor`,
+`dome`, `pod`, `telly` or `chip`, and
+`color:` one of the team palette, `coral`, `amber`, `mint`, `teal`, `iris`, `orchid`, `rose` or
+`slate`, each three `--team-*` tokens in the theme (an older `blue`, `green` or `violet` reads as
+`iris`, `mint` or `orchid`). A teammate whose file sets neither line, such as one you hire here, gets
+a face and a color picked from its id. The bot shows what the teammate is doing: running, needs you,
+queued, done or idle.
 
 Not wired yet:
 

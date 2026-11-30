@@ -42,10 +42,23 @@ export interface FollowPullRequestOptions {
   /**
    * The screens the follow lists, for a host whose coding session acts on
    * what it hears: an event they refuse never reaches the session (a custom
-   * screen such as `githubTrustedReviewersScreen`, declared on the
+   * screen such as the trusted reviewers' list screen, declared on the
    * provider). Absent: every sender the sender screen passes.
    */
   readonly screens?: SubscribeInput["screens"];
+  /**
+   * Also hear senders outside the project (not members, collaborators or
+   * trusted bots). Only with a screen that names who is heard, such as an
+   * `allow` list: on its own it lets anyone through.
+   */
+  readonly outsiders?: true;
+  // FIX-2873.
+  /**
+   * Hand every bot sender on to this custom screen, which `screens` must list,
+   * rather than only the bots the service trusts: that screen decides which bots
+   * this follow hears. No other subscription is affected.
+   */
+  readonly botsScreenedBy?: string;
 }
 
 /** The thread a recorded pull request is followed on, or `undefined` when it isn't GitHub's. */
@@ -74,12 +87,18 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
         thread,
         kinds: [...FOLLOWED_PULL_REQUEST_KINDS],
         ...(screens === undefined ? {} : { screens }),
+        ...(options.outsiders === true ? { outsiders: true as const } : {}),
         interest: `Reviews, comments and CI on pull request #${pr.number}, which this session opened.`
       },
       undefined,
       // Its close reaches the session, so a task waiting on the pull request wakes (FIX-2535 D3).
       // The run's task, when it works one: its failure or cancel ends the follow.
-      { hearsClose: true, ...(run?.taskId === undefined ? {} : { taskId: run.taskId }), ...(polling === undefined ? {} : { polling }) }
+      {
+        hearsClose: true,
+        ...(run?.taskId === undefined ? {} : { taskId: run.taskId }),
+        ...(polling === undefined ? {} : { polling }),
+        ...(options.botsScreenedBy === undefined ? {} : { botsScreenedBy: options.botsScreenedBy })
+      }
     );
     await options.onFollowed?.(pr, outcome, ctx);
     if ("refused" in outcome) throw new Error(outcome.refused);

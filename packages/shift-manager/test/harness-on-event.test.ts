@@ -8,13 +8,17 @@
 import { describe, expect, it, vi } from "vitest";
 
 const seen: { codex: unknown[]; cursor: unknown[] } = { codex: [], cursor: [] };
-vi.mock("@flow-state-dev/codex", async (real) => ({
-  ...(await real<typeof import("@flow-state-dev/codex")>()),
-  codexAgent: (options: unknown) => {
-    seen.codex.push(options);
-    return {};
-  },
-}));
+// Codex's slot is the package's harness value (FIX-2997), so its feeds are read where it hands them on.
+vi.mock("@flow-state-dev/codex", async (real) => {
+  const actual = await real<typeof import("@flow-state-dev/codex")>();
+  return {
+    ...actual,
+    codexHarness: (options: Parameters<typeof actual.codexHarness>[0]) => ({
+      ...actual.codexHarness(options),
+      agent: (feeds: unknown) => (seen.codex.push(feeds), {}),
+    }),
+  };
+});
 vi.mock("@flow-state-dev/cursor", async (real) => ({
   ...(await real<typeof import("@flow-state-dev/cursor")>()),
   cursorAgent: (options: unknown) => {

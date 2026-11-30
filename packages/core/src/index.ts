@@ -119,6 +119,8 @@ export type {
   KitInstallation,
   KitInstallInput,
   KitInstance,
+  KitStartedHost,
+  KitUserCell,
   KitWithheld,
   ListSlot,
   SlotDeclaration,
@@ -434,7 +436,8 @@ export {
   RouteUnavailableError,
   RecordedValueOmittedError,
   RECORDED_VALUE_OMITTED,
-  isAbortLike
+  isAbortLike,
+  containsSecret
 } from "./errors";
 export type {
   FlowErrorOptions,

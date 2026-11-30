@@ -8,6 +8,7 @@
  */
 
 import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
+import type { ProjectedEntryState } from "@flow-state-dev/workspace";
 
 // ---------------------------------------------------------------------------
 // Sandbox interface
@@ -43,29 +44,6 @@ export interface Sandbox {
    */
   hostMountSource?: string;
 }
-
-// ---------------------------------------------------------------------------
-// File entry (resource state)
-// ---------------------------------------------------------------------------
-
-/**
- * Metadata stored on each file resource instance.
- *
- * File content lives in the resource content field (`readContent`/`writeContent`),
- * not in state. State tracks path, content hash, and last-sync timestamp.
- *
- * Uses a type alias (not interface) so it satisfies the `JsonObject` index
- * signature constraint required by `ResourceCollectionRef`.
- */
-export type FileEntryState = {
-  /** Path relative to workspace root (e.g. "src/index.ts"). */
-  path: string;
-  /** Content hash for diffing during flush. */
-  hash: string;
-  /** ISO timestamp of last sync. */
-  updatedAt: string;
-  [key: string]: string;
-};
 
 // ---------------------------------------------------------------------------
 // Sandbox provider
@@ -158,7 +136,8 @@ export type SandboxProvider =
       /**
        * Scope for the auto-created workspace directory. Default: `"session"`.
        * Cannot be combined with `cwd`.
-       * - `"run"` — one workspace per request, shared with nothing
+       * - `"run"` — one workspace per request, shared with nothing, removed when
+       *   the request ends (a request that suspends keeps it for its resume)
        * - `"session"` — one workspace per session (isolated, ephemeral)
        * - `"user"` — shared across all sessions for a user
        * - `"org"` — shared across all sessions in an org
@@ -351,7 +330,7 @@ export interface CreateBashToolOptions {
    * Keys are collection names; values are runtime refs from the block context.
    * Only collections explicitly passed here are materialized as files.
    */
-  collections?: Record<string, ResourceCollectionRef<FileEntryState>>;
+  collections?: Record<string, ResourceCollectionRef<ProjectedEntryState>>;
 
   /**
    * Optional singleton resource ref for persisting sandbox state across sessions.

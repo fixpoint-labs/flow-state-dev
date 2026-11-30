@@ -13,12 +13,11 @@
  * These are the pieces of that wait that are not the manager's own loop, so a
  * flow other than the manager (a session flow) composes the same ones:
  *
- * - the feed's types ({@link HarnessToolApprovalHook}), structurally the
- *   same as `@flow-state-dev/claude-code`'s `onToolApproval` option, so a slot
- *   that spreads `...feeds` into `claudeCodeAgent` type-checks with neither
- *   package importing the other;
+ * - (the feed's types, `HarnessToolApprovalHook` and its request and
+ *   decision, are core's: `@flow-state-dev/core/harness`);
  * - what a held call is ({@link heldToolCallOf}) and the decision that holds
  *   it ({@link heldToolDecision});
+ * - what a step stopped on a held call hands the next step ({@link heldStopOf});
  * - the grant rule ({@link grantMatches}): the same tool on the same file
  *   or command, or with the same arguments for any other call;
  * - the stop a held call waits on ({@link toolApprovalStop}), and what its
@@ -28,41 +27,9 @@
  * the epic's ER-1 keeps new harness nouns out of core.
  */
 import type { ApprovalAnswer, SuspendForUserOptions } from "@flow-state-dev/core/types";
-import type { HarnessCallbackContext } from "@flow-state-dev/core/harness";
+import type { HarnessToolApprovalDecision, HarnessToolApprovalHook, HarnessToolApprovalRequest } from "@flow-state-dev/core/harness";
 import { z } from "zod";
 import { toolCallDetail } from "./progress-note";
-
-/** One tool call the harness asks about, before it runs. */
-export interface HarnessToolApprovalRequest {
-  /** The tool's name as the harness calls it (`Bash`, `Edit`, `mcp__<server>__<tool>`). */
-  toolName: string;
-  /** The call's arguments, as the model issued them. */
-  input: unknown;
-  /** The harness's abort signal for this one call, when it has one. */
-  signal?: AbortSignal;
-}
-
-/**
- * What the feed answers for one call.
- *
- * - `allow`: the call runs (with `updatedInput`, when given).
- * - `deny`: it doesn't, the model is told with `message`, and the turn goes on.
- * - `held`: it doesn't run now, and the turn stops: a person decides it
- *   outside this run, and the session resumes with the answer.
- */
-export type HarnessToolApprovalDecision =
-  | { decision: "allow"; updatedInput?: unknown }
-  | { decision: "deny"; message?: string }
-  | { decision: "held"; message?: string };
-
-/**
- * The `onToolApproval` feed: called by a harness that can ask about each tool
- * call before it runs (Claude Code). A harness that can't ignores it.
- */
-export type HarnessToolApprovalHook = (
-  request: HarnessToolApprovalRequest,
-  ctx: HarnessCallbackContext,
-) => HarnessToolApprovalDecision | Promise<HarnessToolApprovalDecision>;
 
 /** A call held for a person, as its stop names it and a grant matches it. */
 export const heldToolCallSchema = z.object({
@@ -93,6 +60,41 @@ export const toolGrantSchema = z.object({
   scope: z.enum(["once", "run"]),
 });
 export type ToolGrant = z.infer<typeof toolGrantSchema>;
+
+/** The call held on a turn, grants left by its answers and the number of resumed steps. */
+export const toolApprovalStateSchema = z.object({
+  pending: heldToolCallSchema.nullable().default(null),
+  grants: z.array(toolGrantSchema).default([]),
+  steps: z.number().int().default(0),
+});
+
+// FIX-2445.
+/**
+ * What a harness step stopped for a held call hands on in place of its
+ * handle: the call, and the `once` grants the step spent, by their index in
+ * the state's grants. A step's output is kept in the request's log, so the
+ * step after it reads the held call from there, and a replay on another host
+ * after this one died between the two steps reads the same call. The
+ * running step's own maps die with the host.
+ */
+const heldStopSchema = z.object({
+  // Marks a value `heldStopFrom` built, so a harness handle that happens to carry the same field names doesn't parse.
+  stop: z.literal("held-for-approval"),
+  heldForApproval: heldToolCallSchema,
+  spentGrants: z.array(z.number().int()),
+});
+export type HeldStop = z.infer<typeof heldStopSchema>;
+
+/** The held stop a step's output is, or `undefined` for any other output (a handle, a stop for a steer). */
+export function heldStopOf(value: unknown): HeldStop | undefined {
+  const parsed = heldStopSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** The held stop a harness step hands on for `held`, with the `once` grants it spent. */
+export function heldStopFrom(held: HeldStop["heldForApproval"], spent: ReadonlySet<number> | undefined): HeldStop {
+  return { stop: "held-for-approval", heldForApproval: held, spentGrants: [...(spent ?? [])] };
+}
 
 /** The data a yes sends for *Allow for this run*. A plain yes sends none. */
 export const toolApprovalYesSchema = z.object({ scope: z.literal("run").optional() }).strict();

@@ -5,7 +5,9 @@
  * answer route as a screen sends them. Only the harness is a stub, and it
  * records what each step was handed.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { heard } from "./heard";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -22,7 +24,7 @@ import {
 } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
-import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
+import { createFlowState, inMemoryStores, runAction, type StoreAdapter } from "@flow-state-dev/engine";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -30,6 +32,7 @@ import {
   resolveResourceCollection,
   type SuspensionHold,
   type Task,
+  type TaskCollectionRef,
 } from "@flow-state-dev/orchestration/tasks";
 import { cancelAndResume, openOwnHolds } from "@flow-state-dev/orchestration/internal";
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
@@ -39,13 +42,12 @@ import {
   HarnessRunChangesRefused,
   harnessTaskInputSchema,
   runOwnerClaimOrder,
-  type HarnessFeeds,
   type HarnessJudgeVerdict,
 } from "../src";
 import { harnessTaskId } from "../src/workspace";
 import { reviewDetail } from "../src/browser";
 import { seedRepo } from "./fixtures";
-import { CONVERSATIONS, claimHost, cleanUpHosts } from "./claim-host";
+import { CONVERSATIONS, claimHost, cleanUpHosts, mergeTeammateWork } from "./claim-host";
 
 const BOARD_ID = "eng.feature.work";
 const FLOW = "review-host";
@@ -62,7 +64,17 @@ afterAll(() => {
 });
 
 /** What one harness step does: commit a file, commit nothing, commit without confirming a session, or fail. */
-type Step = "commits" | "no-commit" | "commits-no-session" | "throws" | "commits-renames";
+type Step =
+  | "commits"
+  | "no-commit"
+  | "commits-no-session"
+  | "throws"
+  | "commits-renames"
+  | "merges-base"
+  // The run pushes its commit to the remote itself: then commits nothing more, commits again, or rewrites it.
+  | "commits-pushes"
+  | "commits-pushes-commits"
+  | "commits-pushes-amends";
 
 interface SeenStep {
   prompt: string;
@@ -71,7 +83,10 @@ interface SeenStep {
   cwd: string;
 }
 
-function stubHarness(script: Step[], seen: SeenStep[]) {
+/** The line a teammate puts first in `tracked.txt` on the upstream, while a `merges-base` run adds one last. */
+const TEAMMATE_LINE = "a teammate's line";
+
+function stubHarness(script: Step[], seen: SeenStep[], upstream: string) {
   return (feeds: HarnessFeeds): HarnessBlock =>
     handler({
       name: "stub-harness",
@@ -86,10 +101,35 @@ function stubHarness(script: Step[], seen: SeenStep[]) {
         if (step === "throws") throw new Error("the harness failed");
         const session = resume ?? `sess_${n}`;
         if (step !== "commits-no-session") await feeds.onSession(session, ctx as never);
-        if (step === "commits" || step === "commits-no-session" || step === "commits-renames") {
+        if (step === "commits" || step === "commits-no-session" || step === "commits-renames" || step.startsWith("commits-pushes")) {
           writeFileSync(join(cwd, `change-${n}.txt`), `change ${n}\n`);
           execFileSync("git", ["add", "."], { cwd });
           execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", `Change ${n}`], { cwd });
+        }
+        if (step.startsWith("commits-pushes")) {
+          execFileSync("git", ["push", "-q", upstream, "HEAD:refs/heads/" + execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" }).trim()], { cwd });
+          if (step === "commits-pushes-commits") {
+            execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", `Change ${n}, after the push`], { cwd });
+          }
+          if (step === "commits-pushes-amends") {
+            execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--amend", "-m", `Change ${n}, rewritten`], { cwd });
+          }
+        }
+        // The run adds a line to a file, then merges the base a teammate moved on, with a line in the same file.
+        if (step === "merges-base") {
+          const git = (at: string, ...args: string[]) =>
+            execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: at, encoding: "utf8" });
+          writeFileSync(join(cwd, "tracked.txt"), `${readFileSync(join(cwd, "tracked.txt"), "utf8")}the run's line\n`);
+          git(cwd, "commit", "-q", "-am", `Change ${n}`);
+          const mate = mkdtempSync(join(tmpdir(), "harness-manager-mate-"));
+          dirs.push(mate);
+          git(mate, "clone", "-q", upstream, "work");
+          const work = join(mate, "work");
+          writeFileSync(join(work, "tracked.txt"), `${TEAMMATE_LINE}\n${readFileSync(join(work, "tracked.txt"), "utf8")}`);
+          git(work, "commit", "-q", "-am", "a teammate's change");
+          git(work, "push", "-q", "origin", "HEAD:main");
+          git(cwd, "fetch", "-q", upstream, "main");
+          git(cwd, "merge", "-q", "--no-edit", "-m", "merge main", "FETCH_HEAD");
         }
         // The run moves its work to a branch it names itself, as a coder did to get past a refused push.
         if (step === "commits-renames") execFileSync("git", ["branch", "-m", "teammates/tidy-task-list"], { cwd });
@@ -125,6 +165,8 @@ function host(options: {
   clone?: boolean;
   landAttempts?: number;
   awaitPullRequests?: boolean;
+  /** `origin` is a bare repository on disk that `main` tracks, so a teammate can move the base on. */
+  upstream?: boolean;
 }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-review-"));
   dirs.push(dir);
@@ -133,9 +175,13 @@ function host(options: {
   seedRepo(sourceRepo);
   // A bare repository on disk as `origin`, set before the host pins it, for an accept that pushes.
   const remote = join(dir, "origin.git");
-  if (options.remote === true || options.clone === true) {
+  if (options.remote === true || options.clone === true || options.upstream === true) {
     execFileSync("git", ["clone", "-q", "--bare", sourceRepo, remote]);
     execFileSync("git", ["remote", "set-url", "origin", remote], { cwd: sourceRepo });
+  }
+  if (options.upstream === true) {
+    execFileSync("git", ["fetch", "-q", "origin"], { cwd: sourceRepo });
+    execFileSync("git", ["branch", "-q", "--set-upstream-to=origin/main", "main"], { cwd: sourceRepo });
   }
 
   const ledger = defineTaskCollection({ id: BOARD_ID, scope: "org" as const, stateSchema: harnessTaskInputSchema });
@@ -144,7 +190,7 @@ function host(options: {
     boardCollectionId: BOARD_ID,
     boardCollection: ledger,
     tenant: undefined,
-    phase: { phase: PHASE, buildPrompt: async (run) => `Work on ${run.issue}, attempt ${run.attempt}.`, isDone: async () => true },
+    mode: { name: PHASE, instructions: async (run) => `Work on ${run.issue}, attempt ${run.attempt}.`, doneWhen: { check: async () => true } },
     // The bare `origin` stands for a GitHub repository, as an operator's mirror would.
     workspace:
       options.clone === true
@@ -156,10 +202,10 @@ function host(options: {
             provisionTimeoutMs: 10_000,
             pullRequestRepo: () => "github.com/acme/widgets",
           })
-        : { root: join(dir, "checkouts"), sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000, pullRequestRepo: () => "github.com/acme/widgets" },
+        : localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000, pullRequestRepo: () => "github.com/acme/widgets" }),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
-    harness: stubHarness(options.script, seen),
+    harness: stubHarness(options.script, seen, remote),
     ...(options.reviewChanges === false ? {} : { reviewChanges: true }),
     ...(options.landAttempts === undefined ? {} : { landAttempts: options.landAttempts }),
     ...(options.awaitPullRequests === true ? { awaitPullRequests: true } : {}),
@@ -212,7 +258,7 @@ function host(options: {
         collectionId: BOARD_ID,
         collection: resolveResourceCollection(ctx, BOARD_ID)!,
       }),
-      runOf: () => ({ issue: ISSUE, phase: PHASE }),
+      runOf: () => ({ issue: ISSUE, mode: { name: PHASE } }),
     }),
   });
   const flow = defineFlow({
@@ -388,6 +434,10 @@ describe("a coding run that made changes waits for a person's review", () => {
         goal: "the feature",
         answer: "done",
         pullRequests: [],
+        // Nothing open from the branch, so a `pull-request` accept opens one.
+        openPullRequest: null,
+        pullRequest: null,
+        openPullRequestTip: null,
         round: null,
         files: [{ path: "change-1.txt", added: 1, removed: 0 }],
         fileCount: 1,
@@ -398,6 +448,23 @@ describe("a coding run that made changes waits for a person's review", () => {
       expect(held.attempts).toBe(1);
       expect(h.seen).toHaveLength(1);
       expect(existsSync(`${h.seen[0]!.cwd}.lock`)).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("opens a file the run and the merged-in base both changed with only the run's lines, as its pull request shows it", async () => {
+    // The patch a person opens is the pull request's: the base's lines the run merged in are not the run's.
+    const h = host({ script: ["merges-base"], upstream: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      expect(await h.reviewData(held)).toMatchObject({ files: [{ path: "tracked.txt", added: 1, removed: 0 }], fileCount: 1 });
+      const opened = await h.readChanges({ path: "tracked.txt" });
+      expect(opened.status).toBe(200);
+      expect(opened.body.output.patch.patch).toContain("+the run's line");
+      // The teammate's line is context the run's hunk sits beside, never a line the run added.
+      expect(opened.body.output.patch.patch).not.toContain(`+${TEAMMATE_LINE}`);
     } finally {
       await h.dispose();
     }
@@ -670,6 +737,245 @@ describe("a judged run on a board read from the claim, with review on", () => {
     expect(hold?.ask.prompt).toContain("- call1 commit 0");
   }, 60_000);
 
+  it("shows the reviewer only the run's own work after the run merged the moved-on base in", async () => {
+    // What the person accepts is the pull request: the base's commits the run merged in are not in it.
+    const lab = claimHost({
+      mode: "claim",
+      durable: true,
+      upstream: true,
+      script: [{ answer: "added the line", commits: 1, during: async () => mergeTeammateWork(lab.upstream, lab.seen.at(-1)!.cwd) }],
+      manager: { reviewChanges: true },
+    });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    const prompt = task.holds?.find((h) => h.source.kind === "suspension")?.ask.prompt;
+    expect(prompt).toContain("2 commits on");
+    expect(prompt).toContain("1 file changed (+1 −0).");
+    expect(prompt).not.toContain("a teammate's change");
+  }, 60_000);
+
+  it("shows the reviewer only the run's own work after the run merged the moved-on base in, on a host that names no base", async () => {
+    // A host over a person's own checkout cuts from the branch it has checked out (`HEAD`): the review still reads as the pull request would.
+    const lab = claimHost({
+      mode: "claim",
+      durable: true,
+      upstream: true,
+      checkedOutBase: true,
+      script: [{ answer: "added the line", commits: 1, during: async () => mergeTeammateWork(lab.upstream, lab.seen.at(-1)!.cwd) }],
+      manager: { reviewChanges: true },
+    });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    const prompt = task.holds?.find((h) => h.source.kind === "suspension")?.ask.prompt;
+    expect(prompt).toContain("2 commits on");
+    expect(prompt).toContain("1 file changed (+1 −0).");
+    expect(prompt).not.toContain("a teammate's change");
+  }, 60_000);
+
+  // FIX-2847.
+  it("ends the run that reaches its review after its task was cancelled, so no stopped run is left counted", async () => {
+    // The judge reads after the harness step, where no poll of the row stops the run: a cancel
+    // pressed while it reads lands before the run stops for its review, which nothing mirrors.
+    let cancel: () => Promise<unknown> = async () => {};
+    const judge = {
+      floor: 0.7,
+      block: handler({
+        name: "cancelling-judge",
+        inputSchema: z.unknown(),
+        outputSchema: z.unknown(),
+        execute: async () => {
+          await cancel();
+          return verdict("done", 0.9, "the line is in");
+        },
+      }),
+    };
+    const lab = claimHost({ mode: "claim", durable: true, script: [{ answer: "added the line", commits: 1 }], manager: { judge, reviewChanges: true } });
+    cancel = () => lab.act("cancel", { ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1" });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("cancelled");
+    // The run's request, in the task's own session: a stop nobody can answer leaves it `suspended`
+    // for good, and a session's runs count it as background work still running.
+    const sessionId = "s_task_tasks_conv-a_t1";
+    const store = (await (lab.stores as StoreAdapter).resolve(["primary"])).request!;
+    const requests = () => store.list({ sessionId });
+    await vi.waitFor(async () => {
+      const statuses = (await requests()).map((r) => r.status);
+      expect(statuses.length).toBeGreaterThan(0);
+      expect(statuses.filter((s) => s === "suspended" || s === "in_progress")).toEqual([]);
+    }, { timeout: 10_000, interval: 50 });
+  }, 60_000);
+
+  // FIX-2847. The cases below force what lands between the check's read of the row and its write
+  // that mirrors the run's stop: the write is refused, and no mirror holds the stop.
+  /** A host whose claim gate runs `meanwhile` once, just before its write that mirrors the review stop. */
+  type SetKeptOpenBy = NonNullable<TaskCollectionRef["setKeptOpenBy"]>;
+  const hostWithGap = (
+    meanwhile: (ref: TaskCollectionRef, id: string, claim: Parameters<SetKeptOpenBy>[2]["claim"]) => Promise<void>,
+    ran: { done: boolean },
+    /** Stand in for another of the gate ledger's verbs, once the gap has run. */
+    after?: (target: TaskCollectionRef, key: string | symbol) => unknown,
+  ) =>
+    claimHost({
+      mode: "claim",
+      durable: true,
+      script: [{ answer: "added the line", commits: 1 }],
+      manager: { reviewChanges: true },
+      gateLedger: (ref) =>
+        new Proxy(ref, {
+          get(target, key, receiver) {
+            const stand = ran.done ? after?.(target, key) : undefined;
+            if (stand !== undefined) return stand;
+            if (key !== "setKeptOpenBy") return Reflect.get(target, key, receiver);
+            return async (...args: Parameters<SetKeptOpenBy>) => {
+              const [id, , options] = args;
+              if (options?.hold === undefined || ran.done) return target.setKeptOpenBy!(...args);
+              ran.done = true;
+              await meanwhile(target, id, options.claim);
+              return target.setKeptOpenBy!(...args);
+            };
+          },
+        }),
+    });
+  /** No request of the first attempt is left `suspended` (or running): the stop was ended. */
+  const firstAttemptEnds = async (lab: ReturnType<typeof claimHost>) => {
+    const store = (await (lab.stores as StoreAdapter).resolve(["primary"])).request!;
+    await vi.waitFor(async () => {
+      const statuses = (await store.list({ sessionId: "s_task_tasks_conv-a_t1" })).map((r) => r.status);
+      expect(statuses.length).toBeGreaterThan(0);
+      expect(statuses.filter((s) => s === "suspended" || s === "in_progress")).toEqual([]);
+    }, { timeout: 10_000, interval: 50 });
+  };
+  const LATER = 10 * 60_000;
+
+  it("ends the run's review stop when its task is cancelled after the check read the row and before it mirrored the stop", async () => {
+    const ran = { done: false };
+    const lab = hostWithGap(async (ref, id) => void (await ref.cancel(id, "cancelled by the test, between the read and the write")), ran);
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    expect(ran.done).toBe(true);
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task.status).toBe("cancelled");
+    expect(task.holds?.some((h) => h.source.kind === "suspension") ?? false).toBe(false);
+    await firstAttemptEnds(lab);
+  }, 60_000);
+
+  it("ends the old attempt's review stop when a later attempt takes the row in that gap, and leaves the later attempt's row alone", async () => {
+    const ran = { done: false };
+    let taken: Task | undefined;
+    const lab = hostWithGap(async (ref, id) => {
+      // The lease lapses, a sweep reclaims the row, and the next claim takes it: a second attempt.
+      await ref.reclaim(Date.now() + LATER);
+      taken = JSON.parse(JSON.stringify(await ref.claim("other-drain", { leaseDurationMs: LATER, eligibility: (t) => t.id === id }))) as Task;
+    }, ran);
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    expect(taken).toMatchObject({ status: "in_progress", attempts: 2 });
+    await firstAttemptEnds(lab);
+    // The second attempt's row, as its claim left it: not cancelled, no mirror, its lease its own.
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task).toMatchObject({ status: "in_progress", attempts: 2, leaseUntil: taken!.leaseUntil });
+    expect(task.holds?.some((h) => h.source.kind === "suspension") ?? false).toBe(false);
+  }, 60_000);
+
+  it("takes the row back and mirrors the review stop when only its claim's lease lapsed in that gap", async () => {
+    // No reclaim moved the row: it is still this attempt's and turn's. Cancelling the stop here would
+    // let the run's resume, admitted on the same attempt, complete the task on a review nobody gave.
+    const ran = { done: false };
+    const lab = hostWithGap(async (ref, id, claim) => {
+      // The claim's lease ends in the past: the write that follows finds it lapsed.
+      const renewed = await ref.renewLease(id, Date.now() - 1, { claim });
+      expect(renewed.outcome).toBe("recorded");
+    }, ran);
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    expect(ran.done).toBe(true);
+    // The review waits for its person, on the row, as it does with no lapse: no lease, nothing settled.
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task).toMatchObject({ status: "in_progress", attempts: 1, keptOpenBy: "suspended" });
+    expect(task.leaseUntil).toBeUndefined();
+    expect(task.holds?.find((h) => h.source.kind === "suspension")?.ask).toMatchObject({ kind: "review" });
+  }, 60_000);
+
+  /** The claim's lease ends in the past: the hold write that follows finds it lapsed. */
+  const lapse = async (ref: TaskCollectionRef, id: string, claim: Parameters<SetKeptOpenBy>[2]["claim"]) => {
+    expect((await ref.renewLease(id, Date.now() - 1, { claim })).outcome).toBe("recorded");
+  };
+
+  it("ends the review stop as superseded when the lease lapsed and the takeover's renewal gives no verdict", async () => {
+    const ran = { done: false };
+    const lab = hostWithGap(lapse, ran, (_target, key) => (key === "renewLease" ? async () => undefined : undefined));
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    expect(ran.done).toBe(true);
+    await firstAttemptEnds(lab);
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task.holds?.some((h) => h.source.kind === "suspension") ?? false).toBe(false);
+    // Not cancelled, nothing settled: the row is left on its lapsed lease for the sweep to reclaim.
+    expect(task).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(task.leaseUntil).toBeLessThan(Date.now());
+  }, 60_000);
+
+  it("ends the review stop as superseded when the lease lapsed on a row with no lease span to take it back for", async () => {
+    // A row claimed before the span was stored: no `leaseDurationMs`, and a deadline no later than its last write.
+    const ran = { done: false };
+    const legacy = (stored: Task | undefined): Task | undefined => {
+      if (stored === undefined) return undefined;
+      const { leaseDurationMs: _span, ...row } = JSON.parse(JSON.stringify(stored)) as Task;
+      return { ...row, updatedAt: row.leaseUntil ?? row.updatedAt };
+    };
+    // Every read of the gate's ledger sees the legacy row from the gap on, as a stored one would read.
+    const lab = hostWithGap(lapse, ran, (target, key) =>
+      key === "getCommitted"
+        ? async (id: string) => legacy(await target.getCommitted!(id))
+        : key === "get"
+          ? (id: string) => legacy(target.get(id) as Task | undefined)
+          : undefined,
+    );
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    expect(ran.done).toBe(true);
+    await firstAttemptEnds(lab);
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task.holds?.some((h) => h.source.kind === "suspension") ?? false).toBe(false);
+    // Not cancelled, nothing settled: the row is left on its lapsed lease for the sweep to reclaim.
+    expect(task).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(task.leaseUntil).toBeLessThan(Date.now());
+  }, 60_000);
+
+  it("keeps the review stop when the lease lapsed and the takeover's renewal fails, and says why", async () => {
+    // Not a refusal: the store failed, and the attempt may still own the row. Ending the stop as
+    // superseded here could let the task finish with no review, so the stop stays for the person.
+    const ran = { done: false };
+    const warned: string[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warned.push(args.map(String).join(" ")));
+    const errored = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void warned.push(args.map(String).join(" ")));
+    try {
+      const lab = hostWithGap(lapse, ran, (_target, key) =>
+        key === "renewLease"
+          ? async () => {
+              throw new Error("the store is down");
+            }
+          : undefined,
+      );
+      await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+      await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+      expect(ran.done).toBe(true);
+      // Past every try the superseded cancel would make: the stop is still there to answer.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      const store = (await (lab.stores as StoreAdapter).resolve(["primary"])).request!;
+      const statuses = (await store.list({ sessionId: "s_task_tasks_conv-a_t1" })).map((r) => r.status);
+      expect(statuses).toContain("suspended");
+      expect((await lab.row(CONVERSATIONS, "t1", "conv-a")).status).toBe("in_progress");
+      expect(warned.some((line) => line.includes("the store is down"))).toBe(true);
+    } finally {
+      spy.mockRestore();
+      errored.mockRestore();
+    }
+  }, 60_000);
+
   it("holds a judge's ask on a question, with no review", async () => {
     const lab = claimHost({
       mode: "claim",
@@ -679,10 +985,10 @@ describe("a judged run on a board read from the claim, with review on", () => {
     });
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "look at our repo", input: {} });
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(row.status).toBe("in_progress");
-    expect(openOwnHolds(row).map((h) => h.ask.prompt)).toEqual(["which repository did you mean?"]);
-    expect(row.holds?.some((h) => h.source.kind === "suspension")).toBe(false);
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    expect(task.status).toBe("in_progress");
+    expect(openOwnHolds(task).map((h) => h.ask.prompt)).toEqual(["which repository did you mean?"]);
+    expect(task.holds?.some((h) => h.source.kind === "suspension")).toBe(false);
   }, 60_000);
 });
 
@@ -963,6 +1269,9 @@ describe("a run on a branch with a pull request already open from it puts its wo
   let ghLog: string;
   // When set, how many more times `pr list` finds #42 open; then it finds none (closed since).
   let listsLeft: string;
+  let headMode: string;
+  // When written, the remote whose copy of the branch is #42's head.
+  let headFrom: string;
   const ghCalls = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim().split("\n") : []);
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -972,21 +1281,36 @@ describe("a run on a branch with a pull request already open from it puts its wo
     dirs.push(bin);
     ghLog = join(bin, "calls.log");
     listsLeft = join(bin, "lists-left");
+    headMode = join(bin, "head-mode");
+    headFrom = join(bin, "head-from");
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(ghLog)}, args.join(" ") + "\\n");
+const mode = fs.existsSync(${JSON.stringify(headMode)}) ? fs.readFileSync(${JSON.stringify(headMode)}, "utf8") : "unknown";
+if (mode === "error" && args[0] === "api" && /pulls\\/42$/.test(args[args.length - 1])) process.exit(1);
 const listed = () => {
   if (!fs.existsSync(${JSON.stringify(listsLeft)})) return true;
   const left = Number(fs.readFileSync(${JSON.stringify(listsLeft)}, "utf8"));
   fs.writeFileSync(${JSON.stringify(listsLeft)}, String(left - 1));
   return left > 0;
 };
+// When headFrom names a remote, #42's head is that remote's copy of the branch asked about, as GitHub reports it.
+const head = () => {
+  if (!fs.existsSync(${JSON.stringify(headFrom)})) return {};
+  const branch = args[args.indexOf("--head") + 1];
+  try {
+    const sha = require("node:child_process").execFileSync("git", ["--git-dir", fs.readFileSync(${JSON.stringify(headFrom)}, "utf8"), "rev-parse", "refs/heads/" + branch], { encoding: "utf8" }).trim();
+    return { headRefOid: sha };
+  } catch {
+    return {};
+  }
+};
 const out =
   args[0] === "pr" && args[1] === "list"
-    ? JSON.stringify(listed() ? [{ number: 42, url: ${JSON.stringify(PR_URL)}, baseRefName: "main", isCrossRepository: false }] : [])
+    ? JSON.stringify(listed() ? [{ number: 42, url: ${JSON.stringify(PR_URL)}, baseRefName: "main", isCrossRepository: false, ...head() }] : [])
     : args[0] === "pr" && args[1] === "create"
       ? "https://github.com/acme/widgets/pull/43\\n"
       : args[0] === "api" && /pulls\\?/.test(args[args.length - 1])
@@ -1010,7 +1334,24 @@ process.stdout.write(out);
   });
   afterEach(() => {
     rmSync(listsLeft, { force: true });
+    rmSync(headMode, { force: true });
+    rmSync(headFrom, { force: true });
   });
+
+  it.each(["open", "error"])("names the open pull request's state, and keeps its push, when GitHub's read is %s", async (mode) => {
+    writeFileSync(headMode, mode);
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      // Whether a push adds anything is the tip's to say; an unread state never hides it.
+      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(detail?.pullRequest).toEqual({ number: 42, url: PR_URL, state: mode === "error" ? null : "open" });
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
   /** Refuse the remote's first `times` pushes, as GitHub refuses one. */
   const refusePushes = (remote: string, times: number) => {
     const count = join(remote, "refused");
@@ -1099,8 +1440,14 @@ process.stdout.write(out);
       await h.start();
       const asked = await h.until(h.waiting, "the review");
 
-      expect(reviewDetail((await h.stop(h.review(asked)!))?.data)?.lands).toEqual(["pull-request", "merge"]);
-      expect(h.review(asked)!.ask.prompt).not.toContain("already open");
+      const detail = reviewDetail((await h.stop(h.review(asked)!))?.data);
+      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      // FIX-2920: the review names that pull request as where a `pull-request` accept puts the work, so no card
+      // invites the user to open a second one. Without it, the card's button read "Open pull request" beside a #42 link.
+      expect(detail?.openPullRequest).toEqual({ number: 42, url: PR_URL });
+      expect(detail?.pullRequests).toEqual([{ number: 42, url: PR_URL }]);
+      expect(h.review(asked)!.ask.prompt).toContain(`Pull request #42 is already open from`);
+      expect(h.review(asked)!.ask.prompt).toContain("no second pull request is opened");
       expect((await h.statuses()).some((line) => line.includes("#42") && line.includes("didn't open it"))).toBe(true);
       const cwd = h.seen[0]!.cwd;
       const branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
@@ -1113,6 +1460,154 @@ process.stdout.write(out);
       expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).toBe(git(cwd, "rev-parse", "HEAD"));
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
       expect((await h.runRecord())?.landedPullRequests).toEqual([KEY]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // FIX-2973: the run's own branch is gone and its checkout is on another branch. #42 open from that branch is
+  // pushed to only when it is this task's; otherwise it may be someone else's, and the accept is refused, saying why.
+  it("puts a run's work moved to another branch onto the pull request open from it only when that pull request is this task's", async () => {
+    const h = host({ script: ["commits-renames"], remote: true });
+    try {
+      await acceptedOnto42(h);
+      await h.start();
+      const done = await h.until((t) => t.status === "completed", "the landing onto #42");
+      expect(done.output).toMatchObject({ landed: { kind: "pull-request", number: 42, branch: "teammates/tidy-task-list", existing: true } });
+      const cwd = h.seen[0]!.cwd;
+      expect(git(h.remote, "rev-parse", "refs/heads/teammates/tidy-task-list")).toBe(git(cwd, "rev-parse", "HEAD"));
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("refuses an accept that would push a run's moved work onto a pull request that isn't this task's, and pushes nothing", async () => {
+    const h = host({ script: ["commits-renames"], remote: true });
+    const calls = ghCalls().length;
+    try {
+      await h.start();
+      const asked = await h.until(h.waiting, "the review");
+      await h.answer({ verdict: "accepted", land: "pull-request" });
+      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== h.review(asked)!.id, "the review asked again");
+
+      const detail = reviewDetail((await h.stop(h.review(again)!))?.data);
+      expect(detail?.landFailed?.land).toBe("pull-request");
+      expect(detail?.landAttempts?.at(-1)?.message).toMatch(/#42 is open and isn't one of this run's, so nothing was pushed/);
+      expect(() => git(h.remote, "rev-parse", "--verify", "--quiet", "refs/heads/teammates/tidy-task-list")).toThrow();
+      expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
+      expect((await h.runRecord())?.landedPullRequests ?? []).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // FIX-2920 (review): the review named #42 and its accept read "Push to PR #42". Closed before the user accepted,
+  // the accept would have opened #43 instead, which the button never said. It pushes only to #42, and asks again.
+  it("a user's accept onto the pull request the review named opens none when it closed since, and asks again with every way", async () => {
+    const h = host({ script: ["commits"], remote: true });
+    const calls = ghCalls().length;
+    try {
+      await h.start();
+      const asked = await h.until(h.waiting, "the review");
+      expect(reviewDetail((await h.stop(h.review(asked)!))?.data)?.openPullRequest).toEqual({ number: 42, url: PR_URL });
+
+      // Closed before the accept's landing looks.
+      writeFileSync(listsLeft, "0");
+      await h.answer({ verdict: "accepted", land: "pull-request" });
+      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== h.review(asked)!.id, "the review asked again");
+
+      const detail = reviewDetail((await h.stop(h.review(again)!))?.data);
+      expect(detail?.landFailed?.land).toBe("pull-request");
+      expect(detail?.openPullRequest).toBeNull();
+      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
+      // Not handed to the coding session: there is nothing for it to fix.
+      expect(h.seen).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // The run pushed its branch to #42 itself. The card offered "Push to PR #42" and "Merge locally" about work
+  // already on #42: a push that would do nothing, and nothing said the work was there.
+  it("offers no push, and no local merge, when the pull request's head is already the run's tip; an accept settles it", async () => {
+    const h = host({ script: ["commits-pushes"], remote: true });
+    const calls = ghCalls().length;
+    try {
+      writeFileSync(headFrom, h.remote);
+      await h.start();
+      const asked = await h.until(h.waiting, "the review");
+      const hold = h.review(asked)!;
+      const detail = reviewDetail((await h.stop(hold))?.data);
+      expect(detail?.lands).toEqual([]);
+      expect(detail?.openPullRequest).toEqual({ number: 42, url: PR_URL });
+      expect(detail?.openPullRequestTip).toBe("pushed");
+      expect(hold.ask.prompt).toContain("already on pull request #42");
+      expect(hold.ask.prompt).not.toContain("An accept that lands as a pull request");
+
+      const cwd = h.seen[0]!.cwd;
+      const branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
+      const pushed = git(h.remote, "rev-parse", `refs/heads/${branch}`);
+      await h.answer({ verdict: "accepted" });
+      const done = await h.until((t) => t.status === "completed", "the task settled without landing");
+      expect(done.output).toMatchObject({ review: "accepted" });
+      expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).toBe(pushed);
+      expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("still offers the push onto the pull request when the run's tip has commits its head lacks", async () => {
+    const h = host({ script: ["commits-pushes-commits"], remote: true });
+    try {
+      writeFileSync(headFrom, h.remote);
+      await h.start();
+      const asked = await h.until(h.waiting, "the review");
+      const detail = reviewDetail((await h.stop(h.review(asked)!))?.data);
+      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(detail?.openPullRequestTip).toBe("ahead");
+
+      await h.answer({ verdict: "accepted", land: "pull-request" });
+      await h.until((t) => t.status === "completed", "the push onto #42");
+      const cwd = h.seen[0]!.cwd;
+      const branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
+      expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).toBe(git(cwd, "rev-parse", "HEAD"));
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("says the pull request has commits the run's branch lacks, and offers no blind push, when they diverged", async () => {
+    const h = host({ script: ["commits-pushes-amends"], remote: true });
+    try {
+      writeFileSync(headFrom, h.remote);
+      await h.start();
+      const asked = await h.until(h.waiting, "the review");
+      const hold = h.review(asked)!;
+      const detail = reviewDetail((await h.stop(hold))?.data);
+      expect(detail?.lands).toEqual([]);
+      expect(detail?.openPullRequestTip).toBe("diverged");
+      expect(hold.ask.prompt).toContain("has commits the run's branch doesn't");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("pushes nothing unasked onto the task's own pull request when it diverged: the person is asked, with no push", async () => {
+    const h = host({ script: ["commits-pushes-amends"], remote: true });
+    try {
+      await acceptedOnto42(h);
+      writeFileSync(headFrom, h.remote);
+      await h.start();
+      const asked = await h.until(h.waiting, "the review");
+      const detail = reviewDetail((await h.stop(h.review(asked)!))?.data);
+      expect(detail?.lands).toEqual([]);
+      expect(detail?.openPullRequestTip).toBe("diverged");
+      const cwd = h.seen[0]!.cwd;
+      const branch = git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
+      expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).not.toBe(git(cwd, "rev-parse", "HEAD"));
+      expect(await h.statuses()).not.toContainEqual(expect.stringContaining("Pushed"));
     } finally {
       await h.dispose();
     }
@@ -1147,17 +1642,34 @@ process.stdout.write(out);
 describe("a coding run's review carries what was asked, the run's summary and its pull requests", () => {
   const PR_URL = "https://github.com/acme/widgets/pull/41";
   const PATH = process.env.PATH;
+  let settings: string;
+  let calls: string;
 
   // `gh` is a stub on PATH: the branch has pull request #41, closed, so it is recorded but nothing is open to push to.
   beforeAll(() => {
     const bin = mkdtempSync(join(tmpdir(), "harness-manager-recorded-pr-gh-"));
     dirs.push(bin);
+    settings = join(bin, "settings.json");
+    calls = join(bin, "calls.log");
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env node
 const args = process.argv.slice(2);
-const listed = [{ number: 41, html_url: ${JSON.stringify(PR_URL)}, state: "closed", title: "Tidy the task list", created_at: new Date().toISOString(), head: { ref: "x" } }];
-process.stdout.write(args[0] === "api" && /pulls\\?head=/.test(args[1] ?? "") ? JSON.stringify(listed) : "[]");
+const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
+const options = fs.existsSync(${JSON.stringify(settings)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(settings)}, "utf8")) : {};
+const listed = [{ number: 41, html_url: options.url ?? ${JSON.stringify(PR_URL)}, state: "closed", title: "Tidy the task list", created_at: new Date().toISOString(), head: { ref: "x" } }];
+const path = args.find((a) => a.startsWith("repos/")) ?? "";
+// Read on its own, #41's head is one commit behind the run's branch (gh runs in the run's checkout).
+const head = () => require("node:child_process").execFileSync("git", ["rev-parse", "HEAD~1"], { encoding: "utf8" }).trim();
+const branch = () => require("node:child_process").execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim();
+process.stdout.write(
+  args[0] === "api" && args.some((arg) => /pulls\\?head=/.test(arg))
+    ? JSON.stringify(listed)
+    : args[0] === "api" && /pulls\\/41$/.test(path)
+      ? JSON.stringify({ ...listed[0], html_url: args.includes("--hostname") ? listed[0].html_url : ${JSON.stringify(PR_URL)}, merged_at: null, head: { ref: options.branch ?? branch(), sha: head() } })
+      : "[]",
+);
 `,
     );
     chmodSync(join(bin, "gh"), 0o755);
@@ -1166,6 +1678,38 @@ process.stdout.write(args[0] === "api" && /pulls\\?head=/.test(args[1] ?? "") ? 
   afterAll(() => {
     process.env.PATH = PATH;
   });
+
+  afterEach(() => rmSync(settings, { force: true }));
+
+  it.each(["https://evil.example/acme/widgets/pull/41", "https://github.com/other/repo/pull/41"])("does not trust a recorded URL to select an authenticated GitHub target: %s", async (url) => {
+    writeFileSync(settings, JSON.stringify({ url }));
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      expect(detail?.pullRequest).toBeNull();
+      expect(detail?.lands).toContain("pull-request");
+      const asked = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]);
+      expect(asked.some((args) => args.includes("evil.example") || args.some((arg) => arg.includes("repos/other/repo/")))).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("keeps opening a PR available when the recorded PR belongs to another branch", async () => {
+    writeFileSync(settings, JSON.stringify({ branch: "an-earlier-task-branch" }));
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      expect(detail?.pullRequest).toBeNull();
+      expect(detail?.lands).toContain("pull-request");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
 
   it("puts the task's goal, the run's final message and the recorded pull request on the review's data and prompt", async () => {
     const h = host({ script: ["commits"], remote: true });
@@ -1183,6 +1727,19 @@ process.stdout.write(args[0] === "api" && /pulls\\?head=/.test(args[1] ?? "") ? 
       expect(prompt).toContain("Asked: the feature");
       expect(prompt).toContain("The run's summary: done");
       expect(prompt).toContain(`Pull request #41: ${PR_URL}`);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("says which pull request the work is already on, as GitHub has it now", async () => {
+    // The card offered to open a pull request beside one the task already had: it needs that one's state.
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      expect(reviewDetail(await h.reviewData(held))?.pullRequest).toEqual({ number: 41, url: PR_URL, state: "closed" });
+      expect(reviewDetail(await h.reviewData(held))?.lands).not.toContain("pull-request");
     } finally {
       await h.dispose();
     }

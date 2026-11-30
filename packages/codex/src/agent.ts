@@ -21,39 +21,54 @@
  * starts core's recorder, which reads Codex's command and MCP calls as they
  * settle. It is a session resource, not session state, so a task board still
  * dispatches the block.
+ *
+ * Two opt-in options change what the block touches, and both are off by
+ * default except pull requests: `recordPlan` writes Codex's confirmed to-do
+ * list into core's plan record.
  */
 import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
+import type { DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import {
+  OBSERVED_PLAN,
+  OBSERVED_PLAN_LIST,
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
+  harnessConversationNamespace,
   harnessRunInputSchema,
+  harnessRunNamespace,
+  observedPlanCollection,
+  observedPlanListCollection,
   observedPullRequestsCollection,
   promptWithTurnText,
   readHarnessTurnFiles,
   recordPullRequests as startPullRequestRecorder,
+  replacePlanList,
   reportHarnessActivity,
   reportHarnessEvent,
   reportHarnessSpend,
-} from "@flow-state-dev/core/harness";
-import type {
-  HarnessActivityHook,
-  HarnessEventHook,
-  HarnessBilling,
-  HarnessCallbackContext,
-  HarnessResolver,
-  HarnessRunOutcome,
-  HarnessSessionHook,
+  type HarnessAccess,
+  type HarnessActivityHook,
+  type HarnessBilling,
+  type HarnessCallbackContext,
+  type HarnessEventHook,
+  type HarnessResolver,
+  type HarnessRunOutcome,
+  type HarnessSessionHook,
+  type PlanListCollection,
+  type PlanListItem,
 } from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
 import {
+  clientAppliesConfig,
   createDefaultResolveCodexClient,
   readInstalledCodexSdkVersion,
 } from "./codex-client";
 import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit";
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
+import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, codexAccessOptions } from "./access";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -75,17 +90,6 @@ import {
   type CodexTurnInput,
   type ResolveCodexClient,
 } from "./types";
-
-/**
- * The block context an option callback receives — the contract's own alias.
- *
- * This package declared a local copy of this shape until core exported one.
- * Using the contract's is the point of the contract: a resolver a host writes
- * against `HarnessResolver` is handed exactly this, so a harness that narrowed
- * or widened it locally would be the one place a host's callback stopped
- * type-checking for reasons that had nothing to do with the host.
- */
-type AgentCallbackContext = HarnessCallbackContext;
 
 /** The name Codex's usage is kept under, as its usage reader's record is. */
 const CODEX_HARNESS = "codex";
@@ -125,6 +129,21 @@ export interface CodexAgentOptions {
    * no dead id is ever written back over a good one.
    */
   onSession?: HarnessSessionHook;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches, resolved once per run, before the thread starts
+   * or resumes. `undefined` (or no resolver) is {@link thread} and
+   * {@link client} as they are. Each level is Codex's own sandbox, over
+   * whatever {@link thread} sets (`codexAccessOptions`): `"read-only"` the
+   * read-only sandbox with no approval and no network; `"contained"`
+   * `workspace-write` with no approval, no `additionalDirectories`, and /tmp
+   * kept out through the client's config: a `resolveCodexClient` of the host's
+   * is handed that config and must build its client with
+   * `createDefaultResolveCodexClient`, or the run is refused before its thread
+   * starts; `"full"` `danger-full-access`
+   * with no approval. The block lists all three in `enforcesAccess`.
+   */
+  access?: HarnessResolver<HarnessAccess | undefined>;
   // FIX-2290.
   /**
    * Called with each assistant message and each tool call the run starts,
@@ -179,6 +198,17 @@ export interface CodexAgentOptions {
    * `gh pr view` is not. `false` declares nothing and records nothing.
    */
   recordPullRequests?: boolean;
+  /**
+   * Record Codex's to-do list in the run's plan record, core's
+   * `observed-plan` collection, with its `observed-plan-list` marker. Default
+   * `false`.
+   *
+   * On, the block declares both collections and, each time Codex confirms an
+   * update to its list, writes the whole list it confirmed through core's
+   * `replacePlanList` under the thread's conversation namespace
+   * (`harnessConversationNamespace(threadId)`). Off, the block writes no plan.
+   */
+  recordPlan?: boolean;
   /** Capabilities forwarded to the underlying handler. */
   uses?: UsesSlot;
   /** Block name. Default `"codex-agent"`. */
@@ -206,6 +236,14 @@ interface InternalTestSeams {
 /** Option-group keys the block owns and therefore refuses to forward. */
 const REFUSED_THREAD_KEYS = ["workingDirectory", "signal"] as const;
 const REFUSED_CLIENT_KEYS = ["signal"] as const;
+
+const planRecordResources: Record<string, DeclaredResourceEntry> = {
+  [OBSERVED_PLAN]: observedPlanCollection,
+  [OBSERVED_PLAN_LIST]: observedPlanListCollection,
+};
+
+/** Writes one confirmed list into this thread's plan record. */
+type PlanWriter = (items: PlanListItem[]) => Promise<void>;
 
 // BP-031.
 /**
@@ -246,11 +284,13 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     onSession,
     onActivity,
     onEvent,
+    access: resolveAccess,
     model,
     thread: threadOptions,
     client: clientOptions,
     resolveCodexClient = createDefaultResolveCodexClient(clientOptions ?? {}),
     recordPullRequests = true,
+    recordPlan = false,
     uses,
     name = "codex-agent",
   } = options;
@@ -297,9 +337,16 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     // silent if the contract's input ever grew.
     inputSchema: harnessRunInputSchema,
     outputSchema: codexAgentHandleSchema,
-    ...(recordPullRequests ? { resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection } } : {}),
+    ...((recordPullRequests || recordPlan)
+      ? {
+          resources: {
+            ...(recordPlan ? planRecordResources : {}),
+            ...(recordPullRequests ? { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection } : {}),
+          },
+        }
+      : {}),
     ...(uses !== undefined ? { uses } : {}),
-    execute: async (input, ctx: AgentCallbackContext): Promise<CodexAgentHandle> => {
+    execute: async (input, ctx: HarnessCallbackContext): Promise<CodexAgentHandle> => {
       const prompt = input.prompt?.trim();
       if (!prompt) {
         throw new CodexAgentRunError("codexAgent requires a non-empty prompt.");
@@ -334,10 +381,16 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       // The model, resolved once beside them. Unset, `thread.model` (or Codex's default) stands.
       const runModel = (typeof model === "function" ? await model(ctx) : model) || threadOptions?.model;
 
-      const client = await resolveCodexClient(ctx);
+      // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
+      const access = codexAccessOptions(resolveAccess === undefined ? undefined : await resolveAccess(ctx), threadOptions);
+      const client = access.client === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, access.client);
+      // FIX-2997: a level that asks its client for config runs only on a client that took it.
+      if (access.client?.config !== undefined && !clientAppliesConfig(client, access.client.config)) {
+        throw new CodexAgentConfigError(CODEX_CLIENT_IGNORED_ACCESS);
+      }
       const dispatchedAt = Date.now();
       const threadArgs = {
-        ...threadOptions,
+        ...access.thread,
         ...(runModel !== undefined ? { model: runModel } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
       };
@@ -347,6 +400,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           : client.resumeThread(resumeId, threadArgs);
 
       const emitState = createEmitState();
+      let writePlan: PlanWriter | null = null;
       let sessionId: string | null = resumeId;
       let hookFired = false;
       let usage: CodexRunUsage | null = null;
@@ -423,8 +477,12 @@ export function codexAgent(options: CodexAgentOptions = {}) {
                     hookFired = true;
                     await onSession?.(event.threadId, ctx);
                   }
+                  if (recordPlan) writePlan = await openPlanWriter(ctx, event.threadId);
                   ctx.emit.status(`Codex thread ${event.threadId}`);
                   continue;
+                }
+                if (event.kind === "plan_list") {
+                  await writePlan?.(event.items);
                 }
                 if (event.kind === "turn_completed") {
                   outcome = "finished";
@@ -521,7 +579,36 @@ export function codexAgent(options: CodexAgentOptions = {}) {
         if (images !== undefined) await removeTurnImages(images.folder);
       }
     },
-  }), { accepts: CODEX_ACCEPTS });
+  }), { accepts: CODEX_ACCEPTS, enforcesAccess: CODEX_ACCESS });
+}
+
+async function openPlanWriter(ctx: HarnessCallbackContext, threadId: string): Promise<PlanWriter | null> {
+  const plan = ctx.resources?.[OBSERVED_PLAN] as PlanListCollection | undefined;
+  const marker = ctx.resources?.[OBSERVED_PLAN_LIST] as PlanListCollection | undefined;
+  if (typeof plan?.upsert !== "function" || typeof marker?.upsert !== "function") {
+    ctx.emit.status(
+      `Codex agent is not recording this run's plan: the "${OBSERVED_PLAN}" and ` +
+        `"${OBSERVED_PLAN_LIST}" collections are not registered on this flow.`,
+      { transient: false },
+    );
+    return null;
+  }
+  const namespace = harnessConversationNamespace(threadId);
+  const requestId = ctx.request.identity.id;
+  try {
+    await marker.upsert(harnessRunNamespace(ctx), { conversation: namespace });
+  } catch (err) {
+    ctx.emit.status(
+      `Codex's plan pointer was not recorded: ${err instanceof Error ? err.message : String(err)}`,
+      { transient: false },
+    );
+  }
+  return async (items) => {
+    const written = await replacePlanList(plan, marker, namespace, items, { requestId });
+    if (written.status === "incomplete") {
+      ctx.emit.status(`Codex's plan was not recorded in full: ${written.reason}`, { transient: false });
+    }
+  };
 }
 
 /**

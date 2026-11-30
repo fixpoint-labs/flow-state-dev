@@ -2,7 +2,8 @@
  * Public surface of `@flow-state-dev/claude-code`: the in-process Agent SDK
  * handler block, its opt-in capability, the resolver seam, the start-time
  * account probe and model list, the environment pass-list a run needs, the
- * readiness check, the session-continuity provider, the two collections
+ * readiness check, the session-continuity provider, the removal hook that takes a removed
+ * worktree's project folder, the two collections
  * the work recorder writes, the workspace capability, the types of the
  * tools `mcpTools` relays, handle and wire types, and typed errors.
  *
@@ -39,6 +40,14 @@ export {
   type ProbeClaudeCodeAccountOptions,
 } from "./account-probe";
 export { CLAUDE_CODE_PASS } from "./env-pass";
+export { claudeCodeStateRemover, type ClaudeCodeStateRemoverOptions } from "./state-remover";
+export {
+  applyClaudeCodeAuthPreference,
+  type ApplyClaudeCodeAuthPreferenceOptions,
+  CLAUDE_CODE_AUTH_VAR,
+  type ClaudeCodeAuthPreference,
+  readClaudeCodeAuthPreference,
+} from "./auth-preference";
 export {
   listClaudeCodeModels,
   type ListClaudeCodeModelsOptions,
@@ -76,13 +85,10 @@ export {
 } from "./work-collections";
 export { ClaudeCodeSdkNotInstalledError, ClaudeCodeAgentRunError, ClaudeCodeAgentAbortedError } from "./errors";
 export { CLAUDE_CODE_HARNESS, readClaudeCodeUsage, type ReadClaudeCodeUsageOptions } from "./usage";
-// FIX-2627: Claude Code as a kit beside the harness kit.
-export { claudeCode } from "./kit";
+// FIX-2928: Claude Code as a harness value, for the harness kit's `harnesses` slot.
+export { claudeCodeHarness, type ClaudeCodeHarnessOptions } from "./harness";
 
-export {
-  createClaudeCodeWorkspaceCapability,
-  claudeCodeContainmentSandbox,
-} from "./workspace";
+export { createClaudeCodeWorkspaceCapability } from "./workspace";
 export type {
   ClaudeCodeWorkspaceCapabilityOptions,
   ClaudeCodeWorkspaceCollectionSpec,

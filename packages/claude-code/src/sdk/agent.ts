@@ -47,6 +47,7 @@ import {
 } from "@flow-state-dev/core/attachments";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type {
+  HarnessAccess,
   HarnessActivityHook,
   HarnessEventHook,
   HarnessCallbackContext,
@@ -73,7 +74,8 @@ import {
   type UpsertableCollection,
   type ClaudeCodeWorkRecorder,
 } from "./work-recorder";
-import { OBSERVED_PLAN, OBSERVED_PLAN_LIST } from "@flow-state-dev/core/harness";
+import { CLAUDE_CODE_ACCESS, claudeCodeAccessOptions } from "./access";
+import { harnessEnv, OBSERVED_PLAN, OBSERVED_PLAN_LIST } from "@flow-state-dev/core/harness";
 import {
   CLAUDE_CODE_FILE_OPS,
   CLAUDE_CODE_GAPS,
@@ -82,6 +84,8 @@ import {
 import { defaultResolveClaudeCodeAgent, readInstalledClaudeCodeSdkVersion, TESTED_CLAUDE_CODE_SDK } from "./sdk-client";
 import { CLAUDE_CODE_HARNESS, usageWindowOf } from "./usage";
 import { trackProcess } from "./process-exit";
+import { applyClaudeCodeAuthPreference } from "./auth-preference";
+import { CLAUDE_CODE_PASS } from "./env-pass";
 import { inProcessMcpServer, type ClaudeCodeMcpToolServer, type ClaudeCodeMcpTools } from "./mcp-tools";
 import {
   createClaudeCodeSessionProvider,
@@ -341,15 +345,19 @@ export interface ClaudeCodeAgentOptions {
    */
   settingSources?: ClaudeCodeSettingSource[];
   /**
-   * Settings for this run, in Claude Code's `settings.json` shape, forwarded to
-   * the SDK as given. Default: unset, which hands the SDK no settings of its own.
+   * Settings for this run, in Claude Code's `settings.json` shape, handed to
+   * the SDK on top of `{ disableAllHooks: true }`. Default: unset, which hands
+   * the SDK only that: **every hook off**.
    *
    * They sit above every source `settingSources` loads, so a key here beats
-   * the same key in the repository's `.claude/settings.json`. The case it is
-   * for: a host that trusts the repository a run works in sets
-   * `settingSources: ["project"]` to load its `CLAUDE.md` and skills, and
-   * `settings: { disableAllHooks: true }` so the repository's hooks, which run
-   * by themselves and show in no transcript, stay off.
+   * the same key in the repository's `.claude/settings.json`. That is why hooks
+   * are off by default: a repository's hooks run by themselves and show in no
+   * transcript, and a run that loads `"project"` settings (the default loads
+   * all three sources) would otherwise run whatever hooks the repository it
+   * works in declares. A host that trusts the repository sets
+   * `settingSources: ["project"]` to load its `CLAUDE.md` and skills, and the
+   * hooks stay off. A host that wants them passes
+   * `settings: { disableAllHooks: false }`; a key given here always wins.
    *
    * With `mcpTools` set, the run's settings also carry
    * `disableClaudeAiConnectors: true`, whatever this says: `mcpTools` is the
@@ -358,14 +366,23 @@ export interface ClaudeCodeAgentOptions {
   settings?: Record<string, unknown>;
   /**
    * Environment variables for the run's own process. Default: unset, which
-   * hands the run the server's **entire** `process.env` — every key, token and
-   * connection string the server holds, readable by any shell command the
-   * model runs.
+   * hands the run only Claude Code's pass list,
+   * `harnessEnv({ pass: CLAUDE_CODE_PASS })`, read when each run starts. A
+   * server variable outside that list (a database URL, another service's key)
+   * never reaches the run, whose model has a shell.
    *
    * Setting it REPLACES the environment rather than adding to it, which is the
-   * SDK's own behaviour. To pass only named variables, use `harnessEnv` from
-   * `@flow-state-dev/core`: `env: harnessEnv({ pass: ["PATH", "HOME", ...] })`.
-   * Name `PATH` in it: the run's shell commands and git are found through it.
+   * SDK's own behaviour. To pass more, build your own list:
+   * `env: harnessEnv({ pass: [...CLAUDE_CODE_PASS, "MY_VAR"] })`. Name `PATH`
+   * in it: the run's shell commands and git are found through it. Passing
+   * `process.env` hands the run the server's whole environment.
+   *
+   * The pass list covers signing in with `ANTHROPIC_API_KEY` or
+   * `CLAUDE_CODE_OAUTH_TOKEN` only. A host that signs in any other way adds
+   * the names that way reads: `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL`
+   * for a gateway, `CLAUDE_CODE_USE_BEDROCK` with its `AWS_*` variables,
+   * `CLAUDE_CODE_USE_VERTEX` with its `GOOGLE_*` / `CLOUD_ML_REGION`
+   * variables, and `CLAUDE_CONFIG_DIR` for a sign-in stored outside `HOME`.
    */
   env?: Record<string, string | undefined>;
   /**
@@ -634,6 +651,22 @@ export interface ClaudeCodeAgentOptions {
    * stream, so a slow hook slows the run and a throwing one fails it.
    */
   onSession?: HarnessSessionHook;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches, resolved once per run, a resumed one included.
+   * `undefined` (or no resolver) is this block's options as they are. Each
+   * level wins over anything these options set (`claudeCodeAccessOptions`).
+   * `"read-only"` runs the SDK with its `tools` ceiling at `Read`, `Grep` and
+   * `Glob`, in `dontAsk` mode, with no `onToolApproval` seam, no relayed MCP
+   * tools and no MCP server but none (`strictMcpConfig`, the account's
+   * connectors off), no setting sources and every hook off. `"contained"`
+   * runs in the containment sandbox on the working directory alone, failing
+   * rather than unsandboxed, with no relocation tool, no setting sources and a
+   * hook that refuses a file tool's write outside the directory; it needs
+   * `cwd`. `"full"` runs with no sandbox. The block lists all three in
+   * `enforcesAccess`.
+   */
+  access?: HarnessResolver<HarnessAccess | undefined>;
   /**
    * Called with each subscription usage window Claude Code reports during the
    * run (its `rate_limit_event`), so a host can record how much of the
@@ -729,9 +762,8 @@ export const runNamespace: (ctx: BlockContext) => string = harnessRunNamespace;
  * conversation, and the run's marker points there.
  */
 function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecorder | null {
-  const resources = (ctx as { resources?: Record<string, unknown> }).resources;
   const upsertable = (accessor: string): UpsertableCollection | undefined => {
-    const ref = resources?.[accessor] as UpsertableCollection | undefined;
+    const ref = ctx.resources?.[accessor] as UpsertableCollection | undefined;
     return typeof ref?.upsert === "function" ? ref : undefined;
   };
   const files = upsertable(CLAUDE_CODE_FILE_OPS);
@@ -918,6 +950,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     onUsage,
     onActivity,
     onEvent,
+    access: resolveAccess,
     settingSources,
     settings,
     env,
@@ -927,6 +960,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     onErrored,
     name = "claude-code-agent",
   } = options;
+  const runSettings: Record<string, unknown> = { disableAllHooks: true, ...settings };
 
   // **Two owners of one decision, refused where a host can still act on it.**
   //
@@ -988,15 +1022,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       : {}),
     ...(uses !== undefined ? { uses } : {}),
     ...(onErrored !== undefined ? { onErrored } : {}),
-    // `ctx` is annotated rather than inferred. `uses` widens the context type
-    // that `handler()` infers — capability namespaces and state targets appear
-    // in it — and every helper below takes a plain `BlockContext`, so without
-    // this the widening propagates into two dozen signatures that have no
-    // interest in it. Narrowing here keeps the option's cost at the option.
-    execute: async (
-      input,
-      ctx: HarnessCallbackContext,
-    ): Promise<ClaudeCodeAgentHandle> => {
+    execute: async (input, ctx): Promise<ClaudeCodeAgentHandle> => {
       const promptText = (
         pickPrompt ? pickPrompt(input, ctx) : input.prompt
       )?.trim();
@@ -1025,9 +1051,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // default provider's `release` is a no-op for exactly this reason.
       let session: ClaudeCodeSession = { sdkSessionId: null };
       if (!detached) {
-        const priorSessionId = (ctx.session.state as Record<string, unknown>)[
-          CLAUDE_CODE_SESSION_ID_KEY
-        ];
+        const priorSessionId = ctx.session.state[CLAUDE_CODE_SESSION_ID_KEY];
         session = await sessionProvider.resolve(
           typeof priorSessionId === "string" ? priorSessionId : "",
         );
@@ -1076,6 +1100,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           : "";
 
       const runModel = (typeof model === "function" ? await model(ctx) : model) || undefined;
+      // FIX-2900, FIX-2997: once per run, beside the directory and the session it continues.
+      const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
+      const readOnly = level === "read-only";
 
       const sandboxSettings =
         typeof sandbox === "function"
@@ -1097,7 +1124,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // for that wait, by the SDK's interrupt or the host's own stop, and a stop
       // that lands after it is the wait, not a failure: no error item for it.
       let heldACall = false;
-      const queryOptions: ClaudeCodeQueryOptions = {
+      let queryOptions: ClaudeCodeQueryOptions = {
         model: runModel,
         // The one place the default is decided, so every path that reaches the
         // SDK (in-session, detached, resumed, through a capability) gets it.
@@ -1126,15 +1153,17 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         // "load all of them", `[]` means "load none" — and the same care costs
         // nothing for the others.
         ...(settingSources !== undefined ? { settingSources } : {}),
-        ...(settings !== undefined ? { settings } : {}),
-        ...(env !== undefined ? { env } : {}),
+        settings: runSettings,
+        // `FSD_CLAUDE_CODE_AUTH` may hold the key back so a sign-in is used.
+        env: await applyClaudeCodeAuthPreference(env ?? harnessEnv({ pass: CLAUDE_CODE_PASS })),
         ...(sandboxSettings !== undefined ? { sandbox: sandboxSettings } : {}),
         // In-session, from the block's own conversation state; detached, from
         // the host's resolver. Never both — construction refused that pairing
         // above, so exactly one of these two is ever a non-empty string.
         ...(session.sdkSessionId ? { resume: session.sdkSessionId } : {}),
         ...(resumeSessionId ? { resume: resumeSessionId } : {}),
-        ...(onToolApproval
+        // Not on a read-only run: nothing there needs approving, and it is offered no tool that would.
+        ...(onToolApproval && !readOnly
           ? { canUseTool: buildCanUseTool(onToolApproval, ctx, () => (heldACall = true)) }
           : {}),
       };
@@ -1243,16 +1272,22 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         // Resolved once per run, as late as possible, and raced against the
         // run's signal: an abort stops waiting on a stalled connect, and what
         // the resolver answers after that is closed when it arrives.
-        handedTools =
-          typeof mcpTools === "function" ? await resolveMcpTools(mcpTools, ctx) : mcpTools;
+        // A read-only run relays no MCP tools: nothing is resolved, so nothing is connected.
+        handedTools = readOnly
+          ? undefined
+          : typeof mcpTools === "function"
+            ? await resolveMcpTools(mcpTools, ctx)
+            : mcpTools;
         if (handedTools !== undefined) {
-          Object.assign(queryOptions, mcpQueryOptions(handedTools, settings));
+          Object.assign(queryOptions, mcpQueryOptions(handedTools, runSettings));
           // With `mcpTools` set, the relayed tools are allowed without asking.
           queryOptions.allowedTools = [
             ...new Set([...(queryOptions.allowedTools ?? []), ...relayedToolNames(handedTools)]),
           ];
           handedServers = new Set(Object.keys(handedTools));
         }
+        // The level's limits, over everything the block built (`./access`).
+        queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, () => mcpQueryOptions({}, runSettings));
         try {
           // The loop runs as its own promise so it can be RACED against the
           // block's own signal (FIX-1301) rather than awaited outright — the
@@ -1434,6 +1469,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                     reportHarnessActivity(onActivity, { kind: "message", text: block.text }, ctx);
                   } else if (block.type === "tool_use") {
                     reportHarnessActivity(onActivity, { kind: "tool_call", name: block.name, arguments: JSON.stringify(block.input ?? {}) }, ctx);
+                  } else if (block.type === "thinking") {
+                    reportHarnessActivity(onActivity, { kind: "reasoning_complete", text: block.thinking }, ctx);
                   }
                 }
               }
@@ -1635,7 +1672,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
             );
           }
           await ctx.session.patchState(CLAUDE_CODE_AGENT_RUNS_KEY, (prev) => [
-            ...((prev as ClaudeCodeAgentHandle[] | undefined) ?? []),
+            ...(prev ?? []),
             handle,
           ]);
         }
@@ -1676,7 +1713,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         await closeMcpTools(handedTools);
       }
     },
-  }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS });
+  }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesAccess: CLAUDE_CODE_ACCESS });
 }
 
 /**

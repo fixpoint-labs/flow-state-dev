@@ -35,9 +35,6 @@
  *   GOAL_CONTROL=timer       each live read keeps a fixed timer with the socket up: a's 0-reads must FAIL.
  *   GOAL_CONTROL=every-kind  the live reads read on every notice on their topic: b must FAIL.
  */
-import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import { Window } from "happy-dom";
 import * as React from "react";
 import { createElement, useEffect } from "react";
@@ -59,7 +56,7 @@ import {
   workstreamEntryKey,
 } from "@flow-state-dev/workforce";
 import { crossingBus } from "../../lib/crossing-bus.mts";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, kitFlows, modulePatchEnv, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { runPatchedGoal, goalTmpDir, kitFlows, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
 import { PROJECTS_FLOW } from "@flow-state-dev/workforce/browser";
 import { AppProvider as CcAppProvider, usePins as useCcPins, useThread as useCcThread, type ThreadView } from "../../../labs/claude-code-style/src/app/index.ts";
@@ -67,7 +64,9 @@ import { AppProvider as TmAppProvider, ConversationFollower as TmConversationFol
 import type { ConversationView } from "../../../labs/teammates/src/lib/conversation.ts";
 import { useTalk } from "../../../labs/teammates/src/lib/talk.ts";
 import { kitchenSinkWorkforce } from "../../../apps/kitchen-sink/lib/workforce-kit.ts";
-import { LabProvider, useLab } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
+import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
+import { useGate } from "../../../packages/shift-manager/src/lib/gate.ts";
+import { DirectoryProvider, useSessions } from "../../../packages/shift-manager/src/lib/directory.tsx";
 import { useProjectWorkstreams } from "../../../packages/shift-manager/src/lib/projects.ts";
 import { useMessages } from "../../../packages/shift-manager/src/lib/messages.ts";
 import { PageReadsProvider, useReadPageAgain } from "../../../packages/shift-manager/src/lib/page-reads.tsx";
@@ -81,7 +80,7 @@ const IDLE_MS = 10_000;
 const ORG = "acme";
 // The views that read on a notice are the client's live read (`client.live`):
 // the labs' watches and Shift Manager's message log, project entries and task run
-// link (and its snapshot, whose Lab reads read the log and the entries again). Shift Manager's conversation follows the
+// link. Shift Manager's conversation follows the
 // session stream instead. A patch to the live read reaches every one of them.
 const LIVE_READ = "packages/client/src/live/live-read.ts";
 /** The Talk panel's worker, and the shared project whose entries the Shift Manager view reads. */
@@ -112,15 +111,12 @@ if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
   process.exit(2);
 }
 if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) },
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
+  process.exit(runPatchedGoal({
+    patches: PATCHES[CONTROL]!,
+    scratch: SCRATCH,
+    label: `control ${CONTROL}:`,
+    env: { GOAL_SCRATCH: SCRATCH }
+  }).status);
 }
 
 const happy = new Window();
@@ -136,7 +132,6 @@ Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_AC
 
 /** The log, the shared projects and their entries, as the roster flow declares them. */
 const WRITES = { ...workerMessagesResources, projects: defineProjectsCollection(), ...WORKSTREAM_RESOURCES };
-const collection = (ctx: any, name: string) => ctx.resources[name] as { create(key: string | Record<string, string>, state: unknown): Promise<unknown> };
 
 function deskFlow(): FlowInstance {
   return defineFlow({
@@ -145,15 +140,14 @@ function deskFlow(): FlowInstance {
     actions: {
       // A message from the Talk panel's worker, as `sendMessage` logs it: one it waits on a reply to, so it is open.
       logMessage: {
-        inputSchema: z.object({ id: z.string() }),
         block: handler({
           name: "log-message",
           inputSchema: z.object({ id: z.string() }),
           outputSchema: z.object({}).passthrough(),
           resources: WRITES,
-          execute: async ({ id }, ctx: any) => {
+          execute: async ({ id }, ctx) => {
             const at = Date.now();
-            await collection(ctx, WORKER_MESSAGES_RESOURCE).create(id, {
+            await ctx.resources[WORKER_MESSAGES_RESOURCE].create(id, {
               id, exchange: id, from: TALK_WORKER, to: "writer", text: `line ${id}`, at,
               fromSession: ctx.session.identity.id, fromFlow: "desk", toSession: ctx.session.identity.id, toFlow: "desk", hop: 1, status: "delivered", replyRequested: true,
             });
@@ -162,29 +156,27 @@ function deskFlow(): FlowInstance {
         }),
       },
       openProject: {
-        inputSchema: z.object({}),
         block: handler({
           name: "open-project",
           inputSchema: z.object({}),
           outputSchema: z.object({}).passthrough(),
           resources: WRITES,
-          execute: async (_input, ctx: any) => {
-            await collection(ctx, "projects").create(PROJECT, { id: PROJECT, title: "Apollo", ownerUserId: "alice", members: ["alice"] });
+          execute: async (_input, ctx) => {
+            await ctx.resources.projects.create(PROJECT, { id: PROJECT, title: "Apollo", ownerUserId: "alice", members: ["alice"] });
             return {};
           },
         }),
       },
       // A workstream entry, as the project coordinator's open writes it.
       openEntry: {
-        inputSchema: z.object({ id: z.string() }),
         block: handler({
           name: "open-entry",
           inputSchema: z.object({ id: z.string() }),
           outputSchema: z.object({}).passthrough(),
           resources: WRITES,
-          execute: async ({ id }, ctx: any) => {
+          execute: async ({ id }, ctx) => {
             const now = new Date().toISOString();
-            await collection(ctx, "workstreams").create(workstreamEntryKey(PROJECT, "alice", id), {
+            await ctx.resources.workstreams.create(workstreamEntryKey(PROJECT, "alice", id), {
               title: `The ${id}`, lead: "researcher", sessionId: null, status: "on-track", due: null, objectives: [], openedAt: now, updatedAt: now, writtenBy: { userId: "alice" },
             });
             return {};
@@ -192,12 +184,11 @@ function deskFlow(): FlowInstance {
         }),
       },
       respond: {
-        inputSchema: z.object({ message: z.string(), count: z.number().default(1), holdMs: z.number().default(0) }),
         block: handler({
           name: "respond",
           inputSchema: z.object({ message: z.string(), count: z.number().default(1), holdMs: z.number().default(0) }),
           outputSchema: z.object({}).passthrough(),
-          execute: async ({ message, count, holdMs }, ctx: any) => {
+          execute: async ({ message, count, holdMs }, ctx) => {
             if (holdMs > 0) await new Promise((r) => setTimeout(r, holdMs));
             // One item at a time, as a streamed reply stores them: each is its own `items` notice.
             for (let i = 0; i < count; i++) {
@@ -380,10 +371,9 @@ function mountViews(on: Host, sessionId: string) {
   const smMessages = record<string[]>();
   let labRead: () => void = () => {};
   function ProjectProbe() {
-    const { snapshot } = useLab();
     // FIX-2775: R reads again what the page holds, each screen's own reads included.
     labRead = useReadPageAgain();
-    const loaded = snapshot !== undefined && snapshot.refused === undefined && snapshot.unreachable === undefined ? snapshot : undefined;
+    const inside = useGate().gate.state === "in";
     // FIX-2775: the entries are read on their own, by the project's prefix, from the moment the view draws them.
     const { value } = useProjectWorkstreams({ visibility: "shared", id: PROJECT });
     const entries = value === undefined ? undefined : value.entries.map((e) => e.id);
@@ -393,7 +383,7 @@ function mountViews(on: Host, sessionId: string) {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key]);
     // The Messages view reads the log once the Lab has let Shift Manager in.
-    return loaded === undefined ? null : createElement(MessagesProbe);
+    return inside ? createElement(MessagesProbe) : null;
   }
   function MessagesProbe() {
     const { rows } = useMessages();
@@ -501,13 +491,13 @@ async function taskScreen(on: Host, writer: Client) {
     return null;
   }
   function Screen() {
-    const { snapshot } = useLab();
-    const loaded = snapshot !== undefined && snapshot.refused === undefined && snapshot.unreachable === undefined ? snapshot : undefined;
-    if (loaded === undefined || !loaded.sessions.some((session) => session.id === conversation.id)) return null;
+    // The task screen opens once the page's session list holds the conversation, as a link to it does.
+    const sessions = useSessions().list;
+    if (sessions === undefined || !sessions.some((session) => session.id === conversation.id)) return null;
     return createElement(TaskProvider, { boardRef: conversationBoardRef(conversation.id), taskId, children: createElement(Shown) });
   }
   const root: Root = createRoot(happy.document.createElement("div") as unknown as Element);
-  root.render(createElement(LabProvider, { connection: { userId: "alice", bearerToken: token, baseUrl: on.base }, children: createElement(Screen) }));
+  root.render(createElement(LabProvider, { connection: { userId: "alice", bearerToken: token, baseUrl: on.base }, children: createElement(DirectoryProvider, { children: createElement(Screen) }) }));
   const giveUpAt = Date.now() + 15_000;
   while (shown.length === 0) {
     if (Date.now() > giveUpAt) throw new Error("setup: the task screen never opened");
@@ -520,7 +510,7 @@ async function taskScreen(on: Host, writer: Client) {
   }
   return {
     shown,
-    // One read of the conversation's board: the task screen's view of it (a POST), or the snapshot's (which reads only on a notice).
+    // One read of the conversation's board: the task screen's view of it (a POST), or a collection read of it.
     boardReads: () => reads.filter((r) => r.url.includes(`/resources/tasks`) || r.url.includes("/views/listTasks_tasks")),
     all: reads,
     async dispatch(): Promise<number> {

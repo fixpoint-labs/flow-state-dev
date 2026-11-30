@@ -9,6 +9,8 @@
  *   builds it and hands it to every worker flow's builder.
  * - `createWorkerHireBlocks`: hire, fork, edit, fire and reset, as writes to the
  *   caller's roster.
+ * - `hireWorkersCapability`: `hire` and `fire` as a worker's tools, each
+ *   waiting for the user's approval.
  * - `defineWorkerRosterFlow`: the flow a client reads a roster through.
  * - `workerConfigOf`: the configuration of the worker a turn loaded.
  * - `workerFlow`: a worker flow built on its installation, for a flow that
@@ -56,7 +58,8 @@ export {
   type WorkerSessionStateShape,
   type WorkerTurnContext
 } from "./installation";
-export { createWorkerHireBlocks, type WorkerHireBlocks } from "./hire-blocks";
+export { createWorkerHireBlocks, type HireChecks, type WorkerHireBlocks } from "./hire-blocks";
+export { hireWorkersCapability } from "./roster-tools";
 export { defineWorkerRosterFlow } from "./roster-flow";
 export { inventoryWorkers } from "./register";
 export { workerConfigOf } from "./verified-worker";
@@ -78,5 +81,8 @@ export { workerUsageView } from "./worker-usage-ref";
 export { workerFlow, type WorkerFlowBuilder } from "./worker-flow";
 export { rosterView } from "./roster-view-ref";
 export type { RosterView } from "./roster-view";
+export { workerInstructionsView } from "./worker-instructions-view-ref";
+export type { WorkerInstructionsView } from "./worker-instructions-view";
+export type { WorkerInstructions } from "./worker-instructions";
 export { sessionTurnsViewRef, workerSessionsViewRef } from "./session-views-ref";
 export { TURN_ACTIONS } from "./turn-actions";

@@ -207,6 +207,16 @@ export const runRecordStateSchema = z.object({
    * wake.
    */
   wokeFor: z.string().nullable().default(null),
+  // FIX-2900; BP-030.
+  /**
+   * What the wake {@link wokeFor} names found, written in the same write: the
+   * lead a person's words reach the run under when its pull requests had
+   * merged or closed, and the mark that the turn is read-only. `null` when
+   * they were open, or couldn't be read. A later attempt of the task (a retry)
+   * reads it back, since its own state starts empty. `null` on a record
+   * written before it was kept, read as full access.
+   */
+  wakeNews: z.string().nullable().default(null),
 
   // ── Authoritative: nothing else holds these ────────────────────────────────
   /** Where the run's checkout is. A record of the derivation, never its source. */
@@ -236,6 +246,25 @@ export const runRecordStateSchema = z.object({
    * field existed.
    */
   baseCommit: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The branch {@link baseRef} named when the run's branch was cut (for
+   * `"HEAD"`, the branch the repository had checked out then): the one whose
+   * tip a review reads the run against. `null` on a row written before this
+   * field existed, or when the host didn't say.
+   */
+  baseBranch: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The cut the run's last settle read it against (`effectiveCut`): the base
+   * branch's tip then, when it had {@link baseCommit} in its history, else the
+   * cut. Written on every settle, beside the decision, so a file's patch read
+   * later reads as the review's files and the judge's did. A read re-guards
+   * it against {@link baseCommit} (`effectiveCut` again), so a value left from
+   * an earlier attempt can only ever be the cut or a commit past it. `null` on
+   * a record written before it was kept, and the read keeps the cut.
+   */
+  effectiveCut: z.string().nullable().default(null),
   // BP-030.
   /**
    * The run was first provisioned with no repository: its kept files alone.
@@ -577,11 +606,15 @@ function leaseHasLapsed(claim: ClaimView, now: number): boolean {
  * attempt's, corrected when the live attempt opens the row.
  *
  * Both are named here so neither is mistaken for a bug or for a task.
+ *
+ * @param opens Whether this is an attempt's open ({@link openRunRecord}), the
+ *   one write that may take over a record another task wrote (a follow-up's).
  */
 export async function writeRunRecord(
   ctx: CollectionHoldingContext,
   identity: AttemptIdentity,
   update: Partial<RunRecordState>,
+  opens = false,
 ): Promise<RunRecordWrite> {
   const runs = collectionRef(ctx, RUNS);
   const row =
@@ -609,9 +642,24 @@ export async function writeRunRecord(
   // A later attempt, or a later turn of the same attempt, of the same task has opened the
   // record: this one is over. Only within one task: a task filed again under the same id
   // starts its attempts and turns over, and the board row's fence above already refuses the
-  // old task's writes.
+  // old task's writes. Nor across tasks: a follow-up continues its root's record with
+  // attempts of its own, and two tasks' attempts are two counters, so comparing them fences
+  // nothing (a stale attempt 1 of the root beside the follow-up's attempt 1 passes it). A
+  // stale attempt of another task of the chain is refused by the board fence above, on its
+  // own task: its claim moved on, its lease lapsed, or it settled. A record that names no task
+  // (written before records named theirs) is compared with no task's either (BP-030): under
+  // a follow-up's root key it is the root's, and the fence above holds for a task's own.
+  // **Across tasks, only an open takes a record over.** A follow-up's opening write
+  // continues its root's record; every other write is to a record its own open made.
+  // So a write that finds the record naming another task is refused: the board read
+  // above and this write are two steps, and a stale root attempt that read its task
+  // live can land here after a follow-up opened the record, where its attempt fences
+  // (one task's counters) say nothing. A stale open in that window is the read-then-
+  // write limit described above.
+  if (!opens && existing?.taskId != null && existing.taskId !== identity.taskId) return "refused";
   const sameTask =
-    existing?.incarnationId == null || identity.incarnationId === undefined || existing.incarnationId === identity.incarnationId;
+    existing?.taskId === identity.taskId &&
+    (existing?.incarnationId == null || identity.incarnationId === undefined || existing.incarnationId === identity.incarnationId);
   if (sameTask && existing?.attempt != null && existing.attempt > identity.attempt) return "refused";
   if (
     identity.turn !== undefined &&
@@ -654,7 +702,7 @@ export async function writeRunRecord(
  * for previous-attempt data.** That was not true when the claim was first
  * written: the implement prompt read `sessionId` off the row to name the last
  * attempt's harness session, and the clear meant it always saw `null`. The
- * carry-forward a phase needs now arrives on `PhaseRunContext` — the failure
+ * carry-forward a mode needs now arrives on `ModeRunContext` — the failure
  * reason from the board's own `feedback`, the previous session captured by the
  * manager before this write. A phase reading this row for anything the clear
  * touches is the same defect returning.
@@ -677,16 +725,21 @@ export async function openRunRecord(
     landedPullRequests?: string[];
   },
 ): Promise<RunRecordWrite> {
-  return writeRunRecord(ctx, identity, {
-    ...ATTEMPT_SCOPED_CLEAR,
-    workspacePath: opened.workspacePath,
-    branch: opened.branch,
-    childSessionId: opened.childSessionId,
-    ...(opened.run !== undefined ? { runs: opened.run, runKey: opened.runKey ?? null } : {}),
-    ...(opened.requestIds !== undefined ? { requestIds: opened.requestIds } : {}),
-    ...(opened.landedPullRequests !== undefined ? { landedPullRequests: opened.landedPullRequests } : {}),
-    outcome: "running",
-  });
+  return writeRunRecord(
+    ctx,
+    identity,
+    {
+      ...ATTEMPT_SCOPED_CLEAR,
+      workspacePath: opened.workspacePath,
+      branch: opened.branch,
+      childSessionId: opened.childSessionId,
+      ...(opened.run !== undefined ? { runs: opened.run, runKey: opened.runKey ?? null } : {}),
+      ...(opened.requestIds !== undefined ? { requestIds: opened.requestIds } : {}),
+      ...(opened.landedPullRequests !== undefined ? { landedPullRequests: opened.landedPullRequests } : {}),
+      outcome: "running",
+    },
+    true,
+  );
 }
 
 /** Read one issue-phase's row, or `undefined` when nothing has opened it. */
@@ -696,6 +749,47 @@ export async function readRunRecord(
 ): Promise<RunRecordState | undefined> {
   const ref = await collectionRef(ctx, RUNS).getOptional(topic);
   return ref?.state as RunRecordState | undefined;
+}
+
+// BP-030.
+/**
+ * Find one issue's run of a mode: under `<epic>/<issue>/<name>` first, then,
+ * when that key is absent and the mode names a `formerName`, under the former
+ * key. The segment it was found under is the run's from then on; nothing is
+ * copied to the new key. Found under neither, it is a new run, keyed by `name`.
+ *
+ * `spelled` is the segment as the task itself spelled it, when that differs
+ * from `name` (its folded form). Before the key folded, that spelling was the
+ * key, so it is read after `name` and before the former key.
+ *
+ * Every key but `name` is this task's only: a record there that names another
+ * task (`taskId`) is another task's run, so it counts as absent and the task
+ * opens a new run under `name`. A record that names no task is read as the
+ * task's. Pass the reading task's id whenever it is known, or, for a task whose
+ * run another task's record continues (a follow-up, its chain's), a test of
+ * whether a record's task id is this run's.
+ */
+export async function readModeRunRecord(
+  ctx: CollectionHoldingContext,
+  epic: string,
+  issue: string,
+  mode: { readonly name: string; readonly formerName?: string },
+  taskId?: string | ((recordedTaskId: string) => boolean),
+  spelled?: string,
+): Promise<{ segment: string; topic: string; record: RunRecordState | undefined }> {
+  const isThisRun = typeof taskId === "string" ? (id: string) => id === taskId : taskId;
+  const topic = runTopic(epic, issue, mode.name);
+  const record = await readRunRecord(ctx, topic);
+  const fresh = { segment: mode.name, topic, record };
+  if (record !== undefined) return fresh;
+  for (const older of [spelled, mode.formerName]) {
+    if (older === undefined || older === mode.name) continue;
+    const olderTopic = runTopic(epic, issue, older);
+    const found = await readRunRecord(ctx, olderTopic);
+    const anotherTasks = isThisRun !== undefined && found?.taskId != null && !isThisRun(found.taskId);
+    if (found !== undefined && !anotherTasks) return { segment: older, topic: olderTopic, record: found };
+  }
+  return fresh;
 }
 
 /**
@@ -759,22 +853,9 @@ interface ReadableCollection {
 }
 
 /**
- * What resolving a collection actually READS off a context: the resource
- * registry, and nothing else.
- *
- * Typed by that rather than as a whole `BlockContext`, which is the same move
- * `RequestIdentityContext` and `harnessCtxState` make in `./manager` and for the
- * same reason — a helper declared against the entire context forces a cast on
- * every caller holding a narrower one. That is not hypothetical here: a harness
- * feed is handed the deliberately-tightened `HarnessCallbackContext`, which is
- * not structurally assignable to the wide `BlockContext`, so the manager's
- * session hook needed an `as unknown as` to reach `writeRunRecord` — an unchecked
- * claim, at a board-state write, which is the worst place to make one.
- *
- * Widening what callers may pass, so every existing one keeps compiling.
- * `resources` is `unknown` rather than a record because `ResourceRegistry` is a
- * mapped type carrying its own methods; the read below casts it exactly as it
- * always did, and pinning a shape here would only move the cast.
+ * A block or harness callback that holds the run-record collection. The
+ * resolver takes only the registry so a harness feed can write records
+ * without casting its callback context to the full BlockContext.
  */
 export interface CollectionHoldingContext {
   resources?: unknown;

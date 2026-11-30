@@ -10,8 +10,8 @@
  * Workforce session board on two flows (`desk`, the conversation that files,
  * and `doer`, whose task sessions work), deterministic scripted turns that
  * call the real verbs (`askMidway`, `reportProgress`, `suspendForUser`), driven
- * as a verified caller. The Inbox is Shift Manager's own snapshot
- * (`createLabReader().read()`), every answer goes through orchestration's
+ * as a verified caller. The Inbox is Shift Manager's own read, workforce's
+ * inbox view (`useInbox`), every answer goes through orchestration's
  * Inbox client (`createInboxClient`), the way the Inbox answers, and the task
  * is read through the board's `getTask` and `listTasks` actions. Each leg ends
  * with `reconcileInbox` against reads made apart from the list (the board's
@@ -38,12 +38,10 @@
  * Run: pnpm tsx goals/task-board/waits-on-its-questions/run.mts
  * Legs: GOAL_LEGS=a,b,c,d,dnowake,e,edue,f (default: all; a, b, c run in order)
  */
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, handler, sequencer } from "@flow-state-dev/core";
-import type { BlockContext } from "@flow-state-dev/core/types";
 import { createClient, type Client, type ClientFetch } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, runAction } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -51,7 +49,6 @@ import { askMidway, currentWorkerClaim } from "@flow-state-dev/orchestration/tas
 import { openHolds, type Task } from "@flow-state-dev/orchestration/tasks";
 import { createInboxClient, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { reconcileInbox, taskTruthOf, suspensionTruthOf, type InboxTruth } from "@flow-state-dev/orchestration/inbox/check";
-import { TASK_ID_STATE_KEY } from "../../../packages/workforce/src/workers/keys.ts";
 import { steerOrTalk } from "../../../packages/workforce/src/conversation-board/steer.ts";
 import {
   defineSessionBoard,
@@ -67,15 +64,12 @@ import {
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { createLabReader } from "../../../packages/shift-manager/src/lib/reads.ts";
+import { inboxViewRef } from "@flow-state-dev/workforce/browser";
 import {
-  REPO_ROOT,
   RUN_STAMP,
   actingAs,
-  assertPatched,
-  describePatches,
+  runPatchedGoal,
   goalTmpDir,
-  modulePatchEnv,
   runGoal,
   silentLogger,
   untilIdle,
@@ -221,20 +215,13 @@ const PATCHES = [...TIMING, ...(CONTROLS[CONTROL]?.patches ?? [])];
 
 // Every run re-runs this file with its patches applied as it loads.
 if (process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`${CONTROL === "" ? "timing patches" : `control ${CONTROL}`}:\n${describePatches(PATCHES, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      GOAL_SCRATCH: SCRATCH,
-      GOAL_LEGS: process.env.GOAL_LEGS ?? (CONTROL === "" ? ALL_LEGS.join(",") : CONTROLS[CONTROL]!.legs.join(",")),
-      ...modulePatchEnv(PATCHES, REPO_ROOT, mark)
-    }
-  });
-  if (child.status !== 2) assertPatched(PATCHES, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
+  process.exit(runPatchedGoal({
+    patches: PATCHES,
+    scratch: SCRATCH,
+    label: `${CONTROL === "" ? "timing patches" : `control ${CONTROL}`}:`,
+    env: { GOAL_SCRATCH: SCRATCH, GOAL_LEGS: process.env.GOAL_LEGS ?? (CONTROL === "" ? ALL_LEGS.join(",") : CONTROLS[CONTROL]!.legs.join(",")) },
+    verify: "unless-usage-error"
+  }).status);
 }
 const legs = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
 
@@ -300,11 +287,11 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     const doerTurn = handler({
       name: "questions-doer-turn",
       inputSchema: doorInput,
+      sessionStateSchema: z.object(installation.sessionStateShape),
       outputSchema: z.unknown(),
-      execute: async (input, rawCtx) => {
-        const ctx = rawCtx as unknown as BlockContext;
+      execute: async (input, ctx) => {
         const message = input.message;
-        const taskId = (ctx.session.state as Record<string, unknown> | undefined)?.[TASK_ID_STATE_KEY] as string | undefined;
+        const { taskId } = ctx.session.state;
         const base = { requestId: ctx.request.identity.id, sessionId: ctx.session.identity.id, ...(taskId !== undefined ? { taskId } : {}) };
         if (message.startsWith('Task "') || message.startsWith("Message ")) return "noted";
         const board = await filingConversationBoard(ctx);
@@ -473,12 +460,9 @@ const touch = async (run: Run) => {
   await run.h.http.act("desk", run.conversation, "listTasks_tasks", {});
   await run.h.idle();
 };
-/** The Inbox as Shift Manager reads it: its own snapshot's `inbox` section. */
+/** The Inbox as Shift Manager reads it: the inbox view's items (`useInbox`). */
 async function inbox(run: Run): Promise<InboxItem<unknown>[]> {
-  const snapshot = await createLabReader(run.h.http.client).read();
-  if (!("inbox" in snapshot) || snapshot.inbox === undefined) throw new Error(`Shift Manager's read came back ${show(snapshot)}`);
-  if (!snapshot.inbox.ok) throw new Error(`Shift Manager's Inbox didn't load: ${snapshot.inbox.failure.message}`);
-  return snapshot.inbox.value;
+  return (await run.h.http.client.view(inboxViewRef, {})).value.items;
 }
 const itemOf = async (run: Run, id: string) => (await inbox(run)).find((item) => item.task?.taskId === id);
 /** Answer `hold` on `id`'s item as the Inbox does. What it said: `ok`, or the refusal's words. */

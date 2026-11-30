@@ -378,6 +378,7 @@ export type TranslatedEvent =
       isError: boolean;
       finalMessage: string | null;
       sessionId: string | null;
+      /** The main agent loop's tokens, cached input (read and written) counted as input. */
       usage: { inputTokens: number; outputTokens: number } | null;
       /**
        * What the whole query spent, cached input included: `modelUsage`
@@ -407,6 +408,9 @@ export type ClaudeCodeQuery = (args: {
 export interface ClaudeCodeQueryOptions {
   model?: string;
   systemPrompt?: ClaudeCodeSystemPrompt;
+  // FIX-2900.
+  /** The SDK's tool ceiling: only these built-in tools are offered. Set on a read-only run alone. */
+  tools?: string[];
   allowedTools?: string[];
   disallowedTools?: string[];
   permissionMode?: string;
@@ -441,6 +445,13 @@ export interface ClaudeCodeQueryOptions {
    * fake need the real dependency.
    */
   sandbox?: unknown;
+  // FIX-2997.
+  /**
+   * The SDK's programmatic hooks, by event. Set only by a level's mapping
+   * (`claudeCodeAccessOptions`): a contained run's `PreToolUse` fence. Loosely
+   * typed for the same reason as `sandbox`.
+   */
+  hooks?: Record<string, unknown[]>;
   /**
    * MCP servers for the run. Set only from `mcpTools`, so every entry is an
    * in-process server (`{ type: "sdk", name, instance }`); loosely typed

@@ -115,6 +115,30 @@ describe("defineResourceCollection", () => {
     ).toThrow("sharedToLineage:true on user-scoped");
   });
 
+  it("takes wakeEntry only on a session-scoped collection, naming an entry", () => {
+    // A user or org collection is no one session's, so there is no session for a write
+    // from another session to wake.
+    expect(() =>
+      defineResourceCollection({ pattern: "files/*", scope: "user", wakeEntry: "filesChanged", stateSchema: z.object({}) })
+    ).toThrow("wakeEntry only on a session-scoped collection");
+    expect(() =>
+      defineResourceCollection({ pattern: "files/*", scope: "session", wakeEntry: "", stateSchema: z.object({}) })
+    ).toThrow("wakeEntry only on a session-scoped collection");
+    expect(
+      defineResourceCollection({ pattern: "files/*", scope: "session", wakeEntry: "filesChanged", stateSchema: z.object({}) }).wakeEntry
+    ).toBe("filesChanged");
+  });
+
+  it("a single resource takes the same wakeEntry option, on the same terms", () => {
+    expect(() => defineResource({ scope: "user", wakeEntry: "prefsChanged", stateSchema: z.object({}) })).toThrow(
+      "wakeEntry only on a session-scoped resource"
+    );
+    expect(() => defineResource({ scope: "session", wakeEntry: "", stateSchema: z.object({}) })).toThrow(
+      "wakeEntry only on a session-scoped resource"
+    );
+    expect(defineResource({ scope: "session", wakeEntry: "prefsChanged", stateSchema: z.object({}) }).wakeEntry).toBe("prefsChanged");
+  });
+
   it("allows sharedToLineage:true on session-scoped collections", () => {
     expect(() =>
       defineResourceCollection({

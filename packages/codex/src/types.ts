@@ -268,6 +268,14 @@ export interface ResolvedCodexClient {
  */
 export type ResolveCodexClient = (
   ctx: BlockContext<any, any, any, any, any, any, any, any, any>,
+  // FIX-2997.
+  /**
+   * What this run's level asks of the client, when it asks anything: config
+   * laid over the client's own (a contained run's /tmp exclusion). Hand it to
+   * `createDefaultResolveCodexClient`: a client built any other way gets no
+   * run at that level. Absent, the client as it is.
+   */
+  overrides?: Pick<CodexClientOptions, "config">,
 ) => ResolvedCodexClient | Promise<ResolvedCodexClient>;
 
 // ---------------------------------------------------------------------------
@@ -302,4 +310,5 @@ export type CodexTranslatedEvent =
   | { kind: "notice"; message: string }
   | { kind: "error"; message: string; code?: string; details?: Record<string, unknown> }
   | { kind: "turn_completed"; usage: CodexRunUsage | null }
-  | { kind: "turn_failed"; message: string };
+  | { kind: "turn_failed"; message: string }
+  | { kind: "plan_list"; items: Array<{ title: string | null; status: string | null }> };

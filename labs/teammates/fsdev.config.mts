@@ -8,7 +8,8 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { operatorGitHubToken } from "@flow-state-dev/workforce";
+import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
+import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { checkCommands, defaultStore, openTeammates, runTimeout, setupCommand } from "./host.mts";
 
 /** The repository this lab lives in: the working folder when `TEAMMATES_WORKDIR` is unset. */
@@ -27,11 +28,10 @@ export default await openTeammates({
   runTimeoutMs: runTimeout(process.env.TEAMMATES_RUN_TIMEOUT_MS),
   setup: setupCommand(process.env.TEAMMATES_SETUP),
   checks: checkCommands(process.env.TEAMMATES_CHECKS),
-  githubToken: operatorGitHubToken(),
+  github: readOperatorGitHubToken(),
+  agentGitHub: gitHubAccountFrom(process.env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
   ...(process.env.TEAMMATES_TREE === undefined ? {} : { tree: process.env.TEAMMATES_TREE }),
   ...(process.env.TEAMMATES_HARNESS === undefined ? {} : { harness: process.env.TEAMMATES_HARNESS }),
   ...(process.env.GOAL_HARNESS === "stub" ? { scriptedHarnessStepMs: Number(process.env.GOAL_HARNESS_STEP_MS ?? 2_000) } : {}),
-  ...(process.env.GOAL_HARNESS === "stub" && process.env.GOAL_STALE_THRESHOLD_MS !== undefined
-    ? { staleThresholdMs: Number(process.env.GOAL_STALE_THRESHOLD_MS) }
-    : {}),
+  ...(process.env.GOAL_HARNESS === "stub" && process.env.GOAL_STALE_THRESHOLD_MS !== undefined ? { staleThresholdMs: Number(process.env.GOAL_STALE_THRESHOLD_MS) } : {}),
 });

@@ -12,11 +12,23 @@ export const teammates: AppInventory = {
   rules: ["L1", "L2", "L3", "L4", "H", "own sessions"],
   gone: ["src/adapter.ts", "test/fake-app.ts"],
   typesSkip: ["src/components/"],
+  /**
+   * The configuration's cap: its code alone (`host.mts` and
+   * `fsdev.config.mts`), with headroom over their current count.
+   * Teammates is becoming a full app, and its team's and workers'
+   * instructions (`TEAM.md`, `WORKER.md` under `workforce/`) are its own
+   * content, not glue: capping them pushes nothing into packages, so they
+   * count as content. The code stays capped, so reusable behaviour still
+   * can't settle in the app.
+   */
+  configLines: 250,
+  instructions: "content",
   /** `src/app/` is the read model the screen still reaches the server through: no file there may grow, and a new one fails. */
   readModel: ["src/app/"],
   /**
    * The types the screen computes itself, by the module that exports them:
-   * where you are (`Address`), a teammate's look, what the screen works out
+   * where you are (`Address`), a teammate's look and its bot's state, the
+   * page's theme, what the screen works out
    * from several reads (its status line, what it needs from you, what it
    * alerts on, a task's word), and a conversation drawn from its stored
    * items. A type that left the allowlist for this list names its reason
@@ -38,8 +50,16 @@ export const teammates: AppInventory = {
       { name: "AppConnection", reason: "The page's own base path and fetch, which `fsdev dev` serves it with, for reading a line's files outside the client; no server read." },
     ],
     "src/lib/attention.ts": ["Alert", "TeammateAttention"],
-    "src/lib/looks.ts": ["TeammateColor", "Look"],
+    "src/lib/looks.ts": ["TeammateColor", "BotFace", "BotStatus", "Look"],
+    "src/lib/panel-tab.ts": [{ name: "PanelTab", reason: "Which of the panel's own tabs is open, kept per teammate in this browser; no server read." }],
+    "src/lib/pull-requests.ts": [
+      {
+        name: "TeammatePullRequest",
+        reason: "What the panel works out from two reads: each run session's pull-request record (harness-manager's `readSessionPullRequests`) joined to the coding board row of the task whose run recorded it.",
+      },
+    ],
     "src/lib/status.ts": ["StatusInputs", "Status", "Need"],
     "src/lib/task-presentation.ts": ["TaskPresentation"],
+    "src/lib/theme.ts": ["Theme"],
   },
 };

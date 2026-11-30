@@ -35,6 +35,7 @@
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { HOST_GIT_PASS } from "./child-env";
 import { CHECKOUT_CLEANUP_TIMEOUT_MS, run } from "./exec";
 import { WorkspaceRefusedError } from "./refused";
 import { identityFromCommonDir } from "./repository";
@@ -72,6 +73,27 @@ export interface IgnoredDirectory {
  */
 export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
 
+/**
+ * The `-c` settings every call that reaches a remote runs under, in an empty
+ * repository of its own: no hooks, no askpass, no fsmonitor, ssh as itself,
+ * only the judged `scheme`, and only the person's own credential `helpers`
+ * (read at start, from outside any repository) after an empty one clears the
+ * rest. These calls hold the host's credentials, so nothing in config that
+ * starts a program is obeyed.
+ */
+export function remoteCallConfig(scheme: string, helpers: ReadonlyArray<readonly [string, string]>): string[] {
+  return [
+    "-c", "core.sshCommand=ssh",
+    "-c", "core.askPass=",
+    ...NO_HOOKS,
+    "-c", "core.fsmonitor=false",
+    "-c", "protocol.allow=never",
+    "-c", `protocol.${scheme}.allow=always`,
+    "-c", "credential.helper=",
+    ...helpers.flatMap(([key, value]) => ["-c", `${key}=${value}`]),
+  ];
+}
+
 /** One worktree to provision. */
 export interface WorktreeRequest {
   /** The repository worktrees are cut from, and where branches live. */
@@ -86,7 +108,7 @@ export interface WorktreeRequest {
   root: string;
   /** The run's own branch. */
   branch: string;
-  /** Git's environment, laid over the process's own. */
+  /** Variables to set for git, over the host's git settings (`HOST_GIT_PASS`). */
   env?: Record<string, string>;
   /** When the whole provision must be finished by, on `now`'s clock. */
   deadline: number;
@@ -94,7 +116,7 @@ export interface WorktreeRequest {
   /** Called once a checkout is to be made (not on a hand-back), before anything touches `repo`. */
   prepare?: (left: () => number) => Promise<void>;
   /** What a NEW branch is cut from. Called only when the branch does not exist yet. */
-  base: (left: () => number) => Promise<{ ref: string; commitish: string; commit?: string }>;
+  base: (left: () => number) => Promise<{ ref: string; commitish: string; commit?: string; branch?: string }>;
   ignored?: IgnoredDirectory;
 }
 
@@ -106,6 +128,8 @@ export interface Worktree {
   baseRef?: string;
   /** The commit it was cut at, when the caller's `base` knew it. */
   baseCommit?: string;
+  /** The branch `baseRef` named when the new branch was cut, when the caller's `base` knew it. */
+  baseBranch?: string;
   /**
    * Present when the checkout was handed back off the run's branch and moved
    * back onto it. Tell the run: what it left checked out is no longer what is
@@ -266,6 +290,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
       cwd,
       timeoutMs,
       ...(request.env !== undefined ? { env: request.env } : {}),
+      pass: HOST_GIT_PASS,
     });
     return stdout.trim();
   };
@@ -322,9 +347,14 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   await git(repo, ["worktree", "prune"], left());
 
   const branchPreexisted = await branchExists();
-  let base: { ref: string; commitish: string; commit?: string } | undefined;
+  let base: { ref: string; commitish: string; commit?: string; branch?: string } | undefined;
   if (!branchPreexisted) base = await request.base(left);
-  const args = base === undefined ? ["worktree", "add", "--quiet", checkout, branch] : ["worktree", "add", "--quiet", "-b", branch, checkout, base.commitish];
+  // A new branch's reflog records where it was cut, even in a bare clone, which keeps none by default:
+  // the proof that its work merged (`./merged`) counts its own commits from there.
+  const args =
+    base === undefined
+      ? ["worktree", "add", "--quiet", checkout, branch]
+      : ["-c", "core.logAllRefUpdates=always", "worktree", "add", "--quiet", "-b", branch, checkout, base.commitish];
 
   // Up before the call that creates the tree and down only once it returns,
   // so it covers exactly the window in which a kill leaves a partial tree. A
@@ -358,7 +388,12 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
 
   return base === undefined
     ? { created: true }
-    : { created: true, baseRef: base.ref, ...(base.commit !== undefined ? { baseCommit: base.commit } : {}) };
+    : {
+        created: true,
+        baseRef: base.ref,
+        ...(base.commit !== undefined ? { baseCommit: base.commit } : {}),
+        ...(base.branch !== undefined ? { baseBranch: base.branch } : {}),
+      };
 
   /** The checkout the last attempt left, checked and returned as it is. */
   async function handBack(): Promise<Worktree> {

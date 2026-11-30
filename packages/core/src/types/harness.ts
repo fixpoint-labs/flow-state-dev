@@ -29,6 +29,9 @@
  * - {@link HarnessBlock} — the conformance alias.
  * - {@link HarnessResolver} and {@link HarnessSessionHook} — the signatures a
  *   host feeds per-run configuration through.
+ * - {@link HarnessAccess} — how far one run reaches, `"read-only"`,
+ *   `"contained"` or `"full"`, fed per run and held by a harness that lists
+ *   the level in `enforcesAccess`.
  * - {@link HarnessFailureKind} / {@link harnessFailureKind} — the neutral
  *   classification a harness puts on the error it fails with.
  * - {@link HarnessUsageWindow} / {@link harnessUsageWindowSchema},
@@ -246,6 +249,15 @@ export type HarnessBlock = BlockDefinition<any, any, HarnessRunInput, HarnessRun
    * returns, as `stopsOnAbort` is.
    */
   readonly accepts?: AttachmentAccepts;
+  // FIX-2900, FIX-2997.
+  /**
+   * The {@link HarnessAccess} levels this harness holds with its vendor's own
+   * limit, never the prompt, when its run is fed one (through
+   * {@link HarnessFeeds}'s `access`). A host reads it before the run and runs
+   * no harness under a level it doesn't list (`includes(level)`). Absent means
+   * none. Stamped on the block the factory returns, as `stopsOnAbort` is.
+   */
+  readonly enforcesAccess?: readonly HarnessAccess[];
 };
 
 /**
@@ -323,6 +335,54 @@ export type HarnessCallbackContext = BlockContext<
  * cast is the honest spelling of that split rather than a hole in it.
  */
 export type HarnessResolver<T> = (ctx: HarnessCallbackContext) => T | Promise<T>;
+
+// FIX-2900, FIX-2997.
+/**
+ * How far one run reaches, as its place sets it and a host may narrow it:
+ *
+ * - `"read-only"`: read the working folder and nothing else. No file write,
+ *   no command that changes anything, no network.
+ * - `"contained"`: read and write inside the working folder, through the file
+ *   tool and the shell alike, and write nothing outside it. Not a secrets
+ *   boundary: what the run can read is the vendor's to say.
+ * - `"full"`: wherever the harness's process can reach.
+ *
+ * A harness lists the levels it holds with its vendor's own limit in
+ * `enforcesAccess`, and is fed one level or nothing; nothing is its own
+ * options, unchanged. Compose a run's level with {@link narrowestAccess}.
+ *
+ * Fed through {@link HarnessFeeds}'s `access`, never on {@link HarnessRunInput}:
+ * a model could set a field there.
+ */
+export type HarnessAccess = "read-only" | "contained" | "full";
+
+// FIX-2997.
+/** Every {@link HarnessAccess} level, narrowest first. */
+export const HARNESS_ACCESS_LEVELS: readonly HarnessAccess[] = ["read-only", "contained", "full"];
+
+// FIX-2997.
+/**
+ * The level a run is fed: the place's level, narrowed by each request beside it
+ * (a harness value's own level, a turn's). The narrowest wins, `read-only`
+ * below `contained` below `full`. A request only narrows: a request for `"full"`
+ * narrows nothing, so only the place names `full`. Unset inputs are ignored,
+ * and with nothing set the answer is `undefined`: feed the harness nothing,
+ * and it runs its own options.
+ *
+ * @param place The level the run's place sets, if any.
+ * @param asks Narrower requests; `undefined` and `"full"` change nothing.
+ */
+export function narrowestAccess(
+  place: HarnessAccess | null | undefined,
+  ...asks: ReadonlyArray<HarnessAccess | null | undefined>
+): HarnessAccess | undefined {
+  let level: HarnessAccess | undefined = place ?? undefined;
+  for (const ask of asks) {
+    if (ask == null || ask === "full") continue;
+    if (level === undefined || HARNESS_ACCESS_LEVELS.indexOf(ask) < HARNESS_ACCESS_LEVELS.indexOf(level)) level = ask;
+  }
+  return level;
+}
 
 /**
  * Called by a harness the moment its vendor names a session, so the host can
@@ -641,12 +701,15 @@ export type HarnessSteerHook = (steer: HarnessSteer | null, ctx: HarnessCallback
 // FIX-2290.
 /**
  * One thing a run did, as a {@link HarnessActivityHook} is handed it:
- * a completed assistant message, or a tool call it started, in the
- * shapes a harness's translator already produces. Reasoning is never one.
+ * a completed assistant message, a tool call it started, or a whole block of
+ * reasoning (`thinking`), in the shapes a harness's translator already
+ * produces. Thinking carries no text: a host says only that the run is
+ * thinking, never what the model reasoned.
  */
 export type HarnessActivity =
   | { kind: "message"; text: string }
-  | { kind: "tool"; name: string; /** The call's arguments, as the JSON text the vendor sent. */ arguments: string };
+  | { kind: "tool"; name: string; /** The call's arguments, as the JSON text the vendor sent. */ arguments: string }
+  | { kind: "thinking" };
 
 /**
  * Called by a harness with each {@link HarnessActivity} of its run, so the host
@@ -667,3 +730,160 @@ export type HarnessActivityHook = (activity: HarnessActivity, ctx: HarnessCallba
  * run. A harness that never calls it looks silent to such a host.
  */
 export type HarnessEventHook = (ctx: HarnessCallbackContext) => void;
+
+// FIX-2928.
+/** One tool call a harness asks about, before it runs. */
+export interface HarnessToolApprovalRequest {
+  /** The tool's name as the harness calls it (`Bash`, `Edit`, `mcp__<server>__<tool>`). */
+  toolName: string;
+  /** The call's arguments, as the model issued them. */
+  input: unknown;
+  /** The harness's abort signal for this one call, when it has one. */
+  signal?: AbortSignal;
+}
+
+/**
+ * What the `onToolApproval` feed answers for one call.
+ *
+ * - `allow`: the call runs (with `updatedInput`, when given).
+ * - `deny`: it doesn't, the model is told with `message`, and the turn goes on.
+ * - `held`: it doesn't run now, and the turn stops: a person decides it
+ *   outside this run, and the session resumes with the answer.
+ */
+export type HarnessToolApprovalDecision =
+  | { decision: "allow"; updatedInput?: unknown }
+  | { decision: "deny"; message?: string }
+  | { decision: "held"; message?: string };
+
+/**
+ * The `onToolApproval` feed: called by a harness that can ask about each tool
+ * call before it runs (Claude Code). A harness that can't ignores it.
+ */
+export type HarnessToolApprovalHook = (
+  request: HarnessToolApprovalRequest,
+  ctx: HarnessCallbackContext,
+) => HarnessToolApprovalDecision | Promise<HarnessToolApprovalDecision>;
+
+/**
+ * The feeds a runner hands a harness when it builds the block one run or turn
+ * runs: where it works, which conversation it continues, and the hooks it
+ * reports through.
+ *
+ * One type for every runner: a task run (the harness manager) and a session
+ * turn (the session flow) both build it. A field only one of them fills is
+ * optional and says so. A harness ignores a hook it cannot call.
+ *
+ * Why `onSession` and not only `cwd` and `resume`: a harness stopped on a
+ * deadline returns no handle at all, so unless it hands the session id to
+ * runner-owned durable state the moment its vendor names it, the next attempt
+ * has nothing to resume.
+ */
+export interface HarnessFeeds {
+  /** Where this run works. Provisioned by the runner, then handed back. */
+  readonly cwd: HarnessResolver<string>;
+  /**
+   * Which conversation this run continues, or `null` to start fresh: the
+   * first attempt or turn, and any after one whose harness never confirmed a
+   * session, so a dead id is asked for once rather than forever.
+   */
+  readonly resume: HarnessResolver<string | null>;
+  /** Called the moment the vendor names the session. The runner's only writer of that id. */
+  readonly onSession: HarnessSessionHook;
+  /**
+   * Called with each subscription usage window the vendor reports during the
+   * run, writing it into the run owner's usage record. A harness that reports
+   * no usage ignores it.
+   */
+  readonly onUsage: HarnessUsageHook;
+  /**
+   * Where the run's working directory is, for a fence that names it (a
+   * sandbox's writable paths). Its real path once `cwd` has provisioned it.
+   */
+  readonly worktree: HarnessResolver<string>;
+  /**
+   * The model this run uses, or `undefined` for the harness's own default.
+   * Filled by the session runner (the session's pick); a task run leaves it
+   * unset.
+   */
+  readonly model?: HarnessResolver<string | undefined>;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches ({@link HarnessAccess}), or `undefined` for the
+   * harness's own options, unchanged. A harness reads it once per run, a
+   * resumed one included, and sets its vendor's limit for the level it is
+   * handed. Filled by a runner from {@link narrowestAccess} over the place's
+   * level and its own asks; absent is `undefined`.
+   */
+  readonly access?: HarnessResolver<HarnessAccess | undefined>;
+  /**
+   * Called by a harness whose run can take a line into its turn in flight,
+   * with the steer that does it, and with `null` once it can't. Both runners
+   * fill it; optional so a host wrapping the feeds in a slot of its own keeps
+   * compiling.
+   */
+  readonly onSteerable?: HarnessSteerHook;
+  /**
+   * Called with each assistant message and tool call of the run. Filled by
+   * the task runner, which keeps the task's status note from it.
+   */
+  readonly onActivity?: HarnessActivityHook;
+  /**
+   * Called on every event the run sends: each one starts the run's silence
+   * window again (and, on a task run, marks its checkout lock live). A harness
+   * that never calls it is stopped once that window has passed.
+   */
+  readonly onEvent?: HarnessEventHook;
+  /**
+   * Called by a harness that asks about each tool call before it runs. Handed
+   * only when the runner is built with `approveTools`; absent otherwise. A
+   * held call stops the run, waits for a person, and the conversation resumes
+   * with the answer.
+   */
+  readonly onToolApproval?: HarnessToolApprovalHook;
+}
+
+/**
+ * One coding harness, as a plain value: what a harness package (Claude Code,
+ * Codex, Cursor, one of your own) exports and the harness kit's `harnesses`
+ * slot holds. A scripted stand-in under the same `id` is a harness value too.
+ */
+export interface Harness {
+  /** The harness's key: what a worker's `harness:` line names, and what readiness rows are keyed by. */
+  readonly id: string;
+  /** The name a person sees (`Codex`). Defaults to {@link id}. */
+  readonly label?: string;
+  /** The block one run runs, built from the feeds its runner hands it. */
+  readonly agent: (feeds: HarnessFeeds) => HarnessBlock;
+  /** Whether this machine can run it, over the environment its runs get. */
+  readonly readiness: HarnessReadinessCheck;
+  /** The environment variable names a run of it is given, beside the base ones. */
+  readonly pass: readonly string[];
+  /** How much of its subscription the machine has used, when the harness reports it. */
+  readonly usage?: HarnessUsageReader;
+  /** The models it offers, when it can list them. */
+  readonly models?: (options?: { signal?: AbortSignal }) => Promise<HarnessModelList>;
+  // FIX-2997.
+  /**
+   * The value's own level ({@link HarnessAccess}): every run of it is narrowed
+   * to at most this, whatever its place sets. A runner composes it with
+   * {@link narrowestAccess}; it never widens a place. Absent: no narrowing.
+   */
+  readonly access?: HarnessAccess;
+}
+
+const harnessFunction = (message: string) =>
+  z.custom<(...args: never[]) => unknown>((value) => typeof value === "function", { message });
+
+/** What a `harnesses` slot checks each entry against. */
+export const harnessSchema: z.ZodType<Harness, z.ZodTypeDef, unknown> = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1).optional(),
+    agent: harnessFunction("a harness's `agent` builds the block a run runs"),
+    readiness: harnessFunction("a harness's `readiness` checks whether this machine can run it"),
+    pass: z.array(z.string()).readonly(),
+    usage: harnessFunction("a harness's `usage` reads its subscription usage").optional(),
+    models: harnessFunction("a harness's `models` lists its models").optional(),
+    access: z.enum(["read-only", "contained", "full"]).optional(),
+  })
+  .passthrough() as never;

@@ -114,7 +114,7 @@ import {
   workstreamDelegateSeed
 } from "../projects/project-coordinator";
 import { isTerminalStatus, type Task, type TaskInit } from "@flow-state-dev/orchestration/tasks";
-import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/internal";
+import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { conversationLedgerAt } from "../conversation-board/ledger";
 import { defineSessionBoard, workerMessageStateShape } from "../conversation-board/session-board";
 import { workerTaskEntry } from "../conversation-board/task-entry";
@@ -159,8 +159,8 @@ import {
   coordinatorSessionStateSchema,
   coordinatorStateShape,
   roundAnswerSchema,
-  roundRobinCursorSchema,
   turnOrder,
+  type CoordinatorSessionState,
   type OpenRound
 } from "./coordinator-state";
 import {
@@ -267,8 +267,9 @@ const postStateSchema = z.object({
   coordinator: z.string(),
   /** This conversation's id and incarnation, read from its session record when the post opened. */
   filingSessionId: z.string(),
-  /** This conversation's recent lines before this request, read when the post opened. */
-  recent: z.array(conversationLineSchema),
+  // BP-030.
+  /** This conversation's lines when the post opened. Older resumed requests can omit them. */
+  recent: z.array(conversationLineSchema).optional(),
   policy: z.string(),
   defaults: z.object({ delegates: z.array(z.string()), fallback: z.string().optional() }),
   /** What each dispatch of the judgment turn came to. */
@@ -288,6 +289,9 @@ const postStateSchema = z.object({
 type PostState = z.infer<typeof postStateSchema>;
 
 const requestStateSchema = z.object({ [POST_STATE]: postStateSchema.optional() });
+
+type RoutingRequestState = z.infer<typeof requestStateSchema>;
+type RoutingContext = BlockContext<RoutingRequestState, CoordinatorSessionState>;
 
 /** One routed task to file. */
 const deliveryRequestSchema = z.object({
@@ -383,7 +387,7 @@ const roundTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** The worker this conversation runs as: the one its turn loaded, else the one its session names. */
 function verifiedCoordinatorId(ctx: BlockContext): string | undefined {
-  const named = (ctx.session.state as Record<string, unknown> | undefined)?.[WORKER_ID_STATE_KEY];
+  const named = ctx.session.state?.[WORKER_ID_STATE_KEY];
   return verifiedWorkerOf(ctx.session) ?? (typeof named === "string" ? named : undefined);
 }
 
@@ -408,13 +412,13 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     installation,
     flowKind: COORDINATOR_FLOW,
     // A project's coordinator starts with its user's open workstreams there.
-    seed: (ctx) => workstreamDelegateSeed(ctx),
+    seed: workstreamDelegateSeed,
     // Read at the turn, so a change applies to the next forward.
     inferredWork: (ctx) => (workerConfigOf(ctx) as unknown as Partial<CoordinatorConfig>).inferredWork ?? "observe",
     // The judgment turn hands a message on with `createTask` and the routing
     // settings, on a turn routing one: the message comes from request state.
     routes: {
-      routing: (ctx) => (ctx.request?.state as Record<string, unknown> | undefined)?.[POST_STATE] !== undefined,
+      routing: (ctx) => ctx.request?.state?.[POST_STATE] !== undefined,
       description:
         "On this turn you are routing a message: to hand it to one of this conversation's delegates, call " +
         'createTask with assignee (the delegate\'s worker id), session: "ongoing", resultTo: "conversation" and a goal ' +
@@ -435,7 +439,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const coordinatorOf = async (ctx: BlockContext) => {
     const worker = await installation.resolveWorker(ctx, COORDINATOR_FLOW);
     const config = worker.config as unknown as CoordinatorConfig;
-    const records = (ctx.session.state as Record<string, unknown>)[DELEGATES_STATE] == null
+    const records = ctx.session.state[DELEGATES_STATE] == null
       ? await workstreamDelegateSeed(ctx)
       : undefined;
     // `delegates: all` is the roster as it stands, read now (FIX-2081 D2).
@@ -466,8 +470,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * can't close on it. An answer is a reply only when it says something, as
    * `routedEnded` reads it: an empty one is no answer, and holds no round.
    */
-  const roundTasksOf = async (ctx: BlockContext): Promise<RoundTasks> => {
-    const open = roundsIn(ctx.session.state);
+  const roundTasksOf = async (ctx: RoutingContext): Promise<RoundTasks> => {
+    const open = ctx.session.state[ROUNDS_STATE];
     const ref = open.length === 0 ? undefined : await conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
     const byRound = new Map<string, Task[]>();
     for (const row of ref?.list() ?? []) {
@@ -559,9 +563,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     const planned = roundDeadline(roundsIn(ctx.session.state), request.messageRequestId, request.round, now, deadlineMs).deadlineAt;
     if (planned !== undefined) await oweRoundDeadline(ctx, planned);
     const timed = await withOutcome(
-      (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
-        ctx.session.atomicState(mutator as never),
-      (state: Readonly<Record<string, unknown>>) => {
+      ctx.session.atomicState,
+      (state) => {
         const rounds = roundsIn(state);
         const deadline = roundDeadline(rounds, request.messageRequestId, request.round, now, deadlineMs);
         return {
@@ -640,12 +643,10 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   // policy. Its request state keeps the name it had as a post (BP-030).
   // -------------------------------------------------------------------------
 
-  /** The message being routed, from request state. Set by the door before anything routes. */
-  const postOf = (ctx: BlockContext): PostState => {
-    const post = (ctx.request.state as Record<string, unknown>)[POST_STATE] as PostState | undefined;
+  /** The door sets the post before a routing step reads or updates it. */
+  const requirePost = (post: PostState | undefined): PostState => {
     if (post === undefined) throw new Error("No message is being routed in this request.");
-    // A request opened before posts carried their lines, and resumed since, reads as having none (BP-030).
-    return post.recent === undefined ? { ...post, recent: [] } : post;
+    return post;
   };
 
   /** A delegate record as a delivery names it: its worker, and its target when it has one. */
@@ -673,7 +674,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     from: passed.from,
     coordinator: post.coordinator,
     filingSessionId: post.filingSessionId,
-    recent: post.recent
+    recent: post.recent === undefined ? [] : post.recent
   });
 
   /** What every record of this request's routing starts with, its note and best fit's evaluator error included when it has them. */
@@ -691,7 +692,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
 
   /** The post state every routing of this conversation starts from. */
   const postStateOf = async (
-    ctx: BlockContext,
+    ctx: RoutingContext,
     opening: Pick<PostState, "messageRequestId" | "body" | "from" | "round"> & Partial<Pick<PostState, "answers" | "exclude">>
   ) => {
     const { worker, config, defaults } = await coordinatorOf(ctx);
@@ -718,9 +719,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     // added their deliveries.
     if (post.round < config.rounds) {
       const begun = await withOutcome(
-        (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
-          ctx.session.atomicState(mutator as never),
-        (state: Readonly<Record<string, unknown>>) => {
+        ctx.session.atomicState,
+        (state) => {
           const result = beginRound(roundsIn(state), post.messageRequestId, post.round);
           return { state: result.opened ? { [ROUNDS_STATE]: result.rounds } : {}, result: result.opened };
         }
@@ -731,7 +731,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
           `so answers in round ${post.round} go no further`;
       }
     }
-    await ctx.request.patchState({ [POST_STATE]: post } as never);
+    await ctx.request.patchState({ [POST_STATE]: post });
     return post;
   };
 
@@ -812,8 +812,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * it came to is kept for the turn's record; a pick that files nothing is a
    * refusal the model reads.
    */
-  const fileJudged = async (ctx: BlockContext, init: TaskInit): Promise<Task> => {
-    const post = postOf(ctx);
+  const fileJudged = async (ctx: BlockContext<RoutingRequestState>, init: TaskInit): Promise<Task> => {
+    const post = requirePost(ctx.request.state[POST_STATE]);
     // A routed task starts now, in the delegate's ongoing session, and stands
     // alone: a setting that says otherwise is refused, never dropped.
     if (init.session !== undefined && init.session !== "ongoing") {
@@ -845,12 +845,12 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       "refused" in judged
         ? { routed: { worker: init.assignee, outcome: "skipped" as const, reason: judged.refused } }
         : await routeTask(ctx, judged, init);
-    await ctx.request.patchState(POST_STATE as never, ((state: PostState) => {
-      const current = state;
+    await ctx.request.patchState(POST_STATE, (state) => {
+      const current = requirePost(state);
       // A replayed call's delivery is recorded once: a delegate takes the message once a round.
       const again = filed.routed.outcome === "delivered" && current.dispatches.some((entry) => entry.outcome === "delivered" && sameDelegate(entry, filed.routed));
       return again ? current : { ...current, dispatches: [...current.dispatches, filed.routed] };
-    }) as never);
+    });
     const row = filed.taskId === undefined ? undefined : (await conversationLedgerAt(ctx, post.filingSessionId))?.get(filed.taskId);
     if (filed.routed.outcome === "delivered" && row !== undefined) return row;
     // A refusal's reason is a sentence of its own, often with its period.
@@ -923,7 +923,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     outputSchema: z.object({}),
     requestStateSchema,
     execute: async (_reply: unknown, ctx) => {
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       await emitCoordinatorRoute(ctx, {
         ...recordOf(post),
         by: "judgment",
@@ -1016,7 +1016,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     ...blockBase,
     requestStateSchema,
     execute: async (_input, ctx): Promise<BestFitCaseValue> => {
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const listed = currentDelegates(ctx.session.state, post.defaults);
       const reachable: string[] = [];
       const options: Record<string, string> = {};
@@ -1028,10 +1028,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         const pickBy = record.note ?? worker.description ?? undefined;
         if (pickBy !== undefined) options[label] = pickBy;
       });
-      const hold =
-        post.round === 0
-          ? coordinatorSessionStateSchema.shape[HOLD_STATE].parse(ctx.session.state[HOLD_STATE])
-          : null;
+      const hold = post.round === 0 ? ctx.session.state[HOLD_STATE] : null;
       const held = hold === null ? undefined : delegateLabel(hold.delegate);
       const fallback = listed.fallback === null ? undefined : delegateLabel(listed.fallback);
       const { worker, config } = await coordinatorOf(ctx);
@@ -1048,7 +1045,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         },
         byLabel,
         skipped,
-        recent: post.recent,
+        recent: post.recent === undefined ? [] : post.recent,
         post: { from: post.from, text: post.body }
       };
     }
@@ -1061,10 +1058,10 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     outputSchema: z.object({}),
     requestStateSchema,
     execute: async (evaluated, ctx) => {
-      await ctx.request.patchState(POST_STATE as never, ((state: PostState) => ({
-        ...state,
+      await ctx.request.patchState(POST_STATE, (post) => ({
+        ...requirePost(post),
         evaluationFailed: evaluated.failed
-      })) as never);
+      }));
       return {};
     }
   });
@@ -1119,14 +1116,14 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     requestStateSchema,
     execute: async (answer: unknown, ctx): Promise<Placed> => {
       const bestFit = bestFitCaseSchema.parse(ctx.parent?.input);
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const placed = placeBestFit(bestFit.ladder as BestFitCase, answer);
       // Only a user's post moves the hold.
       const holds = post.round === 0;
       if (placed.by === "none" || placed.by === "coordinator") {
-        if (holds) await ctx.session.patchState({ [HOLD_STATE]: null } as never);
+        if (holds) await ctx.session.patchState({ [HOLD_STATE]: null });
         const fit = fitOf(placed, bestFit.ladder.minConfidence);
-        await ctx.request.patchState(POST_STATE as never, ((state: PostState) => ({ ...state, fit })) as never);
+        await ctx.request.patchState(POST_STATE, (current) => ({ ...requirePost(current), fit }));
         const reason =
           placed.by === "coordinator"
             ? "the evaluation picked the coordinator"
@@ -1135,7 +1132,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       }
       const target = bestFit.byLabel[placed.worker]!;
       if (holds) {
-        await ctx.session.patchState({ [HOLD_STATE]: { messageRequestId: post.messageRequestId, delegate: target.delegate } } as never);
+        await ctx.session.patchState({ [HOLD_STATE]: { messageRequestId: post.messageRequestId, delegate: target.delegate } });
       }
       return {
         place: "deliver",
@@ -1162,7 +1159,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     requestStateSchema,
     execute: async (outcomes: RoutedDelegate[], ctx) => {
       const placed = placedSchema.parse(ctx.parent?.input);
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const delegates = [...(placed.place === "deliver" ? outcomes : []), ...placed.skipped];
       const delivered = outcomes.some((outcome) => outcome.outcome === "delivered");
       await emitCoordinatorRoute(ctx, {
@@ -1188,7 +1185,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     requestStateSchema,
     execute: async (error: unknown, ctx) => {
       if (ctx.signal.aborted) throw error;
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const why = `best fit couldn't place it, and the coordinator's own turn failed: ${
         error instanceof Error ? error.message : String(error)
       }`;
@@ -1213,7 +1210,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   });
 
   const judgmentAfterBestFit = (judgmentTurn.rescue([{ block: unplaced }]) as BlockDefinition<any, any>).connectInput(
-    (_placed: unknown, ctx: BlockContext) => ({ message: turnMessage(postOf(ctx)) })
+    (_placed: unknown, ctx: BlockContext<RoutingRequestState>) => ({
+      message: turnMessage(requirePost(ctx.request.state[POST_STATE]))
+    })
   );
 
   /**
@@ -1226,7 +1225,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     outputSchema: z.object({ unplaced: z.string() }),
     requestStateSchema,
     execute: async (placed: Placed, ctx) => {
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const reason = placed.place === "deliver" ? "no pick could be delivered" : placed.reason;
       await emitCoordinatorRoute(ctx, {
         ...recordOf(post),
@@ -1265,15 +1264,13 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * delegate already tried is passed over; the turns end once each has been
    * tried.
    */
-  async function* claimTurns(ctx: BlockContext, list: readonly DelegateRecord[]): AsyncGenerator<DelegateRecord> {
+  async function* claimTurns(ctx: RoutingContext, list: readonly DelegateRecord[]): AsyncGenerator<DelegateRecord> {
     const tried = new Set<string>();
     for (;;) {
       const claimed = await withOutcome(
-        (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
-          ctx.session.atomicState(mutator as never),
-        (state: Readonly<Record<string, unknown>>) => {
-          const cursor = roundRobinCursorSchema.nullable().parse(state[ROUND_ROBIN_STATE]);
-          const next = turnOrder(list, cursor).find((record) => !tried.has(delegateKey(record)));
+        ctx.session.atomicState,
+        (state) => {
+          const next = turnOrder(list, state[ROUND_ROBIN_STATE]).find((record) => !tried.has(delegateKey(record)));
           if (next === undefined) return { state: {}, result: null };
           return { state: { [ROUND_ROBIN_STATE]: { delegate: bare(next), index: indexIn(list, next) } }, result: next };
         }
@@ -1297,7 +1294,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     ...blockBase,
     requestStateSchema,
     execute: async (_input: unknown, ctx): Promise<Placed> => {
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const list = currentDelegates(ctx.session.state, post.defaults).delegates;
       const author = post.exclude;
       // A user's post claims each turn before checking it, so two posts at
@@ -1344,7 +1341,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     ...blockBase,
     requestStateSchema,
     execute: async (_input: unknown, ctx): Promise<Placed> => {
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const answers = post.answers;
       const picks: DeliveryRequest[] = [];
       const records = currentDelegates(ctx.session.state, post.defaults).delegates;
@@ -1432,13 +1429,12 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
 
 
   /** Close each open round past its deadline, in one versioned write: the rounds closed, and the earliest deadline still open. */
-  const closeOverdueRounds = async (ctx: BlockContext): Promise<{ closed: ClosedRound[]; nextDue?: number }> => {
+  const closeOverdueRounds = async (ctx: RoutingContext): Promise<{ closed: ClosedRound[]; nextDue?: number }> => {
     const now = Date.now();
     const rows = await roundTasksOf(ctx);
     const swept = await withOutcome(
-      (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
-        ctx.session.atomicState(mutator as never),
-      (state: Readonly<Record<string, unknown>>) => {
+      ctx.session.atomicState,
+      (state) => {
         const result = closeOverdue(roundsIn(state), rows, now);
         const due = result.rounds.flatMap((open) => (open.deadlineAt === undefined ? [] : [open.deadlineAt]));
         return {
@@ -1460,7 +1456,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     outputSchema: routeOnsOutputSchema,
     ...blockBase,
     execute: async (_value: unknown, ctx) => {
-      if (!anyOverdue(ctx.session.state[ROUNDS_STATE] as OpenRound[], Date.now())) return {};
+      if (!anyOverdue(ctx.session.state[ROUNDS_STATE], Date.now())) return {};
       const { closed } = await closeOverdueRounds(ctx);
       return routeOnsOutput(await routeOnsFor(ctx, { closed }));
     }
@@ -1505,18 +1501,17 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     ...blockBase,
     requestStateSchema,
     execute: async (_value: unknown, ctx) => {
-      const post = postOf(ctx);
+      const post = requirePost(ctx.request.state[POST_STATE]);
       const now = Date.now();
       const isThisRound = (open: OpenRound) => open.messageRequestId === post.messageRequestId && open.round === post.round;
       // A round at the limit was never opened, one closed at its deadline is
       // gone, and nothing is overdue: nothing to write.
-      const open = ctx.session.state[ROUNDS_STATE] as OpenRound[];
+      const open = ctx.session.state[ROUNDS_STATE];
       if (!open.some(isThisRound) && !anyOverdue(open, now)) return {};
       const rows = await roundTasksOf(ctx);
       const closed = await withOutcome(
-        (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
-          ctx.session.atomicState(mutator as never),
-        (state: Readonly<Record<string, unknown>>) => {
+        ctx.session.atomicState,
+        (state) => {
           const rounds = roundsIn(state);
           const ended = rounds.some(isThisRound)
             ? closeRound(endRound(rounds, post.messageRequestId, post.round), rows, post.messageRequestId, post.round, now, true)
@@ -1629,13 +1624,12 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const rows = await roundTasksOf(ctx);
       type Ended = { kept: boolean; again?: true; closed: ClosedRound[] };
       const outcome = await withOutcome(
-        (mutator: (state: Readonly<Record<string, unknown>>) => Record<string, unknown>) =>
-          ctx.session.atomicState(mutator as never),
-        (state: Readonly<Record<string, unknown>>): { state: Record<string, unknown>; result: Ended } => {
+        ctx.session.atomicState,
+        (state): { state: Partial<CoordinatorSessionState>; result: Ended } => {
           const rounds = roundsIn(state);
-          const hold = state[HOLD_STATE] as { messageRequestId: string; delegate: DelegateRef } | null | undefined;
+          const hold = state[HOLD_STATE];
           const held =
-            hold !== null && hold !== undefined && hold.messageRequestId === post.messageRequestId && sameDelegate(hold.delegate, post.delegate);
+            hold !== null && hold.messageRequestId === post.messageRequestId && sameDelegate(hold.delegate, post.delegate);
           if (body === undefined) {
             const closing = closeRound(rounds, rows, post.messageRequestId, post.round, now);
             const swept = closeOverdue(closing.rounds, rows, now);

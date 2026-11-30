@@ -95,7 +95,7 @@ import {
 import { screenChain } from "../subscriptions/chain";
 import { customScreensRefusal, refusedOnContent, screenRefusal, screenVerdictSchema, screeningSchema, type Screening } from "../subscriptions/screens";
 import { SCREEN_KINDS } from "../subscriptions/rows";
-import { dropFromIndex, indexEntryOf, syncIndex, unsubscribe, type SubscriptionProvider } from "../subscriptions/subscribe";
+import { dropFromIndex, indexEntryOf, syncIndex, unsubscribe, type SubscriptionPollResult, type SubscriptionProvider } from "../subscriptions/subscribe";
 import { declaredRoutineKey } from "../routines/routines";
 import { DECLARED_ROUTINE_KEY_PREFIX } from "../routines/keys";
 import {
@@ -467,7 +467,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     // slot. A copy of an event in flight (a redelivery while the first still
     // sends) stops before both, so it spends no slot and marks nothing seen:
     // the first's outcome decides, and a lost first is sent by the next copy.
-    const cursorRef = await subscriptionCursorsOf(ctx).getOrCreate(subscription, { seen: [], window: { start: 0, sent: 0 }, held: 0, inFlight: [] });
+    const cursorRef = await subscriptionCursorsOf(ctx).getOrCreate(subscription);
     const id = deliveryMessageId(event.object, row.sessionId, row.tenantId);
     // A send the recipient took after its delivery looked (an accepted
     // dispatch) is seen now, on its next copy, without a slot.
@@ -571,7 +571,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       ...workerMessagesResources
     } as typeof subscriptionResources & typeof workerMessagesResources,
     execute: async ({ subscription, event, endOnly, forward }, ctx): Promise<Delivered> => {
-      const identity = ctx.session.identity as { userId?: string; orgId?: string };
+      const identity = ctx.session.identity;
       // The row decides: this user's, this org's, on, and on this event's thread.
       const row: SubscriptionResourceState | undefined = (await subscriptionsOf(ctx).getOptional(subscription))?.state;
       // The index only nominates, and an entry can outlive what the saved subscription now says (an
@@ -643,9 +643,12 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
   // The poll schedules ride along untyped: blocks reach them through `pollSchedulesOf`, which reads them as declared or not.
   const pollResources = { ...subscriptionResources, ...workerMessagesResources, ...(polling?.resources ?? {}) } as typeof subscriptionResources & typeof workerMessagesResources;
 
+  /** The last reason each user's poll of a thread failed, so a failure that repeats every poll is logged once, and its recovery too. */
+  const pollFailures = new Map<string, string>();
+
   /** The running user's enabled subscriptions on `thread`, in the running org, under no tenant: the only ones its poll reaches (D1, ER-4). */
   const liveOnThread = async (ctx: BlockContext, thread: string): Promise<SubscriptionResourceState[]> => {
-    const identity = ctx.session.identity as { userId?: string; orgId?: string };
+    const identity = ctx.session.identity;
     // Every subscription in the cell: its key names its session and thread, not the thread alone.
     return (await subscriptionsOf(ctx).list())
       .map((ref) => ref.state)
@@ -693,15 +696,26 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       }
       const input = pollScheduleInputSchema.parse(poll.input);
       const owed = input.owed ?? [];
-      const result = await provider.poll!(
-        thread,
-        {
-          ...(input.polledThrough === undefined ? {} : { since: input.polledThrough }),
-          // No validator while a delivery is owed, so an unchanged answer can't hide its retry.
-          ...(owed.length === 0 && input.etags !== undefined ? { etags: input.etags } : {})
-        },
-        ctx
-      );
+      const failureKey = JSON.stringify([ctx.session.identity.orgId, ctx.session.identity.userId, thread]);
+      let result: SubscriptionPollResult;
+      try {
+        result = await provider.poll!(
+          thread,
+          {
+            ...(input.polledThrough === undefined ? {} : { since: input.polledThrough }),
+            // No validator while a delivery is owed, so an unchanged answer can't hide its retry.
+            ...(owed.length === 0 && input.etags !== undefined ? { etags: input.etags } : {})
+          },
+          ctx
+        );
+      } catch (error) {
+        // The fire fails after its dispatch was accepted, so nothing else says why. Said once per reason, not every poll.
+        const reason = error instanceof Error ? error.message : String(error);
+        if (pollFailures.get(failureKey) !== reason) console.warn(`[workforce] polling ${thread} failed, and each poll tries again: ${reason}`);
+        pollFailures.set(failureKey, reason);
+        throw error;
+      }
+      if (pollFailures.delete(failureKey)) console.warn(`[workforce] polling ${thread} works again`);
       const { fetched: _previous, ...rest } = input;
       if ("unchanged" in result) {
         await pollRef.setState({ ...poll, input: rest });
@@ -999,7 +1013,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       : {
           resolve: createResourceCollectionScheduleResolver({
             collection: polling.resources[SUBSCRIPTION_POLLS_RESOURCE],
-            blocks: { [SUBSCRIPTION_POLL_HANDLER]: pollFire }
+            blocks: { [SUBSCRIPTION_POLL_HANDLER]: pollFire },
+            // One session per poll, not one per fire: the flow's retention caps its history.
+            session: "per-schedule"
           }),
           index: polling.index
         };
@@ -1008,9 +1024,14 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     options.normalize === undefined ? undefined : { [provider.provider]: { service: { entry: SUBSCRIPTION_ROUTE_ENTRY, normalize: options.normalize } } };
   return defineFlow({
     kind: options.kind,
+    description: `Takes ${provider.provider} events in and routes them to the workers subscribed to them. Each delivery runs once, as a one-off run.`,
     actions: {},
     ...(webhooks === undefined ? {} : { webhooks }),
     ...(schedules === undefined ? {} : { schedules }),
+    // A day of history in each of the flow's sessions: a poll's, the routing's
+    // and each row's owner runs. Nothing reads further back; what a poll or a
+    // routing keeps lives in its resources.
+    session: { retention: { maxAge: "24h" } },
     resources: pollResources,
     internal: {
       actions: {

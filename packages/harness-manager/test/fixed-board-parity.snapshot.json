@@ -3,12 +3,14 @@
   "checkout": "checkouts/fix-1-implement-fba6a9",
   "record": {
     "attempt": 1,
+    "baseBranch": "main",
     "baseCommit": "string",
     "baseRef": "main",
     "branch": "fsd/fix-1-implement-fba6a9",
     "checks": null,
     "childSessionId": "string",
     "costUsd": null,
+    "effectiveCut": "string",
     "filesOnly": null,
     "finalMessage": "the answer",
     "held": null,
@@ -30,6 +32,7 @@
     "updatedAt": "number",
     "usage": null,
     "waitOutput": null,
+    "wakeNews": null,
     "wokeFor": null,
     "workspacePath": "checkouts/fix-1-implement-fba6a9"
   }
