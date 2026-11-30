@@ -923,7 +923,8 @@ describe("what a turn changed", () => {
         const diff = await read();
         expect(diff.diff).toMatchObject({ verified: true });
         expect(paths(diff)).toEqual(["merge.txt"]);
-        expect((await read("base.txt")).patch).toEqual({ path: "base.txt", patch: "", truncated: false, verified: true });
+        // The base's file isn't the turn's change, so its patch is refused rather than read.
+        await expect(read("base.txt")).rejects.toThrow(/isn't a file this run changed/);
         expect((await read("merge.txt")).patch!.patch).toContain("+merge");
       } finally {
         rmSync(dir, { recursive: true, force: true });
