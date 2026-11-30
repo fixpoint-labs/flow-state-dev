@@ -108,7 +108,7 @@ export interface ReviewPullRequest {
   url: string;
 }
 
-/** One commit of a run's log, as a review carries it: harness-manager's `RunCommitEntry`. */
+/** One commit of a run's log, as a review carries it: workspace's `RunCommitEntry`. */
 export interface ReviewCommit {
   sha: string;
   subject: string;

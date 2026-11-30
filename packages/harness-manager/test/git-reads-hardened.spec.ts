@@ -15,8 +15,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, uti
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { checkoutGit } from "../src/safe-git";
-import { effectiveCut, headCommit, readRunCommits, readRunDiff, readRunFilePatch } from "../src/commits";
+import { checkoutGit } from "@flow-state-dev/workspace/internal";
+import { effectiveCut, headCommit, readRunCommits, readRunDiff, readRunFilePatch } from "@flow-state-dev/workspace";
 import { runChangedFiles } from "../src/kit/coder-flow";
 import type { CompletionRunContext } from "../src/manager";
 

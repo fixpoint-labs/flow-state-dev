@@ -39,13 +39,13 @@ import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import {
   harnessManager,
   harnessRunChangesView,
-  RunFileNotChanged,
   HarnessRunChangesRefused,
   harnessTaskInputSchema,
   runOwnerClaimOrder,
   type HarnessJudgeVerdict,
 } from "../src";
 import { harnessTaskId } from "../src/workspace";
+import { RunFileNotChanged } from "@flow-state-dev/workspace";
 import { reviewDetail } from "../src/browser";
 import { seedRepo } from "./fixtures";
 import { CONVERSATIONS, claimHost, cleanUpHosts, mergeTeammateWork } from "./claim-host";

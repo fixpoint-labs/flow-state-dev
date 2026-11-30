@@ -12,9 +12,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localWorkspaceHost } from "../src/index";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { effectiveCut, readRunCommits, turnDiffStart } from "../src/commits";
+import { effectiveCut, readRunCommits, turnDiffStart } from "../src/run-commits";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));

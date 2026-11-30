@@ -49,7 +49,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { run, runBytes } from "@flow-state-dev/workspace";
+import { run, runBytes } from "./exec";
 
 /** The wall clock for one git read. */
 const GIT_READ_TIMEOUT_MS = 10_000;
@@ -125,7 +125,7 @@ const LS_FILES_SHAPES = ["-s -z", "--others --exclude-standard -z"];
 /** Thrown for a read this module doesn't run in a checkout: a command or argument shape not in {@link CHECKOUT_READS}. */
 class UnsafeCheckoutRead extends Error {
   constructor(args: readonly string[]) {
-    super(`[harness-manager] "git ${args.join(" ")}" could read a run's working tree through its filters, so it isn't run.`);
+    super(`[workspace] "git ${args.join(" ")}" could read a run's working tree through its filters, so it isn't run.`);
     this.name = "UnsafeCheckoutRead";
   }
 }

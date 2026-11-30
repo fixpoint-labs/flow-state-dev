@@ -1,6 +1,7 @@
 ---
 "@flow-state-dev/harness-manager": minor
 "@flow-state-dev/shift-manager": patch
+"@flow-state-dev/workspace": minor
 ---
 
 A coding run's review can open each changed file to its diff (FIX-2983).

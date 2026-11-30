@@ -59,6 +59,19 @@ export interface RepoRunSource {
    * nothing is held for the run, even on a host with a held-work store.
    */
   heldPrefix?: string;
+  /**
+   * Work in the repository's checkout itself, not a worktree of it: no branch
+   * is cut and nothing is checked out, so the run edits what an app already
+   * running from that checkout serves. Only for a repository the host lists
+   * in `localRepositories`. Kept files, when named, go beside the place, never
+   * into the checkout.
+   *
+   * The caller holds the checkout's in-use lock (`occupyWorktree` on
+   * `locate`'s `cwd`) while the run works, as it does a worktree's: that lock
+   * is what keeps a second run and the preview build out of it. Answer it only
+   * for the one user the operator named, from the verified principal.
+   */
+  live?: boolean;
 }
 
 /**

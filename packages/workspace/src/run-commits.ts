@@ -16,9 +16,11 @@
  * that follows a run while it works asks for the working tree too
  * (`uncommitted`), and each file it adds is marked so.
  *
- * Every git read runs through `safe-git.ts`, which runs none of the commands
- * a run can name in its checkout; the working tree is read by
- * `working-tree.ts`, never through git's filters.
+ * One reader for every surface that shows a run's work: a worktree row's
+ * count (`WorkspaceHost.recordCheckout`), a review's commits and files, and a
+ * session turn's changes. Every git read runs through `safe-git.ts`, which
+ * runs none of the commands a run can name in its checkout; the working tree
+ * is read by `working-tree.ts`, never through git's filters.
  */
 import { z } from "zod";
 import { checkoutGit as git, isolatedMergeTree, pathsOf } from "./safe-git";
@@ -219,7 +221,7 @@ export async function readRunCommits(
     return { count, subjects, ...logged, verified: true };
   } catch (error) {
     console.warn(
-      `[harness-manager] could not read the run's commits against ${bases.join(" and ")} in ${cwd} ` +
+      `[workspace] could not read the run's commits against ${bases.join(" and ")} in ${cwd} ` +
         `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
     );
     return { count: 0, subjects: [], verified: false };
@@ -434,7 +436,7 @@ export async function readRunDiff(
     return diff;
   } catch (error) {
     console.warn(
-      `[harness-manager] could not read the run's diff against ${bases.join(" and ")} in ${cwd} ` +
+      `[workspace] could not read the run's diff against ${bases.join(" and ")} in ${cwd} ` +
         `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
     );
     return UNVERIFIED_DIFF;
@@ -487,7 +489,7 @@ export async function readRunFilePatch(
     read = { path, patch, truncated, lines, verified: drawn };
   } catch (error) {
     console.warn(
-      `[harness-manager] could not read the run's patch of ${path} against ${bases.join(" and ")} in ${cwd} ` +
+      `[workspace] could not read the run's patch of ${path} against ${bases.join(" and ")} in ${cwd} ` +
         `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
     );
     return unverified;

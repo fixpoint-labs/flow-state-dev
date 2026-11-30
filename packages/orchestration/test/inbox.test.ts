@@ -528,6 +528,13 @@ describe("a board's task actions: inbox.board(at)", () => {
     expect(taskActionName("updateTask", "eng.work")).toBe("updateTask_eng_work");
   });
 
+  it("steer resolves to the board's note when it kept the words but no turn started for them, and to none otherwise", async () => {
+    // Without the note, the person who sent the words is told nothing and assumes the task is acting on them.
+    const note = "The message was recorded on the task, but no turn could be started for it.";
+    expect(await boardClient({ ok: true, note }).actions.steer("t1", "more")).toBe(note);
+    expect(await boardClient({ ok: true }).actions.steer("t1", "more")).toBeUndefined();
+  });
+
   it("cancel resolves to the dependents the board took along, and to none when it names none", async () => {
     expect(await boardClient({ ok: true, cancelled: ["t4", "t5"] }).actions.cancel("t1")).toEqual(["t4", "t5"]);
     // The board's updateTask leaves `cancelled` out when no dependent went with the task.

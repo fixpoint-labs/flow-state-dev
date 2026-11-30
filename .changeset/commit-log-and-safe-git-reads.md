@@ -1,6 +1,6 @@
 ---
 "@flow-state-dev/harness-manager": minor
-"@flow-state-dev/workspace": patch
+"@flow-state-dev/workspace": minor
 ---
 
 A run's commits come with their log, and a git read in a run's checkout runs none of the checkout's commands (FIX-2983).
@@ -10,5 +10,6 @@ A run's commits come with their log, and a git read in a run's checkout runs non
 - **Working-tree reads are bounded.** A file whose size differs from its blob's counts as changed unread; the rest are hashed up to 50,000 files, 512 MB and 8 seconds a read (kept between reads while a file is unchanged, so a large checkout is finished over the next polls). Past a limit, the changes view answers `verified: false`, and the coder flow's run-end check counts the run as having changed files, so its checks run. A file copied for its lines is read no further than 4 MB.
 - **Working-tree reads count raw content.** A checkout that converts line endings on commit (`core.autocrlf`, an `eol` attribute) can read a file as changed where `git status` wouldn't.
 - **workspace: `runBytes`.** `run`, with standard output as bytes, for output that isn't text (a blob's content). Same wall clock and environment allowlist as `run`.
+- **Where these live.** The run reader is in `@flow-state-dev/workspace` (see the FIX-2930 note), so `readRunCommits`, `readRunDiff`, `readRunFilePatch`, `RunFileNotChanged`, `MAX_COUNTED_FILES`, `runCommitEntrySchema` and `RunCommitEntry` are imported from there, not from harness-manager.
 
 Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (`log` on `readRunCommits`, the view's `commits` and the review data; the note that reads in a run's checkout run no checkout-named command); packages/workspace/README.md (`runBytes`)

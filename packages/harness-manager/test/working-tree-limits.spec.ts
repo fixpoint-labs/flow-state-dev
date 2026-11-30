@@ -33,9 +33,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-const { readRunDiff, readRunFilePatch } = await import("../src/commits");
+const { readRunDiff, readRunFilePatch } = await import("@flow-state-dev/workspace");
 const { runChangedFiles } = await import("../src/kit/coder-flow");
-const { MAX_COPIED_BYTES, WORKING_TREE_LIMITS } = await import("../src/working-tree");
+const { MAX_COPIED_BYTES, WORKING_TREE_LIMITS } = await import("@flow-state-dev/workspace/internal");
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));

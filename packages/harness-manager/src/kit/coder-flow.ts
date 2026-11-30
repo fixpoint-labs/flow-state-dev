@@ -86,8 +86,7 @@ import { CODER_FLOW } from "../coder-flow-name";
 import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
 import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
-import { checkoutGit } from "../safe-git";
-import { workingTreeChanged } from "../working-tree";
+import { checkoutGit, workingTreeChanged } from "@flow-state-dev/workspace/internal";
 
 export { CODER_FLOW };
 
@@ -239,8 +238,8 @@ function requireAppSettings<F extends (options?: { id?: string; config?: Record<
  * commits counted, so a run that moved its branch back still counts. No base,
  * or anything git can't answer, counts as changed, so the checks run.
  *
- * Read in the server, in the run's checkout, so through `safe-git.ts` and
- * `working-tree.ts`: no command the run named there runs.
+ * Read in the server, in the run's checkout, so through workspace's
+ * `checkoutGit` and `workingTreeChanged`: no command the run named there runs.
  */
 export async function runChangedFiles(run: CompletionRunContext): Promise<boolean> {
   if (run.baseCommit == null) return true;

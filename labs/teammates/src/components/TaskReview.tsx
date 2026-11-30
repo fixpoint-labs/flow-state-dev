@@ -727,23 +727,25 @@ export function SteerCompose({
 }: {
   words: string;
   setWords: (words: string) => void;
-  steer: (message: string) => Promise<void>;
+  /** Resolves to the board's note when it kept the words but no turn started for them. */
+  steer: (message: string) => Promise<string | undefined>;
   placeholder?: string;
   /** Lines one press sends as they are, shown under the box. */
   quickReplies?: readonly string[];
 }) {
   const [pending, setPending] = useState(false);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string; note?: boolean } | null>(null);
   const send = async (quick?: string) => {
     const message = (quick ?? words).trim();
     if (message === "" || pending) return;
     setPending(true);
     setSaid(null);
     try {
-      await steer(message);
+      const note = await steer(message);
       // A quick reply leaves what was typed in the box.
       if (quick === undefined) setWords("");
-      setSaid({ ok: true, text: "Sent to the task." });
+      // Kept, but nothing runs on it yet: say so, rather than "sent".
+      setSaid(note === undefined ? { ok: true, text: "Sent to the task." } : { ok: true, text: note, note: true });
     } catch (error) {
       setSaid({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -798,7 +800,11 @@ export function SteerCompose({
         </div>
       )}
       {said === null ? null : (
-        <p role={said.ok ? "status" : "alert"} data-testid={said.ok ? "task-action-outcome" : "task-action-refusal"} className={cn("text-xs", said.ok ? "text-muted-foreground" : "text-destructive")}>
+        <p
+          role={said.ok ? "status" : "alert"}
+          data-testid={!said.ok ? "task-action-refusal" : said.note ? "task-action-note" : "task-action-outcome"}
+          className={cn("text-xs", !said.ok ? "text-destructive" : said.note ? "text-foreground" : "text-muted-foreground")}
+        >
           {said.text}
         </p>
       )}

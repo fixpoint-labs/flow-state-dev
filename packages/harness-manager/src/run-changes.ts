@@ -7,7 +7,7 @@
  * so a patch a person opens never lands in a request record or a session log.
  * It runs no harness and takes no checkout lease: it reads the run's committed
  * history, which a running step only adds to, and with `uncommitted` the
- * working tree as it is at that moment (see `working-tree.ts`), never through
+ * working tree as it is at that moment (see workspace's `working-tree.ts`), never through
  * the checkout's own git config. Overlapping reads of the same checkout and
  * input share one read, so a view polled while a run works can't stack them.
  *
@@ -21,7 +21,7 @@ import { defineView, handler, type DefinedCapability } from "@flow-state-dev/cor
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
-import { effectiveCut, readRunChanges, readRunCommits, runChangesSchema, runCommitEntrySchema } from "./commits";
+import { effectiveCut, readRunChanges, readRunCommits, runChangesSchema, runCommitEntrySchema } from "@flow-state-dev/workspace";
 import { RUNS, runRecordCollection } from "./run-record";
 import { readSessionRunRecord, sessionTask, type SessionDoorBoard } from "./session-door";
 import { singleFlight } from "./single-flight";

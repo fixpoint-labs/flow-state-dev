@@ -1,6 +1,7 @@
 ---
 "@flow-state-dev/harness-manager": minor
 "@flow-state-dev/shift-manager": patch
+"@flow-state-dev/workspace": minor
 ---
 
 A coding run's changes can be read while it works, uncommitted ones included (FIX-2983).
