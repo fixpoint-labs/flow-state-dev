@@ -137,6 +137,15 @@ describe("each press", () => {
     expect(input.value).toBe("");
   });
 
+  it("shows the board's note when it kept a steer but no turn started for it, instead of saying it was sent", async () => {
+    // Otherwise the person assumes the task acts on words nothing is running on.
+    const note = "The message was recorded on the task, but no turn could be started for it.";
+    render(<TaskActions id="t1" status="in_progress" actions={calls({ steer: vi.fn(async () => note) })} steer />);
+    fireEvent.change(screen.getByTestId("task-action-steer-input"), { target: { value: "use the v2 endpoint" } });
+    fireEvent.click(screen.getByTestId("task-action-steer"));
+    expect((await screen.findByTestId("task-action-outcome")).textContent).toBe(note);
+  });
+
   it("retries this task by its id", async () => {
     const actions = calls();
     render(<TaskActions id="t1" status="cancelled" actions={actions} />);
