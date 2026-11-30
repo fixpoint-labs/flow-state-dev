@@ -252,9 +252,10 @@ describe("a run that rewrites history in its own checkout", () => {
 });
 
 describe("effectiveCut", () => {
-  // The base a run is read against: the base branch's tip when it has the cut
-  // in its history, so a run that merged the moved-on base owns none of it, and
-  // the cut otherwise, so a tip can only ever take the base's own commits out.
+  // The base a run is read against: the base branch's tip when the base came
+  // into the run's branch after its cut, so a run that merged the moved-on base
+  // owns none of it, and the cut otherwise. A commit read leaves out the
+  // recorded cut too, so a tip can only ever take commits out of a read.
   it("takes the base's tip in the cut's place when the tip has the cut in its history", async () => {
     const dir = repo("local");
     const cut = git(dir, "rev-parse", "HEAD").trim();
@@ -266,16 +267,18 @@ describe("effectiveCut", () => {
     expect(await effectiveCut(dir, cut, tip)).toBe(tip);
   });
 
-  it("takes the base's tip for a run cut from a checkout that isn't on the base, once the base is merged in, so it reads as its pull request does", async () => {
-    // A run cut from a preview branch: the cut is a merge only the preview has,
-    // never in the base's history. Read from that cut, every commit the run
-    // brought in by merging the base counts as its own work (hundreds, where
-    // its pull request shows a handful), and the judge reads that diff too.
+  /**
+   * A preview branch: main, plus a feature main took in later, plus one only
+   * the preview has. The run is cut from the preview, so its cut is a commit
+   * main never holds. Five teammate commits then land on main.
+   */
+  function previewCut() {
     const dir = repo("local");
     git(dir, "checkout", "-q", "-b", "feature", "main");
     commit(dir, "a teammate's feature");
     git(dir, "checkout", "-q", "-b", "preview", "main");
     git(dir, "merge", "-q", "--no-ff", "-m", "Merge feature into preview", "feature");
+    commit(dir, "work only the preview has");
     const cut = git(dir, "rev-parse", "HEAD").trim();
     git(dir, "checkout", "-q", "-b", "run");
     commit(dir, "the run's change");
@@ -284,20 +287,42 @@ describe("effectiveCut", () => {
     for (let i = 0; i < 5; i++) commit(dir, `a teammate's change ${i}`);
     const tip = git(dir, "rev-parse", "HEAD").trim();
     git(dir, "checkout", "-q", "run");
+    return { dir, cut, tip };
+  }
+
+  it("takes the base's tip for a run cut from a checkout that isn't on the base, once it merged the base in, and counts only its own commits", async () => {
+    // Read from the preview's cut, every commit the run brought in by merging
+    // main counted as its own (hundreds, where its pull request shows a
+    // handful), and the judge read that diff too.
+    const { dir, cut, tip } = previewCut();
     git(dir, "merge", "-q", "--no-edit", "-m", "Merge main into run", "main");
     commit(dir, "the run's second change");
 
     const base = await effectiveCut(dir, cut, tip);
     expect(base).toBe(tip);
-    // What the pull request shows: the commits on HEAD the base doesn't have, and the diff from where they met.
-    const prCount = Number(git(dir, "rev-list", "--count", "HEAD", "--not", tip).trim());
-    const read = await readRunCommits(dir, "HEAD", base);
-    expect(read.count).toBe(prCount);
-    expect(read.subjects).not.toContain("a teammate's change 0");
-    expect(read.subjects).toEqual(expect.arrayContaining(["the run's change", "the run's second change"]));
+    const read = await readRunCommits(dir, "HEAD", base, { cut });
+    // Its own commits and its merge of main: none of main's, and none the preview had before the cut.
+    expect(read.count).toBe(3);
+    expect(new Set(read.subjects)).toEqual(new Set(["the run's second change", "Merge main into run", "the run's change"]));
+    // Without the recorded cut, the preview's own work would count as the run's (its pull request does show it).
+    expect((await readRunCommits(dir, "HEAD", base)).subjects).toContain("work only the preview has");
+    // A round's read leaves out the same.
+    expect((await readRunCommits(dir, "HEAD", base, { cut, since: git(dir, "rev-parse", "HEAD~1").trim() })).subjects).toEqual(["the run's second change"]);
   });
 
-  it("keeps the cut for a tip that doesn't descend from it, one git can't read, or none", async () => {
+  it("keeps the cut for a run cut from a checkout that isn't on the base and never merged the base in", async () => {
+    // Read against main, it would own the preview's work too, and the judge would grade that as the run's.
+    const { dir, cut, tip } = previewCut();
+    commit(dir, "the run's second change");
+    expect(await effectiveCut(dir, cut, tip)).toBe(cut);
+    expect(await readRunCommits(dir, "HEAD", await effectiveCut(dir, cut, tip), { cut })).toEqual({
+      count: 2,
+      subjects: ["the run's second change", "the run's change"],
+      verified: true,
+    });
+  });
+
+  it("keeps the cut for a tip with no history in common with the run, one git can't read, or none", async () => {
     const dir = repo("local");
     const cut = git(dir, "rev-parse", "HEAD").trim();
     git(dir, "checkout", "-q", "--orphan", "rewritten");

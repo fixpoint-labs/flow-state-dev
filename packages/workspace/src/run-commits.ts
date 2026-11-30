@@ -66,25 +66,30 @@ export async function headCommit(cwd: string): Promise<string | null> {
 
 /**
  * The base a run's reads start from: the base branch's tip now (`tip`, as the
- * workspace host fetched it, `WorkspaceHost.baseTip`) when the run's HEAD and
- * the tip share history, else the recorded cut. Read against the tip, the run
- * owns what its pull request shows: the commits the base doesn't have, and the
- * files changed since the two last met. So a run that merged the moved-on base
- * into its branch owns none of the base's commits, and neither does one cut
- * from a checkout that isn't on the base (a preview branch), whose cut the
- * base never has in its history. A tip that already has `cwd`'s HEAD in its
+ * workspace host fetched it, `WorkspaceHost.baseTip`) when the base came into
+ * the run's branch after the recorded cut, else the cut. The base came in when
+ * the tip has the cut in its history (the run was cut from the base, which
+ * moved on), or when the run merged the base in since: where its HEAD and the
+ * tip last met is not already in the cut's history. A run cut from a checkout
+ * that isn't on the base (a preview branch) has a cut the base never holds;
+ * once it merges the base in, it owns none of the base's commits, as its pull
+ * request doesn't. One that never merged the base keeps its cut, so its read
+ * is still only what it made. A tip that already has `cwd`'s HEAD in its
  * history, one that shares none of it, one git can't read in `cwd`, or none
- * leaves the cut, so a tip can only ever take the base's own commits out of a
- * read. `null` for a record with no cut: the reads fall back to the base's
- * named copies, as {@link readRunCommits} says.
+ * leaves the cut. A commit read passes the cut too (`readRunCommits`'s
+ * `cut`), so a tip can only ever take commits out of it, never add any.
+ * `null` for a record with no cut: the reads fall back to the base's named
+ * copies, as {@link readRunCommits} says.
  */
 export async function effectiveCut(cwd: string, cut: string | null, tip: string | null): Promise<string | null> {
   if (cut === null || tip === null) return cut;
   try {
     // A tip that already has the run's HEAD (a run that pushed its own branch to the base) would read its work as none.
     if (await isAncestor(cwd, "HEAD", tip)) return cut;
+    if (await isAncestor(cwd, cut, tip)) return tip;
     // A tip with no history in common (an unrelated or rewritten base) is no evidence of what the run didn't make.
-    return (await git(cwd, ["merge-base", "HEAD", tip])).trim() === "" ? cut : tip;
+    const met = (await git(cwd, ["merge-base", "HEAD", tip])).trim();
+    return met === "" || (await isAncestor(cwd, met, cut)) ? cut : tip;
   } catch {
     return cut;
   }
@@ -191,6 +196,11 @@ async function resolveBases(cwd: string, baseRef: string | null, baseCommit: str
  * aren't its work) and its start (so an earlier round's aren't), and one base
  * argument carries only the first.
  *
+ * With `cut`, the commit the run's branch was recorded as cut at, its history
+ * is left out too: a caller that passes {@link effectiveCut} as `baseCommit`
+ * passes the recorded cut here, so a run cut from a checkout that isn't on the
+ * base (a preview branch) counts only its own commits, never the preview's.
+ *
  * With `log`, the answer carries each of those commits (sha, author, time,
  * merge or not) as `log`, read in the same `git log`.
  */
@@ -198,11 +208,13 @@ export async function readRunCommits(
   cwd: string,
   baseRef: string | null,
   baseCommit: string | null = null,
-  options: { since?: string | null; log?: boolean } = {},
+  options: { since?: string | null; cut?: string | null; log?: boolean } = {},
 ): Promise<RunCommits> {
   const resolved = await resolveBases(cwd, baseRef, baseCommit);
   // `since` counts on its own too, as a round read always has: a record with no cut and no named copy still has its round.
-  const bases = options.since == null || baseRef === null || resolved.includes(options.since) ? resolved : [...resolved, options.since];
+  let bases = options.since == null || baseRef === null || resolved.includes(options.since) ? resolved : [...resolved, options.since];
+  // The recorded cut beside the effective one: a commit the cut had is never the run's, whatever the tip holds.
+  if (options.cut != null && bases.length > 0 && !bases.includes(options.cut)) bases = [...bases, options.cut];
   if (bases.length === 0) return { count: 0, subjects: [], verified: false };
   try {
     const count = Number.parseInt((await git(cwd, ["rev-list", "--count", "HEAD", "--not", ...bases])).trim(), 10);

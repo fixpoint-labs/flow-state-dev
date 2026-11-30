@@ -437,6 +437,25 @@ describe("the base branch's tip after a run started: what a review diffs against
     expect(await host().baseTip!({ cwd: place.cwd, baseRef: "@" })).toBeUndefined();
   });
 
+  it("reads a run cut from HEAD on a local-only branch (a preview) against the remote's default branch, asking it once", async () => {
+    // The run records the branch it was cut on: a preview branch has no
+    // upstream, so asking it alone answered none and kept the cut.
+    git(repo, "checkout", "-q", "-b", "preview");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "work only the preview has");
+    const place = await provision(undefined);
+    expect(place.repo?.baseRef).toBe("HEAD");
+    expect(place.repo?.baseBranch).toBe("preview");
+    const pushed = upstream.commit("main", "merged.txt", "a teammate's merge");
+    const h = host();
+    expect(await h.baseTip!({ cwd: place.cwd, baseRef: "HEAD", baseBranch: "preview" })).toBe(pushed);
+    expect(await h.baseTip!({ cwd: place.cwd, baseRef: "HEAD", baseBranch: "preview" })).toBe(pushed);
+    expect(spawned.mock.calls.filter(([, args]) => args.includes("ls-remote")).length).toBe(1);
+    // A branch with an upstream is still read as its own, and a named local-only base still answers none.
+    expect(await h.baseTip!({ cwd: place.cwd, baseRef: "HEAD", baseBranch: "main" })).toBe(pushed);
+    git(repo, "branch", "-q", "solo");
+    expect(await h.baseTip!({ cwd: place.cwd, baseRef: "solo", baseBranch: "solo" })).toBeUndefined();
+  });
+
   it("answers none for a base with no upstream, an upstream it can't fetch, or a checkout it doesn't list", async () => {
     git(repo, "branch", "-q", "solo");
     const place = await provision("solo");

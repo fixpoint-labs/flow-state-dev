@@ -2992,7 +2992,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       );
       // The run's base, so the row counts what the review counts (`WorkspaceHost.recordCheckout`).
       const read = await host.recordCheckout(
-        { place, baseRef: state.filesOnly === true ? null : (state.baseBranch ?? state.baseRef) },
+        { place, baseRef: state.filesOnly === true ? null : state.baseRef, baseBranch: state.baseBranch ?? null },
         { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } },
       );
       // A null read means the place has no row.
@@ -3323,9 +3323,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       /**
        * The cut every read below starts from, resolved once per settle
        * ({@link effectiveCut}): the base branch's tip now, as the host fetches
-       * it (`WorkspaceHost.baseTip`), when it has the recorded cut in its
-       * history, so a run that merged the moved-on base in is read as its pull
-       * request would be; else the recorded cut. A host that can't say, or
+       * it (`WorkspaceHost.baseTip`), when the base came into the run's branch
+       * after the recorded cut, so a run that merged the moved-on base in is
+       * read as its pull request would be; else the recorded cut. Commit reads
+       * leave out the recorded cut's history too (`readRunCommits`'s `cut`). A host that can't say, or
        * fails, keeps the cut. The record's `baseCommit` stays the cut itself:
        * landing and the completion check read it as that.
        */
@@ -3335,8 +3336,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           state.filesOnly === true || host.baseTip === undefined
             ? Promise.resolve(state.baseCommit ?? null)
             : Promise.resolve()
-                // The branch the base named at the cut: a base named only as `HEAD` has no tip of its own.
-                .then(() => host.baseTip!({ cwd: state.workspacePath, baseRef: state.baseBranch ?? state.baseRef }))
+                // The branch the base named at the cut; for one named only as `HEAD` with no upstream, the remote's default.
+                .then(() => host.baseTip!({ cwd: state.workspacePath, baseRef: state.baseRef, baseBranch: state.baseBranch ?? null }))
                 .then(
                   (tip) => effectiveCut(state.workspacePath, state.baseCommit ?? null, tip ?? null),
                   () => state.baseCommit ?? null,
@@ -3377,7 +3378,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // This round's commits, apart from the branch's earlier ones (FIX-2782): only when the round began past the base.
         const round: RunCommits | null =
           diff !== null && state.roundStart != null && state.roundStart !== state.baseCommit
-            ? await readRunCommits(state.workspacePath, state.baseRef, await settleCut(), { since: state.roundStart, log: true })
+            ? await readRunCommits(state.workspacePath, state.baseRef, await settleCut(), { since: state.roundStart, cut: state.baseCommit, log: true })
             : null;
         // The cut this settle read against, on every settle, so a file's patch read later reads as the review's files and the judge's did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
@@ -3388,7 +3389,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const commitsOf = (): Promise<RunCommits> =>
         state.filesOnly === true
           ? Promise.resolve({ count: 0, subjects: [], verified: true })
-          : settleCut().then((cut) => readRunCommits(state.workspacePath, state.baseRef, cut, { log: true }));
+          : settleCut().then((cut) => readRunCommits(state.workspacePath, state.baseRef, cut, { cut: state.baseCommit, log: true }));
 
       // Everything the run reported goes on the row before anything is decided,
       // so a failed attempt's row is as complete as a successful one's.

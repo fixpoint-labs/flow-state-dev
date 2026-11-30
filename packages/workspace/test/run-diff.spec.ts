@@ -118,7 +118,21 @@ describe("readRunDiff", () => {
     expect(diff.files.map((file) => file.path)).toEqual(["b.txt"]);
   });
 
-  it("ignores a tip that doesn't descend from the cut, and reads against the cut as before", async () => {
+  it("reads a preview-cut run that never merged the base against its cut: only its own files", async () => {
+    const { dir } = repo();
+    git(dir, "checkout", "-q", "-b", "preview", "main");
+    commitFiles(dir, "work only the preview has", { "p.txt": "preview\n" });
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-B", "run");
+    commitFiles(dir, "the run's change", { "b.txt": "run\n" });
+    git(dir, "checkout", "-q", "main");
+    commitFiles(dir, "someone else's", { "z.txt": "theirs\n" });
+    const tip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "run");
+    expect((await readRunDiff(dir, "HEAD", await effectiveCut(dir, cut, tip))).files.map((file) => file.path)).toEqual(["b.txt"]);
+  });
+
+  it("ignores a tip with no history in common with the run, and reads against the cut as before", async () => {
     // A tip from a rewritten base (or anything else not past the cut) is no
     // evidence of what the run didn't make: the read over-reports, never hides.
     const { dir, cut } = repo();
