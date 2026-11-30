@@ -6,7 +6,7 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useTasks } from "../app";
 import { displayName } from "../lib/roster";
 import { useNow, useStale } from "../lib/use-watch";
-import { cardElapsedText, clockRuns, holdOf, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
+import { cardElapsedText, holdOf, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -150,11 +150,8 @@ export function TeammatePanel({
   const tasks = useMemo(() => board.value ?? [], [board.value]);
   const stale = useStale(sessionId) || board.stale;
   const [cleared, clearFailed] = useCleared(sessionId);
-  // A running clock ticks each second only while a listed task actually runs; it holds while the feed is stale.
-  const shouldTick = useMemo(() => {
-    const at = Date.now();
-    return !stale && tasks.some((t) => clockRuns(t, at));
-  }, [tasks, stale]);
+  // The one-second clock runs while any running row has no hold; `now` still advances when a lease lapses so elapsed can freeze.
+  const shouldTick = !stale && tasks.some((t) => taskStatus(t) === "running" && holdOf(t) === undefined);
   const now = useNow(1_000, shouldTick);
   // Sectioned on the cards' own tick: a run whose lease lapses leaves Running as its card stops saying working.
   const groups = useMemo(() => groupTasks(tasks, cleared, now, stale), [tasks, cleared, now, stale]);

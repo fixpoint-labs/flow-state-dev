@@ -156,5 +156,9 @@ describe("the server going away", () => {
     rerender({ running: false });
     act(() => vi.advanceTimersByTime(60_000));
     expect(result.current).toBe(start + 3_000);
+    rerender({ running: true });
+    expect(result.current).toBeGreaterThan(start + 3_000);
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(result.current).toBeGreaterThan(start + 3_000 + 1_500);
   });
 });

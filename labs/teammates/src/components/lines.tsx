@@ -299,7 +299,8 @@ function TaskLine({ item }: { item: DataItem }) {
   const { sessionId } = useFlowContext();
   const { client, pollIntervalMs } = useAppClient();
   // `useTasks`' read, made here: the same view and input, so one watch serves both.
-  const tasks = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined }).value ?? NO_TASKS;
+  const board = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined });
+  const tasks = board.value ?? NO_TASKS;
   const roster = useView(rosterView, {}, { client, pollIntervalMs }).value ?? NO_WORKERS;
   const value = item.value as Partial<FiledTaskValue>;
   const coderOf = (id: string) => roster.find((w) => w.id === id && takesTasks(w));
@@ -307,7 +308,7 @@ function TaskLine({ item }: { item: DataItem }) {
   const harness = filedFor === undefined ? undefined : settingOf(filedFor, "harness");
   const task = tasks.find((t) => t.id === value.taskId) ?? placeholderOf(item, value, harness);
   const worker = workerOf(task);
-  return <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} onOpen={openTask ?? (() => undefined)} />;
+  return <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} stale={board.stale} onOpen={openTask ?? (() => undefined)} />;
 }
 
 /**

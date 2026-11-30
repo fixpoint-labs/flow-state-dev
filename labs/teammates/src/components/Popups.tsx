@@ -14,7 +14,7 @@ import {
 } from "../app";
 import { harnessName } from "../lib/harness";
 import { settingOf, takesTasks } from "../lib/roster";
-import { plainLine, waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, activeElapsedMs, clockRuns, elapsedText, harnessOf, modelOf, taskStatus, timeSignalOf, workerOf } from "../lib/task";
+import { plainLine, waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, activeElapsedMs, elapsedText, harnessOf, modelOf, taskStatus, timeSignalOf, workerOf } from "../lib/task";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -266,11 +266,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   const timeRow = task === undefined ? undefined : timeSignalOf(task);
-  // The attempt clock runs only while a live run holds the task; waits show a frozen active span or no time.
-  const tick = task !== undefined && clockRuns(task, Date.now());
-  const now = useNow(1_000, tick);
-  const signal = timeRow ? taskSignal(timeRow.view, timeRow.run, now) : null;
-  const totalMs = task !== undefined && status === "running" ? activeElapsedMs(task, now, signal) : undefined;
+  const stale = detail.stale;
+  // The one-second clock runs while the task is running with no hold; `now` still advances when a lease lapses so attempt time can freeze.
+  const runClock = task !== undefined && !stale && taskStatus(task) === "running" && holdOf(task) === undefined;
+  const now = useNow(1_000, runClock);
+  const signal = timeRow ? taskSignal(timeRow.view, timeRow.run, now, { stale }) : null;
+  const totalMs = task !== undefined && status === "running" ? activeElapsedMs(task, now, signal, { stale }) : undefined;
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
     // What waits on you is the highlighter's pill (`styles.css` reads `data-needs-you`); everything else keeps the overlay's tones.

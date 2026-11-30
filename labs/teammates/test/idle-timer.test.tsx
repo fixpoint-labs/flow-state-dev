@@ -56,9 +56,11 @@ describe("idle tasks don't tick", () => {
     );
     const panel = await screen.findByRole("complementary", { name: "Lead's panel" });
     const card = await within(panel).findByRole("button", { name: /Ship the change/ });
-    const before = card.querySelector("[data-elapsed]")?.textContent ?? null;
+    const elapsed = () => card.querySelector("[data-elapsed]");
+    expect(elapsed()?.textContent).toBe("5m 0s");
+    const before = elapsed()?.textContent ?? null;
     act(() => vi.advanceTimersByTime(10_000));
-    expect(card.querySelector("[data-elapsed]")?.textContent ?? null).toBe(before);
+    expect(elapsed()?.textContent).toBe(before);
   });
 
   it("the panel holds useNow and shows no counting elapsed time on an open hold", async () => {
@@ -71,11 +73,12 @@ describe("idle tasks don't tick", () => {
         <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={() => {}} />
       </TestProvider>,
     );
-  const panel = await screen.findByRole("complementary", { name: "Lead's panel" });
+    const panel = await screen.findByRole("complementary", { name: "Lead's panel" });
     const card = await within(panel).findByRole("button", { name: /Ship the change/ });
     const elapsed = () => card.querySelector("[data-elapsed]");
     // The *Waiting on You* section says it waits; the card names the hold's question.
     expect(within(card).getByText("Which branch?")).toBeTruthy();
+    expect(elapsed()?.textContent).toBe("5m 0s");
     const before = elapsed()?.textContent ?? null;
     act(() => vi.advanceTimersByTime(5_000));
     expect(elapsed()?.textContent ?? null).toBe(before);

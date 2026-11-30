@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { activeElapsedMs, clockRuns, harnessOf, isActive, modelOf, taskStatus, timeSignalOf, workerOf } from "../lib/task";
+import { activeElapsedMs, holdOf, harnessOf, isActive, modelOf, taskStatus, timeSignalOf, workerOf } from "../lib/task";
 import { useNow } from "../lib/now";
 import { taskSignal } from "./flow-state/task-signals";
 import { taskPresentation } from "../lib/task-presentation";
@@ -56,6 +56,7 @@ export const TaskCard = memo(function TaskCard({
   nameOf,
   avatar,
   coding = false,
+  stale = false,
   onOpen,
 }: {
   /** The board's row, or a filed task's stand-in before its row is read. */
@@ -65,6 +66,8 @@ export const TaskCard = memo(function TaskCard({
   avatar?: ReactNode;
   /** It is a coding task: a background task, not a teammate's. */
   coding?: boolean;
+  /** The conversation board read failed: freeze ages like the panel does. */
+  stale?: boolean;
   onOpen: (taskId: string) => void;
 }) {
   const line = taskLine({ title: task.title, to: workerOf(task) }, coding, nameOf);
@@ -74,10 +77,10 @@ export const TaskCard = memo(function TaskCard({
   const status = taskStatus(task);
   const active = isActive(task);
   const { view, run } = timeSignalOf(task);
-  const tick = clockRuns(task, Date.now());
-  const now = useNow(1_000, tick);
-  const signal = taskSignal(view, run, now);
-  const elapsed = active ? activeElapsedMs(task, now, signal) : undefined;
+  const runClock = active && taskStatus(task) === "running" && holdOf(task) === undefined && !stale;
+  const now = useNow(1_000, runClock);
+  const signal = taskSignal(view, run, now, { stale });
+  const elapsed = active ? activeElapsedMs(task, now, signal, { stale }) : undefined;
   const since = elapsed === undefined ? undefined : sinceShort(elapsed);
   // A coding task leads with its title (the tile says it is code); a teammate's says what was asked of whom.
   const title = coding ? task.title : line;
