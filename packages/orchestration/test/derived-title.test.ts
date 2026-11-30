@@ -27,7 +27,7 @@ describe("derivedTitle", () => {
 
   it("doesn't end a sentence at an abbreviation or a dotted name", () => {
     expect(derivedTitle("Check e.g. the logs for the failed upload")).toBe("Check e.g. the logs for the failed upload");
-    expect(derivedTitle("Ask Dr. Lee about it. Then book the room.")).toBe("Ask Dr. Lee about it.");
+    expect(derivedTitle("Ask Dr. Lee about it. Then book the venue.")).toBe("Ask Dr. Lee about it.");
     expect(derivedTitle("Bump to v1.2 in package.json")).toBe("Bump to v1.2 in package.json");
   });
 
