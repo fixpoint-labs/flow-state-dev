@@ -18,7 +18,7 @@ import { defineView, handler, type DefinedCapability } from "@flow-state-dev/cor
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
-import { effectiveCut, readRunChanges, runChangesSchema } from "./commits";
+import { effectiveCut, readRunChanges, runChangesSchema } from "@flow-state-dev/workspace";
 import { RUNS, runRecordCollection } from "./run-record";
 import { readSessionRunRecord, sessionTask, type SessionDoorBoard } from "./session-door";
 

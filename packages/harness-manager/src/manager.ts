@@ -163,7 +163,7 @@ import {
 import { PULL_REQUEST_EVENT } from "./pull-request-wait";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "./commits";
+import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
@@ -2991,7 +2991,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           state.branch,
         ),
       );
-      const read = await host.recordCheckout({ place }, { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } });
+      // The run's base, so the row counts what the review counts (`WorkspaceHost.recordCheckout`).
+      const read = await host.recordCheckout(
+        { place, baseRef: state.filesOnly === true ? null : (state.baseBranch ?? state.baseRef) },
+        { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } },
+      );
       // A null read means the place has no row.
       return read === null ? null : worktreeKey(host.hostId(), place);
     } catch (error) {
@@ -3092,6 +3096,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Safe in this order because `acquireCheckout` needs only the path, not a
       // provisioned tree: it creates the parent directory and locks beside the
       // checkout.
+      let waited: Promise<void> | undefined;
       const lease = await acquireCheckout(
         state.workspacePath,
         `${input.taskId}#${input.attempts}`,
@@ -3102,7 +3107,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // longer record — and the wait is now long enough for that to cost a
         // replacement most of an hour.
         ctx.signal,
+        // FIX-2995. A live holder makes this wait as long as its run: the task
+        // says whose it is, not that it is still preparing.
+        (holder) => {
+          waited = notePhase(ctx, `Waiting for the worktree, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
+        },
       );
+      // Back to preparing once the wait is over, after the wait note has landed so it can't overwrite this one.
+      if (waited !== undefined) await waited.then(() => notePhase(ctx, "Preparing worktree…"));
       // **Persisted immediately, before anything that can throw.** The window
       // between taking the lock and recording how to release it is a window in
       // which a crash orphans the lock until the stale bound expires — the same

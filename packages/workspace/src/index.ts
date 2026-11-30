@@ -13,7 +13,10 @@
  * (`./local-host`) turns a run source's answer (`./run-source`) into that
  * place: a branch of a repository, or a set of kept files, and reads the
  * same files without making one (`./source-read`), and can run the
- * operator's setup command in each checkout it makes (`./setup`). Every git process
+ * operator's setup command in each checkout it makes (`./setup`). It runs the
+ * long-running processes an app declares in its worktrees, until they are
+ * stopped or the worktree is removed (`./processes`, stopped through
+ * `./process-group`, which the local bash sandbox shares). Every git process
  * the package starts goes through `./exec` (a project's check commands too,
  * `./checkout-commands`), each with an allowlisted environment (`./child-env`), and the git that cuts and hands
  * back a run's worktree lives in `./worktree`.
@@ -99,14 +102,34 @@ export type { CheckoutSnapshot } from "./worktrees";
 export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullRequest, WorktreeRecording, WorktreeResourceState, WorktreeStatus } from "./worktrees";
 export { acquireLock, refreshLock, releaseLock, sleep, tryAcquireLock } from "./lock";
 export { privateTempRoot } from "./private-temp";
+export { stopProcessGroups } from "./process-group";
+export { declaredProcesses } from "./processes";
+export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
-export type { AcquireOptions, LockBounds, LockLease } from "./lock";
+export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { checkoutGitDirs, type CheckoutGitDirsRequest } from "./checkout-git-dirs";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
 // FIX-2997: the host's commit of a turn a contained run could not make.
 export { commitTurn, type CommitTurnOptions, type TurnCommit } from "./turn-commit";
+export {
+  effectiveCut,
+  headCommit,
+  MAX_COMMIT_SUBJECTS,
+  MAX_DIFF_FILES,
+  MAX_PATCH_CHARS,
+  mergedBaseOf,
+  readRunChanges,
+  readRunCommits,
+  readRunDiff,
+  readRunFilePatch,
+  runChangesSchema,
+  runDiffSchema,
+  runFilePatchSchema,
+  turnDiffStart,
+} from "./run-commits";
+export type { RunChanges, RunCommits, RunDiff, RunDiffFile, RunDiffOptions, RunFilePatch } from "./run-commits";
 export { buildPreview, previewStatus } from "./preview";
 export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {

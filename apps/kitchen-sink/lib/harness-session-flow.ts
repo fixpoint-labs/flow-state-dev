@@ -27,7 +27,7 @@ import { checkoutGitDirs } from "@flow-state-dev/workspace";
 
 import { goalControl } from "./goal-control";
 import { readHarnessCommands, readHarnessWorkspace } from "./harness-workspace";
-import { locateSessionWorktree, provisionSessionWorktree, sessionBranch, sessionPullRequestRepository } from "./harness-worktree";
+import { locateSessionWorktree, provisionSessionWorktree, sessionBranch, sessionProcesses, sessionPullRequestRepository } from "./harness-worktree";
 
 /** The repository harness sessions work on. The flow is registered only while there is one. */
 function repository(): string {
@@ -52,6 +52,8 @@ const workspace: HarnessSessionWorkspace = {
     const repo = repository();
     return checkoutGitDirs({ repository: repo, checkout: locateSessionWorktree(repo, place), branch: sessionBranch(place) });
   },
+  // What the host runs in the worktree, named with its address in each turn's brief.
+  processes: (place) => sessionProcesses(repository(), place),
   // No branch leaves the turn-end check out, so goal leg **b** can be seen to fail.
   branch: (place) => (goalControl() === "no-backstop" || !readHarnessWorkspace().ok ? null : sessionBranch(place)),
   pullRequestRepository: (place) => sessionPullRequestRepository(repository(), place),
