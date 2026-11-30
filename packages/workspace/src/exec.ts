@@ -266,3 +266,32 @@ export async function runToEnd(
     child.once("close", (exitCode) => finish({ exitCode: exited !== undefined ? exited : exitCode, timedOut, output }));
   });
 }
+
+/**
+ * Start `file` with `args` in a process group of its own, detached from this
+ * process, with its output appended to the file open at `logFd`: it runs on
+ * after the caller returns and after this process exits, until its group is
+ * stopped (`stopProcessGroups`). Its environment is {@link run}'s: the
+ * allowlist, never this process's whole one.
+ *
+ * @returns The process's id, which is also its group's.
+ * @throws When the file can't be started (`ENOENT`, say).
+ */
+export async function startDetached(
+  file: string,
+  args: string[],
+  options: { cwd: string; logFd: number; env?: Record<string, string>; pass?: readonly string[] },
+): Promise<number> {
+  const child = spawn(file, args, {
+    cwd: options.cwd,
+    env: childEnv(options),
+    stdio: ["ignore", options.logFd, options.logFd],
+    detached: true,
+  });
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
+  });
+  child.unref();
+  return child.pid!;
+}
