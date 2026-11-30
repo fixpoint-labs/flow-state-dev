@@ -8,6 +8,7 @@
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { ticketNamesTask } from "../claim-ticket";
 import { generateId } from "../generate-id";
+import { derivedTitle } from "../derived-title";
 import { initialWriteProvenance } from "../write-provenance";
 import type { Task, TaskClaimIdentity, TaskRunLink, TaskStatus } from "../schema/task";
 import type { TaskClaimTicket } from "../claim-ticket";
@@ -107,7 +108,8 @@ export function buildInitialTask<TInput, TOutput>(
     incarnationId: crypto.randomUUID(),
     id: init.id ?? generateTaskId(),
     goal: init.goal,
-    title: init.title,
+    // A task filed with no title gets a short one, so no list or header shows its whole brief.
+    title: init.title ?? derivedTitle(init.goal),
     context: init.context,
     ...(init.attachments !== undefined && init.attachments.length > 0 ? { attachments: [...init.attachments] } : {}),
     status,
@@ -417,7 +419,13 @@ export function settingsWrite(
     if (assigneeDeclined !== undefined) return { decline: assigneeDeclined };
     update.assignee = patch.assignee;
   }
-  if (patch.goal !== undefined && patch.goal !== task.goal) update.goal = patch.goal;
+  if (patch.goal !== undefined && patch.goal !== task.goal) {
+    update.goal = patch.goal;
+    // A title the board derived follows its goal; one the filer chose stays.
+    if (patch.title === undefined && task.title !== undefined && task.title === derivedTitle(task.goal)) {
+      update.title = derivedTitle(patch.goal);
+    }
+  }
   if (patch.title !== undefined && patch.title !== task.title) update.title = patch.title;
   if (patch.context !== undefined && patch.context !== task.context) update.context = patch.context;
   if (patch.input !== undefined) update.input = patch.input;

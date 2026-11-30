@@ -101,6 +101,8 @@ export {
   didWriteLand,
   type TaskWriteToken,
 } from "./write-provenance";
+// The short title a task filed without one gets: one rule for every filing path and app.
+export { DERIVED_TITLE_MAX_LENGTH, derivedTitle } from "./derived-title";
 // The client-emission projection (FIX-1005). Exported so a transport adapting
 // `onChange` itself can apply the same omission; see
 // `collection/change-event.ts` for why it is a deny-list.

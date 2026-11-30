@@ -1179,7 +1179,7 @@ function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskTools
       .optional()
       .describe(
         "A short label for the task, a few words, shown where the task is listed. The goal is the " +
-          "full brief; give a title that is not just the goal restated. Omit it and the goal is shown.",
+          "full brief; give a title that is not just the goal restated. Omit it and the goal's first sentence is shown, cut short.",
       ),
     context: z.string().optional().describe("What the worker should know beside the goal."),
     assignee: z.string().optional(),
