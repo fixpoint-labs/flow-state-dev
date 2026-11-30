@@ -154,7 +154,19 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
     expect(filed.ok, JSON.stringify(filed)).toBe(true);
     return stored(filed.taskId ?? filed.task!.id);
   };
-  return { stub, other, logs, send, fileAndSettle, rewriteRecord, rewriteTask, settled, board, file };
+  /** Delete the stored task `taskId`, as a user deleting it does. */
+  const deleteTask = async (taskId: string) => {
+    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const [key] = Object.entries(entries).find(([, e]) => (e.state as { id?: string }).id === taskId)!;
+    await stores.resourceState.delete("user", userKey, key, "any");
+  };
+  /** Release a held task, then run a pass over the board with a task of its own, and wait for `taskId` to end. */
+  const release = async (taskId: string) => {
+    await rewriteTask(taskId, (task) => ({ ...task, status: "pending" }));
+    await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
+    return settled(taskId);
+  };
+  return { stub, other, logs, send, fileAndSettle, rewriteRecord, rewriteTask, settled, board, file, deleteTask, release };
 }
 
 describe("a follow-up of a finished coding task, on the harness kit's coder", () => {
@@ -244,6 +256,55 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect((await board()).find((entry) => entry.id === followUp.id)).toMatchObject({ harness: "other" });
   }, 60_000);
 
+  it("continues its chain though the follow-up that last wrote the chain's run was deleted", async () => {
+    const { stub, fileAndSettle, file, deleteTask, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    const first = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(first.status, JSON.stringify(first)).toBe("completed");
+    // Queued behind it, then the follow-up that last wrote the run is deleted.
+    const second = await file({ goal: "And the deleted ones", followUpOf: root.id, held: true });
+    await deleteTask(first.id);
+    expect((await release(second.id)).status).toBe("completed");
+    // It continues the chain's run: the session the deleted follow-up left.
+    const ranSecond = stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd).slice(2);
+    expect(ranSecond.length, JSON.stringify(stub.runs.map((run) => [run.cwd, run.resume]))).toBeGreaterThan(0);
+    expect(ranSecond[0]!.resume).toBe(stub.runs[1]!.session);
+  }, 60_000);
+
+  it("never adopts what a root filed again under its id froze, for a follow-up of the one deleted, though that one is gone too", async () => {
+    const { stub, fileAndSettle, file, rewriteTask, settled, deleteTask, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // A follow-up of this root, held.
+    const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    // The root is deleted and another filed under its id, which runs (its own run and session), and is deleted in turn.
+    await rewriteTask(root.id, ({ output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, run: _run, ...task }) => ({ ...task, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" }));
+    await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
+    expect((await settled(root.id)).status).toBe("completed");
+    const refiled = stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd).at(-1)!;
+    await deleteTask(root.id);
+    expect((await release(followUp.id)).status).toBe("completed");
+    // The follow-up was filed against the deleted root, not the one filed again: it starts fresh.
+    const ranFollowUp = stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd && run !== refiled && stub.runs.indexOf(run) > stub.runs.indexOf(refiled));
+    expect(ranFollowUp.length, JSON.stringify(stub.runs.map((run) => [run.cwd, run.resume]))).toBeGreaterThan(0);
+    for (const run of ranFollowUp) expect(run.resume).not.toBe(refiled.session);
+  }, 60_000);
+
+  it("never adopts a chain record for a follow-up stored before chains were recorded, nor a chain record stored before: each starts fresh", async () => {
+    const { stub, fileAndSettle, file, rewriteTask, rewriteRecord, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    // A follow-up stored before it carried the chain it follows.
+    const legacy = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    await rewriteTask(legacy.id, ({ followUpOfIncarnationId: _chain, ...task }) => task);
+    expect((await release(legacy.id)).status).toBe("completed");
+    expect(stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd)[1]!.resume).toBeNull();
+    // A chain record stored before records carried their chain: a follow-up filed now doesn't take it either.
+    await rewriteRecord(({ chainRoot: _root, chainRootIncarnationId: _incarnation, ...record }) => ({ ...record, taskId: root.id, incarnationId: root.incarnationId }));
+    const later = await file({ goal: "And the deleted ones", followUpOf: root.id, held: true });
+    expect((await release(later.id)).status).toBe("completed");
+    expect(stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd)[2]!.resume).toBeNull();
+  }, 60_000);
+
   it("never adopts what a root deleted and filed again under its id froze: its follow-up starts fresh", async () => {
     const { stub, other, fileAndSettle, rewriteRecord, rewriteTask } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
@@ -265,7 +326,7 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
     expect(root.status, JSON.stringify(root)).toBe("completed");
     // The record under the chain's key names a task outside the chain, frozen on `other`.
-    await rewriteRecord((record) => ({ ...record, taskId: "task_outside_the_chain", frozenHarness: "other" }));
+    await rewriteRecord((record) => ({ ...record, taskId: "task_outside_the_chain", chainRoot: "task_outside_the_chain", chainRootIncarnationId: "its-own", frozenHarness: "other" }));
     const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
     expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
     // Not this run's: the follow-up freezes its own settings, on its worker's `stub`, and starts fresh.

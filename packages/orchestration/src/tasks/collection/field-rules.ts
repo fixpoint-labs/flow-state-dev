@@ -6,7 +6,7 @@
  *
  * *Before it first starts* means never claimed ({@link hasStarted}): a task
  * pending again after a retry stays locked. Never editable, in any state:
- * `followUpOf`, `session`, `resultTo`, and the attempts used. A finished task
+ * `followUpOf` and `followUpOfIncarnationId`, `session`, `resultTo`, and the attempts used. A finished task
  * refuses every field.
  */
 import type { Task } from "../schema/task";

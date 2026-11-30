@@ -144,6 +144,17 @@ export const taskSchema = z.object({
    */
   followUpOf: z.string().optional(),
 
+  // BP-030.
+  /**
+   * The incarnation of the root a follow-up followed (`followUpOf`) when it
+   * was filed: the root task as it stood then, so a root deleted and filed
+   * again under its id is told apart from the one it follows. Server-written
+   * from the root's row by the add that files the follow-up; a caller's is
+   * replaced. **Absent** on a task that is not a follow-up, and on a
+   * follow-up stored before it was written.
+   */
+  followUpOfIncarnationId: z.string().optional(),
+
   // FIX-2081; BP-030.
   /**
    * The task whose request filed this one: a piece of that task,

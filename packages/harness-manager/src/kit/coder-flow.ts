@@ -79,10 +79,10 @@ import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type Completion
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, readModeRunRecord, RUNS, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { frozenRunSettingsOf, readModeRunRecord, RUNS, runChainOf, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runBoardSegment, runIssueSegment, sameSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
-import { codingTaskInput, modeProblem, noteRunSettings, taskHarness, taskLockProblem, trustedCodingInput, workerLockSchema } from "./coding-task-input";
+import { codingTaskInput, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
@@ -316,7 +316,7 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
 }
 
 /** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
-export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly incarnationId?: string };
+export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly followUpOfIncarnationId?: string; readonly incarnationId?: string };
 
 // BP-030.
 /**
@@ -328,7 +328,7 @@ export type FrozenForTask = { readonly id: string; readonly followUpOf?: string;
  * Keyed as the manager keys the run: a follow-up by its chain's root. A record the task wrote
  * itself wins, under any mode. Only when there is none does a follow-up, which continues its
  * chain's run, take what an earlier task of its chain froze, and then only under its own mode
- * (`ownMode`).
+ * (`ownMode`): a record whose chain is the one the task was filed with ({@link runChainOf}).
  */
 async function frozenRunSettingsFor(
   ctx: CollectionHoldingContext,
@@ -340,17 +340,18 @@ async function frozenRunSettingsFor(
   const epic = runBoardSegment(board.collectionId, board.partition);
   const { lookup } = board;
   const root = followUpRootId(task, lookup);
-  const ofThisChain = (recordedTaskId: string) => followUpRootId({ id: recordedTaskId, followUpOf: lookup(recordedTaskId)?.followUpOf }, lookup) === root;
+  const chain = runChainOf(task);
   const current = (frozen: FrozenRunSettings): FrozenRunSettings => {
     if (Object.hasOwn(resolved.modes, frozen.mode)) return frozen;
     const renamed = Object.values(resolved.modes).find(({ spec: { formerName } }) => formerName !== undefined && sameSegment(frozen.mode, formerName));
     return renamed === undefined ? frozen : { ...frozen, mode: renamed.spec.name };
   };
-  const read = async ({ spec }: ResolvedModes["modes"][string], chain: boolean) => {
+  const read = async ({ spec }: ResolvedModes["modes"][string], chained: boolean) => {
     const mode = spec.formerName === undefined ? { name: spec.name } : { name: spec.name, formerName: spec.formerName };
-    const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chain ? (id: string) => id === task.id || ofThisChain(id) : task.id)).record;
+    // A chain's record is told by the chain it names, below, so any writer is read here.
+    const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chained ? () => true : task.id)).record;
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chain ? { ofThisChain, incarnationOf: (id: string) => lookup(id)?.incarnationId } : {}) });
+    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained && chain !== undefined ? { chain } : {}) });
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);
@@ -426,15 +427,17 @@ export function coderWorkerFlow(
   }
   const resolved = codingModes(options);
   const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
-  const declaration = codingTaskInput({
-    modes: resolved,
-    ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }),
-    harnesses: ids,
-    ...(options.project === true ? { project: true } : {}),
-  });
-
   return workerFlow(
     (installation: WorkerInstallation) => {
+      // A worker of the user's own (hired or forked, never a standard worker's copy) is locked to the harness it names.
+      const owned = (workerId: string) => installation.standardWorker(workerId) === undefined;
+      const declaration = codingTaskInput({
+        modes: resolved,
+        ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }),
+        harnesses: ids,
+        ...(options.project === true ? { project: true } : {}),
+        owned,
+      });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingConversationBoard>[0]) => {
         const filed = await filingConversationBoard(ctx);
@@ -632,7 +635,12 @@ export function coderWorkerFlow(
                     ctx,
                     resolved,
                     { collectionId: claim.collectionId, partition: claim.partition, lookup: (id) => ledger?.get(id) },
-                    { id: task.taskId, ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }), ...(incarnationId === undefined ? {} : { incarnationId }) },
+                    {
+                      id: task.taskId,
+                      ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }),
+                      ...(stored?.followUpOfIncarnationId === undefined ? {} : { followUpOfIncarnationId: stored.followUpOfIncarnationId }),
+                      ...(incarnationId === undefined ? {} : { incarnationId }),
+                    },
                     raw,
                     stamped,
                   );
@@ -643,7 +651,7 @@ export function coderWorkerFlow(
             const problem = modeProblem(runs, resolved);
             if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
             // And the worker's lock, read as this claim resolves the worker, against the settings the run takes.
-            const locked = taskLockProblem(worker, { ...runs, harness: runSettings.harness }, { modes: resolved, harnesses: ids, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
+            const locked = taskLockProblem(worker, { ...runs, harness: runSettings.harness }, { modes: resolved, harnesses: ids, owned, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
             if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
             return { ...task, input: runs, runSettings };
           },
@@ -720,18 +728,4 @@ export function coderWorkerFlow(
     // that would run elsewhere is refused by name.
     { roles: ["contributor"], showSettings: ["harness"], settingsOnSave: lockedToHarness },
   );
-}
-
-// FIX-2878 amendment, 2026-11-30: a coder hired on a harness locks to it.
-/**
- * A hired coder's settings, on its hire and each edit, with the harness they
- * name locked: `lock: { harness }` beside any other locked field. A task's
- * harness is the server's to fill, so without the lock a task for a worker
- * hired on one harness would run on another, untold; with it, the filing is
- * refused, naming the harness.
- */
-function lockedToHarness(settings: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  if (typeof settings.harness !== "string") return { ...settings };
-  const lock = typeof settings.lock === "object" && settings.lock !== null ? (settings.lock as Record<string, unknown>) : {};
-  return { ...settings, lock: { ...lock, harness: settings.harness } };
 }
