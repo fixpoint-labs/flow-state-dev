@@ -168,7 +168,7 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
           ) : null}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <div className="min-w-0 text-base leading-6 font-semibold">{title}</div>
+              <div className="min-w-0 line-clamp-2 text-base leading-6 font-semibold">{title}</div>
               {status && statusTone !== undefined ? (
                 <span
                   data-overlay-status
