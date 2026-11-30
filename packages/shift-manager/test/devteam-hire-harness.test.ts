@@ -213,6 +213,53 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
     for (const other of NAMED) expect(stubs[other]!.runs, other).toHaveLength(0);
   }, 120_000);
 
+  /**
+   * A coder hired on cursor, then edited to run on codex, in a Lab whose default (what the server
+   * fills a task with) is `defaultHarness`; and what filing a task for it did.
+   */
+  async function editedToCodex(defaultHarness: string) {
+    const stubs = Object.fromEntries([DEFAULT, ...NAMED].map((n) => [n, answering(n)]));
+    const outputs: unknown[] = [];
+    const worker = "moved-engineer";
+    const { lab, workforce } = await open(
+      scripted(
+        [
+          { toolName: "addDelegate", args: { worker } },
+          END_TURN,
+          { toolName: "createTask", args: { goal: "Which file renders the cart badge?", assignee: worker, input: { project: STOREFRONT } } },
+        ],
+        outputs,
+      ),
+      stubs,
+      defaultHarness,
+    );
+    await workforce.hire({ id: worker, flow: "coder", description: "An engineer.", settings: { ...BRIEF, harness: "cursor" } });
+    await workforce.edit({ id: worker, settingsPatch: { harness: "codex" } });
+    const hired = Object.entries(await lab.stored("user", "workforce/workers/")).find(([key]) => key.endsWith(`/${worker}`))?.[1] as { settings?: Record<string, unknown> } | undefined;
+    const id = await conversation(lab);
+    expect((await act(lab, id, "respond", { message: `Add ${worker} to the team` })).error).toBeUndefined();
+    expect((await act(lab, id, "respond", { message: `have ${worker} find the cart badge` })).error).toBeUndefined();
+    return { lab, id, stubs, outputs, worker, settings: hired?.settings };
+  }
+
+  it("moves an edited coder's lock with its harness, and runs a task filled with the new one on it", async () => {
+    const { lab, id, stubs, outputs, worker, settings } = await editedToCodex("codex");
+    expect(settings).toMatchObject({ harness: "codex", lock: { harness: "codex" } });
+    const task = await settled(lab, id);
+    expect(task.status, JSON.stringify(task.lastError ?? task.error ?? outputs.at(-1) ?? null)).toBe("completed");
+    expect(task.assignee).toBe(worker);
+    expect(task.output?.answer).toBe("ran on codex");
+    for (const other of [DEFAULT, "claude-code", "cursor"]) expect(stubs[other]!.runs, other).toHaveLength(0);
+  }, 120_000);
+
+  it("refuses by name a task for an edited coder filled with the harness it was hired on", async () => {
+    const { lab, stubs, outputs, worker, settings } = await editedToCodex("cursor");
+    expect(settings).toMatchObject({ harness: "codex", lock: { harness: "codex" } });
+    expect(String(outputs.at(-1))).toContain("always runs with harness codex; this task asked for cursor.");
+    expect((Object.values(await lab.stored("user", "tasks/")) as Array<Record<string, any>>).filter((task) => task.assignee === worker)).toEqual([]);
+    for (const stub of [DEFAULT, ...NAMED]) expect(stubs[stub]!.runs, stub).toHaveLength(0);
+  }, 120_000);
+
   it("refuses a harness the Lab doesn't run, naming the ones it does, and writes nothing", async () => {
     const stubs = Object.fromEntries([DEFAULT, ...NAMED].map((n) => [n, answering(n)]));
     const { workforce } = await open(scripted([], []), stubs);

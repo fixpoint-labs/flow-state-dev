@@ -72,7 +72,7 @@ import {
 import { heldPackageProblems, resolveHeldPackages } from "./worker-packages";
 import { recordWorkerDescription } from "./worker-description";
 import { CONTRACT_KEYS, undeclaredSettings, workerFlowProblems } from "./worker-flow-contract";
-import { isWorkerFlowBuilder, needsProjectRemoved, type SettingsOnHire, type WorkerFlowBuilder } from "./workers/worker-flow";
+import { isWorkerFlowBuilder, needsProjectRemoved, type SettingsOnSave, type WorkerFlowBuilder } from "./workers/worker-flow";
 import { builtInRolesOf, type WorkerRole } from "./worker-roles";
 
 /**
@@ -124,8 +124,9 @@ const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType
  * `retiredSettings` names settings the flow no longer takes: a stored worker
  * that set one reads without it, and a hire or an edit naming one is refused.
  *
- * `settingsOnHire` is what a hire on the flow writes for the settings it was
- * given (`SettingsOnHire`); omitted, it writes them as given.
+ * `settingsOnSave` is what a save of a user's own worker on the flow (its
+ * hire, and each edit) writes for its settings (`SettingsOnSave`); omitted,
+ * it writes them as given.
  *
  * Whether the flow's tasks need a project, and what else they take, is the
  * flow's own: its `work` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
@@ -138,7 +139,7 @@ export type WorkerFlowEntry =
       roles?: readonly WorkerRole[];
       showSettings?: readonly string[];
       retiredSettings?: readonly string[];
-      settingsOnHire?: SettingsOnHire;
+      settingsOnSave?: SettingsOnSave;
     }
   | WorkerFlowBuilder;
 
@@ -149,7 +150,7 @@ export type ResolvedWorkerFlow = {
   roles: readonly WorkerRole[];
   showSettings: readonly string[];
   retiredSettings: readonly string[];
-  settingsOnHire: SettingsOnHire | undefined;
+  settingsOnSave: SettingsOnSave | undefined;
 };
 
 /**
@@ -178,14 +179,14 @@ export function resolveWorkerFlows(
     }
     resolved[name] =
       typeof entry === "function"
-        ? { flow: entry, standardOnly: false, roles: builtInRolesOf(entry) ?? [], showSettings: [], retiredSettings: [], settingsOnHire: undefined }
+        ? { flow: entry, standardOnly: false, roles: builtInRolesOf(entry) ?? [], showSettings: [], retiredSettings: [], settingsOnSave: undefined }
         : {
             flow: entry.flow,
             standardOnly: entry.standardOnly === true,
             roles: entry.roles ?? builtInRolesOf(entry.flow) ?? [],
             showSettings: [...(entry.showSettings ?? [])],
             retiredSettings: [...(entry.retiredSettings ?? [])],
-            settingsOnHire: entry.settingsOnHire
+            settingsOnSave: entry.settingsOnSave
           };
   }
   return resolved;

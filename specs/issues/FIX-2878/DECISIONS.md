@@ -100,7 +100,7 @@ The owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull
 |---|---|
 | **Instead of** | Running a hired coder's tasks on the default harness, untold, until a person can pick one; or keeping the hired worker's `harness:` as the task's harness, which lets text a model reads route a coding task to a harness by naming the worker |
 | **Because** | Under D1 and D2 a task's harness is the server's to fill, so a task for a coder hired on Cursor carries the default. A hire on a named harness also writes `lock: { harness: <name> }` on the worker, through D3's lock, so a filing that would run elsewhere is refused at filing, naming the harness, and nobody gets a task run on another vendor without being told. A filing filled with the hired harness runs on it |
-| **Scope** | A hire on the coding flow that names a harness. A worker from a file, a fork, and an edit are unchanged. The flow says what a hire writes (`settingsOnHire` on its worker-flow entry), and the lock is D3's, checked at filing and at claim as before |
+| **Scope** | A hire on the coding flow that names a harness. The lock follows the harness on an edit of a worker of the user's own; a worker from a file, a standard worker's copy and a fork are unchanged. The flow says what a save writes (`settingsOnSave` on its worker-flow entry), and the lock is D3's, checked at filing and at claim as before |
 | **Costs** | Until FIX-2879, a task for a hired coder runs only when it is filled with that coder's harness: from a coding run on it, or where it is the default. FIX-2879's *Code with* pick restores "runs on <harness>" for these coders |
 
 ## Decided, not asked

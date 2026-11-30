@@ -41,16 +41,18 @@ export interface WorkerFlowBuilder {
   readonly showSettings: readonly string[];
   /** Settings the flow no longer takes: a stored worker that set one reads without it, and a hire or an edit naming one is refused. */
   readonly retiredSettings: readonly string[];
-  /** What a hire on the flow writes for the settings it was given; `undefined` when it writes them as given. */
-  readonly settingsOnHire: SettingsOnHire | undefined;
+  /** What a save of a user's own worker on the flow writes for its settings; `undefined` when it writes them as given. */
+  readonly settingsOnSave: SettingsOnSave | undefined;
 }
 
 /**
- * What a hire on a worker flow writes for the settings it was given: the
- * flow's own settings a hire implies, such as a coder hired on a harness
- * locked to it. Checked against the flow's schema like any other settings.
+ * What a save of a user's own worker on a flow (its hire, and each edit of
+ * it) writes for the settings the save would store: the flow's own settings
+ * those imply, such as a coder's lock on the harness it names. Checked as the
+ * save's own: against the flow's schema, for a credential, and for a model the
+ * app doesn't run workers on. A standard worker's copy is never rewritten.
  */
-export type SettingsOnHire = (settings: Readonly<Record<string, unknown>>) => Record<string, unknown>;
+export type SettingsOnSave = (settings: Readonly<Record<string, unknown>>) => Record<string, unknown>;
 
 /**
  * Declare a worker flow built on its installation.
@@ -64,8 +66,8 @@ export type SettingsOnHire = (settings: Readonly<Record<string, unknown>>) => Re
  *   role's piece on a flow that doesn't declare it. `showSettings` names the
  *   flow's settings a user may see on the roster. `retiredSettings` names
  *   settings it no longer takes: a stored worker that set one reads without
- *   it, and a hire or an edit naming one is refused. `settingsOnHire` is what
- *   a hire writes for the settings it was given. Whether its tasks need a
+ *   it, and a hire or an edit naming one is refused. `settingsOnSave` is what
+ *   a save of a user's own worker writes for its settings. Whether its tasks need a
  *   project is its `work` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
  * @returns An entry for `createWorkerInstallation({ workerFlows })`, and for
  *   the `workerFlows` map `fsdev gen` writes.
@@ -77,7 +79,7 @@ export function workerFlow(
     roles?: readonly WorkerRole[];
     showSettings?: readonly string[];
     retiredSettings?: readonly string[];
-    settingsOnHire?: SettingsOnHire;
+    settingsOnSave?: SettingsOnSave;
   } = {}
 ): WorkerFlowBuilder {
   // FIX-2894; BP-030: a removed option is refused by name, never ignored.
@@ -89,7 +91,7 @@ export function workerFlow(
     roles: options.roles === undefined ? undefined : [...options.roles],
     showSettings: [...(options.showSettings ?? [])],
     retiredSettings: [...(options.retiredSettings ?? [])],
-    settingsOnHire: options.settingsOnHire
+    settingsOnSave: options.settingsOnSave
   };
 }
 

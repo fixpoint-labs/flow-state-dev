@@ -716,17 +716,19 @@ export function coderWorkerFlow(
       }), options.worker?.settings);
     },
     // Each coding worker's `harness:` rides on its roster row, so a task line can name it. A worker
-    // hired on a harness is locked to it, so a task that would run elsewhere is refused by name.
-    { roles: ["contributor"], showSettings: ["harness"], settingsOnHire: lockedToHarness },
+    // hired on a harness is locked to it, and an edit moves the lock with the harness, so a task
+    // that would run elsewhere is refused by name.
+    { roles: ["contributor"], showSettings: ["harness"], settingsOnSave: lockedToHarness },
   );
 }
 
 // FIX-2878 amendment, 2026-11-30: a coder hired on a harness locks to it.
 /**
- * A hire's settings with the harness they name locked: `lock: { harness }`
- * beside any other locked field. A task's harness is the server's to fill,
- * so without the lock a task for a worker hired on one harness would run on
- * another, untold; with it, the filing is refused, naming the harness.
+ * A hired coder's settings, on its hire and each edit, with the harness they
+ * name locked: `lock: { harness }` beside any other locked field. A task's
+ * harness is the server's to fill, so without the lock a task for a worker
+ * hired on one harness would run on another, untold; with it, the filing is
+ * refused, naming the harness.
  */
 function lockedToHarness(settings: Readonly<Record<string, unknown>>): Record<string, unknown> {
   if (typeof settings.harness !== "string") return { ...settings };
