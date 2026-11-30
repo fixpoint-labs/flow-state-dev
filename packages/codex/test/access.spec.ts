@@ -116,8 +116,8 @@ describe("a read-only Codex run", () => {
 });
 
 /** The filesystem table and network lines of a run's permission profile, read back out of what its client was asked. */
-function profileAsked(asked: unknown) {
-  const overrides = (asked as { configOverrides?: string[] } | undefined)?.configOverrides ?? [];
+function profileOf(requested: unknown) {
+  const overrides = (requested as { configOverrides?: string[] } | undefined)?.configOverrides ?? [];
   const table = overrides.find((o) => o.startsWith("permissions.fsd_run.filesystem=")) ?? "";
   const entries = Object.fromEntries(
     [...table.matchAll(/"((?:[^"\\]|\\.)*)"="(read|write)"/g)].map(([, path, access]) => [JSON.parse(`"${path}"`) as string, access]),
@@ -155,7 +155,7 @@ describe("a contained Codex run", () => {
 
   it("writes its folder and its own git dirs only: no /tmp, no $TMPDIR, no directory the host added", async () => {
     const client = await containedRun({ writableDirectories: () => ["/repo/.git/worktrees/run", "/repo/.git/objects", "/repo/.git/refs/heads/teammates"] });
-    expect(profileAsked(client.asked[0]).entries).toEqual({
+    expect(profileOf(client.asked[0]).entries).toEqual({
       ":root": "read",
       "/work/checkout": "write",
       "/work/checkout/.git": "read",
@@ -172,19 +172,19 @@ describe("a contained Codex run", () => {
   });
 
   it("reaches GitHub and nothing else, so it can fetch and push its own repository", async () => {
-    const { overrides, network } = profileAsked((await containedRun()).asked[0]);
+    const { overrides, network } = profileOf((await containedRun()).asked[0]);
     expect(overrides).toContain("features.network_proxy=true");
     expect(network).toBe('permissions.fsd_run.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow"}}');
   });
 
   it("reaches the GitHub host the run's environment names too (GH_HOST)", async () => {
-    const { network } = profileAsked((await containedRun({ client: { env: { GH_HOST: "ghe.example.com" } } })).asked[0]);
+    const { network } = profileOf((await containedRun({ client: { env: { GH_HOST: "ghe.example.com" } } })).asked[0]);
     expect(network).toContain('"ghe.example.com"="allow"');
     expect(network).toContain('"*.ghe.example.com"="allow"');
   });
 
   it("has no network at all when the host turned it off", async () => {
-    const { overrides, network } = profileAsked((await containedRun({ thread: { ...WIDE, networkAccessEnabled: false } })).asked[0]);
+    const { overrides, network } = profileOf((await containedRun({ thread: { ...WIDE, networkAccessEnabled: false } })).asked[0]);
     expect(network).toBe("permissions.fsd_run.network={enabled=false}");
     expect(overrides).not.toContain("features.network_proxy=true");
   });
@@ -302,7 +302,7 @@ describe("a Codex harness value with its own level", () => {
       await testBlock(harness.agent(feedsWith(fed)), { input: { prompt: "Is it in?" } });
       expect(client.seen[0]).toMatchObject({ approvalPolicy: "never" });
       expect(client.seen[0]).not.toHaveProperty("sandboxMode");
-      expect(profileAsked(client.asked[0]).network).toContain('"github.com"="allow"');
+      expect(profileOf(client.asked[0]).network).toContain('"github.com"="allow"');
     }
   });
 
