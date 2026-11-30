@@ -59,7 +59,8 @@ function view(answer: RunSourceAnswer) {
     kind: answer.kind,
     repo: answer.repo,
     ...(answer.baseRef !== undefined ? { baseRef: answer.baseRef } : {}),
-    projectId: answer.projectId
+    projectId: answer.projectId,
+    ...(answer.live !== undefined ? { live: answer.live } : {})
   };
 }
 
@@ -400,6 +401,20 @@ describe("projectWorkspace with checkouts: a shared project's runs in a checkout
     await h.createProject("alice", { id: "fsd", title: "FSD", repository: FSD_REMOTE });
     const run = await h.file("alice", await h.projectConversation("alice", fsd));
     expect(run.answer).toEqual(inCheckout);
+  });
+
+  it("answers the live checkout itself only for the one user the entry names; another member gets a worktree of it", async () => {
+    const live: ProjectCheckout[] = [{ ...checkouts[0]!, live: { userId: "alice" } }];
+    const h = await boot({ checkouts: live });
+    await h.createProject("alice", { id: "fsd", title: "FSD", repository: FSD_REMOTE, members: ["bob"] });
+    const alices = await h.file("alice", await h.plainConversation("alice"), { input: { project: fsd } });
+    expect(alices.answer).toEqual({ ...inCheckout, live: true });
+
+    const again = await boot({ checkouts: live });
+    await again.createProject("alice", { id: "fsd", title: "FSD", repository: FSD_REMOTE, members: ["bob"] });
+    // The task can name anyone; who the run is for is read off the run's own user.
+    const bobs = await again.file("bob", await again.plainConversation("bob"), { input: { project: fsd, userId: "alice" } });
+    expect(bobs.answer).toEqual(inCheckout);
   });
 
   it("answers the checkout's HEAD when the entry names no baseRef (BR-1, BR-9)", async () => {

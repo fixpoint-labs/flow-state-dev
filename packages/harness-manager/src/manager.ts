@@ -162,7 +162,7 @@ import {
 import { PULL_REQUEST_EVENT } from "./pull-request-wait";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "./commits";
+import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
@@ -174,6 +174,8 @@ import {
   toolApprovalOutcome,
   toolApprovalStop,
   toolApprovalStateSchema,
+  heldStopOf,
+  heldStopFrom,
   type HeldToolCall,
 } from "./tool-approval";
 import {
@@ -2988,7 +2990,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           state.branch,
         ),
       );
-      const read = await host.recordCheckout({ place }, { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } });
+      // The run's base, so the row counts what the review counts (`WorkspaceHost.recordCheckout`).
+      const read = await host.recordCheckout(
+        { place, baseRef: state.filesOnly === true ? null : (state.baseBranch ?? state.baseRef) },
+        { worktrees, by: { kind: "run", id: state.taskId ?? place.join("/") } },
+      );
       // A null read means the place has no row.
       return read === null ? null : worktreeKey(host.hostId(), place);
     } catch (error) {
@@ -3089,6 +3095,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Safe in this order because `acquireCheckout` needs only the path, not a
       // provisioned tree: it creates the parent directory and locks beside the
       // checkout.
+      let waited: Promise<void> | undefined;
       const lease = await acquireCheckout(
         state.workspacePath,
         `${input.taskId}#${input.attempts}`,
@@ -3099,7 +3106,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // longer record — and the wait is now long enough for that to cost a
         // replacement most of an hour.
         ctx.signal,
+        // FIX-2995. A live holder makes this wait as long as its run: the task
+        // says whose it is, not that it is still preparing.
+        (holder) => {
+          waited = notePhase(ctx, `Waiting for the worktree, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
+        },
       );
+      // Back to preparing once the wait is over, after the wait note has landed so it can't overwrite this one.
+      if (waited !== undefined) await waited.then(() => notePhase(ctx, "Preparing worktree…"));
       // **Persisted immediately, before anything that can throw.** The window
       // between taking the lock and recording how to release it is a window in
       // which a crash orphans the lock until the stale bound expires — the same
@@ -3692,9 +3706,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   // FIX-2389.
   /**
    * The calls each running step was stopped on for a person's approval,
-   * by request, until the approval step moves it onto the
-   * sequencer's state; and the `once` grants a step spent, by their index in
-   * that state's grants, dropped there by the next approval step.
+   * by request, until the step's stop hands it on in its kept output; and the
+   * `once` grants a step spent, by their index in the sequencer state's
+   * grants, dropped there by the held-call step.
    */
   const heldCalls = new Map<string, HeldToolCall>();
   const spentGrants = new Map<string, Set<number>>();
@@ -4829,6 +4843,15 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             const fired = harnessStops.takeFired(ctx.request.identity.id);
             if (fired !== undefined && watch?.stopped !== true) throw new HarnessAttemptFailed(fired.message);
             if (watch?.stopped !== true) throw error;
+            // Stopped for a held call: it and the grants it spent go on in the step's kept output, not the maps.
+            const requestId = ctx.request.identity.id;
+            const held = heldCalls.get(requestId);
+            if (held !== undefined) {
+              const spent = spentGrants.get(requestId);
+              heldCalls.delete(requestId);
+              spentGrants.delete(requestId);
+              return heldStopFrom(held, spent);
+            }
             return STOPPED_FOR_STEER;
           },
         }),
@@ -4934,15 +4957,19 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     execute: async (value: unknown, ctx) => {
       if (!approveTools) return value;
       const requestId = ctx.request.identity.id;
-      const held = heldCalls.get(requestId);
-      const spent = spentGrants.get(requestId);
+      // A step stopped for a call hands it on in its output, which a replay on another host reads too.
+      const stop = heldStopOf(value);
+      const held = stop?.heldForApproval ?? heldCalls.get(requestId);
+      const spent = stop === undefined ? spentGrants.get(requestId) : new Set(stop.spentGrants);
       heldCalls.delete(requestId);
       spentGrants.delete(requestId);
+      // Past this step, the stop reads as the steer stop it was made through.
+      const handOn = stop === undefined ? value : STOPPED_FOR_STEER;
       const approvals = managerState(ctx.sequencer?.state).approvals ?? EMPTY_APPROVALS;
       const grants = approvals.grants.filter((_, at) => spent?.has(at) !== true);
-      if (held === undefined && grants.length === approvals.grants.length) return value;
+      if (held === undefined && grants.length === approvals.grants.length) return handOn;
       await ctx.sequencer!.patchState({ approvals: { ...approvals, grants, pending: held ?? null } });
-      if (held === undefined) return value;
+      if (held === undefined) return handOn;
       // The step's watch, kept by its rescue for the steer check, is the approval's to drop.
       steerWatches.delete(requestId);
       // **A save point, as a turn's end is**: nothing stays live while it
@@ -4956,7 +4983,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             `so it does not wait on work that exists only on this machine`,
         );
       }
-      return value;
+      return handOn;
     },
   });
 
