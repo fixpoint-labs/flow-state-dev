@@ -3,7 +3,7 @@
 "@flow-state-dev/harness-manager": patch
 ---
 
-A run that switched to a branch of its own and opened its pull request there is reviewed on that pull request.
+A run that switched to a branch of its own and opened its pull request there is reviewed on that pull request (FIX-3021).
 
 - **`existingPullRequest` looks at the branch the checkout switched to.** When no pull request is open from the run's branch and its checkout is on a branch it named, a pull request open from that branch is returned with `branch` set to it and the new `unreachable: true`: a landing pushes the run's branch, so it never reaches that pull request.
 - **New `switchedBranch(target)`** names the branch a run's checkout switched to beside the run's branch, read as a landing reads it (`null` when that branch diverged, HEAD is detached, or the run's branch is gone).
