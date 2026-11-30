@@ -40,7 +40,7 @@ async function fire(
   const now = Date.now();
   await stores.session.set(
     "s1",
-    { id: "s1", state: {}, version: 0, createdAt: now, updatedAt: now, flowKind: "desk", flowId: "desk", userId: "alice", orgId: "acme", journal: [], principalKind: "person" },
+    { id: "s1", state: {}, version: 0, createdAt: now, updatedAt: now, flowKind: "desk", flowId: "desk", userId: "alice", orgId: "acme", journal: [] },
     "absent"
   );
   const seen: Array<{ principal: unknown; metadata?: unknown }> = [];
@@ -79,7 +79,7 @@ async function fire(
 
 describe("fireWakeThrough", () => {
   it("runs as the session's owner with the resolver identity the wake names", async () => {
-    expect(await fire({ resolvedBy: "flow:vault" })).toMatchObject({ userId: "alice", kind: "person", resolvedBy: "flow:vault" });
+    expect(await fire({ resolvedBy: "flow:vault" })).toMatchObject({ userId: "alice", resolvedBy: "flow:vault" });
   });
 
   it("a wake that names none runs with none", async () => {
@@ -91,7 +91,7 @@ describe("fireWakeThrough", () => {
   // fire keeps the listed row's resolver.
   it("another resolver's owe after the list is a row of its own; the fire keeps its row's resolver and names its row", async () => {
     const principal = await fire({ resolvedBy: "flow:vault" }, (stores) => oweAs(stores, "flow:other"));
-    expect(principal).toMatchObject({ userId: "alice", kind: "person", resolvedBy: "flow:vault" });
+    expect(principal).toMatchObject({ userId: "alice", resolvedBy: "flow:vault" });
     expect(dispatched!.metadata).toEqual({ wake: { entry: "notesChanged", dueAt: expect.any(Number) } });
     const kept = await dispatchedStores!.wakes!.listDue(Number.MAX_SAFE_INTEGER, 10);
     expect(kept.map((wake) => wake.resolvedBy).sort()).toEqual(["flow:other", "flow:vault"]);

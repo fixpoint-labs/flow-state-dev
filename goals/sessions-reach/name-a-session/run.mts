@@ -280,7 +280,7 @@ async function boot() {
       flowKind: "alpha",
       entry: "probe",
       input: { target, verb },
-      as: { userId: PERSON, orgId: ORG, kind: "person" },
+      as: { userId: PERSON, orgId: ORG },
       sessionId: "a",
       metadata: {},
       origin: "webhook"
@@ -289,19 +289,23 @@ async function boot() {
     if (answers.length !== before + 1) throw new Error(`setup: the delivery's probe ran ${answers.length - before} times`);
     return answers.at(-1)!;
   };
-  /** The same, from a machine's run (a schedule's gateway, a delivery's service principal). */
-  const reachAsMachine = async (target: string, verb: Verb) => {
+  /**
+   * The same, from a run in a session no person's request opened: an internal
+   * dispatch as alice, which gives birth to its own session (as a host opens a
+   * worker's session, or a schedule's fire opens its own).
+   */
+  const reachFromHosted = async (target: string, verb: Verb) => {
     const before = answers.length;
     const handle = dispatchInternalAs(door as never, {
       flowKind: "alpha",
       entry: "probe",
       input: { target, verb },
-      as: { userId: PERSON, orgId: ORG, kind: "machine" },
-      sessionId: "machine-own",
+      as: { userId: PERSON, orgId: ORG },
+      sessionId: "hosted-own",
       metadata: {}
     });
     await handle.finished;
-    if (answers.length !== before + 1) throw new Error(`setup: the machine's probe ran ${answers.length - before} times`);
+    if (answers.length !== before + 1) throw new Error(`setup: the hosted probe ran ${answers.length - before} times`);
     return answers.at(-1)!;
   };
   /** Every resource notice on `sessionId`'s topic, from now on. */
@@ -332,7 +336,6 @@ async function boot() {
         flowId: "beta",
         userId: PERSON,
         journal: [],
-        principalKind: "person",
         ...(fields.orgId === null ? {} : { orgId: fields.orgId ?? ORG }),
         ...(fields.tenantId !== undefined ? { tenantId: fields.tenantId } : {})
       },
@@ -372,7 +375,7 @@ async function boot() {
     });
     return heard;
   };
-  return { runAt, reach, reachFromDelivery, reachAsMachine, hear, hearAll, view, plant, storedNotes, storedPrefs, dispose: () => state.dispose() };
+  return { runAt, reach, reachFromDelivery, reachFromHosted, hear, hearAll, view, plant, storedNotes, storedPrefs, dispose: () => state.dispose() };
 }
 
 // ── the rows ────────────────────────────────────────────────────────────────
@@ -442,6 +445,21 @@ await runGoal(async (failures, tell) => {
       evidence.push(`single: read ${read}, wrote ${wrote}, B's own run read ${own}; B heard ${onB.length}, A heard ${onA.length}`);
     }
 
+    // same-owner:hosted · a run in a session no person's request opened reads its owner's
+    // other session as her run in `a` does, and reads another person's as missing.
+    {
+      const verbs = tell.over("same-owner:hosted · verbs", ["read", "list", "read-single"] as const);
+      for (const verb of verbs) {
+        const fromHosted = await env.reachFromHosted("b", verb);
+        const fromA = await env.reach("b", verb);
+        if (fromHosted !== fromA) failures.push(`same-owner:hosted · ${verb} of b answered ${fromHosted.slice(0, 160)}, alice's run in a ${fromA.slice(0, 160)}`);
+        const other = await env.reachFromHosted("bob-s", verb);
+        const missing = await env.reachFromHosted(UNKNOWN, verb);
+        if (other !== missing) failures.push(`same-owner:hosted · ${verb} of bob's session answered ${other.slice(0, 160)}, an unknown id ${missing}`);
+      }
+      evidence.push(`same-owner:hosted: ${verbs.length} verbs from hosted-own read b as alice's run in a does; bob's read as missing`);
+    }
+
     // refusal · each case answers read, list and write exactly as an id nobody holds, and nothing lands.
     {
       const verbs = tell.over("refusal · verbs", ["read", "list", "write"] as const);
@@ -461,17 +479,11 @@ await runGoal(async (failures, tell) => {
           if (got !== unknown[verb]) failures.push(`refusal:${name} · ${verb} answered ${got.slice(0, 160)}, an unknown id ${unknown[verb]}`);
         }
       }
-      // A machine's run reaches none of its owner's sessions, the person's own included.
-      for (const verb of verbs) {
-        const got = await env.reachAsMachine("b", verb);
-        const missing = await env.reachAsMachine(UNKNOWN, verb);
-        if (got !== missing) failures.push(`refusal:machine · ${verb} answered ${got.slice(0, 160)}, an unknown id ${missing}`);
-      }
       for (const [target, seeded] of [["bob-s", "bob's"], ["other-org", "elsewhere"], ["vault-s", "vaulted"], ["b", null]] as const) {
         const rows = await env.storedNotes(target);
         if (seeded !== null && JSON.stringify(rows) !== JSON.stringify([seeded])) failures.push(`refusal · ${target} holds ${JSON.stringify(rows)} after the refused writes`);
       }
-      evidence.push(`refusal: ${cases.length} cases and a machine's run, ${verbs.length} verbs each, answered ${unknown.read}`);
+      evidence.push(`refusal: ${cases.length} cases, ${verbs.length} verbs each, answered ${unknown.read}`);
     }
 
     // single · each refusal case answers a single resource's read and write exactly as an id nobody holds, and nothing lands.
@@ -493,16 +505,11 @@ await runGoal(async (failures, tell) => {
           if (got !== unknown[verb]) failures.push(`single:${name} · ${verb} answered ${got.slice(0, 160)}, an unknown id ${unknown[verb]}`);
         }
       }
-      for (const verb of verbs) {
-        const got = await env.reachAsMachine("b", verb);
-        const missing = await env.reachAsMachine(UNKNOWN, verb);
-        if (got !== missing) failures.push(`single:machine · ${verb} answered ${got.slice(0, 160)}, an unknown id ${missing}`);
-      }
       for (const [, target, seeded] of cases) {
         const stored = await env.storedPrefs(target);
         if (stored.theme !== seeded || stored.content !== null) failures.push(`single · ${target}'s prefs hold ${JSON.stringify(stored)} after the refused writes`);
       }
-      evidence.push(`single refusal: ${cases.length} cases and a machine's run, ${verbs.length} verbs each, answered ${unknown["read-single"]}`);
+      evidence.push(`single refusal: ${cases.length} cases, ${verbs.length} verbs each, answered ${unknown["read-single"]}`);
     }
 
     // webhook · an owner run a delivery fired is refused alike on every verb, naming the rule; its own session is its own.

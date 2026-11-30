@@ -124,8 +124,7 @@ export type NamedSessionAtInputs = {
   /** The run's own session (`""` when it has none). */
   readonly sessionId: string;
   readonly noSession: boolean;
-  /** The run's principal kind and resolver identity, as its door set them. */
-  readonly runKind: Principal["kind"];
+  /** The run's resolver identity, as its door set it. */
   readonly runResolvedBy: string | undefined;
   /** This flow's session-scoped declarations, by accessor, and every accessor's scope. */
   readonly sessionResourceConfigs: Record<string, ResourceConfig | ResourceCollectionConfig>;
@@ -164,15 +163,14 @@ export type NamedSessionAtInputs = {
  * alike.
  */
 export function namedReach(
-  run: Pick<NamedSessionAtInputs, "options" | "userId" | "resolvedOrgId" | "sessionId" | "runKind" | "runResolvedBy">
+  run: Pick<NamedSessionAtInputs, "options" | "userId" | "resolvedOrgId" | "sessionId" | "runResolvedBy">
 ): { principal: Principal; fence: { origin: ReturnType<typeof readDeliveryOrigin>; sessionId: string } } {
-  const { options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy } = run;
+  const { options, userId, resolvedOrgId, sessionId, runResolvedBy } = run;
   return {
     principal: {
       userId,
       orgId: resolvedOrgId,
       ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
-      kind: runKind,
       ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {})
     },
     fence: { origin: readDeliveryOrigin(options.source, options.metadata), sessionId }
@@ -260,7 +258,6 @@ export function createNamedSessionAt(
     resolvedOrgId,
     sessionId,
     noSession,
-    runKind,
     runResolvedBy,
     sessionResourceConfigs,
     accessorScope,
@@ -274,7 +271,7 @@ export function createNamedSessionAt(
     buildProjectedResourceContext,
     recordNamedRead
   } = inputs;
-  const { principal: namedPrincipal, fence: namedFence } = namedReach({ options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy });
+  const { principal: namedPrincipal, fence: namedFence } = namedReach({ options, userId, resolvedOrgId, sessionId, runResolvedBy });
   /** Each session-scoped declaration's storage key, by accessor. */
   const storageKeys = resourceStorageKeys(sessionResourceConfigs);
   /** Every handle `at` handed out, with the session and accessor it reaches. */

@@ -29,7 +29,7 @@ import type { DeliveryOrigin } from "../execution/delivery-origin";
 import { dispatchInternalAs } from "./dispatch-internal";
 import type { Principal } from "../context/principal";
 
-/** A principal a service names or runs as, before its door's kind: the identity half of the one principal. */
+/** A principal a service names or runs as: the identity half of the one principal. */
 type ServicePrincipal = Pick<Principal, "userId" | "orgId" | "tenantId">;
 
 /** One run as a row's owner: the entry to start, and the row that makes it that user's. */
@@ -82,8 +82,7 @@ export async function fireOwnerRunThrough(
     flowKind: run.flowKind,
     entry: run.entry,
     input: run.input,
-    // FIX-2942: nominated by a service's routing, not resolved at a person's door: a machine's.
-    as: { ...run.owner, kind: "machine" },
+    as: run.owner,
     sessionId: ownerRunSessionId(run),
     metadata: { ownerRun: { rowKey: run.rowKey } },
     ...(options.origin !== undefined ? { origin: options.origin } : {})
@@ -219,8 +218,7 @@ function startRouting(
     flowKind: service.flowKind,
     entry: service.entry,
     input: service.input,
-    // FIX-2942: the service's own identity, a machine's.
-    as: { ...service.principal, kind: "machine" },
+    as: service.principal,
     sessionId,
     metadata: { serviceRoute: { entry: service.entry } },
     ...(origin !== undefined ? { origin } : {})

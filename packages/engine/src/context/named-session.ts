@@ -12,9 +12,10 @@
  * named person), reads such a target as missing. Any other target is judged
  * by the one owner comparison (`principalOwns`), then the instance's pin.
  *
- * A machine owns nothing: a run whose principal is a machine's, or whose own
- * session a machine created (`resolveSessionKind`), reaches no session but
- * its own.
+ * The owner (user, organization, tenant) is the only boundary: what kind of
+ * principal a run carries, or who opened its session, changes nothing. A run
+ * that untrusted input started is held to its own session by its own path
+ * ({@link fenceNamedReach}), before admission is asked.
  *
  * Every refusal reads as a missing session: {@link admitNamedSession} answers
  * `undefined`, exactly as it does for an id nobody holds, so a caller cannot
@@ -23,7 +24,7 @@
  * The read across an owner's sessions judges each session its query joined
  * with the same rule ({@link namedRecordAdmission}), on the session columns
  * the query read, so it reaches no session `ctx.resources.at` would refuse.
- * A run with no session of its own (a view) is judged by its principal alone.
+ * A run with no session of its own (a view) is judged by the same rule.
  */
 import type { DeliveryOrigin } from "../execution/delivery-origin";
 import type { FlowRegistry } from "../registry/flow-registry";
@@ -35,17 +36,16 @@ import type { SessionRecord, StoreRegistry } from "../stores/types";
 import { pinRejectsCaller } from "./instance-pin";
 import { principalOwns, resolvedByMatches, type Principal } from "./principal";
 import { resolveRecordOwner } from "./record-owner";
-import { resolveSessionKind } from "./session-kind";
 
 /** What a named reach is judged with: every field from the run itself, never a payload. */
 export interface NamedSessionAdmission {
-  readonly stores: Pick<StoreRegistry, "session" | "request">;
+  readonly stores: Pick<StoreRegistry, "session">;
   readonly registry: Pick<FlowRegistry, "get" | "list">;
   /** The host's resolver, which names `host` in a resolver identity. Absent, an own resolver can't be named, and matches nothing. */
   readonly hostResolver?: PrincipalResolver;
   /** The run's principal, as its door set it. */
   readonly principal: Principal;
-  /** The run's own session: the one session a machine still holds. `""` for a run with none (a view). */
+  /** The run's own session, always its own. `""` for a run with none (a view). */
   readonly sessionId: string;
 }
 
@@ -88,33 +88,22 @@ export async function admitNamedSession(
 /**
  * The judgment {@link admitNamedSession} makes, on a session record already
  * read: whether the run may reach `record`, the session `sessionId` names.
- * Whether the run reaches any session but its own (a person's principal, in
- * a session a person made) is read once per admission, however many
- * sessions it judges.
+ * The owner is the boundary: no kind of principal or session reaches more or
+ * less than its owner does.
  */
 export function namedRecordAdmission(
   inputs: NamedSessionAdmission
 ): (sessionId: string, record: AdmittedSession) => Promise<boolean> {
-  const { principal, stores } = inputs;
-  let reachesOthers: Promise<boolean> | undefined;
-  const runReachesOthers = async (): Promise<boolean> => {
-    if (principal.kind !== "person") return false;
-    // A run with no session of its own (a view) is its principal's alone.
-    if (inputs.sessionId.length === 0) return true;
-    const own = await stores.session.get(resolveSessionStorageKey(inputs.sessionId, principal.tenantId));
-    return own !== undefined && (await resolveSessionKind(stores, own)) === "person";
-  };
   const context = {
     registry: inputs.registry,
     callerFor: blockCallerFor(inputs),
-    tenantId: principal.tenantId,
+    tenantId: inputs.principal.tenantId,
     hostRule: blockHostRule(inputs)
   };
   return async (sessionId, record) => {
     // The run's own session, unchecked: `inputs.sessionId` comes from the run,
     // never a payload, so it names the session this run already holds.
     if (inputs.sessionId.length > 0 && sessionId === inputs.sessionId) return true;
-    if (!(await (reachesOthers ??= runReachesOthers()))) return false;
     return admitSession(context, record);
   };
 }

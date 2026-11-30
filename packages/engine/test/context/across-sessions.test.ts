@@ -65,7 +65,7 @@ async function boot() {
   registry.register(vault);
   const stores: StoreRegistry = { ...createInMemoryStores(), bus: createInMemoryBus() };
   const runtimeConfig = { requestHost: { flows: registry }, hostResolver: defaultBodyUserIdPrincipalResolver };
-  const as = (userId: string, orgId = ORG) => ({ userId, orgId, principalKind: "person" as const, source: "http" });
+  const as = (userId: string, orgId = ORG) => ({ userId, orgId, source: "http" });
   const seedIn = async (
     flow: typeof alpha | typeof vault,
     sessionId: string,
@@ -90,7 +90,7 @@ async function boot() {
       flowKind: "alpha",
       entry: "reach",
       input: {},
-      as: { userId: "alice", orgId: ORG, kind: "person" },
+      as: { userId: "alice", orgId: ORG },
       sessionId: "a",
       metadata: {},
       origin: "webhook"
@@ -113,7 +113,6 @@ async function boot() {
         flowId: "beta",
         userId: "alice",
         journal: [],
-        principalKind: "person",
         ...(fields.orgId === null ? {} : { orgId: fields.orgId ?? ORG }),
         ...(fields.tenantId !== undefined ? { tenantId: fields.tenantId } : {}),
         ...(fields.parentSessionId !== undefined ? { parentSessionId: fields.parentSessionId } : {})
@@ -174,15 +173,15 @@ describe("ctx.resources.acrossSessions()", () => {
     expect([...sessionsListed].sort()).toEqual(["a", "b"]);
   });
 
-  it("lists only a machine's own session: a machine owns nothing else", async () => {
+  it("lists its owner's sessions from a session the host opened: the owner is the boundary", async () => {
     const env = await boot();
     await env.seedIn(beta, "b", [{ key: "1", text: "theirs" }]);
-    const machine = { userId: "alice", orgId: ORG, principalKind: "machine", source: "internal" };
+    const hosted = { userId: "alice", orgId: ORG, source: "internal" };
     const out = await env.reachFrom(async (ctx) => {
-      await ctx.resources.notes.create("1", { text: "the machine's" });
+      await ctx.resources.notes.create("1", { text: "the worker's" });
       return listAll(ctx);
-    }, machine, "machine-own");
-    expect((out as { ok: { lines: string[] } }).ok.lines).toEqual(["machine-own notes/1 the machine's"]);
+    }, hosted, "hosted-own");
+    expect((out as { ok: { lines: string[] } }).ok.lines).toEqual(["b notes/1 theirs", "hosted-own notes/1 the worker's"]);
   });
 
   it("refuses a turn a webhook delivery started, as ctx.resources.at does, naming the rule", async () => {

@@ -397,7 +397,7 @@ async function gateOn(name: "sqlite" | "postgres", built: boolean): Promise<Gate
     const id = (i: number) => `g${String(i).padStart(5, "0")}`;
     const key = (r: number) => `notes/r${String(r).padStart(3, "0")}`;
     const record = (sid: string) =>
-      JSON.stringify({ id: sid, flowKind: "desk", flowId: "desk", userId: PERSON, orgId: ORG, state: {}, version: 1, createdAt: now, updatedAt: now, journal: [], principalKind: "person" });
+      JSON.stringify({ id: sid, flowKind: "desk", flowId: "desk", userId: PERSON, orgId: ORG, state: {}, version: 1, createdAt: now, updatedAt: now, journal: [] });
     if (name === "sqlite") {
       const db = new Database(join(SCRATCH, `gate-${RUN_STAMP}.db`));
       const insertSession = db.prepare(
@@ -424,7 +424,7 @@ async function gateOn(name: "sqlite" | "postgres", built: boolean): Promise<Gate
         `INSERT INTO sessions (id, flow_kind, flow_id, user_id, org_id, tenant_id, parent_session_id, version, created_at, updated_at, data)
          SELECT 'g' || lpad(s::text, 5, '0'), 'desk', 'desk', $1, $2, NULL, NULL, 1, $3, $3,
                 jsonb_build_object('id', 'g' || lpad(s::text, 5, '0'), 'flowKind', 'desk', 'flowId', 'desk', 'userId', $1::text, 'orgId', $2::text,
-                  'state', '{}'::jsonb, 'version', 1, 'createdAt', $3::bigint, 'updatedAt', $3::bigint, 'journal', '[]'::jsonb, 'principalKind', 'person')
+                  'state', '{}'::jsonb, 'version', 1, 'createdAt', $3::bigint, 'updatedAt', $3::bigint, 'journal', '[]'::jsonb)
          FROM generate_series(0, $4 - 1) AS s`,
         [PERSON, ORG, now, sessions]
       );
@@ -457,7 +457,6 @@ async function gateOn(name: "sqlite" | "postgres", built: boolean): Promise<Gate
         stores: leg.stores,
         userId: PERSON,
         orgId: ORG,
-        principalKind: "person",
         source: "http",
         runtimeConfig: { requestHost: { flows: registry() }, hostResolver, logger: silentLogger }
       } as never);
@@ -479,7 +478,6 @@ async function gateOn(name: "sqlite" | "postgres", built: boolean): Promise<Gate
       stores: leg.stores,
       userId: PERSON,
       orgId: ORG,
-      principalKind: "person",
       source: "http",
       runtimeConfig: { requestHost: { flows: registry() }, hostResolver, logger: silentLogger }
     } as never);
