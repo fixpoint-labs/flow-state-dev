@@ -108,6 +108,7 @@ import {
 import { cancelAndResume } from "../tasks/helpers/user-stop";
 import { taskToolSuffix } from "./task-tool-suffix";
 import { listedTaskSchema, listTasksOutputSchema, waitingShape } from "./task-listing";
+import { taskTitle } from "../tasks/derived-title";
 
 /** A filing's question as the board keeps it: a plain string is a question. */
 function askOf(question: string | { kind: "question" | "confirm"; prompt: string; onNo?: "cancel" | "continue" }): QuestionInit {
@@ -1301,7 +1302,7 @@ function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskTools
     return {
       taskId: open.id,
       error:
-        `already_open: task "${open.title ?? open.goal}" (${open.id}) is this same work for ${assignee}, and it is still ` +
+        `already_open: task "${taskTitle(open)}" (${open.id}) is this same work for ${assignee}, and it is still ` +
         `${open.status}. Nothing was filed. Say that task is on it. To change it, send it a message with updateTask; ` +
         `to replace it, cancel it first.`,
     };

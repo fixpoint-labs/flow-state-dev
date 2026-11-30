@@ -4,7 +4,7 @@
  * (`./task-entry`) and the plan (`./plan`) read a task with one spelling.
  */
 import { renderSteers } from "@flow-state-dev/orchestration/internal";
-import { chosenTitle, type TaskWorkerInput } from "@flow-state-dev/orchestration/tasks";
+import type { TaskWorkerInput } from "@flow-state-dev/orchestration/tasks";
 import { routedBriefOf, routedMessage } from "../coordinator/routed-brief";
 
 // FIX-2086.
@@ -14,7 +14,7 @@ const STEERED_SINCE_FILED =
 
 // FIX-2086; FIX-2083.
 /**
- * A task as a worker reads it: the title when one was chosen, the goal, the
+ * A task as a worker reads it: the title when there is one, the goal, the
  * task's context, its structured input as JSON when it carries any, and every
  * steer sent into it since it was filed, taken or not, so a retry
  * is never run as first filed. A routed task leads with the
@@ -23,7 +23,7 @@ const STEERED_SINCE_FILED =
 export function taskMessage(task: TaskWorkerInput): string {
   const brief = routedBriefOf(task);
   const lines = [
-    brief !== undefined ? routedMessage(brief, task.goal) : chosenTitle(task) === undefined ? task.goal : `${task.title}\n\n${task.goal}`
+    brief !== undefined ? routedMessage(brief, task.goal) : task.title === undefined ? task.goal : `${task.title}\n\n${task.goal}`
   ];
   if (task.context !== undefined && task.context.trim().length > 0) lines.push(`Context:\n${task.context}`);
   if (hasInput(task.input)) lines.push(`Input:\n${JSON.stringify(task.input, null, 2)}`);

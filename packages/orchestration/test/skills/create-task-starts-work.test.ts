@@ -197,12 +197,11 @@ describe("createTask title", () => {
     expect(row?.goal).toBe(goal);
   });
 
-  it("gives a task filed with no title the goal's first sentence, so its header never shows the whole brief", async () => {
+  it("leaves the title unset when none is named, so a row's goal still labels it", async () => {
     const collection = await board();
     const t = team(["eng.coder"]);
-    const goal = "Audit licenses. List every dependency whose license we haven't cleared, then file a ticket for each.";
-    const result = await run(createTool(collection, t.roster), { goal, assignee: "eng.coder" }, turnCtx(new Map()));
-    expect(collection.get(result.taskId!)).toMatchObject({ title: "Audit licenses.", goal });
+    const result = await run(createTool(collection, t.roster), { goal: "Audit licenses", assignee: "eng.coder" }, turnCtx(new Map()));
+    expect(collection.get(result.taskId!)?.title).toBeUndefined();
   });
 
   it("refuses an empty title at the schema, so no row carries a blank label", () => {
@@ -220,7 +219,7 @@ describe("createTask title", () => {
 });
 
 describe("listTasks title", () => {
-  it("answers a task's chosen title, and the derived one for a task filed without one", async () => {
+  it("answers a task's title when it has one, and none when it has none", async () => {
     const collection = await board();
     await collection.createTask({ id: "t_titled", goal: "A long brief about the licenses", title: "Audit licenses", assignee: "eng.a" });
     await collection.createTask({ id: "t_plain", goal: "Write the notes", assignee: "eng.a" });
@@ -229,6 +228,6 @@ describe("listTasks title", () => {
     const out = (await runForTest(list as never, {} as never, turnCtx(new Map()))) as { tasks: { id: string; title?: string }[] };
     const byId = Object.fromEntries(out.tasks.map((t) => [t.id, t]));
     expect(byId.t_titled!.title).toBe("Audit licenses");
-    expect(byId.t_plain!.title).toBe("Write the notes");
+    expect("title" in byId.t_plain!).toBe(false);
   });
 });

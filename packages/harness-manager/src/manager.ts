@@ -85,7 +85,6 @@ import {
 } from "@flow-state-dev/orchestration/internal";
 import { TaskEndsForGoodError, cancelFromTurn, currentWorkerClaim, taskWorkerInputSchema, waitExternally } from "@flow-state-dev/orchestration/task-board";
 import {
-  chosenTitle,
   getOrCreateTaskCollection,
   isExternalHold,
   resolveResourceCollection,
@@ -2839,8 +2838,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           issue,
           phase: phaseName,
           ...branchIssue(claim !== null, trackerIssue),
-          // A title the board derived only repeats the goal: the run is named as an untitled task's was.
-          ...(chosenTitle(input) !== undefined ? { title: input.title } : {}),
+          ...(input.title !== undefined ? { title: input.title } : {}),
           ...(branchPrefix !== undefined ? { branchPrefix } : {}),
         },
         recorded?.branch,
@@ -3054,8 +3052,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ctx,
         task: {
           goal: input.goal,
-          // A derived title only repeats the goal, so the brief leads with the goal alone.
-          ...(chosenTitle(input) !== undefined ? { title: input.title } : {}),
+          ...(input.title !== undefined ? { title: input.title } : {}),
           ...(input.context !== undefined ? { context: input.context } : {}),
           ...(input.input !== undefined ? { input: input.input } : {}),
           ...(input.deps !== undefined ? { deps: input.deps } : {}),

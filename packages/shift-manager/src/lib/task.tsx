@@ -39,6 +39,7 @@ import { useBoardActions } from "./inbox";
 import { describeFailure, type Failure } from "./failure";
 import { useWorkforce } from "./workforce";
 import { resolveRunFlow } from "./task-items";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /**
  * How long a task the board doesn't hold is waited for before the screen says
@@ -88,7 +89,7 @@ function rowOf(boardRef: string, task: ConversationTask): OpenTask {
   return {
     ...task,
     boardRef,
-    title: task.title ?? task.goal,
+    title: taskTitle(task),
     assignee: task.assignee ?? null,
     run: task.run == null ? null : { sessionId: task.run.sessionId, requestId: task.run.requestId, attempt: task.run.attempt },
     startedAt: task.startedAt ?? null,
