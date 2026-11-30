@@ -69,6 +69,8 @@
  * project in another organization or tenant, and a session with no
  * organization are never mapped: they get the answer they would without
  * `checkouts`. The row still names its remote; the path is the operator's.
+ * An entry's `live` names the one user whose runs work in the checkout
+ * itself instead of a worktree of it, matched on the run's own user.
  *
  * The collections are reached through {@link projectWorkspaceCapability},
  * which the block that asks the source must hold: pass it on the manager's
@@ -135,6 +137,13 @@ export interface ProjectCheckout {
   projects: readonly { orgId: string; id: string; tenantId?: string }[];
   /** The branch a run's branch is cut from. Omitted: whatever the checkout has checked out (`HEAD`). */
   baseRef?: string;
+  /**
+   * Let one user's runs work in the checkout itself, not a worktree of it
+   * (`RepoRunSource.live`), so an app served from it reloads their edits. The
+   * user is matched on the run's verified identity, never on the task; every
+   * other member's runs still get a worktree. Omitted: every run gets one.
+   */
+  live?: { userId: string };
 }
 
 /** Options for {@link projectWorkspace}. */
@@ -197,12 +206,15 @@ function answerFor(
   if (project.repository == null) return { kind: "files", projectId: project.id, files: kept };
   const mapped = checkoutFor(checkouts, visibility, project, principal);
   if (mapped !== undefined) {
+    // The run's own user, server-set: the identity the membership check read.
+    const live = mapped.live !== undefined && ctx.user?.identity?.userId === mapped.live.userId;
     return {
       kind: "repo",
       repo: mapped.checkout,
       ...(mapped.baseRef !== undefined ? { baseRef: mapped.baseRef } : {}),
       projectId: project.id,
-      files: kept
+      files: kept,
+      ...(live ? { live: true } : {})
     };
   }
   return { kind: "repo", repo: project.repository, projectId: project.id, files: kept };
