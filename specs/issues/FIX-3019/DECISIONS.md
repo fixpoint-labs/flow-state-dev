@@ -115,6 +115,9 @@ the answer last.
   reads `report` for a task while a review hold is open on it (today `detail` is filled only for
   the open popup's ended task), so a card needs no read of its own. The prompt text is unchanged
   for the Inbox and notifications.
+- **The report is bounded by the answer.** It is read from the stored `answer`, already cut to
+  8,000 characters, never from the run record's uncut message, so no view returns more report
+  than answer. The board carries it only for tasks with an open review hold.
 - **Full and compact.** Full: the review popup, with Request fix and Follow-up as optional
   callbacks. Compact: the Result card, the waiting card, the unfolded result line and the
   registry's `ReviewHold`. The parts are exported too, so an app composes its own card from them.
