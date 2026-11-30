@@ -780,8 +780,12 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  *
  * `task.ofThisChain` takes a record another task wrote when that task is of
  * `task`'s follow-up chain: a follow-up continues its chain's run, so the
- * settings that run froze are the follow-up's. Only a
- * record naming `task` itself is held to its incarnation.
+ * settings that run froze are the follow-up's. Such a record is held to the
+ * incarnation of the task that wrote it as `task.incarnationOf` reads it on
+ * the board now: a chain task deleted and filed again under its id (a root,
+ * say) is another task, whose chain froze nothing yet. Held as `task` is held
+ * to its own: a writer with an incarnation never takes a record naming none,
+ * and one naming none, or no longer on the board, keeps the record.
  */
 export function frozenRunSettingsOf(
   record: Partial<RunRecordState> | undefined,
@@ -789,12 +793,16 @@ export function frozenRunSettingsOf(
     readonly taskId: string;
     readonly incarnationId?: string | null;
     readonly ofThisChain?: (recordedTaskId: string) => boolean;
+    /** A chain task's incarnation on the board now; `undefined` when it is no longer there. */
+    readonly incarnationOf?: (taskId: string) => string | null | undefined;
   },
 ): FrozenRunSettings | undefined {
   if (record == null || typeof record.frozenHarness !== "string" || typeof record.frozenMode !== "string") return undefined;
   if (task !== undefined) {
     if (record.taskId != null && record.taskId !== task.taskId) {
       if (task.ofThisChain?.(record.taskId) !== true) return undefined;
+      const writer = task.incarnationOf?.(record.taskId);
+      if (writer != null && record.incarnationId !== writer) return undefined;
     } else if (task.incarnationId != null && record.incarnationId !== task.incarnationId) {
       // A task with an incarnation never takes a record naming none: that record is from a task
       // stored before incarnation ids, which this one, filed again under its id, is not.

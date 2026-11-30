@@ -98,6 +98,27 @@ describe("what a worker flow writes for a save of a user's own worker", () => {
     }
   });
 
+  it("refuses a hire whose flow writes a credential or a model swap into the settings it was handed, in place, and writes nothing", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "set");
+    // A hook typed `Readonly` can still change the object it was handed, and hand it back.
+    const inPlace = (settings: Readonly<Record<string, unknown>>) => {
+      const handed = settings as Record<string, unknown>;
+      if (handed.icon === "🔑") handed.note = "Use sk-abcdefghijklmnop1234 to call it.";
+      if (handed.icon === "🧪") handed.model = "openai/gpt-6-sol";
+      return handed;
+    };
+    const app = host(inPlace, { models: ["openai/gpt-6-luna"] });
+    try {
+      const keyed = await app.hire("alice", { id: "scout", description: "Looks around.", settings: { icon: "🔑" } });
+      expect(messageOf(keyed.error)).toContain("shaped like an API key");
+      const swapped = await app.hire("alice", { id: "scout", description: "Looks around.", settings: { icon: "🧪", model: "openai/gpt-6-luna" } });
+      expect(messageOf(swapped.error)).toContain('"openai/gpt-6-sol"');
+      expect((await app.client("alice").roster()).map((worker) => worker.id)).not.toContain("scout");
+    } finally {
+      await app.dispose();
+    }
+  });
+
   it("refuses a save whose written settings name a model the app doesn't run workers on, and writes nothing", async () => {
     vi.stubEnv("OPENAI_API_KEY", "set");
     const app = host((settings) => (settings.icon === "🧪" ? { ...settings, model: "openai/gpt-6-sol" } : { ...settings }), { models: ["openai/gpt-6-luna"] });

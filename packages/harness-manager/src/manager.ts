@@ -2892,6 +2892,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           taskId: input.taskId,
           incarnationId: ticket.incarnationId ?? null,
           ofThisChain: (recordedTaskId) => rootOf(recordedTaskId) === rootId,
+          incarnationOf: (taskId) => board.get(taskId)?.incarnationId,
         }) === undefined;
       const previousSessionId = freezing ? null : (recorded?.sessionId ?? null);
       // **Which run this is**, counted on the record and never reset: the

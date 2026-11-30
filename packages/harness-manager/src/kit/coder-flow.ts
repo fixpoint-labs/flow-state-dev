@@ -350,7 +350,7 @@ async function frozenRunSettingsFor(
     const mode = spec.formerName === undefined ? { name: spec.name } : { name: spec.name, formerName: spec.formerName };
     const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chain ? (id: string) => id === task.id || ofThisChain(id) : task.id)).record;
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chain ? { ofThisChain } : {}) });
+    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chain ? { ofThisChain, incarnationOf: (id: string) => lookup(id)?.incarnationId } : {}) });
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);

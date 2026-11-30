@@ -190,7 +190,8 @@ function savedSettings(
 ): Record<string, unknown> | undefined {
   const onSave = installation.workerFlows()[flow]?.settingsOnSave;
   if (onSave === undefined) return settings;
-  const saved = onSave(settings ?? {});
+  // The hook gets a copy, so a change it makes in place still differs from what was checked.
+  const saved = onSave(structuredClone(settings ?? {}));
   const written = Object.fromEntries(Object.entries(saved).filter(([key, value]) => !deepEqual(value, settings?.[key])));
   refuseUnsafe(id, written, written.model, checks);
   refuseRetired(installation, id, flow, written);

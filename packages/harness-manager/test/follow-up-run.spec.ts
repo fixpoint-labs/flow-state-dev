@@ -244,6 +244,22 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect((await board()).find((entry) => entry.id === followUp.id)).toMatchObject({ harness: "other" });
   }, 60_000);
 
+  it("never adopts what a root deleted and filed again under its id froze: its follow-up starts fresh", async () => {
+    const { stub, other, fileAndSettle, rewriteRecord, rewriteTask } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The deleted root's record, frozen on `other`, should it be taken.
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    // The root is deleted and another filed under its id, a new incarnation, before it ran and wrote its own record.
+    await rewriteTask(root.id, (task) => ({ ...task, incarnationId: "a-later-incarnation" }));
+    const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    // Not this chain's run: the follow-up freezes its own settings, on its worker's `stub`, and starts fresh.
+    expect(other.runs).toHaveLength(0);
+    expect(stub.runs).toHaveLength(2);
+    expect(stub.runs[1]!.resume).toBeNull();
+  }, 60_000);
+
   it("never adopts a frozen record under the chain's key that no task of the chain wrote", async () => {
     const { stub, other, fileAndSettle, rewriteRecord } = await boot();
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
