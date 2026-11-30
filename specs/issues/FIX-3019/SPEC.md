@@ -32,7 +32,7 @@ earlier rounds one click away; and gets the same for runs stored before this cha
 
 ```mermaid
 flowchart LR
-  I["a real run's final message · two rounds · a follow-up · an old record"] --> S["five surfaces and the feed · drawn by the lab's screen"]
+  I["a real run's final message · two rounds · a follow-up · an old record"] --> S["six surfaces and the feed · drawn by the lab's screen"]
   S -->|"the fixture's parts on each · latest once · result first · body-size headings"| P["PASS · goal met"]
   C["control · the feed reads the whole run session"] -.-> S
   S -.->|"under the control"| F["must FAIL · shown-once"]
@@ -44,10 +44,10 @@ a real browser; it never reads what the parser returned.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/teammates-lab/a-run-report-shows-once/`, new. Leg `s`, model-free: the lab's screen (`goals/teammates-lab/screen.mts`, extended to mount the popup, the waiting cards and the conversation line) plus the registry `ReviewHold` as Shift Manager mounts it. Leg `b`: a real browser on the built lab, for sizes (a Teammates helper beside `goals/lib/shift-manager.mts`). Run: `pnpm tsx goals/teammates-lab/a-run-report-shows-once/run.mts`. Model: none; the input is a captured real run. Run by the implementer at completion; verdict on the last implementation PR |
-| **Signal** | **one-way:** the review popup, Result card, "Waiting on you" and "Needs you" cards, unfolded conversation line and registry `ReviewHold` each draw the fixture's own parts (lead, What changed, each check, each note, "Next steps") in its order; only density differs. **shown-once:** the latest round's What changed text appears exactly once on each screen: ended popup, review popup, a follow-up's popup. **reachable:** the ended popup draws this task's steps, one line per earlier round that opens that round's report, and one line for the earlier task. **result-first:** the Result sits above the steps. **old-record:** a record stored in today's shape draws the same parts. **sizes:** in leg `b`, every text in those surfaces is one of four sizes (16, 14, 12 px), and no heading is larger than body (14 px) |
-| **Input** | Captured from a real Teammates coding run by the implementer, kept under `fixtures/`: a final message with a lead sentence and a "Next steps" section, a revise round, a follow-up on the same session, a final message past 8,000 characters, and a review stop and output written by today's `main`. Seeded through the lab's scripted harness, so the run path is real and model-free. A report with no lead, and an answer with no report headings, must pass too |
+| **Signal** | **one-way:** the six surfaces (1 review popup, 2 Result card, 3 "Waiting on you" card, 4 "Needs you" card, 5 unfolded conversation line, all Teammates; 6 the registry `ReviewHold`) each draw the fixture's own parts (lead, What changed, each check, each note, "Next steps") in its order; only density differs. **shown-once:** the latest round's What changed text appears exactly once on each screen: ended popup, review popup, a follow-up's popup. **reachable:** the ended popup draws this task's steps, one line per earlier round that opens that round's report, and one line for the earlier task. **result-first:** the Result sits above the steps. **old-record:** a record stored in today's shape draws the same parts. **sizes:** in leg `b`, every text in those surfaces is one of three computed sizes (16, 14, 12 px: the four levels, with label and meta both 12 px), and no heading inside drawn Markdown is larger than body (14 px); the card title is exempt |
+| **Input** | Captured from a real Teammates coding run by the implementer, kept under `fixtures/`: a final message with a lead sentence and a "Next steps" section, a revise round, a follow-up on the same session, a final message past 8,000 characters, and a review stop and output written by today's `main` (one of them long). Seeded through the lab's scripted harness, so the run path is real and model-free. A report with no lead, and an answer with no report headings, must pass too |
 | **Anti-game** | Grade drawn text and computed sizes, never `runReport`'s output or class names. Parts are graded against the fixture's sections, so a raw blob or an empty card fails. The rounds' answers differ and the stored answer is cut, so matching text can't hide a repeat. The old record is written by today's code, not the new shape with a field deleted |
-| **Control that must fail** | `GOAL_CONTROL=whole-session-feed` (the feed reads every item of the run session) must FAIL *shown-once*. `GOAL_CONTROL=no-fill` (readers leave `report` empty on an old record) must FAIL *old-record*. `main` at the commit that merges #5937 must FAIL *one-way* and *sizes* |
+| **Control that must fail** | `GOAL_CONTROL=whole-session-feed` (the feed reads every item of the run session) must FAIL *shown-once*. `GOAL_CONTROL=split-by-request` (rounds split at the request, not at review stops) must FAIL *shown-once* on the revise fixture. `GOAL_CONTROL=no-fill` (readers leave `report` empty on an old record) must FAIL *old-record*. `main` at the commit that merges #5937 must FAIL *one-way* and *sizes* |
 
 ## What changes
 
@@ -124,6 +124,9 @@ The two readers fill `report` for an old record, so no app ever parses an answer
 - The review popup's foot (Accept, landing, Request changes): `RunReportView` leaves it as an
   empty slot, filled by today's `ReviewFooter` until FIX-3023 reshapes it.
 - Files and commits counts, which FIX-3018 corrects first.
+
+Written against #5937 at `a84ace650`. The reader, renderer and removal counts are re-derived when
+it merges, before the first implementation PR.
 - An app that draws a review stop without passing its review (Kitchen Sink's and Shift Manager's
   `SuspensionCard`) keeps drawing the prompt.
 

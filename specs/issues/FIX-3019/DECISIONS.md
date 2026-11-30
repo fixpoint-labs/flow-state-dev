@@ -92,6 +92,12 @@ the answer last.
   requests: `run.requestId` and its earlier attempts' requests, which the board view exposes from
   the task's `spend.requests` (deduped; the listing has no ids today). A keyed item can move to a
   later request (`groupItemsByRequest`'s note), so the filter is tested on that case.
+- **Old records: one source per reader.** The coding board view fills `report` from the run
+  record's uncut `finalMessage`. `reviewDetail` has only the stop's cut `answer`; when the report
+  was past the cut, `report` stays empty and the card draws the cut answer compactly, as today. A
+  known limit for old long records only; new records are read whole at settle.
+- **In the review popup, the round under review is the report on top** (full). Earlier rounds of
+  the same run are its round lines ([Q1](#q1)); nothing in the feed repeats the top report.
 - **A round ends at its review stop, not at its request.** A revise continues the same request
   and attempt (the steer loop), so rounds are split at the review-stop items. The last assistant
   message before each stop is that round's report: the latest is the Result, an earlier one is
