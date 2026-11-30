@@ -49,7 +49,7 @@ export {
 } from "./scope-identity";
 export type { ScopeName, ScopePrincipal } from "./scope-identity";
 export { encodeSegment, readableSegment,
-  segmentDigest, scopeFolder, tenantSegment } from "./segments";
+  segmentDigest, scopeFolder, tenantSegment, workspacesRoot } from "./segments";
 export { localWorkspaceHost, WorkspaceRefusedError } from "./local-host";
 export { localRepoWorkspaceHost } from "./local-repo-host";
 export type { LocalRepoWorkspaceHostOptions } from "./local-repo-host";
