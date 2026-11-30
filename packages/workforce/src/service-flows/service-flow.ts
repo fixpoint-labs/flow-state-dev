@@ -107,7 +107,7 @@ import {
   installationPolling,
   type PollScheduleInput
 } from "../subscriptions/poll";
-import { routineDeclaredOf } from "../routines/routines-options";
+import { routineDeclaredOf, routinePollTicksOf } from "../routines/routines-options";
 import { createResourceCollectionScheduleResolver } from "@flow-state-dev/scheduled/collection";
 
 /** The default cap: the most messages one subscription sends in an hour. */
@@ -1001,13 +1001,35 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     execute: async ({ thread, key }) => ({ thread, key })
   });
 
+  // FIX-3022: the app's own checks (`routines.poll.ticks`), each run once a fire settles, as the poll's user. Read
+  // when the flow is built, since what they declare is the flow's: `hireWorkforce` runs first.
+  const ticks = polling === undefined ? [] : routinePollTicksOf(installation);
+  const tickResources = Object.assign({}, ...ticks.map((tick) => tick.resources ?? {})) as Record<string, never>;
+  const pollTicks = handler({
+    name: "subscription-poll-ticks",
+    inputSchema: settledSchema,
+    outputSchema: z.object({}),
+    resources: tickResources,
+    execute: async (_settled, ctx) => {
+      for (const tick of ticks) {
+        try {
+          await tick.run(ctx);
+        } catch (error) {
+          console.warn(`[workforce] the poll's check "${tick.name}" failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      return {};
+    }
+  });
+
   const pollFire = sequencer({ name: "subscription-poll", inputSchema: pollInputSchema })
     .step(pollFetch)
     .parallel({
       fetched: pollThread,
       screened: { connector: (fetched: z.infer<typeof fetchedSchema>) => fetched.screenings, block: sequencer({ name: "subscription-poll-screens", inputSchema: z.array(screeningSchema) }).forEach(screens) }
     })
-    .step(pollSettle);
+    .step(pollSettle)
+    .tapIf(() => ticks.length > 0, pollTicks);
 
   const schedules: SchedulesConfig | undefined =
     polling === undefined
@@ -1034,7 +1056,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     // and each row's owner runs. Nothing reads further back; what a poll or a
     // routing keeps lives in its resources.
     session: { retention: { maxAge: "24h" } },
-    resources: pollResources,
+    resources: { ...pollResources, ...tickResources },
     internal: {
       actions: {
         [SUBSCRIPTION_ROUTE_ENTRY]: {

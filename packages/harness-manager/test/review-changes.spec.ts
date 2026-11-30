@@ -47,6 +47,7 @@ import {
 import { harnessTaskId } from "../src/workspace";
 import { RunFileNotChanged } from "@flow-state-dev/workspace";
 import { reviewDetail } from "../src/browser";
+import { reviewLandingCheck } from "../src/review-landing";
 import { seedRepo } from "./fixtures";
 import { CONVERSATIONS, claimHost, cleanUpHosts, mergeTeammateWork } from "./claim-host";
 
@@ -194,23 +195,24 @@ function host(options: {
 
   const ledger = defineTaskCollection({ id: BOARD_ID, scope: "org" as const, stateSchema: harnessTaskInputSchema });
   const seen: SeenStep[] = [];
+  // The bare `origin` stands for a GitHub repository, as an operator's mirror would.
+  const workspace =
+    options.clone === true
+      ? // Each run a clone of the remote, not a worktree of a repository on this machine: nothing to land.
+        localWorkspaceHost({
+          root: join(dir, "checkouts"),
+          remotes: { allow: ["file"] },
+          source: () => ({ kind: "repo", repo: pathToFileURL(remote).href, baseRef: "main" }),
+          provisionTimeoutMs: 10_000,
+          pullRequestRepo: () => "github.com/acme/widgets",
+        })
+      : localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000, pullRequestRepo: () => "github.com/acme/widgets" });
   const manager = harnessManager({
     boardCollectionId: BOARD_ID,
     boardCollection: ledger,
     tenant: undefined,
     mode: { name: PHASE, instructions: async (run) => `Work on ${run.issue}, attempt ${run.attempt}.`, doneWhen: { check: async () => true } },
-    // The bare `origin` stands for a GitHub repository, as an operator's mirror would.
-    workspace:
-      options.clone === true
-        ? // Each run a clone of the remote, not a worktree of a repository on this machine: nothing to land.
-          localWorkspaceHost({
-            root: join(dir, "checkouts"),
-            remotes: { allow: ["file"] },
-            source: () => ({ kind: "repo", repo: pathToFileURL(remote).href, baseRef: "main" }),
-            provisionTimeoutMs: 10_000,
-            pullRequestRepo: () => "github.com/acme/widgets",
-          })
-        : localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000, pullRequestRepo: () => "github.com/acme/widgets" }),
+    workspace,
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
     harness: stubHarness(options.script, seen, remote),
@@ -271,6 +273,30 @@ function host(options: {
       return releaseUserStop(ctx as never, tasks.get(TASK_ID)!, input);
     },
   });
+  // FIX-3022: a poll's check of the base, as Workforce runs one each time a poll fires; each fetch of a base's tip counted.
+  let baseTips = 0;
+  const landingCheck = reviewLandingCheck({
+    workspace: {
+      baseTip: async (target) => {
+        baseTips += 1;
+        return workspace.baseTip!(target);
+      },
+    },
+    ledgers: async (ledgerId, ctx) =>
+      getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: ledgerId, collection: resolveResourceCollection(ctx, ledgerId)! }),
+  });
+  const check = handler({
+    name: "review-landing-check",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ baseTips: z.number() }),
+    uses: [board.capability],
+    resources: landingCheck.resources as never,
+    execute: async (_input, ctx) => {
+      const before = baseTips;
+      await landingCheck.run(ctx as never);
+      return { baseTips: baseTips - before };
+    },
+  });
   // What the run changed, read from its session as a review screen reads it (FIX-2384).
   const changes = harnessRunChangesView({
     name: "review-host",
@@ -287,7 +313,7 @@ function host(options: {
   });
   const flow = defineFlow({
     kind: FLOW,
-    actions: { seed: { block: seed }, drain: { block: board.drain }, cancel: { block: cancel }, release: { block: release } },
+    actions: { seed: { block: seed }, drain: { block: board.drain }, cancel: { block: cancel }, release: { block: release }, check: { block: check } },
     views: { changes },
     internal: { actions: { ...heard } },
     task: { actions: { work: { block: manager } } },
@@ -1367,6 +1393,54 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       expect(after.status).toBe("cancelled");
       expect(after.output ?? null).toBeNull();
       expect(h.seen).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // FIX-3022. Nobody delivers the landing by hand: a poll's check of the base finds the commit there.
+  it("settles the review, landed on its base, once a poll's check finds the run's commit on the base", async () => {
+    const h = host({ script: ["commits"], upstream: true });
+    try {
+      await h.start();
+      await h.until(h.waiting, "the review");
+      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
+      git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
+      expect((await h.act("check")).output).toEqual({ baseTips: 1 });
+      const done = await h.until((t) => t.status === "completed", "the review to settle on the landed work", 20_000);
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
+      expect(h.seen).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("leaves the review alone when a poll's check finds the run's commit not on the base", async () => {
+    const h = host({ script: ["commits"], upstream: true });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      // The base was read, and the review not ended: the same card still waits.
+      expect((await h.act("check")).output).toEqual({ baseTips: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const after = await h.until(() => true, "the task");
+      expect(after.status).toBe("in_progress");
+      expect(h.review(after)?.id).toBe(h.review(held)!.id);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("never reads the base for a task whose review is no longer open", async () => {
+    const h = host({ script: ["commits"], upstream: true });
+    try {
+      await h.start();
+      await h.until(h.waiting, "the review");
+      expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
+      await h.until((t) => t.status === "completed", "the review answered");
+      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
+      git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
+      expect((await h.act("check")).output).toEqual({ baseTips: 0 });
     } finally {
       await h.dispose();
     }

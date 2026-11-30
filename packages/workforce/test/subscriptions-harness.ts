@@ -43,6 +43,7 @@ import { boardWorkers, bootBoardHost, ORG, SCHEDULER_SECRET, type BoardHostOptio
 import { defaultParseScheduleId, parseNextFireAt, type ScheduleIndex, type ScheduleIndexEntry } from "@flow-state-dev/scheduled/collection";
 import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { SUBSCRIPTION_POLLS_PATTERN } from "../src/subscriptions/keys";
+import type { PollTick } from "../src/subscriptions/poll";
 
 /** Users whose read access to private threads a test has taken away. */
 export const revoked = new Set<string>();
@@ -214,7 +215,7 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   /** What a `[hold]` task turn waits on. */
   hold?: Promise<void>;
   /** Polling: an in-memory schedule index, given to `hireWorkforce` as `routines.poll`, the scheduled dispatch endpoint, and `tick`. */
-  poll?: { everyMinutes?: number };
+  poll?: { everyMinutes?: number; ticks?: readonly PollTick[] };
   /** The app's own screens on the GitHub provider: its custom functions and its interest model. */
   screens?: SubscriptionScreens;
   /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
@@ -236,7 +237,14 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
 export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   let host: InboundTransportHost | undefined;
   const index = options.poll === undefined ? undefined : memoryScheduleIndex();
-  const poll = index === undefined ? undefined : { index, ...(options.poll?.everyMinutes === undefined ? {} : { everyMinutes: options.poll.everyMinutes }) };
+  const poll =
+    index === undefined
+      ? undefined
+      : {
+          index,
+          ...(options.poll?.everyMinutes === undefined ? {} : { everyMinutes: options.poll.everyMinutes }),
+          ...(options.poll?.ticks === undefined ? {} : { ticks: options.poll.ticks })
+        };
   const provider: SubscriptionProvider = options.screens === undefined ? github : { ...github, screens: options.screens };
   // The providers `hireWorkforce` is given; the internal one joins once the installation exists, before the hire reads it.
   const providers: SubscriptionProvider[] = [provider];

@@ -20,6 +20,10 @@ import { workerConfigSchema } from "../src/worker-config";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { internalEventsOf, workforce } from "../src/kit";
 import { workerFlow } from "../src/workers/worker-flow";
+import { routinePollTicksOf } from "../src/routines/routines-options";
+
+/** A schedule index that holds nothing: enough for the kit to turn polling on. */
+const memoryIndex = () => ({ upsert: async () => undefined, ensure: async () => undefined, remove: async () => undefined, claimDue: async () => [] });
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -175,6 +179,28 @@ describe("workforce as a kit", () => {
     expect([...state.meta.flowKeys].sort()).toEqual(["agent", "projects", "workforce-roster"]);
     // The builder got the installation the kit hired: the one whose standard worker is Lead.
     expect(seen?.standardWorkers().map((worker) => worker.id)).toEqual(["core.lead"]);
+  });
+
+  // FIX-3022.
+  it("runs the checks another kit puts in its pollTicks slot on the app's polling, and none when the app doesn't poll", async () => {
+    const tick = { name: "check", run: async () => undefined };
+    const hired = async (routines: object | undefined) => {
+      let seen: WorkerInstallation | undefined;
+      const state = track(
+        createFlowState({
+          kits: [workforce({ directory: tree({ "teams/core/workers/lead/WORKER.md": LEAD }), ...(routines === undefined ? {} : { routines }) })],
+          fill: {
+            [workforce.slots.pollTicks]: [tick],
+            [workforce.slots.flows]: { probe: (installation: WorkerInstallation) => ((seen = installation), []) },
+          },
+          stores,
+        }),
+      );
+      await state.ready();
+      return routinePollTicksOf(seen!);
+    };
+    expect(await hired({ poll: { index: memoryIndex() } })).toEqual([tick]);
+    expect(await hired(undefined)).toEqual([]);
   });
 
   it("serves the app's generated agent flow in place of the built-in one", async () => {

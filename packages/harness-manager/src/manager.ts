@@ -67,7 +67,7 @@ import {
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
 import { withTimeout } from "@flow-state-dev/core/helpers";
-import type { BlockContext, BlockDefinition, DeclaredResourceEntry, StateRef } from "@flow-state-dev/core/types";
+import type { BlockContext, BlockDefinition, DeclaredResourceEntry, ResourceCollectionRef, StateRef } from "@flow-state-dev/core/types";
 import {
   currentLeaseRenewal,
   renderSteers,
@@ -140,6 +140,7 @@ import {
   type PlaceStatus,
   type RunRecordWrite,
 } from "./run-record";
+import { REVIEWS_OPEN, reviewsOpenCollection, WORK_LANDED_EVENT, baseNameOf, workOnBase, type OpenReview } from "./review-landing";
 import {
   failedHeldRecord,
   heldPromptSection,
@@ -976,18 +977,6 @@ const landedSchema = z.discriminatedUnion("kind", [
 /** A review that found the run's work already on its base. */
 type InBase = Extract<z.infer<typeof landedSchema>, { kind: "in-base" }>;
 
-/** The run's base as a person reads it: its branch's name, or "the base" when it names only `HEAD`. */
-function baseNameOf(baseRef: string | null | undefined): string {
-  return baseRef == null || baseRef === "HEAD" ? "the base" : baseRef.replace(/^refs\/heads\//, "");
-}
-
-// FIX-3022.
-/**
- * The event that ends an open review when the run's commits reached its base
- * outside it, keyed by the run's topic: what a host's check of the base
- * delivers (`releaseUserStop`), after which the review reads the base itself.
- */
-const WORK_LANDED_EVENT = "landed";
 
 /** How an accept asks a run's work to land. */
 type LandHow = "pull-request" | "merge";
@@ -1946,6 +1935,8 @@ function createManagerCapability(options: {
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
+      // FIX-3022: the user's open reviews, which a poll's check of the base reads (`reviewLandingCheck`).
+      [REVIEWS_OPEN]: reviewsOpenCollection,
       // Where `onUsage` records the subscription windows a run reports, in the
       // run owner's row. The usage flow declares the same definition object.
       [HARNESS_USAGE]: harnessUsageCollection,
@@ -2153,7 +2144,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   // Merging the manager's entries LAST would prevent all three, and it is the
   // wrong fix: the host's declaration would simply not work, with nothing
   // anywhere saying why. This fails loudly, naming the key.
-  const RESERVED_ACCESSORS = new Set([RUNS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
+  const RESERVED_ACCESSORS = new Set([RUNS, REVIEWS_OPEN, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
 
   /** Refuse a capability set that claims one of the manager's accessors. */
   const assertClaimsNothingReserved = (
@@ -2272,6 +2263,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   // FIX-2086.
   /** The run's row as stored now: a steer is another request's write. */
+  // FIX-3022.
+  /** The user's open reviews, which this manager declares. */
+  const reviewsOpen = (ctx: BlockContext) =>
+    (ctx.resources as Record<string, ResourceCollectionRef<OpenReview> | undefined> | undefined)?.[REVIEWS_OPEN];
+
   const committedRow = async (ctx: ManagerContext): Promise<Task | undefined> => {
     const taskId = managerState(ctx.sequencer?.state).taskId;
     if (taskId === null) return undefined;
@@ -4315,7 +4311,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         outcome: "accepted" | "deadline" | "revise" | "cancelled" | null,
         landed: Landed | z.infer<typeof landedSchema> | null = null,
         landing: ManagerState["landing"] = null,
-      ) => ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed }, landing });
+      ) => {
+        // FIX-3022: no longer open, so no poll's check reads it again.
+        await reviewsOpen(ctx)?.delete(state.topic!).catch(() => undefined);
+        return ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed }, landing });
+      };
 
       // The ways this host can land this run, as the host says (`landWays`): none where landing
       // can't work, and then the review offers the plain accept. Asked once, so a replay offers the same.
@@ -4465,6 +4465,21 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const prs = all.filter((pr, i) => all.findIndex((other) => other.key === pr.key) === i);
         return { prs, closedBy: [...prs.map((pr) => ({ event: PULL_REQUEST_EVENT, key: pr.key })), { event: WORK_LANDED_EVENT, key: state.topic! }] };
       };
+      // FIX-3022: open for a poll's check of the base, which delivers the landed event the review names.
+      if (state.workspacePath != null) {
+        const claim = ctx.sequencer?.state.claim ?? null;
+        const collectionId = claim?.collectionId ?? boardCollectionId;
+        const taskId = managerState(ctx.sequencer?.state).taskId;
+        if (collectionId !== undefined && taskId !== null) {
+          await reviewsOpen(ctx)?.upsert(state.topic!, {
+            taskId,
+            collectionId,
+            partition: claim?.partition ?? null,
+            cwd: state.workspacePath,
+            baseRef: state.baseBranch ?? state.baseRef ?? null,
+          });
+        }
+      }
       // Whether the work's pull request is still open: one merged or closed holds nothing more.
       const workOpen = () => workPullRequest !== null && workPullRequest.state !== "merged" && workPullRequest.state !== "closed";
       // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
@@ -4717,12 +4732,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       for (const pr of reads) {
         if (pr.state === "merged" && pr.head !== null && (await headInBase(cwd, pr.head)) !== null) return { merged: pr };
       }
-      if (host.baseTip !== undefined && existsSync(cwd)) {
-        const baseRef = state.baseBranch ?? state.baseRef;
-        const tip = await host.baseTip({ cwd, baseRef }).catch(() => undefined);
-        const commit = tip === undefined ? null : await headInBase(cwd, tip);
-        if (commit !== null) return { inBase: { kind: "in-base" as const, base: baseNameOf(baseRef), commit } };
-      }
+      const onBase = await workOnBase(host, cwd, state.baseBranch ?? state.baseRef);
+      if (onBase !== null) return { inBase: { kind: "in-base" as const, ...onBase } };
       if (reviewedOn !== null && reads.find((pr) => pr.key === reviewedOn.key)?.state === "closed") return { closed: reviewedOn };
       return { reads };
     };

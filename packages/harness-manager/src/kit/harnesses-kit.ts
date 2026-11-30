@@ -23,6 +23,8 @@
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
+import { conversationLedgerAt, conversationLedgerResources } from "@flow-state-dev/workforce/internal";
+import { reviewLandingCheck } from "../review-landing";
 import { codingBoardView } from "./coding-board";
 import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
@@ -39,6 +41,9 @@ import { CODER_FLOW, coderWorkerFlow, type CoderFlowOptions, type CoderWorkerExt
 import { assertBranchPrefix } from "../workspace";
 
 export { HARNESSES_FLOW };
+
+/** The conversation board's ledger id, where the coding worker's tasks are. */
+const CONVERSATION_LEDGER = "tasks";
 
 /** The harness kit's config: where runs work, and the coding worker flow's policy. */
 export type HarnessesConfig = CoderFlowOptions & {
@@ -145,6 +150,16 @@ export const harnesses = defineKit({
     return {
       [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
       [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness)],
+      // FIX-3022: each time one of a user's polls fires (when the app polls), a review whose run's work
+      // reached its base outside it ends. The coding tasks are on the conversation's board.
+      [workforce.slots.pollTicks]: [
+        reviewLandingCheck({
+          workspace: config.workspace,
+          ledgers: async (ledgerId, ctx, partition) =>
+            ledgerId !== CONVERSATION_LEDGER || partition === undefined ? undefined : conversationLedgerAt(ctx, partition),
+          resources: conversationLedgerResources,
+        }),
+      ],
       // FIX-2725 D2: built on workforce's installation, so the coding board
       // reads the roster for a task's `harness:`.
       [workforce.slots.flows]: {
