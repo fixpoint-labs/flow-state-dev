@@ -116,7 +116,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
-import { pinnedDefaultBranch } from "./merged";
+import { pinnedDefaultBranch } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
 import {
