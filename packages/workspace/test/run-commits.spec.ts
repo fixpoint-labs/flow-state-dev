@@ -266,6 +266,37 @@ describe("effectiveCut", () => {
     expect(await effectiveCut(dir, cut, tip)).toBe(tip);
   });
 
+  it("takes the base's tip for a run cut from a checkout that isn't on the base, once the base is merged in, so it reads as its pull request does", async () => {
+    // A run cut from a preview branch: the cut is a merge only the preview has,
+    // never in the base's history. Read from that cut, every commit the run
+    // brought in by merging the base counts as its own work (hundreds, where
+    // its pull request shows a handful), and the judge reads that diff too.
+    const dir = repo("local");
+    git(dir, "checkout", "-q", "-b", "feature", "main");
+    commit(dir, "a teammate's feature");
+    git(dir, "checkout", "-q", "-b", "preview", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Merge feature into preview", "feature");
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-b", "run");
+    commit(dir, "the run's change");
+    git(dir, "checkout", "-q", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Merge feature into main", "feature");
+    for (let i = 0; i < 5; i++) commit(dir, `a teammate's change ${i}`);
+    const tip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "run");
+    git(dir, "merge", "-q", "--no-edit", "-m", "Merge main into run", "main");
+    commit(dir, "the run's second change");
+
+    const base = await effectiveCut(dir, cut, tip);
+    expect(base).toBe(tip);
+    // What the pull request shows: the commits on HEAD the base doesn't have, and the diff from where they met.
+    const prCount = Number(git(dir, "rev-list", "--count", "HEAD", "--not", tip).trim());
+    const read = await readRunCommits(dir, "HEAD", base);
+    expect(read.count).toBe(prCount);
+    expect(read.subjects).not.toContain("a teammate's change 0");
+    expect(read.subjects).toEqual(expect.arrayContaining(["the run's change", "the run's second change"]));
+  });
+
   it("keeps the cut for a tip that doesn't descend from it, one git can't read, or none", async () => {
     const dir = repo("local");
     const cut = git(dir, "rev-parse", "HEAD").trim();

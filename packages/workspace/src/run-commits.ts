@@ -66,28 +66,27 @@ export async function headCommit(cwd: string): Promise<string | null> {
 
 /**
  * The base a run's reads start from: the base branch's tip now (`tip`, as the
- * workspace host fetched it, `WorkspaceHost.baseTip`) when it has the recorded
- * cut in its history, else the cut. A run that merged the moved-on base into
- * its branch then owns none of the base's commits, as its pull request
- * doesn't. Any other tip (one that doesn't descend from the cut, one that
- * already has `cwd`'s HEAD in its history, one git can't read in `cwd`, or
- * none) leaves the cut, so a tip can only ever take the
- * base's own commits out of a read. `null` for a record with no cut: the reads
- * fall back to the base's named copies, as {@link readRunCommits} says.
+ * workspace host fetched it, `WorkspaceHost.baseTip`) when the run's HEAD and
+ * the tip share history, else the recorded cut. Read against the tip, the run
+ * owns what its pull request shows: the commits the base doesn't have, and the
+ * files changed since the two last met. So a run that merged the moved-on base
+ * into its branch owns none of the base's commits, and neither does one cut
+ * from a checkout that isn't on the base (a preview branch), whose cut the
+ * base never has in its history. A tip that already has `cwd`'s HEAD in its
+ * history, one that shares none of it, one git can't read in `cwd`, or none
+ * leaves the cut, so a tip can only ever take the base's own commits out of a
+ * read. `null` for a record with no cut: the reads fall back to the base's
+ * named copies, as {@link readRunCommits} says.
  */
 export async function effectiveCut(cwd: string, cut: string | null, tip: string | null): Promise<string | null> {
   if (cut === null || tip === null) return cut;
   try {
-    await git(cwd, ["merge-base", "--is-ancestor", cut, tip]);
+    // A tip that already has the run's HEAD (a run that pushed its own branch to the base) would read its work as none.
+    if (await isAncestor(cwd, "HEAD", tip)) return cut;
+    // A tip with no history in common (an unrelated or rewritten base) is no evidence of what the run didn't make.
+    return (await git(cwd, ["merge-base", "HEAD", tip])).trim() === "" ? cut : tip;
   } catch {
     return cut;
-  }
-  // A tip that already has the run's HEAD (a run that pushed its own branch to the base) would read its work as none.
-  try {
-    await git(cwd, ["merge-base", "--is-ancestor", "HEAD", tip]);
-    return cut;
-  } catch {
-    return tip;
   }
 }
 

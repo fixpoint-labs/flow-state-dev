@@ -116,6 +116,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
+import { pinnedDefaultBranch } from "./merged";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
 import {
@@ -752,9 +753,11 @@ export interface WorkspaceHost {
    * Only a commit this fetch brought, by the rules a new branch's fetch
    * follows (`fetchUpstream`), into the checkout's own object store: never a
    * local branch or tracking ref, which the run shares and could point at its
-   * own work. `undefined` for a checkout not in a listed repository, a base
-   * named only as `HEAD` (or none), whose branch is whichever the repository
-   * is on when asked, a base with no pinned upstream, and a fetch that fails.
+   * own work. A base named only as `HEAD` is read as the pinned remote's
+   * default branch (`pinnedDefaultBranch`), never the branch the repository
+   * is on when asked, which someone can switch. `undefined` for a checkout not
+   * in a listed repository, no base, a `HEAD` whose remote names no default
+   * branch, a base with no pinned upstream, and a fetch that fails.
    * Never rejects. Optional,
    * as `remove` is.
    */
@@ -2614,10 +2617,13 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     if (repo === undefined) return undefined;
     const deadline = now() + provisionTimeoutMs;
     const left = () => remainingBudget(deadline, now);
-    // A base named only as `HEAD` is whichever branch the repository is on now, which someone can switch mid-run: none.
-    const base = target.baseRef;
-    if (base == null || base === "HEAD") return undefined;
+    if (target.baseRef == null) return undefined;
     try {
+      // A base named only as `HEAD` is whichever branch the repository is on now, which someone can switch mid-run:
+      // read it as the remote's default branch instead, the one a pull request from the run's branch goes to.
+      const pins = fetchPins.get(repo);
+      const base = target.baseRef !== "HEAD" ? target.baseRef : pins === undefined ? undefined : await pinnedDefaultBranch(pins, repo, { timeoutMs: left() });
+      if (base === undefined) return undefined;
       const remoteBranch = await pinnedRemoteBranch(repo, base, left);
       if (remoteBranch !== undefined) return (await fetchPinned(repo, base, remoteBranch, left))?.commit;
       const full = await git(repo, ["rev-parse", "--symbolic-full-name", base], left());
