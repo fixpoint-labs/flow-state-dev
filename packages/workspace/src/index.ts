@@ -106,7 +106,7 @@ export { stopProcessGroups } from "./process-group";
 export { declaredProcesses } from "./processes";
 export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
-export type { AcquireOptions, LockBounds, LockLease } from "./lock";
+export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";

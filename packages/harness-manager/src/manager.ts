@@ -3095,6 +3095,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Safe in this order because `acquireCheckout` needs only the path, not a
       // provisioned tree: it creates the parent directory and locks beside the
       // checkout.
+      let waited: Promise<void> | undefined;
       const lease = await acquireCheckout(
         state.workspacePath,
         `${input.taskId}#${input.attempts}`,
@@ -3105,7 +3106,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // longer record — and the wait is now long enough for that to cost a
         // replacement most of an hour.
         ctx.signal,
+        // FIX-2995. A live holder makes this wait as long as its run: the task
+        // says whose it is, not that it is still preparing.
+        (holder) => {
+          waited = notePhase(ctx, `Waiting for the worktree, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
+        },
       );
+      // Back to preparing once the wait is over, after the wait note has landed so it can't overwrite this one.
+      if (waited !== undefined) await waited.then(() => notePhase(ctx, "Preparing worktree…"));
       // **Persisted immediately, before anything that can throw.** The window
       // between taking the lock and recording how to release it is a window in
       // which a crash orphans the lock until the stale bound expires — the same
