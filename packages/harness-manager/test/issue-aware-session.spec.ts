@@ -130,7 +130,7 @@ describe("a session born with its issue", () => {
   it("hands the workspace the issue on the session's place, so a host can name the branch after it", async () => {
     const workspace = specWorkspace();
     await turn(createInMemoryStores(), { workspace, agent: recordingAgent([]) }, "s-2", "Go.", { model: "m", issue: ISSUE });
-    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-2", issue: ISSUE });
+    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-2", userId: "u", issue: ISSUE });
   });
 
   it("gets no spec when the host leaves the brief off", async () => {
@@ -154,7 +154,7 @@ describe("a session born with its issue", () => {
     const workspace = specWorkspace();
     await turn(createInMemoryStores(), { workspace, agent: recordingAgent(prompts), issueSpec: true }, "s-4", "Go.", { model: "m" });
     expect(prompts).toEqual(["Go."]);
-    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-4" });
+    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-4", userId: "u" });
   });
 });
 

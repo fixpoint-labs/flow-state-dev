@@ -39,15 +39,16 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { basename, join, resolve } from "node:path";
 import { checkoutCommandPassed, runCheckoutCommands } from "./checkout-commands";
 import { childEnv, HOST_GIT_PASS } from "./child-env";
 import { run, runToEnd } from "./exec";
 import { checkoutGits, mergeInCheckout, operationsInProgress, type Git } from "./land";
 import type { ListedWorktree, WorkspaceHost } from "./local-host";
-import { releaseLock, tryAcquireLock, type LockBounds } from "./lock";
+import { HOST_LOCK_BOUNDS, releaseLock, tryAcquireLock, type LockBounds } from "./lock";
+import { worktreeLockPath } from "./occupancy";
 import { privateTempRoot } from "./private-temp";
+import { freePort } from "./processes";
 import { WorkspaceRefusedError } from "./refused";
 import { firstLine, NO_HOOKS } from "./worktree";
 
@@ -191,6 +192,7 @@ interface PreviewState {
  * Build or rebuild the preview, and report what is in it and what was left out.
  *
  * @throws WorkspaceRefusedError `preview-busy` (another build holds the lock),
+ *   `checkout-in-use` (a run works in the primary itself, a live checkout),
  *   `checkout-busy` (the primary is mid-merge or mid-rebase), `base-unreadable`,
  *   `switch-stopped`, `preview-own-commits` (the preview holds a commit no build
  *   made and no listed branch has) or `reset-stopped` (the base changed a file
@@ -204,9 +206,21 @@ export async function buildPreview(options: PreviewOptions): Promise<PreviewRepo
   const lockPath = join(common, "fsdev-preview", `${options.user}.lock`);
   const lease = tryAcquireLock(lockPath, PREVIEW_LOCK_BOUNDS, { owner: options.holder ?? `pid ${process.pid}` });
   if (lease === undefined) throw busyRefusal(lockPath);
+  // A run working in the primary itself (a live checkout) holds its in-use lock. Taken for the
+  // whole build, so none starts there while the branch moves under it.
+  const use = tryAcquireLock(worktreeLockPath(primary), HOST_LOCK_BOUNDS, { owner: options.holder ?? `pid ${process.pid}` });
+  if (use === undefined) {
+    releaseLock(lease);
+    throw new WorkspaceRefusedError(
+      "checkout-in-use",
+      `a run is working in ${primary} itself; nothing was changed. Build again once it ends. If nothing runs there, ` +
+        `delete ${worktreeLockPath(primary)}, left by a run that stopped without letting go.`,
+    );
+  }
   try {
     return await build(options, primary, branch, common);
   } finally {
+    releaseLock(use);
     releaseLock(lease);
   }
 }
@@ -577,18 +591,6 @@ async function bootOne(checkout: string, boot: PreviewBoot): Promise<string | nu
     await running;
     await rm(scratch, { recursive: true, force: true });
   }
-}
-
-/** A loopback port nothing listens on now. */
-function freePort(): Promise<number> {
-  return new Promise((done, fail) => {
-    const server = createServer();
-    server.once("error", fail);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => done(typeof address === "object" && address !== null ? address.port : 0));
-    });
-  });
 }
 
 /** The refusal a second caller gets: who holds the build, and since when. */

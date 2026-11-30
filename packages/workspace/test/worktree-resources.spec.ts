@@ -20,6 +20,7 @@ import {
 } from "../src/worktrees";
 import { localWorkspaceHost } from "../src/local-host";
 import { recordBranchPullRequests } from "../src/branch-pull-requests";
+import { effectiveCut, readRunCommits } from "../src/run-commits";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
 
 const noSource = () => ({ kind: "refused" as const, reason: "unused", message: "unused" });
@@ -168,6 +169,34 @@ describe("recordCheckout", () => {
     await worktrees.upsert(key, { baseCommit: null });
     await h.recordCheckout!({ place: ["s-1"] }, { worktrees });
     expect(worktrees.all.get(key)!.commits).toBeNull();
+  });
+
+  // A row and a review that disagree on what a run made send a person to read
+  // commits nobody on the run wrote. Both count through one reader, from the
+  // base's tip now, so a run that merged the moved-on base owns none of it.
+  it("counts what the review counts after the run merged the moved-on base, given the run's base", async () => {
+    const h = host();
+    const worktrees = rows();
+    const place = await h.provision({ kind: "repo", repo, baseRef: "main" }, { place: ["s-1"], branch: "fsd/s-1", worktrees: { collection: worktrees, owner } });
+    const key = worktreeKey(h.hostId(), ["s-1"]);
+    writeFileSync(join(place.cwd, "own.txt"), "own");
+    git(place.cwd, "add", "-A");
+    git(place.cwd, "commit", "-q", "-m", "own");
+    upstream.commit("main", "a.txt", "a teammate's change");
+    upstream.commit("main", "b.txt", "another");
+    git(place.cwd, "fetch", "-q", upstream.url, "main");
+    git(place.cwd, "merge", "-q", "--no-edit", "FETCH_HEAD");
+
+    const tip = await h.baseTip!({ cwd: place.cwd, baseRef: "main" });
+    const review = await readRunCommits(place.cwd, "main", await effectiveCut(place.cwd, worktrees.all.get(key)!.baseCommit, tip ?? null));
+    const read = await h.recordCheckout!({ place: ["s-1"], baseRef: "main" }, { worktrees });
+
+    // Its own commit and its merge; the base's two are the base's.
+    expect(review).toMatchObject({ count: 2, verified: true });
+    expect(read).toMatchObject({ present: true, commits: review.count });
+    expect(worktrees.all.get(key)!.commits).toBe(2);
+    // Control: with no base named, the row counts from the cut, base commits and all.
+    expect((await h.recordCheckout!({ place: ["s-1"] }, { worktrees }))).toMatchObject({ commits: 4 });
   });
 
   it("marks the row lost when the directory is gone", async () => {

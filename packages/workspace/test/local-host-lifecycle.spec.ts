@@ -300,6 +300,7 @@ describe("list and remove", () => {
   });
 
   it("rejects a target that names no worktree of the host's", async () => {
-    await expect(host().remove!({ cwd: repo })).rejects.toThrow(/no worktree this host holds/);
+    // A listed repository's own checkout is refused by name instead (`live-checkout`).
+    await expect(host().remove!({ cwd: tempDir("elsewhere") })).rejects.toThrow(/no worktree this host holds/);
   });
 });
