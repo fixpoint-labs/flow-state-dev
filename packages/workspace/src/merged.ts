@@ -37,7 +37,7 @@ import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { repoOf } from "./land";
-import { fetchedFile, type ListedWorktree, type WorkspaceHost } from "./local-host";
+import { fetchedFile, type LeftBehind, type ListedWorktree, type WorkspaceHost } from "./local-host";
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
 import { pinFetchSettings } from "./repository";
@@ -415,6 +415,8 @@ export interface SweptWorktree {
   readonly reason: string;
   /** The proof, for a worktree that was judged. */
   readonly proof?: MergedProof;
+  /** For a removed worktree: what the host's removal hooks kept for it and could not take. */
+  readonly leftBehind?: readonly LeftBehind[];
 }
 
 /** What {@link removeMergedWorktrees} did. */
@@ -502,8 +504,8 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
       continue;
     }
     try {
-      await host.remove({ cwd: worktree.cwd }, { deleteBranch: false });
-      swept.push({ worktree, outcome: "removed", code: "proven", reason: provenBy(proof), proof });
+      const removed = await host.remove({ cwd: worktree.cwd }, { deleteBranch: false });
+      swept.push({ worktree, outcome: "removed", code: "proven", reason: provenBy(proof), proof, leftBehind: removed.leftBehind });
     } catch (error) {
       if (error instanceof WorkspaceRefusedError) keep(error.reason, `${provenBy(proof)}, but ${error.message}`, proof);
       else swept.push({ worktree, outcome: "failed", code: "remove-failed", reason: `${provenBy(proof)}, but removing it failed: ${(error as Error).message}`, proof });
