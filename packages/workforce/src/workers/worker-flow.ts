@@ -41,7 +41,16 @@ export interface WorkerFlowBuilder {
   readonly showSettings: readonly string[];
   /** Settings the flow no longer takes: a stored worker that set one reads without it, and a hire or an edit naming one is refused. */
   readonly retiredSettings: readonly string[];
+  /** What a hire on the flow writes for the settings it was given; `undefined` when it writes them as given. */
+  readonly settingsOnHire: SettingsOnHire | undefined;
 }
+
+/**
+ * What a hire on a worker flow writes for the settings it was given: the
+ * flow's own settings a hire implies, such as a coder hired on a harness
+ * locked to it. Checked against the flow's schema like any other settings.
+ */
+export type SettingsOnHire = (settings: Readonly<Record<string, unknown>>) => Record<string, unknown>;
 
 /**
  * Declare a worker flow built on its installation.
@@ -55,14 +64,21 @@ export interface WorkerFlowBuilder {
  *   role's piece on a flow that doesn't declare it. `showSettings` names the
  *   flow's settings a user may see on the roster. `retiredSettings` names
  *   settings it no longer takes: a stored worker that set one reads without
- *   it, and a hire or an edit naming one is refused. Whether its tasks need a
+ *   it, and a hire or an edit naming one is refused. `settingsOnHire` is what
+ *   a hire writes for the settings it was given. Whether its tasks need a
  *   project is its `work` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
  * @returns An entry for `createWorkerInstallation({ workerFlows })`, and for
  *   the `workerFlows` map `fsdev gen` writes.
  */
 export function workerFlow(
   build: (installation: WorkerInstallation) => unknown,
-  options: { standardOnly?: boolean; roles?: readonly WorkerRole[]; showSettings?: readonly string[]; retiredSettings?: readonly string[] } = {}
+  options: {
+    standardOnly?: boolean;
+    roles?: readonly WorkerRole[];
+    showSettings?: readonly string[];
+    retiredSettings?: readonly string[];
+    settingsOnHire?: SettingsOnHire;
+  } = {}
 ): WorkerFlowBuilder {
   // FIX-2894; BP-030: a removed option is refused by name, never ignored.
   if (Object.hasOwn(options, "needsProject")) throw needsProjectRemoved("workerFlow(...)");
@@ -72,7 +88,8 @@ export function workerFlow(
     standardOnly: options.standardOnly === true,
     roles: options.roles === undefined ? undefined : [...options.roles],
     showSettings: [...(options.showSettings ?? [])],
-    retiredSettings: [...(options.retiredSettings ?? [])]
+    retiredSettings: [...(options.retiredSettings ?? [])],
+    settingsOnHire: options.settingsOnHire
   };
 }
 

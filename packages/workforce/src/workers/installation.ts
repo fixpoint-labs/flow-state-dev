@@ -466,7 +466,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         standardOnly: entry.standardOnly,
         ...(entry.roles === undefined ? {} : { roles: entry.roles }),
         showSettings: entry.showSettings,
-        retiredSettings: entry.retiredSettings
+        retiredSettings: entry.retiredSettings,
+        ...(entry.settingsOnHire === undefined ? {} : { settingsOnHire: entry.settingsOnHire })
       };
       built.set(entry, flow);
     }

@@ -91,6 +91,18 @@ The EM's call while merging FIX-2274 into this PR ([#5802](https://github.com/fi
 | **Scope** | Only under the follow-up's own mode. A follow-up in another mode gets its own run, as before. The record must have been written by a task of the follow-up's chain, resolved through `followUpOf` the way the manager keys the run; a record naming any other task is never adopted. Only a record naming the follow-up itself is held to its incarnation |
 | **Costs** | For a continuing run, a follow-up's own fill is ignored: the harness, model and plan its filing resolved to |
 
+<a name="hire-lock"></a>
+## Amendment, 2026-11-30 · A coder hired on a harness locks to it
+
+The owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802), under "What's asked of you".
+
+| | |
+|---|---|
+| **Instead of** | Running a hired coder's tasks on the default harness, untold, until a person can pick one; or keeping the hired worker's `harness:` as the task's harness, which lets text a model reads route a coding task to a harness by naming the worker |
+| **Because** | Under D1 and D2 a task's harness is the server's to fill, so a task for a coder hired on Cursor carries the default. A hire on a named harness also writes `lock: { harness: <name> }` on the worker, through D3's lock, so a filing that would run elsewhere is refused at filing, naming the harness, and nobody gets a task run on another vendor without being told. A filing filled with the hired harness runs on it |
+| **Scope** | A hire on the coding flow that names a harness. A worker from a file, a fork, and an edit are unchanged. The flow says what a hire writes (`settingsOnHire` on its worker-flow entry), and the lock is D3's, checked at filing and at claim as before |
+| **Costs** | Until FIX-2879, a task for a hired coder runs only when it is filled with that coder's harness: from a coding run on it, or where it is the default. FIX-2879's *Code with* pick restores "runs on <harness>" for these coders |
+
 ## Decided, not asked
 
 - **One resolver, one reader.** The first claim writes the frozen settings and returns them
@@ -347,3 +359,6 @@ facts:* four `byHarness` routes and the `harness` action, by `grep` on `coder-fl
 - **Amendment: follow-up chains** (2026-11-29, the EM's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a follow-up
   continues its chain's run under FIX-2274, so it runs on the settings that run froze, under its
   own mode only ([the amendment](#follow-up-chain)).
+- **Amendment: lock on hire** (2026-11-30, the owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a coder hired on a
+  harness is locked to it, so a task that would run elsewhere is refused by name; FIX-2879's
+  *Code with* pick restores "runs on <harness>" for these coders ([the amendment](#hire-lock)).

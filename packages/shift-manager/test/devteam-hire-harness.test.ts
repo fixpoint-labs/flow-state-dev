@@ -4,9 +4,17 @@
  * Asked to "hire Cursor, a new engineer that runs on the Cursor harness", the
  * Shift Coordinator hires a worker on the one `coder` flow with
  * `settings: { harness: "cursor" }`. The hire must land, the user's roster
- * must say which harness the worker runs, and a task filed for it must run on
- * that harness, never the Lab's default coder. A harness the Lab doesn't run
- * is refused at hire, naming the ones it does.
+ * must say which harness the worker runs, and the hire locks the worker to it
+ * (`lock: { harness: "cursor" }`).
+ *
+ * Why the lock: a task's harness is the server's to fill, never the worker's,
+ * since which worker a task goes to is a model's choice and text it reads can
+ * steer it. So a task for a worker hired on Cursor carries the Lab's default
+ * harness. Unlocked, it would quietly run on another vendor than the user
+ * hired; locked, a filing that would run elsewhere is refused, naming the
+ * harness, and the user is told. A filing filled with the hired harness runs
+ * on it. A harness the Lab doesn't run is refused at hire, naming the ones it
+ * does.
  *
  * Each harness here is a stub that answers with its own name, so which one
  * ran a task is read off the task's answer and each stub's own run log. The
@@ -87,14 +95,14 @@ function scripted(calls: Array<ToolCall | typeof END_TURN>, outputs: unknown[]):
 /** A stub that answers with the harness it stands in for. */
 const answering = (name: string) => harnessStub({ finalMessage: `ran on ${name}` });
 
-/** A Lab whose default coder is `stubs.stub`, and which runs each other stub under its name. */
-async function open(model: ModelResolver, stubs: Record<string, HarnessStub>) {
+/** A Lab whose default coder is `stubs[defaultHarness]`, and which runs each other stub under its name. */
+async function open(model: ModelResolver, stubs: Record<string, HarnessStub>, defaultHarness: string = DEFAULT) {
   const remote = createBareRemote("hire-harness", { seed: { "README.md": "storefront\n" } });
   opened = await openLab({
     modelResolver: model,
     stores: inMemoryStores(),
     harnesses: [DEFAULT, ...NAMED].map((name) => readyHarness(stubs[name]!.slot, name)),
-    defaultHarness: DEFAULT,
+    defaultHarness,
     runTimeoutMs: 30_000,
     workspace: { root: mkdtempSync(join(tmpdir(), "devteam-hire-harness-")), remotes: { allow: ["file"] } },
     coderWorkerId: "eng.coder",
@@ -141,36 +149,49 @@ async function settled(lab: Lab, sessionId: string): Promise<Record<string, any>
 }
 
 describe("hiring a coder on a harness (FIX-2486)", () => {
+  /** What "Hire <name>, a new engineer that runs on the <name> harness" comes to, then a task for it. */
+  const hireThenFile = (name: string, worker: string) => [
+    { toolName: "hire", args: { id: worker, flow: "coder", description: `An engineer on ${name}.`, settings: { ...BRIEF, harness: name } } },
+    { toolName: "addDelegate", args: { worker } },
+    END_TURN,
+    { toolName: "createTask", args: { goal: "Which file renders the cart badge?", assignee: worker, input: { project: STOREFRONT } } },
+  ];
+
   for (const name of NAMED) {
-    it(`hires a worker on the coder flow with harness ${name}, shows it on the roster, and runs its task on ${name}`, async () => {
+    it(`locks a worker hired on ${name} to it, and refuses by name a task that would run elsewhere`, async () => {
       const stubs = Object.fromEntries([DEFAULT, ...NAMED].map((n) => [n, answering(n)]));
       const outputs: unknown[] = [];
       const worker = `${name.replace("-", "")}-engineer`;
-      const { lab, workforce } = await open(
-        scripted(
-          [
-            // What "Hire Cursor, a new engineer that runs on the Cursor harness" comes to.
-            { toolName: "hire", args: { id: worker, flow: "coder", description: `An engineer on ${name}.`, settings: { ...BRIEF, harness: name } } },
-            { toolName: "addDelegate", args: { worker } },
-            END_TURN,
-            { toolName: "createTask", args: { goal: "Which file renders the cart badge?", assignee: worker, input: { project: STOREFRONT } } },
-          ],
-          outputs,
-        ),
-        stubs,
-      );
+      const { lab, workforce } = await open(scripted(hireThenFile(name, worker), outputs), stubs);
 
       const id = await conversation(lab);
       expect((await act(lab, id, "respond", { message: `Hire ${name}, a new engineer that runs on the ${name} harness` })).error).toBeUndefined();
 
-      // The hire landed on the coder flow, and the roster says which harness the worker runs.
+      // The hire landed on the coder flow, the roster says which harness the worker runs, and the hire locked it there.
       const entry = (await workforce.roster()).find((e) => e.id === worker);
       expect(entry, `the hire's tool output: ${outputs.at(-1)}`).toMatchObject({ flow: "coder", standard: false, settings: { harness: name } });
+      const hired = Object.entries(await lab.stored("user", "workforce/workers/")).find(([key]) => key.endsWith(`/${worker}`))?.[1] as { settings?: Record<string, unknown> } | undefined;
+      expect(hired?.settings, JSON.stringify(hired)).toMatchObject({ harness: name, lock: { harness: name } });
 
-      // Its task runs on that harness, and on no other.
+      // A task for it carries the Lab's default harness: refused at filing, naming both, and nothing runs anywhere.
+      expect((await act(lab, id, "respond", { message: `have ${worker} find the cart badge` })).error).toBeUndefined();
+      expect(String(outputs.at(-1))).toContain(`always runs with harness ${name}; this task asked for ${DEFAULT}.`);
+      expect((Object.values(await lab.stored("user", "tasks/")) as Array<Record<string, any>>).filter((task) => task.assignee === worker)).toEqual([]);
+      for (const stub of [DEFAULT, ...NAMED]) expect(stubs[stub]!.runs, stub).toHaveLength(0);
+    }, 120_000);
+
+    it(`runs a task for a worker hired on ${name} on it, when the task is filled with ${name}`, async () => {
+      const stubs = Object.fromEntries([DEFAULT, ...NAMED].map((n) => [n, answering(n)]));
+      const outputs: unknown[] = [];
+      const worker = `${name.replace("-", "")}-engineer`;
+      // A Lab whose default is the hired harness, so the server fills a task for it with that one.
+      const { lab } = await open(scripted(hireThenFile(name, worker), outputs), stubs, name);
+
+      const id = await conversation(lab);
+      expect((await act(lab, id, "respond", { message: `Hire ${name}, a new engineer that runs on the ${name} harness` })).error).toBeUndefined();
       expect((await act(lab, id, "respond", { message: `have ${worker} find the cart badge` })).error).toBeUndefined();
       const task = await settled(lab, id);
-      expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");
+      expect(task.status, JSON.stringify(task.lastError ?? task.error ?? outputs.at(-1) ?? null)).toBe("completed");
       expect(task.assignee).toBe(worker);
       expect(task.output?.answer).toBe(`ran on ${name}`);
       expect(stubs[name]!.runs).toHaveLength(1);

@@ -183,13 +183,16 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
     throw new Error(`"${input.id}" is a standard worker, which nobody can hire over. Fork it to get a worker of your own.`);
   }
   refuseUnsafe(input.id, input, input.settings?.model, checks);
+  const flow = input.flow ?? AGENT_FLOW;
+  // What the flow writes for the settings a hire was given, checked below as any settings are.
+  const onHire = installation.workerFlows()[flow]?.settingsOnHire;
   const worker = workerResourceStateSchema.parse({
-    flow: input.flow ?? AGENT_FLOW,
+    flow,
     name: textOrNull(input.name),
     description: input.description,
     instructions: textOrNull(input.instructions),
     skills: input.skills,
-    settings: input.settings
+    settings: onHire === undefined ? input.settings : onHire(input.settings ?? {})
   });
   refuseRetired(installation, input.id, worker.flow, input.settings);
   refuseProblems(installation, input.id, worker);
