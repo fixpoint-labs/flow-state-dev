@@ -1715,9 +1715,15 @@ importers:
 
   packages/fsdev:
     dependencies:
+      '@flow-state-dev/claude-code':
+        specifier: workspace:*
+        version: link:../claude-code
       '@flow-state-dev/core':
         specifier: workspace:*
         version: link:../core
+      '@flow-state-dev/cursor':
+        specifier: workspace:*
+        version: link:../cursor
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine

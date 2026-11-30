@@ -126,6 +126,7 @@ export type { RunChanges, RunCommits, RunDiff, RunDiffFile, RunDiffOptions, RunF
 export { buildPreview, previewStatus } from "./preview";
 export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {
+  LeftBehind,
   ListedWorktree,
   LocalWorkspaceHostOptions,
   PlaceOrigin,
@@ -137,6 +138,7 @@ export type {
   RepositoryCheckResult,
   WorkspaceHost,
   WorkspacePlace,
+  WorktreeRemovalHook,
 } from "./local-host";
 export { SOURCE_READ_FRESH_MS, SOURCE_READ_LIMITS } from "./source-read";
 export type { GrepDialect, SourceReadAt, SourceReadCut, SourceReadRequest, SourceReadResult } from "./source-read";
