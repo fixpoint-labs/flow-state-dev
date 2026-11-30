@@ -152,10 +152,16 @@ export function BlockNodeDetail({ node }: { node: TraceNode }) {
 
       {/* Input — the value the block was invoked with. For tool-invoked
           blocks this is the same as `toolCall.arguments`; for normally-invoked
-          blocks it is whatever the upstream produced. */}
-      {traceItem?.input?.source?.kind === "inline" && traceItem.input.source.value !== undefined && (
-        <CollapsibleSection title="Input" defaultOpen={traceItem.status === "failed"}>
-          <JsonViewer data={traceItem.input.source.value} />
+          blocks it is whatever the upstream produced. A step inside a
+          sequencer records a ref to the previous step, which resolves here.
+          Open for evaluators: the input is what the questions were asked of. */}
+      {traceItem?.input?.source !== undefined &&
+        !(traceItem.input.source.kind === "inline" && traceItem.input.source.value === undefined) && (
+        <CollapsibleSection
+          title="Input"
+          defaultOpen={traceItem.status === "failed" || traceItem.evaluator !== undefined}
+        >
+          <BlockValueView value={traceItem.input.source} />
         </CollapsibleSection>
       )}
 
