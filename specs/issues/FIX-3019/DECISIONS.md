@@ -114,6 +114,12 @@ the answer last.
   Teammates' drifted `message-response` is replaced by the registry copy.
 - **Each PR reports its net app source lines**, registry copies excluded. Consolidation must
   shrink app code.
+- **The review's foot is a slot, empty here.** `RunReportView` draws the report only; it draws no
+  Accept, landing or cancel actions. Full density takes an optional `footer` slot that the review
+  popup fills with today's `ReviewFooter` unchanged. FIX-3023 reshapes that foot and fills the slot.
+- **Counts build on FIX-3018.** This spec draws no Files or commits counts of its own; the review
+  popup keeps today's Files and commits, read on FIX-3018's base (PR #5963), which lands first.
+- **Build order (Jake, 2026-11-30):** FIX-3018 first, then this, then FIX-3023.
 - **Three PRs, on top of #5937 once it merges:** harness-manager (the reader, `report`, the fills,
   a changeset), then the registry (`run-report`, `compact`, `review-hold`), then Teammates (the four
   surfaces, feed scoping, the type scale, re-copies). The split is the implementer's to adjust.

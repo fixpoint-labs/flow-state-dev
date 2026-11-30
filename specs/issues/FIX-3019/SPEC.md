@@ -121,6 +121,9 @@ The two readers fill `report` for an old record, so no app ever parses an answer
 - The review popup's verdict card, check lines with Request fix, notes with Follow-up, Files,
   commits, the original request and the "How it got there" fold.
 - #5937's recorded `checks` on the output and the board's detail.
+- The review popup's foot (Accept, landing, Request changes): `RunReportView` leaves it as an
+  empty slot, filled by today's `ReviewFooter` until FIX-3023 reshapes it.
+- Files and commits counts, which FIX-3018 corrects first.
 - An app that draws a review stop without passing its review (Kitchen Sink's and Shift Manager's
   `SuspensionCard`) keeps drawing the prompt.
 
@@ -174,4 +177,4 @@ line each), and [Q2](DECISIONS.md#q2), result first for every ended task (rec: y
 to weigh. Merging this spec accepts the recommendations.
 
 Feature · `harness-manager` + `ui` registry + `labs/teammates` (re-copies in three apps) · medium
-· no epic · three PRs, on top of #5937
+· no epic · three PRs, after FIX-3018 (#5963) and #5937 merge; FIX-3023 builds on it
