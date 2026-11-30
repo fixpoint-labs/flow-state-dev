@@ -19,6 +19,11 @@
  * under the root, each repository a host on this root listed (from the fetch
  * pins it kept there), and any `--repo`.
  *
+ * `--serve <dir> --name <name>` starts, in the worktree at that directory, the
+ * process a host on the root declared under that name (`startProcess`): the
+ * host's, so it outlives this command, on a free port with its log. `--stop`
+ * ends it. The listing shows each worktree's processes, port and log.
+ *
  * `--preview` builds the preview instead (`buildPreview`): the primary
  * checkout of the repository this runs in moves to `preview/<user>`, every
  * in-flight branch merged in, and each one left out is named with its reason.
@@ -36,11 +41,13 @@ import { cursorStateRemover } from "@flow-state-dev/cursor";
 import {
   buildPreview,
   checkCommandsFrom,
+  declaredProcesses,
   localWorkspaceHost,
   mergeTarget,
   previewStatus,
   removeMergedWorktrees,
   WorkspaceRefusedError,
+  type HostProcess,
   type ListedWorktree,
   type PreviewBoot,
   type PreviewOptions,
@@ -64,6 +71,12 @@ export interface WorktreesCommandOptions {
   deleteBranch?: boolean;
   /** With `deleteBranch`, delete a branch holding the only copy of a commit. */
   force?: boolean;
+  /** Start the process `name` declares in the worktree at this directory. */
+  serve?: string;
+  /** Stop the process `name` in the worktree at this directory. */
+  stop?: string;
+  /** With `serve` or `stop`: the process's declared name. */
+  name?: string;
   /** Print the listing as JSON. */
   json?: boolean;
   /** Remove every worktree whose work has merged, keeping its branch. */
@@ -107,15 +120,20 @@ function pinnedRepositories(root: string): string[] {
   return repos;
 }
 
-/** One line per worktree: dirty mark, branch, directory. */
-function formatWorktrees(listed: readonly ListedWorktree[]): string {
+/** One line per worktree (dirty mark, branch, directory), then one per process running in it. */
+function formatWorktrees(listed: readonly ListedWorktree[], running: readonly HostProcess[]): string {
   if (listed.length === 0) return "No worktrees.";
   return listed
-    .map((entry) => {
+    .flatMap((entry) => {
       const mark = entry.dirty === null ? "gone " : entry.dirty ? "dirty" : "clean";
-      return `${mark}  ${entry.branch ?? "(detached)"}  ${entry.cwd}`;
+      return [`${mark}  ${entry.branch ?? "(detached)"}  ${entry.cwd}`, ...running.filter((one) => one.cwd === entry.cwd).map(formatProcess)];
     })
     .join("\n");
+}
+
+/** A process, indented under its worktree: its name, port and log. */
+function formatProcess(running: HostProcess): string {
+  return `  ${running.name}  ${running.port === null ? "no port" : `port ${running.port}`}  log ${running.log}`;
 }
 
 /** One line per worktree the sweep judged, then what it judged against and how many GitHub wasn't asked about. */
@@ -223,6 +241,7 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
     console.error(`${root} does not exist.`);
     return EXIT_INVALID_ARGS;
   }
+  const declared = declaredProcesses(root);
   const host = localWorkspaceHost({
     root,
     remotes: { allow: [] },
@@ -234,9 +253,15 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       ]),
     ],
     source: () => ({ kind: "refused", reason: "listing-only", message: "fsdev worktrees provisions nothing." }),
+    // What an app's host on this root declared, so --serve starts one by its name.
+    ...(Object.keys(declared).length === 0 ? {} : { processes: declared }),
     // A removal takes what Cursor and Claude Code kept for the path, under this account's home, as their runs do by default.
     onRemoved: [cursorStateRemover(), claudeCodeStateRemover()],
   });
+  if ((options.serve !== undefined || options.stop !== undefined) && options.name === undefined) {
+    console.error("--serve and --stop name the process with --name.");
+    return EXIT_INVALID_ARGS;
+  }
   if (options.removeMerged === true && (options.remove !== undefined || options.deleteBranch === true || options.force === true)) {
     console.error("--remove-merged removes by proof and always keeps branches: it takes no --remove, --delete-branch or --force.");
     return EXIT_INVALID_ARGS;
@@ -298,8 +323,23 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       for (const left of removed.leftBehind) console.log(`left behind  ${left.path}  ${left.reason}`);
       return EXIT_SUCCESS;
     }
+    if (options.serve !== undefined) {
+      const running = await host.startProcess!({ cwd: options.serve }, options.name!);
+      console.log(`Running ${running.name} in ${running.cwd}, ${running.port === null ? "no port" : `port ${running.port}`}, log ${running.log}.`);
+      return EXIT_SUCCESS;
+    }
+    if (options.stop !== undefined) {
+      const stopped = await host.stopProcess!({ cwd: options.stop }, options.name!);
+      console.log(stopped ? `Stopped ${options.name} in ${options.stop}.` : `No ${options.name} runs in ${options.stop}.`);
+      return EXIT_SUCCESS;
+    }
     const listed = await host.list!();
-    console.log(options.json === true ? JSON.stringify(listed, null, 2) : formatWorktrees(listed));
+    const running = await host.processes!();
+    console.log(
+      options.json === true
+        ? JSON.stringify(listed.map((entry) => ({ ...entry, processes: running.filter((one) => one.cwd === entry.cwd) })), null, 2)
+        : formatWorktrees(listed, running),
+    );
     return EXIT_SUCCESS;
   } catch (error) {
     console.error(error instanceof WorkspaceRefusedError ? `Refused (${error.reason}): ${error.message}` : String((error as Error).message ?? error));
@@ -311,7 +351,7 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
 export function registerWorktreesCommand(program: Command): void {
   program
     .command("worktrees")
-    .description("List the worktrees a workspace host made for coding runs, remove one, remove those whose work merged, or build the preview of them all")
+    .description("List the worktrees a workspace host made for coding runs and what runs in them, start or stop a process in one, remove one, remove those whose work merged, or build the preview of them all")
     .argument("<root>", "The workspace host's root directory")
     .option("--repo <path...>", "Repositories on this machine to ask, beside those the root's pins name")
     .option("--remove <dir>", "Remove the worktree at this directory")
@@ -320,6 +360,9 @@ export function registerWorktreesCommand(program: Command): void {
     .option("--remove-merged", "Remove every worktree whose work merged (a merged pull request or a merge commit), keeping its branch")
     .option("--dry-run", "With --remove-merged, say what would be removed and remove nothing")
     .option("--gh <path>", "The gh to ask GitHub with, for --remove-merged and --preview (default: gh on PATH)")
+    .option("--serve <dir>", "Start the process --name names (one a host on the root declared) in the worktree at this directory")
+    .option("--stop <dir>", "Stop the process --name names in the worktree at this directory")
+    .option("--name <name>", "With --serve or --stop, the process's declared name")
     .option("--json", "Print the listing, or the sweep, as JSON")
     .option("--preview", "Build the preview: the primary checkout on preview/<user>, every in-flight branch merged")
     .option("--status", "With --preview, report the last build against the branches now, and change nothing")

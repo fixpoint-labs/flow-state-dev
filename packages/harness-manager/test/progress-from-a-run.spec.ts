@@ -8,10 +8,11 @@
  * `progress-note.spec.ts`; here a burst lands inside the first window.
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
-import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
+import { acquireLock, localRepoWorkspaceHost, releaseLock, worktreeLockPath, type LockLease } from "@flow-state-dev/workspace";
+import { spawnSync } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
 import { heard } from "./heard";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -76,7 +77,7 @@ function stubHarness(script: Script, started: () => void, reported: () => void) 
     }) as unknown as HarnessBlock;
 }
 
-function host(script: Script) {
+function host(script: Script, options: { instructions?: (run: { workspacePath: string }) => Promise<void> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-progress-"));
   dirs.push(dir);
   const sourceRepo = join(dir, "repo");
@@ -92,7 +93,14 @@ function host(script: Script) {
     boardCollectionId: BOARD_ID,
     boardCollection: ledger,
     tenant: undefined,
-    mode: { name: PHASE, instructions: async (run) => `Work on ${run.issue}.`, doneWhen: { check: async () => true } },
+    mode: {
+      name: PHASE,
+      instructions: async (run) => {
+        await options.instructions?.(run);
+        return `Work on ${run.issue}.`;
+      },
+      doneWhen: { check: async () => true },
+    },
     workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
@@ -234,4 +242,56 @@ describe("a running coding task says how it's doing", () => {
       await h.dispose();
     }
   }, 60_000);
+});
+
+// FIX-2995.
+describe("a run whose worktree another holder's lock still names", () => {
+  it("takes over at once a lock whose process has exited, as a stopped server leaves one", async () => {
+    // The lock is fresh, so only knowing its process is gone frees it: the
+    // stale window here is minutes, past this test's own timeout.
+    const h = host(
+      { activity: [] },
+      {
+        instructions: async (run) => {
+          const left = await acquireLock(worktreeLockPath(run.workspacePath), undefined, { owner: "FIX-1--implement#1" });
+          const record = JSON.parse(readFileSync(left.path, "utf8")) as Record<string, unknown>;
+          releaseLock(left);
+          writeFileSync(left.path, JSON.stringify({ ...record, pid: spawnSync(process.execPath, ["-e", ""]).pid }));
+        },
+      },
+    );
+    try {
+      await h.act("seed");
+      await h.act("drain");
+      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      expect(done.status).toBe("completed");
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  it("says whose lock it waits on while a live holder has the worktree, then goes on once it is free", async () => {
+    let holder: LockLease | undefined;
+    const h = host(
+      { activity: [] },
+      {
+        instructions: async (run) => {
+          holder = await acquireLock(worktreeLockPath(run.workspacePath), undefined, { owner: "FIX-1--implement#1" });
+          if (holder.timer !== undefined) clearInterval(holder.timer);
+        },
+      },
+    );
+    try {
+      await h.act("seed");
+      void h.act("drain");
+      const waiting = await h.until((t) => t.statusNote?.startsWith("Waiting for the worktree") === true, "the wait note");
+      expect(waiting).toMatchObject({ status: "in_progress", statusNote: "Waiting for the worktree, held by FIX-1--implement#1" });
+      releaseLock(holder!);
+      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      expect(done.statusNote).toBe("Checking the work…");
+    } finally {
+      if (holder !== undefined) releaseLock(holder);
+      await h.dispose();
+    }
+  }, 30_000);
 });

@@ -1,0 +1,20 @@
+/**
+ * `@flow-state-dev/workspace/internal` — what only FSD's own packages read.
+ *
+ * Not for apps. Published, so a sibling package's installed tarball resolves
+ * it, but outside semver: a name here can change between minors, and the
+ * packages that read it (tools) move with it under exact pins. A name an app,
+ * example, lab or docs page imports belongs on the root instead; the export
+ * check's import census holds that line.
+ *
+ * @internal
+ */
+
+// The group probe local bash uses to forget emptied groups.
+export { signalProcessGroup } from "./process-group";
+
+// Git in a run's checkout that runs none of the checkout's commands, and the
+// working-tree read beside it: harness-manager's run-end check reads both.
+// The limits are exported so tests can lower them.
+export { checkoutGit } from "./safe-git";
+export { MAX_COPIED_BYTES, WORKING_TREE_LIMITS, workingTreeChanged } from "./working-tree";
