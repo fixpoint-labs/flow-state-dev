@@ -48,7 +48,7 @@ function renderTraceTab() {
       <SelectionProvider>
         <TraceView requestGroups={groups} />
         <aside data-testid="rail">
-          <ItemDetail blockDetailInline />
+          <ItemDetail detailInline />
         </aside>
       </SelectionProvider>
     </DebugProvider>,
@@ -158,5 +158,132 @@ describe("Rail block panel outside the Trace tab", () => {
       </SelectionProvider>,
     );
     expect(screen.getByText("steer-next")).toBeInTheDocument();
+  });
+});
+
+// A coding harness (Cursor, Codex, Claude Code) runs as a handler and streams
+// its work as item rows under that block: tool calls, reasoning. Those rows
+// open their detail under the row too, like a block's, so reading a harness
+// run never sends the eye to the rail.
+const harnessProvenance = { blockName: "cursor-agent", blockInstanceId: "inst-cursor-agent", phase: "main" };
+const harnessGroups = [
+  group([
+    blockTrace("cursor-agent"),
+    {
+      id: "item-tool",
+      type: "tool_output",
+      status: "completed",
+      requestId: "req-1",
+      itemIndex: 1,
+      ts: 2,
+      provenance: harnessProvenance,
+      blockName: "cursor-agent",
+      toolCall: { name: "read_file", callId: "call-1", arguments: '{"path":"src/app.ts"}', generatorBlock: "cursor-agent" },
+      output: "export const app = 1;",
+    },
+    {
+      id: "item-reasoning",
+      type: "reasoning",
+      status: "completed",
+      requestId: "req-1",
+      itemIndex: 2,
+      ts: 3,
+      provenance: harnessProvenance,
+      summary: [{ type: "reasoning_text", text: "The entry point exports app." }],
+    },
+  ] as unknown as BlockTraceItem[]),
+];
+
+function renderHarnessTraceTab() {
+  return render(
+    <DebugProvider>
+      <SelectionProvider>
+        <TraceView requestGroups={harnessGroups} />
+        <aside data-testid="rail">
+          <ItemDetail detailInline />
+        </aside>
+      </SelectionProvider>
+    </DebugProvider>,
+  );
+}
+
+/** The item row whose preview contains `text`. */
+function itemToggle(text: string | RegExp): HTMLElement {
+  const toggle = screen.getAllByText(text)
+    .map((el) => el.closest("[aria-expanded]"))
+    .find((el): el is HTMLElement => el instanceof HTMLElement);
+  if (!toggle) throw new Error(`no item toggle for ${String(text)}`);
+  return toggle;
+}
+
+describe("Trace tab — a harness item row expands under its row", () => {
+  it("opens a tool call's detail directly beneath its row, not in the rail, and closes on a second click", () => {
+    renderHarnessTraceTab();
+    fireEvent.click(screen.getByText("respond"));
+
+    // What was seen: clicking the row filled the rail, off-screen below the
+    // session's resources, and nothing opened under the row.
+    fireEvent.click(screen.getByText(/read_file\(/));
+    const rail = screen.getByTestId("rail");
+    expect(within(rail).queryByText("call-1")).toBeNull();
+    expect(within(rail).queryByTitle("Copy raw JSON")).toBeNull();
+
+    const toggle = itemToggle(/read_file\(/);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const detail = detailOf(toggle);
+    expect(detail).not.toBeNull();
+    expect(toggle.nextElementSibling).toBe(detail);
+    expect(within(detail!).getByText("call-1")).toBeInTheDocument();
+    expect(within(detail!).getByTitle("Copy raw JSON")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(detailOf(toggle)).toBeNull();
+  });
+
+  it("keeps one detail open at a time across item and block rows", () => {
+    renderHarnessTraceTab();
+    fireEvent.click(screen.getByText("respond"));
+    fireEvent.click(itemToggle(/read_file\(/));
+    fireEvent.click(itemToggle("The entry point exports app."));
+
+    expect(itemToggle(/read_file\(/)).toHaveAttribute("aria-expanded", "false");
+    const reasoning = itemToggle("The entry point exports app.");
+    expect(reasoning).toHaveAttribute("aria-expanded", "true");
+    expect(within(detailOf(reasoning)!).getByText("The entry point exports app.")).toBeInTheDocument();
+
+    fireEvent.click(toggleFor("cursor-agent"));
+    expect(itemToggle("The entry point exports app.")).toHaveAttribute("aria-expanded", "false");
+    expect(toggleFor("cursor-agent")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("toggles from the keyboard with Enter and Space", () => {
+    renderHarnessTraceTab();
+    fireEvent.click(screen.getByText("respond"));
+    const toggle = itemToggle(/read_file\(/);
+
+    fireEvent.keyDown(toggle, { key: "Enter" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(toggle, { key: " " });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+function SelectItemAndShow({ item }: { item: Parameters<ReturnType<typeof useSelection>["selectItem"]>[1] }) {
+  const { selectItem } = useSelection();
+  useEffect(() => selectItem(item.id, item), [item, selectItem]);
+  return <ItemDetail />;
+}
+
+describe("Rail item panel outside the Trace tab", () => {
+  it("still shows an item selected from the Stream", () => {
+    const item = harnessGroups[0].items[1] as unknown as Parameters<typeof SelectItemAndShow>[0]["item"];
+    render(
+      <SelectionProvider>
+        <SelectItemAndShow item={item} />
+      </SelectionProvider>,
+    );
+    expect(screen.getByText("call-1")).toBeInTheDocument();
   });
 });
