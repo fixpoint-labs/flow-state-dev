@@ -2631,7 +2631,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       if (tip !== undefined || target.baseRef !== "HEAD") return tip;
       // A base named only as `HEAD` is whichever branch the repository is on now, which someone can switch mid-run, and
       // the branch it was on at the cut may be local-only (a preview branch): read it as the remote's default branch
-      // instead, the one a pull request from the run's branch goes to.
+      // instead, where a pull request from the run's branch is usually opened. A read that would hide a change landing
+      // onto the cut's branch still makes keeps the cut (`effectiveCut`).
       const pins = fetchPins.get(repo);
       let base = defaultBranches.get(repo);
       if (base === undefined && pins !== undefined) {

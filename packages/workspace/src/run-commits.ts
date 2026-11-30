@@ -76,7 +76,9 @@ export async function headCommit(cwd: string): Promise<string | null> {
  * request doesn't. One that never merged the base keeps its cut, so its read
  * is still only what it made. A tip that already has `cwd`'s HEAD in its
  * history, one that shares none of it, one git can't read in `cwd`, or none
- * leaves the cut. A commit read passes the cut too (`readRunCommits`'s
+ * leaves the cut, and so does a tip whose read would leave out a change to a
+ * file the cut's own commits or the run's touched (`hidesWork`): a read
+ * over-reports, never hides. A commit read passes the cut too (`readRunCommits`'s
  * `cut`), so a tip can only ever take commits out of it, never add any.
  * `null` for a record with no cut: the reads fall back to the base's named
  * copies, as {@link readRunCommits} says.
@@ -89,10 +91,31 @@ export async function effectiveCut(cwd: string, cut: string | null, tip: string 
     if (await isAncestor(cwd, cut, tip)) return tip;
     // A tip with no history in common (an unrelated or rewritten base) is no evidence of what the run didn't make.
     const met = (await git(cwd, ["merge-base", "HEAD", tip])).trim();
-    return met === "" || (await isAncestor(cwd, met, cut)) ? cut : tip;
+    if (met === "" || (await isAncestor(cwd, met, cut))) return cut;
+    return (await hidesWork(cwd, cut, tip, met)) ? cut : tip;
   } catch {
     return cut;
   }
+}
+
+/**
+ * Whether reading from `met` (where HEAD and a tip that doesn't hold the cut
+ * last met) would leave out a change landing would still make: a path HEAD
+ * changed since the cut that the read from `met` doesn't list, and that a
+ * commit the cut had and the tip didn't, or one of the run's own, touched. A
+ * run that wrote the base's bytes back over such a change would otherwise drop
+ * it from its review and its judge's diff, while a merge onto the cut's branch
+ * still applies it. A path only the base changed (the merge brought it) is the
+ * base's, and is left out as the pull request leaves it out.
+ */
+async function hidesWork(cwd: string, cut: string, tip: string, met: string): Promise<boolean> {
+  const shown = new Set(await committedPaths(cwd, met, "HEAD"));
+  const hidden = (await committedPaths(cwd, cut, "HEAD")).filter((path) => !shown.has(path));
+  if (hidden.length === 0) return false;
+  // Merges are left out: a merge of the base touches what the base changed, which is the base's.
+  const touched = async (...range: string[]) => pathsOf(await git(cwd, ["log", "--no-merges", "--no-renames", "--name-only", "-z", "--format=", ...range]));
+  const own = new Set([...(await touched(cut, "--not", tip)), ...(await touched("HEAD", "--not", cut, tip))]);
+  return hidden.some((path) => own.has(path));
 }
 
 /**
