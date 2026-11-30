@@ -22,3 +22,13 @@ export function derivedTitle(goal: string): string | undefined {
   if (first.length === 0) return undefined;
   return first.length <= DERIVED_TITLE_MAX_LENGTH ? first : `${first.slice(0, DERIVED_TITLE_MAX_LENGTH - 1)}…`;
 }
+
+/**
+ * The title a task's filer chose, or `undefined` when it has none or the board
+ * derived it: a derived title only repeats the goal's first sentence, so a
+ * reader that shows the goal beside it, or names something after a chosen
+ * title, skips it.
+ */
+export function chosenTitle(task: { readonly goal: string; readonly title?: string | undefined }): string | undefined {
+  return task.title === undefined || task.title === derivedTitle(task.goal) ? undefined : task.title;
+}

@@ -7,7 +7,7 @@
  * the board, on both backings, covers every filing path at once.
  */
 import { describe, expect, it } from "vitest";
-import { DERIVED_TITLE_MAX_LENGTH, derivedTitle, type TaskCollectionRef } from "../../src/tasks";
+import { chosenTitle, DERIVED_TITLE_MAX_LENGTH, derivedTitle, type TaskCollectionRef } from "../../src/tasks";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createStateBackedTaskCollection } from "../../src/tasks/collection/state-backed";
 import { createFakeResourceCollection, createFakeSequencerState } from "../helpers";
@@ -37,6 +37,15 @@ describe("derivedTitle", () => {
 
   it("gives no title for a goal with no text", () => {
     expect(derivedTitle("  \n ")).toBeUndefined();
+  });
+});
+
+describe("chosenTitle", () => {
+  // A reader that shows the goal beside the title, or names a branch after it, must not repeat the goal's first sentence.
+  it("answers a title the filer chose, and nothing for a derived one or none", () => {
+    expect(chosenTitle({ goal: BRIEF, title: "Refund reply" })).toBe("Refund reply");
+    expect(chosenTitle({ goal: BRIEF, title: derivedTitle(BRIEF) })).toBeUndefined();
+    expect(chosenTitle({ goal: BRIEF })).toBeUndefined();
   });
 });
 

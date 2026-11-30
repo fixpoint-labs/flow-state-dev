@@ -162,7 +162,8 @@ describe("createSeedTasksFromPlan", () => {
 
     expect(result.error).toBeNull();
     const changes = taskChanges(result.items);
-    expect(changes[0]?.value?.task?.title).toBeUndefined();
+    // A null title is no title: the board derives one from the goal, never the string "null".
+    expect(changes[0]?.value?.task?.title).toBe("A");
     expect(changes[0]?.value?.task?.context).toBeUndefined();
   });
 
