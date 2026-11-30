@@ -28,9 +28,18 @@
  *   closed here.
  * - **A permanent read failure is raised, not spun on.** Only a lock that
  *   vanished between the failed create and the read is retried at once.
+ * - **A holder whose process is gone is dead at once**, without waiting out
+ *   `staleAfterMs`. The lock names its process by host, pid namespace, pid and
+ *   that pid's start time; a pid is judged only where it means the same
+ *   process (the host and pid namespace that wrote it), and only a pid that is
+ *   gone, or now names a process started at another time (pids are reused),
+ *   counts as dead. Anything it can't judge (another host or namespace, a lock
+ *   in the old shape, no `ps`) falls back to the age rule.
  */
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { GIT_TIMEOUT_MS } from "./exec";
 
@@ -64,6 +73,26 @@ export interface AcquireOptions {
   signal?: AbortSignal;
   /** What the lock guards, for the error a waiter gives up with. Defaults to the lock's path. */
   what?: string;
+  /**
+   * Called once, the first time the lock is found held by a live holder, with
+   * what the lock file says about that holder — so a caller can say what it
+   * is waiting on. Never called when the lock is free or its holder is dead.
+   */
+  onHeld?: (holder: LockHolder) => void;
+}
+
+/** What a lock file says about who holds it. Every field is absent on a lock that didn't write it. */
+export interface LockHolder {
+  owner?: string;
+  pid?: number;
+  /** The host the holder ran on. */
+  host?: string;
+  /** The holder's pid namespace (Linux's `/proc/self/ns/pid`); absent where there is none to read. */
+  pidNamespace?: string;
+  /** When the holder's process started, as `ps` reports it. */
+  started?: string;
+  /** When the lock was taken, in ms. */
+  at?: number;
 }
 
 /**
@@ -120,7 +149,7 @@ export async function acquireLock(
   bounds: LockBounds = HOST_LOCK_BOUNDS,
   options: AcquireOptions = {},
 ): Promise<LockLease> {
-  const { now = Date.now, signal, owner } = options;
+  const { now = Date.now, signal, owner, onHeld } = options;
   const what = options.what ?? `the lock at ${path}`;
   const stopIfCancelled = (): void => {
     if (signal?.aborted !== true) return;
@@ -132,15 +161,20 @@ export async function acquireLock(
   stopIfCancelled();
   mkdirSync(dirname(path), { recursive: true });
   const deadline = now() + bounds.waitMs;
+  let told = false;
 
   for (;;) {
     const taken = attempt(path, bounds, owner, now);
     if (taken === "again") continue;
-    if (taken !== "held") {
+    if (!("held" in taken)) {
       if (bounds.heartbeatMs === undefined) return taken;
       const timer = setInterval(() => refresh(path, taken.token), bounds.heartbeatMs);
       timer.unref();
       return { ...taken, timer };
+    }
+    if (!told && onHeld !== undefined) {
+      told = true;
+      onHeld(taken.held);
     }
     if (now() >= deadline) throw stillHeld(bounds, what, path);
     // Never past the deadline the caller was given.
@@ -168,7 +202,7 @@ export function tryAcquireLock(
   for (;;) {
     const taken = attempt(path, bounds, owner, now);
     if (taken === "again") continue;
-    if (taken === "held") return undefined;
+    if ("held" in taken) return undefined;
     if (bounds.heartbeatMs === undefined) return taken;
     const timer = setInterval(() => refresh(path, taken.token), bounds.heartbeatMs);
     timer.unref();
@@ -190,7 +224,7 @@ export function withLockSync<T>(path: string, bounds: LockBounds, operation: () 
   for (;;) {
     const taken = attempt(path, bounds, undefined, Date.now);
     if (taken === "again") continue;
-    if (taken !== "held") {
+    if (!("held" in taken)) {
       try {
         return operation();
       } finally {
@@ -204,13 +238,27 @@ export function withLockSync<T>(path: string, bounds: LockBounds, operation: () 
 
 /**
  * One try at the lock: taken, `"again"` when a stale lock was cleared or the
- * holder released between the create and the read, or `"held"` by a live
+ * holder released between the create and the read, or `{ held }` by a live
  * holder.
  */
-function attempt(path: string, bounds: LockBounds, owner: string | undefined, now: () => number): LockLease | "again" | "held" {
+function attempt(
+  path: string,
+  bounds: LockBounds,
+  owner: string | undefined,
+  now: () => number,
+): LockLease | "again" | { held: LockHolder } {
   const token = randomUUID();
   try {
-    writeFileSync(path, JSON.stringify({ owner, token, pid: process.pid, at: now() }), { flag: "wx" });
+    const record = {
+      owner,
+      token,
+      pid: process.pid,
+      host: hostname(),
+      pidNamespace: OWN_PID_NAMESPACE,
+      started: ownStart(),
+      at: now(),
+    };
+    writeFileSync(path, JSON.stringify(record), { flag: "wx" });
     return { path, token };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -219,11 +267,13 @@ function attempt(path: string, bounds: LockBounds, owner: string | undefined, no
   try {
     const victim = statSync(path);
     const held = readFileSync(path, "utf8");
-    if (now() - victim.mtimeMs > bounds.staleAfterMs) {
+    const holder = readHolder(held);
+    if (now() - victim.mtimeMs > bounds.staleAfterMs || processGone(holder, now)) {
       const current = statSync(path);
       if (current.ino === victim.ino && readFileSync(path, "utf8") === held) rmSync(path, { force: true });
       return "again";
     }
+    return { held: holder };
   } catch (error) {
     // Released between the failed create and the read: try again. Anything
     // else (a directory at the path, no permission) would fail the same way
@@ -231,7 +281,104 @@ function attempt(path: string, bounds: LockBounds, owner: string | undefined, no
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return "again";
   }
-  return "held";
+}
+
+/** The holder a lock file names; empty for one that isn't a lock record (half-written, foreign). */
+function readHolder(text: string): LockHolder {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const holder: LockHolder = {};
+    if (typeof parsed.owner === "string") holder.owner = parsed.owner;
+    if (typeof parsed.pid === "number") holder.pid = parsed.pid;
+    if (typeof parsed.host === "string") holder.host = parsed.host;
+    if (typeof parsed.pidNamespace === "string") holder.pidNamespace = parsed.pidNamespace;
+    if (typeof parsed.started === "string") holder.started = parsed.started;
+    if (typeof parsed.at === "number") holder.at = parsed.at;
+    return holder;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Whether the process a lock names is certainly gone: written on this host and
+ * in this pid namespace (a container on the same host, or `unshare --pid`,
+ * sees other pids under one hostname), and its pid is not running, or is running a process started at another
+ * time. Anything it can't tell is alive, which leaves the lock to the age
+ * rule — taking a live holder's lock puts two runs in one checkout, while
+ * waiting on a dead one only costs time.
+ */
+function processGone(holder: LockHolder, now: () => number): boolean {
+  if (holder.pid === undefined || holder.host !== hostname()) return false;
+  if (holder.pidNamespace !== OWN_PID_NAMESPACE) return false;
+  try {
+    process.kill(holder.pid, 0);
+  } catch (error) {
+    // EPERM: the pid runs, as another user. Only "no such process" is gone.
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+  if (holder.started === undefined) return false;
+  // `kill` above is cheap and catches the exit; `ps` is a process spawn, so a
+  // holder already seen alive with this start time is re-read at most once a
+  // second rather than on every 50ms poll. Missing a pid reused inside that
+  // second only means the next read, or the age rule, frees the lock.
+  const key = `${holder.pid}:${holder.started}`;
+  const seen = seenAlive.get(key);
+  if (seen !== undefined && now() - seen < 1_000) return false;
+  const started = startOf(holder.pid);
+  if (started === undefined || started === holder.started) {
+    if (seenAlive.size > 256) seenAlive.clear();
+    seenAlive.set(key, now());
+    return false;
+  }
+  return true;
+}
+
+/** This process's pid namespace, or `undefined` off Linux, where every process on the host shares one. */
+const OWN_PID_NAMESPACE: string | undefined = (() => {
+  try {
+    return readlinkSync("/proc/self/ns/pid");
+  } catch {
+    return undefined;
+  }
+})();
+
+/**
+ * `ps`'s environment, the same for every reader: `lstart` prints local time
+ * with named weekdays and months, so a holder and a waiter with different
+ * `TZ` or locale would read one process's start differently and call a live
+ * holder reused. The system `ps`, not whatever `PATH` finds first.
+ */
+const PS_ENV = { TZ: "UTC", LC_ALL: "C", PATH: "/usr/bin:/bin" };
+
+/** When a holder was last read alive by `ps`, by pid and start time. */
+const seenAlive = new Map<string, number>();
+
+let ownStarted: string | undefined | null = null;
+/** This process's start time, read once, the same way a waiter reads a holder's. */
+function ownStart(): string | undefined {
+  if (ownStarted === null) ownStarted = startOf(process.pid);
+  return ownStarted;
+}
+
+/**
+ * When `pid` started, as `ps` prints it (`lstart`, to the second, in UTC and
+ * the C locale; the same format on Linux and macOS), or `undefined` when it
+ * can't be read. Only compared with another reading of the same kind, never
+ * parsed.
+ */
+function startOf(pid: number): string | undefined {
+  try {
+    const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      env: PS_ENV,
+      timeout: 2_000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out === "" ? undefined : out;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The error a waiter gives up with. */

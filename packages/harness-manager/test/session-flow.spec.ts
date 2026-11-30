@@ -136,8 +136,8 @@ describe("the turn-end pull request check", () => {
     const workspace = noWorkspace("sessions/s-branch");
     await turn(createInMemoryStores(), "s-branch", "hello", workspace, provisioningAgent());
     expect(workspace.located).toEqual([
-      { flowKind: "stub-session", sessionId: "s-branch" },
-      { flowKind: "stub-session", sessionId: "s-branch" },
+      { flowKind: "stub-session", sessionId: "s-branch", userId: "u" },
+      { flowKind: "stub-session", sessionId: "s-branch", userId: "u" },
     ]);
   });
 
@@ -345,7 +345,7 @@ describe("removing a session's worktree", () => {
 
     await act(stores, "s-rm", workspace, "removeWorktree", { deleteBranch: true });
 
-    expect(removed).toEqual([{ place: { flowKind: "stub-session", sessionId: "s-rm" }, deleteBranch: true, force: false, worktrees: expect.objectContaining({ pattern: "worktrees/**" }) }]);
+    expect(removed).toEqual([{ place: { flowKind: "stub-session", sessionId: "s-rm", userId: "u" }, deleteBranch: true, force: false, worktrees: expect.objectContaining({ pattern: "worktrees/**" }) }]);
     // The host marks the row removed; the session still points at it.
     const state = (await stores.session.get("s-rm"))?.state as { workspace: unknown };
     expect(state.workspace).toEqual({ worktree: "test/s-rm" });
@@ -923,7 +923,8 @@ describe("what a turn changed", () => {
         const diff = await read();
         expect(diff.diff).toMatchObject({ verified: true });
         expect(paths(diff)).toEqual(["merge.txt"]);
-        expect((await read("base.txt")).patch).toEqual({ path: "base.txt", patch: "", truncated: false, verified: true });
+        // The base's file isn't the turn's change, so its patch is refused rather than read.
+        await expect(read("base.txt")).rejects.toThrow(/isn't a file this run changed/);
         expect((await read("merge.txt")).patch!.patch).toContain("+merge");
       } finally {
         rmSync(dir, { recursive: true, force: true });
