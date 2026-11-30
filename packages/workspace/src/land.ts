@@ -23,6 +23,8 @@
  *   A run that switched its checkout to a branch it named and committed there
  *   has the run's branch fast-forwarded to that commit, and that lands; one
  *   whose branches each hold commits the other lacks is refused `off-branch`.
+ *   A pull request the run opened itself from its own branch, holding that
+ *   commit, is the landing instead: nothing is moved or pushed.
  *   Whatever fails, its commits stay where they are, so the person can try again.
  * - **A run with no commits over its base lands nothing**: refused
  *   `no-commits` before anything is pushed or merged.
@@ -299,11 +301,15 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
   if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
-  if (catchUp !== undefined) await moveUp(git, target, catchUp);
-  await refuseEmpty(git, target, branch);
+  // A pull request waits to move the branch: the run may have opened one from its own (see `openPullRequest`).
+  if (catchUp === undefined) await refuseEmpty(git, target, branch);
+  else if (request.kind === "merge") {
+    await moveUp(git, target, catchUp);
+    await refuseEmpty(git, target, branch);
+  }
   return request.kind === "merge"
     ? await merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }))
-    : await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left);
+    : await openPullRequest(git, host, landing, moved ? target.branch : undefined, place, request, left, catchUp);
 }
 
 /**
@@ -343,6 +349,8 @@ interface CatchUp {
   readonly tip: string;
   /** What the checkout is on, for messages: a branch's name or `a detached HEAD`. */
   readonly on: string;
+  /** The branch the checkout is on; absent on a detached HEAD. */
+  readonly head?: string;
 }
 
 /**
@@ -359,7 +367,7 @@ async function catchUpTo(git: Git, target: LandTarget, head: string | undefined)
   const tip = await rev("HEAD");
   if (from === undefined || tip === undefined || from === tip) return undefined;
   const on = head === undefined ? "a detached HEAD" : `"${head}"`;
-  if (await git(target.cwd, ["merge-base", "--is-ancestor", from, tip]).then(() => true, () => false)) return { from, tip, on };
+  if (await git(target.cwd, ["merge-base", "--is-ancestor", from, tip]).then(() => true, () => false)) return { from, tip, on, ...(head === undefined ? {} : { head }) };
   throw new WorkspaceRefusedError(
     "off-branch",
     `The run's checkout in ${target.cwd} is on ${on}, not the run's branch "${target.branch}", and "${target.branch}" has commits ` +
@@ -382,6 +390,39 @@ async function moveUp(git: Git, target: LandTarget, catchUp: CatchUp): Promise<v
     );
   }
   await git(target.cwd, ["update-ref", "-m", `land: fast-forward to ${catchUp.on}`, `refs/heads/${target.branch}`, catchUp.tip, catchUp.from]);
+}
+
+// FIX-3021.
+/**
+ * The pull request the run opened itself from the branch its checkout is on,
+ * into `base`: open from it, with a head that holds the checkout's HEAD. That
+ * one is the landing, so a second of the same commits is never opened from
+ * the run's branch. Not knowing is refused, before anything is pushed.
+ */
+async function runOpenedPullRequest(
+  git: Git,
+  gh: GhCall,
+  target: LandTarget,
+  catchUp: CatchUp,
+  base: string,
+  timeoutMs: number,
+): Promise<string | undefined> {
+  if (catchUp.head === undefined) return undefined;
+  let open: { url: string; head?: string } | undefined;
+  try {
+    open = await openPullRequestOf(gh, catchUp.head, base, timeoutMs);
+  } catch (error) {
+    throw new WorkspaceRefusedError(
+      "pull-request-failed",
+      `The run's checkout is on "${catchUp.head}", not "${target.branch}", and GitHub couldn't be asked whether a pull request is already open from it, ` +
+        `so nothing was pushed: ${firstLine(error) ?? "gh gave no reason"}.`,
+    );
+  }
+  if (open?.head === undefined || pullRequestRefFromUrl(open.url) === null) return undefined;
+  if (open.head === catchUp.tip) return open.url;
+  const known = await git(target.cwd, ["cat-file", "-e", `${open.head}^{commit}`]).then(() => true, () => false);
+  const holds = known && (await git(target.cwd, ["merge-base", "--is-ancestor", catchUp.tip, open.head]).then(() => true, () => false));
+  return holds ? open.url : undefined;
 }
 
 /**
@@ -861,6 +902,7 @@ async function openPullRequest(
   place: { base: Base; remote: PushRemote | undefined; repo: string | undefined },
   request: Extract<LandRequest, { kind: "pull-request" }>,
   left: () => number,
+  catchUp?: CatchUp,
 ): Promise<Landed> {
   const { base, remote, repo } = place;
   if (remote === undefined) {
@@ -904,6 +946,18 @@ async function openPullRequest(
   const where = ["--repo", repo];
   try {
     const ghCall = { gh, ghDir, ghEnv, where, pass: host.remotePass ?? HOST_REMOTE_PASS, repo };
+    if (catchUp !== undefined) {
+      const opened = await runOpenedPullRequest(git, ghCall, target, catchUp, into.base, left());
+      if (opened !== undefined) {
+        const ref = pullRequestRefFromUrl(opened)!;
+        return {
+          kind: "pull-request", url: opened, number: ref.number, branch: catchUp.head!, base: into.base,
+          remote: redactRemote(remote.url), ...(into.gone !== undefined ? { baseGone: into.gone } : {}), existing: true,
+        };
+      }
+      await moveUp(git, target, catchUp);
+      await refuseEmpty(git, target, target.branch);
+    }
     // A moved branch with none of the run's pull requests open from it may be someone else's: its push may only create it.
     const ownPullRequestOpen = movedFrom !== undefined && (await refuseForeign(ghCall, target, movedFrom, left()));
     const onlyNew = movedFrom !== undefined && !ownPullRequestOpen ? movedFrom : undefined;

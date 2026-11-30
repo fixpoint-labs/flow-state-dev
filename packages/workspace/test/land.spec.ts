@@ -1150,6 +1150,27 @@ describe("landing a run that committed on a branch of its own beside the task's"
     expect(landed).toMatchObject({ kind: "pull-request", branch: "fsd/run-1", url: PR_URL });
   });
 
+  // The run pushed its own branch and opened a pull request from it: that one is the landing,
+  // and a second pull request of the same commits from the task's branch is never opened.
+  it("lands on the pull request the run opened from its own branch, moving and pushing nothing", async () => {
+    const { h, place, target, commit } = await runOnItsOwnBranch();
+    git(place.cwd, "push", "-q", "origin", "teammates/its-own-name");
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\n` +
+        `if [ "$2" = "list" ] && echo "$*" | grep -q -- "--head teammates/its-own-name "; then ` +
+        `echo '[{"number":5946,"url":"https://github.com/acme/widgets/pull/5946","baseRefName":"main","isCrossRepository":false,"headRefOid":"${commit}"}]'; ` +
+        `elif [ "$2" = "list" ]; then echo '[]'; else echo '${PR_URL}'; fi\n`,
+    );
+
+    const landed = await h.land!(target, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(landed).toMatchObject({ kind: "pull-request", url: "https://github.com/acme/widgets/pull/5946", number: 5946, branch: "teammates/its-own-name", existing: true });
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(place.repo!.baseCommit);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+  });
+
   it("moves the task's branch up to the commits and merges it", async () => {
     const { h, target, commit } = await runOnItsOwnBranch();
 
