@@ -1081,12 +1081,12 @@ describe("text others wrote, in the Markdown about a report", () => {
   it("keeps a task's goal as text where the waiting line and the preview's question say where the report came from", async () => {
     const lab = await openLab({ inboxLink });
     const conv = await lab.host.conversation("alice");
-    const added = await lab.host.act("alice", conv, "createTask_tasks", { goal: `${WRITTEN} [fail]`, assignee: "eng.tasker" });
+    const added = await lab.host.act("alice", conv, "createTask_tasks", { goal: `${WRITTEN}\n[fail]`, assignee: "eng.tasker" });
     expect(added.error, messageOf(added.error)).toBeUndefined();
     await lab.host.settled();
     await lab.reporter.idle();
     await lab.host.settled();
-    // The goal's first 80 characters, which here are `WRITTEN` whole.
+    // The task's title, derived from the goal's first line: `WRITTEN` whole, at 80 characters.
     const from = `a failed task (${LITERAL})`;
     const waiting = (await lab.conversationLines()).filter((line) => line.startsWith("Waiting in your Inbox"));
     expect(waiting).toHaveLength(1);

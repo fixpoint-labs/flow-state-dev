@@ -69,7 +69,7 @@ describe("the module is layer-clean", () => {
       expect(specifier, `${specifier} names a package`).toMatch(/^\./);
       expect(resolve(dirname(MODULE), specifier).startsWith(`${tasksRoot}/`), `${specifier} leaves src/tasks`).toBe(true);
     }
-    expect(specifiers.sort()).toEqual(["../collection/ending", "../schema/task"]);
+    expect(specifiers.sort()).toEqual(["../collection/ending", "../derived-title", "../schema/task"]);
   });
 
   it("reads every form an import can take, so none gets past the check", () => {

@@ -20,9 +20,10 @@ export const taskSchema = z.object({
   id: z.string(),
   goal: z.string(),
   /**
-   * Concise human-readable label for the task, distinct from the full
-   * `goal`. Optional. Plan UIs render `title ?? goal` so the task list
-   * stays scannable when `goal` is a verbose self-contained objective.
+   * The short label the task's filer chose, distinct from the full `goal`.
+   * Optional, and only ever what was chosen: readers name a task with
+   * `taskTitle(task)`, which derives a short title from the goal when this
+   * is unset, so a list or header never shows a whole brief.
    */
   title: z.string().optional(),
   /**

@@ -21,6 +21,7 @@ import { cardRows, type BoardCard, type BoardCardRow } from "./cards";
 import { usePanelRows, type PanelLiveSource, type PanelRowSource } from "./reads";
 import { usePanelSource } from "./usePanelSource";
 import { bareList, labelStyle, note, panelStyle, retryLine, rowStyle } from "./chrome";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /** The parts of a board list that belong to the host rather than to the component. */
 export type BoardListSlots = {
@@ -115,7 +116,7 @@ function defaultRowBody({ card }: BoardCardRow): ReactNode {
   return createElement(
     "div",
     { style: rowStyle },
-    createElement("span", { style: labelStyle }, card.title ?? card.goal ?? card.id),
+    createElement("span", { style: labelStyle }, taskTitle(card) ?? card.id),
     createElement("span", { style: mutedStyle, "data-task-status": card.status }, card.status),
     card.assignee == null ? null : createElement("span", { style: mutedStyle }, card.assignee)
   );
