@@ -23,8 +23,12 @@ import { useState } from "react";
 export interface TaskActionCalls {
   /** Cancel the task. Resolves to the ids of the waiting tasks the board cancelled with it. */
   cancel(id: string): Promise<string[]>;
-  /** Send words to an open task: they join its brief. */
-  steer(id: string, message: string): Promise<void>;
+  /**
+   * Send words to an open task: they join its brief. Uses no try, never
+   * cancels. Resolves to the board's note when it kept the words but no turn
+   * started for them; to `undefined` otherwise.
+   */
+  steer(id: string, message: string): Promise<string | undefined>;
   /** Release a held task: it goes back to pending. */
   release(id: string): Promise<void>;
   /** Run a failed or cancelled task again as the same task. */
@@ -107,9 +111,10 @@ export function TaskActions({
     const message = words.trim();
     if (message === "") return;
     void press("steer", async () => {
-      await actions.steer(id, message);
+      const note = await actions.steer(id, message);
       setWords("");
-      return "Sent to the task.";
+      // Kept, but nothing runs on it yet: say so, rather than "sent".
+      return note ?? "Sent to the task.";
     });
   };
   const shown = said?.id === id ? said : null;
