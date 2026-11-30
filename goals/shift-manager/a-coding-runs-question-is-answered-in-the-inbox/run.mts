@@ -53,6 +53,7 @@ import { probeClaudeCodeAccount } from "@flow-state-dev/claude-code";
 import { createInboxClient, taskActionName, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { reconcileInbox, taskTruthOf, suspensionTruthOf } from "@flow-state-dev/orchestration/inbox/check";
 import { REPO_ROOT, RUN_STAMP, runPatchedGoal, goalTmpDir, loadFixture, runGoal, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { DEFAULT_RUN_CAP_MS } from "../../../packages/harness-manager/src/run-stops.ts";
 import { claudeCodeEnv, claudeCodeHarness, selectHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { harnessStub, type HarnessStubOptions, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
@@ -74,11 +75,6 @@ interface Fixture {
 const fixture = loadFixture<Fixture>(import.meta.url);
 
 const CODER = "eng.coder";
-/**
- * How long the real run may take when DEVFORCE_LAB_RUN_MINUTES names no cap, so harness-manager's
- * 4-hour default holds. A run gone quiet stops far sooner, at its idle window.
- */
-const RUN_CAP_MS = 4 * 60 * 60_000;
 const SHIFT_COORDINATOR = "shift-coordinator";
 const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 const ALL_LEGS = ["a", "b", "b2", "r1", "r2", "r3", "sweep"] as const;
@@ -408,7 +404,7 @@ await runGoal(async (failures, tell) => {
         real.runTimeoutMs,
       );
       try {
-        const held = await host.until(host.task, (t) => isHeld(t) || isSettled(t), (real.runTimeoutMs ?? RUN_CAP_MS) + 60_000);
+        const held = await host.until(host.task, (t) => isHeld(t) || isSettled(t), (real.runTimeoutMs ?? DEFAULT_RUN_CAP_MS) + 60_000);
         // ---- a
         const item = await host.itemOf();
         const asked = tell.over("a · the item's holds", [...(item?.holds ?? [])]);
@@ -431,7 +427,7 @@ await runGoal(async (failures, tell) => {
           if (fixture.answer.includes(fact)) fail("b:anti-game", "the answer carries the fact");
           const sent = await host.answerInInbox(fixture.answer);
           if (sent !== "ok") fail("b:answered", `the Inbox's answer was refused: ${sent}`);
-          const done = await host.until(host.task, (t) => isSettled(t), (real.runTimeoutMs ?? RUN_CAP_MS) + 60_000);
+          const done = await host.until(host.task, (t) => isSettled(t), (real.runTimeoutMs ?? DEFAULT_RUN_CAP_MS) + 60_000);
           if (done?.attempts !== 1) fail("b:same-attempt", `the task is on attempt ${done?.attempts}; an answer spends no try`);
           const first = seen.confirmed.get(1);
           if (first === undefined || seen.resumes[1] !== first) fail("b:same-session", `the answer's run resumed ${show(seen.resumes[1])}; the first run confirmed ${show(first)}`);
