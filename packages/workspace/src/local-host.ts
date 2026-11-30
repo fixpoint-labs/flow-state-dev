@@ -97,6 +97,7 @@ import { assertScope, createProjection, type Projection } from "./projection";
 import { existingPullRequest, landRun, landWays, pullRequestRepository, repoOf, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
 import { allowedProtocols, checkRemote, checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { RepoRunSource, RunFiles, RunSource, RunSourceAnswer } from "./run-source";
+import { effectiveCut, readRunCommits } from "./run-commits";
 import {
   checkSourcePath,
   globPaths,
@@ -653,13 +654,17 @@ export interface WorkspaceHost {
    * Read the place's worktree at a turn's end and write it to its row: the
    * branch HEAD is on and the commits past the row's `baseCommit` (`null`
    * when there is no base or git can't count), with the time, in one write.
+   * The count is the run's own (`readRunCommits`): with `baseRef`, the cut
+   * moves to this host's `baseTip` for that branch first (`effectiveCut`), so
+   * a run that merged the moved-on base counts none of its commits, as its
+   * review does. Without `baseRef`, or with no tip, it counts from the cut.
    * A directory that is gone marks the row `lost`. `by`, when attached, has
    * its own last-turn time set. Answers what it read, so a caller that reports
    * the branch or count uses this one read; `null` for a place with no row.
    * Optional, as `remove` is.
    */
   recordCheckout?(
-    target: { place: readonly string[] },
+    target: { place: readonly string[]; baseRef?: string | null },
     options: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null>;
   /**
@@ -2527,7 +2532,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   }
 
   async function recordCheckout(
-    target: { place: readonly string[] },
+    target: { place: readonly string[]; baseRef?: string | null },
     recordOptions: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null> {
     const key = worktreeKey(hostId(), target.place);
@@ -2543,12 +2548,13 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const branch = await checkedOutBranch(path);
     let commits: number | null = null;
     if (row.baseCommit !== null) {
-      try {
-        const counted = Number.parseInt(await git(path, ["rev-list", "--count", "HEAD", "--not", row.baseCommit], GIT_TIMEOUT_MS), 10);
-        commits = Number.isNaN(counted) ? null : counted;
-      } catch {
-        // Unknown, never 0.
-      }
+      const baseRef = target.baseRef ?? null;
+      const tip = baseRef === null ? undefined : await baseTip({ cwd: path, baseRef });
+      const cut = await effectiveCut(path, row.baseCommit, tip ?? null);
+      // With a cut, the reader counts from it alone; the name only says there is a base.
+      const read = await readRunCommits(path, baseRef ?? "HEAD", cut);
+      // Unknown, never 0.
+      commits = read.verified ? read.count : null;
     }
     const read: CheckoutSnapshot = { present: true, branch, commits, at };
     await recordWorktreeCheckout(recordOptions.worktrees, key, read, recordOptions.by);

@@ -106,6 +106,23 @@ export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
 // FIX-2997: the host's commit of a turn a contained run could not make.
 export { commitTurn, type CommitTurnOptions, type TurnCommit } from "./turn-commit";
+export {
+  effectiveCut,
+  headCommit,
+  MAX_COMMIT_SUBJECTS,
+  MAX_DIFF_FILES,
+  MAX_PATCH_CHARS,
+  mergedBaseOf,
+  readRunChanges,
+  readRunCommits,
+  readRunDiff,
+  readRunFilePatch,
+  runChangesSchema,
+  runDiffSchema,
+  runFilePatchSchema,
+  turnDiffStart,
+} from "./run-commits";
+export type { RunChanges, RunCommits, RunDiff, RunDiffFile, RunDiffOptions, RunFilePatch } from "./run-commits";
 export { buildPreview, previewStatus } from "./preview";
 export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {
