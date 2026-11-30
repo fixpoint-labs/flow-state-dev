@@ -478,9 +478,16 @@ export function RunMeta({
   );
 }
 
-/** Each way to land, as the footer's buttons say it; onto a pull request already open, the registry's "Push to PR #N". */
-const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullRequest"> | undefined): string =>
-  land === "pull-request" && review?.openPullRequest == null ? "Open pull request" : landLabel(land, review?.openPullRequest);
+/**
+ * Each way to land, as the footer's buttons say it: onto the pull request the work is already on, "Push update";
+ * onto one open from the branch, the registry's "Push to PR #N".
+ */
+const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullRequest" | "pullRequest"> | undefined): string =>
+  land === "pull-request" && review?.pullRequest != null && review.openPullRequest?.url === review.pullRequest.url
+    ? "Push update"
+    : land === "pull-request" && review?.openPullRequest == null
+      ? "Open pull request"
+      : landLabel(land, review?.openPullRequest);
 
 /** What the primary button does, in a line under the buttons. Exported for its test. */
 export function landHint(land: ReviewLand | null, review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip">, open: number): string {
@@ -589,6 +596,9 @@ export function ReviewFooter({
   const open = (review === undefined ? [] : checkLines(review, report)).filter((line) => line.state === "failed" || line.state === "not done").length;
   const label = (land: ReviewLand) => (failed?.land === land ? `Retry: ${landButton(land, review)}` : landButton(land, review));
   const onto = review?.openPullRequest ?? null;
+  // The pull request the work is already on, with its state as read; else the one open from the branch.
+  const on = review?.pullRequest ?? null;
+  const linked = on ?? onto;
   // A disabled secondary keeps its border, so it still reads as a button; only its words dim.
   const secondary = "h-9 rounded-md border border-border-strong px-3.5 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-ring";
   return (
@@ -670,11 +680,11 @@ export function ReviewFooter({
       </div>
       <p className="text-xs leading-relaxed text-text-3" data-land-hint>
         {landHint(primary, review ?? { branch: null }, open)}
-        {onto === null ? null : (
+        {linked === null ? null : (
           <>
             {" "}
-            <a href={onto.url} target="_blank" rel="noreferrer" data-open-pull-request className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline">
-              View PR #{onto.number}
+            <a href={linked.url} target="_blank" rel="noreferrer" data-open-pull-request className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline">
+              {on === null ? `View PR #${linked.number}` : `PR #${on.number}${on.state === null ? "" : ` · ${on.state}`}`}
               <ArrowUpRightIcon aria-hidden className="size-3" />
             </a>
           </>
@@ -703,23 +713,25 @@ export function SteerCompose({
 }: {
   words: string;
   setWords: (words: string) => void;
-  steer: (message: string) => Promise<void>;
+  /** Resolves to the board's note when it kept the words but no turn started for them. */
+  steer: (message: string) => Promise<string | undefined>;
   placeholder?: string;
   /** Lines one press sends as they are, shown under the box. */
   quickReplies?: readonly string[];
 }) {
   const [pending, setPending] = useState(false);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string; note?: boolean } | null>(null);
   const send = async (quick?: string) => {
     const message = (quick ?? words).trim();
     if (message === "" || pending) return;
     setPending(true);
     setSaid(null);
     try {
-      await steer(message);
+      const note = await steer(message);
       // A quick reply leaves what was typed in the box.
       if (quick === undefined) setWords("");
-      setSaid({ ok: true, text: "Sent to the task." });
+      // Kept, but nothing runs on it yet: say so, rather than "sent".
+      setSaid(note === undefined ? { ok: true, text: "Sent to the task." } : { ok: true, text: note, note: true });
     } catch (error) {
       setSaid({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -774,7 +786,11 @@ export function SteerCompose({
         </div>
       )}
       {said === null ? null : (
-        <p role={said.ok ? "status" : "alert"} data-testid={said.ok ? "task-action-outcome" : "task-action-refusal"} className={cn("text-xs", said.ok ? "text-muted-foreground" : "text-destructive")}>
+        <p
+          role={said.ok ? "status" : "alert"}
+          data-testid={!said.ok ? "task-action-refusal" : said.note ? "task-action-note" : "task-action-outcome"}
+          className={cn("text-xs", !said.ok ? "text-destructive" : said.note ? "text-foreground" : "text-muted-foreground")}
+        >
           {said.text}
         </p>
       )}

@@ -26,14 +26,18 @@
  * Trust comes only from the server's environment: no request, session input or
  * session state sets it.
  *
- * {@link readHarnessCommands} reads the two command settings: the setup command
- * a session's fresh worktree runs first (`KITCHEN_SINK_HARNESS_SETUP`) and the
- * checks a finished turn runs (`KITCHEN_SINK_HARNESS_CHECKS`). A command that
+ * {@link readHarnessLiveUser} reads the one user whose sessions work in the
+ * checkout itself (`KITCHEN_SINK_HARNESS_LIVE_USER`).
+ *
+ * {@link readHarnessCommands} reads the command settings: the setup command
+ * a session's fresh worktree runs first (`KITCHEN_SINK_HARNESS_SETUP`), the
+ * checks a finished turn runs (`KITCHEN_SINK_HARNESS_CHECKS`), and the dev
+ * server the host may run in a worktree, as `dev` (`KITCHEN_SINK_HARNESS_SERVE`). A command that
  * needs a shell turns the harness modes off here too, with the reason.
  */
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { checkoutCommandProblem, splitCheckoutCommand, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import { checkoutCommandProblem, splitCheckoutCommand, type WorkspaceProcess, type WorkspaceSetup } from "@flow-state-dev/workspace";
 
 /** The host setting that names the repository. */
 export const HARNESS_WORKSPACE_SETTING = "KITCHEN_SINK_HARNESS_WORKSPACE";
@@ -90,16 +94,38 @@ export function readHarnessTrust(env: HarnessWorkspaceEnv = process.env): Harnes
   return { trusted: true, pass: [...new Set(names)] };
 }
 
+/** The host setting that names the one user whose sessions work in the checkout itself. */
+const HARNESS_LIVE_USER_SETTING = "KITCHEN_SINK_HARNESS_LIVE_USER";
+
+/**
+ * The one user whose harness sessions work in the repository's checkout
+ * itself rather than a worktree of it, so the app served from it reloads
+ * their edits; `undefined` when the setting is unset, and always on Vercel.
+ * Matched against the session's verified user, never anything a request
+ * sends; every other user still gets a worktree.
+ *
+ * @param env The environment to read; the process's own by default.
+ */
+export function readHarnessLiveUser(env: HarnessWorkspaceEnv = process.env): string | undefined {
+  const user = (env[HARNESS_LIVE_USER_SETTING] ?? "").trim();
+  return env.VERCEL || user === "" ? undefined : user;
+}
+
 /** The host setting that names the command a session's fresh worktree runs before its first turn. */
 const HARNESS_SETUP_SETTING = "KITCHEN_SINK_HARNESS_SETUP";
 
 /** The host setting that names, `;`-separated, the checks a finished turn runs in the worktree. */
 const HARNESS_CHECKS_SETTING = "KITCHEN_SINK_HARNESS_CHECKS";
 
-/** The commands harness sessions run besides the harness: none when both settings are unset. */
+/** The host setting that names the dev server the host may run in a session's worktree, as `dev`. */
+const HARNESS_SERVE_SETTING = "KITCHEN_SINK_HARNESS_SERVE";
+
+/** The commands harness sessions run besides the harness: none when the settings are unset. */
 export interface HarnessCommands {
   /** Run once in each session's fresh worktree, before the turn reaches it. */
   readonly setup?: WorkspaceSetup;
+  /** The dev server the host may run in a worktree, as `dev`, on a free port it is told as `PORT`. */
+  readonly serve?: WorkspaceProcess;
   /** Run in the worktree, in order, after a turn the harness finished. */
   readonly checks: readonly string[];
 }
@@ -114,16 +140,21 @@ export interface HarnessCommands {
  */
 export function readHarnessCommands(env: HarnessWorkspaceEnv = process.env): HarnessCommands & { readonly reason?: string } {
   const setupLine = (env[HARNESS_SETUP_SETTING] ?? "").trim();
+  const serveLine = (env[HARNESS_SERVE_SETTING] ?? "").trim();
   const checks = (env[HARNESS_CHECKS_SETTING] ?? "").split(";").map((command) => command.trim()).filter((command) => command !== "");
   for (const [setting, command] of [
     ...(setupLine === "" ? [] : [[HARNESS_SETUP_SETTING, setupLine] as const]),
+    ...(serveLine === "" ? [] : [[HARNESS_SERVE_SETTING, serveLine] as const]),
     ...checks.map((command) => [HARNESS_CHECKS_SETTING, command] as const),
   ]) {
     const problem = checkoutCommandProblem(command);
     if (problem !== undefined) return { checks: [], reason: `${setting}: ${problem}.` };
   }
-  if (setupLine === "") return { checks };
-  return { setup: { command: splitCheckoutCommand(setupLine) as [string, ...string[]] }, checks };
+  return {
+    ...(setupLine === "" ? {} : { setup: { command: splitCheckoutCommand(setupLine) as [string, ...string[]] } }),
+    ...(serveLine === "" ? {} : { serve: { command: splitCheckoutCommand(serveLine) as [string, ...string[]], port: true } }),
+    checks,
+  };
 }
 
 /** The top level of the git checkout `dir` is in, or `undefined` when it is in none. */

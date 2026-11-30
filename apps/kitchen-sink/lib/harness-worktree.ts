@@ -1,6 +1,7 @@
 /**
  * Where a coding harness session works: its own git worktree of the
- * repository, on its own branch, kept outside the checkout.
+ * repository, on its own branch, kept outside the checkout. The one user
+ * `KITCHEN_SINK_HARNESS_LIVE_USER` names works in the checkout itself instead.
  *
  * Server only. One place per session, keyed on the flow kind, the tenant and
  * the session, and the same place every turn and after a restart. The first
@@ -23,7 +24,11 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
-import { localRepoWorkspaceHost, type PlaceSetup, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { cursorStateRemover } from "@flow-state-dev/cursor";
+import { localRepoWorkspaceHost, type HostProcess, type PlaceSetup, type WorkspaceSetup } from "@flow-state-dev/workspace";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
+import { readHarnessCommands, readHarnessLiveUser } from "./harness-workspace";
 
 /** The environment the root is derived from. */
 export type WorktreeEnv = Readonly<Record<string, string | undefined>>;
@@ -35,6 +40,8 @@ export interface SessionPlace {
   /** The authenticated tenant, when the host has one. */
   readonly tenantId?: string;
   readonly sessionId: string;
+  /** The session's verified user. Never read from the request body. */
+  readonly userId?: string;
 }
 
 /** A session's worktree, provisioned. */
@@ -45,6 +52,8 @@ export interface SessionWorktree {
   readonly branch: string;
   /** What the setup command came to, when this provision ran it: only on the worktree's first turn. */
   readonly setup?: PlaceSetup;
+  /** How far a run in the worktree reaches, as the place records it: `full`, since Kitchen Sink confines no run. */
+  readonly access: HarnessAccess | null;
 }
 
 /** What one provision is handed beyond the place. */
@@ -129,7 +138,7 @@ export function sessionBranch(place: SessionPlace): string {
  * it agree when the state directory sits behind a symlink.
  */
 export function locateSessionWorktree(repository: string, place: SessionPlace, env: WorktreeEnv = process.env): string {
-  const located = hostFor(repository, env).locate(sourceFor(repository), { place: placeSegments(place) }).cwd;
+  const located = hostFor(repository, env).locate(sourceFor(repository, place, env), { place: placeSegments(place) }).cwd;
   return existsSync(located) ? realpathSync(located) : located;
 }
 
@@ -145,12 +154,37 @@ export async function provisionSessionWorktree(
   options: ProvisionOptions = {},
 ): Promise<SessionWorktree> {
   const branch = sessionBranch(place);
-  const provisioned = await hostFor(repository, env, options.setup).provision(sourceFor(repository), {
+  const provisioned = await hostFor(repository, env, options.setup).provision(sourceFor(repository, place, env), {
     place: placeSegments(place),
     branch,
     ...(options.onSetup === undefined ? {} : { onSetup: options.onSetup }),
   });
-  return { path: realpathSync(provisioned.cwd), branch, ...(provisioned.setup === undefined ? {} : { setup: provisioned.setup }) };
+  return {
+    path: realpathSync(provisioned.cwd),
+    branch: provisioned.repo?.branch ?? branch,
+    access: provisioned.access ?? null,
+    ...(provisioned.setup === undefined ? {} : { setup: provisioned.setup }),
+  };
+}
+
+/**
+ * The checkout itself for the one user `KITCHEN_SINK_HARNESS_LIVE_USER` names
+ * (the host refuses it while the checkout is on the preview), and a worktree
+ * of it for everyone else. The session's turn holds the in-use lock on
+ * whichever it is, so only one turn works in the checkout at a time.
+ */
+function sourceFor(repository: string, place?: SessionPlace, env: WorktreeEnv = process.env) {
+  const live = place?.userId !== undefined && place.userId === readHarnessLiveUser(env);
+  return { kind: "repo" as const, repo: realpathSync(repository), baseRef: "HEAD", ...(live ? { live: true } : {}) };
+}
+
+/**
+ * What runs in the session's worktree: the processes the host on its root
+ * runs there (`fsdev worktrees <root> --serve <dir> --name dev` starts the
+ * one `KITCHEN_SINK_HARNESS_SERVE` declares).
+ */
+export async function sessionProcesses(repository: string, place: SessionPlace, env: WorktreeEnv = process.env): Promise<readonly HostProcess[]> {
+  return await hostFor(repository, env).processes!({ cwd: locateSessionWorktree(repository, place, env) });
 }
 
 /**
@@ -166,12 +200,21 @@ export async function sessionPullRequestRepository(
   return await hostFor(repository, env).pullRequestRepository?.({ cwd: locateSessionWorktree(repository, place, env), baseRef: "HEAD" });
 }
 
-function sourceFor(repository: string) {
-  return { kind: "repo" as const, repo: realpathSync(repository), baseRef: "HEAD" };
-}
-
-/** The host for one repository. The repository is the operator's allowance; no remote is reached. */
+/**
+ * The host for one repository. The repository is the operator's allowance; no remote is reached.
+ * Its places are `full`: Kitchen Sink confines no run, so each harness runs with its own sandbox off.
+ * Removing a session's worktree takes what Cursor and Claude Code kept for its path.
+ */
 function hostFor(repository: string, env: WorktreeEnv, setup?: WorkspaceSetup) {
   const repo = realpathSync(repository);
-  return localRepoWorkspaceHost({ root: worktreeRoot(repo, env), repo, baseRef: "HEAD", ...(setup === undefined ? {} : { setup }) });
+  const { serve } = readHarnessCommands(env);
+  return localRepoWorkspaceHost({
+    root: worktreeRoot(repo, env),
+    repo,
+    baseRef: "HEAD",
+    access: "full",
+    onRemoved: [cursorStateRemover(), claudeCodeStateRemover()],
+    ...(setup === undefined ? {} : { setup }),
+    ...(serve === undefined ? {} : { processes: { dev: serve } }),
+  });
 }

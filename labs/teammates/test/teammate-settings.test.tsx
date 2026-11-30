@@ -96,6 +96,7 @@ describe("the model field", () => {
 
   it("reads a model by its name alone, whatever its provider or route", () => {
     expect(shortModelName("openrouter:openai/gpt-6-sol")).toBe("gpt-6-sol");
+    expect(shortModelName("openrouter:nvidia/nemotron-3.5-super-vl:free")).toBe("nemotron-3.5-super-vl:free");
     expect(shortModelName("vercel:gpt-6-luna")).toBe("gpt-6-luna");
   });
 });

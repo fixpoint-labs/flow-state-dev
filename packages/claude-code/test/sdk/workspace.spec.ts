@@ -24,10 +24,9 @@ import { defineFlow, defineResourceCollection, generator } from "@flow-state-dev
 import { z, type ZodType } from "zod";
 import {
   createClaudeCodeWorkspaceCapability,
-  claudeCodeContainmentSandbox,
   discoverMountsForTest,
-  RELOCATION_TOOLS,
 } from "../../src/sdk/workspace";
+import { claudeCodeContainmentSandbox, RELOCATION_TOOLS } from "../../src/sdk/access";
 import { CLAUDE_CODE_WORKSPACE_OUTCOMES } from "../../src/sdk/workspace-collections";
 import {
   claimKey,
@@ -221,7 +220,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     const options = spy.mock.calls[0][0].options;
     const expected = join(base, "run-1");
     expect(options?.cwd).toBe(expected);
-    expect(options?.sandbox).toEqual(claudeCodeContainmentSandbox(expected));
+    expect(options?.sandbox).toEqual({ ...claudeCodeContainmentSandbox(expected), failIfUnavailable: true });
     // Once. Not once per reader.
     expect(calls).toBe(1);
     expect(existsSync(expected)).toBe(true);
@@ -253,7 +252,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     const options = spy.mock.calls[0][0].options;
     const physical = realpathSync(real);
     expect(options?.cwd).toBe(physical);
-    expect(options?.sandbox).toEqual(claudeCodeContainmentSandbox(physical));
+    expect(options?.sandbox).toEqual({ ...claudeCodeContainmentSandbox(physical), failIfUnavailable: true });
 
     discard(base);
   });
@@ -488,25 +487,29 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     discard(base);
   });
 
-  it("lets a caller's own setting win over the containment default", async () => {
-    // Containment is a default, not a lock: a deployment that trusts its
-    // workspace has to be able to say so without giving up the projection.
+  it("keeps a contained run contained over a caller's own settings and sandbox", async () => {
+    // The level is a lock, not a default: an option a caller passes never
+    // widens a contained run. A deployment that trusts its workspace says so
+    // with `access: "full"`, and keeps the projection.
     const base = scratch();
     const spy = vi.fn();
     const cap = createClaudeCodeWorkspaceCapability({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
       settingSources: ["user"],
+      sandbox: { enabled: true, filesystem: { allowWrite: ["/"] } },
     });
 
     await testBlock(toolOf(cap), { input: { prompt: "go" } });
 
-    expect(spy.mock.calls[0][0].options?.settingSources).toEqual(["user"]);
+    const options = spy.mock.calls[0][0].options;
+    expect(options?.settingSources).toEqual([]);
+    expect(options?.sandbox).toEqual({ ...claudeCodeContainmentSandbox(realpathSync(base)), failIfUnavailable: true });
 
     discard(base);
   });
 
-  it("applies no containment at all when it is turned off", async () => {
+  it("applies no containment at all on a full run", async () => {
     // BP-035's off state, and both halves of it: leaving either one on would
     // be a partial boundary nobody asked for.
     const base = scratch();
@@ -514,7 +517,7 @@ describe("createClaudeCodeWorkspaceCapability", () => {
     const cap = createClaudeCodeWorkspaceCapability({
       resolveClaudeAgent: scriptedQuery(spy),
       root: () => base,
-      contain: false,
+      access: "full",
     });
 
     await testBlock(toolOf(cap), { input: { prompt: "go" } });
