@@ -175,8 +175,6 @@ function host(options: {
   awaitPullRequests?: boolean;
   /** `origin` is a bare repository on disk that `main` tracks, so a teammate can move the base on. */
   upstream?: boolean;
-  /** How often an open review looks again at whether its work landed elsewhere. */
-  reviewRecheckMs?: number;
 }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-review-"));
   dirs.push(dir);
@@ -219,7 +217,6 @@ function host(options: {
     ...(options.reviewChanges === false ? {} : { reviewChanges: true }),
     ...(options.landAttempts === undefined ? {} : { landAttempts: options.landAttempts }),
     ...(options.awaitPullRequests === true ? { awaitPullRequests: true } : {}),
-    ...(options.reviewRecheckMs === undefined ? {} : { reviewRecheckMs: options.reviewRecheckMs }),
   });
   const board = taskBoard({
     name: "review-board",
@@ -303,8 +300,7 @@ function host(options: {
     // Every route call is Alice's, in her organization, as the run's session is bound.
     resolvePrincipal: () => ({ userId: ALICE, orgId: ORG_ID }),
     durable: options.durable ?? true,
-    ...(options.userDeadlineMs === undefined ? {} : { userDeadlineMs: options.userDeadlineMs }),
-    ...(options.userDeadlineMs === undefined && options.reviewRecheckMs === undefined ? {} : { durabilityRetention: { sweepIntervalMs: 200 } }),
+    ...(options.userDeadlineMs === undefined ? {} : { userDeadlineMs: options.userDeadlineMs, durabilityRetention: { sweepIntervalMs: 200 } }),
   } as never);
   const runtime = async () => (state as unknown as { getRuntime(): Promise<{ stores: any; runtimeConfig: object }> }).getRuntime();
 
@@ -352,6 +348,12 @@ function host(options: {
       }),
       { params: { path } } as never,
     );
+  };
+  /** What a check of the base delivers to end the open review: the work-landed releaser its stop names. */
+  const landedEvent = (task: Task) => {
+    const named = review(task)?.source.closedBy?.find((releaser) => releaser.by === "event" && releaser.event === "landed");
+    if (named === undefined) throw new Error("the review names no work-landed event");
+    return { event: "landed", key: named.key! };
   };
   /** The open review's stop, as the engine keeps it: its `data` is what a review screen draws. */
   const reviewData = async (task: Task): Promise<Record<string, unknown> | undefined> => {
@@ -419,6 +421,7 @@ function host(options: {
     review,
     stop,
     reviewData,
+    landedEvent,
     readChanges,
     waiting,
     answer,
@@ -1308,14 +1311,15 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
 
   // FIX-3022. The run's commit reached main by a push while the review waited, and the card still offered Merge locally.
   it("settles the review as accepted, landed on its base, when the run's commits reach the base while it waits", async () => {
-    const h = host({ script: ["commits"], upstream: true, reviewRecheckMs: 300 });
+    const h = host({ script: ["commits"], upstream: true });
     try {
       await h.start();
       const held = await h.until(h.waiting, "the review");
       expect(reviewDetail(await h.reviewData(held))?.lands).toContain("merge");
       const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
-      // Someone pushes the run's commit to the remote's main, outside the review.
+      // Someone pushes the run's commit to the remote's main, outside the review, and a check of the base says so.
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
+      expect((await h.act("release", h.landedEvent(held))).output).toBe("released");
       const done = await h.until((t) => t.status === "completed", "the review to settle on the landed work", 20_000);
       expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
       // No card is left to offer Merge locally, or any way to land.
@@ -1329,13 +1333,15 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
     }
   }, 60_000);
 
-  it("keeps the review open, offering every way, while the run's commits are not on the base", async () => {
-    const h = host({ script: ["commits"], upstream: true, reviewRecheckMs: 300 });
+  it("keeps the review open, offering every way, when a work-landed end finds the run's commits not on the base", async () => {
+    const h = host({ script: ["commits"], upstream: true });
     try {
       await h.start();
-      const first = h.review(await h.until(h.waiting, "the review"))!;
-      // Looked at again since: still waiting, and still offering both ways to land.
-      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review looked at again");
+      const held = await h.until(h.waiting, "the review");
+      const first = h.review(held)!;
+      expect((await h.act("release", h.landedEvent(held))).output).toBe("released");
+      // Read again: still waiting, and still offering both ways to land.
+      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
       expect(again.status).toBe("in_progress");
       expect(reviewDetail(await h.reviewData(again))?.lands).toEqual(["pull-request", "merge"]);
     } finally {
@@ -1343,15 +1349,17 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
     }
   }, 60_000);
 
-  it("never settles a cancelled task's review as accepted while it looks again", async () => {
-    const h = host({ script: ["commits"], upstream: true, reviewRecheckMs: 300 });
+  it("never settles a cancelled task's review as accepted when the work's landing is delivered after the cancel", async () => {
+    const h = host({ script: ["commits"], upstream: true });
     try {
       await h.start();
-      await h.until(h.waiting, "the review");
+      const held = await h.until(h.waiting, "the review");
+      const landed = h.landedEvent(held);
       const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
       await h.act("cancel");
-      // The commit reaches main after the cancel: the cancel still stands.
+      // The commit reaches main after the cancel, and its news arrives: the cancel still stands.
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
+      await h.act("release", landed);
       await h.until((t) => t.status === "cancelled" && (t.holds ?? []).length === 0, "the cancel to close the review");
       // Past a few looks: still cancelled, with nothing settled on it.
       await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -1689,21 +1697,22 @@ process.stdout.write(out);
       const h = host({ script: ["commits-pushes"], remote: true });
       try {
         const hold = h.review(await reviewOn42(h))!;
-        expect(hold.source.closedBy).toEqual([{ by: "event", event: "pull-request", key: KEY }]);
+        expect(hold.source.closedBy).toContainEqual({ by: "event", event: "pull-request", key: KEY });
       } finally {
         await h.dispose();
       }
     }, 60_000);
 
-    it("settles the task as accepted, landing nothing, when #42's merge reaches it", async () => {
+    it("settles the task as accepted, landing nothing more, when #42's merge reaches it", async () => {
       const h = host({ script: ["commits-pushes"], remote: true });
       const calls = ghCalls().length;
       try {
         await reviewOn42(h);
+        writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
         writeFileSync(pr42, "merged");
         expect((await h.act("release", PULL_REQUEST)).output).toBe("released");
         const done = await h.until((t) => t.status === "completed", "the task settled on the merge");
-        expect(done.output).toMatchObject({ review: "accepted", landed: null });
+        expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 42, state: "merged" } });
         expect(await h.statuses()).toContain("Pull request #42 was merged, so the review is settled as accepted. Nothing more lands.");
         // Nothing was pushed or opened for it: the merge is where the work landed.
         expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
@@ -1727,7 +1736,7 @@ process.stdout.write(out);
         expect(detail?.openPullRequest).toBeNull();
         expect(detail?.lands).toEqual(["pull-request", "merge"]);
         // Nothing names #42 any more, so its later news ends nothing.
-        expect(hold.source.closedBy).toBeUndefined();
+        expect(hold.source.closedBy).not.toContainEqual({ by: "event", event: "pull-request", key: KEY });
       } finally {
         await h.dispose();
       }
@@ -1748,19 +1757,21 @@ process.stdout.write(out);
   });
 
   // FIX-3022. The task's pull request merged on GitHub while its review waited, with nothing delivered to the stop.
-  it("settles the review as accepted when the task's recorded pull request reads merged, with no answer and no close delivered", async () => {
-    const h = host({ script: ["commits"], remote: true, reviewRecheckMs: 300 });
+  it("settles the review as accepted when the task's recorded pull request merges, with no answer", async () => {
+    const h = host({ script: ["commits"], remote: true });
     const calls = ghCalls().length;
     try {
       // Recorded from the branch at the turn's end, but not found open when the review looks: the review names none.
       writeFileSync(listsLeft, "0");
       await h.start();
       const held = await h.until(h.waiting, "the review");
-      expect(h.review(held)!.source.closedBy).toBeUndefined();
+      // Not found open from the branch, so the review names it only as the task's recorded pull request.
+      expect(h.review(held)!.source.closedBy).toContainEqual({ by: "event", event: "pull-request", key: KEY });
       expect(reviewDetail(await h.reviewData(held))?.pullRequests).toEqual([{ number: 42, url: PR_URL }]);
-      // #42 merges with the run's commit at its head.
+      // #42 merges with the run's commit at its head, and its close is delivered.
       writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
       writeFileSync(pr42, "merged");
+      expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
       const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
       // The task shows how its work landed: merged in #42, into the run's base.
       expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 42, url: PR_URL, base: "main", state: "merged" } });
@@ -1774,7 +1785,7 @@ process.stdout.write(out);
   }, 60_000);
 
   it("keeps the review open when the task's pull request merged without the run's latest commit", async () => {
-    const h = host({ script: ["commits"], remote: true, reviewRecheckMs: 300 });
+    const h = host({ script: ["commits"], remote: true });
     try {
       writeFileSync(listsLeft, "0");
       await h.start();
@@ -1782,7 +1793,8 @@ process.stdout.write(out);
       // #42 merged at the commit before the run's: the run's commit is in no merge.
       writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD~1"));
       writeFileSync(pr42, "merged");
-      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review looked at again");
+      expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
+      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
       expect(again.status).toBe("in_progress");
     } finally {
       await h.dispose();
@@ -2079,15 +2091,18 @@ process.stdout.write(out);
     }
   }, 60_000);
 
-  // FIX-3022: the switched branch's pull request merges while the review waits, and nobody delivers it.
+  // FIX-3022: the switched branch's pull request merges while the review waits.
   it("settles the review as accepted when that pull request merges while it waits, found from the branch alone", async () => {
-    const h = host({ script: ["switches-commits-pushes"], remote: true, reviewRecheckMs: 300 });
+    const h = host({ script: ["switches-commits-pushes"], remote: true });
     try {
       writeFileSync(hidden, "unrecorded");
       writeFileSync(remoteFile, h.remote);
       await h.start();
-      await h.until(h.waiting, "the review");
+      const held = await h.until(h.waiting, "the review");
       writeFileSync(merged44, "");
+      const key = h.review(held)!.source.closedBy!.find((releaser) => releaser.event === "pull-request")!.key!;
+      expect(key).toBe("github.com/acme/widgets/44");
+      expect((await h.act("release", { event: "pull-request", key })).output).toBe("released");
       const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
       expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 44, url: PR_URL, state: "merged" } });
       expect(await h.statuses()).toContain("Pull request #44 was merged, so the review is settled as accepted. Nothing more lands.");

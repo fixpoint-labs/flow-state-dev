@@ -642,17 +642,6 @@ export interface ManagerOptions {
    * every failure, as before.
    */
   landAttempts?: number;
-  // FIX-3022.
-  /**
-   * How often, in milliseconds, an open review looks again at whether the
-   * run's work landed without it: a pull request of the task's merged with the
-   * run's commits, or the run's commits on its base (`WorkspaceHost.baseTip`).
-   * Either settles the review as accepted, with no answer and nothing landed
-   * again; the base's case says so on the output's `landed` (`in-base`). Each
-   * look ends the open review and asks it again, so a person's answer to the
-   * card it replaced is refused. Default five minutes.
-   */
-  reviewRecheckMs?: number;
   // FIX-2578.
   /**
    * Keep a task whose run opened a pull request open until that pull
@@ -992,8 +981,13 @@ function baseNameOf(baseRef: string | null | undefined): string {
   return baseRef == null || baseRef === "HEAD" ? "the base" : baseRef.replace(/^refs\/heads\//, "");
 }
 
-/** How often an open review looks again at whether its work landed without it, by default. */
-const REVIEW_RECHECK_MS = 5 * 60_000;
+// FIX-3022.
+/**
+ * The event that ends an open review when the run's commits reached its base
+ * outside it, keyed by the run's topic: what a host's check of the base
+ * delivers (`releaseUserStop`), after which the review reads the base itself.
+ */
+const WORK_LANDED_EVENT = "landed";
 
 /** How an accept asks a run's work to land. */
 type LandHow = "pull-request" | "merge";
@@ -2029,7 +2023,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     judge,
     reviewChanges = false,
     landAttempts = 3,
-    reviewRecheckMs = REVIEW_RECHECK_MS,
     awaitPullRequests = false,
     onPullRequestRecorded,
     replies,
@@ -4449,14 +4442,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
       // FIX-3008: whether an end of the review already read its pull request still open.
       let releasedOpen = false;
-      // FIX-3022: the open review looks again every `reviewRecheckMs`, each look ending its stop and asking it
-      // again, inside the host's deadline for a user's stop, counted from when the review was first asked.
-      const since = ctx.runOnce === undefined ? Date.now() : await ctx.runOnce(`review:since:${state.steerSteps ?? 0}`, async () => Date.now());
-      const userDeadlineMs = requestHostOf(ctx)?.userDeadlineMs;
-      // Whether the last stop ended at its look-again time, so this round looks first.
-      let lookAgain = false;
-      // Pull requests seen open from the run's branch while it waits: one that merges since is no longer open, and is still read.
-      const seenOpen: TaskPullRequest[] = [];
+      // FIX-3022: the task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
+      const readRecorded = () =>
+        readRunRecord(ctx, state.topic!)
+          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
+          .catch((): TaskPullRequest[] => []);
+      const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
+      // Pull requests read closed without merging since the review was first asked: no longer named.
+      const closedSince = new Set<string>();
       // As an accept onto a pull request closed since it was named (FIX-2920): asked again without it, with every way to land the work.
       const withoutClosed = (number: number) => {
         ctx.emit.status(`Pull request #${number} was closed without merging, so the review is asked again without it.`, { transient: false });
@@ -4464,6 +4457,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         onPullRequest = null;
         workPullRequest = null;
         lands = ways;
+      };
+      // What ends the review unanswered: each of the task's pull requests (recorded, or open from the branch and named),
+      // and the run's work reaching its base.
+      const endedBy = (reviewedOn: TaskPullRequest | null) => {
+        const all = [...recorded, ...(reviewedOn === null ? [] : [reviewedOn])].filter((pr) => !closedSince.has(pr.key));
+        const prs = all.filter((pr, i) => all.findIndex((other) => other.key === pr.key) === i);
+        return { prs, closedBy: [...prs.map((pr) => ({ event: PULL_REQUEST_EVENT, key: pr.key })), { event: WORK_LANDED_EVENT, key: state.topic! }] };
       };
       // Whether the work's pull request is still open: one merged or closed holds nothing more.
       const workOpen = () => workPullRequest !== null && workPullRequest.state !== "merged" && workPullRequest.state !== "closed";
@@ -4481,54 +4481,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         let asked: Awaited<ReturnType<BlockContext["suspendForUser"]>>;
         // FIX-3008: the pull request the review names, whose merge or close ends the review unanswered.
         const reviewedOn = reviewedPullRequest(onPullRequest ?? named);
-        if (lookAgain) {
-          lookAgain = false;
-          const looked = await lookedAgain(ctx, state, round, since, userDeadlineMs, ways, [...(reviewedOn === null ? [] : [reviewedOn]), ...seenOpen]);
-          if ("ended" in looked) {
-            await reviewed(looked.ended);
-            return input;
-          }
-          if ("merged" in looked) {
-            ctx.emit.status(`Pull request #${looked.merged.number} was merged, so the review is settled as accepted. Nothing more lands.`, {
-              transient: false,
-            });
-            // Shown as the task's landing: merged in that pull request.
-            const pr = looked.merged;
-            await reviewed("accepted", {
-              kind: "pull-request",
-              url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
-              number: pr.number,
-              branch: pr.branch ?? state.branch ?? "",
-              base: pr.base ?? baseNameOf(state.baseBranch ?? state.baseRef),
-              remote: `https://${pr.host}/${pr.repository}`,
-              existing: true,
-              state: "merged",
-            });
-            return input;
-          }
-          if ("inBase" in looked) {
-            ctx.emit.status(`The run's commits are already on ${looked.inBase.base}, so the review is settled as accepted. Nothing more lands.`, {
-              transient: false,
-            });
-            await reviewed("accepted", looked.inBase);
-            return input;
-          }
-          if (looked.open !== null && !seenOpen.some((pr) => pr.key === looked.open!.key)) seenOpen.push(looked.open);
-          // The card is drawn from this read, not the one the review was first asked with.
-          const work = workPullRequest === null ? undefined : looked.reads.find((pr) => pr.url === workPullRequest!.url);
-          if (work !== undefined && workPullRequest !== null) workPullRequest = { ...workPullRequest, state: work.state };
-          if (reviewedOn !== null && looked.reads.find((pr) => pr.key === reviewedOn.key)?.state === "closed") {
-            withoutClosed(reviewedOn.number);
-            continue;
-          }
-        }
-        // Until the host's deadline, never past it.
-        const left = userDeadlineMs === undefined ? reviewRecheckMs : since + userDeadlineMs - Date.now();
+        const ends = endedBy(reviewedOn);
         try {
           asked = await ctx.suspendForUser({
             kind: "review",
-            deadline: Math.max(1, Math.min(reviewRecheckMs, left)),
-            ...(reviewedOn === null ? {} : { closedBy: [{ event: PULL_REQUEST_EVENT, key: reviewedOn.key }] }),
+            closedBy: ends.closedBy,
             title: failed === null ? "Review the run's changes" : "The accepted changes didn't land",
             prompt:
               (failed === null ? "" : `${landFailedLine(failed, lands.length > 1)}\n\n`) +
@@ -4576,27 +4533,49 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           });
         } catch (error) {
           if (!(error instanceof SuspensionTimeoutError)) throw error;
-          // Its look-again time, or the host's deadline: the look says which.
-          lookAgain = true;
-          continue;
+          await reviewed("deadline");
+          return input;
         }
         if (asked.cancelled) {
-          // FIX-3008: ended by the named pull request's merge or close, with the task still this run's.
-          const ended = reviewedOn === null ? null : await pullRequestEndedReview(ctx, state, reviewedOn, round);
-          if (ended === "merged") {
-            ctx.emit.status(`Pull request #${reviewedOn!.number} was merged, so the review is settled as accepted. Nothing more lands.`, {
+          // FIX-3008; FIX-3022: ended by a pull request's merge or close, or by the work reaching its base,
+          // with the task still this run's.
+          const ended = await reviewEnded(ctx, state, round, ends.prs, reviewedOn);
+          if (ended !== null && "merged" in ended) {
+            ctx.emit.status(`Pull request #${ended.merged.number} was merged, so the review is settled as accepted. Nothing more lands.`, {
               transient: false,
             });
-            await reviewed("accepted");
+            // Shown as the task's landing: merged in that pull request.
+            const pr = ended.merged;
+            await reviewed("accepted", {
+              kind: "pull-request",
+              url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
+              number: pr.number,
+              branch: pr.branch ?? state.branch ?? "",
+              base: pr.base ?? baseNameOf(state.baseBranch ?? state.baseRef),
+              remote: `https://${pr.host}/${pr.repository}`,
+              existing: true,
+              state: "merged",
+            });
             return input;
           }
-          if (ended === "closed") {
-            withoutClosed(reviewedOn!.number);
+          if (ended !== null && "inBase" in ended) {
+            ctx.emit.status(`The run's commits are already on ${ended.inBase.base}, so the review is settled as accepted. Nothing more lands.`, {
+              transient: false,
+            });
+            await reviewed("accepted", ended.inBase);
+            return input;
+          }
+          if (ended !== null && "closed" in ended) {
+            closedSince.add(ended.closed.key);
+            withoutClosed(ended.closed.number);
             continue;
           }
+          // The card asked again is drawn from this read.
+          const work = ended === null || workPullRequest === null ? undefined : ended.reads.find((pr) => pr.url === workPullRequest!.url);
+          if (work !== undefined && workPullRequest !== null) workPullRequest = { ...workPullRequest, state: work.state };
           // Still open, or unreadable: asked again, once. A second end that reads open is a cancel's
           // (a stop ended for another reason), so a stop that keeps being ended can't ask forever.
-          if (ended === "open" && !releasedOpen) {
+          if (ended !== null && !releasedOpen) {
             releasedOpen = true;
             continue;
           }
@@ -4691,100 +4670,63 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
-  // FIX-3008.
+  // FIX-3008; FIX-3022.
   /**
-   * What ended a review that names pull request `pr` unanswered: `null` when its
-   * task ended or another attempt holds it (a cancel, or a stop superseded),
-   * which reads as the cancel it is. Otherwise the stop was ended by the pull
-   * request's close (`releaseUserStop`), and the pull request is read from
-   * GitHub, once per round so a resume reads the same: `merged` or `closed`;
-   * `open` when it still reads open or can't be read, and the review is asked again.
-   */
-  const pullRequestEndedReview = async (
-    ctx: ManagerContext,
-    state: ManagerState,
-    pr: TaskPullRequest,
-    round: number,
-  ): Promise<"merged" | "closed" | "open" | null> => {
-    const read = async (): Promise<"merged" | "closed" | "open" | null> => {
-      const committed = await committedRow(ctx);
-      if (committed === undefined || committed.status !== "in_progress" || committed.attempts !== state.attempt) return null;
-      const reads = await readTaskPullRequests(ctx, [pr]);
-      if ("unreadable" in reads) {
-        ctx.emit.status(`Pull request #${pr.number} couldn't be read from GitHub, so the review is asked again: ${reads.unreadable}`, {
-          transient: false,
-        });
-        return "open";
-      }
-      return reads.read[0]?.state ?? "open";
-    };
-    return ctx.runOnce === undefined ? read() : ctx.runOnce(`review:released:${state.steerSteps ?? 0}:${round}`, read);
-  };
-
-  // FIX-3022.
-  /**
-   * What became of an open review's work since it was last asked, read when its
-   * stop ended at its look-again time, once per round so a resume reads the same:
+   * What ended an open review unanswered, read once per round so a resume reads
+   * the same. `null` when its task ended or another attempt holds it (a cancel,
+   * or a stop superseded), which reads as the cancel it is: a cancel never
+   * settles as accepted. Otherwise the stop was ended by an event it names
+   * (`releaseUserStop`), and what it names is read again:
    *
-   * - `ended`: `cancelled` when the task ended or another attempt holds it (a
-   *   cancel never settles as accepted); `deadline` past the host's deadline.
-   * - `merged`: a pull request of the task's (recorded on the session, seen
-   *   open from the run's branch, or the one the review names, `known`) merged
-   *   with a head that holds the run's head.
+   * - `merged`: one of `prs` (the task's recorded pull requests, and the one
+   *   open from its branch the review names) merged with a head that holds the
+   *   run's head;
    * - `inBase`: the base's tip, as the host fetches it (`baseTip`), holds the
-   *   run's head.
-   * - otherwise each pull request as read now, for the card asked again, and
-   *   the one open from the run's branch now (`open`), `null` when none is.
+   *   run's head;
+   * - `closed`: `reviewedOn` closed without merging;
+   * - otherwise each pull request as read now (`reads`, empty when unreadable),
+   *   and the review is asked again.
    */
-  const lookedAgain = async (
+  const reviewEnded = async (
     ctx: ManagerContext,
     state: ManagerState,
     round: number,
-    since: number,
-    userDeadlineMs: number | undefined,
-    ways: readonly LandHow[],
-    known: readonly TaskPullRequest[],
+    prs: readonly TaskPullRequest[],
+    reviewedOn: TaskPullRequest | null,
   ): Promise<
-    | { readonly ended: "cancelled" | "deadline" }
+    | null
     | { readonly merged: PullRequestRead }
     | { readonly inBase: InBase }
-    | { readonly reads: PullRequestRead[]; readonly open: TaskPullRequest | null }
+    | { readonly closed: TaskPullRequest }
+    | { readonly reads: PullRequestRead[] }
   > => {
-    const look = async () => {
+    const read = async () => {
       const committed = await committedRow(ctx);
-      if (committed === undefined || committed.status !== "in_progress" || committed.attempts !== state.attempt) return { ended: "cancelled" as const };
-      if (userDeadlineMs !== undefined && Date.now() >= since + userDeadlineMs) return { ended: "deadline" as const };
+      if (committed === undefined || committed.status !== "in_progress" || committed.attempts !== state.attempt) return null;
       const cwd = state.workspacePath;
-      if (cwd == null) return { reads: [], open: null };
-      const baseRef = state.baseBranch ?? state.baseRef;
-      // The pull request open from the run's branch now, by the host's own lookup: the one place a branch's pull request is found.
-      const open =
-        host.existingPullRequest === undefined || !ways.includes("pull-request") || state.branch == null
-          ? null
-          : reviewedPullRequest(
-              await host.existingPullRequest({ cwd, branch: state.branch, baseRef: state.baseRef, baseCommit: state.baseCommit }).catch(() => null),
-            );
-      const recorded = await readRunRecord(ctx, state.topic!)
-        .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
-        .catch(() => []);
-      const all = [...recorded, ...known, ...(open === null ? [] : [open])];
-      const prs = all.filter((pr, i) => all.findIndex((other) => other.key === pr.key) === i);
       let reads: PullRequestRead[] = [];
       if (prs.length > 0) {
         const read = await readTaskPullRequests(ctx, prs);
-        if (!("unreadable" in read)) reads = read.read;
+        if ("unreadable" in read) {
+          ctx.emit.status(`The task's pull requests couldn't be read from GitHub, so the review is asked again: ${read.unreadable}`, {
+            transient: false,
+          });
+        } else reads = read.read;
       }
+      if (cwd == null) return { reads };
       for (const pr of reads) {
         if (pr.state === "merged" && pr.head !== null && (await headInBase(cwd, pr.head)) !== null) return { merged: pr };
       }
-      if (host.baseTip !== undefined && state.branch != null && existsSync(cwd)) {
+      if (host.baseTip !== undefined && existsSync(cwd)) {
+        const baseRef = state.baseBranch ?? state.baseRef;
         const tip = await host.baseTip({ cwd, baseRef }).catch(() => undefined);
         const commit = tip === undefined ? null : await headInBase(cwd, tip);
         if (commit !== null) return { inBase: { kind: "in-base" as const, base: baseNameOf(baseRef), commit } };
       }
-      return { reads, open };
+      if (reviewedOn !== null && reads.find((pr) => pr.key === reviewedOn.key)?.state === "closed") return { closed: reviewedOn };
+      return { reads };
     };
-    return ctx.runOnce === undefined ? look() : ctx.runOnce(`review:looked:${state.steerSteps ?? 0}:${round}`, look);
+    return ctx.runOnce === undefined ? read() : ctx.runOnce(`review:released:${state.steerSteps ?? 0}:${round}`, read);
   };
 
   // FIX-2781.
