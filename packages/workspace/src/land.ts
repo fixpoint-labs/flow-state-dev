@@ -218,7 +218,11 @@ export interface ExistingPullRequest {
   /** The pull request's web link. */
   readonly url: string;
   readonly number: number;
-  /** The branch it is open from: the run's own, or the one its checkout is on (see `LandTarget.baseCommit`). */
+  /**
+   * The branch it is open from: the run's own; the one its checkout is on when
+   * the run's own is gone, which a landing pushes (see `LandTarget.baseCommit`);
+   * or, `unreachable`, the one its checkout switched to beside the run's own.
+   */
   readonly branch: string;
   /**
    * The branch's tip against the pull request's head: `pushed` when the head
@@ -354,7 +358,13 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
   );
 }
 
-/** The run's branch moved forward to the commit its checkout is on: see {@link catchUpTo}. */
+/**
+ * The run's branch moved forward to the commit its checkout is on: see {@link catchUpTo}.
+ * The run's branch lands, not the one the checkout switched to: a landing from that one is
+ * a `moved` one, which merges only a renamed branch (`refuseUnrenamed`) and pushes only to
+ * a pull request a person's accept landed on before (`ownPullRequests`), so a run that switched
+ * branches with its own still there could neither merge nor reach the pull request it opened.
+ */
 interface CatchUp {
   /** The run's branch's tip now. */
   readonly from: string;
@@ -367,6 +377,21 @@ interface CatchUp {
 }
 
 /**
+ * The branch the run's checkout switched to beside the run's branch, holding
+ * its tip and more: the one a landing catches the run's branch up to, read
+ * the same way. `null` when the checkout is on the run's branch, a detached
+ * HEAD or a branch that diverged from it, or the run's branch is gone.
+ */
+export async function switchedBranch(target: { readonly cwd: string; readonly branch: string }): Promise<string | null> {
+  const git: Git = async (cwd, args) =>
+    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, pass: HOST_GIT_PASS })).stdout.trim();
+  const head = await git(target.cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
+  if (head === undefined || head === target.branch) return null;
+  const caught = await catchUpTo(git, target, head).catch(() => undefined);
+  return caught?.head ?? null;
+}
+
+/**
  * When the run's checkout is off the run's branch (the run switched to a
  * branch of its own and committed there), the move that lands its commits on
  * the run's branch: a fast-forward, only when HEAD holds the branch's tip and
@@ -374,7 +399,7 @@ interface CatchUp {
  * A branch with commits HEAD lacks is refused `off-branch`: neither can
  * stand for the other without dropping work.
  */
-async function catchUpTo(git: Git, target: LandTarget, head: string | undefined): Promise<CatchUp | undefined> {
+async function catchUpTo(git: Git, target: Pick<LandTarget, "cwd" | "branch">, head: string | undefined): Promise<CatchUp | undefined> {
   const rev = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => undefined);
   const from = await rev(`refs/heads/${target.branch}`);
   const tip = await rev("HEAD");

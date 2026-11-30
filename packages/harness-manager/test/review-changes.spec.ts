@@ -1836,6 +1836,8 @@ process.stdout.write(out);
       expect(detail?.lands).not.toContain("pull-request");
       expect(detail?.lands).not.toContain("merge");
       if (mode !== "unlisted") expect(h.review(held)!.ask.prompt).toContain("The run's work is already on pull request #44");
+      // The run opened #44 itself: nothing says this task didn't, beside the line saying the work is on it.
+      expect((await h.statuses()).some((line) => line.includes("didn't open it"))).toBe(false);
 
       // The person accepts: nothing is pushed, no second pull request is opened.
       await h.answer({ verdict: "accepted" });

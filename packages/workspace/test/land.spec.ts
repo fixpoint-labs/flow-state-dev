@@ -14,6 +14,7 @@ import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError } from "../src/local-host";
+import { switchedBranch } from "../src/land";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
 
 const PR_URL = "https://github.com/acme/widgets/pull/42";
@@ -1198,6 +1199,21 @@ describe("landing a run that committed on a branch of its own beside the task's"
     expect(ghCalls().map((call) => call.split(" --head ")[1]?.split(" ")[0])).toEqual(["fsd/run-1", "teammates/its-own-name"]);
     // Asking moves nothing.
     expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).not.toBe(commit);
+  });
+
+  it("names the branch the checkout switched to only when a landing would catch the task's branch up to it", async () => {
+    const { place, target } = await runOnItsOwnBranch();
+    expect(await switchedBranch(target)).toBe("teammates/its-own-name");
+
+    // Diverged: the task's branch has a commit the switched branch lacks, so a landing refuses it.
+    git(place.cwd, "checkout", "-q", "fsd/run-1");
+    expect(await switchedBranch(target)).toBeNull();
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "Only on the task's branch");
+    git(place.cwd, "checkout", "-q", "teammates/its-own-name");
+    expect(await switchedBranch(target)).toBeNull();
+
+    git(place.cwd, "checkout", "-q", "--detach");
+    expect(await switchedBranch(target)).toBeNull();
   });
 
   it("refuses a run that made no commits, before pushing anything", async () => {

@@ -107,6 +107,7 @@ import {
   commitTurn,
   readPullRequest,
   recordBranchPullRequests,
+  switchedBranch,
   WORKTREES,
   worktreeKey,
   worktreesCollection,
@@ -162,7 +163,7 @@ import {
 import { PULL_REQUEST_EVENT } from "./pull-request-wait";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { currentBranch, effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "./commits";
+import { effectiveCut, headCommit, readRunCommits, readRunDiff, runDiffSchema, type RunCommits, type RunDiff } from "./commits";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
@@ -4278,7 +4279,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (probed.unread !== null) {
         ctx.emit.status(`Couldn't tell whether a pull request is already open from ${state.branch}: ${probed.unread}`, { transient: false });
       }
-      if (probed.notOurs !== null) {
+      // One the run opened from a branch it switched to is never pushed to, whoever opened it: the prompt says so.
+      if (probed.notOurs !== null && probed.notOurs.unreachable !== true) {
         ctx.emit.status(
           `Pull request #${probed.notOurs.number} is open from ${probed.notOurs.branch}, but this task didn't open it, so nothing was pushed to it unasked.`,
           { transient: false },
@@ -4326,8 +4328,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const ref = on === null ? null : pullRequestRefFromUrl(on.url);
         const branch = target?.branch ?? state.branch;
         if (ref === null || state.workspacePath == null || branch == null) return null;
-        // A recorded one may be open from the branch the run switched its checkout to, beside its own.
-        const checkedOut = target !== null ? null : await currentBranch(state.workspacePath);
         try {
           const now = await readPullRequest({
             cwd: state.workspacePath,
@@ -4336,7 +4336,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ...(target === null ? {} : { repository: `${ref.owner}/${ref.name}`, host: ref.host }),
             timeoutMs: NETWORK_CALL_TIMEOUT_MS,
           });
-          if (pullRequestRefFromUrl(now.url ?? "")?.url !== ref.url || (target === null && now.branch !== branch && now.branch !== checkedOut)) return null;
+          if (pullRequestRefFromUrl(now.url ?? "")?.url !== ref.url) return null;
+          // A recorded one may be open from the branch the run switched its checkout to beside its own,
+          // as a landing reads it (`switchedBranch`).
+          if (target === null && now.branch !== branch && now.branch !== (await switchedBranch({ cwd: state.workspacePath, branch }))) return null;
           return { number: ref.number, url: ref.url, state: now.merged ? "merged" : now.state };
         } catch {
           return target === null ? null : { number: ref.number, url: ref.url, state: null };
@@ -4362,6 +4365,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           : onPullRequest !== null
             ? { verdict: "accepted", land: "pull-request" }
             : null;
+      // Whether the work's pull request is still open: one merged or closed holds nothing more.
+      const workOpen = () => workPullRequest !== null && workPullRequest.state !== "merged" && workPullRequest.state !== "closed";
+      // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
+      // that isn't merged or closed (an unread state keeps it); whether that push adds anything is `openPullRequestTip`'s.
+      const pullRequestOffered = () => workPullRequest === null || ((onPullRequest ?? named)?.url === workPullRequest.url && workOpen());
+      // A local merge only while no pull request holds the work: it would land the work beside that one.
+      const mergeOffered = () => (onPullRequest ?? named) === null && !workOpen();
       for (let round = 0; ; round++) {
         let answer: HarnessReviewAnswer;
         if (again !== null) {
@@ -4398,16 +4408,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               removed: decision.diff?.verified === true ? decision.diff.removed : null,
               judge: read,
               checks: decision.checks ?? null,
-              // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
-              // that isn't merged or closed (an unread state keeps it); whether that push adds anything is `openPullRequestTip`'s.
-              // A local merge is never offered while a pull request holds the work: it would land it beside that one.
-              lands: lands.filter((land) =>
-                land === "merge"
-                  ? (onPullRequest ?? named) === null && (workPullRequest === null || workPullRequest.state === "merged" || workPullRequest.state === "closed")
-                  : workPullRequest === null || (
-                      (onPullRequest ?? named)?.url === workPullRequest.url &&
-                      workPullRequest.state !== "merged" && workPullRequest.state !== "closed"
-                    )),
+              lands: lands.filter((land) => (land === "merge" ? mergeOffered() : pullRequestOffered())),
               landFailed: failed,
               // Every try of the last landing, oldest first (FIX-2658).
               landAttempts: attempts,
