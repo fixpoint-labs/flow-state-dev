@@ -23,8 +23,8 @@ import { useState } from "react";
 export interface TaskActionCalls {
   /** Cancel the task. Resolves to the ids of the waiting tasks the board cancelled with it. */
   cancel(id: string): Promise<string[]>;
-  /** Send words to an open task: they join its brief. */
-  steer(id: string, message: string): Promise<void>;
+  /** Send words to an open task: they join its brief. Resolves to the board's note when it kept the words but no turn started for them. */
+  steer(id: string, message: string): Promise<string | undefined>;
   /** Release a held task: it goes back to pending. */
   release(id: string): Promise<void>;
   /** Run a failed or cancelled task again as the same task. */
