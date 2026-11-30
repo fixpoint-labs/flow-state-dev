@@ -1,6 +1,7 @@
 /**
  * Public surface of `@flow-state-dev/cursor`: the Cursor harness block, its
- * opt-in capability, the client seam, the sandbox probe,
+ * opt-in capability, the client seam, the sandbox probe, the removal hook that
+ * takes a removed worktree's Cursor state,
  * the sign-in check and its readiness check, the model list, the environment pass-list, the handle and wire types,
  * and the typed errors.
  *
@@ -13,6 +14,7 @@
 export { cursorAgent, type CursorAgentOptions } from "./agent";
 export { createCursorAgentCapability } from "./capability";
 export { CURSOR_PASS } from "./env-pass";
+export { cursorStateRemover, type CursorStateRemoverOptions } from "./state-remover";
 export { cursorHarness, type CursorHarnessOptions } from "./harness";
 export { listCursorModels, type CursorModelVariant, type ListCursorModelsOptions } from "./model-list";
 export {
