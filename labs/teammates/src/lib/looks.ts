@@ -16,8 +16,8 @@ export const BOT_FACES = ["pip", "tally", "bolt", "dot", "hex", "sprocket", "vis
 export type BotFace = (typeof BOT_FACES)[number];
 
 /**
- * The team palette a worker file may name. Each is three theme tokens,
- * `--team-<name>-tile | -mark | -surface`. No yellow-green: that is the
+ * The team palette a worker file may name. Each is two theme tokens,
+ * `--team-<name>-tile | -surface`. No yellow-green: that is the
  * highlighter's, and means the user needs to act.
  */
 export const TEAMMATE_COLORS = ["coral", "amber", "mint", "teal", "iris", "orchid", "rose", "slate"] as const;
