@@ -64,6 +64,15 @@ export function plainLine(text: string): string {
     .trim();
 }
 
+/**
+ * The first line of what its oldest hold asks you, as one plain line
+ * ({@link plainLine}); `""` with no hold or an empty prompt. Under the
+ * panel's *Waiting on You* this is a card's whole now line: the section
+ * already says it waits on you.
+ */
+export const holdPrompt = (task: Pick<CodingBoardTask, "asks">): string =>
+  plainLine(holdOf(task)?.ask.prompt?.split("\n").find((line) => line.trim() !== "") ?? "");
+
 /** "PR #5661", "PR #5661, #5662": the pull requests a task waits on. */
 const pullRequestNames = (numbers: readonly (number | null)[]) =>
   `PR ${numbers.flatMap((n) => (n === null ? [] : [`#${n}`])).join(", ")}`;
@@ -80,7 +89,7 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
   if (hold !== undefined) {
     const kind = waitsFor(task);
     if (kind === "review") return "Waiting on your review";
-    const prompt = plainLine(hold.ask.prompt?.split("\n").find((line) => line.trim() !== "") ?? "");
+    const prompt = holdPrompt(task);
     const what = kind === "question" ? "Waiting on your answer" : "Waiting on you";
     return prompt === "" ? what : `${what}: ${prompt}`;
   }

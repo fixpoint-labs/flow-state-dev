@@ -164,6 +164,24 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "A session's resources",
+    means:
+      "What one session (or user, or org) holds of its scope's resources: for a session, the thing `ctx.resources.at({ session })` reaches. Said with the possessive and no noun: \"another session's resources\", \"session X's `notes`\", \"this session's `notes`\". A scope decides who shares a resource (each session has its own, each user, or the whole org), not how many copies exist: nothing is duplicated.",
+    decision: "Owner, 2026-11-28 (FIX-2942)",
+    // "Copy" in this sense only, at any scope: a session's, a user's or an org's own share. A real
+    // duplicate (a cloned record, a cache's copy, a byte-equal installed file, a user's edited copy
+    // of a standard worker) and a registered copy of a flow definition are other meanings and stay,
+    // so the rule reads phrases that only this sense makes, never the bare word.
+    retires: [
+      {
+        id: "session-copy",
+        check: "guard",
+        re: /\bsession['’]s cop(?:y|ies)\b|\bsessions['’] cop(?:y|ies)\b|\bhow many cop(?:y|ies) of\b|\bthe named cop(?:y|ies)\b|\bnamed-copy\b|\bnamed-session-copy\b|\bCopyCell\b|\bNamedCopy\w*|\bcaller['’]s (?:own )?cop(?:y|ies)\b(?! of (?:it\b|a standard worker|an edited)| under)|\b(?:user|org) or (?:user|org) cop(?:y|ies)\b|\bown empty cop(?:y|ies)\b/gi,
+        say: "the possessive, no noun: another session's resources, this session's notes",
+      },
+    ],
+  },
+  {
     term: "Item",
     means: "A stream item: what a run streams back (`OutputItem`, `getItems`). Not a resource in a collection.",
     decision: "Owner, 2026-11-06",
@@ -775,6 +793,20 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Harness access",
+    means: "How far one harness run reaches: `read-only` (read the working folder, and nothing that writes, runs a changing command or reaches the network), `contained` (read and write inside the working folder through the file tool and the shell, and write nothing outside it; not a secrets boundary) or `full` (wherever the harness's process reaches). Core's `HarnessAccess`, set on the place (a workspace host's `access`, or one place's request), fed through the `access` feed beside `cwd` and `resume`, never on the run input. Unset is no level: the harness runs its own options, unchanged. A run only narrows its place: core's `narrowestAccess` composes the place's level with a harness value's own `access` and a turn's ask, and an ask of `full` narrows nothing, so only the place names `full`. A harness lists the levels it holds with its vendor's own limit in `enforcesAccess` on its block; a host runs no harness under a level it doesn't list. The harness manager asks `read-only` on the turn that answers a user on a task whose pull request merged or closed, and under `contained` makes the turn's commit itself, since the git directory is outside the place. Not \"mode\": a coding run's Mode is another term.",
+    decision: "FIX-2900 (one read-only vocabulary, also for FIX-2878's plan runs and FIX-2599); FIX-2997 (the level is the place's, three levels, a run only narrows it)",
+    // Code and goals only: the published pages that still name the old declaration are rewritten at release.
+    retires: [
+      {
+        id: "enforces-read-only",
+        check: "sweep",
+        files: new RegExp(`${CODE.source}|^goals\\/.*\\.(mts|ts)$`),
+        pattern: /\benforcesReadOnly\b/,
+      },
+    ],
+  },
+  {
     term: "Mode",
     means: "A name for how a coding run is told what to do and when it counts as done (`ModeSpec`: `name`, `instructions`, `doneWhen`). A harness manager runs one; a run's key, branch and checkout end in its name. A coding task names the mode it runs (`mode`, one the app registered, the app's `defaultMode` when it names none), checked at filing. Not a stage of a task on a board.",
     decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays free for a later task-board idea; FIX-2878 (a task names its mode)",
@@ -1356,6 +1388,12 @@ const EXEMPTIONS = [
     line: /\bAskUserQuestion\b/,
     rules: ["ask-symbol", "ask-symbol-in-docs"],
     why: "FIX-2354: Claude Code's AskUserQuestion tool, a question to a person, named as the harness spells it",
+  },
+  {
+    path: /^(packages\/claude-code\/|\.changeset\/[^/]+\.md$)/,
+    line: /\bdontAsk\b/,
+    rules: ["ask-symbol", "ask-symbol-in-docs"],
+    why: "FIX-2900: Claude Code's `dontAsk` permission mode, which a read-only run uses, named as the SDK spells it",
   },
   {
     path: /^\.agents\//,

@@ -5,7 +5,7 @@ import type { StoreRegistry } from "../stores/types";
 import type { ResolvedPrincipal } from "../transports/types";
 import { recordRequestStop } from "../execution/record-request-stop";
 import type { SuspendedStopDeps } from "../durability/stop-suspended";
-import { callerReachesRequest, jsonResponse, unknownRequestResponse } from "./route-utils";
+import { callerReachesRequest, jsonResponse, unattributedRequestResponse, unknownRequestResponse } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 
 type AbortRouteContext = {
@@ -48,9 +48,11 @@ export async function handleAbortRequest(
   const { requestId } = route;
 
   const record = await ctx.stores.request.get(requestId);
-  if (record === undefined || !(await callerReachesRequest(ctx.stores, record, ctx.tenantId, ctx.principal))) {
+  if (record === undefined || !callerReachesRequest(record, ctx.tenantId, ctx.principal)) {
     return unknownRequestResponse(requestId);
   }
+  const unattributed = unattributedRequestResponse(record);
+  if (unattributed !== undefined) return unattributed;
 
   const stop = await recordRequestStop(ctx.stores.request, record, ctx.parked);
   switch (stop.kind) {

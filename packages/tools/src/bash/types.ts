@@ -136,7 +136,8 @@ export type SandboxProvider =
       /**
        * Scope for the auto-created workspace directory. Default: `"session"`.
        * Cannot be combined with `cwd`.
-       * - `"run"` — one workspace per request, shared with nothing
+       * - `"run"` — one workspace per request, shared with nothing, removed when
+       *   the request ends (a request that suspends keeps it for its resume)
        * - `"session"` — one workspace per session (isolated, ephemeral)
        * - `"user"` — shared across all sessions for a user
        * - `"org"` — shared across all sessions in an org

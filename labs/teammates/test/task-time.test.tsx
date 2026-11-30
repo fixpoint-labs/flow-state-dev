@@ -52,7 +52,7 @@ async function panel(rows: CodingBoardTask[], connection: SessionConnectionStatu
     </TestProvider>,
   );
   const shown = screen.getByRole("complementary", { name: "Lead's panel" });
-  await within(shown).findByRole("heading", { name: /^Tasks/ });
+  await within(shown).findByRole("tab", { name: /^Tasks/ });
   return shown;
 }
 
@@ -63,13 +63,14 @@ describe("a teammate's tasks and their time", () => {
     expect(timeSignalOf(listed("t2", "pending", { updatedAt: 5 })).run).toEqual({ startedAt: null, leaseUntil: null });
   });
 
-  it("times a working run, marks one that stopped answering quiet, and counts the running ones on their tile", async () => {
+  it("times a working run, marks one that stopped answering quiet under Idle, and counts only the live one under Running", async () => {
     const now = Date.now();
     const shown = await panel([
       listed("a", "in_progress", { updatedAt: now - 10_000, startedAt: now - (4 * MIN + 12_000), leaseUntil: now + 100_000 }),
       listed("b", "in_progress", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN }),
     ]);
-    await waitFor(() => expect(within(shown).getByRole("tab", { name: /Running/ }).textContent).toBe("Running2"));
+    await waitFor(() => expect(within(shown).getByRole("button", { name: /^Running\s*\d+$/ }).textContent).toBe("Running1"));
+    expect(within(within(shown).getByRole("list", { name: "Idle" })).getByRole("button", { name: "Asked researcher to task b" })).toBeTruthy();
     const card = (id: string) => within(shown).getByRole("button", { name: `Asked researcher to task ${id}` });
     expect(card("a").querySelector("[data-elapsed]")?.textContent).toMatch(/^4m 1[23]s$/);
     // No card draws a bar; a quiet one says how long it has been quiet.
@@ -108,7 +109,7 @@ describe("a teammate's tasks and their time", () => {
   it("says how long ago an ended task ended", async () => {
     const now = Date.now();
     const shown = await panel([listed("c", "cancelled", { updatedAt: now - 12 * MIN })]);
-    fireEvent.click(within(shown).getByRole("tab", { name: /Done/ }));
+    fireEvent.click(within(shown).getByRole("button", { name: /^Done\s*\d+$/ }));
     expect(within(shown).getByRole("button", { name: "Asked researcher to task c" }).querySelector("[data-elapsed]")?.textContent).toBe("12m ago");
   });
 

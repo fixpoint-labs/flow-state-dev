@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, TerminalIcon } from "lucide-react";
-import type { RosterEntry } from "@flow-state-dev/workforce/browser";
+import { ChevronRightIcon, ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { useView } from "@flow-state-dev/react";
+import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { useTasks } from "../app";
+import { useAppClient, useTasks } from "../app";
 import { displayName } from "../lib/roster";
 import { useNow, useStale } from "../lib/use-watch";
-import { attemptStartedAt, elapsedText, holdOf, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, timeSignalOf, taskStatus, workerOf } from "../lib/task";
+import { attemptStartedAt, elapsedText, holdOf, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -14,28 +15,38 @@ import { costAmount, tokenCount, tokenTotal } from "./flow-state/spend";
 import { taskSignal } from "./flow-state/task-signals";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
+import { PullRequestsList } from "./PullRequestsList";
+import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
+import { useOpenSections } from "../lib/task-sections";
+import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
 
 /**
- * How many of *Failed*'s and *Done*'s rows show before *Show all*: the newest
- * few answer "what just broke?" and "what just finished?". Running tasks are
- * never capped.
+ * How many cards a section shows before *Show N more*: enough to answer
+ * "what is going on?" at a glance, few enough that one busy section never
+ * pushes the others out of sight.
  */
-const NEWEST_SHOWN = 5;
+const FIRST_SHOWN = 5;
 
-/** The panel's status filters, in tab order. Each is a tab: the only way to pick which tasks show. */
-const FILTERS = [
-  { status: "running", label: "Running" },
-  { status: "idle", label: "Idle" },
-  { status: "failed", label: "Failed" },
-  { status: "done", label: "Done" },
+/**
+ * The panel's task sections, in order, and whether each starts open. The
+ * three sections of open tasks start open; *Failed* and *Done* start closed, one click
+ * away. A section with no tasks isn't drawn.
+ */
+const SECTIONS = [
+  { id: "running", label: "Running", open: true },
+  { id: "waiting", label: "Waiting on You", open: true },
+  { id: "idle", label: "Idle", open: true },
+  { id: "failed", label: "Failed", open: false },
+  { id: "done", label: "Done", open: false },
 ] as const;
-type Filter = (typeof FILTERS)[number]["status"];
+type Section = (typeof SECTIONS)[number]["id"];
+const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open])) as Record<Section, boolean>;
 
-/** What an empty tab says. */
-const EMPTY: Record<Filter, string> = { running: "No running tasks.", idle: "No idle tasks.", failed: "No failed tasks.", done: "Nothing done yet." };
+/** The panel's own tabs' names, in {@link PANEL_TABS}' order. */
+const PANEL_LABELS: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull Requests", routines: "Routines" };
 
-/** The tabs whose lists show their newest {@link NEWEST_SHOWN} until *Show all*. */
-const CAPPED: ReadonlySet<Filter> = new Set(["failed", "done"]);
+/** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
+const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
 
 /**
  * Newest first: by when it ended, else when it first started, else when it
@@ -57,40 +68,57 @@ function newestFirst(tasks: readonly CodingBoardTask[]): CodingBoardTask[] {
 }
 
 /**
- * A teammate's tasks, split by the panel's filters, each newest first: the
- * running ones (those waiting on you first), the idle ones (open, but nothing
- * moves until something outside does: a pull request open), the failed ones less those the
- * viewer cleared, and the done ones: completed, cancelled, and failed ones
- * the viewer cleared. Every ended task lands in one tile, so finished work
- * stays findable and *Clear* moves a failure out of the way, never out of
- * reach.
+ * A teammate's tasks, split into the panel's sections, each newest first:
+ * the open ones holding something for you (*Waiting on You*), the others a
+ * run is on right now (*Running*: its lease hasn't lapsed at `now`), the
+ * rest of the open ones, where nothing runs (*Idle*: queued, owing a turn,
+ * waiting on a pull request, or a run whose lease lapsed), the failed ones
+ * less those the viewer cleared, and the done ones: completed, cancelled,
+ * and failed ones the viewer cleared. Every task lands in one section, so
+ * finished work stays findable and *Clear* moves a failure out of the way,
+ * never out of reach.
+ *
+ * `now` is the cards' own tick, so a card's section and its time signal
+ * agree. While the feed is `stale` a lapsed lease isn't read as stopped, as
+ * the signal doesn't call it quiet: the task keeps its section.
  */
-function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<string>): Record<Filter, CodingBoardTask[]> {
+function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<string>, now: number, stale: boolean): Record<Section, CodingBoardTask[]> {
   const of = (status: ReturnType<typeof taskStatus>) => newestFirst(tasks.filter((t) => taskStatus(t) === status));
   const open = of("running");
-  const running = open.filter(isActive);
+  const waits = (t: CodingBoardTask) => holdOf(t) !== undefined;
+  const runs = (t: CodingBoardTask) => (stale ? t.leaseUntil != null : runsNow(t, now));
   const isCleared = (t: CodingBoardTask) => taskStatus(t) === "failed" && cleared.has(clearMark(t));
   return {
-    running: [...running.filter((t) => holdOf(t) !== undefined), ...running.filter((t) => holdOf(t) === undefined)],
-    idle: open.filter(isIdle),
+    running: open.filter((t) => !waits(t) && runs(t)),
+    waiting: open.filter(waits),
+    idle: open.filter((t) => !waits(t) && !runs(t)),
     failed: of("failed").filter((t) => !isCleared(t)),
     done: newestFirst(tasks.filter((t) => taskStatus(t) === "done" || taskStatus(t) === "cancelled" || isCleared(t))),
   };
 }
 
 /**
- * The right pane: the selected teammate's tasks. Its heading gives the total.
- * Under it, a segmented bar of four counted tabs, *Running*, *Idle*, *Failed* and *Done*, which
- * pick which tasks show: the selected one lists its tasks as cards, newest first
- * (running ones waiting on you first). *Failed* and *Done* show their newest
- * five, with *Show all* / *Show fewer*. *Failed* has *Clear*, which moves its
+ * The right pane: three tabs, *Tasks*, *Routines* and *Pull Requests*, each
+ * counted (the open tasks, the routines, the open pull requests), the open one kept
+ * per teammate in this browser. A tab you are not on carries a dot when
+ * something in it waits on you. *Pull Requests* lists what the runs of this
+ * conversation's tasks recorded opening (`PullRequestsList`).
+ *
+ * *Tasks*: one list of collapsible sections, *Running*, *Waiting on You*,
+ * *Idle*, *Failed* and *Done*, each headed by its name and count and listing
+ * its tasks as cards, newest first. A section with no tasks isn't drawn; the
+ * first three start open, *Failed* and *Done* closed, and each one's state is
+ * kept per teammate in this browser. A section shows its first five cards,
+ * then *Show N more* / *Show fewer*. *Failed* has *Clear*, which moves its
  * tasks to *Done* in this browser; the tasks themselves are unchanged. *Done*
  * holds completed and cancelled tasks too, a cancelled one marked so on its
  * card. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
  * active one's clock on this attempt, with a line saying what it is doing now,
  * and *Long-running* once it has been open a day; an idle one's time since it
  * last moved; an ended one's age. Then
- * what this conversation's coding tasks spent, and at the foot its routines.
+ * what this conversation's coding tasks spent. *Routines*: each clock routine
+ * it files and event routine it hears, with when it next runs or what it
+ * follows, and *Paused* on a paused one.
  * The teammate's own description and *Edit* live in the conversation's header.
  */
 export function TeammatePanel({
@@ -115,34 +143,54 @@ export function TeammatePanel({
 }) {
   // The board's read can fail while the conversation's feed is live: its rows are then the last read, and stale too.
   const board = useTasks(sessionId);
+  // Its routines: Workforce's routines view, read with no session, kept to the ones acting through this teammate.
+  const { client, pollIntervalMs } = useAppClient();
+  const listed = useView(routinesView, {}, { client, pollIntervalMs }).value;
+  const routines = useMemo(() => routinesOf(listed, worker.id), [listed, worker.id]);
   const tasks = useMemo(() => board.value ?? [], [board.value]);
   const stale = useStale(sessionId) || board.stale;
   const [cleared, clearFailed] = useCleared(sessionId);
-  // The clock below re-renders the panel each second; the grouping only changes with the board or what was cleared.
-  const groups = useMemo(() => groupTasks(tasks, cleared), [tasks, cleared]);
   // A running clock ticks each second; it holds while the feed is stale, as the status line's age does.
   const now = useNow(1_000, !stale);
-  const [filter, setFilter] = useState<Filter>("running");
-  // *Failed* and *Done* show their newest few until *Show all*, and fold back with *Show fewer*.
-  const [expanded, setExpanded] = useState<Filter>();
-  const showAll = expanded === filter;
-  const tabs = useRef<Record<Filter, HTMLButtonElement | null>>({ running: null, idle: null, failed: null, done: null });
+  // Sectioned on the cards' own tick: a run whose lease lapses leaves Running as its card stops saying working.
+  const groups = useMemo(() => groupTasks(tasks, cleared, now, stale), [tasks, cleared, now, stale]);
+  // Each section open or closed, kept per teammate; and the ones showing all their cards, for this visit only.
+  const [isOpen, toggleSection] = useOpenSections(worker.id, SECTION_DEFAULTS);
+  const [showingAll, setShowingAll] = useState<ReadonlySet<Section>>(new Set());
   const name = displayName(worker);
-
-  const shown = CAPPED.has(filter) && !showAll ? groups[filter].slice(0, NEWEST_SHOWN) : groups[filter];
-
-  // Arrow keys move between the tabs, as a tab list's do; the selection follows focus.
-  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+  // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
+  const panelTabs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ tasks: null, routines: null, "pull-requests": null });
+  const pullRequests = useTeammatePullRequests(useMemo(() => newestFirst(tasks), [tasks]));
+  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines always shows.
+  const visibleTabs = PANEL_TABS.filter((id) =>
+    id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
+  );
+  const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
+  // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
+  const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
+  // Something in the tab waits on you: a running task's hold, or a pull request whose task holds one.
+  const panelAttention: Record<PanelTab, boolean> = {
+    tasks: tasks.some((t) => taskStatus(t) === "running" && holdOf(t) !== undefined),
+    routines: false,
+    "pull-requests": pullRequests?.some((pr) => pr.attention) ?? false,
+  };
+  const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
     e.preventDefault();
-    const i = FILTERS.findIndex((f) => f.status === filter);
-    const next = FILTERS[(i + step + FILTERS.length) % FILTERS.length]!.status;
-    setFilter(next);
-    tabs.current[next]?.focus();
+    const next = visibleTabs[(visibleTabs.indexOf(panelTab) + step + visibleTabs.length) % visibleTabs.length]!;
+    setPanelTab(next);
+    panelTabs.current[next]?.focus();
   };
 
-  const card = (t: CodingBoardTask) => {
+  const toggleShowAll = (id: Section) =>
+    setShowingAll((before) => {
+      const next = new Set(before);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const card = (t: CodingBoardTask, section: Section) => {
     const coding = isCoding(workerOf(t));
     const line = taskLine({ title: t.title, to: workerOf(t) }, coding, nameOf);
     const status = taskStatus(t);
@@ -156,7 +204,8 @@ export function TeammatePanel({
     const tokens = tokenTotal(t.spend);
     const meta = [runs.harness, runs.model, tokens].filter((x): x is string => x !== undefined);
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
-    const doing = active ? nowLine(t) : undefined;
+    // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
+    const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
     return (
       <li key={t.id}>
         <button
@@ -215,91 +264,161 @@ export function TeammatePanel({
 
   return (
     <aside aria-label={`${name}'s panel`} className="flex h-full min-h-0 flex-col border-l border-border bg-inspector">
-      <div className="flex-1 overflow-y-auto px-4 pt-4 pb-4">
-        <section aria-labelledby="tasks-heading" className="flex flex-col gap-3">
-          <h2 id="tasks-heading" className="text-sm font-semibold">
-            Tasks <span className="font-mono font-normal text-text-3 tabular-nums">{tasks.length}</span>
-          </h2>
-          <div role="tablist" aria-label="Task status" className="grid grid-cols-4 gap-0.5 rounded-lg bg-muted p-0.5" onKeyDown={onTabKey}>
-            {FILTERS.map(({ status, label }) => {
-              const selected = filter === status;
+      <div role="tablist" aria-label="Panel" className="flex shrink-0 gap-5 border-b border-border px-4" onKeyDown={onPanelTabKey}>
+        {visibleTabs.map((id) => {
+          const selected = panelTab === id;
+          const Icon = PANEL_ICONS[id];
+          return (
+            <button
+              key={id}
+              ref={(el) => {
+                panelTabs.current[id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`panel-tab-${id}`}
+              aria-selected={selected}
+              aria-controls="panel-tabpanel"
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setPanelTab(id)}
+              className={cn(
+                "relative -mb-px flex items-center gap-1.5 border-b-2 pt-3.5 pb-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                selected ? "border-brand font-semibold text-foreground" : "border-transparent text-text-2 hover:text-foreground",
+              )}
+            >
+              <Icon aria-hidden data-tab-icon={id} className="size-3.5 shrink-0" />
+              {PANEL_LABELS[id]}{" "}
+              <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id]}</span>
+              {/* A tab you are not on holds something waiting on you: the highlighter's dot. */}
+              {!selected && panelAttention[id] ? (
+                <span data-attention role="img" aria-label="needs you" className="absolute top-2.5 -right-2 size-1.5 rounded-full bg-attention ring-2 ring-inspector" />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+      <div role="tabpanel" id="panel-tabpanel" aria-labelledby={`panel-tab-${panelTab}`} className="flex-1 overflow-y-auto px-4 pt-4 pb-4">
+        {panelTab === "tasks" ? (
+          <section aria-label="Tasks" className="flex flex-col gap-3">
+            <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
+            {tasks.length === 0 ? <p className="text-xs text-text-3">{`${name} hasn't started any tasks yet.`}</p> : null}
+            {SECTIONS.map(({ id, label }) => {
+              const all = groups[id];
+              if (all.length === 0) return null;
+              const open = isOpen(id);
+              const showAll = showingAll.has(id);
+              const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
               return (
-                <button
-                  key={status}
-                  ref={(el) => {
-                    tabs.current[status] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  id={`tasks-tab-${status}`}
-                  aria-selected={selected}
-                  aria-controls="tasks-tabpanel"
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => setFilter(status)}
-                  className={cn(
-                    "flex min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                    selected ? "bg-card font-medium text-brand shadow-(--shadow-card)" : "text-text-2 hover:text-foreground",
-                  )}
-                >
-                  {label}
-                  <span className="font-mono tabular-nums">{groups[status].length}</span>
-                </button>
+                <section key={id} aria-labelledby={`tasks-section-${id}`} data-section={id} className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      id={`tasks-section-${id}`}
+                      aria-expanded={open}
+                      aria-controls={`tasks-section-${id}-list`}
+                      onClick={() => toggleSection(id)}
+                      className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+                      {label}
+                      <span className="font-mono font-normal text-text-3 tabular-nums">{all.length}</span>
+                    </button>
+                    {id === "failed" ? (
+                      <button
+                        type="button"
+                        aria-label={`Clear failed (${all.length})`}
+                        title="Move these to Done, in this browser. The tasks themselves stay."
+                        onClick={() => clearFailed(all.map(clearMark))}
+                        className="ml-auto text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                  {open ? (
+                    <>
+                      <ul id={`tasks-section-${id}-list`} aria-label={label} className="flex flex-col gap-2">
+                        {shown.map((t) => card(t, id))}
+                      </ul>
+                      {all.length > FIRST_SHOWN ? (
+                        <button
+                          type="button"
+                          aria-expanded={showAll}
+                          onClick={() => toggleShowAll(id)}
+                          className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                        >
+                          {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
+                        </button>
+                      ) : null}
+                    </>
+                  ) : null}
+                </section>
               );
             })}
-          </div>
-          <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
-          <div role="tabpanel" id="tasks-tabpanel" aria-labelledby={`tasks-tab-${filter}`} className="flex flex-col gap-2">
-            {filter === "failed" && groups.failed.length > 0 ? (
-              <button
-                type="button"
-                aria-label={`Clear failed (${groups.failed.length})`}
-                title="Move these to Done, in this browser. The tasks themselves stay."
-                onClick={() => clearFailed(groups.failed.map(clearMark))}
-                className="self-end text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-              >
-                Clear
-              </button>
-            ) : null}
-            {shown.length === 0 ? (
-              <p className="text-xs text-text-3">{tasks.length === 0 ? `${name} hasn't started any tasks yet.` : EMPTY[filter]}</p>
-            ) : (
-              <ul aria-label={FILTERS.find((f) => f.status === filter)!.label} className="flex flex-col gap-2">
-                {shown.map(card)}
+          </section>
+        ) : null}
+        {panelTab === "routines" ? (
+          <section aria-label="Routines" className="flex flex-col gap-3">
+            {routines.length > 0 ? (
+              <ul aria-label={`${name}'s routines`} className="flex flex-col gap-2">
+                {routines.map((r) => (
+                  <li key={r.id} data-routine={r.id} className="flex flex-col gap-1 rounded-lg border border-border bg-card px-3 py-2.5 text-xs">
+                    <span className="flex items-center gap-2 font-medium">
+                      <ClockIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
+                      <span className="min-w-0 truncate">{r.name}</span>
+                      {r.paused ? <span className="ml-auto rounded-sm bg-muted px-1.5 text-text-3">Paused</span> : null}
+                    </span>
+                    <span className="text-text-2">{routineWhen(r)}</span>
+                    {r.description === undefined ? null : <span className="line-clamp-2 text-text-3">{r.description}</span>}
+                  </li>
+                ))}
               </ul>
-            )}
-            {CAPPED.has(filter) && groups[filter].length > NEWEST_SHOWN ? (
-              <button
-                type="button"
-                aria-expanded={showAll}
-                onClick={() => setExpanded(showAll ? undefined : filter)}
-                className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-              >
-                {showAll ? "Show fewer" : `Show all ${groups[filter].length}`}
-              </button>
             ) : null}
-          </div>
-        </section>
-        <section aria-labelledby="routines-heading" className="mt-6 flex flex-col gap-3 border-t border-border pt-5">
-          <h2 id="routines-heading" className="text-sm font-semibold">
-            Routines
-          </h2>
-          <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border-strong p-3">
-            <p className="flex items-start gap-2.5 text-xs text-text-2">
-              <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-text-3">
-                <ClockIcon className="size-3.5" />
-              </span>
-              Schedule a routine for {name}.
-            </p>
-            {onNewRoutine === undefined ? null : (
-              <button type="button" onClick={onNewRoutine} aria-label="New routine" className="rounded-md border border-border-strong px-3 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
-                + New routine
-              </button>
-            )}
-          </div>
-        </section>
+            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border-strong p-3">
+              <p className="flex items-start gap-2.5 text-xs text-text-2">
+                <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-text-3">
+                  <ClockIcon className="size-3.5" />
+                </span>
+                Schedule a routine for {name}.
+              </p>
+              {onNewRoutine === undefined ? null : (
+                <button type="button" onClick={onNewRoutine} aria-label="New routine" className="rounded-md border border-border-strong px-3 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+                  + New routine
+                </button>
+              )}
+            </div>
+          </section>
+        ) : null}
+        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} sessionId={sessionId} onOpen={onOpen} /> : null}
       </div>
     </aside>
   );
+}
+
+/**
+ * The routines a routines view answered that act through `workerId` (a clock
+ * routine it files, an event routine it hears), in the view's order, each
+ * parsed by Workforce's own schema; one that doesn't parse is left out.
+ */
+function routinesOf(output: unknown, workerId: string): ListedRoutine[] {
+  const rows = (output as { routines?: unknown } | null | undefined)?.routines;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row) => {
+    const parsed = listedRoutineSchema.safeParse(row);
+    return parsed.success && parsed.data.worker === workerId ? [parsed.data] : [];
+  });
+}
+
+/**
+ * When a routine acts, in a line: a clock routine's cron and zone, and its next
+ * run (none while paused); for an event routine, what it listens for (its
+ * name already says what it follows).
+ */
+function routineWhen(r: ListedRoutine): string {
+  if ("event" in r.trigger) return r.trigger.event.interest;
+  const { cron, timezone, nextRunAt } = r.trigger.clock;
+  const next = nextRunAt === null ? "" : ` · next ${new Date(nextRunAt).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
+  return `${cron} (${timezone})${next}`;
 }
 
 const PANEL_BUTTON = "w-fit rounded-md border border-border-strong px-2.5 py-1 text-xs font-medium hover:bg-accent disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-ring";
@@ -348,13 +467,14 @@ function elapsedOf(task: CodingBoardTask, start: number | undefined, now: number
 
 /**
  * What a card says of how its task stands, beside its meta, when that adds to
- * its time: *waiting on you* (the user must act), what an idle one waits
- * on (*PR open*), how long a run has been quiet, a failed or cancelled task's reason. A running task whose run
+ * its time: what an idle one waits on (*PR open*), how long a run has been
+ * quiet, a failed or cancelled task's reason. One waiting on you says nothing
+ * of it: its section, *Waiting on You*, says it. A running task whose run
  * answers says nothing more: its clock and its now line say it.
  */
 function cardWords(task: CodingBoardTask, quiet: string | undefined): { text: string; pill: string } | undefined {
   const status = taskStatus(task);
-  if (holdOf(task) || isIdle(task)) {
+  if (isIdle(task)) {
     const { word, pill } = taskPresentation(task);
     return { text: word, pill };
   }

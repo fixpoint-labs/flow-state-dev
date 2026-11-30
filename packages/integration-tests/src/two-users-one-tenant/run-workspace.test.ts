@@ -7,14 +7,21 @@
  * the same tenant can learn one from a 202 and send it on their own call. What
  * that must get them is an empty workspace of their own, whether the first
  * user's request is still on record or session retention has already deleted
- * it. The directory is not deleted with the record, so the second case is the
- * one a key on the id alone gets wrong.
+ * it.
+ *
+ * A run's folder is removed when its request ends, but not every request gets
+ * there: one whose process died leaves its folder until the next start-up
+ * sweep, and that leftover outlives the record. So each case plants Alice's
+ * note back in her folder after her request ended, as such a request would
+ * have left it, and the second case is the one a key on the id alone gets
+ * wrong.
  *
  * Every assertion reads what Bob's OWN command printed. His command tags its
  * output (`BOB_SAW:`), so an item of Alice's that a replay happened to carry
  * can never pass for his run reading her file.
  */
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -27,8 +34,8 @@ const provider = { type: "local", scope: "run" } as const;
 const { bashCommand } = createBashBlocks({ provider });
 
 const SECRET = "alice-secret-7f3a";
-/** Alice writes her note and reads it back, so her run provably wrote it. */
-const ALICE_WRITES = `echo ${SECRET} > note.txt && cat note.txt`;
+/** Alice writes her note and reads it back, so her run provably wrote it, then names her folder. */
+const ALICE_WRITES = `echo ${SECRET} > note.txt && cat note.txt && pwd`;
 /** Alice, retrying her own request, reads what her first attempt left. */
 const ALICE_READS = "printf ALICE_SAW: && (cat note.txt 2>/dev/null || echo NO_FILE)";
 /** Bob reads whatever is there, then leaves a note of his own over it. */
@@ -40,7 +47,7 @@ const scratch = defineFlow({
   // session completes: the smallest retention that frees an id.
   session: { retention: { maxAge: "1ms" } },
   // The documented cleanup wiring: release the sandbox when the request ends.
-  // It drops the in-process sandbox, not the directory.
+  // The directory goes after the request's last drain, not here.
   request: {
     onFinished: handler({
       name: "scratch-release",
@@ -115,6 +122,22 @@ async function run(
   return { id: request.id, text };
 }
 
+/**
+ * The folder Alice's run worked in, as her command printed it. Checks the
+ * request end removed it, then puts her note back as a request that died
+ * before its end would have left it.
+ */
+async function leaveAliceFolderBehind(replay: string): Promise<string> {
+  const printed = new RegExp(`"stdout":"${SECRET}\\\\n([^"\\\\]+)\\\\n"`).exec(replay);
+  expect(printed).not.toBeNull();
+  const folder = printed![1]!;
+  expect(folder.startsWith(join(cwd, ".fsdev", "workspaces", "run"))).toBe(true);
+  await waitFor(async () => (existsSync(folder) ? undefined : true), `${folder} to be removed at request end`);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "note.txt"), `${SECRET}\n`);
+  return folder;
+}
+
 /** Every file under the run workspaces' root whose content is exactly `text`. */
 async function filesHolding(text: string): Promise<string[]> {
   const root = join(cwd, ".fsdev", "workspaces", "run");
@@ -135,19 +158,22 @@ describe("a run workspace, when another user sends the same request id", () => {
 
     const a = await run(alice, "s_alice", ALICE_WRITES);
     expect(a.text).toContain(`"stdout":"${SECRET}`); // Alice's run really wrote it
+    const folder = await leaveAliceFolderBehind(a.text);
 
     const b = await run(bob, "s_bob", BOB_READS, a.id, "BOB_SAW:");
     expect(b.id).not.toBe(a.id);
     expect(b.text).toContain("BOB_SAW:NO_FILE");
     expect(b.text).not.toContain(`BOB_SAW:${SECRET}`);
 
+    // Bob's request ending removed his folder and left Alice's alone.
+    expect(await filesHolding(SECRET)).toHaveLength(1);
+
     // Alice retrying her own request, still on record, is the same request
-    // and finds the file her first attempt left.
+    // and finds the file in her folder; its end then removes that folder.
     const again = await run(alice, "s_alice", ALICE_READS, a.id, "ALICE_SAW:");
     expect(again.id).toBe(a.id);
     expect(again.text).toContain(`ALICE_SAW:${SECRET}`);
-
-    expect(await filesHolding(SECRET)).toHaveLength(1);
+    await waitFor(async () => (existsSync(folder) ? undefined : true), `${folder} to be removed at the retry's end`);
   });
 
   it("after retention deleted the first request: Bob runs under that id and still sees an empty workspace", async () => {
@@ -159,10 +185,11 @@ describe("a run workspace, when another user sends the same request id", () => {
 
     const a = await run(alice, "s_alice", ALICE_WRITES);
     expect(a.text).toContain(`"stdout":"${SECRET}`);
+    await leaveAliceFolderBehind(a.text);
 
     // Real retention, over HTTP: each later request Alice completes in her
     // session evicts her older completed ones. Poll until her first id is
-    // gone rather than trusting a sleep. Her record goes; her directory stays.
+    // gone rather than trusting a sleep. Her record goes; her leftover stays.
     await waitFor(async () => {
       await run(alice, "s_alice", "true");
       const status = await alice(`/scratch/requests/${a.id}/status`);

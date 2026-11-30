@@ -1,8 +1,11 @@
 /**
  * `@flow-state-dev/workspace` — the file projection, the workspace host built
  * on it, the host's turn-end check for the pull requests on a checkout's
- * branch (`./branch-pull-requests`), and the user's list of worktrees the host
- * writes (`./worktrees`).
+ * branch (`./branch-pull-requests`), the user's list of worktrees the host
+ * writes (`./worktrees`), the proof that a worktree's work merged with the
+ * sweep that removes those worktrees (`./merged`), and the preview that
+ * merges a repository's in-flight branches in its primary checkout
+ * (`./preview`).
  *
  * One piece of machinery moving file content between resource collections and
  * wherever an agent works, so the shell path and the coding path share a
@@ -69,6 +72,8 @@ export {
 } from "./checkout-commands";
 export type { CheckoutCommandResult, RunCheckoutCommandsOptions } from "./checkout-commands";
 export { BRANCH_PULL_REQUESTS_TIMEOUT_MS, pullRequestHead, readPullRequest, recordBranchPullRequests } from "./branch-pull-requests";
+export { mergeTarget, remoteDefaultBranch, removeMergedWorktrees, workMerged } from "./merged";
+export type { MergedProof, MergeTarget, RemoveMergedOptions, RemoveMergedReport, SweptWorktree, UnmergedCode, WorkMergedOptions } from "./merged";
 export type {
   BranchPullRequestsContext,
   BranchPullRequestsResult,
@@ -98,8 +103,13 @@ export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy"
 export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
 export { redactRemote } from "./remotes";
-export type { ExistingPullRequest, Landed, LandRequest, LandTarget } from "./land";
+export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
+// FIX-2997: the host's commit of a turn a contained run could not make.
+export { commitTurn, type CommitTurnOptions, type TurnCommit } from "./turn-commit";
+export { buildPreview, previewStatus } from "./preview";
+export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {
+  LeftBehind,
   ListedWorktree,
   LocalWorkspaceHostOptions,
   PlaceOrigin,
@@ -111,6 +121,7 @@ export type {
   RepositoryCheckResult,
   WorkspaceHost,
   WorkspacePlace,
+  WorktreeRemovalHook,
 } from "./local-host";
 export { SOURCE_READ_FRESH_MS, SOURCE_READ_LIMITS } from "./source-read";
 export type { GrepDialect, SourceReadAt, SourceReadCut, SourceReadRequest, SourceReadResult } from "./source-read";

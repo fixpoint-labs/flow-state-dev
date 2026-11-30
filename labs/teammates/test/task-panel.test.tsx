@@ -37,8 +37,11 @@ const MIN = 60_000;
 const task = (id: string, over: Partial<CodingBoardTask>, times: { createdAt?: number; startedAt?: number; completedAt?: number } = {}): CodingBoardTask =>
   codingTask({ id, assignee: "researcher", title: `Task ${id}`, status: "in_progress", ...over, ...times });
 
+/** A run holds it now: its lease runs an hour past the test's start. */
+const LIVE: Partial<CodingBoardTask> = { leaseUntil: NOW + 60 * MIN };
+
 const TASKS: CodingBoardTask[] = [
-  task("r-old", {}, { startedAt: NOW - 42 * MIN }),
+  task("r-old", LIVE, { startedAt: NOW - 42 * MIN }),
   task("r-asks", { asks: [hold("question", "Which branch?")] }, { startedAt: NOW - 3 * MIN }),
   // Its run opened a pull request and waits on it to merge or close: open, but nothing runs.
   task("i-pr", { pullRequests: [5512], updatedAt: NOW - 2 * 24 * 60 * MIN }, { startedAt: NOW - 3 * 24 * 60 * MIN }),
@@ -50,47 +53,94 @@ const TASKS: CodingBoardTask[] = [
 
 const worker = rosterEntry({ id: "chief", name: "Lead", description: "Routes work" });
 
-
 /** The panel over a stand-in board holding `tasks`, once its rows are drawn. */
-async function renderPanel(tasks: CodingBoardTask[] = TASKS) {
+async function renderPanel(tasks: CodingBoardTask[] = TASKS, workerEntry = worker) {
   const { client } = stubServer({ board: { s1: tasks } });
   render(
     <TestProvider client={client}>
-      <TeammatePanel worker={worker} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+      <TeammatePanel worker={workerEntry} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
     </TestProvider>,
   );
-  const panel = screen.getByRole("complementary", { name: "Lead's panel" });
-  await within(panel).findByRole("list", { name: "Running" });
+  const panel = screen.getByRole("complementary", { name: `${workerEntry.name}'s panel` });
+  await waitFor(() => expect(panel.querySelector("[data-section]")).not.toBeNull(), POPUP_READ);
   return panel;
 }
 
 const rows = (list: HTMLElement) => within(list).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
 const statusOf = (list: HTMLElement, i: number) => within(list).getAllByRole("button")[i]!.querySelector("[data-status]")?.textContent ?? null;
-const tab = (panel: HTMLElement, name: string) => within(panel).getByRole("tab", { name: new RegExp(name) });
-const tiles = (panel: HTMLElement) => within(panel).getAllByRole("tab").map((t) => [t.textContent, t.getAttribute("aria-selected")]);
-
-describe("a teammate's tasks in its panel", () => {
-  it("totals them in the heading and counts each filter on its tile, Running first and selected", async () => {
-    const panel = await renderPanel();
-    expect(within(panel).getByRole("heading", { name: "Tasks 13" })).toBeTruthy();
-    // The tiles are the tabs: the only way to choose which tasks show. Done counts completed and cancelled alike.
-    expect(within(panel).getByRole("tablist", { name: "Task status" })).toBeTruthy();
-    expect(tiles(panel)).toEqual([["Running2", "true"], ["Idle1", "false"], ["Failed2", "false"], ["Done8", "false"]]);
+/** A section's header: the button that opens and closes it. */
+const header = (panel: HTMLElement, name: string) => within(panel).getByRole("button", { name: new RegExp(`^${name}\\s*\\d+$`) });
+/** Each section drawn, in order: its header's text and whether it is open. */
+const sections = (panel: HTMLElement) =>
+  [...panel.querySelectorAll("[data-section]")].map((s) => {
+    const button = s.querySelector("[aria-expanded]")!;
+    return [button.textContent, button.getAttribute("aria-expanded")];
   });
 
-  it("puts a task waiting on you first among the running ones", async () => {
+describe("a teammate's tasks in its panel", () => {
+  it("totals the open ones in the heading, and sections them Running, Waiting on You, Idle, Failed, Done, each counted, Failed and Done closed", async () => {
     const panel = await renderPanel();
+    expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
+    // One list of sections, no second tab bar to flip through. Done counts completed and cancelled alike.
+    expect(within(panel).queryByRole("tablist", { name: "Task status" })).toBeNull();
+    expect(sections(panel)).toEqual([
+      ["Running1", "true"],
+      ["Waiting on You1", "true"],
+      ["Idle1", "true"],
+      ["Failed2", "false"],
+      ["Done8", "false"],
+    ]);
+    // A closed section lists nothing until it is opened.
+    expect(within(panel).queryByRole("list", { name: "Failed" })).toBeNull();
+    expect(within(panel).queryByRole("list", { name: "Done" })).toBeNull();
+  });
+
+  it("draws no section with no tasks in it, open kinds and ended ones alike", async () => {
+    const panel = await renderPanel([task("r1", LIVE, { startedAt: NOW - MIN }), task("d1", { status: "completed" }, { completedAt: NOW - MIN })]);
+    expect(sections(panel).map(([text]) => text)).toEqual(["Running1", "Done1"]);
+  });
+
+  it("lists a task waiting on you under Waiting on You, its card with no waiting-on-you badge: the section says it", async () => {
+    const panel = await renderPanel();
+    const waiting = within(panel).getByRole("list", { name: "Waiting on You" });
+    expect(rows(waiting)).toEqual(["Asked researcher to task r-asks"]);
+    expect(statusOf(waiting, 0)).toBeNull();
+    expect(waiting.textContent).not.toMatch(/waiting on/i);
+    // Its now line is just the question: no "Waiting on your answer:" before it.
+    expect(waiting.querySelector("[data-now]")?.textContent).toBe("Which branch?");
     const running = within(panel).getByRole("list", { name: "Running" });
-    expect(rows(running)).toEqual(["Asked researcher to task r-asks", "Asked researcher to task r-old"]);
-    expect(statusOf(running, 0)).toBe("waiting on you");
+    expect(rows(running)).toEqual(["Asked researcher to task r-old"]);
     // A running task with nothing for you says nothing more than its clock.
-    expect(statusOf(running, 1)).toBeNull();
+    expect(statusOf(running, 0)).toBeNull();
+  });
+
+  it("puts a task in Running only while a run holds it: queued and parked ones are Idle, and a lapsed lease moves it there", async () => {
+    const lapsesAt = Date.now() + 1_500;
+    const panel = await renderPanel([
+      task("queued", { status: "pending" }, { createdAt: NOW - MIN }),
+      // Open, owing a turn, no run on it: nothing is running.
+      task("parked", { updatedAt: NOW - 3 * MIN }, { startedAt: NOW - 5 * MIN }),
+      task("lapsing", { leaseUntil: lapsesAt }, { startedAt: NOW - 2 * MIN }),
+    ]);
+    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toEqual(["Asked researcher to task lapsing"]);
+    expect(rows(within(panel).getByRole("list", { name: "Idle" })).sort()).toEqual(["Asked researcher to task parked", "Asked researcher to task queued"]);
+    // Its lease lapses: the run stopped, so on the card's next tick it is Idle, and Running goes.
+    await waitFor(() => expect(within(panel).queryByRole("list", { name: "Running" })).toBeNull(), { timeout: 4_000 });
+    expect(rows(within(panel).getByRole("list", { name: "Idle" }))).toContain("Asked researcher to task lapsing");
+    expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
+  });
+
+  it("keeps a held task under Waiting on You whether or not a run holds it", async () => {
+    const panel = await renderPanel([
+      task("held-live", { ...LIVE, asks: [hold("question", "Ship it?")] }, { startedAt: NOW - MIN }),
+      task("held-queued", { status: "pending", asks: [hold("review", "Look it over")] }, { createdAt: NOW - MIN }),
+    ]);
+    expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You2"]);
   });
 
   it("keeps a task waiting on its pull request out of Running: Idle lists it, says PR open, with no clock counting up or Long-running", async () => {
     const panel = await renderPanel();
     expect(rows(within(panel).getByRole("list", { name: "Running" }))).not.toContain("Asked researcher to task i-pr");
-    fireEvent.click(tab(panel, "Idle"));
     const idle = within(panel).getByRole("list", { name: "Idle" });
     expect(rows(idle)).toEqual(["Asked researcher to task i-pr"]);
     expect(statusOf(idle, 0)).toBe("PR open");
@@ -102,49 +152,64 @@ describe("a teammate's tasks in its panel", () => {
     expect(card.querySelector("[data-long-running]")).toBeNull();
   });
 
-  it("keeps a task waiting on you in Running even while its pull request is open: the next move is yours", async () => {
+  it("keeps a task waiting on you under Waiting on You even while its pull request is open: the next move is yours", async () => {
     const panel = await renderPanel([task("both", { pullRequests: [7], asks: [hold("review", "Review the work")] }, { startedAt: NOW - MIN })]);
-    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toEqual(["Asked researcher to task both"]);
-    expect(tiles(panel).map(([t]) => t)).toEqual(["Running1", "Idle0", "Failed0", "Done0"]);
+    expect(rows(within(panel).getByRole("list", { name: "Waiting on You" }))).toEqual(["Asked researcher to task both"]);
+    expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You1"]);
   });
 
-  it("lists the failed ones newest first under their tile, each with its reason's first line", async () => {
+  it("lists the failed ones newest first once Failed is opened, each with its reason's first line", async () => {
     const panel = await renderPanel();
-    fireEvent.click(tab(panel, "Failed"));
-    expect(tab(panel, "Failed").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(header(panel, "Failed"));
+    expect(header(panel, "Failed").getAttribute("aria-expanded")).toBe("true");
     const failed = within(panel).getByRole("list", { name: "Failed" });
     expect(rows(failed)).toEqual(["Asked researcher to task f-new", "Asked researcher to task f-old"]);
     expect(statusOf(failed, 0)).toBe("failed · No sign-in found");
     expect(statusOf(failed, 1)).toBe("failed · Tests did not pass");
-    expect(within(panel).queryByRole("list", { name: "Running" })).toBeNull();
   });
 
-  it("moves between the tiles with the arrow keys, as a tab list does", async () => {
+  it("closes and reopens a section from its header, and remembers that per teammate", async () => {
+    let panel = await renderPanel();
+    fireEvent.click(header(panel, "Running"));
+    expect(header(panel, "Running").getAttribute("aria-expanded")).toBe("false");
+    expect(within(panel).queryByRole("list", { name: "Running" })).toBeNull();
+    fireEvent.click(header(panel, "Done"));
+    cleanup();
+    // The same teammate again: Running stays closed, Done stays open.
+    panel = await renderPanel();
+    expect(header(panel, "Running").getAttribute("aria-expanded")).toBe("false");
+    expect(header(panel, "Done").getAttribute("aria-expanded")).toBe("true");
+    cleanup();
+    // Another teammate keeps its own: the defaults.
+    panel = await renderPanel(TASKS, rosterEntry({ id: "other", name: "Other", description: "Another" }));
+    expect(header(panel, "Running").getAttribute("aria-expanded")).toBe("true");
+    expect(header(panel, "Done").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens on the defaults when storage is blocked", async () => {
+    window.localStorage.setItem("teammates.taskSections", "not json");
     const panel = await renderPanel();
-    fireEvent.keyDown(tab(panel, "Running"), { key: "ArrowRight" });
-    expect(tab(panel, "Idle").getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tab(panel, "Idle"));
-    fireEvent.keyDown(tab(panel, "Idle"), { key: "ArrowLeft" });
-    fireEvent.keyDown(tab(panel, "Running"), { key: "ArrowLeft" });
-    expect(tab(panel, "Done").getAttribute("aria-selected")).toBe("true");
+    expect(sections(panel).map(([, open]) => open)).toEqual(["true", "true", "true", "false", "false"]);
+    fireEvent.click(header(panel, "Failed"));
+    expect(header(panel, "Failed").getAttribute("aria-expanded")).toBe("true");
   });
 
   it("keeps finished work findable under Done: newest first, a cancelled task marked as cancelled", async () => {
-    // Without a Done tile a completed task left the panel entirely, and a cancelled one sat apart from it.
+    // Without a Done section a completed task left the panel entirely, and a cancelled one sat apart from it.
     const panel = await renderPanel();
-    fireEvent.click(tab(panel, "Done"));
+    fireEvent.click(header(panel, "Done"));
     const done = within(panel).getByRole("list", { name: "Done" });
     expect(rows(done)).toEqual(["c1", "d0", "d1", "d2", "d3"].map((id) => `Asked researcher to task ${id}`));
     expect(statusOf(done, 0)).toBe("cancelled");
     // A completed one needs no word: being under Done says it.
     expect(statusOf(done, 1)).toBeNull();
-    fireEvent.click(within(panel).getByRole("button", { name: "Show all 8" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 3 more" }));
     expect(rows(within(panel).getByRole("list", { name: "Done" }))).toHaveLength(8);
   });
 
-  it("has no other filter: no Show cleared, no All, no New task", async () => {
+  it("has no other filter: no status tabs, no Show cleared, no All, no New task", async () => {
     const panel = await renderPanel();
-    expect(panel.querySelectorAll("[aria-expanded]")).toHaveLength(0);
+    expect(within(panel).queryByRole("tablist", { name: "Task status" })).toBeNull();
     expect(within(panel).queryByRole("button", { name: /cleared|^All/ })).toBeNull();
     expect(within(panel).queryByRole("button", { name: /New task/ })).toBeNull();
   });
@@ -152,41 +217,51 @@ describe("a teammate's tasks in its panel", () => {
 
 /** A busy conversation: six running tasks and seven failed ones. */
 const BUSY: CodingBoardTask[] = [
-  ...Array.from({ length: 6 }, (_, i) => task(`r${i}`, {}, { startedAt: NOW - (i + 1) * MIN })),
+  ...Array.from({ length: 6 }, (_, i) => task(`r${i}`, LIVE, { startedAt: NOW - (i + 1) * MIN })),
   ...Array.from({ length: 7 }, (_, i) =>
     task(`f${i}`, { status: "errored", error: "boom" }, { completedAt: NOW - (i + 1) * MIN }),
   ),
 ];
 
 describe("a busy panel stays short", () => {
-  it("never caps the running tasks: active work is always in sight", async () => {
+  it("shows a section's first five, and Show N more / Show fewer for the rest, Running too", async () => {
     const panel = await renderPanel(BUSY);
-    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toHaveLength(6);
+    const runningIds = () => rows(within(panel).getByRole("list", { name: "Running" }));
+    expect(runningIds()).toEqual(["r0", "r1", "r2", "r3", "r4"].map((id) => `Asked researcher to task ${id}`));
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 1 more" }));
+    expect(runningIds()).toHaveLength(6);
+    fireEvent.click(within(panel).getByRole("button", { name: "Show fewer" }));
+    expect(runningIds()).toHaveLength(5);
   });
 
-  it("shows the newest five failed, and Show all / Show fewer to reach the older ones", async () => {
+  it("shows the newest five failed, and Show N more / Show fewer to reach the older ones", async () => {
     const panel = await renderPanel(BUSY);
-    fireEvent.click(tab(panel, "Failed"));
+    fireEvent.click(header(panel, "Failed"));
     const failedIds = () => rows(within(panel).getByRole("list", { name: "Failed" }));
     expect(failedIds()).toEqual(["f0", "f1", "f2", "f3", "f4"].map((id) => `Asked researcher to task ${id}`));
-    fireEvent.click(within(panel).getByRole("button", { name: "Show all 7" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 2 more" }));
     expect(failedIds()).toHaveLength(7);
-    fireEvent.click(within(panel).getByRole("button", { name: "Show fewer" }));
+    fireEvent.click(within(panel).getAllByRole("button", { name: "Show fewer" }).at(-1)!);
     expect(failedIds()).toHaveLength(5);
   });
 
-  it("Clear moves failed rows to Done, not out of reach: the heading still counts them, Failed drops to zero", async () => {
+  it("doesn't remember Show N more: a reload shows the first five again", async () => {
+    let panel = await renderPanel(BUSY);
+    fireEvent.click(within(panel).getByRole("button", { name: "Show 1 more" }));
+    cleanup();
+    panel = await renderPanel(BUSY);
+    expect(rows(within(panel).getByRole("list", { name: "Running" }))).toHaveLength(5);
+  });
+
+  it("Clear moves failed tasks to Done, not out of reach: the heading still counts them, Failed goes", async () => {
     const panel = await renderPanel(BUSY);
-    fireEvent.click(tab(panel, "Failed"));
     fireEvent.click(within(panel).getByRole("button", { name: "Clear failed (7)" }));
-    expect(within(panel).queryByRole("list", { name: "Failed" })).toBeNull();
-    expect(within(panel).getByText("No failed tasks.")).toBeTruthy();
-    expect(tab(panel, "Failed").textContent).toBe("Failed0");
-    // Not deleted: the task is still the board's, so the heading's total keeps it.
-    expect(within(panel).getByRole("heading", { name: "Tasks 13" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /^Failed/ })).toBeNull();
+    // Clearing moves no open task: the Tasks tab still counts the six running ones.
+    expect(within(panel).getByRole("tab", { name: "Tasks 6" })).toBeTruthy();
     // Clear was a dead end; now a cleared failure is under Done, still saying it failed and why.
-    expect(tab(panel, "Done").textContent).toBe("Done7");
-    fireEvent.click(tab(panel, "Done"));
+    expect(sections(panel).map(([text]) => text)).toEqual(["Running6", "Done7"]);
+    fireEvent.click(header(panel, "Done"));
     const done = within(panel).getByRole("list", { name: "Done" });
     expect(rows(done)[0]).toBe("Asked researcher to task f0");
     expect(statusOf(done, 0)).toBe("failed · boom");
@@ -194,16 +269,15 @@ describe("a busy panel stays short", () => {
 
   it("remembers a clear across a reload, but shows a task again when it fails anew", async () => {
     let panel = await renderPanel(BUSY);
-    fireEvent.click(tab(panel, "Failed"));
     fireEvent.click(within(panel).getByRole("button", { name: "Clear failed (7)" }));
     cleanup();
     panel = await renderPanel(BUSY);
-    expect(tab(panel, "Failed").textContent).toBe("Failed0");
+    expect(within(panel).queryByRole("button", { name: /^Failed/ })).toBeNull();
     cleanup();
     // f0 was retried and failed again: it ended at a new time, so it shows.
     const refailed = BUSY.map((t) => (t.id === "f0" ? task("f0", { status: "errored" }, { completedAt: NOW }) : t));
     panel = await renderPanel(refailed);
-    fireEvent.click(tab(panel, "Failed"));
+    fireEvent.click(header(panel, "Failed"));
     expect(rows(within(panel).getByRole("list", { name: "Failed" }))).toEqual(["Asked researcher to task f0"]);
   });
 });

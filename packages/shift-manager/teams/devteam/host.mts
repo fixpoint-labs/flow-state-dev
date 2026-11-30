@@ -65,6 +65,8 @@ import {
   HARNESS_USAGE_FLOW,
   upgradeKeptTurns,
 } from "@flow-state-dev/harness-manager";
+import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
+import { cursorStateRemover } from "@flow-state-dev/cursor";
 import {
   localRepoWorkspaceHost,
   localWorkspaceHost,
@@ -371,7 +373,7 @@ export interface OpenLabOptions {
    * be made to go red.
    */
   coderWorkerId: string;
-  /** Wall-clock budget for one harness run. Default 60s. */
+  /** Wall-clock cap for one harness run. Absent: none from the Lab, so harness-manager's idle window and default cap govern. */
   runTimeoutMs?: number;
   /**
    * The coding agent the default harness runs, by the name a user calls it
@@ -626,6 +628,13 @@ export interface LabWorkspaceHost {
    * they need. Answer runs change nothing and get none. Absent: nothing runs.
    */
   setup?: WorkspaceSetup;
+  /**
+   * The GitHub repository (`host/owner/name`) a project's remote URL names,
+   * for the turn-end pull-request check and landing. Default: read from a
+   * GitHub URL. A check whose projects live on `file://` remotes passes one
+   * that stands those remotes for GitHub repositories.
+   */
+  pullRequestRepo?: (url: string) => string | undefined;
 }
 
 /** One skill on a worker record, as the loader shapes it. */
@@ -770,17 +779,17 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const remotes = lab?.remotes.allow ?? [];
   const saveNothing = options.saveNothing === true;
   const workspaceHost: WorkspaceHost | undefined =
-    lab === undefined ? undefined : workspaceHostOf(lab.root, remotes, lab.checkouts, saveNothing, lab.setup);
+    lab === undefined ? undefined : workspaceHostOf(lab.root, remotes, lab.checkouts, saveNothing, lab.setup, lab.pullRequestRepo);
   // An answer task works in its project too, in places of its own. A lab on
   // one fixed repository reaches no remote here: only a project with no
   // repository can answer there.
-  const answerHost = workspaceHostOf(join(options.workspace.root, "answers"), remotes, lab?.checkouts, saveNothing);
+  const answerHost = workspaceHostOf(join(options.workspace.root, "answers"), remotes, lab?.checkouts, saveNothing, undefined, lab?.pullRequestRepo);
   if (saveNothing && workspaceHost === undefined) {
     throw new Error("openLab: `saveNothing` needs a `{ root, remotes }` workspace; a fixed repository keeps no files");
   }
   // A fixed repository is a workspace host on that repository.
   const fixed = lab === undefined ? (options.workspace as LocalRepoWorkspaceHostOptions & { baseRef: string }) : undefined;
-  const coderHost: WorkspaceHost = workspaceHost ?? localRepoWorkspaceHost(fixed!);
+  const coderHost: WorkspaceHost = workspaceHost ?? localRepoWorkspaceHost({ onRemoved: harnessStateRemovers(), ...fixed! });
 
   // The documents, as the L1 resource map a flow installs. Org-scoped, which is
   // what makes the workers' document reads — and BR-17 — matter.
@@ -796,6 +805,16 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // The trusted GitHub reviewers: workforce's one stored list, `GITHUB_REVIEWERS` its default until the
   // operator first saves it, read now, at open. The Shift Coordinator's tool is its only writer.
   const reviewers = githubTrustedReviewers({ operator: LAB_USER_ID, judgeModel: GOAL_JUDGE_MODEL, holders: ["shift-coordinator"] });
+  // GitHub for routines, on the operator's token and for the operator alone. A routine's `interest` is judged on the
+  // model the coder's judge and best fit run on, and the trusted reviewers' list screen is declared on it. Its
+  // `reviewReplies` is the one poster a coder's review replies go through, on the same token, for the same user.
+  const github = operatorGitHub({
+    operator: LAB_USER_ID,
+    token: options.githubToken,
+    ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }),
+    reviewers,
+    interestModel: GOAL_JUDGE_MODEL,
+  });
 
   // The project writes, built once: the flow that creates projects at open runs
   // them as actions, and the Shift Coordinator calls the same ones as tools. The
@@ -932,7 +951,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   }
   // Read on each turn, off the installation the kit hired by then.
   const coderWorkerOf: ReturnType<typeof workerOf> = (ctx) => workerOf(installation, CODER_FLOW)(ctx);
-  const runTimeoutMs = options.runTimeoutMs ?? 60_000;
   // Every harness a coder runs on is handed the Lab's MCP tools, and what a
   // files run starts on, kept so its done-condition asks for a change.
   const labSlot =
@@ -969,7 +987,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const coderConfig = {
     workspace: coderHost,
     defaultHarness,
-    runTimeoutMs,
+    ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
     branchPrefix: CODER_BRANCH_PREFIX,
     review: options.reviewChanges === true,
     ...(options.withoutJudge === true ? { judge: false } : {}),
@@ -981,6 +999,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     // Only a trusted reviewer is heard (workforce's one stored list: a listed bot, or a listed user who can write):
     // what a run hears it acts on, with Bash and a push.
     onPullRequestRecorded: (on: WorkerInstallation) => reviewers.follow(github)(on),
+    // Reads a run's reply drafts when its turn ends; posts only what passes the checks (FIX-2831).
+    replies: github.reviewReplies,
     // Keyed by the phases' own names, `implement` and `answer`, which every run so far was keyed by (BP-030).
     modes: {
       // In the kit's workspace: the project's checkout on a branch, or the fixed repository's.
@@ -1161,15 +1181,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // Clock routines and GitHub's polls tick from two files beside the store (`serve()` ticks both).
   const clockDb = options.scheduleIndexes?.clock ?? ":memory:";
   const pollDb = options.scheduleIndexes?.poll ?? ":memory:";
-  // GitHub for routines, on the operator's token and for the operator alone. A routine's `interest` is judged on the
-  // model the coder's judge and best fit run on, and the trusted reviewers' list screen is declared on it.
-  const github = operatorGitHub({
-    operator: LAB_USER_ID,
-    token: options.githubToken,
-    ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }),
-    reviewers,
-    interestModel: GOAL_JUDGE_MODEL,
-  });
   // `serve()`'s tick sends `CRON_SECRET` as its bearer: a Lab started without one makes one for this process.
   if (process.env.CRON_SECRET === undefined || process.env.CRON_SECRET === "") process.env.CRON_SECRET = randomBytes(32).toString("hex");
 
@@ -1739,6 +1750,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   };
 }
 
+/** What removing a worktree takes beside it: the state Cursor and Claude Code kept for its path. */
+const harnessStateRemovers = () => [cursorStateRemover(), claudeCodeStateRemover()];
+
 /**
  * A workspace host of the lab's: `localWorkspaceHost` over `root`, reaching
  * only the `remotes` listed, with `projectWorkspace()` as its source, given
@@ -1753,12 +1767,15 @@ function workspaceHostOf(
   checkouts: LabWorkspaceHost["checkouts"],
   saveNothing: boolean,
   setup?: WorkspaceSetup,
+  pullRequestRepo?: (url: string) => string | undefined,
 ): WorkspaceHost {
   const host = localWorkspaceHost({
     root,
     remotes: { allow: [...remotes] },
     ...checkoutSource(checkouts),
+    onRemoved: harnessStateRemovers(),
     ...(setup === undefined ? {} : { setup }),
+    ...(pullRequestRepo === undefined ? {} : { pullRequestRepo }),
   });
   if (!saveNothing) return host;
   return { ...host, save: async () => ({ outcomes: [], conflicts: [], contested: [] }) };

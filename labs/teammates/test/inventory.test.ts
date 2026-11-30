@@ -11,10 +11,10 @@
  *
  * The rules' own controls run on a fixed fixture app
  * (`labs/claude-code-style/test/inventory-module.test.ts`). The ones here
- * check only the lab's settings, and plant only new files, so deleting the
- * lab's debt never means rewriting them.
+ * check only the lab's settings, and only add (new files, or lines past a
+ * cap), so deleting the lab's debt never means rewriting them.
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkInventory, copyOf, type AppInventory } from "../../test-support/inventory.mts";
@@ -52,6 +52,19 @@ describe("the lab's inventory", () => {
 
     it("count every file in src/app/ as the read model: a new one fails", () => {
       expect(checkInventory(planted({ "src/app/inventory-plant.ts": "export const plant = 1;\n" }))).toEqual([expect.stringMatching(/^src\/app\/inventory-plant\.ts: a new file in the read model \(src\/app\/\)/)]);
+    });
+
+    it("count the team's and workers' instructions as content, outside the configuration's cap", () => {
+      expect(checkInventory(planted({ "workforce/teams/teammates/workers/inventory-plant/WORKER.md": "An instruction.\n".repeat(400) }))).toEqual([]);
+    });
+
+    it("cap the configuration's code at its own count", () => {
+      const app = planted({});
+      appendFileSync(join(app.root!, "host.mts"), "// configuration\n".repeat(teammates.configLines! + 1));
+      expect(checkInventory(app)).toEqual([
+        expect.stringMatching(new RegExp(`^configuration \\d+ lines, cap ${teammates.configLines} \\(fsdev\\.config\\.mts \\d+, host\\.mts \\d+\\) \\(L2: not on the allowlist\\)$`)),
+        expect.stringMatching(/^configuration: \d+ lines, past its merge-base total of \d+, while over its cap of \d+$/),
+      ]);
     });
 
     it("name the adapter as a file that must go", () => {

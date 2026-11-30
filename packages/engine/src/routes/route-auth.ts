@@ -23,19 +23,15 @@ import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { PrincipalResolutionError } from "../transports/errors";
 import { isDefaultBodyUserIdPrincipalResolver } from "../transports/auth/defaultBodyUserIdPrincipalResolver";
 import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import { withRequestOrg } from "../context/principal";
-import {
-  isOrgAttributed,
-  UnattributedOrgError,
-  type OrgAttributedRecord
-} from "../context/org-attribution";
+import { isOrgAttributed, type OrgAttributedRecord } from "../context/org-attribution";
 import { sessionKeyOfBlobOwner, userBlobKeeper } from "../blobs/attachments";
 import type { BlobUploader } from "../blobs/types";
-import { resolveSessionStorageKey, toBareSessionId } from "../stores/scope-keys";
+import { resolveSessionStorageKey, tenantMatches, toBareSessionId } from "../stores/scope-keys";
 import {
   jsonResponse,
   loadTenantSession,
   refuseUnattributedRecord,
+  unattributedOrgResponse,
   unknownBlobResponse,
   unknownRequestResponse,
   unknownRequestStreamResponse,
@@ -266,6 +262,9 @@ export function routeSubject(route: ParsedFlowRoute): RouteSubject {
     case "list_sessions":
     case "active_requests":
     case "transcribe":
+    // The store's size: no rows to scope, so authentication only, behind the
+    // debug gate its handler checks first.
+    case "debug_storage":
       return { kind: "host" };
 
     // An upload has no owner yet: it is held for the caller who sent it, so
@@ -339,33 +338,12 @@ function ownerFlowOf(
   // be authenticated against the right resolver before the refusal is spent
   // on them (see `pendingDenial` in `authorizeManagementRoute`).
   if (!isOrgAttributed(record)) {
-    return {
-      flow,
-      denied: jsonResponse(409, {
-        error: "migration-required",
-        message: new UnattributedOrgError("this route").message
-      })
-    };
+    return { flow, denied: unattributedOrgResponse() };
   }
   if (owner.ok || write !== undefined) return { flow };
   const denied = refuseUnattributedRecord(ctx.registry, record);
   return denied === undefined ? {} : { denied };
 }
-
-// BR-14; BP-030.
-/**
- * The request routes that run stored work again: a retry, a continue, a
- * resume and an answer. Each is held to the organization the stored record
- * itself names. Its session's organization makes a record from before
- * organizations visible to its owner (`withRequestOrg`), and nothing more:
- * that owner is refused `migration-required` here until it is migrated.
- */
-const RUNS_STORED_WORK: ReadonlySet<ParsedFlowRoute["kind"]> = new Set([
-  "retry_request",
-  "continue_request",
-  "resume_suspension",
-  "answer_suspension"
-]);
 
 /** Whether any registered flow configures a resolver that is not the framework default. */
 function anyFlowAuthenticates(ctx: RouteAuthContext): boolean {
@@ -444,6 +422,13 @@ export async function authorizeManagementRoute(
    * authenticated or facing a route that authenticates nobody.
    */
   let pendingDenial: Response | undefined;
+  /**
+   * The tenant of the request record or in-flight entry a request route
+   * addresses. The held refusal names that record, so it is spent only on a
+   * caller in its tenant; anyone else hears what an unused id gets
+   * (`spendHeld`).
+   */
+  let requestTenant: string | null | undefined;
   /** The route reads a file a user's own scope keeps: every refusal is an unknown file's 404. */
   let userKept = false;
 
@@ -494,19 +479,17 @@ export async function authorizeManagementRoute(
       break;
     }
     case "request": {
-      const stored = await ctx.stores.request.get(effective.requestId);
-      if (stored !== undefined) {
-        checked = { request: stored };
-        // BP-030: a record written before organizations were stamped is read
-        // with its session's organization, as every request door reads it
-        // (`withRequestOrg`), so its owner keeps it; one that read can't
-        // attribute is still refused below as unattributed, and so is any such
-        // record a route would run again (`RUNS_STORED_WORK`).
-        const record = await withRequestOrg(ctx.stores, stored);
-        const admitted = RUNS_STORED_WORK.has(route.kind) ? stored : record;
-        const resolved = ownerFlowOf(ctx, admitted, () => hiddenRequestResponse(request, route, ctx.registry, effective.requestId));
+      const record = await ctx.stores.request.get(effective.requestId);
+      if (record !== undefined) {
+        checked = { request: record };
+        // A record written before organizations were stamped is refused
+        // `migration-required` to its owner on every request route (BR-14),
+        // never read with its session's organization: nothing says it was
+        // written in that incarnation of the session.
+        const resolved = ownerFlowOf(ctx, record, () => hiddenRequestResponse(request, route, ctx.registry, effective.requestId));
         if (resolved.denied !== undefined) pendingDenial = resolved.denied;
         governing = resolved.flow;
+        requestTenant = record.tenantId;
         owner = record.userId;
         ownerOrgId = record.orgId;
         sessionId = record.sessionId;
@@ -532,15 +515,13 @@ export async function authorizeManagementRoute(
         }
         return ALLOWED;
       }
-      const entry = await withRequestOrg(ctx.stores, active);
-      const resolved = ownerFlowOf(ctx, RUNS_STORED_WORK.has(route.kind) ? active : entry, () =>
-        hiddenRequestResponse(request, route, ctx.registry, effective.requestId)
-      );
+      const resolved = ownerFlowOf(ctx, active, () => hiddenRequestResponse(request, route, ctx.registry, effective.requestId));
       if (resolved.denied !== undefined) pendingDenial = resolved.denied;
       governing = resolved.flow;
-      owner = entry.userId;
-      ownerOrgId = entry.orgId;
-      sessionId = entry.sessionId;
+      requestTenant = active.tenantId;
+      owner = active.userId;
+      ownerOrgId = active.orgId;
+      sessionId = active.sessionId;
       break;
     }
     case "flow":
@@ -555,6 +536,17 @@ export async function authorizeManagementRoute(
       break;
   }
 
+  /**
+   * The held refusal, or, for a request record in another tenant than the
+   * caller's (or the caller names none), the unused id's answer: the refusal
+   * says the record exists, and the handler's tenant compare never runs once
+   * the guard has answered.
+   */
+  const spendHeld = (held: Response): RouteAuthResult =>
+    subject.kind === "request" && !tenantMatches(requestTenant ?? undefined, ctx.tenantId)
+      ? { denied: hiddenRequestResponse(request, route, ctx.registry, subject.requestId) }
+      : { denied: held };
+
   // The same precedence `pickPrincipalResolver` applies for the host, on the
   // instance resolved above: a record whose owner cannot be resolved falls to
   // the host resolver, exactly as an unregistered kind always did.
@@ -562,7 +554,7 @@ export async function authorizeManagementRoute(
   if (isDefaultBodyUserIdPrincipalResolver(resolver)) {
     // Nothing authenticates this record, so there is no identity to withhold
     // the refusal for and no oracle to open: spend it here.
-    if (pendingDenial !== undefined) return { denied: pendingDenial };
+    if (pendingDenial !== undefined) return spendHeld(pendingDenial);
 
     // An app with no resolver still has an organization: the framework default
     // (D3) is what every record it writes is stamped with, so that — not
@@ -659,7 +651,7 @@ export async function authorizeManagementRoute(
   // The caller has now proven who they are, so the held refusal costs nothing
   // to give. Before the owner and organization checks: a record that cannot be
   // admitted at all is answered as such rather than as somebody else's.
-  if (pendingDenial !== undefined) return { denied: pendingDenial };
+  if (pendingDenial !== undefined) return spendHeld(pendingDenial);
 
   // Another person's kept file is no file at all, as another session's is.
   if (subject.kind === "blob" && owner !== undefined && principal.userId !== owner) {

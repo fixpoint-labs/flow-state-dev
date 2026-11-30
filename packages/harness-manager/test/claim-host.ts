@@ -24,7 +24,7 @@ import { z } from "zod";
 import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import type { HarnessBlock, HarnessRunInput } from "@flow-state-dev/core/harness";
+import type { HarnessAccess, HarnessBlock, HarnessRunInput } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import {
   defineTaskCollection,
@@ -37,7 +37,6 @@ import { taskLedgerResources, openOwnHolds, steerFromLine } from "@flow-state-de
 import { taskLedgers } from "@flow-state-dev/orchestration/task-board";
 import {
   harnessManager,
-  harnessTaskInputSchema,
   readRunRecord,
   runRecordCollection,
   type CompletionRunContext,
@@ -45,10 +44,10 @@ import {
   type RunRecordState,
 } from "../src";
 import { RUNS, collectionRef } from "../src/run-record";
-import { WORKTREES, worktreesCollection, type WorktreeCollection, type WorktreeResourceState } from "@flow-state-dev/workspace";
+import { WORKTREES, localWorkspaceHost, worktreesCollection, type WorktreeCollection, type WorktreeResourceState } from "@flow-state-dev/workspace";
 import { seedRepo } from "./fixtures";
 
-export const ORG_ID = "org_claim_host";
+const ORG_ID = "org_claim_host";
 export const ALICE = "alice";
 /** The fixed board's ledger id. */
 export const FIXED_BOARD = "feature-board";
@@ -78,16 +77,24 @@ export interface HarnessStep {
   throws?: string;
   /** Run while the harness holds the checkout, before it reports, on the harness's own context. */
   during?: (ctx: BlockContext) => Promise<unknown>;
+  /** Write these files, by name, to the reply folder the prompt names (`REPLIES:`); a function writes its own. */
+  replies?: Record<string, string> | ((folder: string) => void);
+  // FIX-2997.
+  /** Write these files, by path in the checkout, and commit nothing: a contained run's work. */
+  writes?: Record<string, string>;
 }
 
 /** What the stub harness saw on one call. */
-export interface SeenRun {
+interface SeenRun {
   cwd: string;
   prompt: string;
   resume: string | null;
   // FIX-2522.
   /** The files the run was handed beside the prompt, when it was handed any. */
   attachments?: HarnessRunInput["attachments"];
+  // FIX-2900.
+  /** What the run's `access` feed answered, or `undefined` when the runner handed none. */
+  access?: HarnessAccess;
 }
 
 /** Commit `count` new files in the checkout `cwd`. */
@@ -100,7 +107,7 @@ function commitIn(cwd: string, count: number, tag: string): void {
   }
 }
 
-function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlock["accepts"]) {
+function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlock["accepts"], enforcesAccess: readonly HarnessAccess[]) {
   return (feeds: HarnessFeeds): HarnessBlock =>
     Object.assign(handler({
       name: "claim-host-harness",
@@ -109,12 +116,30 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
       execute: async (input, ctx) => {
         const cwd = await feeds.cwd(ctx as never);
         const resume = await feeds.resume(ctx as never);
-        seen.push({ cwd, prompt: input.prompt, resume, ...(input.attachments !== undefined ? { attachments: input.attachments } : {}) });
+        const access = await feeds.access?.(ctx as never);
+        seen.push({
+          cwd,
+          prompt: input.prompt,
+          resume,
+          ...(input.attachments !== undefined ? { attachments: input.attachments } : {}),
+          ...(access !== undefined ? { access } : {}),
+        });
         const step = script[seen.length - 1] ?? {};
         const sessionId = resume ?? `sess_${seen.length}`;
         await feeds.onSession(sessionId, ctx as never);
         if (step.commits !== undefined) commitIn(cwd, step.commits, `call${seen.length}`);
+        for (const [path, text] of Object.entries(step.writes ?? {})) {
+          mkdirSync(dirname(join(cwd, path)), { recursive: true });
+          writeFileSync(join(cwd, path), text);
+        }
         if (step.during !== undefined) await step.during(ctx as unknown as BlockContext);
+        if (step.replies !== undefined) {
+          const folder = /REPLIES: (\S+)/.exec(input.prompt)?.[1];
+          if (folder === undefined) throw new Error("the prompt names no reply folder");
+          mkdirSync(folder, { recursive: true });
+          if (typeof step.replies === "function") step.replies(folder);
+          else for (const [name, text] of Object.entries(step.replies)) writeFileSync(join(folder, name), text);
+        }
         if (step.ask !== undefined) {
           const marker = /ASK: (\S+)/.exec(input.prompt)?.[1];
           if (marker === undefined) throw new Error("the prompt names no ask marker");
@@ -134,7 +159,7 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
           cost: null,
         };
       },
-    }), accepts === undefined ? {} : { accepts }) as unknown as HarnessBlock;
+    }), accepts === undefined ? {} : { accepts }, enforcesAccess.length > 0 ? { enforcesAccess } : {}) as unknown as HarnessBlock;
 }
 
 /** The claim a test puts on the manager's input, playing the entry adapter. */
@@ -150,6 +175,13 @@ export interface HostOptions {
   script?: HarnessStep[];
   /** The file types the stub harness says it takes. Default: none, as a harness that declares nothing. */
   accepts?: HarnessBlock["accepts"];
+  // FIX-2900, FIX-2997.
+  /** The levels the stub harness lists in `enforcesAccess`. Default all three, as the shipped harnesses do. */
+  enforcesAccess?: readonly HarnessAccess[];
+  /** The workspace host's level for every place (`localWorkspaceHost`'s `access`). Default none. */
+  access?: HarnessAccess;
+  /** A harness slot in place of the scripted stub (a goal check's real harness). `seen` then records nothing. */
+  harness?: (feeds: HarnessFeeds) => HarnessBlock;
   /** The mode's name, which keys its runs. Default `PHASE`. */
   modeName?: string;
   /** The segment the mode's runs were stored under before it took `modeName` (`ModeSpec.formerName`). */
@@ -177,6 +209,8 @@ export interface HostOptions {
   upstream?: boolean;
   /** Stand in for the workspace host's `baseTip`, as a host that can't say where the base is now. */
   baseTip?: () => Promise<string | undefined>;
+  /** Name no base, so each run is cut from whichever branch the repository has checked out (`HEAD`), as a host over a person's own checkout does. */
+  checkedOutBase?: boolean;
   /** Wrap the workspace host the manager is given, to stand in for one of its methods (a landing, say). */
   workspace?: (host: WorkspaceHost) => WorkspaceHost;
   /** Wrap the ledger the claim gate admits and checks the task on, to force an interleave at one of its writes. */
@@ -228,7 +262,13 @@ export function claimHost(options: HostOptions) {
 
   const seen: SeenRun[] = [];
   const answersSeen: Array<string | null | undefined> = [];
-  const host = localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 });
+  const host = localRepoWorkspaceHost({
+    root: join(dir, "checkouts"),
+    repo: sourceRepo,
+    baseRef: "main",
+    provisionTimeoutMs: 10_000,
+    ...(options.access === undefined ? {} : { access: options.access }),
+  });
   const manager = harnessManager({
     ...(options.mode === "fixed"
       ? { boardCollectionId: FIXED_BOARD, boardCollection: fixedLedger }
@@ -244,6 +284,7 @@ export function claimHost(options: HostOptions) {
           ...(run.feedback !== undefined ? [`FEEDBACK: ${run.feedback}`] : []),
           ...run.answers.map((a) => `ANSWERED: ${a.question} => ${a.answer}`),
           `ASK: ${run.askMarkerPath}`,
+          ...(run.replyFolder === undefined ? [] : [`REPLIES: ${run.replyFolder}`]),
         ].join("\n");
       },
       doneWhen: {
@@ -255,11 +296,13 @@ export function claimHost(options: HostOptions) {
       },
     },
     workspace: (options.workspace ?? ((it: WorkspaceHost) => it))(
-      options.baseTip === undefined ? host : { ...host, baseTip: options.baseTip },
+      options.checkedOutBase === true
+        ? localWorkspaceHost({ root: join(dir, "checkouts"), remotes: { allow: [] }, localRepositories: [sourceRepo], source: () => ({ kind: "repo", repo: sourceRepo }), provisionTimeoutMs: 10_000 })
+        : options.baseTip === undefined ? host : { ...host, baseTip: options.baseTip },
     ),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
-    harness: stubHarness(options.script ?? [], seen, options.accepts),
+    harness: options.harness ?? stubHarness(options.script ?? [], seen, options.accepts, options.enforcesAccess ?? ["read-only", "contained", "full"]),
     ...(options.manager ?? {}),
   } as never);
 
@@ -578,9 +621,6 @@ export function messageOf(error: unknown): string {
   const e = error as { message?: unknown; cause?: { message?: unknown } } | undefined;
   return `${String(e?.message ?? "")} ${String(e?.cause?.message ?? "")} ${JSON.stringify(error)}`;
 }
-
-/** The harness task input schema, re-exported for seeding payload rows. */
-export { harnessTaskInputSchema };
 
 /**
  * A teammate moves the upstream's `main` on (one new file, `teammate.txt`),
