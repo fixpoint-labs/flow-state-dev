@@ -1301,7 +1301,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
 
   // FIX-3022. The run's commit reached main by a push while the review waited, and the card still offered Merge locally.
   it("settles the review as accepted, landed on its base, when the run's commits reach the base while it waits", async () => {
-    const h = host({ script: ["commits"], remote: true, reviewRecheckMs: 300 });
+    const h = host({ script: ["commits"], upstream: true, reviewRecheckMs: 300 });
     try {
       await h.start();
       const held = await h.until(h.waiting, "the review");
@@ -1323,7 +1323,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
   }, 60_000);
 
   it("keeps the review open, offering every way, while the run's commits are not on the base", async () => {
-    const h = host({ script: ["commits"], remote: true, reviewRecheckMs: 300 });
+    const h = host({ script: ["commits"], upstream: true, reviewRecheckMs: 300 });
     try {
       await h.start();
       const first = h.review(await h.until(h.waiting, "the review"))!;
@@ -1337,7 +1337,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
   }, 60_000);
 
   it("never settles a cancelled task's review as accepted while it looks again", async () => {
-    const h = host({ script: ["commits"], remote: true, reviewRecheckMs: 300 });
+    const h = host({ script: ["commits"], upstream: true, reviewRecheckMs: 300 });
     try {
       await h.start();
       await h.until(h.waiting, "the review");
@@ -1346,8 +1346,9 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       // The commit reaches main after the cancel: the cancel still stands.
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
       await h.until((t) => t.status === "cancelled" && (t.holds ?? []).length === 0, "the cancel to close the review");
+      // Past a few looks: still cancelled, with nothing settled on it.
       await new Promise((resolve) => setTimeout(resolve, 1_000));
-      const after = await h.row();
+      const after = await h.until(() => true, "the task");
       expect(after.status).toBe("cancelled");
       expect(after.output ?? null).toBeNull();
       expect(h.seen).toHaveLength(1);
@@ -1369,6 +1370,8 @@ describe("a run on a branch with a pull request already open from it puts its wo
   let headFrom: string;
   // When written, what #42 reads as: "merged" or "closed".
   let pr42: string;
+  // When written, the commit #42's head reads as.
+  let pr42Head: string;
   const ghCalls = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim().split("\n") : []);
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -1381,6 +1384,7 @@ describe("a run on a branch with a pull request already open from it puts its wo
     headMode = join(bin, "head-mode");
     headFrom = join(bin, "head-from");
     pr42 = join(bin, "pr-42");
+    pr42Head = join(bin, "pr-42-head");
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env node
@@ -1422,7 +1426,8 @@ const out =
         ? (() => {
             // What #42 reads as once a test merges or closes it.
             const now = fs.existsSync(${JSON.stringify(pr42)}) ? fs.readFileSync(${JSON.stringify(pr42)}, "utf8") : "open";
-            return JSON.stringify({ number: 42, html_url: ${JSON.stringify(PR_URL)}, state: now === "open" ? "open" : "closed", merged: now === "merged", head: { ref: "x", sha: "0" } });
+            const sha = fs.existsSync(${JSON.stringify(pr42Head)}) ? fs.readFileSync(${JSON.stringify(pr42Head)}, "utf8") : "0";
+            return JSON.stringify({ number: 42, html_url: ${JSON.stringify(PR_URL)}, state: now === "open" ? "open" : "closed", merged: now === "merged", head: { ref: "x", sha } });
           })()
         : "[]";
 process.stdout.write(out);
@@ -1439,6 +1444,7 @@ process.stdout.write(out);
     rmSync(headMode, { force: true });
     rmSync(headFrom, { force: true });
     rmSync(pr42, { force: true });
+    rmSync(pr42Head, { force: true });
   });
 
   it.each(["open", "error"])("names the open pull request's state, and keeps its push, when GitHub's read is %s", async (mode) => {
@@ -1744,6 +1750,8 @@ process.stdout.write(out);
       const held = await h.until(h.waiting, "the review");
       expect(h.review(held)!.source.closedBy).toBeUndefined();
       expect(reviewDetail(await h.reviewData(held))?.pullRequests).toEqual([{ number: 42, url: PR_URL }]);
+      // #42 merges with the run's commit at its head.
+      writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
       writeFileSync(pr42, "merged");
       const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
       expect(done.output).toMatchObject({ review: "accepted" });
@@ -1751,6 +1759,22 @@ process.stdout.write(out);
       expect(await h.statuses()).toContain("Pull request #42 was merged, so the review is settled as accepted. Nothing more lands.");
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
       expect(h.seen).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("keeps the review open when the task's pull request merged without the run's latest commit", async () => {
+    const h = host({ script: ["commits"], remote: true, reviewRecheckMs: 300 });
+    try {
+      writeFileSync(listsLeft, "0");
+      await h.start();
+      const first = h.review(await h.until(h.waiting, "the review"))!;
+      // #42 merged at the commit before the run's: the run's commit is in no merge.
+      writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD~1"));
+      writeFileSync(pr42, "merged");
+      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review looked at again");
+      expect(again.status).toBe("in_progress");
     } finally {
       await h.dispose();
     }

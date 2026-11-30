@@ -44,6 +44,9 @@ export interface TaskPullRequest {
 /** A task's pull request as GitHub has it now. */
 export interface PullRequestRead extends TaskPullRequest {
   readonly state: "open" | "merged" | "closed";
+  // FIX-3022.
+  /** The commit at its head when read, as GitHub names it; `null` when it named none. */
+  readonly head: string | null;
 }
 
 /** What the record's collection ref offers here: the write path's slice, and a listing. */
@@ -161,7 +164,7 @@ export async function readPullRequestStates(
         host: pr.host,
         timeoutMs: Math.max(1, deadline - Date.now()),
       });
-      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state });
+      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state, head: now.commit });
     } catch (error) {
       return { unreadable: error instanceof Error ? error.message : String(error) };
     }
