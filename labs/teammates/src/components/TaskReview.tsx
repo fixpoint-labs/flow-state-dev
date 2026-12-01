@@ -77,7 +77,7 @@ function checksSentence(lines: readonly Pick<ReportCheckLine, "state">[]): strin
  */
 export function verdictOf(review: Pick<ReviewDetail, "judge">, lines: readonly Pick<ReportCheckLine, "state">[]): Verdict {
   const failed = lines.filter((line) => line.state === "failed").length;
-  const open = lines.filter((line) => line.state === "not done").length;
+  const notDone = lines.filter((line) => line.state === "not done").length;
   const checks = checksSentence(lines);
   const judge = review.judge;
   if (judge === null) return { headline: "No judge read this run", body: checks || "Read what changed and its checks below.", confidence: null, tone: "muted" };
@@ -86,7 +86,7 @@ export function verdictOf(review: Pick<ReviewDetail, "judge">, lines: readonly P
   const body = checks === "" ? sure : `${sure} ${checks}`;
   if (judge.verdict === "done") {
     if (failed > 0) return { headline: `Done, but ${failed} check${failed === 1 ? "" : "s"} failed`, body, confidence: judge.confidence, tone: "warning" };
-    if (open > 0) return { headline: "Done, but not everything was checked", body, confidence: judge.confidence, tone: "warning" };
+    if (notDone > 0) return { headline: "Done, but not everything was checked", body, confidence: judge.confidence, tone: "warning" };
     return { headline: "Done", body, confidence: judge.confidence, tone: "success" };
   }
   if (judge.verdict === "not-done") return { headline: "Not done", body, confidence: judge.confidence, tone: "destructive" };

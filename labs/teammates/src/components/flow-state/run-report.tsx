@@ -176,7 +176,7 @@ function CheckLineView({ line, density, onRequestFix }: { line: ReportCheckLine;
   const [open, setOpen] = useState(density === "full" && bad);
   const Icon = good ? CheckIcon : bad ? XIcon : MinusIcon;
   const output = line.tail?.trim() ? line.tail : null;
-  const next = density === "full" && onRequestFix !== undefined ? (isOpenCheck(line) ? (bad ? "Request fix" : "Request check") : null) : null;
+  const next = density === "full" && onRequestFix !== undefined && isOpenCheck(line) ? (bad ? "Request fix" : "Request check") : null;
   return (
     <li data-check={line.state} data-recorded={line.recorded || undefined} className="flex flex-col border-b border-border last:border-b-0">
       <div className={cn("flex items-start", density === "full" ? "gap-3 px-4 py-3" : "gap-2 px-3 py-1.5")}>
