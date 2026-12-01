@@ -33,8 +33,15 @@ export const historySummaryStateSchema = z.object({
   complete: z.boolean().default(true),
   /** Folds written. */
   folds: z.number().int().default(0),
-  /** Folds tried, written or failed. A turn out of view with none tried: the fold step is missing. */
+  /** Folds tried, written or failed. */
   attempts: z.number().int().default(0),
+  /**
+   * A fold step has run in this conversation, whether or not it folded. A turn
+   * out of view with none run: the fold step is missing. One that ran and found
+   * nothing due can still meet a full window: a turn that waited resumes with
+   * its fold's first result, while other turns filled the window.
+   */
+  foldStepRan: z.boolean().default(false),
 });
 
 export type HistorySummaryState = z.infer<typeof historySummaryStateSchema>;
