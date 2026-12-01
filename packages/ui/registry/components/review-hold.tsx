@@ -314,8 +314,8 @@ export function ReviewHold({
           {review.report ? (
             <RunReportView report={review.report} checks={review.checks ?? null} density="compact" className="mt-1.5" />
           ) : review.answer ? (
-            <div className="mt-1 max-h-48 overflow-y-auto text-xs" data-review-answer>
-              <span className="font-semibold">The run's summary</span>
+            <div className="mt-1 max-h-64 overflow-y-auto" data-review-answer>
+              <span className="text-xs font-semibold">The run's summary</span>
               <MarkdownText compact text={review.answer} />
             </div>
           ) : null}

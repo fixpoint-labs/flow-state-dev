@@ -20,8 +20,8 @@
  *
  * - `full`, for a review read at length: wider spacing, a failed recorded
  *   check's output open, and optional next steps: `onRequestFix` on a failed or
- *   not-done check, `onFollowUp` on a note. `footer` is drawn at the foot, as
- *   given: the report draws no accept or landing action of its own.
+ *   not-done check, `onFollowUp` on a note. The report draws no accept or
+ *   landing action of its own.
  * - `compact`, for a card: tighter spacing, a long What changed folded behind
  *   Show more, every output closed, and no actions.
  *
@@ -35,7 +35,7 @@ import { CheckIcon, InfoIcon, MinusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "./message-response";
-import { runCheckPassed, type RunCheck } from "./run-checks";
+import { runCheckDuration, runCheckEnding, runCheckPassed, type RunCheck } from "./run-checks";
 
 /** How a check line of the report ended, as its first word(s) say it. */
 export type RunReportCheckStatus = "passed" | "failed" | "pre-existing" | "not done";
@@ -85,8 +85,6 @@ export interface ReportCheckLine {
   tail?: string;
 }
 
-const seconds = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
-
 /** "pnpm test — 2 failing" as its title and what it found; a line without a dash is all title. */
 function split(text: string): { title: string; detail: string | null } {
   const at = text.search(/\s[—–]\s/);
@@ -97,8 +95,7 @@ function split(text: string): { title: string; detail: string | null } {
 export function reportCheckLines(report: Pick<RunReport, "checks"> | null, checks?: RunCheck[] | null): ReportCheckLine[] {
   const recorded = (checks ?? []).map((check): ReportCheckLine => {
     const state: ReportCheckState = check.skipped ? "skipped" : runCheckPassed(check) ? "passed" : "failed";
-    const ending = check.skipped ? "skipped" : check.timedOut ? "timed out" : check.exitCode === null ? "not run" : `exit ${check.exitCode}`;
-    const detail = `Project check · ${ending}${check.skipped ? "" : ` · ${seconds(check.durationMs)}`}`;
+    const detail = `Project check · ${runCheckEnding(check)}${check.skipped ? "" : ` · ${runCheckDuration(check.durationMs)}`}`;
     return { state, title: `\`${check.command}\``, detail, recorded: true, tail: check.tail };
   });
   const reported = (report?.checks ?? []).map((check): ReportCheckLine => ({ state: check.status ?? "reported", ...split(check.text), recorded: false }));
@@ -272,50 +269,32 @@ export function ReportExtra({ section, density = "full" }: { section: RunReportS
   );
 }
 
-interface RunReportViewBase {
+/** A run's report and how to draw it. */
+export interface RunReportViewProps {
   report: RunReport;
   /** The checks the harness recorded (harness-manager's `commandCheck`), drawn before the run's own lines; `null` or absent when none ran. */
   checks?: RunCheck[] | null;
+  /** `full` (default) for a review read at length; `compact` for a card. */
+  density?: RunReportDensity;
+  /** A failed or not-done check's next step, in full only. Absent: no button. */
+  onRequestFix?: (line: ReportCheckLine) => void;
+  /** A note's follow-up task, in full only. Absent: no button. */
+  onFollowUp?: (note: string) => void;
   className?: string;
 }
 
-/** Full: the review read at length, with its optional next steps and foot. */
-interface RunReportViewFull extends RunReportViewBase {
-  density?: "full";
-  /** Drawn at the report's foot, as given: the review's own actions. */
-  footer?: ReactNode;
-  /** A failed or not-done check's next step. Absent: no button. */
-  onRequestFix?: (line: ReportCheckLine) => void;
-  /** A note's follow-up task. Absent: no button. */
-  onFollowUp?: (note: string) => void;
-}
-
-/** Compact: a card's report, with no actions and no foot. */
-interface RunReportViewCompact extends RunReportViewBase {
-  density: "compact";
-  footer?: never;
-  onRequestFix?: never;
-  onFollowUp?: never;
-}
-
-export type RunReportViewProps = RunReportViewFull | RunReportViewCompact;
-
 /** A run's report: lead, What changed, Checks, Worth knowing and other sections, at `full` (default) or `compact` density. */
-export function RunReportView(props: RunReportViewProps) {
-  const { report, checks, className } = props;
-  const density = props.density ?? "full";
-  const full = props.density === "compact" ? null : props;
+export function RunReportView({ report, checks, density = "full", onRequestFix, onFollowUp, className }: RunReportViewProps) {
   const lines = reportCheckLines(report, checks);
   return (
     <div data-run-report={density} className={cn("flex min-w-0 flex-col text-base [overflow-wrap:anywhere]", density === "full" ? "gap-6" : "gap-3", className)}>
       {report.lead ? <ReportLead text={report.lead} /> : null}
       {report.changed ? <ReportChanged text={report.changed} density={density} /> : null}
-      <ReportChecks lines={lines} density={density} {...(full?.onRequestFix ? { onRequestFix: full.onRequestFix } : {})} />
-      <ReportNotes notes={report.notes} density={density} {...(full?.onFollowUp ? { onFollowUp: full.onFollowUp } : {})} />
+      <ReportChecks lines={lines} density={density} {...(onRequestFix ? { onRequestFix } : {})} />
+      <ReportNotes notes={report.notes} density={density} {...(onFollowUp ? { onFollowUp } : {})} />
       {report.extra.map((section, i) => (
         <ReportExtra key={`${i}:${section.heading}`} section={section} density={density} />
       ))}
-      {full?.footer ?? null}
     </div>
   );
 }
