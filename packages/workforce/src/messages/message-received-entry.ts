@@ -44,7 +44,7 @@
  * set to `inferredWork: off` does for an inferred forward), through the same
  * turnless landing a flow with no turn has.
  */
-import { handler, sequencer } from "@flow-state-dev/core";
+import { handler, sequencer, type DeclaredResources } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { AFTER_REPLY_CONCURRENCY } from "../conversation-board/task-settled";
@@ -193,7 +193,7 @@ export function messageReceivedEntry(options: {
    * message lands as it would have.
    */
   readonly onClosed?: {
-    readonly resources?: Record<string, unknown>;
+    readonly resources?: DeclaredResources;
     readonly run: (ctx: BlockContext, closes: NonNullable<WorkerMessageResourceState["closes"]>) => Promise<void>;
   };
 }) {
@@ -203,7 +203,7 @@ export function messageReceivedEntry(options: {
     outputSchema: heardSchema,
     requestStateSchema: messageTurnStateSchema,
     // The conversation ledger tells whether a task session's task is held (`./queue`).
-    resources: { ...workerMessagesResources, ...conversationLedgerResources, ...(options.onClosed?.resources as typeof workerMessagesResources | undefined) },
+    resources: { ...workerMessagesResources, ...conversationLedgerResources, ...options.onClosed?.resources },
     execute: async (input, ctx): Promise<Heard> => {
       // Delivered here, and only here (the row says which session it is
       // for), and only by the request that took it.
@@ -225,8 +225,8 @@ export function messageReceivedEntry(options: {
       // run reads the pull request; queued behind the stop instead, it would wait for the user forever.
       const waitedFor = (await answerExternalWait(ctx, row)) || (await releaseStopOnClose(ctx, row));
       // FIX-2990: a close nothing waited for is still news: the flow keeps it (a coding
-      // session's pull-request record). One to a task session whose task has ended runs no turn: the
-      // close is all it hears once its task ended, and it must not wake it.
+      // session's pull-request record). One to a task session whose tasks failed or were cancelled
+      // runs no turn: their follows hear only the close, and it must not wake them.
       if (!waitedFor && row.closes !== undefined && options.onClosed !== undefined) {
         await options.onClosed.run(ctx, row.closes).catch((error: unknown) => {
           console.warn("[workforce] a heard close couldn't be kept", { messageId: row.id, closes: row.closes, error });

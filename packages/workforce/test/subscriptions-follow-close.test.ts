@@ -276,9 +276,9 @@ describe("a followed pull request whose task failed", () => {
     const host = bootSubscriptionsHost({ keepsCloses: true });
     try {
       const follow = await failedFollow(host);
-      await host.route(merged());
+      await host.route(merged({ outcome: "merged" }));
       await host.settled();
-      expect(host.closesKept).toEqual([{ sessionId: follow.sessionId, closes: { event: "pull-request", key: "github.com/acme/api/412" } }]);
+      expect(host.closesKept).toEqual([{ sessionId: follow.sessionId, closes: { event: "pull-request", key: "github.com/acme/api/412", outcome: "merged" } }]);
       expect(host.messageTurns).toEqual([]);
       expect((await host.serviceRows("alice")).map((m) => m.status)).toEqual(["delivered"]);
       expect((await host.subscriptionRows("alice")).map((r) => [r.enabled, r.endedReason])).toEqual([[false, "thread_closed"]]);
@@ -311,6 +311,72 @@ describe("a followed pull request whose task failed", () => {
     } finally {
       await host.dispose();
       vi.useRealTimers();
+    }
+  });
+
+  // FIX-2788's race: the follow commits after its task's sweep, so the subscribe narrows it itself.
+  it("narrows a follow that commits after its task was cancelled, and still polls its pull request", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let now = T0;
+    vi.setSystemTime(now);
+    pollTimeline.events = [];
+    pollTimeline.calls = [];
+    pollTimeline.incomplete = false;
+    pollTimeline.overlapMs = 0;
+    const host = bootSubscriptionsHost({ poll: {}, keepsCloses: true });
+    try {
+      const session = await host.follower("alice");
+      const runtime = await host.state.getRuntime();
+      await runtime.stores.resourceState.set("user", `alice:~org:${ORG}`, `workforce/subscription-task-endings/t-gone`, { ending: "cancelled", at: Date.now() } as never, "any");
+      const ran = (await host.act("alice", session, "respond", { message: "opened it [follow-pr:412] [run-task:t-gone]" }, "follower")) as { error?: unknown };
+      expect(ran.error).toBeUndefined();
+      expect((await host.subscriptionRows("alice")).map((r) => [r.enabled, r.kinds, r.taskId])).toEqual([[true, [], undefined]]);
+      expect(await host.pollSchedules("alice")).toHaveLength(1);
+      pollTimeline.events.push(merged({ at: T0 + 30_000, received: T0 + 30_000 }));
+      for (let i = 0; i < 10; i += 1) {
+        now += MINUTE;
+        vi.setSystemTime(now);
+        await host.tick();
+      }
+      await host.settled();
+      expect(host.closesKept.map((k) => [k.sessionId, k.closes.key])).toEqual([[session, "github.com/acme/api/412"]]);
+    } finally {
+      await host.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("lands the close and ends the follow when the session can't keep it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const host = bootSubscriptionsHost({ keepsCloses: "throws" });
+    try {
+      await failedFollow(host);
+      await host.route(merged());
+      await host.settled();
+      expect(warn).toHaveBeenCalledWith("[workforce] a heard close couldn't be kept", expect.anything());
+      expect((await host.serviceRows("alice")).map((m) => m.status)).toEqual(["delivered"]);
+      expect(host.messageTurns).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      await host.dispose();
+    }
+  });
+
+  it("still runs a turn for the close when its task completed: only a failed or cancelled task's follow is narrowed", async () => {
+    const host = bootSubscriptionsHost({ keepsCloses: true });
+    try {
+      const conv = await host.conversation("alice", "lead");
+      const filed = await host.act("alice", conv, "createTask_tasks", { goal: "open the PR [follow-pr:412]", assignee: "eng.follower" });
+      expect(filed.error).toBeUndefined();
+      await host.settled();
+      const [follow] = await host.subscriptionRows("alice");
+      expect([follow!.enabled, follow!.kinds]).toEqual([true, ["review", "comment", "check"]]);
+      await host.route(merged());
+      await host.settled();
+      expect(host.closesKept.map((k) => k.sessionId)).toEqual([follow!.sessionId]);
+      expect(host.messageTurns).toEqual([follow!.sessionId]);
+    } finally {
+      await host.dispose();
     }
   });
 

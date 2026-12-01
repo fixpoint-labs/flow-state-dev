@@ -150,6 +150,33 @@ describe("readClosedPullRequest, the close of a followed pull request heard by i
     expect([...entries.keys()]).toEqual([key(7), key(8)]);
   });
 
+  // The close already said how it ended: a read that fails must not leave the record reading open.
+  it("writes how the close said it ended when GitHub can't answer, and keeps the recorded title", async () => {
+    const { entries, collection, ctx } = recordCollection();
+    await seen(collection, 7, "open");
+    await seen(collection, 8, "open");
+    setGh({ states: {}, fail: [7, 8] });
+
+    await readClosedPullRequest(ctx, key(7), { ...OPTIONS, outcome: "merged" });
+    await readClosedPullRequest(ctx, key(8), { ...OPTIONS, outcome: "closed" });
+
+    expect(entries.get(key(7))).toMatchObject({ state: "merged", title: "Pull request 7" });
+    expect(entries.get(key(8))?.state).toBe("closed");
+  });
+
+  it("prefers what GitHub says over the close's word when it can answer, and ignores a word it doesn't know", async () => {
+    const { entries, collection, ctx } = recordCollection();
+    await seen(collection, 7, "open");
+    setGh({ states: { 7: "merged" }, titles: { 7: "Real title" } });
+    await readClosedPullRequest(ctx, key(7), { ...OPTIONS, outcome: "closed" });
+    expect(entries.get(key(7))?.state).toBe("merged");
+
+    await seen(collection, 8, "open");
+    setGh({ states: {}, fail: [8] });
+    await expect(readClosedPullRequest(ctx, key(8), { ...OPTIONS, outcome: "abandoned" })).rejects.toThrow();
+    expect(entries.get(key(8))?.state).toBe("open");
+  });
+
   it("throws when GitHub can't answer, and the record keeps what it had", async () => {
     const { entries, collection, ctx } = recordCollection();
     await seen(collection, 7, "open");
@@ -161,6 +188,14 @@ describe("readClosedPullRequest, the close of a followed pull request heard by i
 
   // An entry's host is whatever link a run's tool output named, so asking it would hand the host's `gh`
   // and its credentials to any server an agent (or a repository it read) wrote into that link.
+  it("never asks a host other than GitHub's, but still writes how its close said it ended", async () => {
+    const { entries, collection, ctx } = recordCollection();
+    await seenOn(collection, "evil.example", 7);
+    await readClosedPullRequest(ctx, keyOn("evil.example", 7), { ...OPTIONS, outcome: "merged" });
+    expect(ghReads()).toEqual([]);
+    expect(entries.get(keyOn("evil.example", 7))?.state).toBe("merged");
+  });
+
   it("never asks a host other than GitHub's: not another site, an address, or localhost", async () => {
     const { entries, collection, ctx } = recordCollection();
     for (const host of ["evil.example", "169.254.169.254", "localhost"]) await seenOn(collection, host, 7);

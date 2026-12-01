@@ -731,7 +731,13 @@ export function coderWorkerFlow(
                 resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
                 // Every entry names its host and repository, so `gh` needs no checkout of it.
                 run: async (ctx, closes) =>
-                  closes.event === PULL_REQUEST_EVENT ? readClosedPullRequest(ctx, closes.key, { cwd: process.cwd(), timeoutMs: NETWORK_CALL_TIMEOUT_MS }) : undefined,
+                  closes.event === PULL_REQUEST_EVENT
+                    ? readClosedPullRequest(ctx, closes.key, {
+                        cwd: process.cwd(),
+                        timeoutMs: NETWORK_CALL_TIMEOUT_MS,
+                        ...(closes.outcome === undefined ? {} : { outcome: closes.outcome }),
+                      })
+                    : undefined,
               },
               turn: sequencer({ name: `${CODER_FLOW}-message-turn`, inputSchema: messageReceivedSchema }).step(
                 (received: MessageReceived) => ({ message: `Message from ${received.from}, another worker: ${received.text}` }),

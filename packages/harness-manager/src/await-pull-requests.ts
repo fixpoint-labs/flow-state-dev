@@ -224,15 +224,37 @@ function askableHost(host: string): boolean {
  * state, and its title when the entry has none, back to the record: what a
  * coding session does with the close of a pull request it follows (heard
  * through its subscription, on the routines' poll or the webhook), so one
- * merged or closed after its task ended stops reading open. Throws when it
- * can't be read; the record keeps what it had. A key the record doesn't hold
- * reads nothing, so nothing new is recorded or followed.
+ * merged or closed after its task ended stops reading open. A key the record
+ * doesn't hold reads nothing, so nothing new is recorded or followed.
+ *
+ * `outcome` is how the close said it ended (`merged` or `closed`), when it
+ * said: a read that fails still writes it, so the record never stays `open`
+ * after its close was heard. Without one, a read that fails throws, and the
+ * record keeps what it had.
  */
-export async function readClosedPullRequest(ctx: Pick<BlockContext, "resources">, key: string, options: { readonly cwd: string; readonly timeoutMs: number }): Promise<void> {
+export async function readClosedPullRequest(
+  ctx: Pick<BlockContext, "resources">,
+  key: string,
+  options: { readonly cwd: string; readonly timeoutMs: number; readonly outcome?: string },
+): Promise<void> {
   const prs = await waitedPullRequests(ctx, [key]);
   if (prs.length === 0) return;
   const read = await readPullRequestStates(ctx, prs, options);
-  if ("unreadable" in read) throw new Error(read.unreadable);
+  if (!("unreadable" in read)) return;
+  const outcome = options.outcome === "merged" || options.outcome === "closed" ? options.outcome : undefined;
+  if (outcome === undefined) throw new Error(read.unreadable);
+  await writeOutcome(ctx, prs[0]!, outcome);
+}
+
+/** `pr`'s state as its close named it, written to the record with nothing GitHub said: no title, no head. */
+async function writeOutcome(ctx: Pick<BlockContext, "resources">, pr: TaskPullRequest, state: "merged" | "closed"): Promise<void> {
+  const record = recordOf(ctx);
+  if (record === undefined) return;
+  const [owner, name] = pr.repository.split("/") as [string, string];
+  await writePullRequests(record, [{ host: pr.host, owner, name, number: pr.number, url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`, state }], {
+    source: "branch",
+    requestId: null,
+  });
 }
 
 // FIX-2578.

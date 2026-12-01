@@ -289,7 +289,7 @@ describe("the coder follows the pull request its run opens", () => {
         outsiders: true,
         botsScreenedBy: "github-reviewers",
         enabled: true,
-        // The coder's task: its failure or cancel ends the follow, so a failed run stops hearing its pull request.
+        // The coder's task: its failure or cancel narrows the follow to the pull request's close, so a failed run stops hearing reviews.
         taskId: task.id,
       },
     ]);
@@ -303,17 +303,21 @@ describe("the coder follows the pull request its run opens", () => {
     expect(polls.map((p) => p.input?.thread)).toEqual([PR_THREAD]);
   }, 120_000);
 
-  it("ends the follow when the coder's task is cancelled, so a run nobody waits on stops hearing its pull request", async () => {
+  // FIX-2990: a cancelled task's follow hears only its pull request's close, so the run's record still learns it merged.
+  it("narrows the follow to its close when the coder's task is cancelled, so a run nobody waits on stops hearing reviews but still hears the merge", async () => {
     const lab = await openFollowingLab("coder-follow-ends-with-task");
     const { task, conversation } = await coderOpensPullRequest(lab);
     // The run's session works the conversation's tasks, not this one alone: the follow names the task itself.
     const cancelled = await act(lab, "coordinator", conversation, "updateTask_tasks", { id: task.id, status: "cancelled" });
     expect(cancelled.error).toBeUndefined();
-    const ended = await eventually(async () => {
+    const narrowed = await eventually(async () => {
       const [follow] = await storedUnder(lab, "workforce/subscriptions/");
-      return follow?.enabled === false ? follow : undefined;
-    }, "the follow on #7 to end");
-    expect({ thread: ended.thread, endedReason: ended.endedReason }).toEqual({ thread: PR_THREAD, endedReason: "task_cancelled" });
+      return follow?.taskId === undefined && Array.isArray(follow?.kinds) && follow.kinds.length === 0 ? follow : undefined;
+    }, "the follow on #7 to narrow to its close");
+    expect({ thread: narrowed.thread, enabled: narrowed.enabled, hearsClose: narrowed.hearsClose }).toEqual({ thread: PR_THREAD, enabled: true, hearsClose: true });
+    // Still polled, so its close is heard; a review on it no longer reaches the run.
+    expect((await storedUnder(lab, "workforce/subscription-polls/")).map((p) => p.input?.thread)).toEqual([PR_THREAD]);
+    expect((await routeGitHub(lab, commentFrom("alice"))).delivered).toBe(false);
   }, 120_000);
 });
 

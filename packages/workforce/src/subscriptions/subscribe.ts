@@ -517,7 +517,9 @@ async function writeSubscription(
   }
   // FIX-2788: a task that ended (failed or cancelled) while this write was in flight swept before
   // the subscription existed. Its mark is written before its sweep, and read here after the commit,
-  // so one of the two always sees the other: this one ends it as the sweep would have.
+  // so one of the two always sees the other: this one ends it as the sweep would have, or, for a
+  // pull-request follow, narrows it to its close.
+  let narrowed = false;
   if (moved.now.enabled && moved.now.taskId !== undefined) {
     const ended = (await subscriptionTaskEndingsOf(ctx).getOptional(taskEndingKeyOf(moved.now.taskId)))?.state;
     // A retry runs the same task again: an ending marked by an earlier attempt than the one
@@ -526,18 +528,20 @@ async function writeSubscription(
     const running = currentWorkerClaim(ctx);
     const current = running?.taskId === moved.now.taskId ? running.attempt : undefined;
     if (ended !== undefined && (ended.attempt == null || current === undefined || ended.attempt >= current)) {
-      if (moved.now.hearsClose === true && (await narrowToClose(ctx, id))) {
-        return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it hears only its thread's close.` };
+      // A follow stays, hearing only its close (FIX-2990): it still needs its cursor and its poll below.
+      if (moved.now.hearsClose === true && (await narrowToClose(ctx, id))) narrowed = true;
+      else {
+        await endSubscription(ctx, id, ended.ending === "errored" ? "task_errored" : "task_cancelled");
+        return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it ended with it.` };
       }
-      await endSubscription(ctx, id, ended.ending === "errored" ? "task_errored" : "task_cancelled");
-      return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it ended with it.` };
     }
   }
   await subscriptionCursorsOf(ctx).getOrCreate(id);
   // The same id on a new thread (a declared routine's entry changed): the thread the write replaced
   // loses its entry, or its stale screen settings keep nominating it there.
   if (moved.prior.thread !== moved.now.thread) await dropFromIndex(ctx, moved.prior.thread, id);
-  await syncIndex(ctx, moved.now);
+  // A narrowed follow's index entry was written by the narrowing, from what it now hears.
+  if (!narrowed) await syncIndex(ctx, moved.now);
   // FIX-2536: the user's poll for the thread, when the app polls and the committed subscription is on. Tenants aren't polled in v1.
   if (write.polling !== undefined && moved.now.enabled && moved.now.tenantId === undefined) {
     await ensurePollSchedule(ctx, moved.now.provider, moved.now.thread, moved.now.everyMinutes ?? write.polling.everyMinutes);

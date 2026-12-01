@@ -128,8 +128,10 @@ type Relay = {
 // FIX-2990.
 /** What a follower that keeps the closes it hears did: each close it kept, by session, and each session a message ran a turn in. */
 type CloseKeeper = {
-  readonly kept: Array<{ sessionId: string; closes: { event: string; key: string } }>;
+  readonly kept: Array<{ sessionId: string; closes: { event: string; key: string; outcome?: string } }>;
   readonly turns: string[];
+  /** Each keep fails, as a read GitHub can't answer does. */
+  readonly throws?: true;
 };
 
 function followerFlow(installation: WorkerInstallation, hold: Promise<void> | undefined, isolated: boolean, internal: InternalServiceFlow | undefined, relay: Relay | undefined, followerOf?: (installation: WorkerInstallation) => PullRequestFollower, keeper?: CloseKeeper) {
@@ -229,7 +231,14 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
           flowKind: "follower",
           ...(relayTurn === undefined ? {} : { turn: relayTurn }),
           ...(countedTurn === undefined ? {} : { turn: countedTurn }),
-          ...(keeper === undefined ? {} : { onClosed: { run: async (ctx, closes) => void keeper.kept.push({ sessionId: ctx.session.identity.id, closes }) } })
+          ...(keeper === undefined ? {} : {
+                onClosed: {
+                  run: async (ctx, closes) => {
+                    if (keeper.throws === true) throw new Error("GitHub couldn't be asked");
+                    keeper.kept.push({ sessionId: ctx.session.identity.id, closes });
+                  }
+                }
+              })
         })
       }
     },
@@ -248,8 +257,8 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   screens?: SubscriptionScreens;
   /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
   follower?: (installation: WorkerInstallation) => PullRequestFollower;
-  /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`). */
-  keepsCloses?: true;
+  /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`); `"throws"` keeps none, failing each. */
+  keepsCloses?: true | "throws";
   /** The follower flow isolates its users' state (`isolateUserState`). */
   isolatedFollower?: boolean;
   /** The service flow itself, in place of the one built from `service` (GitHub's own flow); its kind must be `github-service`. */
@@ -272,7 +281,7 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   // The providers `hireWorkforce` is given; the internal one joins once the installation exists, before the hire reads it.
   const providers: SubscriptionProvider[] = [provider];
   const relay: Relay | undefined = options.internal?.relay === undefined ? undefined : { next: options.internal.relay, tried: [] };
-  const keeper: CloseKeeper | undefined = options.keepsCloses === true ? { kept: [], turns: [] } : undefined;
+  const keeper: CloseKeeper | undefined = options.keepsCloses === undefined ? undefined : { kept: [], turns: [], ...(options.keepsCloses === "throws" ? { throws: true } : {}) };
   let internal: InternalServiceFlow | undefined;
   const internalOf = (installation: WorkerInstallation) => {
     if (options.internal === undefined) return undefined;

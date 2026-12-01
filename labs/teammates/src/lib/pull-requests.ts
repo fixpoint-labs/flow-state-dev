@@ -46,8 +46,8 @@ function safePullRequestUrl(url: string): string | null {
 /** A state that ended the pull request. */
 const ENDED = new Set(["merged", "closed"]);
 
-/** Whether `pr` is still open (a draft included). */
-export const isOpenPullRequest = (pr: Pick<TeammatePullRequest, "state">): boolean => !ENDED.has(pr.state);
+/** Whether `pr` is still open (a draft included); a record entry that names no state is. */
+export const isOpenPullRequest = (pr: { readonly state: string | null }): boolean => !ENDED.has(pr.state ?? "open");
 
 /**
  * Each task's open pull requests among `pullRequests`, by task id, in their order.
@@ -102,8 +102,9 @@ function entriesOf(client: Parameters<typeof readSessionPullRequests>[0], id: st
  * {@link teammatePullRequests} for `tasks`, read again when a task's run or
  * status changes, and, for a run session whose record still holds an open pull
  * request, on the app's poll: its follow writes the merge or close there when
- * it hears it, whatever became of the task. `undefined` until the first reads
- * settle. A run session that can't be read counts as recording none.
+ * it hears it, whatever became of the task. That re-read runs whether or not
+ * the tab is visible, for as long as one stays open: it reads only our own
+ * server, never GitHub. `undefined` until the first reads settle. A run session that can't be read counts as recording none.
  */
 export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): TeammatePullRequest[] | undefined {
   const { client, pollIntervalMs } = useAppClient();
@@ -120,7 +121,7 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
       for (const [id, opened] of await Promise.all(which.map((id) => entriesOf(client, id)))) entries.set(id, opened);
       if (!current) return;
       setRecorded(new Map(entries));
-      const open = ids.filter((id) => (entries.get(id) ?? []).some((pr) => isOpenPullRequest({ state: pr.state ?? "open" })));
+      const open = ids.filter((id) => (entries.get(id) ?? []).some(isOpenPullRequest));
       if (open.length > 0) timer = setTimeout(() => void read(open), pollIntervalMs);
     };
     void read(ids);
