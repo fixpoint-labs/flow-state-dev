@@ -170,6 +170,7 @@ import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySc
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
+import { reportStart } from "./run-report";
 import {
   MAX_APPROVAL_STEPS,
   grantMatches,
@@ -958,6 +959,33 @@ type StateClaim = z.infer<typeof stateClaimSchema>;
 /** The most of a run's final message its output carries. */
 export const MAX_ANSWER_CHARS = 8_000;
 
+// FIX-3019.
+/** What joins the head of a long message to its report, where the middle was left out. */
+const ANSWER_OMITTED = "\n\n*(The middle of this message was left out to fit.)*\n\n";
+
+/**
+ * A run's final message as its output and review stop carry it: whole up to
+ * {@link MAX_ANSWER_CHARS}. A longer one keeps its report (from the first of
+ * the brief's headings, at the message's end) whole when it fits, and as much
+ * of the head as fits before it, joined by one line saying the middle was left
+ * out. A message with no report keeps its head; a report too long on its own
+ * keeps its start. Never longer than {@link MAX_ANSWER_CHARS}.
+ */
+export function stopAnswer(finalMessage: string | null): string | null {
+  if (finalMessage === null || finalMessage.length <= MAX_ANSWER_CHARS) return finalMessage;
+  const at = reportStart(finalMessage);
+  if (at <= 0) return finalMessage.slice(0, MAX_ANSWER_CHARS);
+  const report = finalMessage.slice(at);
+  const space = MAX_ANSWER_CHARS - report.length - ANSWER_OMITTED.length;
+  if (space <= 0) return report.slice(0, MAX_ANSWER_CHARS);
+  // The head ends on a whole line, outside a code block, so the report after it still reads as headings.
+  let head = finalMessage.slice(0, space);
+  head = head.slice(0, Math.max(0, head.lastIndexOf("\n")));
+  const fences = [...head.matchAll(/^[ \t]*(```|~~~)/gm)];
+  if (fences.length % 2 === 1) head = head.slice(0, fences[fences.length - 1]!.index);
+  return `${head.trimEnd()}${ANSWER_OMITTED}${report}`;
+}
+
 /** Where an accepted run's work landed, as the workspace host's `land` reports it. */
 const landedSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -988,7 +1016,7 @@ const managerOutputSchema = z.object({
   issue: z.string(),
   phase: z.string(),
   sessionId: z.string().nullable(),
-  /** The run's final message, cut at {@link MAX_ANSWER_CHARS}; `null` when it reported none. */
+  /** The run's final message, cut by {@link stopAnswer} to keep its report; `null` when it reported none. */
   answer: z.string().nullable(),
   /** The run's branch; `null` for a run with no repository, only kept files. */
   branch: z.string().nullable(),
@@ -3432,7 +3460,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           issue: state.issue!,
           phase: state.phase!,
           sessionId: handle.sessionId,
-          answer: handle.finalMessage === null ? null : handle.finalMessage.slice(0, MAX_ANSWER_CHARS),
+          answer: stopAnswer(handle.finalMessage),
           branch: state.filesOnly === true ? null : state.branch!,
           commits: commits.count,
           commitsVerified: commits.verified,
@@ -3641,7 +3669,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const judgeInput = judged
             ? {
                 goal: state.goal!,
-                answer: handle.finalMessage === null ? null : handle.finalMessage.slice(0, MAX_ANSWER_CHARS),
+                answer: stopAnswer(handle.finalMessage),
                 commits: { count: commits.count, subjects: commits.subjects },
                 diff: diff?.verified === true ? diff : null,
               }

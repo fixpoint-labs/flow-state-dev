@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { reviewDetail } from "../src/browser";
 
 /** The fields a review stop's data had none of before the card showed what a person decides on (FIX-2782). */
-const NONE_OF_THE_DECISION = { log: null, goal: null, answer: null, pullRequests: [], openPullRequest: null, openPullRequestTip: null, pullRequest: null, round: null, files: null, fileCount: null, added: null, removed: null };
+const NONE_OF_THE_DECISION = { log: null, goal: null, answer: null, report: null, pullRequests: [], openPullRequest: null, openPullRequestTip: null, pullRequest: null, round: null, files: null, fileCount: null, added: null, removed: null };
 
 describe("reviewDetail", () => {
   it("reads a full review's data", () => {
@@ -189,5 +189,28 @@ describe("reviewDetail: the commit log", () => {
     expect(detail?.log).toBeNull();
     expect(detail?.round?.log).toBeNull();
     expect(detail?.subjects).toEqual(["fix: it"]);
+  });
+});
+
+// FIX-3019: the run's summary is read as its report here, so no card parses the answer.
+describe("reviewDetail: the run's report", () => {
+  const answer = "I renamed the flag.\n\n## What changed\nThe flag is renamed.\n\n## Checks\n- failed: pnpm test — 2 failing\n\n## Next steps\nRemove the old flag.";
+
+  it("reads the answer as the run's report, lead and other sections included", () => {
+    expect(reviewDetail({ branch: "b", answer })?.report).toEqual({
+      lead: "I renamed the flag.",
+      changed: "The flag is renamed.",
+      checks: [{ status: "failed", text: "pnpm test — 2 failing" }],
+      notes: [],
+      extra: [{ heading: "Next steps", text: "Remove the old flag." }],
+    });
+  });
+
+  it("reads a report from a review stored before the report was, and none from an answer without one", () => {
+    // A stop written before this field: the same data, with no `report`, still gets one on read.
+    const stored = { branch: "b", commits: 1, subjects: ["Rename the flag"], judge: null, checks: null, goal: "Rename it", answer };
+    expect(reviewDetail(stored)?.report?.changed).toBe("The flag is renamed.");
+    expect(reviewDetail({ branch: "b", answer: "Renamed it." })?.report).toBeNull();
+    expect(reviewDetail({ branch: "b", answer: { text: "x" } })?.report).toBeNull();
   });
 });

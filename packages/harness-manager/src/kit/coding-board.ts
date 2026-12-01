@@ -23,6 +23,8 @@
  * in the input, the row it names also carries its answer (`detail`), cut as
  * `getTask` cuts output: the read an open task's popup makes. No other row,
  * and no read without one, carries an answer, so the board stays bounded.
+ * That task's answer is also read as the run's report (`report`, by
+ * `runReport`), so a card draws it without parsing.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
@@ -45,6 +47,7 @@ import { RUNS, runRecordCollection } from "../run-record";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait } from "../pull-request-wait";
+import { runReport, type RunReport } from "../run-report";
 
 /** The conversation board's ledger id and its `updateTask` action, where a task's own questions are answered. */
 const BOARD = "tasks";
@@ -83,6 +86,14 @@ const codingTaskSchema = listedTaskSchema.extend({
    * `getTask` cuts output, with `answerCut` set when it was.
    */
   detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
+  // FIX-3019.
+  /**
+   * `detail`'s answer read as the run's report (`runReport`), on every read, so
+   * a task stored before this field gets one too. `null` without an answer, or
+   * when it has none of the report's headings. Optional so a task built by
+   * hand needn't.
+   */
+  report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable().optional(),
 });
 
 const codingBoardSchema = z.array(codingTaskSchema);
@@ -174,6 +185,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           const held = asks.get(entry.id) ?? [];
           // One `taskView` of the row with its asks gives both its title and its state: neither rule is copied here.
           const seen = taskView({ ...entry, board: input.sessionId }, held);
+          const detail = entry.id === input.taskId ? detailOf(task) : null;
           return {
             ...entry,
             title: seen.title,
@@ -185,7 +197,8 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             error: (entry.status === "errored" || entry.status === "cancelled") && typeof task?.error === "string" ? task.error : null,
             pullRequests: wait === null ? [] : wait.pullRequests.map((pullRequest) => pullRequest.number),
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
-            detail: entry.id === input.taskId ? detailOf(task) : null,
+            detail,
+            report: runReport(detail?.answer),
           };
         });
       },

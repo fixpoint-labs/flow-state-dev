@@ -230,6 +230,27 @@ describe("the coding board view, for one open task", () => {
     expect(shortRead.find((entry) => entry.id === long!.entry.id)!.detail).toBeNull();
   });
 
+  // FIX-3019.
+  it("reads the open task's answer as the run's report, for a task stored before the report was too", async () => {
+    const { entries, write, read } = await filed(["Fix the build", "Write the notes"]);
+    const [coding, other] = entries;
+    // Today's stored shape: a coding run's output with its answer, and no report of its own.
+    const answer = "Fixed the build.\n\n## What changed\nThe lockfile is fresh.\n\n## Checks\n- passed: pnpm install";
+    await write(coding!.key, { ...coding!.entry, status: "completed", output: { answer, review: "accepted" } });
+    await write(other!.key, { ...other!.entry, status: "completed", output: { answer } });
+
+    const opened = await read({ taskId: coding!.entry.id });
+    expect(opened.find((entry) => entry.id === coding!.entry.id)).toMatchObject({
+      report: { lead: "Fixed the build.", changed: "The lockfile is fresh.", checks: [{ status: "passed", text: "pnpm install" }], notes: [], extra: [] },
+    });
+    // Bounded as the answer is: no other entry, and no read without a task named, carries a report.
+    expect(opened.find((entry) => entry.id === other!.entry.id)).toMatchObject({ report: null });
+    expect((await read()).map((entry) => (entry as { report?: unknown }).report)).toEqual([null, null]);
+    // An answer with none of the report's headings has no report.
+    await write(coding!.key, { ...coding!.entry, status: "completed", output: { answer: "Fixed it." } });
+    expect((await read({ taskId: coding!.entry.id })).find((entry) => entry.id === coding!.entry.id)).toMatchObject({ report: null });
+  });
+
   it("carries no answer while a retried task runs again: the output it kept is its last attempt's", async () => {
     const { entries, write, read } = await filed(["Fix the build"]);
     const [{ key, entry }] = entries as [(typeof entries)[number]];
