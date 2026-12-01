@@ -42,14 +42,15 @@ export function runCheckPassed(check: RunCheck): boolean {
 }
 
 /** How a check ended, in a few words. */
-function ending(check: RunCheck): string {
+export function runCheckEnding(check: RunCheck): string {
   if (check.skipped) return "skipped";
   if (check.timedOut) return "timed out";
   if (check.exitCode === null) return "not run";
   return check.exitCode === 0 ? "passed" : `exit ${check.exitCode}`;
 }
 
-const seconds = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
+/** How long a check took: milliseconds under a second, else seconds to one place. */
+export const runCheckDuration = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 /** One command: whether it passed, how it ended, and its output when opened. */
 function CheckRow({ check, defaultOpen }: { check: RunCheck; defaultOpen: boolean }) {
@@ -72,8 +73,8 @@ function CheckRow({ check, defaultOpen }: { check: RunCheck; defaultOpen: boolea
         )}
         <span className="min-w-0 flex-1 truncate font-mono text-xs">{check.command}</span>
         <span className={cn("shrink-0 text-xs tabular-nums", passed ? "text-muted-foreground" : "text-destructive")}>
-          {ending(check)}
-          {check.skipped ? "" : ` · ${seconds(check.durationMs)}`}
+          {runCheckEnding(check)}
+          {check.skipped ? "" : ` · ${runCheckDuration(check.durationMs)}`}
         </span>
       </button>
       {open && hasOutput ? (

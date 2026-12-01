@@ -8,7 +8,9 @@
  * still streaming. It parses raw HTML in Markdown by default (its `raw` rehype
  * plugin, then sanitized); {@link MarkdownText} drops that plugin, so HTML in
  * the text shows as text and never becomes an element, and allows no image
- * source, so an image the text names is never fetched.
+ * source, so an image the text names is never fetched. Both resolve a
+ * relative link against the page's base (`<base href>`), as the browser
+ * resolves one, so `./inbox/x` stays under the prefix an app is served at.
  */
 import type { ComponentProps } from "react";
 import { memo } from "react";
@@ -23,18 +25,40 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 const streamdownPlugins = { cjk, code, math, mermaid };
 
+const { raw: _raw, harden, ...withoutRaw } = defaultRehypePlugins;
+const [hardenPlugin, hardenOptions] = harden as Extract<typeof harden, readonly unknown[]>;
+
+/**
+ * Streamdown's harden with `overrides`, resolving a relative link against the
+ * page's base rather than the origin's root. Read when drawn, since the base
+ * is the page's (no document while rendering on a server).
+ */
+function hardenAtPage(overrides: Record<string, unknown> = {}): typeof harden {
+  const defaultOrigin = typeof document === "undefined" ? undefined : document.baseURI;
+  return [hardenPlugin, { ...hardenOptions, defaultOrigin, ...overrides }];
+}
+
+/**
+ * Streamdown's rehype plugins without `raw`, so HTML stays text, and with
+ * harden allowing no image source, so an image in the text is never fetched.
+ * Sanitize and harden's link rules stay as Streamdown sets them.
+ */
+function textOnlyHtml(): typeof harden[] {
+  return [...Object.values(withoutRaw), hardenAtPage({ allowedImagePrefixes: [], allowDataImages: false })];
+}
+
 /** Streamdown with the registry's plugins and spacing. Re-renders only when its text changes. */
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => (
     <Streamdown
       className={cn(
         "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-        // Streamdown's inline code has a fixed corner; this one follows --radius-sm. Its `bg-muted` is the
-        // card's own colour in this theme, so the chip takes the raised surface to show.
-        "[&_code]:rounded-sm [&_code]:bg-surface-raised",
+        // Streamdown's inline code has a fixed corner; this one follows --radius-sm.
+        "[&_code]:rounded-sm",
         className
       )}
       plugins={streamdownPlugins}
+      rehypePlugins={Object.values({ ...defaultRehypePlugins, harden: hardenAtPage() })}
       {...props}
     />
   ),
@@ -43,18 +67,6 @@ export const MessageResponse = memo(
 
 MessageResponse.displayName = "MessageResponse";
 
-/**
- * Streamdown's rehype plugins without `raw`, so HTML stays text, and with
- * harden allowing no image source, so an image in the text is never fetched.
- * Sanitize and harden's link rules stay as Streamdown sets them.
- */
-const { raw: _raw, harden, ...textOnlyHtml } = defaultRehypePlugins;
-const [hardenPlugin, hardenOptions] = harden as Extract<typeof harden, readonly unknown[]>;
-const TEXT_ONLY_HTML: typeof harden[] = [
-  ...Object.values(textOnlyHtml),
-  [hardenPlugin, { ...hardenOptions, allowedImagePrefixes: [], allowDataImages: false }],
-];
-
 /** What a one-line text keeps: inline Markdown. Anything else is unwrapped to its text. */
 const INLINE_ELEMENTS = ["strong", "em", "del", "code", "a"];
 
@@ -62,22 +74,53 @@ const INLINE_ELEMENTS = ["strong", "em", "del", "code", "a"];
 const NO_IMAGES = ["img"];
 
 /**
+ * Compact prose: text at the body size (`text-base`), paragraphs in the body colour, bullets a step
+ * quieter, bold words bright, tight spacing, and every heading at the body size, semibold. Inline code
+ * is a small chip that wraps anywhere rather than push a card wide.
+ */
+const COMPACT = cn(
+  "text-base leading-relaxed text-muted-foreground [&_[data-streamdown=strong]]:text-foreground",
+  "[&_p]:my-1.5 [&_p]:text-base [&_p]:leading-relaxed [&_p]:text-foreground",
+  "[&_ol]:my-1.5 [&_ol]:pl-5 [&_ul]:my-1.5 [&_ul]:list-outside [&_ul]:pl-5 [&_li]:my-0.5 [&_li]:pl-0.5",
+  "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1 [&_:is(h1,h2,h3,h4,h5,h6)]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(h1,h2,h3,h4,h5,h6)]:text-foreground",
+  "[&_code]:px-1 [&_code]:py-0 [&_code]:text-xs [&_code]:[overflow-wrap:anywhere] [&_pre]:text-xs"
+);
+
+/**
  * Text an agent or a tool wrote, as Markdown, with any HTML in it shown as
  * text, and no image loaded. `inline` keeps it to one truncated line: inline Markdown only, and a
- * list item or heading is unwrapped to its text rather than drawn as a block.
+ * list item or heading is unwrapped to its text rather than drawn as a block. `compact` draws a
+ * block as a card's prose rather than a document: no heading larger than the text around it. What a
+ * run, a worker or a tool writes is drawn compact; a chat message keeps its document headings
+ * ({@link MessageResponse}).
  */
-export function MarkdownText({ text, className, inline = false }: { text: string; className?: string; inline?: boolean }) {
+export function MarkdownText({
+  text,
+  className,
+  inline = false,
+  compact = false,
+}: {
+  text: string;
+  className?: string;
+  inline?: boolean;
+  compact?: boolean;
+}) {
   return inline ? (
     <MessageResponse
       className={cn("truncate whitespace-nowrap [&_p]:inline", className)}
-      rehypePlugins={TEXT_ONLY_HTML}
+      rehypePlugins={textOnlyHtml()}
       allowedElements={INLINE_ELEMENTS}
       unwrapDisallowed
     >
       {text}
     </MessageResponse>
   ) : (
-    <MessageResponse className={className} rehypePlugins={TEXT_ONLY_HTML} disallowedElements={NO_IMAGES} unwrapDisallowed>
+    <MessageResponse
+      className={compact ? cn(COMPACT, className) : className}
+      rehypePlugins={textOnlyHtml()}
+      disallowedElements={NO_IMAGES}
+      unwrapDisallowed
+    >
       {text}
     </MessageResponse>
   );

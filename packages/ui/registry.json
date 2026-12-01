@@ -137,7 +137,7 @@
       "name": "message-response",
       "title": "Message Response",
       "type": "registry:component",
-      "description": "Markdown drawn with Streamdown: MessageResponse, the renderer chat messages use, and MarkdownText for text a card shows, with any HTML in it kept as text and a one-line inline form.",
+      "description": "Markdown drawn with Streamdown: MessageResponse, the renderer chat messages use, and MarkdownText for text a card shows, with any HTML in it kept as text, a one-line inline form and a compact form whose headings are drawn at the body size.",
       "dependencies": ["streamdown", "@streamdown/cjk", "@streamdown/code", "@streamdown/math", "@streamdown/mermaid"],
       "registryDependencies": [],
       "files": [{
@@ -440,9 +440,9 @@
       "name": "review-hold",
       "title": "Review Hold",
       "type": "registry:component",
-      "description": "A coding run's changes waiting on the user's review: what was asked, the run's own summary, its commits on the branch (this round's apart from earlier ones), its pull requests, the files it changed, the project's checks, the judge's verdict and its reason, and Accept or Ask for changes, with Accept split into Open a PR and Merge locally when the host can land the work. Reads harness-manager's review stop data and sends only the answers it takes. Drawn from a task's hold, or for a kind: review suspension (SuspensionCard routes those here).",
+      "description": "A coding run's changes waiting on the user's review: what was asked, the run's report (compact, its Checks holding the project's checks) or, with none, its own summary, its commits on the branch (this round's apart from earlier ones), its pull requests, the files it changed, the project's checks, the judge's verdict and its reason, and Accept or Ask for changes, with Accept split into Open a PR and Merge locally when the host can land the work. Reads harness-manager's review stop data and sends only the answers it takes. Drawn from a task's hold, or for a kind: review suspension (SuspensionCard routes those here).",
       "dependencies": ["@flow-state-dev/core", "@flow-state-dev/react", "lucide-react"],
-      "registryDependencies": ["message-response", "run-changes", "run-checks", "tokens"],
+      "registryDependencies": ["message-response", "run-changes", "run-checks", "run-report", "tokens"],
       "files": [{
         "type": "registry:component",
         "path": "registry/components/review-hold.tsx",
@@ -760,6 +760,20 @@
         "type": "registry:component",
         "path": "registry/components/run-checks.tsx",
         "target": "components/flow-state/run-checks.tsx"
+      }],
+      "categories": ["ai", "code"]
+    },
+    {
+      "name": "run-report",
+      "title": "Run Report",
+      "type": "registry:component",
+      "description": "A coding run's report, drawn one way: its lead, What changed, Checks (the checks the harness recorded first, then the run's own lines), Worth knowing and any other section, as compact Markdown. Full density for a review, with optional Request fix and follow-up callbacks and a footer slot; compact for a card. The parts are exported. Takes harness-manager's RunReport, as runReport reads it.",
+      "dependencies": ["lucide-react"],
+      "registryDependencies": ["message-response", "run-checks", "tokens"],
+      "files": [{
+        "type": "registry:component",
+        "path": "registry/components/run-report.tsx",
+        "target": "components/flow-state/run-report.tsx"
       }],
       "categories": ["ai", "code"]
     },
