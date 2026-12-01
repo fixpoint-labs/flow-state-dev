@@ -370,7 +370,11 @@ async function withFollows(ctx: BlockContext, routines: ListedRoutine[], polls: 
         ? undefined
         : state == null || state.enabled === false
           ? null
-          : { everyMinutes: state.input.everyMinutes, checkedAt: state.input.checkedAt === undefined ? null : new Date(state.input.checkedAt).toISOString() };
+          : {
+              everyMinutes: state.input.everyMinutes,
+              checkedAt: state.input.checkedAt === undefined ? null : new Date(state.input.checkedAt).toISOString(),
+              ...(state.input.polledThrough === undefined ? {} : { since: new Date(state.input.polledThrough).toISOString() })
+            };
     return { ...routine, follow: { ...(taskId === undefined ? {} : { taskId }), ...(poll === undefined ? {} : { poll }) } };
   });
 }

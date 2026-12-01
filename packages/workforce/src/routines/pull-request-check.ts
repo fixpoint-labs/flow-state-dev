@@ -16,9 +16,9 @@ import type { ViewedRoutine } from "./listed-routine";
 export type PullRequestCheckStatus =
   /** Polled, and answered within two of its intervals. */
   | "checked"
-  /** Polled, but its last answer is older than two intervals: the poller may have stopped. */
+  /** Polled, but its last answer (or, never answered, its start) is older than two intervals: the poller may have stopped. */
   | "late"
-  /** Polled, and not answered yet. */
+  /** Polled, and not answered yet, within two intervals of its start. */
   | "pending"
   /** The app polls, but this follow's poll is gone or off: it should be checked and isn't. */
   | "stopped"
@@ -57,10 +57,15 @@ function checkOf(follow: ViewedRoutine, now: number): PullRequestCheck {
   const poll = follow.follow?.poll;
   if (poll === undefined) return { status: "unscheduled", text: "Not checked on a schedule" };
   if (poll === null) return { status: "stopped", text: "Not being checked: its scheduled check stopped" };
-  if (poll.checkedAt === null) return { status: "pending", text: `Not checked yet · ${every(poll.everyMinutes)}` };
+  const lateAfter = 2 * poll.everyMinutes * 60_000;
+  if (poll.checkedAt === null) {
+    // Never answered: late once two intervals have passed since the poll started, so a poll failing from its first fire shows.
+    const late = poll.since !== undefined && now - Date.parse(poll.since) > lateAfter;
+    return { status: late ? "late" : "pending", text: `Not checked yet · ${every(poll.everyMinutes)}${late ? " · late" : ""}` };
+  }
   // The browser's clock may run behind the server's: the age is clamped at zero.
   const age = now - Date.parse(poll.checkedAt);
-  const late = age > 2 * poll.everyMinutes * 60_000;
+  const late = age > lateAfter;
   return { status: late ? "late" : "checked", text: `Checked ${ago(age)} · ${every(poll.everyMinutes)}${late ? " · late" : ""}` };
 }
 

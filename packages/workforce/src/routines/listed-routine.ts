@@ -66,11 +66,12 @@ export type ListedRoutine = z.infer<typeof listedRoutineSchema>;
  * the thread on a schedule. `null` when the app polls but this follow's poll is
  * gone or off: it should be checked and isn't. Otherwise the poll's cadence, and
  * when the provider last answered it (`checkedAt`, ISO, as `nextRunAt` is), `null`
- * before its first answer.
+ * before its first answer; and `since`, the poll's mark (`polledThrough`), which
+ * before a first answer is when it started, so one that never answers goes late.
  */
 export const routineFollowSchema = z.object({
   taskId: z.string().optional(),
-  poll: z.object({ everyMinutes: z.number(), checkedAt: z.string().nullable() }).nullable().optional()
+  poll: z.object({ everyMinutes: z.number(), checkedAt: z.string().nullable(), since: z.string().optional() }).nullable().optional()
 });
 
 export type RoutineFollow = z.infer<typeof routineFollowSchema>;

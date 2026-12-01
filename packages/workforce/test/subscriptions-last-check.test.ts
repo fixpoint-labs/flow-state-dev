@@ -86,7 +86,7 @@ describe("the poll stamps when it was last answered", () => {
       expect(second - first).toBe(5 * MINUTE);
       const follows = await followsOf(host);
       expect(follows).toHaveLength(1);
-      expect(follows[0]!.follow).toEqual({ taskId: TASK, poll: { everyMinutes: 5, checkedAt: new Date(second).toISOString() } });
+      expect(follows[0]!.follow).toEqual({ taskId: TASK, poll: { everyMinutes: 5, checkedAt: new Date(second).toISOString(), since: expect.any(String) } });
       // The worker's own list is unchanged: none of its routines carries a follow.
       const listed = (await host.act("alice", await host.follower("alice"), "listRoutines", {}, "follower")).output as { routines: Array<Record<string, unknown>> };
       expect(listed.routines.every((r) => !("follow" in r))).toBe(true);
@@ -203,8 +203,28 @@ describe("the line", () => {
     expect(pullRequestCheck([polled(T0)], T0 - 2 * MINUTE).text).toBe("Checked just now · every 5 min");
   });
 
-  it("before the poll's first answer, says it isn't checked yet", () => {
+  it("before the poll's first answer, says it isn't checked yet, and late once two intervals pass with none", () => {
     expect(pullRequestCheck([polled(null)], T0).text).toBe("Not checked yet · every 5 min");
+    const started = (at: number) => polled(null, 5, { follow: { taskId: TASK, poll: { everyMinutes: 5, checkedAt: null, since: new Date(at).toISOString() } } });
+    expect(pullRequestCheck([started(T0)], T0 + 10 * MINUTE).status).toBe("pending");
+    expect(pullRequestCheck([started(T0)], T0 + 11 * MINUTE)).toEqual({ status: "late", text: "Not checked yet · every 5 min · late" });
+  });
+
+  it("goes late for a poll whose every fetch fails from its first fire", async () => {
+    const host = bootSubscriptionsHost({ poll: {} });
+    try {
+      pollTimeline.failWith = "bad credentials";
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await followFor(host);
+      await run(host, 15);
+      warn.mockRestore();
+      expect(pollTimeline.calls.length).toBeGreaterThan(1);
+      const follows = await followsOf(host);
+      expect(follows[0]!.follow?.poll?.checkedAt).toBeNull();
+      expect(pullRequestCheck(follows, now)).toEqual({ status: "late", text: "Not checked yet · every 5 min · late" });
+    } finally {
+      await host.dispose();
+    }
   });
 
   it("with no follow, says nothing checks it and how to check now", () => {
