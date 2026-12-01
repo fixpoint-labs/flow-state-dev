@@ -19,6 +19,7 @@ import { STALE_CLASS } from "./flow-state/connection-banner";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
 import { SidebarSection } from "./SidebarSection";
 import { drawsLine } from "./lines";
+import { TeammatesLogo } from "./TeammatesLogo";
 
 /** The lines that count toward unread: every line the lab draws but your own. */
 export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) => line.kind !== "user" && drawsLine(line)).length;
@@ -55,7 +56,6 @@ export function WorkersList({
   onHire,
   hiring,
   onHiring,
-  workspace,
   groups,
   choices,
   defaults,
@@ -76,8 +76,6 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The working folder's name (and full path for its tooltip), shown under the app's name. */
-  workspace?: { name: string; path: string };
   /** The teammates split for the sidebar: `delegates` in the Delegates section, `team` in the team list. Without it, everyone is in the team list. */
   groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
   /** What a new teammate's model is picked from. */
@@ -144,16 +142,14 @@ export function WorkersList({
         <div className={cn("flex items-center gap-2.5 pt-4 pb-3", collapsed ? "justify-center px-2" : "px-4")}>
           {collapsed ? null : (
             <>
-              <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-foreground text-base leading-none font-bold text-background">
-                T
-              </span>
+              <TeammatesLogo className="text-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-foreground">Teammates</span>
-                {workspace ? (
-                  <span className="block truncate font-mono text-xs text-text-3" title={workspace.path}>
-                    {workspace.name}
-                  </span>
-                ) : null}
+                {/* eslint-disable-next-line fsd/no-hardcoded-text-size -- a decorative tagline, hidden from assistive tech, sized to fit beside the header's buttons. */}
+                <span aria-hidden className="block truncate text-[11px] text-text-3">
+                  {/* eslint-disable-next-line fsd/no-hardcoded-text-size -- part of the same decorative tagline. */}
+                  <span className="text-[10px]">powered by</span> <span className="font-semibold text-text-2">Flow State</span>
+                </span>
               </span>
               <ThemeSwitch />
             </>

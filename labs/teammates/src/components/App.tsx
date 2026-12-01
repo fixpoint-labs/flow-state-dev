@@ -333,7 +333,6 @@ export function App() {
             onHire={hire}
             hiring={hiring}
             onHiring={setHiring}
-            workspace={context === undefined ? undefined : { name: context.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? context.folder, path: context.folder }}
             groups={groups}
             choices={{ models: context?.models }}
             defaults={{ model: context?.model }}
