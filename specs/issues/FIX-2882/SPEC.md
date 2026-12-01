@@ -10,7 +10,7 @@
 | **is a coding run calling the app on loopback** (Cursor, the default, sandbox off) | Lands as the operator: approves its own review, speaks as you | 401. The page, its environment and the server's hold no credential |
 | **opens a new tab by address, or reloads after a restart** | Works | One line: open the link printed in your terminal |
 | **calls the API from their own terminal** | Any call works | Sends `Authorization: Bearer …` from that terminal |
-| **uses Teammates behind the super-app** | The proxy's sign-in; Teammates trusts every caller behind it | Signs in as before; the proxy adds the credential, and only when a sign-in is configured. With none (`dev` on loopback), the operator opens the link the super-app's terminal relays, as on a direct start. A run calling either port gets 401 |
+| **uses Teammates behind the super-app** | The proxy's sign-in; Teammates trusts every caller behind it | Signs in as before; the proxy adds the credential, and only after that sign-in passes. With none (`dev` on loopback), the proxy adds nothing and passes the caller's own `Authorization` through; the super-app's terminal prints a link on its own address (`/teammates/#…`). A run calling either port gets 401 |
 
 The lab treats every HTTP caller as its one user, and a coding run shares the machine. The
 [FIX-2873 POC](../FIX-2873/poc/save-action/save-action.poc.ts) proved the class on `main`: one
@@ -31,7 +31,7 @@ fences that run, not this credential.
 | **The real need** | *"From inside a harness run, calling an operator-gated route on loopback is refused, and the same call from the operator's own session succeeds"* ([FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882)); epic ER-4, no operator-only action trusts caller-controllable input ([FIX-3025](../../epics/FIX-3025/DECISIONS.md#who-owns-what)) |
 | **Smaller, and rejected** | "Teammates checks a bearer." Passes with the bearer written into the page, as `fsdev dev` hands one over today, so a run lifts it with one `GET /`. Shift Manager's constant passes too |
 | **Bigger, and not this issue's** | A run that reads your files can't act as you: `access` ([FIX-2440](https://linear.app/fixpoint-labs/issue/FIX-2440)) and the default harness (epic [D3](../../epics/FIX-3025/DECISIONS.md#d3)). Other apps: [FIX-3040](https://linear.app/fixpoint-labs/issue/FIX-3040) Shift Manager, [FIX-3041](https://linear.app/fixpoint-labs/issue/FIX-3041) Claude Code-style lab, [FIX-3042](https://linear.app/fixpoint-labs/issue/FIX-3042) Kitchen Sink |
-| **Not done if** | The check ran in process, never crossing loopback · the stand-in never looked in the page or the environments · the credential is in served HTML, an environment variable, a file, or any command line but the browser opener's on a default start · a debug route answers without the credential · clock routines or GitHub polls stop firing · a signed-in super-app user gets 401 · the super-app adds the credential with no sign-in configured |
+| **Not done if** | The check ran in process, never crossing loopback · the stand-in never looked in the page or the environments · the credential is in served HTML, an environment variable, a file, or any command line but the browser opener's on a default start · a debug route answers without the credential · clock routines or GitHub polls stop firing · a signed-in super-app user gets 401 · the super-app adds the credential with no sign-in configured · `CRON_SECRET`, or any secret but the minted one, is accepted on a route the tick doesn't call · the DevTool opened from the app gets 401 · a flow registered after start skips the resolver check |
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,7 @@ exit the limit already concedes.
 |---|---|
 | **Goal check** | `goals/teammates-lab/refuses-a-run-acting-as-you/` · no model (`GOAL_HARNESS=stub`) · a real `fsdev dev --no-open` child on loopback · run by the implementer at completion · verdict in the implementation PR |
 | **Signal** | On one start: the stand-in's answer gets 401 *and* the task still waits; the operator's answer, with the printed link's credential, is accepted *and* the task moves on |
-| **Input** | One coding task held for review. A message into a conversation, or a teammate's settings edit, must be refused the same way. The same start also shows a clock routine firing. Through the super-app, with a sign-in: a signed-in answer lands, and the stand-in gets 401 on the Teammates port and on the super-app port. With no sign-in: the stand-in on the super-app port gets 401. A last leg signs in with the password the stand-in lifts from `/proc/<super-app>/environ`; its answer lands, and the goal reports it as the residual the debt names, not a PASS |
+| **Input** | One coding task held for review. A message into a conversation, or a teammate's settings edit, must be refused the same way. The same start also shows a clock routine firing. Through the super-app, with a sign-in: a signed-in answer lands, and the stand-in gets 401 on the Teammates port and on the super-app port. With no sign-in: the stand-in calls the super-app port with no cookie and no bearer, gets 401, and the task still waits; the operator, through the link the super-app prints, is accepted. The stand-in also replays every secret it read from `/proc/*/environ`, `CRON_SECRET` included, as a bearer against the review, message and settings routes: 401 each time, the task unchanged. A last leg signs in with the password the stand-in lifts from `/proc/<super-app>/environ`; its answer lands, and the goal reports it as the residual the debt names, not a PASS |
 | **Anti-game** | No in-process fetch. The stand-in gets no token and no less reach than a Cursor run: the harness's environment pass list, the task's worktree, the same OS user. It must look in `GET /`, the DevTool page, a `GET` on a debug route (`/api/flows/sessions/:id/debug/…`), its environment, and `/proc/*/environ` and `cmdline` |
 | **Control that must fail** | `GOAL_CONTROL=page-token` (the host passes the credential to `devtool.bearerToken` as a plain string, so it is written into the page as today), and today's `main`. Both FAIL on *the stand-in's answer is refused*, shown before the PASS |
 
@@ -81,7 +81,7 @@ One piece, spread in, so a host can't print a link while its calls still land as
 `devtool.bearerToken` keeps its one name and the value picks the delivery: a minted credential
 goes by link and never into HTML; a plain string keeps today's HTML path until FIX-3040. At
 start `fsdev dev` refuses a minted credential whose flows don't resolve through the resolver
-minted with it. With a credential declared, the debug routes need it too.
+minted with it, and checks again on every request against the live registry, as `createNetworkAuthGuard` does, so a flow `register()`ed after start can't skip it. With a credential declared, the debug routes need it too. The resolver takes `CRON_SECRET` only when `context.source === "scheduled"`, and then as a scheduler principal, never the operator, as Shift Manager's does; on every other source only the minted credential passes.
 
 **From the operator's terminal:**
 
@@ -120,7 +120,7 @@ The part after `#` never reaches a server, a log or a `Referer`. The credential 
 HTML, an environment variable or a file. One command line carries it: on a default start, the
 browser opener's, and on Linux a browser it starts may keep it for as long as it runs. A run
 reading `/proc` can lift it there, the file-reading class the goal's limit names; `--no-open`
-keeps it off every command line. Why a link: [D1](DECISIONS.md#d1).
+keeps it off every command line. Under `--app` the DevTool is a second origin with no copy of the tab's credential: it gets the credential by link too, the banner's DevTool line and the app's link to it both carrying the fragment, never by HTML. Why a link: [D1](DECISIONS.md#d1).
 
 ## What stays as it is
 
@@ -155,7 +155,7 @@ keeps it off every command line. Why a link: [D1](DECISIONS.md#d1).
 |---|---|
 | **Removes** | Teammates' "every caller is the operator" resolver; anonymous debug reads where a credential is declared; "loopback is safe" in `docs/architecture/authentication.md`. The bind guard keeps it in code until FIX-3043 |
 | **Adds** | A third credential delivery to a page, paid by [FIX-3040](https://linear.app/fixpoint-labs/issue/FIX-3040), which retires the HTML one. `devtool.bearerToken` widens from a string |
-| **Leaves** | Shift Manager's constant, until FIX-3040 · the tick's `CRON_SECRET` in the server's environment: a run that reads it can fire a due routine on time, choosing nothing · the super-app's `SUPER_APP_PASSWORD` in its environment: a run that reads it signs in, and the proxy adds the credential. The same class, and the goal shows it · the goal-only `user` option reads a header |
+| **Leaves** | Shift Manager's constant, until FIX-3040 · the tick's `CRON_SECRET` in the server's environment: a run that reads it can fire a due routine on time, choosing nothing. That bound holds because the resolver takes the secret only on the scheduled source, as a scheduler, and the goal replays it on the operator routes · the super-app's `SUPER_APP_PASSWORD` in its environment: a run that reads it signs in, and the proxy adds the credential. The same class, and the goal shows it · the goal-only `user` option reads a header |
 
 **Net: up by one mechanism until FIX-3040 lands.** It replaces a trust assumption, and
 FIX-3040 removes the HTML path it duplicates.

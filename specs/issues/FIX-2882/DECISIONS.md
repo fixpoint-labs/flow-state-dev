@@ -37,7 +37,7 @@ earns its cost, set from the same link, never from the page.
 | | |
 |---|---|
 | **Instead of** | Leaving the super-app to a follow-up, as epic D3 did for the other apps |
-| **Because** | The super-app starts Teammates with `fsdev dev --no-open`. Once Teammates needs the credential, the proxy carries it or every signed-in call gets 401; exempting that start leaves the hole open. The proxy adds it **only when a sign-in is configured**, and only to a request that passed it. With none (`dev` on loopback, which `settings.mjs` allows), it adds nothing: the operator opens the link the super-app relays from Teammates' stdout (`lifecycle.mjs`), as on a direct start, and a run calling the super-app port gets 401. The launcher gets the credential from `fsdev dev` over a channel of its own, an inherited fd or an IPC message, never the environment and never by reading the banner; which one is the implementer's call |
+| **Because** | The super-app starts Teammates with `fsdev dev --no-open`. Once Teammates needs the credential, the proxy carries it or every signed-in call gets 401; exempting that start leaves the hole open. The proxy adds it **only when a sign-in is configured**, and only after `auth.signedIn` passes. With none (`dev` on loopback, which `settings.mjs` allows, and where the proxy's only check is the Host header), it adds nothing and forwards the caller's own `Authorization`: a run calling the super-app port with no cookie and no bearer gets 401, and the goal checks the task still waits. The launcher prints a link on the super-app's own origin (`/teammates/#fsd-token=…`), not Teammates' `127.0.0.1:3130` one from stdout, since the tab keeps the credential per origin; the operator's call through it is accepted, and the goal checks that too. The launcher gets the credential from `fsdev dev` over a channel of its own, an inherited fd or an IPC message, never the environment and never by reading the banner; which one is the implementer's call |
 | **Locks in** | This issue touches `apps/super-app`, Teammates' entry only. Its other three apps keep their entries until their follow-ups. `SUPER_APP_PASSWORD` stays in the super-app's environment: a run that reads it signs in and gets the credential added, the same class as `CRON_SECRET`, named in the debt |
 
 ![D2, where the super-app's Teammates gets wired: this issue, chosen, beside a follow-up. Decides it: Teammates behind the proxy breaks or stays open the day this merges. Price: a fourth area in this change](figures/d2-super-app.svg)
@@ -56,20 +56,32 @@ not an open ask.
   (`debugAllowAnonymousLocal`). With a credential declared, those routes need it too: simpler than
   carrying an open read of every session's resources and suspensions, and the page already
   sends it. The stand-in's anti-game list holds a debug `GET`.
-- **One piece, one start check.** `operatorCredential()` returns the host's
+- **One piece, one check, at start and per request.** `operatorCredential()` returns the host's
   `{ resolvePrincipal, devtool }` as one value the host spreads in, so the link and the resolver
   can't be wired apart. At start `fsdev dev` refuses a minted credential in `devtool.bearerToken`
   unless every served flow resolves through the resolver minted with it (`pickPrincipalResolver`);
-  a flow with its own resolver stops the start. None has one today (searched `authentication: {`
-  in workforce, harness-manager, orchestration, memory).
+  a flow with its own resolver stops the start. `FlowState.register()` can add a flow after start, so
+  the check also runs on each request against the live registry, the way `createNetworkAuthGuard`
+  (`engine/src/routes/network-auth.ts`) does, refusing rather than serving it. None has one today
+  (searched `authentication: {` in workforce, harness-manager, orchestration, memory).
 - **The credential lives only in the server's memory.** A same-user program reads
   `/proc/<pid>/environ` and `cmdline`; on systems where `ptrace_scope` ≥ 1 it can't read another
   process's memory. At 0, or with no Yama, it can: inside the file-reading limit the goal names.
   Its only exits: the banner, the opened link, the super-app's channel.
 - **Absent and wrong both answer 401.** The engine's bearer resolver returns `null` when the
   header is absent; the operator resolver refuses instead.
-- **The scheduled tick keeps `CRON_SECRET`**, made per start when unset, as Shift Manager does.
-  Stated in the debt, not closed here.
+- **The scheduled tick keeps `CRON_SECRET`**, made per start when unset, as Shift Manager does,
+  and the resolver splits on source as Shift Manager's does (`shift-manager/teams/devteam/host.mts`):
+  `CRON_SECRET` passes only when `context.source === "scheduled"`, and names a scheduler principal,
+  never the operator. On `source: "http"`, which the action routes set and no body can, only the
+  minted credential passes. The goal's stand-in replays every secret it read from environ against
+  the review, message and settings routes and still gets 401, the task unchanged. What is left, a
+  run firing a due routine on time with no say in its input (`handleDispatch` takes only
+  `nominalFireTime` and refuses one not yet due), is the debt's residual, and bounded only by that split.
+- **The DevTool gets the credential by link too.** Under `fsdev dev --app` it is served on a port
+  of its own (`fsdev/src/commands/dev.ts`), so the app tab's copy doesn't reach it. The banner's
+  DevTool line and the app's link to it carry the same fragment; never HTML. Which of the two the
+  page uses is the implementer's call.
 - **Under `--watch`, a restart is a new start**, with a new link.
 - **The page reads the fragment first, then the tab's copy, then the page global.** A link
   always wins over a bearer the HTML carries, so a page mid-migration never prefers the
@@ -150,6 +162,12 @@ author; this session had no sub-agent tool.
   credential only with a sign-in configured, over a dedicated channel, and names the env-held
   password. `launchToken` folded into `bearerToken`, handed over as one piece with the resolver.
   The debug routes went behind the credential. Owner and bot review.
+
+- **Review, round 2** — security review: `CRON_SECRET` passes only on the scheduled source, as a
+  scheduler, and the stand-in replays it on the operator routes; the unsigned proxy forwards the
+  caller's `Authorization` and adds nothing. Codex: the unsigned super-app prints a link on its own
+  origin, the DevTool gets the fragment too, and the resolver check runs per request, not only at
+  start. Converged after this round.
 
 ## Notes from review
 
