@@ -139,6 +139,7 @@ import {
   readModeRunRecord,
   readRunRecord,
   runRecordCollection,
+  runRecordStateSchema,
   runTopic,
   writeRunRecord,
   type AttemptIdentity,
@@ -157,7 +158,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
-import { ignoredInventory, planRunWrote } from "./plan-postcheck";
+import { gitSettingsDigest, ignoredInventory, planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
 import {
@@ -1305,12 +1306,12 @@ const managerStateSchema = z.object({
   roundStart: z.string().nullable().default(null),
   // FIX-2878; BP-030.
   /**
-   * On a plan harness's run (`harnessAccess` `read-only`), the checkout's
-   * ignored paths when this attempt provisioned it (`ignoredInventory`), which
-   * the plan-run check compares after the turn. `null` on any other run, past
-   * the inventory's cap, and on state from before it was kept.
+   * On a plan harness's run (`harnessAccess` `read-only`), the run record's
+   * `planBaseline`: what the checkout ignored and its git settings when it was
+   * made, which the plan-run check compares after the turn. `null` on any
+   * other run, and on state from before it was kept.
    */
-  ignoredAtStart: z.record(z.string(), z.string()).nullable().default(null),
+  planBaseline: runRecordStateSchema.shape.planBaseline,
   /** The run was first provisioned as kept files alone, read off its run record with them. */
   filesOnly: z.boolean().nullable().default(null),
   /**
@@ -3269,7 +3270,16 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
       // FIX-2878: what a plan run's checkout ignores before it runs, setup's output included, so only its own writes are named.
-      if (harnessAccess === "read-only" && place.repo !== undefined) await ctx.sequencer!.patchState({ ignoredAtStart: await ignoredInventory(place.cwd) });
+      // Once per checkout: a tree made by this provision takes it, a tree handed back keeps the one on
+      // the record, so a write an earlier attempt left is never the baseline. A record without one takes it now.
+      if (harnessAccess === "read-only" && place.repo !== undefined) {
+        const identity = identityOf(ctx, ctx.sequencer?.state);
+        const recorded = (await readRunRecord(ctx, identity.topic))?.planBaseline ?? null;
+        const made = place.origin !== undefined && place.origin !== "live";
+        const planBaseline = recorded !== null && !made ? recorded : { ignored: await ignoredInventory(place.cwd), settings: await gitSettingsDigest(place.cwd) };
+        if (planBaseline !== recorded) await fenced(writeRunRecord(ctx, identity, { planBaseline }), "the plan run's baseline was recorded");
+        await ctx.sequencer!.patchState({ planBaseline });
+      }
       // Where the checkout's git lives, for a later talk turn's git dirs.
       // Written once: a retry or a later round finds it already recorded.
       if (place.repo !== undefined) {
@@ -3569,7 +3579,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // question would hold the task with the write in place. A plan harness is one whose own
       // level is `read-only`; the vendor holds its runs, and this names what got past it.
       if (succeeded && harnessAccess === "read-only" && state.filesOnly !== true) {
-        const wrote = await planRunWrote({ workspacePath: state.workspacePath, branch: state.branch!, baseCommit: state.baseCommit }, state.ignoredAtStart ?? null);
+        const wrote = await planRunWrote(
+          { workspacePath: state.workspacePath, branch: state.branch!, baseCommit: state.baseCommit },
+          state.planBaseline?.ignored ?? null,
+          state.planBaseline?.settings ?? null,
+        );
         if (wrote !== undefined) throw new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.`);
       }
 

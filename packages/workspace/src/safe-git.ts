@@ -109,10 +109,14 @@ const NO_DRIVERS = ["--no-ext-diff", "--no-textconv"];
  * or later-wins (`--ext-diff`) flag never reaches git. See {@link checkoutGit}.
  */
 const CHECKOUT_READS: Record<string, ReadonlySet<string>> = {
-  "rev-parse": new Set(["--verify", "--quiet", "--show-object-format", "--path-format=absolute", "--git-common-dir"]),
+  "rev-parse": new Set(["--verify", "--quiet", "--show-object-format", "--path-format=absolute", "--git-common-dir", "--git-dir"]),
   "merge-base": new Set(["--is-ancestor"]),
-  // The branch the checkout's own HEAD names: harness-manager's plan-run check reads it.
+  // The branch the checkout's own HEAD names: harness-manager's plan-run check reads it. Only
+  // `--quiet HEAD`, never the two-argument form that writes HEAD.
   "symbolic-ref": new Set(["--quiet"]),
+  // One config file's entries (`--file <path> -z --list`), read without its includes: the
+  // plan-run check's digest of a repository's git settings. Never a form that writes.
+  config: new Set(["--file", "-z", "--list"]),
   "rev-list": new Set(["--count", "--not"]),
   log: new Set(["--max-count=", "--format=", "--not", "--no-merges", "--no-renames", "--name-only", "-z"]),
   diff: new Set(["--name-only", "--numstat", "--no-renames", "--no-color", "-z"]),
@@ -161,6 +165,10 @@ function shapeAllowed(command: string, rest: readonly string[]): boolean {
       return dashes === -1 && LS_FILES_SHAPES.includes(before.join(" "));
     case "cat-file":
       return dashes === -1 && before.length === 1;
+    case "symbolic-ref":
+      return dashes === -1 && before.join(" ") === "--quiet HEAD";
+    case "config":
+      return dashes === -1 && before.length === 4 && before[0] === "--file" && !before[1]!.startsWith("-") && before[2] === "-z" && before[3] === "--list";
     default:
       return dashes === -1;
   }

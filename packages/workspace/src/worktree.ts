@@ -70,8 +70,12 @@ export interface IgnoredDirectory {
  * resetting a branch runs reference-transaction. A run can plant a hook in the
  * shared hooks directory that the next provision would run outside the
  * sandbox. `/dev/null` holds no hooks and beats `core.hooksPath`.
+ *
+ * Nor the fsmonitor hook: any call that reads the index (`worktree add`'s
+ * checkout, a status, a reset) starts the program `core.fsmonitor` names, and
+ * the repository's config, which a run's checkout shares, can name one.
  */
-export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
+export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 /**
  * The `-c` settings every call that reaches a remote runs under, in an empty

@@ -561,6 +561,49 @@ describe("a plan run", () => {
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
   });
 
+  // A program named in the repository's config runs as the host on the next git call that reads the
+  // index: a plan run that set one wrote, though no file or ref of its own moved.
+  it("fails when it set an fsmonitor program in its repository's git config, naming the file", async () => {
+    const app = await boot(...leaky((run) => void git(run.cwd, "config", "core.fsmonitor", "/bin/false")));
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run changed its repository's git settings \(.*config\)/);
+  });
+
+  // The checkout outlasts an attempt: a baseline taken again at the retry would hold the first
+  // attempt's write, and the retry would pass with it still on disk.
+  it.each([
+    ["an ignored file", (cwd: string): void => writeFileSync(join(cwd, ".env"), "TOKEN=1\n"), /plan run wrote \.env, which git ignores/],
+    ["its git config", (cwd: string): void => void git(cwd, "config", "core.fsmonitor", "/bin/false"), /plan run changed its repository's git settings \(.*config\)/],
+  ] as const)("fails on a retry that wrote nothing when the attempt before it wrote %s and failed", async (_what, write, named) => {
+    let app!: Awaited<ReturnType<typeof boot>>;
+    const first = () => app.codex.runs.length === 1;
+    app = await boot(
+      { codex: { statusOf: () => (first() ? "errored" : "completed"), duringRun: (run) => (first() ? write(run.cwd) : undefined) } },
+      false,
+      { codex: { access: "read-only", leaks: true } },
+      undefined,
+      { ignore: ".env\n" },
+    );
+    const done = await app.fileAndSettle();
+    expect(app.codex.runs).toHaveLength(2);
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(named);
+  });
+
+  it("fails when it staged a change and put the file's bytes back, naming the index", async () => {
+    const app = await boot(
+      ...leaky((run) => {
+        writeFileSync(join(run.cwd, "tracked.txt"), "staged, then put back\n");
+        git(run.cwd, "add", "tracked.txt");
+        writeFileSync(join(run.cwd, "tracked.txt"), "content the checkout should carry\n");
+      }),
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run staged changes in its index/);
+  });
+
   it("fails when it moved its branch, naming the ref", async () => {
     const app = await boot(...leaky((run) => void git(run.cwd, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "--allow-empty", "-m", "a plan")));
     const done = await app.fileAndSettle();

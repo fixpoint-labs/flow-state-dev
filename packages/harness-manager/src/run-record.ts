@@ -369,6 +369,19 @@ export const runRecordStateSchema = z.object({
    * stored before the check.
    */
   frozenModelRefusal: z.string().nullable().default(null),
+  // FIX-2878; BP-030.
+  /**
+   * A plan harness's run: what its checkout ignored and its repository's git
+   * settings when the checkout was made (`ignoredInventory`, `null` past its
+   * cap; `gitSettingsDigest`), which the plan-run check compares after each
+   * turn. Taken once per checkout and kept across attempts, so a write an
+   * earlier attempt left is never taken as the baseline. `null` on any other
+   * run, and on a record from before it was kept, whose next provision takes it.
+   */
+  planBaseline: z
+    .object({ ignored: z.record(z.string(), z.string()).nullable(), settings: z.record(z.string(), z.string()).nullable() })
+    .nullable()
+    .default(null),
   // BP-030.
   /**
    * The follow-up chain the task that last opened the record is of: its root's

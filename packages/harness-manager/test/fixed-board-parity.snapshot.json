@@ -27,6 +27,7 @@
     "lastSave": null,
     "outcome": "succeeded",
     "place": null,
+    "planBaseline": null,
     "reason": null,
     "remote": "repo",
     "repository": "repo",
