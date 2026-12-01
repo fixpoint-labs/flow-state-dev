@@ -49,13 +49,13 @@ flowchart LR
 2. **One action on the review foot** ([FIX-3032](https://linear.app/fixpoint-labs/issue/FIX-3032)):
    Done while the note is empty, Request changes once it has text, on the feed card and the popup
    alike. A failed check's fix is a chip that fills the box, not a prefill. Your ask, filed Dec 1.
-3. **Review loose ends**, one bug issue: wire *Close task now* (#5991, ready), drop the second
+3. **Review loose ends** ([FIX-3035](https://linear.app/fixpoint-labs/issue/FIX-3035)), one bug issue: wire *Close task now* (#5991, ready), drop the second
    *Checks* heading in the receipt's open fold, and settle
    [#5809](https://github.com/fixpoint-labs/flow-state-dev/pull/5809) (clocks that tick on idle
    tasks), which conflicts with `main` and is probably superseded by FIX-2999 / FIX-3000.
 4. **A simpler Pull Requests tab** ([FIX-3031](https://linear.app/fixpoint-labs/issue/FIX-3031)):
    no *waiting on you* on PRs, merged and closed folded, 10 at a time, and a `#NNNN` badge on each
-   task with an open PR. Your ask, filed Dec 1.
+   task with an open PR. Your ask, filed Dec 1. The Tasks tab's needs-you badge is FIX-3034's, not this one's.
 5. **PR state and title read again from GitHub**
    ([FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990)), so that tab and those badges are
    true ([D4](DECISIONS.md#d4)).
@@ -66,7 +66,7 @@ flowchart LR
    yellow notch and no wait text when it opens; a yellow dot on the *Waiting on You* title and its
    task cards ([D9](DECISIONS.md#d9)); the sidebar keeps its mark with a readable line. The
    conversation's card is unchanged. Your ask, filed Dec 1.
-8. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
+8. **Closure run** ([FIX-3036](https://linear.app/fixpoint-labs/issue/FIX-3036), [D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
    outsider.
 
 **Docs:** the Teammates README is a lab README, changed in the same PRs. No `apps/docs` page.
@@ -108,7 +108,7 @@ flowchart TD
   classDef input stroke-dasharray: 5 5
 ```
 
-The seven children build in parallel, with one order: the loose ends merge before FIX-3032, which keeps *Close task now* beside its control. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all seven.
+The seven children build in parallel, with one order: the loose ends (FIX-3035) merge before FIX-3032, which keeps *Close task now* beside its control. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all seven.
 
 ## What stays as it is
 

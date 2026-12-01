@@ -152,8 +152,8 @@ badge, the sidebar and FIX-3031's task badges all read one rule by construction.
 |---|---|---|
 | `pull-requests.ts` / `useTeammatePullRequests` | FIX-3031, FIX-2990 | FIX-3031 owns how the tab and badges draw; FIX-2990 owns the record they read. Whichever merges second merges the other |
 | `TeammatePanel` Tasks tab badge, `WorkersList`, `ConversationNotch` | FIX-3034, FIX-3031 | FIX-3034 owns the needs-you signal, including the Tasks tab's badge (it supersedes FIX-3031's "leave the Tasks badge" clause). FIX-3031 owns the PRs tab. Whichever merges second updates the other's tests. FIX-3034 makes "a task waits on you" one predicate (D9); every mark on either side reads it |
-| `run-report.tsx` in the registry and four apps | review loose ends, every app | The export lands in all five copies in one PR |
-| `WaitingCard` / `TaskReview` | review loose ends, FIX-3032 | ER-1. The loose ends merge first and change behaviour, not layout. FIX-3032 then replaces both feet's Done / Request changes pair with one shared control, and leaves *Close task now*, the landing actions and *Abandon task…* where FIX-3023 put them |
+| `run-report.tsx` in the registry and four apps | FIX-3035, every app | The export lands in all five copies in one PR |
+| `WaitingCard` / `TaskReview` | FIX-3035, FIX-3032 | ER-1. The loose ends merge first and change behaviour, not layout. FIX-3032 then replaces both feet's Done / Request changes pair with one shared control, and leaves *Close task now*, the landing actions and *Abandon task…* where FIX-3023 put them |
 | The lab's line renderers (`lines.tsx`, `flow-state/workforce-lines.tsx`) | FIX-3033, the conversation | FIX-3033 draws a filer's or the board's message through the conversation's collapsed line; anything else the renderers draw is unchanged |
 | Workspace child environment | FIX-2687 (epic FIX-2689), the closure run | The closure run records whether secrets reach the run and doesn't fail on it; FIX-2687 owns the fix |
 
