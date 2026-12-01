@@ -5,7 +5,7 @@
  * draws, and leaves them out of the team list so nobody appears twice. A worker
  * that hands work on stays in the team list. The rail draws everyone.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
 import { scriptedServer } from "./scripted-server";
@@ -20,7 +20,7 @@ beforeEach(() => window.localStorage.clear());
 
 const sidebar = () => screen.getByRole("navigation", { name: "Workers" });
 const section = () => within(sidebar()).getByTestId("sidebar-delegates");
-const toggle = () => within(section()).getByRole("button", { name: "Delegates" });
+const toggle = () => within(section()).getByRole("button", { name: /^Delegates/ });
 /** The names drawn as worker entries under `root`, shown or not. */
 const names = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-worker]")].map((el) => el.dataset.worker);
 /** The entries a viewer can see under `root`: a folded section keeps its entries mounted but hidden. */
@@ -71,6 +71,21 @@ describe("the sidebar Delegates section", () => {
     expect(shown(section())).toEqual([]);
     fireEvent.click(toggle());
     expect(shown(section())).toEqual(["researcher", "writer"]);
+  });
+
+  it("says on its folded header that a delegate waits on you", async () => {
+    renderApp();
+    await waitFor(() => expect(names(section())).toContain("writer"));
+    fireEvent.click(section().querySelector<HTMLElement>('[data-worker="writer"]')!);
+    const box = await screen.findByLabelText("Message writer");
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "Publish the draft." } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+    await waitFor(() => expect(section().querySelector('[data-worker="writer"] [data-needs-you]')).toBeTruthy());
+    expect(within(toggle()).queryByText("you")).toBeNull();
+    fireEvent.click(toggle());
+    expect(within(toggle()).getByText("you")).toBeTruthy();
   });
 
   it("keeps every entry, in place, on the rail, with the section's header gone and its fold ignored", async () => {

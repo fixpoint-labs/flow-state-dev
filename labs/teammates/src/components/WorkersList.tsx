@@ -106,6 +106,8 @@ export function WorkersList({
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
   const { delegates, team } = groups ?? { delegates: [], team: workers };
+  // A folded Delegates section hides its entries' pills: its header carries one for them.
+  const delegateWaits = delegates.some((d) => current[d.id]?.alerts.some((alert) => !alert.key.startsWith("ended:")));
   const list = (label: string, entries: readonly RosterEntry[]) => (
     <ul aria-label={label} className="flex flex-col gap-0.5">
       {entries.map((w) => (
@@ -172,7 +174,7 @@ export function WorkersList({
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
           {/* The same two lists in both widths, so each entry keeps its place; the rail drops only the section's header. */}
           {delegates.length === 0 ? null : (
-            <SidebarSection sectionId="delegates" title="Delegates" testId="sidebar-delegates" panelId="sidebar-delegates-list" bare={collapsed}>
+            <SidebarSection sectionId="delegates" title="Delegates" testId="sidebar-delegates" panelId="sidebar-delegates-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
               {list("Delegates", delegates)}
             </SidebarSection>
           )}

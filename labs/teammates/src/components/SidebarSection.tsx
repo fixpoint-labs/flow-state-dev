@@ -19,6 +19,7 @@ export function SidebarSection({
   testId,
   panelId,
   bare = false,
+  folded,
   children,
 }: {
   sectionId: string;
@@ -29,6 +30,8 @@ export function SidebarSection({
   panelId?: string;
   /** No header and never folded: the content alone. */
   bare?: boolean;
+  /** Drawn beside the title while folded: what the hidden content would say. */
+  folded?: ReactNode;
   children: ReactNode;
 }) {
   const [open, toggle] = useSidebarSectionOpen(sectionId, defaultOpen);
@@ -47,6 +50,7 @@ export function SidebarSection({
         >
           <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
           {title}
+          {open ? null : folded}
         </button>
       )}
       {/* Folded, the content stays mounted and hidden, so what it draws keeps reporting. */}
