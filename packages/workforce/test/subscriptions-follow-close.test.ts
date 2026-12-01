@@ -239,3 +239,91 @@ describe("a followed pull request, followed again by a follow-up task in the sam
     }
   });
 });
+
+// FIX-2990.
+/**
+ * A pull request followed by a task that failed is still heard closing, through
+ * the same subscription, poll or webhook: the follow hears only its close once
+ * its task fails, so a pull request merged after its task failed is kept by the
+ * session (its record) instead of reading open for good. The close runs no turn:
+ * it must not wake a task that ended.
+ *
+ * Red before this: a failed task's follow ended with it, and its merge reached nobody.
+ */
+describe("a followed pull request whose task failed", () => {
+  async function failedFollow(host: SubscriptionsHost) {
+    const conv = await host.conversation("alice", "lead");
+    const filed = await host.act("alice", conv, "createTask_tasks", { goal: "open the PR [follow-pr:412] [fail]", assignee: "eng.follower" });
+    expect(filed.error).toBeUndefined();
+    await host.settled();
+    const [follow] = await host.subscriptionRows("alice");
+    return follow!;
+  }
+
+  it("keeps the follow, hearing only its close, and names no task", async () => {
+    const host = bootSubscriptionsHost({ keepsCloses: true });
+    try {
+      const follow = await failedFollow(host);
+      expect([follow.enabled, follow.kinds, follow.taskId, follow.hearsClose, follow.closes?.key]).toEqual([true, [], undefined, true, "github.com/acme/api/412"]);
+      await host.route(event({ text: "a review nobody will act on" }));
+      expect(await host.serviceRows("alice")).toEqual([]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("hands its merge to the session to keep, runs no turn, then ends the follow", async () => {
+    const host = bootSubscriptionsHost({ keepsCloses: true });
+    try {
+      const follow = await failedFollow(host);
+      await host.route(merged());
+      await host.settled();
+      expect(host.closesKept).toEqual([{ sessionId: follow.sessionId, closes: { event: "pull-request", key: "github.com/acme/api/412" } }]);
+      expect(host.messageTurns).toEqual([]);
+      expect((await host.serviceRows("alice")).map((m) => m.status)).toEqual(["delivered"]);
+      expect((await host.subscriptionRows("alice")).map((r) => [r.enabled, r.endedReason])).toEqual([[false, "thread_closed"]]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("is heard on poll too: the one poll keeps asking about the pull request until it closes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let now = T0;
+    vi.setSystemTime(now);
+    pollTimeline.events = [];
+    pollTimeline.calls = [];
+    pollTimeline.incomplete = false;
+    pollTimeline.overlapMs = 0;
+    const host = bootSubscriptionsHost({ poll: {}, keepsCloses: true });
+    try {
+      const follow = await failedFollow(host);
+      expect(await host.pollSchedules("alice")).toHaveLength(1);
+      pollTimeline.events.push(merged({ at: T0 + 30_000, received: T0 + 30_000 }));
+      for (let i = 0; i < 10; i += 1) {
+        now += MINUTE;
+        vi.setSystemTime(now);
+        await host.tick();
+      }
+      await host.settled();
+      expect(host.closesKept.map((k) => [k.sessionId, k.closes.key])).toEqual([[follow.sessionId, "github.com/acme/api/412"]]);
+      expect(host.messageTurns).toEqual([]);
+    } finally {
+      await host.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("still runs a turn for the close of a session's pull request when no task of it has ended, and keeps it first", async () => {
+    const host = bootSubscriptionsHost({ keepsCloses: true });
+    try {
+      const session = await following(host);
+      await host.route(merged());
+      await host.settled();
+      expect(host.closesKept.map((k) => k.sessionId)).toEqual([session]);
+      expect(host.messageTurns).toEqual([session]);
+    } finally {
+      await host.dispose();
+    }
+  });
+});

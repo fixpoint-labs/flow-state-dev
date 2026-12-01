@@ -329,6 +329,5 @@ describe("the app's own part of the coding flow", () => {
     ).toBe("started");
     expect(builtOn[0]).toMatchObject({ resolveWorker: expect.any(Function) });
     expect(await start({ worker: { actions: () => ({ respond: { block: inspect } }) } })).toContain('`worker.actions` declares "respond"');
-    expect(await start({ worker: { actions: () => ({ refreshPullRequests: { block: inspect } }) } })).toContain('`worker.actions` declares "refreshPullRequests"');
   });
 });

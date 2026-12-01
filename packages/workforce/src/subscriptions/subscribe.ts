@@ -526,6 +526,9 @@ async function writeSubscription(
     const running = currentWorkerClaim(ctx);
     const current = running?.taskId === moved.now.taskId ? running.attempt : undefined;
     if (ended !== undefined && (ended.attempt == null || current === undefined || ended.attempt >= current)) {
+      if (moved.now.hearsClose === true && (await narrowToClose(ctx, id))) {
+        return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it hears only its thread's close.` };
+      }
       await endSubscription(ctx, id, ended.ending === "errored" ? "task_errored" : "task_cancelled");
       return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it ended with it.` };
     }
@@ -619,6 +622,29 @@ async function endSubscription(ctx: BlockContext, id: string, reason: Subscripti
   return outcome?.was;
 }
 
+// FIX-2990.
+/**
+ * Narrow live follow `id` (`hearsClose`) to its thread's close: it hears no
+ * other kind, and names no task, so nothing but the close reaches its
+ * session, and that close lands without a turn (`closesEndedTask`). Answers
+ * whether it was live to narrow.
+ */
+async function narrowToClose(ctx: BlockContext, id: string): Promise<boolean> {
+  const ref = await subscriptionsOf(ctx).getOptional(id);
+  if (ref === undefined) return false;
+  const narrowed = await retryOnConflict(() =>
+    updateStateWith<SubscriptionResourceState, SubscriptionResourceState | undefined>(ref, (current) => {
+      if (!current.enabled || current.hearsClose !== true) return { state: current, result: undefined };
+      const { taskId: _task, ...rest } = current;
+      const next = { ...rest, kinds: [] };
+      return { state: next, result: next };
+    })
+  );
+  if (narrowed === undefined) return false;
+  await syncIndex(ctx, narrowed);
+  return true;
+}
+
 /**
  * End the live and paused subscriptions a task's session made, when the task
  * failed or was cancelled (ER-7 as amended): a paused one ends too, so no
@@ -626,6 +652,10 @@ async function endSubscription(ctx: BlockContext, id: string, reason: Subscripti
  * keeps hearing its thread until the thread closes. It marks the task's
  * ending before it sweeps, so a subscribe for the task that commits after the
  * sweep ends too.
+ *
+ * A live pull-request follow (`hearsClose`) is narrowed instead of ended: it hears only its thread's close, so the session's record still
+ * learns the pull request merged or closed, through the same poll or webhook.
+ * It doesn't count as ended.
  */
 export async function endTaskSubscriptions(
   ctx: BlockContext,
@@ -643,6 +673,7 @@ export async function endTaskSubscriptions(
   // and a subscription's key names its session and thread, not its task.
   for (const ref of await subscriptionsOf(ctx).list()) {
     if (ref.state.taskId !== taskId) continue;
+    if (ref.state.enabled && ref.state.hearsClose === true && (await narrowToClose(ctx, ref.state.id))) continue;
     // Decided on the saved subscription, whatever this request's snapshot says.
     if ((await endSubscription(ctx, ref.state.id, reason)) !== undefined) ended += 1;
   }

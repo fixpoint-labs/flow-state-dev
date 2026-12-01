@@ -43,11 +43,6 @@ export interface StubData {
    * harness records none of.
    */
   recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null; state?: string | null }[] }>;
-  /**
-   * A run session's pull requests read again from GitHub (its coding flow's `refreshPullRequests`):
-   * what GitHub says now, written over that session's `recorded` entries. Each send is kept in `refreshes`.
-   */
-  refreshPullRequests?: (sessionId: string) => void | Promise<void>;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
   boardFails?: boolean;
   /** Only the open task's read (the one naming a `taskId`) fails; the conversation's board read answers. */
@@ -134,7 +129,6 @@ export function stubServer(data: StubData = {}) {
   const board = data.board ?? {};
   const posts: Posted[] = [];
   const boardReads: { sessionId: string; taskId?: string }[] = [];
-  const refreshes: string[] = [];
   const planReads: string[] = [];
   // Every open stream of each session: a popup and a card can follow the same run session, as on a real host.
   const streams = new Map<string, Set<(frame: string) => void>>();
@@ -164,14 +158,6 @@ export function stubServer(data: StubData = {}) {
       }
       if (path.endsWith("/views/sessionTurns")) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
-      const refresh = /^\/api\/flows\/[^/]+\/([^/]+)\/actions\/refreshPullRequests$/.exec(path);
-      if (refresh !== null) {
-        const sessionId = decodeURIComponent(refresh[1]!);
-        refreshes.push(sessionId);
-        await data.refreshPullRequests?.(sessionId);
-        requests += 1;
-        return json({ request: { id: `r${requests}`, flowId: path.split("/")[3], status: "completed" }, requestId: `r${requests}`, id: `r${requests}`, status: "completed", output: { read: 1, unreadable: 0 } });
-      }
       const posted = { path, body };
       posts.push(posted);
       requests += 1;
@@ -254,8 +240,6 @@ export function stubServer(data: StubData = {}) {
     boardReads,
     /** Each recorded work view read, by the run request it named. */
     planReads,
-    /** Each run session whose pull requests were read again from GitHub, in order. */
-    refreshes,
     /** Whether a feed has session `sessionId`'s stream open, so an item pushed now reaches it. */
     streaming: (sessionId: string) => streams.has(sessionId),
     /** Sends `item` on session `sessionId`'s stream, as the host does when it stores one. */
