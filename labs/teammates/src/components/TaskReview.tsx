@@ -244,20 +244,55 @@ export function ReviewBody({
   );
 }
 
+/** One bar of {@link ReviewSkeleton}, its width given. */
+const Bar = ({ className }: { className: string }) => <div className={cn("h-3 animate-pulse rounded bg-muted", className)} />;
+
+/**
+ * The review's shape while its body is read: the verdict card, the report's sections and the folds under them,
+ * each a placeholder, so the review lands where it was drawn without a jump.
+ */
+export function ReviewSkeleton() {
+  return (
+    <div data-testid="review-skeleton" role="status" aria-label="Loading the review" className="flex flex-col gap-6">
+      <div className="flex items-start gap-4 rounded-lg border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
+        <div className="size-12 shrink-0 animate-pulse rounded-full bg-muted" />
+        <div className="flex flex-1 flex-col gap-2 pt-1">
+          <Bar className="w-1/3" />
+          <Bar className="w-5/6" />
+        </div>
+      </div>
+      {["w-2/3", "w-1/2"].map((width, i) => (
+        <div key={i} className="flex flex-col gap-3">
+          <Bar className="h-2.5 w-24" />
+          <Bar className="w-full" />
+          <Bar className={width} />
+        </div>
+      ))}
+      <div className="flex flex-col gap-2">
+        <div className="h-10 animate-pulse rounded-lg border border-border bg-card" />
+        <div className="h-10 animate-pulse rounded-lg border border-border bg-card" />
+      </div>
+    </div>
+  );
+}
+
 /**
  * A coding task's line under the title, its parts "·"-joined: what it ran on, what it spent, the
  * current attempt's time so far (waits included) and, while its run waits for review, its commits and
  * branch; then each pull request, a link once its address is known. `on` is "Claude Code ·
- * claude-opus-5-5"; `tokens` is "1.3M tokens". Nothing to say: no line.
+ * claude-opus-5-5"; `tokens` is "1.3M tokens". `loading`: the review is still being read, so a placeholder holds
+ * the place of its commits and branch. Nothing to say: no line.
  */
 export function RunMeta({
   review,
+  loading = false,
   on,
   tokens,
   total,
   pullRequests,
 }: {
   review?: ReviewDetail;
+  loading?: boolean;
   on?: string;
   tokens?: string;
   /** The current attempt's time so far, waits included ("2d 3h"). */
@@ -278,6 +313,7 @@ export function RunMeta({
         {total}
       </span>
     ),
+    loading && review === undefined ? <span key="loading" aria-hidden data-run-meta-loading className="inline-block h-3 w-40 animate-pulse rounded bg-muted" /> : null,
     commits === null ? null : (
       <span key="commits" data-review-commit-count>
         {commits}
@@ -471,11 +507,14 @@ export function ReviewFooter({
   answer,
   unanswerable,
   holdId,
+  loading = false,
 }: {
-  /** The run's review; `undefined` when the hold has none to read. */
+  /** The run's review; `undefined` while it is read, or when the hold has none to read. */
   review: ReviewDetail | undefined;
-  /** The hold's own prompt, shown when there is no review. */
+  /** The hold's own prompt, folded, for a hold with no review to read. */
   prompt?: string;
+  /** The review is still being read: nothing answers it until it is on screen. */
+  loading?: boolean;
   words: string;
   setWords: (words: string) => void;
   answer: (answer: ReviewAnswer) => Promise<void>;
@@ -511,8 +550,10 @@ export function ReviewFooter({
       </p>
     );
   }
+  // Nothing answers a review still being read, or one whose answer is landing.
+  const busy = pending || loading;
   const send = async (reply: ReviewAnswer) => {
-    if (pending) return;
+    if (busy) return;
     setPending(true);
     setError(null);
     try {
@@ -547,9 +588,9 @@ export function ReviewFooter({
   return (
     <section aria-label="Your review" data-review-footer className="flex flex-col gap-3 py-1">
       {review === undefined && prompt ? (
-        <div className="text-sm" data-review-prompt>
+        <Fold data-review-prompt label="What the run asks">
           <MarkdownText compact text={prompt} />
-        </div>
+        </Fold>
       ) : null}
       <LandFailure failed={failed} />
       {(review?.landAttempts?.length ?? 0) > 1 ? (
@@ -565,7 +606,7 @@ export function ReviewFooter({
         words={words}
         setWords={setWords}
         suggestions={suggestions}
-        pending={pending}
+        pending={busy}
         done={{ label: done, accept: () => accept() }}
         error={error}
         send={{ label: "Request changes", words: (note) => void send({ verdict: "revise", words: note }) }}
@@ -573,20 +614,20 @@ export function ReviewFooter({
         label="Note for the run"
         placeholder={primary === null ? "What should change? Sent with Request changes" : "What should change, or a note the run reads if landing fails"}
         before={others.map((land) => (
-          <button key={land} type="button" data-land={land} disabled={pending} onClick={() => accept(land)} className={secondary}>
+          <button key={land} type="button" data-land={land} disabled={busy} onClick={() => accept(land)} className={secondary}>
             {label(land)}
           </button>
         ))}
         after={
           primary === null ? null : (
-            <button type="button" data-land={primary} disabled={pending} onClick={() => accept(primary)} className={primaryClass}>
+            <button type="button" data-land={primary} disabled={busy} onClick={() => accept(primary)} className={primaryClass}>
               {label(primary)}
             </button>
           )
         }
       />
       <p className="text-xs leading-relaxed text-text-3" data-land-hint>
-        {landHint(primary, review ?? { branch: null, commits: null }, open)}
+        {loading ? null : landHint(primary, review ?? { branch: null, commits: null }, open)}
         {linked === null ? null : (
           <>
             {" "}
@@ -601,7 +642,7 @@ export function ReviewFooter({
             {" "}
             <button
               type="button"
-              disabled={pending}
+              disabled={busy}
               onClick={close}
               title={`Completes the task now, without waiting on PR #${waitsOn.number}. The PR stays as it is.`}
               className="font-medium text-text-2 underline underline-offset-2 hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"

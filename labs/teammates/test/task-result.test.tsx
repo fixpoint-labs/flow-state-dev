@@ -45,8 +45,9 @@ describe("a teammate's finished task's popup", () => {
     expect(box.textContent).toContain("Here are the 20 newest pull requests, reviewed:");
     expect(box.textContent).not.toContain("| --- |");
     expect(within(popup).queryByRole("region", { name: "No result" })).toBeNull();
-    // The popup's read names its task: the board's answer for every other screen carries none.
-    expect(server.boardReads.every((read) => read.taskId === "task_r")).toBe(true);
+    // The answer came from the popup's read naming its task: the conversation's board read, which the popup also
+    // watches for the run session, carries none.
+    expect(server.boardReads.some((read) => read.taskId === "task_r")).toBe(true);
   });
 
   it("says when the answer was cut, so a long one never reads as whole", async () => {

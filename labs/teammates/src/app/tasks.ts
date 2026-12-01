@@ -51,14 +51,14 @@ export function useTaskDetail(sessionId: string, taskId: string): { value: Codin
 }
 
 /**
- * A task's run, read only: its own items of its session (its requests', `taskFeed`) as lines, each earlier
- * round's report left for its line (`rounds`), its latest review stop (harness-manager's `reviewDetail`, and as `reviewStop` the id the board's hold for it has), and, while it runs, the call
- * in flight (the run request's own stream, which sends a call as it starts,
- * beside the feed, whose finished copy wins) and the plan its harness recorded.
+ * A task's run, read only: its own items of its session (its requests', `taskFeed`) as lines, each earlier round's report left for its line (`rounds`),
+ * its latest review stop (harness-manager's `reviewDetail`, and as `reviewStop` the id the board's hold for it has), and, while it runs, the call in flight
+ * (the run request's own stream, which sends a call as it starts, beside the feed, whose finished copy wins) and the plan its harness recorded. `loaded` once
+ * the history is read or its read gave up: "no review yet" isn't "no review". `listedRunSession` (the board read's) starts that read while `task` is read.
  */
-export function useTaskWork(task: CodingBoardTask | undefined) {
+export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?: string) {
   const { client } = useAppClient();
-  const runSession = task?.run?.sessionId ?? null;
+  const runSession = task?.run?.sessionId ?? listedRunSession ?? null;
   const requestId = task?.run?.requestId ?? null;
   const running = task !== undefined && taskStatus(task) === "running" && requestId !== null;
   const feed = useSessionFeed(runSession, { client });
@@ -75,9 +75,9 @@ export function useTaskWork(task: CodingBoardTask | undefined) {
       ...taskFeed(ownItems(fed, requests.split(" ")), top, task?.detail?.answer ?? null, teammatesRenderers),
       replyStartedAt: running ? stream.startedAt : undefined,
       working: { ...(inFlight === undefined ? {} : { inFlight }), ...(steps === undefined ? {} : { plan: steps }) },
-      plan: flowKind === CODER_FLOW ? plan : undefined,
+      plan: flowKind === CODER_FLOW ? plan : undefined, loaded: runSession === null || feed?.items !== undefined || feed?.state === "stopped",
     };
-  }, [feed?.items, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
+  }, [feed?.items, feed?.state, runSession, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
 }
 
 /**
