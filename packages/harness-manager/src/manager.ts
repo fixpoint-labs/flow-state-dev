@@ -4465,8 +4465,21 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const prs = all.filter((pr, i) => all.findIndex((other) => other.key === pr.key) === i);
         return { prs, closedBy: [...prs.map((pr) => ({ event: PULL_REQUEST_EVENT, key: pr.key })), { event: WORK_LANDED_EVENT, key: state.topic! }] };
       };
-      // FIX-3022: open for a poll's check of the base, which delivers the landed event the review names.
-      if (state.workspacePath != null) {
+      // FIX-3022: what had already landed when the review was first asked. The run held the credentials that
+      // push and merge, so a landing from before the card may be its own: only one that appears while the card
+      // waits ends it. Pull requests that can't be read count as landed, so a landing nobody saw is never taken.
+      const readLandedAtAsk = async (): Promise<{ inBase: boolean; merged: string[] }> => {
+        const cwd = state.workspacePath;
+        const inBase = cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null;
+        if (recorded.length === 0) return { inBase, merged: [] };
+        const read = await readTaskPullRequests(ctx, recorded);
+        return { inBase, merged: ("unreadable" in read ? recorded : read.read.filter((pr) => pr.state === "merged")).map((pr) => pr.key) };
+      };
+      const landedAtAsk =
+        ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk);
+      // FIX-3022: open for a poll's check of the base, which delivers the landed event the review names; never
+      // for work that was on the base before the card.
+      if (state.workspacePath != null && !landedAtAsk.inBase) {
         const claim = ctx.sequencer?.state.claim ?? null;
         const collectionId = claim?.collectionId ?? boardCollectionId;
         const taskId = managerState(ctx.sequencer?.state).taskId;
@@ -4554,14 +4567,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         if (asked.cancelled) {
           // FIX-3008; FIX-3022: ended by a pull request's merge or close, or by the work reaching its base,
           // with the task still this run's.
-          const ended = await reviewEnded(ctx, state, round, ends.prs, reviewedOn);
+          const ended = await reviewEnded(ctx, state, round, ends.prs, reviewedOn, landedAtAsk);
           if (ended !== null && "merged" in ended) {
-            ctx.emit.status(`Pull request #${ended.merged.number} was merged, so the review is settled as accepted. Nothing more lands.`, {
+            ctx.emit.status(`Pull request #${ended.merged.number} was merged, so the review is closed: the work landed there.`, {
               transient: false,
             });
-            // Shown as the task's landing: merged in that pull request.
+            // Shown as the task's landing: merged in that pull request. Nobody answered, so no accept is recorded.
             const pr = ended.merged;
-            await reviewed("accepted", {
+            await reviewed(null, {
               kind: "pull-request",
               url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
               number: pr.number,
@@ -4574,10 +4587,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             return input;
           }
           if (ended !== null && "inBase" in ended) {
-            ctx.emit.status(`The run's commits are already on ${ended.inBase.base}, so the review is settled as accepted. Nothing more lands.`, {
+            ctx.emit.status(`The run's commits are already on ${ended.inBase.base}, so the review is closed: the work landed there.`, {
               transient: false,
             });
-            await reviewed("accepted", ended.inBase);
+            await reviewed(null, ended.inBase);
             return input;
           }
           if (ended !== null && "closed" in ended) {
@@ -4694,10 +4707,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * (`releaseUserStop`), and what it names is read again:
    *
    * - `merged`: one of `prs` (the task's recorded pull requests, and the one
-   *   open from its branch the review names) merged with a head that holds the
-   *   run's head;
+   *   open from its branch the review names) merged since the review was first
+   *   asked (`landedAtAsk`), unless GitHub says its head lacks the run's head;
    * - `inBase`: the base's tip, as the host fetches it (`baseTip`), holds the
-   *   run's head;
+   *   run's head, and didn't when the review was first asked;
    * - `closed`: `reviewedOn` closed without merging;
    * - otherwise each pull request as read now (`reads`, empty when unreadable),
    *   and the review is asked again.
@@ -4708,6 +4721,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     round: number,
     prs: readonly TaskPullRequest[],
     reviewedOn: TaskPullRequest | null,
+    landedAtAsk: { readonly inBase: boolean; readonly merged: readonly string[] },
   ): Promise<
     | null
     | { readonly merged: PullRequestRead }
@@ -4732,7 +4746,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const live = cwd != null && existsSync(cwd) ? cwd : null;
       const runHead = live === null ? null : await headCommit(live);
       for (const pr of reads) {
-        if (pr.state !== "merged") continue;
+        if (pr.state !== "merged" || landedAtAsk.merged.includes(pr.key)) continue;
         // Asked of GitHub, which has every commit pushed to the pull request: only its "the head lacks the
         // run's head" keeps the review. A head or a run head it can't read settles on the merge.
         const holds =
@@ -4749,7 +4763,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         if (holds !== false) return { merged: pr };
       }
       if (live === null) return { reads };
-      const onBase = await workOnBase(host, live, state.baseBranch ?? state.baseRef);
+      const onBase = landedAtAsk.inBase ? null : await workOnBase(host, live, state.baseBranch ?? state.baseRef);
       if (onBase !== null) return { inBase: { kind: "in-base" as const, ...onBase } };
       if (reviewedOn !== null && reads.find((pr) => pr.key === reviewedOn.key)?.state === "closed") return { closed: reviewedOn };
       return { reads };
