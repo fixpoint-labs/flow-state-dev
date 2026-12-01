@@ -110,13 +110,13 @@ export function harnessRunChangesView(options: HarnessRunChangesViewOptions) {
           ? { taskId: row.id, diff: { files: [], fileCount: 0, added: 0, removed: 0, verified }, patch: null, commits: { count: 0, subjects: [], verified } }
           : { taskId: row.id, diff: null, patch: { path: input.path, patch: "", truncated: false, lines: 0, verified }, commits: null };
       }
-      // The cut the settle read against, re-guarded: never a commit the recorded cut isn't in.
+      // The cut the settle read against, re-guarded by the same rule: the recorded cut, or a tip the base came in from since.
       const cut = await effectiveCut(record.workspacePath, record.baseCommit ?? null, record.effectiveCut ?? null);
       const cwd = record.workspacePath;
       const baseRef = record.baseRef ?? null;
       const read = await shared(JSON.stringify([cwd, baseRef, cut, at]), async () => ({
         ...(await readRunChanges(cwd, baseRef, cut, at)),
-        commits: input.path === undefined ? await readRunCommits(cwd, baseRef, cut, { log: true }) : null,
+        commits: input.path === undefined ? await readRunCommits(cwd, baseRef, cut, { cut: record.baseCommit ?? null, log: true }) : null,
       }));
       return { taskId: row.id, ...read };
     },
