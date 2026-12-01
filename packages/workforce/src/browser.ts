@@ -118,7 +118,19 @@ export type { ConnectorKeyStatus } from "./projects/mcp-credentials";
 export { privateProjectsResource, projectsResource } from "./projects/collections";
 export { workerInventoryResource } from "./inventory/collections";
 export { workerMessagesResource } from "./messages/message-log";
-export { listedRoutineSchema, routineMakerSchema, type ListedRoutine, type RoutineMaker } from "./routines/listed-routine";
+export {
+  listedRoutineSchema,
+  routineFollowSchema,
+  routineMakerSchema,
+  routinesOfView,
+  viewedRoutineSchema,
+  type ListedRoutine,
+  type RoutineFollow,
+  type RoutineMaker,
+  type ViewedRoutine
+} from "./routines/listed-routine";
+// FIX-2901: a waiting task's pull-request check line, worded once.
+export { PULL_REQUEST_CHECK_TICK_MS, followsOfTask, pullRequestCheck, type PullRequestCheck, type PullRequestCheckStatus } from "./routines/pull-request-check";
 export {
   isOpenMessage,
   WORKER_MESSAGES_PATTERN,

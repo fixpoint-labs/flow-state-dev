@@ -56,3 +56,41 @@ export const listedRoutineSchema = z.object({
 });
 
 export type ListedRoutine = z.infer<typeof listedRoutineSchema>;
+
+// FIX-2901.
+/**
+ * What the `routines` view adds to an event routine, and `listRoutines` doesn't:
+ * the task it follows for, and its poll. A worker's list stays as it was.
+ *
+ * `poll` is absent when the app doesn't poll (no `routines.poll`): nothing checks
+ * the thread on a schedule. `null` when the app polls but this follow's poll is
+ * gone or off: it should be checked and isn't. Otherwise the poll's cadence, and
+ * when the provider last answered it (`checkedAt`, ISO, as `nextRunAt` is), `null`
+ * before its first answer; and `since`, the poll's mark (`polledThrough`), which
+ * before a first answer is when it started, so one that never answers goes late.
+ */
+export const routineFollowSchema = z.object({
+  taskId: z.string().optional(),
+  poll: z.object({ everyMinutes: z.number(), checkedAt: z.string().nullable(), since: z.string().optional() }).nullable().optional()
+});
+
+export type RoutineFollow = z.infer<typeof routineFollowSchema>;
+
+/** One routine as the `routines` view answers it: as `listRoutines` lists it, and an event routine's {@link routineFollowSchema}. */
+export const viewedRoutineSchema = listedRoutineSchema.extend({ follow: routineFollowSchema.optional() });
+
+export type ViewedRoutine = z.infer<typeof viewedRoutineSchema>;
+
+/**
+ * The routines in a `routines` view answer, in its order, each parsed by
+ * {@link viewedRoutineSchema}; one that doesn't parse is left out, and an
+ * answer with no list reads as none. The one parse every host shares.
+ */
+export function routinesOfView(value: unknown): ViewedRoutine[] {
+  const listed = (value as { routines?: unknown } | null | undefined)?.routines;
+  if (!Array.isArray(listed)) return [];
+  return listed.flatMap((item) => {
+    const parsed = viewedRoutineSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
+}

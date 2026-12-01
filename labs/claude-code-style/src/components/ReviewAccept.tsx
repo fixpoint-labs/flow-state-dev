@@ -89,12 +89,16 @@ export function AcceptButtons({
   );
 }
 
-/** Where the work landed, short: the pull request's link, or the branch it was merged into. */
+/** Where the work landed, short: the pull request's link, the base it reached, or the branch it was merged into. */
 export function LandedLink({ landed }: { landed: LandedWork }) {
   return landed.kind === "pull-request" ? (
     <a data-landed="pull-request" href={landed.url} target="_blank" rel="noreferrer" className="text-xs font-semibold underline">
       PR #{landed.number}
     </a>
+  ) : landed.kind === "in-base" ? (
+    <span data-landed="in-base" className="text-xs text-muted-foreground">
+      landed on {landed.base}
+    </span>
   ) : (
     <span data-landed="merge" className="text-xs text-muted-foreground">
       merged into {landed.branch}

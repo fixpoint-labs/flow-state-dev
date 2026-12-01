@@ -19,7 +19,7 @@
  */
 import { execFile } from "node:child_process";
 import { delimiter } from "node:path";
-import type { HarnessReadiness } from "@flow-state-dev/core/harness";
+import type { HarnessCredential, HarnessReadiness } from "@flow-state-dev/core/harness";
 import { sdkVersionReadiness, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { readInstalledCodexSdkVersion } from "./codex-client";
 import { TESTED_CODEX_SDK } from "./types";
@@ -27,8 +27,13 @@ import { findCodexProgram, type CodexProgram } from "./usage";
 
 /** What {@link probeCodexAccount} found. */
 export type CodexAccountProbe =
-  /** A credential: `CODEX_API_KEY` in the environment, or a login `codex login status` accepts. */
-  | { status: "account"; source: "api-key" | "login" }
+  /**
+   * A credential: `CODEX_API_KEY` in the environment, or a login `codex login
+   * status` accepts. `credential`, on a saved login, is what it is, as Codex
+   * names it: a key (`codex login --with-api-key`) or a ChatGPT sign-in.
+   * Absent for a saved login Codex calls neither.
+   */
+  | { status: "account"; source: "api-key" | "login"; credential?: HarnessCredential }
   /**
    * No credential, or no answer. `reason` says which, for a message to a
    * person; `unanswered` is set when Codex timed out, was stopped, or could
@@ -86,7 +91,10 @@ export async function probeCodexAccount(options: ProbeCodexAccountOptions): Prom
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       },
       (error, stdout, stderr) => {
-        if (error === null) return resolve({ status: "account", source: "login" });
+        if (error === null) {
+          const credential = savedCredential(`${stderr}\n${stdout}`);
+          return resolve({ status: "account", source: "login", ...(credential === undefined ? {} : { credential }) });
+        }
         // A numeric code is Codex's own answer; anything else means it never gave one.
         if (typeof error.code === "number") {
           return resolve({ status: "none", reason: lastLine(stdout, stderr) ?? `\`codex login status\` exited with code ${error.code}` });
@@ -103,6 +111,18 @@ export async function probeCodexAccount(options: ProbeCodexAccountOptions): Prom
       },
     );
   });
+}
+
+/**
+ * What a saved login is, from what `codex login status` said: `API key
+ * configured - <masked key>` is a key, `Logged in using ChatGPT` a sign-in.
+ * Only a line that starts with one of those counts, so a warning that mentions
+ * an API key can't decide it. Only the kind is kept; nothing of the line is.
+ */
+function savedCredential(said: string): HarnessCredential | undefined {
+  if (/^\s*API key configured\b/im.test(said)) return "api-key";
+  if (/^\s*Logged in using ChatGPT\b/im.test(said)) return "login";
+  return undefined;
 }
 
 /** The last line Codex said, its warnings left out, or `null` when it said nothing. */
@@ -146,7 +166,10 @@ export async function checkCodexReadiness(options: CodexReadinessOptions): Promi
       (error: unknown): CodexAccountProbe => ({ status: "sdk-missing", reason: error instanceof Error ? error.message : String(error) }),
     );
   }
-  if (account.status === "account") return { ready: true };
+  if (account.status === "account") {
+    const credential = account.source === "api-key" ? "api-key" : account.credential;
+    return credential === undefined ? { ready: true } : { ready: true, credential };
+  }
   if (account.status === "sdk-missing") {
     return { ready: false, reason: `The Codex SDK could not be loaded: ${account.reason}`, remedy: "Install @openai/codex-sdk" };
   }

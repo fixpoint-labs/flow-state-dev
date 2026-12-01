@@ -128,7 +128,7 @@ describe("Cursor mode's check, on this host's own answers", () => {
       vi.stubEnv("CURSOR_API_KEY", "");
       expect(await CURSOR_HOST_CHECKS.readiness(cursorEnv())).toMatchObject({ ready: false, remedy: expect.stringContaining("CURSOR_API_KEY") });
       vi.stubEnv("CURSOR_API_KEY", "key");
-      expect(await CURSOR_HOST_CHECKS.readiness(cursorEnv())).toEqual({ ready: true });
+      expect(await CURSOR_HOST_CHECKS.readiness(cursorEnv())).toEqual({ ready: true, credential: "api-key" });
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

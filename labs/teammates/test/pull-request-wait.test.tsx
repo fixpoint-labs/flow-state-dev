@@ -6,6 +6,8 @@
  * #7* with the link, and say how to wake it, or the task reads as a run still
  * working while it only waits on a merge. The coding board view reads the
  * wait off the row (`pullRequests`, by number), never as a hold on you.
+ * And it must say whether anything checks the pull request and when it last
+ * did, or a stuck task reads the same as a slow review.
  */
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,8 +22,8 @@ const URL_7 = "https://github.com/acme/app/pull/7";
 /** A coding row waiting on pull request 7, as the coding board view answers it: running, nothing asked of you. */
 const waitingRow = codingTask({ id: "t-7", status: "in_progress", assignee: "coder.cursor", harness: "cursor", title: "Add a welcome line", run: { sessionId: "run-7", requestId: "r-1", attempt: 1 }, pullRequests: [7] });
 
-function drawPopup(task = waitingRow) {
-  const { client } = stubServer({ board: { s1: [task] }, recorded: { "run-7": { pullRequests: [{ number: 7, url: URL_7, title: "Add a welcome line" }] } } });
+function drawPopup(task = waitingRow, routines?: unknown[]) {
+  const { client } = stubServer({ board: { s1: [task] }, recorded: { "run-7": { pullRequests: [{ number: 7, url: URL_7, title: "Add a welcome line" }] } }, ...(routines === undefined ? {} : { routines }) });
   render(
     <TestProvider client={client}>
       <PopupView popup={{ kind: "task", sessionId: "s1", taskId: task.id }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => true} coders={[]} onClose={() => {}} />
@@ -41,6 +43,24 @@ describe("a coding task waiting on its pull request", () => {
     expect(within(popup).getByLabelText("Steer this task").getAttribute("placeholder")).toBe(PULL_REQUEST_HINT);
     expect(within(popup).queryByRole("region", { name: "Waiting on you" })).toBeNull();
     expect(popup.textContent).toContain("PR open");
+  });
+
+  it("says when the pull request was last checked and how often, from the task's own follow", async () => {
+    const follow = {
+      id: "event:s-7",
+      name: "github:acme/app#7",
+      worker: "coder.cursor",
+      paused: false,
+      trigger: { event: { provider: "github", thread: "github:acme/app#7", screens: [], interest: "" } },
+      follow: { taskId: "t-7", poll: { everyMinutes: 5, checkedAt: new Date(Date.now() - 3 * 60_000).toISOString() } },
+    };
+    const popup = await drawPopup(waitingRow, [follow, { ...follow, id: "event:other", follow: { taskId: "t-9", poll: null } }]);
+    await waitFor(() => expect(popup.querySelector("[data-pull-request-check]")?.textContent).toBe("Checked 3 min ago · every 5 min"));
+  });
+
+  it("says nothing checks it when no follow is the task's", async () => {
+    const popup = await drawPopup(waitingRow, []);
+    await waitFor(() => expect(popup.querySelector("[data-pull-request-check]")?.textContent).toBe("Not checked automatically: send a message to check now"));
   });
 
   it("shows none once the row settled", async () => {

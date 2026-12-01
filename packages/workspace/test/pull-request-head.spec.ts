@@ -6,7 +6,7 @@
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { pullRequestHead, readPullRequest } from "../src/branch-pull-requests";
+import { commitInPullRequestHead, pullRequestHead, readPullRequest } from "../src/branch-pull-requests";
 import { WorkspaceRefusedError } from "../src/refused";
 import { tempDir } from "./git-fixtures";
 
@@ -111,5 +111,34 @@ describe("readPullRequest", () => {
     const refusal = await refusalOf(readPullRequest({ cwd: tempDir("checkout"), number: 9, repository: "acme/app", gh: gh.path }));
     expect(refusal.reason).toBe("pull-request-unreadable");
     expect(refusal.message).toContain("not logged in");
+  });
+});
+
+// FIX-3022.
+describe("commitInPullRequestHead", () => {
+  const HEAD = "a".repeat(40);
+  const RUN = "b".repeat(40);
+
+  it("holds the commit when GitHub's compare says it is the head or behind it, and not when it has history the head lacks", async () => {
+    for (const [status, holds] of [["identical", true], ["behind", true], ["ahead", false], ["diverged", false]] as const) {
+      const gh = stubGh({ status });
+      expect(await commitInPullRequestHead({ cwd: tempDir("checkout"), repository: "acme/app", head: HEAD, commit: RUN, gh: gh.path })).toBe(holds);
+      expect(gh.calls()).toEqual([`repos/acme/app/compare/${HEAD}...${RUN}`]);
+    }
+  });
+
+  it("can't say when gh fails, or names no status", async () => {
+    expect(await commitInPullRequestHead({ cwd: tempDir("checkout"), head: HEAD, commit: RUN, gh: stubGh({}, "gh: Not Found (HTTP 404)").path })).toBeNull();
+    expect(await commitInPullRequestHead({ cwd: tempDir("checkout"), head: HEAD, commit: RUN, gh: stubGh({}).path })).toBeNull();
+  });
+
+  // A head GitHub reported as `HEAD`, a branch or a short id would be resolved by whoever reads it: never compared.
+  it("never asks about a head or a commit that isn't a full commit id", async () => {
+    const gh = stubGh({ status: "identical" });
+    for (const head of ["HEAD", "main", "abc123"]) {
+      expect(await commitInPullRequestHead({ cwd: tempDir("checkout"), head, commit: RUN, gh: gh.path })).toBeNull();
+    }
+    expect(await commitInPullRequestHead({ cwd: tempDir("checkout"), head: HEAD, commit: "HEAD", gh: gh.path })).toBeNull();
+    expect(() => gh.calls()).toThrow();
   });
 });

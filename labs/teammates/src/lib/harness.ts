@@ -15,6 +15,18 @@ export type HarnessStatus = "ready" | "not-ready" | "unknown";
 /** A row's state; a check that got no answer is unknown, never "not ready". The one place that rule lives: the pill, the picker and the context bar all read it. */
 export const harnessState = (chip: HarnessReadinessChipRow): HarnessStatus => (chip.ready ? "ready" : chip.unanswered ? "unknown" : "not-ready");
 
+/**
+ * What a ready harness's runs sign in with, in words: `Login`, `Login · <account>`
+ * when the harness names who is signed in, or `API key`. `undefined` for a
+ * harness that isn't ready or can't tell, so nothing is guessed.
+ */
+export function harnessCredentialWords(chip: HarnessReadinessChipRow): string | undefined {
+  if (!chip.ready) return undefined;
+  if (chip.credential === "api-key") return "API key";
+  if (chip.credential === "login") return chip.account ? `Login · ${chip.account}` : "Login";
+  return undefined;
+}
+
 /** Each state's dot: green ready, amber not ready, grey for a check that got no answer. */
 export const HARNESS_DOT: Record<HarnessStatus, string> = { ready: "bg-success", "not-ready": "bg-warning", unknown: "bg-presence-idle" };
 

@@ -20,7 +20,7 @@
 import type { HarnessReadiness } from "@flow-state-dev/core/harness";
 import { sdkVersionReadiness, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { queryClaudeCodeAccount } from "./account-query";
-import { applyClaudeCodeAuthPreference } from "./auth-preference";
+import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
 import { readInstalledClaudeCodeSdkVersion, TESTED_CLAUDE_CODE_SDK, type ClaudeCodeSdkImporter } from "./sdk-client";
 
 /** What {@link probeClaudeCodeAccount} found. */
@@ -54,6 +54,11 @@ export interface ProbeClaudeCodeAccountOptions {
   signal?: AbortSignal;
   /** How the SDK module is loaded. A seam for tests; the default imports the installed SDK. */
   importSdk?: ClaudeCodeSdkImporter;
+  /**
+   * The host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an
+   * explicit value in the server's environment always wins. Default `api-key`.
+   */
+  defaultAuth?: ClaudeCodeAuthPreference;
 }
 
 /**
@@ -66,7 +71,10 @@ export interface ProbeClaudeCodeAccountOptions {
  *   or `sdk-missing`. Never throws for any of those.
  */
 export async function probeClaudeCodeAccount(options: ProbeClaudeCodeAccountOptions): Promise<ClaudeCodeAccountProbe> {
-  const env = await applyClaudeCodeAuthPreference(options.env, options.importSdk === undefined ? {} : { importSdk: options.importSdk });
+  const env = await applyClaudeCodeAuthPreference(options.env, {
+    ...(options.importSdk === undefined ? {} : { importSdk: options.importSdk }),
+    ...(options.defaultAuth === undefined ? {} : { defaultPreference: options.defaultAuth }),
+  });
   return queryClaudeCodeAccount({ ...options, env });
 }
 
@@ -87,7 +95,7 @@ export interface ClaudeCodeReadinessOptions extends ProbeClaudeCodeAccountOption
  * Whether Claude Code can run on this machine, as core's neutral readiness:
  * an installed SDK in the range this package tested, then the answer of
  * {@link probeClaudeCodeAccount}, with what to do when there is no
- * credential. A cold start can miss the probe's window, so an unanswered
+ * credential, or what a run signs in with when there is one. A cold start can miss the probe's window, so an unanswered
  * probe is asked once more before it counts. Never throws.
  */
 export async function checkClaudeCodeReadiness(options: ClaudeCodeReadinessOptions): Promise<HarnessReadiness> {
@@ -97,11 +105,23 @@ export async function checkClaudeCodeReadiness(options: ClaudeCodeReadinessOptio
   if (account.status === "none" && account.unanswered === true && options.signal?.aborted !== true) {
     account = await probeClaudeCodeAccount(options);
   }
-  if (account.status === "account") return { ready: true };
+  if (account.status === "account") return readyOn(account);
   if (account.status === "sdk-missing") {
     return { ready: false, reason: `The Claude Code SDK is not installed: ${account.reason}`, remedy: "Install @anthropic-ai/claude-agent-sdk" };
   }
   return account.unanswered === true
     ? { ready: false, reason: `${account.reason}, so Claude Code's sign-in is unknown`, unanswered: true }
     : { ready: false, reason: `Claude Code has no credential: ${account.reason}`, remedy: CLAUDE_CODE_SIGN_IN_REMEDY };
+}
+
+/**
+ * What a run signs in with, from the account the probe found: an API key when
+ * Claude Code names a key source (it takes a key over a sign-in, as a run's
+ * billing reads it), else a login, with its email, or its plan when it names
+ * no email. An OAuth token names neither.
+ */
+function readyOn(account: Extract<ClaudeCodeAccountProbe, { status: "account" }>): HarnessReadiness {
+  if (account.apiKeySource !== undefined) return { ready: true, credential: "api-key" };
+  const who = account.email ?? account.subscriptionType;
+  return who === undefined ? { ready: true, credential: "login" } : { ready: true, credential: "login", account: who };
 }
