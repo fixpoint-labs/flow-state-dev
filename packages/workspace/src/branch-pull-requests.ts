@@ -335,8 +335,6 @@ export interface ReadPullRequestOptions {
   readonly timeoutMs?: number;
   /** The `gh` to run. Default `"gh"` on `PATH`. */
   readonly gh?: string;
-  /** Ends the `gh` call when aborted; a read writes nothing, so stopping it halfway is safe. */
-  readonly signal?: AbortSignal;
 }
 
 /** One pull request, as {@link readPullRequest} read it. */
@@ -389,7 +387,6 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
       timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
       env: { GH_PROMPT_DISABLED: "1" },
       pass: HOST_REMOTE_PASS, gitCredentials: true,
-      ...(options.signal !== undefined ? { signal: options.signal } : {}),
     });
     answer = JSON.parse(stdout) as typeof answer;
   } catch (err) {

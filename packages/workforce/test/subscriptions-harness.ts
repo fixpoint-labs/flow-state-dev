@@ -125,7 +125,16 @@ type Relay = {
   readonly tried: Array<{ sessionId: string; outcome: unknown }>;
 };
 
-function followerFlow(installation: WorkerInstallation, hold: Promise<void> | undefined, isolated: boolean, internal: InternalServiceFlow | undefined, relay: Relay | undefined, followerOf?: (installation: WorkerInstallation) => PullRequestFollower) {
+// FIX-2990.
+/** What a follower that keeps the closes it hears did: each close it kept, by session, and each session a message ran a turn in. */
+type CloseKeeper = {
+  readonly kept: Array<{ sessionId: string; closes: { event: string; key: string; outcome?: string } }>;
+  readonly turns: string[];
+  /** Each keep fails, as a read GitHub can't answer does. */
+  readonly throws?: true;
+};
+
+function followerFlow(installation: WorkerInstallation, hold: Promise<void> | undefined, isolated: boolean, internal: InternalServiceFlow | undefined, relay: Relay | undefined, followerOf?: (installation: WorkerInstallation) => PullRequestFollower, keeper?: CloseKeeper) {
   const tools = workerRoutineVerbs(installation);
   // A block in any flow publishing: the test's way onto `publishEvent` with no model. Its input is passed on as given.
   const publish =
@@ -153,6 +162,18 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
             const next = relay.next(ctx.session.identity.id, received.text);
             if (next === undefined) return "";
             relay.tried.push({ sessionId: ctx.session.identity.id, outcome: await internal.publishEvent(ctx, next) });
+            return "";
+          }
+        });
+  // A message's turn that only counts itself, for a follower that keeps the closes it hears.
+  const countedTurn =
+    keeper === undefined
+      ? undefined
+      : handler({
+          name: "follower-counted-turn",
+          inputSchema: z.unknown(),
+          execute: (_received, ctx) => {
+            keeper.turns.push(ctx.session.identity.id);
             return "";
           }
         });
@@ -203,7 +224,24 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
       ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
     },
     // No turn: a message lands as its items and nothing runs, so no model is asked. With a relay, the turn passes it on.
-    internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "follower", ...(relayTurn === undefined ? {} : { turn: relayTurn }) }) } },
+    internal: {
+      actions: {
+        [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({
+          installation,
+          flowKind: "follower",
+          ...(relayTurn === undefined ? {} : { turn: relayTurn }),
+          ...(countedTurn === undefined ? {} : { turn: countedTurn }),
+          ...(keeper === undefined ? {} : {
+                onClosed: {
+                  run: async (ctx, closes) => {
+                    if (keeper.throws === true) throw new Error("GitHub couldn't be asked");
+                    keeper.kept.push({ sessionId: ctx.session.identity.id, closes });
+                  }
+                }
+              })
+        })
+      }
+    },
     task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
   });
 }
@@ -219,6 +257,8 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   screens?: SubscriptionScreens;
   /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
   follower?: (installation: WorkerInstallation) => PullRequestFollower;
+  /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`); `"throws"` keeps none, failing each. */
+  keepsCloses?: true | "throws";
   /** The follower flow isolates its users' state (`isolateUserState`). */
   isolatedFollower?: boolean;
   /** The service flow itself, in place of the one built from `service` (GitHub's own flow); its kind must be `github-service`. */
@@ -241,6 +281,7 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   // The providers `hireWorkforce` is given; the internal one joins once the installation exists, before the hire reads it.
   const providers: SubscriptionProvider[] = [provider];
   const relay: Relay | undefined = options.internal?.relay === undefined ? undefined : { next: options.internal.relay, tried: [] };
+  const keeper: CloseKeeper | undefined = options.keepsCloses === undefined ? undefined : { kept: [], turns: [], ...(options.keepsCloses === "throws" ? { throws: true } : {}) };
   let internal: InternalServiceFlow | undefined;
   const internalOf = (installation: WorkerInstallation) => {
     if (options.internal === undefined) return undefined;
@@ -266,7 +307,7 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     standard,
     // A coordinator's conversation keeps event routines too (its routine actions).
     coordinatorRoutines: options.coordinatorRoutines ?? true,
-    flows: (installation) => ({ follower: { flow: followerFlow(installation, options.hold, options.isolatedFollower === true, internalOf(installation), relay, options.follower), roles: ["contributor"] }, ...(options.flows?.(installation) ?? {}) }),
+    flows: (installation) => ({ follower: { flow: followerFlow(installation, options.hold, options.isolatedFollower === true, internalOf(installation), relay, options.follower, keeper), roles: ["contributor"] }, ...(options.flows?.(installation) ?? {}) }),
     plainFlowsOf: (installation): Record<string, FlowInstance> => ({
       ...(internalOf(installation) === undefined ? {} : { "internal-service": internalOf(installation)!.flow }),
       "github-service":
@@ -516,6 +557,8 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     routeBeside,
     publish,
     relayed: relay?.tried ?? [],
+    closesKept: keeper?.kept ?? [],
+    messageTurns: keeper?.turns ?? [],
     holdFirstDispatch,
     failFirstTake,
     heard,

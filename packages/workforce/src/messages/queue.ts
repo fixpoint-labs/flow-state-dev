@@ -31,7 +31,7 @@ import { requestHostOf, canHoldWait, MAX_WAIT_DEPTH, parkOnWait } from "@flow-st
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WaitGateBinding } from "@flow-state-dev/core/internal";
 import { hasOpenHold, releaseUserStop, tasksInSession } from "@flow-state-dev/orchestration/internal";
-import { externalHoldOf } from "@flow-state-dev/orchestration/tasks";
+import { externalHoldOf, type Task } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionFromBirthState } from "../conversation-board/birth-state-board";
 import { conversationLedgerAt } from "../conversation-board/ledger";
 import { TASK_ID_STATE_KEY } from "../workers/keys";
@@ -118,6 +118,25 @@ export async function releaseStopOnClose(ctx: BlockContext, message: Pick<Worker
     if ((await releaseUserStop(ctx, task, closes)) === "released") return true;
   }
   return false;
+}
+
+// FIX-2990.
+/**
+ * Whether `message` is a close (`message.closes`) sent to a task session whose
+ * latest task (a follow-up chain's newest) failed or was cancelled. Such a task's pull-request follow hears only its close, so
+ * the session's record learns what became of the pull request; the close
+ * lands as its item and runs no turn, which would wake a task that ended. A
+ * completed task's follow isn't narrowed, and its close runs a turn as before.
+ */
+export async function closesEndedTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
+  if (message.closes === undefined) return false;
+  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
+  if (typeof taskId !== "string" || taskId.length === 0) return false;
+  const ledger = await taskBoardOf(ctx);
+  if (ledger === undefined) return false;
+  // A chain's earlier tasks don't count: a completed root under a failed follow-up still wakes nothing.
+  const latest = tasksInSession(ledger, ctx.session.identity.id).reduce<Task | undefined>((newest, task) => (newest === undefined || task.createdAt > newest.createdAt ? task : newest), undefined);
+  return latest?.status === "errored" || latest?.status === "cancelled";
 }
 
 /**

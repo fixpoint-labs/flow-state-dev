@@ -73,7 +73,7 @@ export const workerMessageResourceStateSchema = z.object({
    * names the same (a review of work on that pull request). Server-written from the
    * subscription, never from model input. Absent on every other message.
    */
-  closes: z.object({ event: z.string().min(1), key: z.string().min(1) }).strict().optional(),
+  closes: z.object({ event: z.string().min(1), key: z.string().min(1), outcome: z.string().min(1).max(40).optional() }).strict().optional(),
   text: z.string(),
   /** The first message's id in this exchange: a message's own id, or the exchange of the message it answers. */
   exchange: z.string().min(1),
