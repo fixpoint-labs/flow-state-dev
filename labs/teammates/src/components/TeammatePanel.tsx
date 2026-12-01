@@ -272,7 +272,7 @@ export function TeammatePanel({
           {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </button>
         {prs.length > 0 ? (
-          <span className="absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden" data-task-pull-requests>
+          <span className={cn("absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden", stale && STALE_CLASS)} data-task-pull-requests>
             {prs.map((pr) => (
               <PullRequestBadge key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} />
             ))}
