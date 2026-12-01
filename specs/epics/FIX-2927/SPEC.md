@@ -45,7 +45,7 @@ flowchart LR
 | **Goal check** | The closure issue, [FIX-2937](https://linear.app/fixpoint-labs/issue/FIX-2937), on one `main` commit after every active child merges |
 | **Signal** | **a:** `rg 'workspace/internal' apps labs examples goals` (D4), `rg WorkspaceConfig`, `rg '@flow-state-dev/harness-manager' packages/{claude-code,codex,cursor}`, `rg '\.fsdev.*workspaces' packages/*/src -g '!packages/workspace/**' -g '!*.test.ts'` with comment lines dropped (`rg -v '^\s*(//|\*)'` on the matches), and `ls packages/harness-manager/src/commits.ts` each find nothing. **b:** `goals/harness-manager/*` and `goals/workspace/worktrees-resource` pass through `fsdev run`. **c:** a run that merges a moved-on base shows the same commit count in `fsdev worktrees`, the review detail and the turn diff, and the count leaves out the base's commits |
 | **Anti-game** | The checks run on the merged tree, not on a child's branch. Leg c reads the three surfaces a person reads, not the reader's return value |
-| **Control that must fail** | Today's `main`: leg a finds every pattern; leg c shows the merged-in base commits on the worktree row |
+| **Control that must fail** | Today's `main`: leg a finds every pattern but the `workspace/internal` import check, whose control is a scratch file under `apps/` that imports `@flow-state-dev/workspace/internal` and that the check must report (D4); leg c shows the merged-in base commits on the worktree row |
 
 ## What's in the box
 

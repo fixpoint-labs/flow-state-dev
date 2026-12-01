@@ -9,6 +9,7 @@ flowchart TD
   G["Goal: one directory layer, harness contract in core"] --> D1["D1 · one PR for the epic and its issue specs"]
   G --> D2["D2 · Claude Code becomes a plain harness value"]
   G --> D3["D3 · the three harness-manager issues land one at a time"]
+  G --> D4["D4 · the internal subpath stays, for FSD's own packages"]
 ```
 
 ## D1 · The epic spec and its five issue specs go up in one PR
@@ -54,6 +55,24 @@ FIX-2935 and FIX-2930 wait on outside PRs (#5696 and #5682) and then follow.
 **If wrong:** some wall-clock time lost to serial merges. Parallel branches would trade that for
 rebase conflicts in a 5,280-line file.
 
+## D4 · The `internal` subpath stays, for FSD's own packages only
+
+*Amended 2026-12-01, after the closure run on `main` 7903159cad.*
+
+**The call.** FIX-2934 retired `@flow-state-dev/workspace/internal`. FIX-2251 (2026-11-29) and
+FIX-3021 (2026-11-30) brought it back on purpose. It now holds the git and process helpers
+that only harness-manager and tools import (`checkoutGit`, `workingTreeChanged`,
+`switchedBranch`, `signalProcessGroup` and the working-tree limits), outside semver. It stays.
+Leg a now checks that no app, lab, example or goal imports it, instead of checking that it does
+not exist.
+
+**Why.** Moving those helpers onto the root would make them public API with semver promises,
+and only FSD's own packages need them. What the epic set out to stop was apps reaching into
+private folders, and the import check still catches that.
+
+**If wrong:** an app that needs one of these helpers gets it from the root in a later change,
+which moves that one name to the root.
+
 ## Who owns what
 
 | Rule | Owner |
@@ -74,24 +93,6 @@ rebase conflicts in a 5,280-line file.
 - **FIX-2930 ↔ FIX-2861.** The turn-diff reader FIX-2861 fixes (#5682) moves in FIX-2930, after
   that PR merges, so the fix is not rebased under the move.
 - **FIX-2935 ↔ FIX-2818.** #5696 changes `createBashBlocks`' default. FIX-2935 builds on it.
-
-## D4 · The `internal` subpath stays, for FSD's own packages only
-
-*Amended 2026-12-01, after the closure run on `main` 7903159cad.*
-
-**The call.** FIX-2934 retired `@flow-state-dev/workspace/internal`. FIX-2251 (2026-11-29) and
-FIX-3021 (2026-11-30) brought it back on purpose. It now holds the git and process helpers
-that only harness-manager and tools import (`checkoutGit`, `workingTreeChanged`,
-`switchedBranch`, `signalProcessGroup` and the working-tree limits), outside semver. It stays.
-Leg a now checks that no app, lab, example or goal imports it, instead of checking that it does
-not exist.
-
-**Why.** Moving those helpers onto the root would make them public API with semver promises,
-and only FSD's own packages need them. What the epic set out to stop was apps reaching into
-private folders, and the import check still catches that.
-
-**If wrong:** an app that needs one of these helpers gets it from the root in a later change,
-which moves that one name to the root.
 
 ## Decided, not asked
 
