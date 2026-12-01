@@ -119,7 +119,7 @@ import {
   type WorkspaceHost,
   type WorkspacePlace,
 } from "@flow-state-dev/workspace";
-import { switchedBranch } from "@flow-state-dev/workspace/internal";
+import { commitInPullRequestHead, switchedBranch } from "@flow-state-dev/workspace/internal";
 import { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";
 import { MAX_TIMER_MS, assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops } from "./run-stops";
@@ -165,7 +165,7 @@ import {
 } from "./await-pull-requests";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { commitInPullRequestHead, effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
+import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
