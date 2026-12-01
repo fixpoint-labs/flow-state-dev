@@ -145,4 +145,12 @@ It comes down to the click: a folded line hides the miss the same way the card d
   instead of a worktree, which registers nothing in git; D2's *Locks in* now names the org-board
   limit. Because the reviewer showed both the order and a worktree's leftovers were unowned.
 
+## Notes from review
+
+- "Consider naming the workforce twin explicitly in this spec (e.g. `projectScreenshots()` beside `projectChecks()` in `packages/workforce/src/projects/`), the same way checks are wired through `run-project.ts` / coder kit." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6024#discussion_r4759767510))
+- "Booting and photographing sidebar, conversation, review card, *and* Open review is broader than the goal verification needs … consider documenting a minimum screen set for the lab command and treating extra surfaces as follow-up." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6024#discussion_r4759767532))
+- "When checks already ran a full build on head, the screenshot command may repeat install/build on head *and* base. Consider whether the project script can reuse artifacts from the check phase where safe … worth a line in harness-manager README." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6024#discussion_r4759767540))
+
+These are inputs, not instructions. Adopt, adapt, or discard.
+
 **Open: none.**

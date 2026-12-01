@@ -114,7 +114,7 @@ and one time bound covers both. A host that names no screenshots gets the same r
 |---|---|---|
 | A `screenshots` option on `commandCheck`, `screenshots` on its verdict and the review's data | `commandCheck`; a sibling mode wrapper | Extends `commandCheck`. The verdict already carries evidence (`checks`). A sibling wrapper could compose in either order and would add a second time bound |
 | A clean copy of the base commit for the "before" run | `provisionWorktree`; moving the run's checkout | New, small: `git archive` into the private temp root, removed with the capture. A worktree registers in the shared git directory; moving the checkout risks the review's commits |
-| A way for a block to keep new bytes in the user's files | `attachment` · `keepAttachmentsForUser` | Extended: it only copies files that already have a reference. Same owner, same read path, same limits |
+| A way for a block to keep new bytes in the user's files | `attachment` · `keepAttachmentsForUser` | One new call on the same seam, beside `keep`: `keep` copies files that already have a reference and can't take bytes. Same owner, same read path, same limits. `keep` is not widened, so its callers keep their contract |
 | `screenshots` on the project settings and the coder kit | `checks` on both | Mirrors it. Optional and empty by default (BP-030) |
 | A `screenshots` command for the Teammates lab | `goals/teammates-lab/lab.mts`, the lab's boot | Composed: it starts the lab the way goals do and photographs named screens |
 
