@@ -9,7 +9,9 @@ export * from "./service-flows/internal";
 // FIX-2725 D2: what a view on another kit's flow reads a conversation's board
 // and the roster through: the user-scoped ledger at a conversation's
 // partition, and the worker collections.
-export { conversationLedgerAt, conversationLedgerResources } from "./conversation-board/ledger";
+export { CONVERSATION_LEDGER_ID, conversationLedgerAt, conversationLedgerResources } from "./conversation-board/ledger";
+// FIX-3022: a coding step claimed from a plan is reviewed too, so the review's landing check reads the plan's board.
+export { PLAN_LEDGER_ID, planLedgerAt, planLedgerResources } from "./conversation-board/plan";
 export { filingSessionIdOf } from "./conversation-board/filing-session";
 export { readRosterEntries, rosterResources } from "./workers/roster-view";
 // FIX-2878: whether a stored task's input was written by the filing check for a flow's current

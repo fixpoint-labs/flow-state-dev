@@ -718,7 +718,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         throw error;
       }
       if (pollFailures.delete(failureKey)) console.warn(`[workforce] polling ${thread} works again`);
-      const { fetched: _previous, ...rest } = input;
+      // FIX-2901: an answer, changed or not, is a check; the settle step and a speed-up carry it forward.
+      const { fetched: _previous, ...unfetched } = input;
+      const rest: PollScheduleInput = { ...unfetched, checkedAt: Date.now() };
       if ("unchanged" in result) {
         await pollRef.setState({ ...poll, input: rest });
         return { thread, key, screenings: [] };

@@ -22,3 +22,5 @@ export { MAX_COPIED_BYTES, WORKING_TREE_LIMITS, workingTreeChanged } from "./wor
 // The branch a run's checkout switched to beside its own, read as a landing
 // reads it: harness-manager's review checks a recorded pull request against it.
 export { switchedBranch } from "./land";
+// FIX-3022: whether a merged pull request's head holds a run's head, as GitHub says; the harness manager asks it.
+export { commitInPullRequestHead, type CommitInPullRequestHeadOptions } from "./branch-pull-requests";

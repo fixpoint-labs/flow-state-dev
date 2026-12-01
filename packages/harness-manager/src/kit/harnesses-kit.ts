@@ -23,6 +23,8 @@
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
+import { codingBoardAt, codingBoardResources } from "./coding-boards";
+import { openReviewsCollection, reviewLandingSchedules } from "../review-landing";
 import { codingBoardView } from "./coding-board";
 import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
@@ -44,6 +46,12 @@ export { HARNESSES_FLOW };
 export type HarnessesConfig = CoderFlowOptions & {
   /** Check every harness at start and log the rows as a table, never awaited: a missing sign-in never stops the app. Default false. */
   logReadiness?: boolean;
+  /**
+   * Give the `readiness` view's callers who each harness is signed in as (an
+   * email or plan). Default false, since every user of the app reads that
+   * view; turn it on only where the one user is the machine's owner.
+   */
+  exposeAccount?: boolean;
 };
 
 const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = z
@@ -99,6 +107,17 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
       .strict()
       .optional(),
     logReadiness: z.boolean().optional(),
+    exposeAccount: z.boolean().optional(),
+    reviewLanding: z
+      .object({
+        index: z.custom<NonNullable<HarnessesConfig["reviewLanding"]>["index"]>(
+          (value) => typeof value === "object" && value !== null && typeof (value as { claimDue?: unknown }).claimDue === "function",
+          { message: "`reviewLanding.index` is a schedule index of the app's own (`sqliteScheduleIndex(…)`): one index ticks one flow" },
+        ),
+        everyMinutes: z.number().int().min(1).max(60).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict() as unknown as z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig>;
 
@@ -152,12 +171,23 @@ export const harnesses = defineKit({
           defineFlow({
             kind: HARNESSES_FLOW,
             actions: {},
-            description: "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it, so it has no sessions.",
+            description:
+              "The coding harnesses' readiness and the coding board, read as views, and the check of each open review's base on its schedule. Nobody talks to it.",
             views: {
-              readiness: harnessReadinessView(readiness),
+              readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
               [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
             },
-          })({ id: HARNESSES_FLOW }),
+            // FIX-3022: each open review's schedule fires here, as its user.
+            ...(config.reviewLanding === undefined
+              ? {}
+              : reviewLandingSchedules({
+                  collection: openReviewsCollection(config.reviewLanding.index),
+                  index: config.reviewLanding.index,
+                  workspace: config.workspace,
+                  ledgers: codingBoardAt,
+                  resources: codingBoardResources,
+                })),
+          } as Parameters<typeof defineFlow>[0])({ id: HARNESSES_FLOW }),
         ],
       },
     };

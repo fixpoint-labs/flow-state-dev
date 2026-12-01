@@ -87,7 +87,7 @@ export async function effectiveCut(cwd: string, cut: string | null, tip: string 
   if (cut === null || tip === null) return cut;
   try {
     // A tip that already has the run's HEAD (a run that pushed its own branch to the base) would read its work as none.
-    if (await isAncestor(cwd, "HEAD", tip)) return cut;
+    if ((await headInBase(cwd, tip)) !== null) return cut;
     if (await isAncestor(cwd, cut, tip)) return tip;
     // A tip with no history in common (an unrelated or rewritten base) is no evidence of what the run didn't make.
     const met = (await git(cwd, ["merge-base", "HEAD", tip])).trim();
@@ -116,6 +116,23 @@ async function hidesWork(cwd: string, cut: string, tip: string, met: string): Pr
   const touched = async (...range: string[]) => pathsOf(await git(cwd, ["log", "--no-merges", "--no-renames", "--name-only", "-z", "--format=", ...range]));
   const own = new Set([...(await touched(cut, "--not", tip)), ...(await touched("HEAD", "--not", cut, tip))]);
   return hidden.some((path) => own.has(path));
+}
+
+/**
+ * The commit `cwd`'s checkout is on, when the base branch's tip `tip` (as the
+ * workspace host fetched it, `WorkspaceHost.baseTip`) already has it in its
+ * history: the run's work reached the base, by a merge or a push, outside any
+ * landing of its own. `null` when it hasn't, or when git can't read either
+ * in `cwd`.
+ */
+export async function headInBase(cwd: string, tip: string): Promise<string | null> {
+  const head = await headCommit(cwd);
+  if (head === null) return null;
+  try {
+    return (await isAncestor(cwd, head, tip)) ? head : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

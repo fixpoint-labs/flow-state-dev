@@ -696,15 +696,17 @@ export interface WorkspaceHost {
    * The count is the run's own (`readRunCommits`): with `baseRef`, the cut
    * moves to this host's `baseTip` for that branch (`baseBranch`, when the
    * run recorded one) first (`effectiveCut`), so a run that merged the
-   * moved-on base counts none of its commits, as its review does. Without
-   * `baseRef`, or with no tip, it counts from the cut.
+   * moved-on base counts none of its commits, as its review does. A caller
+   * that has no base name but read the tip from this host's `baseTip` (a
+   * session's turn end) hands it as `baseTip`, which stands in for that
+   * read. Without either, or with no tip, it counts from the cut.
    * A directory that is gone marks the row `lost`. `by`, when attached, has
    * its own last-turn time set. Answers what it read, so a caller that reports
    * the branch or count uses this one read; `null` for a place with no row.
    * Optional, as `remove` is.
    */
   recordCheckout?(
-    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null },
+    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null; baseTip?: string },
     options: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null>;
   /**
@@ -2656,7 +2658,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   }
 
   async function recordCheckout(
-    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null },
+    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null; baseTip?: string },
     recordOptions: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null> {
     const key = worktreeKey(hostId(), target.place);
@@ -2673,7 +2675,9 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     let commits: number | null = null;
     if (row.baseCommit !== null) {
       const baseRef = target.baseRef ?? null;
-      const tip = baseRef === null ? undefined : await baseTip({ cwd: path, baseRef, baseBranch: target.baseBranch ?? null });
+      // A tip can only take the base's commits out of the count (`effectiveCut`), so a handed one is safe.
+      const tip =
+        target.baseTip ?? (baseRef === null ? undefined : await baseTip({ cwd: path, baseRef, baseBranch: target.baseBranch ?? null }));
       const cut = await effectiveCut(path, row.baseCommit, tip ?? null);
       // With a cut, the reader counts from it (and the recorded cut) alone; the name only says there is a base.
       const read = await readRunCommits(path, baseRef ?? "HEAD", cut, { cut: row.baseCommit });
