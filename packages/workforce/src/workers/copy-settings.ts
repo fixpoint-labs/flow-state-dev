@@ -23,10 +23,10 @@ import type { WorkerManifest } from "../manifest";
 import type { WorkerResourceState } from "./worker-row";
 
 /** How a copy treats a field of its file: its own value wins, it adds to the file's, or the file's is final. */
-export type CopyFieldPolicy = "override" | "append" | "locked";
+type CopyFieldPolicy = "override" | "append" | "locked";
 
 /** The fields a copy doesn't simply override. Any setting not named here is `override`. */
-export const COPY_FIELDS = {
+const COPY_FIELDS = {
   instructions: "append",
   capabilities: "locked",
   tools: "locked"

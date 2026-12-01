@@ -272,10 +272,17 @@ describe("the Shift Coordinator's roster writes", () => {
     return Object.keys(rows).map((key) => key.slice("workforce/workers/".length)).sort();
   }
 
-  it("hires a worker of the user's own at once; a fire waits for them, Deny keeps it, Approve removes it", async () => {
+  it("a hire and a fire each wait for the user: Deny changes nothing, Approve writes it", async () => {
     const lab = await open();
-    const hired = await run(lab, { toolName: "hire", args: { id: "helper", flow: "agent" } }, "hire me a helper");
-    expect(hired.error).toBeUndefined();
+    const hire = { toolName: "hire", args: { id: "helper", flow: "agent" } };
+    const refused = await ask(lab, hire, "hire me a helper");
+    expect(refused.suspension.message).toContain('"helper"');
+    expect(await roster(lab)).toEqual([]);
+    await answer(lab, refused, "reject");
+    expect(await roster(lab)).toEqual([]);
+
+    const hired = await ask(lab, hire, "hire me a helper");
+    await answer(lab, hired, "approve");
     expect(await roster(lab)).toEqual(["helper"]);
 
     const call = { toolName: "fire", args: { id: "helper" } };
