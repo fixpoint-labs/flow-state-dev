@@ -78,6 +78,7 @@ export const codingTask = (fields: Partial<CodingBoardTask> & { id: string }): C
     pullRequests: [],
     runFlow: null,
     detail: null,
+    report: null,
     ...fields,
   };
   const seen = taskView({ ...task, board: "s1" }, task.asks);

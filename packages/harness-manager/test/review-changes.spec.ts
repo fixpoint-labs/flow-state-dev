@@ -41,6 +41,7 @@ import {
   harnessRunChangesView,
   HarnessRunChangesRefused,
   harnessTaskInputSchema,
+  MAX_ANSWER_CHARS,
   runOwnerClaimOrder,
   type HarnessJudgeVerdict,
 } from "../src";
@@ -93,7 +94,7 @@ const OWN_BRANCH = "teammates/its-own-name";
 /** The line a teammate puts first in `tracked.txt` on the upstream, while a `merges-base` run adds one last. */
 const TEAMMATE_LINE = "a teammate's line";
 
-function stubHarness(script: Step[], seen: SeenStep[], upstream: string) {
+function stubHarness(script: Step[], seen: SeenStep[], upstream: string, finalMessage = "done") {
   return (feeds: HarnessFeeds): HarnessBlock =>
     handler({
       name: "stub-harness",
@@ -148,7 +149,7 @@ function stubHarness(script: Step[], seen: SeenStep[], upstream: string) {
           url: null,
           dispatchedAt: Date.now(),
           outcome: "finished" as const,
-          finalMessage: "done",
+          finalMessage,
           usage: null,
           cost: null,
         };
@@ -175,6 +176,8 @@ function host(options: {
   awaitPullRequests?: boolean;
   /** `origin` is a bare repository on disk that `main` tracks, so a teammate can move the base on. */
   upstream?: boolean;
+  /** What every run ends with; "done" when unset. */
+  finalMessage?: string;
 }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-review-"));
   dirs.push(dir);
@@ -213,7 +216,7 @@ function host(options: {
         : localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000, pullRequestRepo: () => "github.com/acme/widgets" }),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
-    harness: stubHarness(options.script, seen, remote),
+    harness: stubHarness(options.script, seen, remote, options.finalMessage),
     ...(options.reviewChanges === false ? {} : { reviewChanges: true }),
     ...(options.landAttempts === undefined ? {} : { landAttempts: options.landAttempts }),
     ...(options.awaitPullRequests === true ? { awaitPullRequests: true } : {}),
@@ -459,6 +462,8 @@ describe("a coding run that made changes waits for a person's review", () => {
         // What was asked, the run's own summary, and what it changed (FIX-2782): no pull request, and the round is the whole branch.
         goal: "the feature",
         answer: "done",
+        // The answer has none of the report's headings, so it has no report: a card shows it whole.
+        report: null,
         pullRequests: [],
         // Nothing open from the branch, so a `pull-request` accept opens one.
         openPullRequest: null,
@@ -474,6 +479,38 @@ describe("a coding run that made changes waits for a person's review", () => {
       expect(held.attempts).toBe(1);
       expect(h.seen).toHaveLength(1);
       expect(existsSync(`${h.seen[0]!.cwd}.lock`)).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // FIX-3019.
+  it("keeps a long final message's report on the review and the output, so a card can still read it", async () => {
+    // The report sits at the end of a message past the answer's cap: a cut that kept the head would lose it.
+    const report = "## What changed\nThe flag is renamed.\n\n## Checks\n- passed: pnpm test — 12 passing\n- not done: browser check — no browser here\n\n## Worth knowing\n- The old flag still reads.";
+    const finalMessage = `I renamed the flag.\n\n${"Working through the call sites one by one.\n".repeat(300)}\n${report}`;
+    expect(finalMessage.length).toBeGreaterThan(MAX_ANSWER_CHARS);
+    const h = host({ script: ["commits"], finalMessage });
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const data = await h.reviewData(held);
+      expect((data!.answer as string).length).toBeLessThanOrEqual(MAX_ANSWER_CHARS);
+      expect(data!.answer).toMatch(/^I renamed the flag\./);
+      expect(reviewDetail(data)!.report).toEqual({
+        lead: expect.stringMatching(/^I renamed the flag\.[\s\S]*left out to fit/),
+        changed: "The flag is renamed.",
+        checks: [
+          { status: "passed", text: "pnpm test — 12 passing" },
+          { status: "not done", text: "browser check — no browser here" },
+        ],
+        notes: ["The old flag still reads."],
+        extra: [],
+      });
+      // The output keeps the same cut answer, the one the judge and the Inbox read.
+      await h.answer({ verdict: "accepted" });
+      const done = await h.until((t) => t.status === "completed", "the accept to complete it");
+      expect((done.output as { answer: string }).answer).toBe(data!.answer);
     } finally {
       await h.dispose();
     }
