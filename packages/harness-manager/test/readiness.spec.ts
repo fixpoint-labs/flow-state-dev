@@ -91,6 +91,22 @@ describe("harnessReadiness — the kept read", () => {
     expect(slow).toMatchObject({ ready: false, unanswered: true, reason: "The check did not answer within 0.02 s", remedy: null });
   });
 
+  it("keeps what each ready harness signs in with, and the signed-in account, unknown as null", async () => {
+    const readiness = harnessReadiness({
+      claude: { check: scripted([{ ready: true, credential: "login", account: "me@example.com" }]).check },
+      codex: { check: scripted([{ ready: true, credential: "api-key" }]).check },
+      cursor: { check: scripted([READY]).check },
+      other: { check: scripted([SIGNED_OUT]).check },
+    });
+    const kept = (await readiness.read()).map(({ harness, credential, account }) => ({ harness, credential, account }));
+    expect(kept).toEqual([
+      { harness: "claude", credential: "login", account: "me@example.com" },
+      { harness: "codex", credential: "api-key", account: null },
+      { harness: "cursor", credential: null, account: null },
+      { harness: "other", credential: null, account: null },
+    ]);
+  });
+
   it("refuses an empty host: there is nothing to read", () => {
     expect(() => harnessReadiness({})).toThrow(/no harness/);
   });
@@ -170,10 +186,10 @@ describe("harnessReadinessView — read by scope, with no session", () => {
   };
   const callers = { alice: "org-a", bob: "org-a", carol: "org-b" } as const;
 
-  function host(readiness: HarnessReadinessRead) {
+  function host(readiness: HarnessReadinessRead, viewOptions?: Parameters<typeof harnessReadinessView>[1]) {
     const flow = defineFlow({
       kind: "harness-readiness",
-      views: { readiness: harnessReadinessView(readiness) },
+      views: { readiness: harnessReadinessView(readiness, viewOptions) },
       authentication: { resolvePrincipal: signIn },
     } as never)();
     const registry = createFlowRegistry();
@@ -218,6 +234,25 @@ describe("harnessReadinessView — read by scope, with no session", () => {
 
     // No reader had a session found or made for it.
     expect(await stores.session.list({})).toEqual([]);
+  });
+
+  const SIGNED_IN_AS: HarnessReadiness = { ready: true, credential: "login", account: "owner@example.com" };
+
+  it("gives every caller the credential kind but never the machine owner's account, by default", async () => {
+    const readiness = harnessReadiness({ claude: { check: scripted([SIGNED_IN_AS]).check } });
+    const { clientOf } = host(readiness);
+    for (const user of ["alice", "carol"] as const) {
+      const [entry] = (await clientOf(user).view(harnessReadinessViewRef("harness-readiness"), {})).value;
+      expect(entry).toMatchObject({ credential: "login", account: null });
+    }
+    // The in-process read still has it, for the host's own use.
+    expect((await readiness.read())[0]!.account).toBe("owner@example.com");
+  });
+
+  it("gives the account when the host opts in with exposeAccount (a single-user host)", async () => {
+    const { clientOf } = host(harnessReadiness({ claude: { check: scripted([SIGNED_IN_AS]).check } }), { exposeAccount: true });
+    const [entry] = (await clientOf("alice").view(harnessReadinessViewRef("harness-readiness"), {})).value;
+    expect(entry).toMatchObject({ credential: "login", account: "owner@example.com" });
   });
 
   it("refuses a caller the flow doesn't sign in, and runs no check for them", async () => {

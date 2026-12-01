@@ -17,6 +17,7 @@
 import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
 import { claudeCodeAgent } from "./agent";
+import type { ClaudeCodeAuthPreference } from "./auth-preference";
 import { CLAUDE_CODE_PASS } from "./env-pass";
 import { listClaudeCodeModels } from "./model-list";
 import { readClaudeCodeUsage } from "./usage";
@@ -54,6 +55,11 @@ export interface ClaudeCodeHarnessOptions {
    * `Skill` is pre-approved but those snippets should stay fenced off from Bash.
    */
   disableSkillShellExecution?: boolean;
+  /**
+   * The host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an
+   * explicit value in the server's environment always wins. Default `api-key`.
+   */
+  defaultAuth?: ClaudeCodeAuthPreference;
   // FIX-2997.
   /**
    * The value's own level: every run is narrowed to at most it, whatever its
@@ -75,6 +81,8 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
   const plan = options.plan === true;
   const allowedTools = [...new Set([...DEFAULT_ALLOWED_TOOLS, ...(options.extraAllowedTools ?? [])])];
   const env = () => ({ ...harnessEnv({ pass: CLAUDE_CODE_PASS }), ...options.extraEnv });
+  // Every Claude Code process the value starts (run, readiness, models) signs in under one preference.
+  const auth = options.defaultAuth === undefined ? {} : { defaultAuth: options.defaultAuth };
   const own = options.access;
   return {
     id: plan ? "claude-code-plan" : "claude-code",
@@ -86,6 +94,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
         ...(own === undefined ? {} : { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }),
         env: env(),
+        ...auth,
         detached: true,
         recordWork: true,
         allowedTools,
@@ -96,9 +105,9 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
           ...(options.disableSkillShellExecution === true ? { disableSkillShellExecution: true } : {}),
         },
       }),
-    readiness: (check) => checkClaudeCodeReadiness({ env: env(), ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
+    readiness: (check) => checkClaudeCodeReadiness({ env: env(), ...auth, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CLAUDE_CODE_PASS,
     usage: (read) => readClaudeCodeUsage({ env: env(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),
-    models: () => listClaudeCodeModels({ env: env() }),
+    models: () => listClaudeCodeModels({ env: env(), ...auth }),
   };
 }

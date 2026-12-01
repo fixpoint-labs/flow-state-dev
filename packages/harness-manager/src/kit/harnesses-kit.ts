@@ -44,6 +44,12 @@ export { HARNESSES_FLOW };
 export type HarnessesConfig = CoderFlowOptions & {
   /** Check every harness at start and log the rows as a table, never awaited: a missing sign-in never stops the app. Default false. */
   logReadiness?: boolean;
+  /**
+   * Give the `readiness` view's callers who each harness is signed in as (an
+   * email or plan). Default false, since every user of the app reads that
+   * view; turn it on only where the one user is the machine's owner.
+   */
+  exposeAccount?: boolean;
 };
 
 const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = z
@@ -99,6 +105,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
       .strict()
       .optional(),
     logReadiness: z.boolean().optional(),
+    exposeAccount: z.boolean().optional(),
   })
   .strict() as unknown as z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig>;
 
@@ -154,7 +161,7 @@ export const harnesses = defineKit({
             actions: {},
             description: "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it, so it has no sessions.",
             views: {
-              readiness: harnessReadinessView(readiness),
+              readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
               [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
             },
           })({ id: HARNESSES_FLOW }),
