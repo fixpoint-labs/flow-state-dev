@@ -1,0 +1,28 @@
+<svg viewBox="0 0 900 300" role="img" aria-label="Who owns what. ER-1 review surface roles: owned by this epic, consumed by every child. ER-2 one review reader: owned by FIX-3028, done, consumed by the loose ends. ER-3 shared UI shrinks app code: every child. ER-4 no operator action trusts caller input: owned by FIX-2882, checked by the closure. ER-5 Teammates-run PRs follow the same rules: every child. ER-6 Linear Done on merge: this epic." xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A; --gone:#DE8A84; } }
+    .bg { fill:var(--surface); } .box { fill:var(--surface-2); stroke:var(--rule); }
+    .new { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .done { fill:var(--code-soft); stroke:var(--code); }
+    .t { font:600 14px system-ui, sans-serif; fill:var(--ink); } .s { font:12px system-ui, sans-serif; fill:var(--ink-2); }
+    .h { font:700 15px system-ui, sans-serif; fill:var(--ink); } .ln { stroke:var(--ink-2); stroke-width:1.4; fill:none; }
+    .own { fill:var(--accent); } .use { fill:none; stroke:var(--ink-2); stroke-width:1.4; }
+  </style>
+  <rect class="bg" width="900" height="300"/>
+  <text class="s" x="330" y="30">Epic</text><text class="s" x="410" y="30">FIX-2882</text><text class="s" x="490" y="30">FIX-3032/33</text><text class="s" x="675" y="30">Loose ends</text><text class="s" x="775" y="30">Closure</text>
+  <text class="t" x="24" y="64">ER-1 Surface roles fixed</text>
+  <circle class="own" cx="345" cy="60" r="7"/><circle class="use" cx="435" cy="60" r="7"/><circle class="use" cx="525" cy="60" r="7"/><circle class="use" cx="705" cy="60" r="7"/><circle class="use" cx="795" cy="60" r="7"/>
+  <text class="t" x="24" y="104">ER-2 One review reader</text>
+  <text class="s" x="330" y="104">FIX-3028</text><circle class="use" cx="705" cy="100" r="7"/>
+  <text class="t" x="24" y="144">ER-3 Shared UI shrinks apps</text>
+  <circle class="own" cx="435" cy="140" r="7"/><circle class="own" cx="525" cy="140" r="7"/><circle class="own" cx="705" cy="140" r="7"/>
+  <text class="t" x="24" y="184">ER-4 Operator not from input</text>
+  <circle class="own" cx="435" cy="180" r="7"/><circle class="use" cx="795" cy="180" r="7"/>
+  <text class="t" x="24" y="224">ER-5 Run-made PRs, same rules</text>
+  <circle class="own" cx="435" cy="220" r="7"/><circle class="own" cx="525" cy="220" r="7"/><circle class="own" cx="705" cy="220" r="7"/>
+  <text class="t" x="24" y="264">ER-6 Done in Linear on merge</text>
+  <circle class="own" cx="345" cy="260" r="7"/>
+  <circle class="own" cx="560" cy="288" r="5"/><text class="s" x="572" y="292">decides or builds</text><circle class="use" cx="700" cy="288" r="5"/><text class="s" x="712" y="292">consumes or checks</text>
+</svg>
