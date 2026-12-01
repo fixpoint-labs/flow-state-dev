@@ -61,6 +61,14 @@ describe("a teammate's finished task's popup", () => {
     expect(within(popup).queryByRole("region", { name: "Result" })).toBeNull();
   });
 
+  it("draws a teammate's answer with a run report's headings as its own Markdown, nothing read as a check", async () => {
+    // The board reads a report from any named task's answer; only a coding task's is a run's report.
+    const { popup } = openTask(doneRow("## What changed\nRead the docs.\n\n## Checks\n- passed: pnpm test"));
+    const box = await within(popup).findByRole("region", { name: "Result" });
+    await waitFor(() => expect(box.textContent).toContain("passed: pnpm test"));
+    expect(box.querySelector("[data-check]")).toBeNull();
+  });
+
   it("control: a task still running says nothing about a result yet", async () => {
     const { popup } = openTask(doneRow(null, { status: "in_progress" }));
     await within(popup).findByText("Not started yet.");
@@ -104,15 +112,48 @@ describe("a task's popup before its own read answers", () => {
   });
 });
 
-describe("a finished task's popup shows its result once", () => {
-  // The run's last message is the answer the board stored: the Result box shows it, so the feed doesn't again.
-  const PLAN = "## Plan: keeping PR state from going stale\n\nPoll the pull requests every minute.";
+describe("a finished coding task's result", () => {
+  const ANSWER = "## What changed\nFixed the typo.\n\n## Checks\n- passed: pnpm test — 12 tests passed";
+  const checks = [{ command: "pnpm typecheck", exitCode: 0, timedOut: false, skipped: false, durationMs: 1200, tail: "" }];
+  /** The run's review stop as its session keeps it, in request `stoppedIn`. */
+  const stop = (stoppedIn: string) => ({ id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "completed", requestId: stoppedIn, itemIndex: 0, ts: 1, data: { branch: "b", commits: 1, subjects: ["fix"], judge: null, checks } });
+  const open = (stoppedIn: string) => {
+    const task = doneRow(ANSWER, { assignee: "coder", run: { sessionId: "run_c", requestId: "q_run", attempt: 1, startedAt: 1 } });
+    const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [stop(stoppedIn)] } });
+    render(
+      <TestProvider client={server.client}>
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} coders={[]} onClose={() => {}} />
+      </TestProvider>,
+    );
+    return screen.getByRole("dialog");
+  };
+
+  /** Each check line of the Result's report: its words, and whether the harness ran it. */
+  const checkLines = (box: HTMLElement) => [...box.querySelectorAll("[data-check]")].map((line) => [line.querySelector("code")?.textContent ?? line.querySelector("p")?.textContent, line.hasAttribute("data-recorded")]);
+
+  it("draws the checks the harness recorded on its run in its report, before the run's own", async () => {
+    const box = await within(open("q_run")).findByRole("region", { name: "Result" });
+    await waitFor(() => expect(checkLines(box)).toEqual([["pnpm typecheck", true], ["pnpm test", false]]));
+  });
+
+  it("control: never a stop from another of the task's runs", async () => {
+    const box = await within(open("q_earlier")).findByRole("region", { name: "Result" });
+    await waitFor(() => expect(box.querySelectorAll("[data-check]")).toHaveLength(1));
+    expect(box.querySelector("[data-recorded]")).toBeNull();
+  });
+});
+
+describe("a finished task's popup shows its result once, first", () => {
+  // The run's last message is the answer the board stored: the Result on top shows it, so the steps leave it out.
+  // Which message is left out is read by position in the task's own items, never by matching its text.
+  // Long enough that a cut copy is still read as this answer: a short answer must equal the message.
+  const PLAN = "## Plan: keeping PR state from going stale\n\nPoll the pull requests every minute, and mark a pull request stale after an hour.";
   const ran = (finalText: string) => [
     { id: "m1", type: "message", role: "assistant", status: "completed", requestId: "q_run", content: [{ type: "output_text", text: "Looking at the PR tab first." }] },
     { id: "m2", type: "message", role: "assistant", status: "completed", requestId: "q_run", content: [{ type: "output_text", text: finalText }] },
   ];
-  const openRun = (finalText: string) => {
-    const task = doneRow(PLAN, { run: { sessionId: "run_r", requestId: "q_run", attempt: 1, startedAt: 1 } });
+  const openRun = (finalText: string, fields: Partial<CodingBoardTask> = {}) => {
+    const task = doneRow(PLAN, { run: { sessionId: "run_r", requestId: "q_run", attempt: 1, startedAt: 1 }, ...fields });
     const server = stubServer({ board: { wks_cos: [task] }, items: { run_r: ran(finalText) } });
     render(
       <TestProvider client={server.client}>
@@ -123,17 +164,24 @@ describe("a finished task's popup shows its result once", () => {
   };
   const count = (popup: HTMLElement, text: string) => popup.textContent!.split(text).length - 1;
 
-  it("drops the run's final message when it says what the Result box says, whitespace aside", async () => {
-    const popup = openRun(`\n${PLAN.replace("\n\n", "\n\n\n")}  `);
-    await within(popup).findByText("Looking at the PR tab first.");
-    await within(popup).findByRole("region", { name: "Result" });
-    expect(count(popup, "Poll the pull requests every minute.")).toBe(1);
+  it("draws the Result above the steps, and the run's final message only there", async () => {
+    const popup = openRun(PLAN);
+    const step = await within(popup).findByText("Looking at the PR tab first.");
+    const result = await within(popup).findByRole("region", { name: "Result" });
+    expect(count(popup, "Poll the pull requests every minute,")).toBe(1);
+    expect(result.compareDocumentPosition(step) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("control: keeps a final message that says something else", async () => {
-    const popup = openRun("Done. One more thing: the tab also needs a refresh button.");
-    await within(popup).findByText("Done. One more thing: the tab also needs a refresh button.");
+  it("leaves out the final message by its place, so a stored answer cut or reworded can't bring it back", async () => {
+    const popup = openRun(`${PLAN}\n\nAnd one line the stored answer lost.`);
+    await within(popup).findByText("Looking at the PR tab first.");
     await within(popup).findByRole("region", { name: "Result" });
-    expect(count(popup, "Poll the pull requests every minute.")).toBe(1);
+    expect(popup.textContent).not.toContain("And one line the stored answer lost.");
+  });
+
+  it("control: a running task keeps its last message among its steps, with no Result yet", async () => {
+    const popup = openRun("Still checking the tab.", { status: "in_progress", detail: { answer: null, answerCut: false } });
+    await within(popup).findByText("Still checking the tab.");
+    expect(within(popup).queryByRole("region", { name: "Result" })).toBeNull();
   });
 });

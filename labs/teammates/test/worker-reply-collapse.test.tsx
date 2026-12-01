@@ -60,8 +60,8 @@ describe("a finished task's line", () => {
   // What the board said of the ending: the line's `text`, never the worker's reply.
   const ENDING = 'Task "Plan the PR tab" (task_a77ed7ba463f48a38320) completed.';
   const REPLY = "## Plan\n\nPoll the pull requests every minute, and mark a stale row.";
-  const draw = () => {
-    const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", detail: { answer: REPLY, answerCut: false } })] } });
+  const draw = (reply = REPLY, harness: string | null = null) => {
+    const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", harness, detail: { answer: reply, answerCut: false } })] } });
     const opened: string[] = [];
     render(
       <TestProvider client={server.client}>
@@ -97,6 +97,23 @@ describe("a finished task's line", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide Writer's result" }));
     await waitFor(() => expect(line.getAttribute("data-state")).toBe("closed"));
     expect(line.querySelector('[data-part="body"]')).toBeNull();
+  });
+
+  // A run report's headings in a teammate's reply are its own Markdown; only a coding task's answer is a run's report.
+  const REPORTED = "## What changed\nRead the docs.\n\n## Checks\n- passed: pnpm test";
+  const unfold = async (harness: string | null) => {
+    const { line } = draw(REPORTED, harness);
+    fireEvent.click(screen.getByRole("button", { name: "Show Writer's result" }));
+    await waitFor(() => expect(line.querySelector('[data-part="body"]')?.textContent).toContain("pnpm test"));
+    return line;
+  };
+
+  it("draws a teammate's reply with a run report's headings as Markdown, nothing read as a check", async () => {
+    expect((await unfold(null)).querySelector("[data-check]")).toBeNull();
+  });
+
+  it("control: a coding task's same answer is drawn as its run's report", async () => {
+    expect((await unfold("claude-code")).querySelector("[data-check]")).not.toBeNull();
   });
 
   it("opens the task from its title, apart from the expand toggle", () => {

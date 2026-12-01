@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
 import { followsOfTask, routinesOfView, routinesView, type RosterEntry, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
-import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import {
   useAppClient,
   usePullRequestLinks,
@@ -17,7 +17,7 @@ import {
 import { harnessName } from "../lib/harness";
 import { runPatchReader } from "../lib/run-patch";
 import { settingOf, takesTasks } from "../lib/roster";
-import { plainLine, waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -35,10 +35,10 @@ import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
-import { Fold, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
+import { CompactReport, Fold, ReviewBody, ReviewFooter, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
-import { teammatesRenderers, textOf } from "./lines";
+import { teammatesRenderers } from "./lines";
 import { stepOf } from "./flow-state/conversation-lines";
 import { durationText, tokenTotal } from "./flow-state/spend";
 import { knownToolVerbs } from "./flow-state/tool-grouping";
@@ -71,21 +71,6 @@ function rerunTargets(task: Pick<CodingBoardTask, "assignee">, coders: readonly 
     const harness = settingOf(w, "harness");
     return takesTasks(w) && harness !== undefined && harness !== ownHarness ? [{ id: w.id, harness }] : [];
   });
-}
-
-/**
- * A run's lines without its last message when that message says what `answer`
- * says (whitespace aside): the popup's Result box shows the answer, labelled,
- * with its cut notice and Copy, so the feed doesn't draw it a second time. A
- * last message that says anything else stays, as does every line with no
- * answer to show.
- */
-function withoutEchoedAnswer(lines: readonly ItemLine[], answer: string | undefined): readonly ItemLine[] {
-  if (answer === undefined || answer.trim() === "") return lines;
-  const at = lines.map((line) => line.kind).lastIndexOf("assistant");
-  const last = lines[at];
-  if (last?.kind !== "assistant" || last.streaming === true) return lines;
-  return plainLine(textOf(last.item)) === plainLine(answer) ? lines.filter((_, i) => i !== at) : lines;
 }
 
 /** The line a task waiting on its pull request offers, while nothing tells it of a merge. */
@@ -165,7 +150,7 @@ export interface FollowUp {
 const followUpText = (task: CodingBoardTask) => `Follow up on "${task.title}": `;
 
 /** The open popup, live: it reads what it shows by itself, so it stays current while the work goes on. */
-export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing }: {
+export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing, onOpen }: {
   popup: Popup;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
@@ -177,10 +162,12 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, o
   onClose: () => void;
   /** A task popup's conversation holds no such task, once its tasks are read: a link to a task that is gone. */
   onMissing?: () => void;
+  /** Open another popup in this one's place: an earlier task of the same run, from its line. */
+  onOpen?: (next: Popup) => void;
 }) {
   return popup.kind === "task" ? (
     // Keyed by conversation: a switch never judges the task against the last conversation's rows.
-    <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={onClose} onMissing={onMissing} />
+    <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
   ) : (
     <MessagePopup popup={popup} nameOf={nameOf} lookOf={lookOf} onClose={onClose} />
   );
@@ -198,7 +185,7 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, o
  * changes, the ways to land the work and Done (`ReviewFooter`), and the review
  * itself leads the body (`ReviewBody`), the run's steps folded under it.
  */
-function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing }: {
+function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing, onOpen }: {
   popup: Extract<Popup, { kind: "task" }>;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
@@ -207,6 +194,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   followUp?: FollowUp;
   onClose: () => void;
   onMissing?: () => void;
+  onOpen?: (next: Popup) => void;
 }) {
   const actions = useTaskActions(popup.sessionId);
   // Docked beside the panel while the panel shows this task.
@@ -231,8 +219,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const loadPatch = useMemo(() => runPatchReader(client, task), [client, task?.id, task?.run?.sessionId, task?.runFlow]);
   // "Changes so far" open while the run works, kept here so it survives re-renders and opens the review's Files list.
   const [changesOpen, setChangesOpen] = useState(false);
-  // The run's last message is usually the answer itself: the Result box below shows it, so the feed doesn't twice.
-  const steps = useMemo(() => withoutEchoedAnswer(work.lines, task?.detail?.answer ?? undefined), [work.lines, task?.detail?.answer]);
+  // The task's own steps; the report shown on top, and each earlier round's, are left for their place (`useTaskWork`).
+  const steps = work.lines;
+  // The tasks before this one that ran in the same run session (a follow-up's), each one line opening its own popup.
+  // The board lists a conversation's tasks oldest first (`useTasks`), so the ones before it in the list came first.
+  const at = task === undefined ? -1 : (tasks?.indexOf(task) ?? -1);
+  const earlier = at <= 0 || task?.run?.sessionId === undefined ? [] : tasks!.slice(0, at).filter((t) => t.run?.sessionId === task.run!.sessionId);
   const to = task === undefined ? "" : workerOf(task);
   const coding = task !== undefined && isCoding(to);
   const line = task ? taskLine({ title: task.title, to }, coding, nameOf) : "Task";
@@ -262,6 +254,19 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const run = `${task?.id}:${task?.run?.sessionId}`;
   const decided = (answer: ReviewAnswer) => setGiven((all) => [...all, { id: `decision-${all.length}`, run, after: steps.length, text: decisionLine(answer) }]);
   const decisions = placeDecisions(given.filter((d) => d.run === run), steps.length);
+  // What sits between the steps: each verdict given here, and each earlier round's line, in order.
+  const marks = [
+    ...work.rounds.map((round) => ({ key: `round-${round.n}`, after: Math.min(round.after, steps.length), node: <RoundLine n={round.n} review={round.review} /> })),
+    ...decisions.map((d) => ({
+      key: d.id,
+      after: d.after,
+      node: (
+        <p data-step="decision" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+          {d.text}
+        </p>
+      ),
+    })),
+  ].sort((a, b) => a.after - b.after);
   const waiting = task === undefined ? undefined : waitsFor(task);
   const status = task === undefined ? undefined : taskStatus(task);
   // What waits on you is held below the feed, which opens on the latest step, so it can't scroll out of view.
@@ -281,6 +286,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const setWords = (text: string) => setDrafts((all) => ({ ...all, [popup.taskId]: text }));
   // A coding run's review leads the body; one it can't read leaves the foot with the hold's prompt.
   const review = task && waiting === "review" ? work.review : undefined;
+  // The checks the harness ran on this run: its last review stop's, only when that stop is the current run's, so a retry
+  // never shows the last attempt's: the request it stopped in is the run's.
+  const recordedChecks = task?.run?.requestId !== undefined && work.reviewRequest === task.run.requestId ? (work.review?.checks ?? null) : null;
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, including waits; the live line counts only its reply.
@@ -338,6 +346,32 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   );
   const feed = (
     <>
+      {/* The result comes first, once: the steps below hold how it got there. */}
+      {task && (answer || task.landed) ? (
+        // The left edge takes the task's colour from the lab's one reader of it; the words keep the body colour.
+        // The region is already named Result, so its visible heading is hidden from the accessibility tree.
+        <section
+          aria-label="Result"
+          data-step="result"
+          data-tone={taskPresentation(task).word}
+          className={cn("flex flex-col gap-3 rounded-lg border border-l-2 border-border border-l-current bg-card px-4 py-4 shadow-(--shadow-card)", taskPresentation(task).tone)}
+        >
+          <h3 aria-hidden className="font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">
+            Result
+          </h3>
+          <div data-result-answer className="flex flex-col gap-3 text-foreground">
+            {/* Only a coding task's answer is a run's report; a teammate's with the same headings is its own Markdown. */}
+            <CompactReport report={coding ? task.report : null} checks={coding ? recordedChecks : null} answer={answer} />
+            {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
+            {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
+          </div>
+        </section>
+      ) : task && status === "done" ? (
+        // Done with nothing written is not a plain success: say so, where the result would be.
+        <section aria-label="No result" data-step="no-result" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          {coding ? "The coding task" : nameOf(to)} finished without writing a result. Its steps below show what it did.
+        </section>
+      ) : null}
       {/* Whether anything checks the pull request it waits on, and when it last did; unsaid until the routines are read. */}
       {pullRequestOpen && follows !== undefined ? (
         <p data-step="pull-request-check" className="font-mono text-xs text-text-3">
@@ -362,6 +396,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
           <ErrorBody message={task.error} />
         </section>
       ) : null}
+      {earlier.map((t) => (
+        <EarlierTaskLine key={t.id} title={t.title} {...(onOpen ? { open: () => onOpen({ kind: "task", sessionId: popup.sessionId, taskId: t.id }) } : {})} />
+      ))}
       {steps.length === 0 ? <Steps lines={steps} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} empty={starting} /> : null}
       {/* What a coding run started on, from its task, once it has reported a line. */}
       {coding && harness !== undefined && steps.length > 0 ? (
@@ -369,44 +406,15 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
           Started on {harness}
         </div>
       ) : null}
-      {[...decisions, undefined].map((decision, i) => {
-        const shown = steps.slice(decisions[i - 1]?.after ?? 0, decision?.after);
+      {[...marks, undefined].map((mark, i) => {
+        const shown = steps.slice(marks[i - 1]?.after ?? 0, mark?.after);
         return (
-          <Fragment key={decision?.id ?? "latest"}>
+          <Fragment key={mark?.key ?? "latest"}>
             {shown.length === 0 ? null : <Steps lines={shown} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} empty="" />}
-            {decision === undefined ? null : (
-              <p data-step="decision" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">
-                {decision.text}
-              </p>
-            )}
+            {mark?.node ?? null}
           </Fragment>
         );
       })}
-      {/* The run's result is its last entry. */}
-      {task && (answer || task.landed) ? (
-        // The left edge takes the task's colour from the lab's one reader of it; the words keep the body colour.
-        // The region is already named Result, so its visible heading is hidden from the accessibility tree.
-        <section
-          aria-label="Result"
-          data-step="result"
-          data-tone={taskPresentation(task).word}
-          className={cn("flex flex-col gap-3 rounded-lg border border-l-2 border-border border-l-current bg-card px-4 py-4 shadow-(--shadow-card)", taskPresentation(task).tone)}
-        >
-          <h3 aria-hidden className="font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">
-            Result
-          </h3>
-          <div data-result-answer className="flex flex-col gap-3 text-foreground">
-            {answer ? <RunAnswer answer={answer} report={coding} /> : null}
-            {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
-            {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
-          </div>
-        </section>
-      ) : task && status === "done" ? (
-        // Done with nothing written is not a plain success: say so, where the result would be.
-        <section aria-label="No result" data-step="no-result" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
-          {coding ? "The coding task" : nameOf(to)} finished without writing a result. Its steps below show what it did.
-        </section>
-      ) : null}
       {/* The live line ends the feed while it runs: until its first step, the line above says it is starting; a task waiting on you isn't working. */}
       {task && status === "running" && holdOf(task) === undefined && !pullRequestOpen && task.run?.sessionId !== undefined && steps.length > 0 ? (
         <StreamingIndicator message={workingStatus({ ...work.working, note: task.statusNote })} since={work.replyStartedAt} />
@@ -583,6 +591,44 @@ function ReviewLead({ children }: { children: ReactNode }) {
   return <div ref={lead}>{children}</div>;
 }
 
+/** A line's look: one line in a card, the same as a fold's. */
+const LINE = "flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-base text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+/** An earlier round of the run, one line that unfolds in place to that round's report, compact, read from its review stop. */
+function RoundLine({ n, review }: { n: number; review: ReviewDetail }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label={`Round ${n} report`} data-round={n} className="rounded-lg border border-border bg-card">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={LINE}>
+        <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+        Round {n} report
+      </button>
+      {open ? (
+        <div className="border-t border-border px-3.5 py-3">
+          <CompactReport report={review.report} checks={review.checks} answer={review.answer} />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** An earlier task of the same run, one line that opens that task's own popup, so its steps are never drawn twice. */
+function EarlierTaskLine({ title, open }: { title: string; open?: () => void }) {
+  const words = `Earlier in this run: ${title}`;
+  return (
+    <div data-earlier-task className="rounded-lg border border-border bg-card">
+      {open === undefined ? (
+        <p className={LINE}>{words}</p>
+      ) : (
+        <button type="button" onClick={open} className={LINE}>
+          <ArrowUpRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate">{words}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** How many file chips show before the rest fold into "+N more". */
 const CHIPS_SHOWN = 8;
 
@@ -691,12 +737,16 @@ function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task:
   };
   return (
     // A normal card: the highlighter is only its small pill.
-    <section aria-label="Waiting on you" data-step="question" className="rounded-lg border border-border bg-card px-3.5 py-3 text-sm shadow-(--shadow-card)">
+    <section aria-label="Waiting on you" data-step="question" className="rounded-lg border border-border bg-card px-3.5 py-3 text-base shadow-(--shadow-card)">
       <div className="flex items-center gap-2 font-semibold">
         <span className="rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground">Needs you</span>
         Waiting on you
       </div>
-      {hold?.ask.prompt ? <MarkdownText className="mt-0.5" text={hold.ask.prompt} /> : null}
+      {hold?.ask.prompt ? (
+        <div className="mt-0.5">
+          <MarkdownText compact text={hold.ask.prompt} />
+        </div>
+      ) : null}
       {unanswerable !== null ? (
         <p className="mt-1.5 text-xs text-muted-foreground">{unanswerable}</p>
       ) : (

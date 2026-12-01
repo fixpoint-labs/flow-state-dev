@@ -54,8 +54,8 @@ function verdictOf(posted: Posted): Record<string, unknown> | undefined {
   return find(posted.body);
 }
 
-/** Lead's conversation with one coding task that waits on you for `kind`; answering clears the board's hold, as the board does. */
-function leadWith(kind: "question" | "review") {
+/** Lead's conversation with one coding task that waits on you for `kind`, its run session holding `items`; answering clears the board's hold, as the board does. */
+function leadWith(kind: "question" | "review", items: unknown[] = []) {
   const set = (fields: Partial<CodingBoardTask>) => (server.board[BOARD]![0] = { ...server.board[BOARD]![0]!, ...fields });
   const server = stubServer({
     board: {
@@ -71,6 +71,7 @@ function leadWith(kind: "question" | "review") {
         }),
       ],
     },
+    items: { "run-1": items },
     answer: (posted) => {
       if (posted.path.endsWith("/actions/updateTask_tasks") || (posted.path === "/api/flows/coder/requests/q1/answer" && verdictOf(posted) !== undefined)) set({ asks: [] });
       return { ok: true };
@@ -130,6 +131,23 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "revise", words: "Keep hires waiting for my OK." });
     await waitFor(() => expect(panelWaits()).toBe(false));
     expect(within(conversation()).getByRole("region", { name: "Asks you" }).textContent).toContain("You answered: Asked for changes: Keep hires waiting for my OK.");
+  });
+
+  // FIX-3019.
+  it("leads a review with what it needs from you, then the run's report, compact, read from its review stop: never the hold's prompt", async () => {
+    const answer = "Lets the lead hire.\n\n## What changed\nThe lead can hire a teammate.\n\n## Checks\n- passed: pnpm test — 12 tests passed";
+    // The run's review stop, as its session keeps it: harness-manager's `reviewDetail` reads it, its report included.
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer } };
+    leadWith("review", [stop]);
+    const asked = await card();
+    expect(asked.querySelector("[data-hold-headline]")?.textContent).toBe("Review the run's changes");
+    await waitFor(() => expect(asked.querySelector("[data-run-report]")?.getAttribute("data-run-report")).toBe("compact"), { timeout: 3000 });
+    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks"]);
+    expect(asked.textContent).toContain("The lead can hire a teammate.");
+    // The prompt is the Inbox's: none of its joined text is drawn here.
+    expect(asked.textContent).not.toContain("Asked: ");
+    expect(asked.textContent).not.toContain("2 commits on");
+    expect(asked.textContent).not.toContain("## ");
   });
 
   // Accepting picks where the work lands, which the popup's review lays out: the card leads there.

@@ -11,10 +11,10 @@
  * the note; a Done hidden in a menu, or missing in a state of the review.
  */
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ReviewDetail } from "@flow-state-dev/harness-manager/browser";
+import { runReport, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkLines, detailParts, landHint, ReviewBody, ReviewFooter, RunAnswer, verdictOf, wholeReport } from "../src/components/TaskReview";
+import { CompactReport, landHint, ReviewBody, ReviewFooter, verdictOf } from "../src/components/TaskReview";
 import type { ReviewAnswer } from "../src/components/flow-state/review-hold";
 
 afterEach(cleanup);
@@ -43,6 +43,8 @@ const review = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   landAttempts: [],
   goal: "Add a day break to the conversation lists.",
   answer: ANSWER,
+  // As harness-manager's `reviewDetail` reads it: the app never parses the answer.
+  report: runReport(ANSWER),
   pullRequests: [],
   round: null,
   files: [{ path: "labs/teammates/src/lib/days.ts", added: 40, removed: 0 }],
@@ -64,13 +66,13 @@ describe("the review's body", () => {
     expect(screen.getByRole("region", { name: "What changed" }).textContent).not.toContain("## Checks");
   });
 
-  it("lists the project's checks, marked as the project's, then the run's, each with how it ended", () => {
+  it("lists the checks the harness ran, marked as recorded, then the run's, each with how it ended", () => {
     render(<ReviewBody review={review()} onDraft={() => {}} />);
     const checks = screen.getByRole("region", { name: "Checks" });
     const lines = [...checks.querySelectorAll("[data-check]")];
     expect(lines.map((l) => l.getAttribute("data-check"))).toEqual(["passed", "passed", "pre-existing", "not done"]);
-    expect(lines[0]!.getAttribute("data-project")).toBe("true");
-    expect(lines[0]!.textContent).toMatch(/Project check · exit 0 · 4\.2s/);
+    expect(lines[0]!.getAttribute("data-recorded")).toBe("true");
+    expect(lines[0]!.textContent).toMatch(/Project check · passed · 4\.2s/);
     expect(lines[2]!.textContent).toMatch(/Pre-existing$/);
   });
 
@@ -91,11 +93,20 @@ describe("the review's body", () => {
     expect(screen.queryByRole("button", { name: "Create follow-up" })).toBeNull();
   });
 
-  it("shows an answer without the report's headings whole, as What changed, and no run checks", () => {
-    render(<ReviewBody review={review({ answer: "Fixed the typo in README.md." })} />);
+  it("shows an answer without the report's headings whole, as What changed, with only the checks the harness ran", () => {
+    render(<ReviewBody review={review({ answer: "Fixed the typo in README.md.", report: null })} />);
     expect(screen.getByRole("region", { name: "What changed" }).textContent).toContain("Fixed the typo in README.md.");
     expect(screen.queryByRole("region", { name: "Worth knowing" })).toBeNull();
-    expect(checkLines(review({ answer: "Fixed the typo." }), null)).toHaveLength(1);
+    expect([...screen.getByRole("region", { name: "Checks" }).querySelectorAll("[data-check]")].map((l) => l.getAttribute("data-recorded"))).toEqual(["true"]);
+  });
+
+  it("draws the report it is handed, never the answer's own Markdown: a lead and a Next steps the run wrote show too", () => {
+    const answer = `Fixed the build.\n\n${ANSWER}\n\n## Next steps\nRestart the dev server.`;
+    const { container } = render(<ReviewBody review={review({ answer, report: runReport(answer) })} />);
+    const parts = [...container.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"));
+    expect(parts).toEqual(["lead", "changed", "checks", "notes", "extra"]);
+    expect(container.textContent).toContain("Restart the dev server.");
+    expect(container.textContent).not.toContain("## ");
   });
 
   it("says which range a round's files and commits count, and the commits add up to the branch's", () => {
@@ -108,7 +119,7 @@ describe("the review's body", () => {
 });
 
 describe("the verdict", () => {
-  const line = (state: "passed" | "failed" | "not done") => ({ state, title: "x", detail: null, project: false });
+  const line = (state: "passed" | "failed" | "not done") => ({ state, title: "x", detail: null, recorded: false });
   it("is plain Done only when nothing failed and nothing was left unchecked", () => {
     const judge = { verdict: "done", confidence: 0.9, reason: "Meets the goal." };
     expect(verdictOf({ judge }, [line("passed")])).toMatchObject({ headline: "Done", tone: "success" });
@@ -310,40 +321,47 @@ describe("the review's foot, state by state", () => {
   });
 });
 
-describe("an answer drawn as report sections", () => {
-  it("only when the report is all of it, so no text outside its sections is lost", () => {
-    expect(wholeReport("## What changed\nFixed it.\n\n## Checks\n- passed: pnpm test")?.changed).toBe("Fixed it.");
-    // Another heading, prose before the first one, or no heading: the answer shows whole instead.
-    expect(wholeReport("## Checks\n- passed: tests\n## Next steps\nRestart the server")).toBeNull();
-    expect(wholeReport("Opened the PR.\n\n## Checks\n- passed: tests")).toBeNull();
-    expect(wholeReport("Fixed the typo in README.md, line 1.")).toBeNull();
-    expect(wholeReport(null)).toBeNull();
-    expect(wholeReport("## Checks ##\n- passed: tests")?.checks).toHaveLength(1);
-    // A long line that is nearly a heading reads in linear time.
-    const started = performance.now();
-    expect(wholeReport(`## ${" ".repeat(50_000)}x${" ".repeat(50_000)}#`)).toBeNull();
-    expect(wholeReport(`## ${"#".repeat(100_000)}x`)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(200);
-  });
-});
+describe("a run's report in a card", () => {
+  const LONG = [
+    "Done. The answer cards now read as cards.",
+    "",
+    "## What changed",
+    "Compacts the run's answer.",
+    "",
+    "## Checks",
+    "- passed: pnpm test in labs/teammates — 478 tests passed",
+    "- not done: visual check — no browser opened",
+    "",
+    "## Worth knowing",
+    "- `days.ts` is duplicated in both apps.",
+    "",
+    "## Next steps",
+    "Restart the dev server.",
+  ].join("\n");
 
-describe("a check's detail", () => {
-  it("sets its leading \"·\" facts apart from the prose, without splitting at a dot inside a fact", () => {
-    expect(detailParts("vitest · labs/x · 4.2s. Extra sentence.")).toEqual({ facts: "vitest · labs/x · 4.2s", prose: "Extra sentence." });
-    expect(detailParts("pnpm · v1.2.3 · no errors")).toEqual({ facts: "pnpm · v1.2.3 · no errors", prose: null });
-    expect(detailParts("Not done. The tests cover grouping only.")).toEqual({ facts: null, prose: "Not done. The tests cover grouping only." });
+  it("is the report compact, in the answer's order, the checks the harness ran first, with no document heading", () => {
+    const recorded = [{ command: "pnpm typecheck", exitCode: 1, timedOut: false, skipped: false, durationMs: 3100, tail: "error TS2322" }];
+    const { container } = render(<CompactReport report={runReport(LONG)} checks={recorded} answer={LONG} />);
+    expect(container.querySelector("[data-run-report]")?.getAttribute("data-run-report")).toBe("compact");
+    expect([...container.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks", "notes", "extra"]);
+    expect([...container.querySelectorAll("[data-check]")].map((l) => [l.getAttribute("data-check"), l.hasAttribute("data-recorded")])).toEqual([
+      ["failed", true],
+      ["passed", false],
+      ["not done", false],
+    ]);
+    // Compact: no next steps, and a failed check's output stays folded.
+    expect(container.querySelector("button[aria-label='Create follow-up']")).toBeNull();
+    expect(container.textContent).not.toContain("error TS2322");
+    expect(container.querySelector("h1, h2")).toBeNull();
+    expect(container.textContent).not.toContain("## ");
   });
-});
 
-describe("a task's answer outside a review", () => {
-  const REPORT = "## What changed\nFixed it.\n\n## Checks\n- passed: pnpm test";
-  it("is a coding run's report, in sections, only for a coding task", () => {
-    const { container, unmount } = render(<RunAnswer answer={REPORT} report />);
-    expect(container.querySelector('[aria-label="Checks"]')).not.toBeNull();
+  it("is the answer as compact Markdown when harness-manager read no report from it, and nothing for neither", () => {
+    const { container, unmount } = render(<CompactReport report={null} answer={"Fixed **two** things:\n\n# Done\n\n- one\n- two"} />);
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(container.querySelector("[data-run-report]")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
     unmount();
-    // A teammate's answer with the same headings is its own Markdown: drawn whole, nothing read as a check.
-    const teammate = render(<RunAnswer answer={REPORT} report={false} />);
-    expect(teammate.container.querySelector('[aria-label="Checks"]')).toBeNull();
-    expect(teammate.container.textContent).toContain("passed: pnpm test");
+    expect(render(<CompactReport report={null} answer={null} />).container.textContent).toBe("");
   });
 });

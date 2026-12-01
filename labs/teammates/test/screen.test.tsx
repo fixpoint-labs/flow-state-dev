@@ -481,7 +481,7 @@ describe("the teammates screen", () => {
     for (const coder of ["Claude Code", "Codex", "Cursor"]) expect(workers().querySelector(`[data-worker="${coder}"]`), coder).toBeNull();
   });
 
-  it("shows a coding run as plain steps, the same on every harness: what it said as text, the result last, and no bare tool name", async () => {
+  it("shows a coding run as plain steps, the same on every harness: what it said as text, the result first, and no bare tool name", async () => {
     // Each harness reports its own tools (Claude Code's Bash and Edit, Codex's command_execution and file_change, Cursor's shell and edit).
     const BARE = /^(Bash|Read|Edit|Write|command_execution|file_change|shell|read|edit)$/;
     const HARNESSES = [
@@ -509,8 +509,8 @@ describe("the teammates screen", () => {
 
       const body = popup.querySelector("[data-step=result]")!.parentElement!;
       const kinds = [...body.querySelectorAll(":scope > [data-step], :scope > [data-entry]")].map((el) => el.getAttribute("data-step") ?? el.getAttribute("data-entry"));
-      // The harness, then what the run did in order, then its result last: the popup opens on its latest entry.
-      expect(kinds).toEqual(["harness", "tool", "assistant", "tools", "result"]);
+      // The result first, then the harness and what the run did in order: a message with steps after it is a step, not the result.
+      expect(kinds).toEqual(["result", "harness", "tool", "assistant", "tools"]);
       expect(popup.querySelector("[data-step=harness]")?.textContent).toBe(`Started on ${name}`);
       expect(popup.querySelector("[data-entry=assistant]")?.textContent).toContain('The typo is on line 1: "Relay keps".');
       // A run of steps folds into one line, in the same words on every harness, and opens to each one.

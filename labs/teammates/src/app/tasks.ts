@@ -8,15 +8,14 @@
  * your answers go through orchestration's Inbox client (`useTaskActions`).
  */
 import { useEffect, useMemo, useState } from "react";
-import { conversationLines, useRequestStream, useSessionFeed, useView } from "@flow-state-dev/react";
+import { useRequestStream, useSessionFeed, useView } from "@flow-state-dev/react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { createInboxClient, suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
+import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import {
   codingBoardViewRef,
   readRecordedWork,
   readSessionPullRequests,
   CODER_FLOW,
-  reviewDetail,
   type CodingBoardTask,
   type RecordedWork,
 } from "@flow-state-dev/harness-manager/browser";
@@ -25,6 +24,7 @@ import { useTaskPlan } from "../lib/task-plan";
 import { toolInFlight, type PlanRowNow } from "../components/flow-state/working-status";
 import type { ReviewAnswer } from "../components/flow-state/review-hold";
 import { inboxAnswerOf, rerunOverrides, taskStatus } from "../lib/task";
+import { ownItems, taskFeed, topOf } from "../lib/task-rounds";
 import { useAppClient } from "./provider";
 
 /** The board a conversation files its tasks on: Workforce's `"tasks"`. */
@@ -51,13 +51,13 @@ export function useTaskDetail(sessionId: string, taskId: string): { value: Codin
 }
 
 /**
- * A task's run, read only: its lines from its session's items, its latest
- * review stop (harness-manager's `reviewDetail`, and as `reviewStop` the id the board's hold for it has, `suspensionHoldId`), and, while it runs, the call
+ * A task's run, read only: its own items of its session (its requests', `taskFeed`) as lines, each earlier
+ * round's report left for its line (`rounds`), its latest review stop (harness-manager's `reviewDetail`, and as `reviewStop` the id the board's hold for it has), and, while it runs, the call
  * in flight (the run request's own stream, which sends a call as it starts,
  * beside the feed, whose finished copy wins) and the plan its harness recorded.
  */
 export function useTaskWork(task: CodingBoardTask | undefined) {
-  const { client, pollIntervalMs } = useAppClient();
+  const { client } = useAppClient();
   const runSession = task?.run?.sessionId ?? null;
   const requestId = task?.run?.requestId ?? null;
   const running = task !== undefined && taskStatus(task) === "running" && requestId !== null;
@@ -65,20 +65,19 @@ export function useTaskWork(task: CodingBoardTask | undefined) {
   const flowKind = task?.runFlow ?? undefined;
   const plan = useTaskPlan(task);
   const stream = useRequestStream({ client, flowKind, source: { requestId: requestId ?? "" }, filter: TOOL_CALLS, reconnect: true, flush: "immediate", enabled: running && flowKind !== undefined });
+  const top = topOf(task, running);
+  const requests = (task?.requests ?? (requestId === null ? [] : [requestId])).join(" ");
   return useMemo(() => {
     const fed = (feed?.items ?? []) as readonly OutputItem[];
-    const stop = [...fed].reverse().find((item) => item.type === "suspension" && (item as { kind?: string }).kind === "review") as { data?: unknown; suspensionId?: string; requestId?: string } | undefined;
     const inFlight = running ? inFlightOf(stream.items as unknown as readonly OutputItem[], fed, requestId) : undefined;
     const steps = running ? plan?.rows.map(({ title, status }): PlanRowNow => ({ title, status })) : undefined;
     return {
-      lines: runSession === null ? [] : conversationLines(fed, [], { renderers: teammatesRenderers }),
+      ...taskFeed(ownItems(fed, requests.split(" ")), top, task?.detail?.answer ?? null, teammatesRenderers),
       replyStartedAt: running ? stream.startedAt : undefined,
-      review: stop === undefined ? undefined : (reviewDetail(stop.data) ?? undefined),
-      reviewStop: stop?.suspensionId === undefined || stop.requestId === undefined ? undefined : suspensionHoldId(stop.requestId, stop.suspensionId),
       working: { ...(inFlight === undefined ? {} : { inFlight }), ...(steps === undefined ? {} : { plan: steps }) },
       plan: flowKind === CODER_FLOW ? plan : undefined,
     };
-  }, [feed?.items, runSession, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
+  }, [feed?.items, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
 }
 
 /**
