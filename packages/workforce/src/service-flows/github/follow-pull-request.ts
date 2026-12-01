@@ -14,10 +14,15 @@
  * The subscription names the run's task, so a task that fails or is
  * cancelled ends it too.
  *
+ * Each run of a task also follows the session's open pull requests again,
+ * so a follow-up task, which shares its root's session, rebinds
+ * the one subscription per session and thread to itself. The close it is sent
+ * names the pull request (`closes`), which ends a review stop naming the same.
+ *
  * A pull request on a host other than `github.com` is not followed, nor one
- * recorded already closed or merged.
+ * recorded already closed or merged, nor one whose close the session already heard.
  */
-import type { FollowingRun, PullRequestFollower, RecordedPullRequest } from "@flow-state-dev/core/harness";
+import { PULL_REQUEST_EVENT, type FollowingRun, type PullRequestFollower, type RecordedPullRequest } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WorkerInstallation } from "../../workers/installation";
 import { installationPolling, pollingOn } from "../../subscriptions/poll";
@@ -95,13 +100,18 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
       // The run's task, when it works one: its failure or cancel ends the follow.
       {
         hearsClose: true,
+        // FIX-3008: its close names this pull request, so a review of work on it ends when it merges or closes.
+        closes: { event: PULL_REQUEST_EVENT, key: pr.key },
+        // Followed again by a later task in the session: never after its close was heard.
+        notAfterClose: true,
         ...(run?.taskId === undefined ? {} : { taskId: run.taskId }),
         ...(polling === undefined ? {} : { polling }),
         ...(options.botsScreenedBy === undefined ? {} : { botsScreenedBy: options.botsScreenedBy })
       }
     );
     await options.onFollowed?.(pr, outcome, ctx);
-    if ("refused" in outcome) throw new Error(outcome.refused);
+    // Closed since it was recorded: nothing left to follow, and nothing went wrong.
+    if ("refused" in outcome && !outcome.refused.startsWith("closed:")) throw new Error(outcome.refused);
   };
   return Object.assign(follower, {
     resources: options.installation === undefined ? subscriptionResources : { ...subscriptionResources, ...installationPolling(options.installation).resources }

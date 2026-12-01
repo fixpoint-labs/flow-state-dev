@@ -19,6 +19,7 @@ import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessStub } from "../src/harness-stub";
+import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { harnesses } from "../src/kit";
 import { seedRepo } from "./fixtures";
 
@@ -46,7 +47,16 @@ function team(root: string): string {
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
-async function boot() {
+/** Two modes, `first` the default, each run's prompt naming its mode. */
+const twoModes = {
+  modes: {
+    first: { instructions: (_run: PromptRunContext) => "first", doneWhen: (run: CompletionRunContext) => run.stopReport === "finished" },
+    second: { instructions: (_run: PromptRunContext) => "second", doneWhen: (run: CompletionRunContext) => run.stopReport === "finished" },
+  },
+  defaultMode: "first",
+};
+
+async function boot(modes: Partial<typeof twoModes> = {}) {
   const root = mkdtempSync(join(tmpdir(), "fsd-follow-up-run-"));
   dirs.push(root);
   const repo = join(root, "repo");
@@ -64,10 +74,14 @@ async function boot() {
     },
   });
   const harness: Harness = { id: "stub", label: "Stub", agent: stub.slot, readiness: async () => ({ ready: true }), pass: [] };
+  // A second harness, for a follow-up filed while another is in force.
+  const other = harnessStub({ finalMessage: "done" });
+  const otherHarness: Harness = { id: "other", label: "Other", agent: other.slot, readiness: async () => ({ ready: true }), pass: [] };
+  const directory = team(root);
   const workspace = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
   const state = createFlowState({
-    kits: [harnesses({ workspace, judge: false }), workforce({ directory: team(root) })],
-    fill: { [harnesses.slots.harnesses]: [harness] },
+    kits: [harnesses({ workspace, judge: false, ...modes }), workforce({ directory })],
+    fill: { [harnesses.slots.harnesses]: [harness, otherHarness] },
     stores: { default: { primary: inMemoryStores() } },
   });
   states.push(state);
@@ -108,7 +122,51 @@ async function boot() {
     }
     return task;
   };
-  return { stub, logs, send, fileAndSettle };
+  /** Rewrite the one run record. */
+  const rewriteRecord = async (change: (record: Record<string, unknown>) => Record<string, unknown>) => {
+    const [[key, entry]] = Object.entries(await stores.resourceState.getByPrefix("user", userKey, "runs/"));
+    await stores.resourceState.set("user", userKey, key!, change(entry!.state as Record<string, unknown>) as never, "any");
+  };
+  /** The stored task `taskId`, rewritten. */
+  const rewriteTask = async (taskId: string, change: (task: Record<string, any>) => Record<string, unknown>) => {
+    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as { id?: string }).id === taskId)!;
+    await stores.resourceState.set("user", userKey, key, change(entry.state as Record<string, any>) as never, "any");
+  };
+  /** Wait for the stored task `taskId` to end. */
+  const settled = async (taskId: string) => {
+    let task = await stored(taskId);
+    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+      await new Promise((r) => setTimeout(r, 20));
+      task = await stored(taskId);
+    }
+    return task;
+  };
+  /** The conversation's coding board, as a screen reads it. */
+  const board = async () => {
+    const answer = await post(["harnesses", "views", "codingBoard"], { userId: "alice", input: { sessionId: conversation } });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    return answer.body.output as Array<{ id: string; harness: string | null }>;
+  };
+  /** File a task in the conversation, and answer it as stored once the filing settled. */
+  const file = async (input: Record<string, unknown>) => {
+    const filed = (await send(["agent", conversation, "actions", "createTask_tasks"], input)).result?.output as { ok: boolean; taskId?: string; task?: { id: string } };
+    expect(filed.ok, JSON.stringify(filed)).toBe(true);
+    return stored(filed.taskId ?? filed.task!.id);
+  };
+  /** Delete the stored task `taskId`, as a user deleting it does. */
+  const deleteTask = async (taskId: string) => {
+    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const [key] = Object.entries(entries).find(([, e]) => (e.state as { id?: string }).id === taskId)!;
+    await stores.resourceState.delete("user", userKey, key, "any");
+  };
+  /** Release a held task, then run a pass over the board with a task of its own, and wait for `taskId` to end. */
+  const release = async (taskId: string) => {
+    await rewriteTask(taskId, (task) => ({ ...task, status: "pending" }));
+    await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
+    return settled(taskId);
+  };
+  return { stub, other, logs, send, fileAndSettle, rewriteRecord, rewriteTask, settled, board, file, deleteTask, release };
 }
 
 describe("a follow-up of a finished coding task, on the harness kit's coder", () => {
@@ -135,5 +193,145 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect(talked.status, JSON.stringify(talked.result ?? talked)).toBe("completed");
     expect(stub.runs).toHaveLength(3);
     expect(stub.runs[2]).toMatchObject({ prompt: "What did you change?", resume: second!.session, cwd: first!.cwd });
+  }, 60_000);
+  it("runs on the harness its chain froze, resuming the session, whatever its own filing resolves to", async () => {
+    const { stub, other, fileAndSettle, rewriteRecord } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The chain froze `other`; the follow-up's own filing resolves to its worker's `stub`.
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    // It continues the chain's run: on the chain's harness, resuming the chain's session.
+    expect(stub.runs).toHaveLength(1);
+    expect(other.runs).toHaveLength(1);
+    expect(other.runs[0]!.resume).toBe(stub.runs[0]!.session);
+  }, 60_000);
+
+  it("keeps a follow-up that froze its own mode on it, and its session, though it now reads as the mode its root froze", async () => {
+    const { stub, fileAndSettle, rewriteTask, settled } = await boot(twoModes);
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The follow-up runs in another mode than its root: its own run, frozen in `second`.
+    const followUp = await fileAndSettle({ goal: "Now say what else reads it", followUpOf: root.id, input: { mode: "second" } });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(stub.runs.map((run) => run.prompt)).toEqual(["first", "second"]);
+    // A legacy row naming no mode, so it reads as the default, the mode its root froze; then retried.
+    await rewriteTask(followUp.id, ({ output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, input, ...rest }) => {
+      const { mode: _mode, ...unmoded } = input as Record<string, unknown>;
+      return { ...rest, input: unmoded, status: "pending" };
+    });
+    await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
+    expect((await settled(followUp.id)).status).toBe("completed");
+    // The retry ran in the mode it froze, resuming its own session, never its root's. The task the
+    // pass was started with runs in a checkout of its own.
+    const ran = JSON.stringify(stub.runs.map((run) => [run.prompt, run.resume]));
+    expect(stub.runs.slice(2).filter((run) => run.resume === stub.runs[0]!.session), ran).toEqual([]);
+    const retry = stub.runs.slice(2).filter((run) => run.cwd === stub.runs[1]!.cwd);
+    expect(retry.length, JSON.stringify(stub.runs.map((run) => [run.prompt, run.resume]))).toBeGreaterThan(0);
+    for (const run of retry) expect(run).toMatchObject({ prompt: "second", resume: stub.runs[1]!.session });
+  }, 60_000);
+
+  it("shows a queued follow-up on the harness its chain froze, which it will run on", async () => {
+    const { fileAndSettle, rewriteRecord, file, board } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    // Its own filing resolves to its worker's `stub`; the chain froze `other`.
+    expect((await board()).find((entry) => entry.id === followUp.id)).toMatchObject({ harness: "other" });
+  }, 60_000);
+
+  it("shows an unstamped follow-up on the harness its chain froze, as its claim reads it", async () => {
+    const { fileAndSettle, rewriteRecord, rewriteTask, file, board } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    // A row stored before the filing check stamped it: the claim reads it as legacy, in the default mode.
+    await rewriteTask(followUp.id, ({ metadata, ...rest }) => {
+      const { inputFilledFor: _stamp, ...unstamped } = metadata as Record<string, unknown>;
+      return { ...rest, metadata: unstamped };
+    });
+    expect((await board()).find((entry) => entry.id === followUp.id)).toMatchObject({ harness: "other" });
+  }, 60_000);
+
+  it("continues its chain though the follow-up that last wrote the chain's run was deleted", async () => {
+    const { stub, fileAndSettle, file, deleteTask, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    const first = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(first.status, JSON.stringify(first)).toBe("completed");
+    // Queued behind it, then the follow-up that last wrote the run is deleted.
+    const second = await file({ goal: "And the deleted ones", followUpOf: root.id, held: true });
+    await deleteTask(first.id);
+    expect((await release(second.id)).status).toBe("completed");
+    // It continues the chain's run: the session the deleted follow-up left.
+    const ranSecond = stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd).slice(2);
+    expect(ranSecond.length, JSON.stringify(stub.runs.map((run) => [run.cwd, run.resume]))).toBeGreaterThan(0);
+    expect(ranSecond[0]!.resume).toBe(stub.runs[1]!.session);
+  }, 60_000);
+
+  it("never adopts what a root filed again under its id froze, for a follow-up of the one deleted, though that one is gone too", async () => {
+    const { stub, fileAndSettle, file, rewriteTask, settled, deleteTask, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // A follow-up of this root, held.
+    const followUp = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    // The root is deleted and another filed under its id, which runs (its own run and session), and is deleted in turn.
+    await rewriteTask(root.id, ({ output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, run: _run, ...task }) => ({ ...task, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" }));
+    await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
+    expect((await settled(root.id)).status).toBe("completed");
+    const refiled = stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd).at(-1)!;
+    await deleteTask(root.id);
+    expect((await release(followUp.id)).status).toBe("completed");
+    // The follow-up was filed against the deleted root, not the one filed again: it starts fresh.
+    const ranFollowUp = stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd && run !== refiled && stub.runs.indexOf(run) > stub.runs.indexOf(refiled));
+    expect(ranFollowUp.length, JSON.stringify(stub.runs.map((run) => [run.cwd, run.resume]))).toBeGreaterThan(0);
+    for (const run of ranFollowUp) expect(run.resume).not.toBe(refiled.session);
+  }, 60_000);
+
+  it("never adopts a chain record for a follow-up stored before chains were recorded, nor a chain record stored before: each starts fresh", async () => {
+    const { stub, fileAndSettle, file, rewriteTask, rewriteRecord, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    // A follow-up stored before it carried the chain it follows.
+    const legacy = await file({ goal: "Now also skip archived records", followUpOf: root.id, held: true });
+    await rewriteTask(legacy.id, ({ followUpOfIncarnationId: _chain, ...task }) => task);
+    expect((await release(legacy.id)).status).toBe("completed");
+    expect(stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd)[1]!.resume).toBeNull();
+    // A chain record stored before records carried their chain: a follow-up filed now doesn't take it either.
+    await rewriteRecord(({ chainRoot: _root, chainRootIncarnationId: _incarnation, ...record }) => ({ ...record, taskId: root.id, incarnationId: root.incarnationId }));
+    const later = await file({ goal: "And the deleted ones", followUpOf: root.id, held: true });
+    expect((await release(later.id)).status).toBe("completed");
+    expect(stub.runs.filter((run) => run.cwd === stub.runs[0]!.cwd)[2]!.resume).toBeNull();
+  }, 60_000);
+
+  it("never adopts what a root deleted and filed again under its id froze: its follow-up starts fresh", async () => {
+    const { stub, other, fileAndSettle, rewriteRecord, rewriteTask } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The deleted root's record, frozen on `other`, should it be taken.
+    await rewriteRecord((record) => ({ ...record, frozenHarness: "other" }));
+    // The root is deleted and another filed under its id, a new incarnation, before it ran and wrote its own record.
+    await rewriteTask(root.id, (task) => ({ ...task, incarnationId: "a-later-incarnation" }));
+    const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    // Not this chain's run: the follow-up freezes its own settings, on its worker's `stub`, and starts fresh.
+    expect(other.runs).toHaveLength(0);
+    expect(stub.runs).toHaveLength(2);
+    expect(stub.runs[1]!.resume).toBeNull();
+  }, 60_000);
+
+  it("never adopts a frozen record under the chain's key that no task of the chain wrote", async () => {
+    const { stub, other, fileAndSettle, rewriteRecord } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    // The record under the chain's key names a task outside the chain, frozen on `other`.
+    await rewriteRecord((record) => ({ ...record, taskId: "task_outside_the_chain", chainRoot: "task_outside_the_chain", chainRootIncarnationId: "its-own", frozenHarness: "other" }));
+    const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    // Not this run's: the follow-up freezes its own settings, on its worker's `stub`, and starts fresh.
+    expect(other.runs).toHaveLength(0);
+    expect(stub.runs).toHaveLength(2);
+    expect(stub.runs[1]!.resume).toBeNull();
   }, 60_000);
 });

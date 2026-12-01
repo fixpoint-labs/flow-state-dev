@@ -37,12 +37,13 @@ import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { repoOf } from "./land";
-import { fetchedFile, type ListedWorktree, type WorkspaceHost } from "./local-host";
+import { fetchedFile, type LeftBehind, type ListedWorktree, type WorkspaceHost } from "./local-host";
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
+import { pinnedDefaultBranch, readRemoteHead } from "./remote-default";
 import { pinFetchSettings } from "./repository";
 import { checkRemoteShape } from "./remotes";
-import { firstLine, isAncestor, isStrictlyInside, NO_HOOKS, remoteCallConfig } from "./worktree";
+import { firstLine, isAncestor, isStrictlyInside, NO_HOOKS } from "./worktree";
 
 /** Options for {@link workMerged}. */
 export interface WorkMergedOptions {
@@ -332,32 +333,6 @@ export async function mergeTarget(
 }
 
 /**
- * The remote's own `HEAD`, asked with `ls-remote --symref` from the empty
- * repository `scratch`, so nothing in the repository's shared config (which
- * every run can write) is read.
- */
-async function readRemoteHead(
-  scratch: string,
-  shape: Exclude<ReturnType<typeof checkRemoteShape>, { reason: unknown }>,
-  credentialHelpers: ReadonlyArray<readonly [string, string]>,
-  timeoutMs: number,
-): Promise<{ branch: string | undefined; commit: string | undefined }> {
-  const env = { GIT_DIR: scratch, GIT_ALLOW_PROTOCOL: shape.scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" };
-  await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs, env, pass: HOST_GIT_PASS });
-  const { stdout } = await run("git", [...remoteCallConfig(shape.scheme, credentialHelpers), "ls-remote", "--symref", "--", shape.url, "HEAD"], {
-    cwd: scratch,
-    timeoutMs,
-    env,
-    pass: HOST_REMOTE_PASS,
-    gitCredentials: true,
-  });
-  return {
-    branch: /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(stdout)?.[1],
-    commit: /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\tHEAD$/m.exec(stdout)?.[1],
-  };
-}
-
-/**
  * The base a host cuts runs from, rather than whatever the repository has
  * checked out (a `preview/<user>` branch merging every run in flight, say):
  * the pinned remote's default branch, as the remote names it now, spelled
@@ -372,22 +347,7 @@ async function readRemoteHead(
  *   branch: starting on `HEAD` then would cut from whatever is checked out.
  */
 export async function remoteDefaultBranch(root: string, repository: string, options: { timeoutMs?: number } = {}): Promise<string | undefined> {
-  const pins = pinFetchSettings(root, repository);
-  const names = [...pins.remotes.keys()];
-  const remote = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
-  if (remote === undefined) return undefined;
-  const shape = checkRemoteShape(pins.remotes.get(remote)!);
-  if ("reason" in shape) throw new Error(`${repository}: the ${remote} remote can't be asked for its default branch (${shape.message}).`);
-  const scratch = scratchDir();
-  try {
-    const { branch } = await readRemoteHead(scratch, shape, pins.credentialHelpers, options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS);
-    if (branch === undefined) throw new Error("it names no default branch");
-    return `${remote}/${branch}`;
-  } catch (error) {
-    throw new Error(`${repository}: the ${remote} remote didn't name its default branch (${firstLine(error) ?? "no reason given"}), so there is no base to cut runs from.`);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  return await pinnedDefaultBranch(pinFetchSettings(root, repository), repository, options);
 }
 
 /** Options for {@link removeMergedWorktrees}. */
@@ -415,6 +375,8 @@ export interface SweptWorktree {
   readonly reason: string;
   /** The proof, for a worktree that was judged. */
   readonly proof?: MergedProof;
+  /** For a removed worktree: what the host's removal hooks kept for it and could not take. */
+  readonly leftBehind?: readonly LeftBehind[];
 }
 
 /** What {@link removeMergedWorktrees} did. */
@@ -502,8 +464,8 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
       continue;
     }
     try {
-      await host.remove({ cwd: worktree.cwd }, { deleteBranch: false });
-      swept.push({ worktree, outcome: "removed", code: "proven", reason: provenBy(proof), proof });
+      const removed = await host.remove({ cwd: worktree.cwd }, { deleteBranch: false });
+      swept.push({ worktree, outcome: "removed", code: "proven", reason: provenBy(proof), proof, leftBehind: removed.leftBehind });
     } catch (error) {
       if (error instanceof WorkspaceRefusedError) keep(error.reason, `${provenBy(proof)}, but ${error.message}`, proof);
       else swept.push({ worktree, outcome: "failed", code: "remove-failed", reason: `${provenBy(proof)}, but removing it failed: ${(error as Error).message}`, proof });

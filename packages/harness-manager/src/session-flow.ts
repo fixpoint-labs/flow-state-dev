@@ -140,13 +140,14 @@ import {
   releaseLock,
   WORKTREES,
   worktreesCollection,
+  type HostProcess,
   type LockLease,
   type PlaceSetup,
   type WorktreeCollection,
   type WorktreeOwner,
   type WorktreeRecording,
 } from "@flow-state-dev/workspace";
-import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "./commits";
+import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import {
   assertCommandCheckOptions,
@@ -168,6 +169,8 @@ import {
   toolApprovalOutcome,
   toolApprovalStop,
   toolApprovalStateSchema,
+  heldStopOf,
+  heldStopFrom,
   type HeldToolCall,
 } from "./tool-approval";
 
@@ -339,6 +342,12 @@ export interface HarnessSessionPlace {
   readonly tenantId?: string;
   readonly sessionId: string;
   /**
+   * The session's user, from its verified principal, when it has one. A host
+   * that lets one user work in its live checkout reads it here, never from
+   * the request.
+   */
+  readonly userId?: string;
+  /**
    * The issue the session was born with, when it names one. A host that
    * names branches leads the session's branch with it, so the branch says
    * what it is for and a tracker can link it.
@@ -435,6 +444,13 @@ export interface HarnessSessionWorkspace {
    */
   recordCheckout?(place: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by?: WorktreeOwner }): Promise<unknown>;
   /**
+   * The processes the host runs in the session's working directory
+   * (`WorkspaceHost.processes`), named in each turn's brief with their
+   * address, since a run starts none of its own. Optional: without it, the
+   * brief names none.
+   */
+  processes?(place: HarnessSessionPlace): Promise<readonly Pick<HostProcess, "name" | "port">[]>;
+  /**
    * The commit the session's base branch is at now, from a source the run
    * can't move (`WorkspaceHost.baseTip`), or `undefined` when the host can't
    * say. Read when a turn ends, so a turn that merged the base in reads as
@@ -442,6 +458,18 @@ export interface HarnessSessionWorkspace {
    * everything between the commits it started and ended on.
    */
   baseTip?(place: HarnessSessionPlace): Promise<string | undefined>;
+}
+
+/** The brief's section naming what the host runs where the session works, or `undefined` for nothing. */
+function processesBriefSection(running: readonly Pick<HostProcess, "name" | "port">[]): string | undefined {
+  if (running.length === 0) return undefined;
+  return [
+    "# What runs where you work",
+    "",
+    "The host runs these in your working directory and keeps them running between turns. Use them; don't start your own:",
+    "",
+    ...running.map((one) => (one.port === null ? `- \`${one.name}\`` : `- \`${one.name}\`, at http://127.0.0.1:${one.port}`)),
+  ].join("\n");
 }
 
 /** The longest a host's base tip read may hold up a turn's end. */
@@ -583,6 +611,7 @@ function placeOf(kind: string, ctx: Pick<SessionContext, "session">): HarnessSes
     flowKind: kind,
     sessionId: identity.id,
     ...(identity.tenantId !== undefined ? { tenantId: identity.tenantId } : {}),
+    ...(identity.userId !== undefined ? { userId: identity.userId } : {}),
     ...(issue !== undefined ? { issue } : {}),
   };
 }
@@ -1171,8 +1200,9 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   // ends with the checks `verify` runs after it, from the same list.
   const specOptions = issueSpecOptions(options.issueSpec);
   const checksInBrief = options.verify?.inBrief === true ? options.verify : undefined;
+  const processesOf = options.workspace.processes?.bind(options.workspace);
   const withBrief =
-    specOptions === undefined && checksInBrief === undefined
+    specOptions === undefined && checksInBrief === undefined && processesOf === undefined
       ? undefined
       : sessionHandler({
           name: "turn-brief",
@@ -1194,6 +1224,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
                   ? await checksInBrief.commands({ place: workPlaceOf(options.kind, ctx), cwd: turnCwd })
                   : checksInBrief.commands;
               const section = commandChecksBriefSection(commands, false);
+              if (section !== undefined) prompt = `${prompt}\n\n${section}`;
+            }
+            if (processesOf !== undefined) {
+              const section = processesBriefSection(await processesOf(workPlaceOf(options.kind, ctx)));
               if (section !== undefined) prompt = `${prompt}\n\n${section}`;
             }
             return { prompt };
@@ -1321,7 +1355,7 @@ type TurnDeadlines = RunStops;
 const turnApprovalsSchema = z.object({ approvals: toolApprovalStateSchema.nullable().default(null) });
 const EMPTY_APPROVALS = toolApprovalStateSchema.parse({});
 
-/** What a harness step stopped for an approval hands on, in place of a handle. */
+/** What the held-call step hands on for a harness step stopped for an approval, in place of a handle. */
 const STOPPED_FOR_APPROVAL = "harness-session:stopped-for-approval";
 
 /** The message a turn with approvals on is refused with on a host without durable execution. */
@@ -1345,7 +1379,7 @@ export const HARNESS_SESSION_TURN_WAITS_ON_APPROVAL =
 function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
   /** Each running harness step's stop, by request. */
   const stops = new Map<string, AbortController>();
-  /** The call each step was stopped on, until the held-call step moves it onto the turn's state. */
+  /** The call each running step was stopped on, until the step's stop hands it on in its kept output. */
   const heldCalls = new Map<string, HeldToolCall>();
   /** The `once` grants a step spent, by their index in the turn's grants. */
   const spentGrants = new Map<string, Set<number>>();
@@ -1463,10 +1497,16 @@ function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
               inputSchema: z.unknown(),
               outputSchema: z.unknown(),
               execute: async (error: unknown, ctx) => {
-                if (heldCalls.has(ctx.request.identity.id)) {
+                const requestId = ctx.request.identity.id;
+                const held = heldCalls.get(requestId);
+                if (held !== undefined) {
                   // Stopped for the call: the step's deadline, had it fired too, is moot.
-                  deadlines.takeFired(ctx.request.identity.id);
-                  return STOPPED_FOR_APPROVAL;
+                  deadlines.takeFired(requestId);
+                  // The call and the grants it spent go on in the step's kept output, not the maps.
+                  const spent = spentGrants.get(requestId);
+                  heldCalls.delete(requestId);
+                  spentGrants.delete(requestId);
+                  return heldStopFrom(held, spent);
                 }
                 return recordTurnFailure(error as Error, ctx);
               },
@@ -1483,13 +1523,16 @@ function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
         sequencerStateSchema: turnApprovalsSchema,
         execute: async (value: unknown, ctx) => {
           const requestId = ctx.request.identity.id;
-          const held = heldCalls.get(requestId);
-          const spent = spentGrants.get(requestId);
+          // A step stopped for a call hands it on in its output, which a replay on another host reads too.
+          const stop = heldStopOf(value);
+          const held = stop?.heldForApproval ?? heldCalls.get(requestId);
+          const spent = stop === undefined ? spentGrants.get(requestId) : new Set(stop.spentGrants);
           heldCalls.delete(requestId);
           spentGrants.delete(requestId);
+          const handOn = stop === undefined ? value : STOPPED_FOR_APPROVAL;
           const approvals = ctx.sequencer?.state.approvals ?? EMPTY_APPROVALS;
           const grants = approvals.grants.filter((_, at) => spent?.has(at) !== true);
-          if (held === undefined && grants.length === approvals.grants.length) return value;
+          if (held === undefined && grants.length === approvals.grants.length) return handOn;
           if (held !== undefined) {
             // On the turn's record, so a turn sent while this one waits is refused.
             await ctx.session.atomicState((state) =>
@@ -1497,7 +1540,7 @@ function sessionApprovals(kind: string, workspace: HarnessSessionWorkspace) {
             );
           }
           await ctx.sequencer!.patchState({ approvals: { ...approvals, grants, pending: held ?? null } });
-          return value;
+          return handOn;
         },
       });
       // The wait, and what its answer means: a yes leaves a grant and a no

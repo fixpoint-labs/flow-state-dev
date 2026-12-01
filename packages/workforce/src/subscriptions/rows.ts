@@ -129,6 +129,15 @@ export const subscriptionResourceStateSchema = screenSettingsSchema.extend({
    * a close ends it unheard unless its kinds and screens pass the close.
    */
   hearsClose: z.literal(true).optional(),
+  // FIX-3008; BP-030.
+  /**
+   * What its thread's close is, for a follow that hears it: a pull-request follow names
+   * `{ event: "pull-request", key }` (the pull request's record key), and the close it is
+   * delivered carries it, so a task's stop that names the same pull request ends.
+   * Server-written only (`followPullRequest`); absent on a follow from before it, whose
+   * close ends no stop.
+   */
+  closes: z.object({ event: z.string().min(1), key: z.string().min(1) }).strict().optional(),
   userId: z.string().min(1),
   /** The organization it was made in: the host's owner-run check reads it. */
   orgId: z.string().min(1),

@@ -111,6 +111,15 @@ function componentSegment(component: string | undefined): string {
  */
 const SCOPE_DIRECTORY: Record<ScopeName, string> = { request: "run", session: "session", user: "user", org: "org" };
 
+/**
+ * The folder every scope's folder sits under: `root/.fsdev/workspaces`. A
+ * package that keeps its own records beside the scope folders (the bash run
+ * ledger) puts them under this, so the root is built in one place.
+ */
+export function workspacesRoot(root: string): string {
+  return path.join(root, ".fsdev", "workspaces");
+}
+
 // BP-031.
 /**
  * The folder one instance of `scope` keeps its files in, under `root`.
@@ -125,9 +134,7 @@ const SCOPE_DIRECTORY: Record<ScopeName, string> = { request: "run", session: "s
  */
 export function scopeFolder(root: string, scope: ScopeName, principal: ScopePrincipal): string {
   return path.join(
-    root,
-    ".fsdev",
-    "workspaces",
+    workspacesRoot(root),
     SCOPE_DIRECTORY[scope],
     ...scopeComponents(scope, principal).map(componentSegment),
   );
