@@ -76,7 +76,10 @@ type Step =
   // The run pushes its commit to the remote itself: then commits nothing more, commits again, or rewrites it.
   | "commits-pushes"
   | "commits-pushes-commits"
-  | "commits-pushes-amends";
+  | "commits-pushes-amends"
+  // The run switches to a branch it names, commits and pushes there, leaving the task's branch at its base.
+  | "switches-commits-pushes"
+  | "switches-commits-pushes-commits";
 
 interface SeenStep {
   prompt: string;
@@ -84,6 +87,9 @@ interface SeenStep {
   request: string;
   cwd: string;
 }
+
+/** The branch a `switches-commits-pushes` run names for itself. */
+const OWN_BRANCH = "teammates/its-own-name";
 
 /** The line a teammate puts first in `tracked.txt` on the upstream, while a `merges-base` run adds one last. */
 const TEAMMATE_LINE = "a teammate's line";
@@ -101,16 +107,17 @@ function stubHarness(script: Step[], seen: SeenStep[], upstream: string, finalMe
         const cwd = await feeds.cwd(ctx as never);
         seen.push({ prompt: input.prompt, resume, request: (ctx as { request: { identity: { id: string } } }).request.identity.id, cwd });
         if (step === "throws") throw new Error("the harness failed");
+        if (step.startsWith("switches-")) execFileSync("git", ["checkout", "-q", "-b", OWN_BRANCH], { cwd });
         const session = resume ?? `sess_${n}`;
         if (step !== "commits-no-session") await feeds.onSession(session, ctx as never);
-        if (step === "commits" || step === "commits-no-session" || step === "commits-renames" || step.startsWith("commits-pushes")) {
+        if (step === "commits" || step === "commits-no-session" || step === "commits-renames" || step.startsWith("commits-pushes") || step.startsWith("switches-")) {
           writeFileSync(join(cwd, `change-${n}.txt`), `change ${n}\n`);
           execFileSync("git", ["add", "."], { cwd });
           execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", `Change ${n}`], { cwd });
         }
-        if (step.startsWith("commits-pushes")) {
+        if (step.startsWith("commits-pushes") || step.startsWith("switches-")) {
           execFileSync("git", ["push", "-q", upstream, "HEAD:refs/heads/" + execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" }).trim()], { cwd });
-          if (step === "commits-pushes-commits") {
+          if (step === "commits-pushes-commits" || step === "switches-commits-pushes-commits") {
             execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", `Change ${n}, after the push`], { cwd });
           }
           if (step === "commits-pushes-amends") {
@@ -1446,7 +1453,8 @@ process.stdout.write(out);
       const held = await h.until(h.waiting, "the review");
       const detail = reviewDetail(await h.reviewData(held));
       // Whether a push adds anything is the tip's to say; an unread state never hides it.
-      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      // No local merge beside the pull request the work is on: it would land the work beside it.
+      expect(detail?.lands).toEqual(["pull-request"]);
       expect(detail?.pullRequest).toEqual({ number: 42, url: PR_URL, state: mode === "error" ? null : "open" });
     } finally {
       await h.dispose();
@@ -1541,7 +1549,7 @@ process.stdout.write(out);
       const asked = await h.until(h.waiting, "the review");
 
       const detail = reviewDetail((await h.stop(h.review(asked)!))?.data);
-      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(detail?.lands).toEqual(["pull-request"]);
       // FIX-2920: the review names that pull request as where a `pull-request` accept puts the work, so no card
       // invites the user to open a second one. Without it, the card's button read "Open pull request" beside a #42 link.
       expect(detail?.openPullRequest).toEqual({ number: 42, url: PR_URL });
@@ -1737,7 +1745,7 @@ process.stdout.write(out);
       await h.start();
       const asked = await h.until(h.waiting, "the review");
       const detail = reviewDetail((await h.stop(h.review(asked)!))?.data);
-      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(detail?.lands).toEqual(["pull-request"]);
       expect(detail?.openPullRequestTip).toBe("ahead");
 
       await h.answer({ verdict: "accepted", land: "pull-request" });
@@ -1912,6 +1920,119 @@ process.stdout.write(
       const held = await h.until(h.waiting, "the review");
       expect(reviewDetail(await h.reviewData(held))?.pullRequest).toEqual({ number: 41, url: PR_URL, state: "closed" });
       expect(reviewDetail(await h.reviewData(held))?.lands).not.toContain("pull-request");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+});
+
+// Jake's report: a run switched to a branch it named, committed and pushed there, and opened #44 from it. The task's
+// branch stayed at its base. The review linked #44 but still offered "Open pull request" and "Merge locally": a lookup
+// of the task's branch found no pull request, and the recorded #44 was dropped for its head not being the task's branch.
+describe("a run that opened its pull request from a branch it switched to is reviewed on that pull request", () => {
+  const PR_URL = "https://github.com/acme/widgets/pull/44";
+  const PATH = process.env.PATH;
+  let ghLog: string;
+  let remoteFile: string;
+  // When written, what GitHub doesn't say: "unlisted" (`pr list` finds none) or "unrecorded" (the session records none).
+  let hidden: string;
+  const ghCalls = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim().split("\n") : []);
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+  // `gh` is a stub on PATH: #44 is open from the run's own-named branch only, its head the remote's copy of it.
+  beforeAll(() => {
+    const bin = mkdtempSync(join(tmpdir(), "harness-manager-own-branch-gh-"));
+    dirs.push(bin);
+    ghLog = join(bin, "calls.log");
+    remoteFile = join(bin, "remote");
+    hidden = join(bin, "hidden");
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(ghLog)}, args.join(" ") + "\\n");
+const own = ${JSON.stringify(OWN_BRANCH)};
+const hidden = fs.existsSync(${JSON.stringify(hidden)}) ? fs.readFileSync(${JSON.stringify(hidden)}, "utf8") : "";
+const sha = () => {
+  try {
+    return require("node:child_process").execFileSync("git", ["--git-dir", fs.readFileSync(${JSON.stringify(remoteFile)}, "utf8"), "rev-parse", "refs/heads/" + own], { encoding: "utf8" }).trim();
+  } catch {
+    return "0";
+  }
+};
+const last = args[args.length - 1];
+const head = decodeURIComponent(/head=[^&:]*:?([^&]+)/.exec(last)?.[1] ?? "");
+const out =
+  args[0] === "pr" && args[1] === "list"
+    ? JSON.stringify(hidden !== "unlisted" && args[args.indexOf("--head") + 1] === own ? [{ number: 44, url: ${JSON.stringify(PR_URL)}, baseRefName: "main", isCrossRepository: false, headRefOid: sha() }] : [])
+    : args[0] === "pr" && args[1] === "create"
+      ? "https://github.com/acme/widgets/pull/45\\n"
+      : args[0] === "api" && /pulls\\?/.test(last)
+        ? JSON.stringify(hidden !== "unrecorded" && head === own ? [{
+            number: 44, html_url: ${JSON.stringify(PR_URL)}, title: "Close the popup", state: "open", draft: false, merged: false,
+            created_at: new Date().toISOString(),
+            head: { ref: own, sha: sha(), repo: { full_name: "acme/widgets" } },
+            base: { repo: { full_name: "acme/widgets" } },
+          }] : [])
+        : args[0] === "api" && /pulls\\/44$/.test(last)
+          ? JSON.stringify({ number: 44, html_url: ${JSON.stringify(PR_URL)}, state: "open", merged: false, merged_at: null, head: { ref: own, sha: sha() } })
+          : "[]";
+process.stdout.write(out);
+`,
+    );
+    chmodSync(join(bin, "gh"), 0o755);
+    process.env.PATH = `${bin}${delimiter}${PATH ?? ""}`;
+  });
+  afterAll(() => {
+    process.env.PATH = PATH;
+  });
+  afterEach(() => rmSync(hidden, { force: true }));
+
+  // Each read finds it on its own: GitHub's list of pull requests open from the branch, and the session's record.
+  it.each(["listed and recorded", "unlisted", "unrecorded"])("names that pull request as the work's, and offers neither a second one nor a local merge (%s)", async (mode) => {
+    const h = host({ script: ["switches-commits-pushes"], remote: true });
+    const calls = ghCalls().length;
+    try {
+      if (mode !== "listed and recorded") writeFileSync(hidden, mode);
+      writeFileSync(remoteFile, h.remote);
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const cwd = h.seen[0]!.cwd;
+      // The run's own branch: the task's branch still exists, at its base.
+      expect(git(cwd, "branch", "--show-current")).toBe(OWN_BRANCH);
+      const detail = reviewDetail(await h.reviewData(held));
+      // The session's record holds #44, as the review's header links it.
+      expect(detail?.pullRequests).toEqual([{ number: 44, url: PR_URL }]);
+      expect(detail?.pullRequest).toMatchObject({ number: 44, url: PR_URL });
+      expect(detail?.lands).not.toContain("pull-request");
+      expect(detail?.lands).not.toContain("merge");
+      if (mode !== "unlisted") expect(h.review(held)!.ask.prompt).toContain("The run's work is already on pull request #44");
+      // The run opened #44 itself: nothing says this task didn't, beside the line saying the work is on it.
+      expect((await h.statuses()).some((line) => line.includes("didn't open it"))).toBe(false);
+
+      // The person accepts: nothing is pushed, no second pull request is opened.
+      await h.answer({ verdict: "accepted" });
+      await h.until((t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"), "the accept");
+      expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // A commit made since its push is still no reason to offer a pull-request landing: that pushes the task's branch
+  // and opens a second pull request beside #44. The person accepts, or asks for changes.
+  it("offers no pull-request landing when the run committed again since it pushed to that pull request", async () => {
+    const h = host({ script: ["switches-commits-pushes-commits"], remote: true });
+    try {
+      writeFileSync(remoteFile, h.remote);
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      expect(detail?.openPullRequest).toEqual({ number: 44, url: PR_URL });
+      expect(detail?.openPullRequestTip).toBe("ahead");
+      expect(detail?.lands).toEqual([]);
+      expect(h.review(held)!.ask.prompt).toContain("no second pull request is opened: ask for changes");
     } finally {
       await h.dispose();
     }
