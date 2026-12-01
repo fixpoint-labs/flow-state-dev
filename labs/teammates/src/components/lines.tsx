@@ -262,7 +262,11 @@ const CHEVRON = "shrink-0 rounded-sm text-text-3 hover:text-foreground focus-vis
  * follow keeps true); *no PR* when the run recorded none. Nothing for a plain
  * worker's task, or before the board or the record is read.
  */
-function TaskPullRequest({ task }: { task: CodingBoardTask | undefined }) {
+function TaskPullRequest({ taskId }: { taskId: string | undefined }) {
+  const { sessionId } = useFlowContext();
+  const { client, pollIntervalMs } = useAppClient();
+  // The board's list (`TaskLine`'s read, so one watch serves both), folded or not: the task's run names the pull requests.
+  const task = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined }).value?.find((t) => t.id === taskId);
   const pullRequests = useTeammatePullRequests(useMemo(() => (task === undefined ? NO_TASKS : [task]), [task]));
   if (task === undefined || task.harness == null || pullRequests === undefined) return null;
   const pr = pullRequests[0];
@@ -300,8 +304,6 @@ function ResultReportLine({ item }: { item: DataItem }) {
   const [open, setOpen] = useState(false);
   const workerName = from === "" ? "the task" : nameOf(from);
   const whose = from === "" ? "the task's" : `${workerName}'s`;
-  // The board's list (`TaskLine`'s read, so one watch serves both), unfolded or not: the task's run names the pull requests.
-  const listed = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined }).value?.find((t) => t.id === taskId);
   // The popup's read of this one task (`useTaskDetail`'s view and input), made only while unfolded.
   const read = useView(codingBoardViewRef(), { sessionId: sessionId ?? "", taskId: taskId ?? "" }, { client, pollIntervalMs, enabled: open && sessionId !== undefined && taskId !== undefined });
   const task = read.value?.find((t) => t.id === taskId);
@@ -328,7 +330,7 @@ function ResultReportLine({ item }: { item: DataItem }) {
               {said}
             </button>
           )}
-          <TaskPullRequest task={listed} />
+          <TaskPullRequest taskId={taskId} />
           <span className="flex-1" />
           <LineTime ts={item.ts} />
           <FoldTrigger aria-label={open ? `Hide ${whose} result` : `Show ${whose} result`} className={CHEVRON} />

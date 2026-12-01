@@ -11,7 +11,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { readSessionPullRequests, type CodingBoardTask, type SessionPullRequest } from "@flow-state-dev/harness-manager/browser";
-import { useAppClient } from "../app";
+// The provider and not the app's index: the conversation's lines read this, and the index imports them.
+import { useAppClient } from "../app/provider";
 
 /** One pull request a teammate's task opened, with the task. */
 export interface TeammatePullRequest {
