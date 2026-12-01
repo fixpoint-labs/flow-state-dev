@@ -127,6 +127,8 @@ describe("a task waiting on you is answered in the conversation", () => {
     // The box is folded under Request changes, so an empty box never leads the card.
     expect(within(asked).queryByRole("textbox")).toBeNull();
     fireEvent.click(within(asked).getByRole("button", { name: "Request changes…" }));
+    // The box opens with the cursor in it.
+    expect(document.activeElement).toBe(within(asked).getByLabelText("What should change"));
     // Changes need words: the run must know what to change.
     expect((within(asked).getByRole("button", { name: "Request changes" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(within(asked).getByLabelText("What should change"), { target: { value: "Keep hires waiting for my OK." } });
@@ -210,9 +212,13 @@ describe("a task waiting on you is answered in the conversation", () => {
     await waitFor(() => expect(shown.textContent).toContain("You answered: Done"));
   });
 
-  // A run with work still to land: where it lands is the popup's choice, so the card offers no Done.
-  it("offers no Done on the card while there is still work to land", async () => {
-    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer: "Lets the lead hire.", lands: ["pull-request", "merge"] } };
+  // A run with work still to land: where it lands is the popup's choice, so the card offers no Done. A task's
+  // own pull request with its tip pushed still offers Push update in the popup, so the card follows it.
+  it.each([
+    ["two ways to land", { lands: ["pull-request", "merge"] }],
+    ["the task's own pull request, tip pushed", { lands: ["pull-request"], openPullRequest: { number: 5809, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5809" }, openPullRequestTip: "pushed" }],
+  ])("offers no Done on the card while the popup leads with a way to land: %s", async (_, over) => {
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer: "Lets the lead hire.", ...over } };
     leadWith("review", [stop]);
     const shown = await card();
     await waitFor(() => expect(shown.textContent).toContain("Lets the lead hire."), { timeout: 3000 });

@@ -26,9 +26,8 @@ import { REVIEW_HEADLINE } from "../lib/task";
 import { latestReview, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { reportCheckLines } from "./flow-state/run-report";
 import { RunChanges } from "./flow-state/run-changes";
-import { CompactReport, Fold, landHint } from "./TaskReview";
+import { CompactReport, Fold, landHint, reviewChoices } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
 const REVIEW_STOPS = ["suspension"];
@@ -166,7 +165,7 @@ function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
           {...(review.fileCount != null ? { fileCount: review.fileCount } : {})}
           {...(review.added != null ? { added: review.added } : {})}
           {...(review.removed != null ? { removed: review.removed } : {})}
-          defaultOpen={(review.files?.length ?? 0) <= FILES_OPEN}
+          defaultOpen={review.files != null && review.files.length <= FILES_OPEN}
           className="border-border bg-card"
         />
       ) : null}
@@ -187,8 +186,8 @@ function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
 
 /**
  * A review's answers on the card. **Open review** leads to the popup. **Done** accepts from here when
- * nothing is left to land: the pull request already holds the work, or the host offers no way to land
- * (the popup's foot then leads with Done too); otherwise where the work lands is the popup's choice.
+ * the popup's foot leads with Done too (`reviewChoices`: no way to land, and no failed landing to
+ * retry), its hint the same sentence; otherwise where the work lands is the popup's choice.
  * **Request changes…** opens the box whose words go back to the run.
  */
 function ReviewAnswers({
@@ -210,8 +209,8 @@ function ReviewAnswers({
   const [changing, setChanging] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const settled = review !== undefined && (review.openPullRequestTip === "pushed" || (review.lands ?? []).length === 0);
-  const failing = review === undefined ? 0 : reportCheckLines(review.report ?? null, review.checks).filter((line) => line.state === "failed" || line.state === "not done").length;
+  const { primary, doneLeads, open } = reviewChoices(review);
+  const settled = review !== undefined && doneLeads;
   const done = async () => {
     if (pending) return;
     setPending(true);
@@ -230,7 +229,7 @@ function ReviewAnswers({
       {changing ? <Reply task={task} holdId={holdId} sessionId={sessionId} review onAnswered={onAnswered} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         {changing ? null : (
-          <button type="button" aria-expanded={false} onClick={() => setChanging(true)} className={BUTTON}>
+          <button type="button" onClick={() => setChanging(true)} className={BUTTON}>
             Request changes…
           </button>
         )}
@@ -239,7 +238,7 @@ function ReviewAnswers({
           Open review
         </button>
         {settled ? (
-          <button type="button" data-done disabled={pending} title={landHint(null, review!, failing)} onClick={() => void done()} className={PRIMARY}>
+          <button type="button" data-done disabled={pending} title={landHint(primary, review!, open)} onClick={() => void done()} className={PRIMARY}>
             Done
           </button>
         ) : null}
@@ -286,6 +285,8 @@ function Reply({ task, holdId, sessionId, review, onAnswered }: { task: CodingBo
     <div className="flex flex-col gap-1.5">
       <textarea
         aria-label={review ? "What should change" : "Your reply"}
+        // A review's box opens on Request changes…: the words go in at once.
+        autoFocus={review}
         value={words}
         rows={2}
         disabled={pending}
