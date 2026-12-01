@@ -76,9 +76,11 @@ It comes down to the click: a folded line hides the miss the same way the card d
   only a temp folder. The agent's checkout, its HEAD and what the review reads after
   the check are never moved. The capture has its own time budget inside the done check's, so a
   slow build ends the capture with "No screenshots: timed out", never the attempt. The capture is an option on `commandCheck`, so it runs only after the commands
-  pass, by construction, and its bound is part of the one `timeoutMs` the host already sizes. That
-  bound joins the drain budget of every run on a host that names screenshots, UI or not; a host
-  that names none pays nothing. A run at start is never photographed: that would cost every run, UI or not.
+  pass, by construction. Its bound is its own `screenshots.timeoutMs`, which `commandCheck` adds to
+  `doneWhen.timeoutMs` after the commands' `timeoutMs`, so the checks keep their budget. A host passes
+  that sum to `harnessDrainBudgetMs({ doneTimeoutMs })` (the coder kit reads it from the mode), so it
+  joins the drain budget of every run on a host that names screenshots, UI or not; a host that names
+  none pays nothing. A run at start is never photographed: that would cost every run, UI or not.
 - **The folder is outside the checkout**, under the user's private temp root as Codex's turn
   images are, and goes when the capture ends. Nothing can be committed by accident.
 - **Pairs match by file name.** Byte-identical pairs are "unchanged"; the command freezes clocks
@@ -141,7 +143,7 @@ It comes down to the click: a folded line hides the miss the same way the card d
   because a restore cut off by the done check's deadline would leave the review on the wrong
   commits.
 - **Review, round 1** — the capture became an option on `commandCheck` instead of a sibling
-  wrapper, so its order and time bound hold by construction; the base copy became `git archive`
+  wrapper, so its order holds by construction and its own time bound is added to the check's; the base copy became `git archive`
   instead of a worktree, which registers nothing in git; D2's *Locks in* now names the org-board
   limit. Because the reviewer showed both the order and a worktree's leftovers were unowned.
 

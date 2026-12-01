@@ -84,7 +84,7 @@ flowchart LR
 ```
 
 Capture is an option on `commandCheck`, so it runs only after the commands pass, by construction,
-and one time bound covers both. A host that names no screenshots gets the same run it gets today.
+and its own `screenshots.timeoutMs` is added to the check's bound after the commands' budget. A host that names no screenshots gets the same run it gets today.
 
 ## What stays as it is
 
@@ -98,7 +98,7 @@ and one time bound covers both. A host that names no screenshots gets the same r
 
 | Already here | What this does with it |
 |---|---|
-| `commandCheck` (`harness-manager`) and `projectChecks()` (`workforce`): project commands run in the run's checkout, results on the review's data | **Extends.** `screenshots` is an option on `commandCheck`, read through the same project-settings path. One wrapper means the capture follows green commands and shares one time bound |
+| `commandCheck` (`harness-manager`) and `projectChecks()` (`workforce`): project commands run in the run's checkout, results on the review's data | **Extends.** `screenshots` is an option on `commandCheck`, read through the same project-settings path. One wrapper means the capture follows green commands and adds its own time bound to the check's, after the commands' |
 | `runCheckoutCommands` (`workspace` mechanism) | **Builds on.** Runs the command; nothing new runs commands |
 | The user attachment seam (`attachment` mechanism): `keepAttachmentsForUser` copies existing files into the user's scope | **Extends.** One more call keeps bytes a block made, not a copy ([D2](DECISIONS.md#d2)) |
 | `PreviewBoot` (`workspace`, `src/preview.ts`): a project declares how its app boots headless, for `fsdev worktrees preview --boot` | **Leaves alone, for now.** A shape where a project declares a boot and a list of paths, and the framework photographs them, is in [Considered and dropped](DECISIONS.md#considered-and-dropped). Its boot runner only proves a boot and is not exported. The Teammates script boots the lab through the goals' existing `startTeammates`, so the lab gets no new way to boot |
