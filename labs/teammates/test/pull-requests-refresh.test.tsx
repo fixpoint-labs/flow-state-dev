@@ -154,4 +154,55 @@ describe("a recorded pull request read again from GitHub", () => {
     await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 0/), POPUP_READ);
     expect(server.refreshes).toEqual(["run-a"]);
   });
+
+  // App.tsx keys the panel by teammate, so switching away and back mounts it afresh.
+  it("asks no sooner when the panel is mounted again, as switching teammates does", async () => {
+    const server = stubServer({
+      board: { s1: [failed("t-a", "run-a")] },
+      recorded: { "run-a": { pullRequests: [{ number: 7, url: "https://github.com/o/r/pull/7", title: "Keep", state: "open" }] } },
+    });
+    const panel = () => (
+      <TestProvider client={server.client}>
+        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => true} onOpen={() => {}} />
+      </TestProvider>
+    );
+    const first = render(panel());
+    await waitFor(() => expect(server.refreshes).toEqual(["run-a"]), POPUP_READ);
+    first.unmount();
+
+    render(panel());
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 1/), POPUP_READ);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(server.refreshes).toEqual(["run-a"]);
+  });
+
+  it("keeps an open pull request, and asks again, when the record can't be read after a refresh", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const recordedEntries = [{ number: 7, url: "https://github.com/o/r/pull/7", title: "Keep", state: "open" }];
+    let unreadable = false;
+    const run = {} as { pullRequests: typeof recordedEntries };
+    Object.defineProperty(run, "pullRequests", {
+      get: () => {
+        if (unreadable) throw new Error("the record can't be read");
+        return recordedEntries;
+      },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const server = renderPanel({
+      board: { s1: [failed("t-a", "run-a")] },
+      recorded: { "run-a": run },
+      // The first refresh's read of the record fails; the record still holds the open pull request.
+      refreshPullRequests: () => {
+        unreadable = server.refreshes.length === 1;
+      },
+    });
+    await waitFor(() => expect(server.refreshes).toHaveLength(1), POPUP_READ);
+    await waitFor(() => expect(warn).toHaveBeenCalled(), POPUP_READ);
+    unreadable = false;
+    expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 1/);
+
+    await vi.advanceTimersByTimeAsync(REFRESH_EVERY_MS);
+    await waitFor(() => expect(server.refreshes).toHaveLength(2), POPUP_READ);
+    warn.mockRestore();
+  });
 });

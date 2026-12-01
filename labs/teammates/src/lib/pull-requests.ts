@@ -10,7 +10,7 @@
  * {@link REFRESH_EVERY_MS}, so one merged or closed after its task ended stops
  * reading open, and one recorded from a bare link gains its title.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   readSessionPullRequests,
   refreshSessionPullRequests,
@@ -113,6 +113,29 @@ function entriesOf(id: string, read: Promise<SessionPullRequest[]>): Promise<[st
 
 const hasOpen = (entries: readonly SessionPullRequest[]): boolean => entries.some(isOpenPullRequest);
 
+/** When each run session was last asked, and each refresh still running, for one client. */
+interface Refreshes {
+  readonly askedAt: Map<string, number>;
+  readonly inFlight: Map<string, Promise<[string, readonly SessionPullRequest[]]>>;
+}
+
+/**
+ * Kept per client, outside any panel: a task's status change, the page
+ * showing again, or switching to another teammate and back re-reads the
+ * record, and none of them asks GitHub sooner than every
+ * {@link REFRESH_EVERY_MS}; a re-read while a refresh runs takes its answer.
+ */
+const refreshCache = new WeakMap<object, Refreshes>();
+
+function refreshesOf(client: object): Refreshes {
+  let kept = refreshCache.get(client);
+  if (kept === undefined) {
+    kept = { askedAt: new Map(), inFlight: new Map() };
+    refreshCache.set(client, kept);
+  }
+  return kept;
+}
+
 // FIX-2990.
 /**
  * {@link teammatePullRequests} for `tasks`, read again when a task's run or
@@ -132,11 +155,7 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
   // What a re-read keys on: each run session, and every task's status (a merge ends a wait, a new run opens one).
   const key = `${sessions.join("\n")}|${tasks.map((t) => `${t.id}:${t.status}`).join(",")}`;
   const [recorded, setRecorded] = useState<ReadonlyMap<string, readonly SessionPullRequest[]>>();
-  // When each run session was last asked, kept across re-reads: a task's status change or the page showing again
-  // re-reads the record, and must not ask GitHub sooner than every REFRESH_EVERY_MS.
-  const askedAt = useRef(new Map<string, number>());
-  // Each refresh still running, also kept across re-reads: a re-read while one runs takes its answer when it lands.
-  const inFlight = useRef(new Map<string, Promise<[string, readonly SessionPullRequest[]]>>());
+  const { askedAt, inFlight } = refreshesOf(client);
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -151,14 +170,23 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
     const refresh = async () => {
       if (!current || !visible) return;
       const open = ids.filter((id) => hasOpen(entries.get(id) ?? []));
-      const dueAt = (id: string) => (askedAt.current.get(id) ?? -Infinity) + REFRESH_EVERY_MS;
+      const dueAt = (id: string) => (askedAt.get(id) ?? -Infinity) + REFRESH_EVERY_MS;
       const answers = open.flatMap((id) => {
-        const running = inFlight.current.get(id);
+        const running = inFlight.get(id);
         if (running !== undefined) return [running];
         if (dueAt(id) > Date.now()) return [];
-        askedAt.current.set(id, Date.now());
-        const asked = entriesOf(id, refreshSessionPullRequests(client, id)).finally(() => inFlight.current.delete(id));
-        inFlight.current.set(id, asked);
+        askedAt.set(id, Date.now());
+        // A refresh whose record read fails keeps what was shown, so the session stays open and is asked again.
+        const asked = refreshSessionPullRequests(client, id)
+          .then(
+            (opened): [string, readonly SessionPullRequest[]] => [id, opened],
+            (error): [string, readonly SessionPullRequest[]] => {
+              console.warn(`teammates: the pull requests of run session ${id} couldn't be read`, error);
+              return [id, entries.get(id) ?? []];
+            },
+          )
+          .finally(() => inFlight.delete(id));
+        inFlight.set(id, asked);
         return [asked];
       });
       if (answers.length > 0) take(await Promise.all(answers));
