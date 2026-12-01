@@ -158,7 +158,7 @@ describe("a task waiting on you is answered in the conversation", () => {
   // FIX-3027. A run whose work is already on its pull request: before, the card drew the hold's prompt (that
   // sentence, then the whole brief after "Asked:") above an empty box and a disabled Request changes, so the
   // owner couldn't tell what to look at, and Done was only in the popup.
-  it("leads a review with what the run did and what to look at: files, checks, the pull request; the brief folded, Done on the card, Request changes folded", async () => {
+  it("leads a review with what the run did and the pull request it is on, never the brief; Done on the card, Request changes folded", async () => {
     const brief = `Stop timers ticking on idle tasks. In labs/teammates/src/components/Steps.tsx line 212 the elapsed timer ${"keeps counting while nothing runs, ".repeat(12)}so fix it.`;
     const prompt = "The work is already on PR #5809, so nothing is left to push.\n\n" + "Asked: " + brief + "\n\n2 commits on teammates/t1--hire";
     const answer = "Stopped the timers on idle tasks.\n\n## What changed\nAn idle task's timer stops.\n\n## Checks\n- passed: pnpm test — 40 tests passed";
@@ -189,19 +189,13 @@ describe("a task waiting on you is answered in the conversation", () => {
     const shown = await card();
     await waitFor(() => expect(shown.querySelector("[data-run-report]")).not.toBeNull(), { timeout: 3000 });
     const text = shown.textContent ?? "";
-    // What the run did comes first, then the files with their lines, then the pull request with its state.
+    // What the run did, and the pull request with its state.
     expect(text).toContain("An idle task's timer stops.");
-    expect(text).toContain("2 files changed");
-    expect(text).toContain("Steps.tsx");
-    expect(text.indexOf("An idle task's timer stops.")).toBeLessThan(text.indexOf("2 files changed"));
     const link = within(shown).getByRole("link", { name: /PR #5809/ });
     expect(link.getAttribute("href")).toBe(pr.url);
     expect(link.textContent).toContain("open");
-    // The brief is one folded line: none of it is drawn until it opens, and none of the prompt either.
-    const goal = shown.querySelector<HTMLDetailsElement>("details[data-review-goal]")!;
-    expect(goal.open).toBe(false);
-    expect(goal.querySelector("summary")!.textContent).toBe("Original request");
-    expect(text.indexOf("Original request")).toBeGreaterThan(text.indexOf("2 files changed"));
+    // None of the brief or the prompt is drawn.
+    expect(text).not.toContain("Stop timers ticking");
     expect(text).not.toContain("Asked: ");
     expect(text).not.toContain("nothing is left to push");
     // Nothing is left to push: Done is on the card beside Open review, and no box leads it.
@@ -210,6 +204,71 @@ describe("a task waiting on you is answered in the conversation", () => {
     await act(async () => fireEvent.click(within(shown).getByRole("button", { name: "Done" })));
     expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "accepted" });
     await waitFor(() => expect(shown.textContent).toContain("You answered: Done"));
+  });
+
+  // FIX-3029. The card is a receipt, not the popup's review copied into the chat: the owner reads the pull
+  // request, what happened, and how the checks went, then opens the review for the rest.
+  it("draws a review as a receipt: the pull request first, the summary, What changed clamped, checks as one count line; no notes or files", async () => {
+    // Six lines: one past the clamp (a card folded only past six before).
+    const changed = Array.from({ length: 6 }, (_, i) => `- CHANGED-${i + 1}`).join("\n");
+    const checkLines = ["passed: typecheck", "passed: lint", "passed: unit tests", "passed: e2e", "not done: real model run", "not done: browser check", "not done: migration dry run"];
+    const answer = `SUMMARY-MARK Retried the Sweeper daily cleanup.\n\n## What changed\n${changed}\n\n## Checks\n${checkLines.map((line) => `- ${line}`).join("\n")}\n\n## Worth knowing\n- NOTE-ONE\n- NOTE-TWO\n- NOTE-THREE`;
+    const pr = { number: 5991, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5991" };
+    const data = {
+      branch: "teammates/t1--hire",
+      commits: 2,
+      subjects: ["fix: retry cleanup"],
+      judge: null,
+      checks: null,
+      goal: "GOAL-MARK retry the cleanup",
+      answer,
+      lands: [],
+      files: [
+        { path: "packages/sweeper/src/FILE-ONE.ts", added: 10, removed: 1 },
+        { path: "packages/sweeper/test/FILE-TWO.test.ts", added: 2, removed: 0 },
+      ],
+      fileCount: 2,
+      added: 12,
+      removed: 1,
+      pullRequests: [pr],
+      openPullRequest: pr,
+      openPullRequestTip: "pushed",
+      pullRequest: { ...pr, state: "open" },
+    };
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data };
+    leadWith("review", [stop]);
+    const shown = await card();
+    await waitFor(() => expect(shown.textContent).toContain("SUMMARY-MARK"), { timeout: 3000 });
+    const text = shown.textContent ?? "";
+    // The pull request with its state, near the top: before the summary.
+    const link = within(shown).getByRole("link", { name: /PR #5991/ });
+    expect(link.getAttribute("href")).toBe(pr.url);
+    expect(link.textContent).toContain("open");
+    expect(text.indexOf("PR #5991")).toBeLessThan(text.indexOf("SUMMARY-MARK"));
+    // What changed clamps past five lines, behind Show more.
+    expect(shown.querySelector("[data-report-part=changed] [data-folded]")).not.toBeNull();
+    expect(within(shown).getByRole("button", { name: "Show more" })).toBeTruthy();
+    // Checks are one count line, folded; their lines open only when you ask.
+    const checks = shown.querySelector<HTMLDetailsElement>("details[data-review-checks]")!;
+    expect(checks.open).toBe(false);
+    expect(checks.querySelector("summary")!.textContent).toBe("Checks: 4 passed · 3 not done");
+    // Worth knowing, the files and their lines, and the original request live in Open review.
+    for (const gone of ["NOTE-ONE", "Worth knowing", "FILE-ONE", "files changed", "GOAL-MARK", "Original request"]) expect(text).not.toContain(gone);
+    expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
+    expect(within(shown).getByRole("button", { name: "Request changes…" })).toBeTruthy();
+    expect(within(shown).getByRole("button", { name: "Done" })).toBeTruthy();
+  });
+
+  // A failed check is never folded out of sight: the count line names it first, in the failure's colour.
+  it("puts a failed check first on the receipt's count line, in the failure's colour", async () => {
+    const answer = "Lets the lead hire.\n\n## Checks\n- passed: pnpm test\n- failed: pnpm lint — 2 errors\n- not done: e2e";
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer } };
+    leadWith("review", [stop]);
+    const shown = await card();
+    await waitFor(() => expect(shown.querySelector("details[data-review-checks]")).not.toBeNull(), { timeout: 3000 });
+    const summary = shown.querySelector("details[data-review-checks] summary")!;
+    expect(summary.textContent).toBe("Checks: 1 failed · 1 passed · 1 not done");
+    expect(summary.querySelector("[data-checks-failed]")?.className).toContain("text-destructive");
   });
 
   // A run with work still to land: where it lands is the popup's choice, so the card offers no Done. A task's
