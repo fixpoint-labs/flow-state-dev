@@ -346,7 +346,8 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
             Result
           </h3>
           <div data-result-answer className="flex flex-col gap-3 text-foreground">
-            <CompactReport report={task.report} checks={recordedChecks} answer={answer} />
+            {/* Only a coding task's answer is a run's report; a teammate's with the same headings is its own Markdown. */}
+            <CompactReport report={coding ? task.report : null} checks={coding ? recordedChecks : null} answer={answer} />
             {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
             {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
           </div>

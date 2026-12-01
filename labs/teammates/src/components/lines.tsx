@@ -219,8 +219,9 @@ function ResultReportLine({ item }: { item: DataItem }) {
   const read = useView(codingBoardViewRef(), { sessionId: sessionId ?? "", taskId: taskId ?? "" }, { client, pollIntervalMs, enabled: open && sessionId !== undefined && taskId !== undefined });
   const task = read.value?.find((t) => t.id === taskId);
   const reply = task?.detail?.answer ?? task?.error ?? undefined;
-  // The answer's report when harness-manager read one (the board's `report` on the task named), else the reply as compact Markdown.
-  const report = task?.detail?.answer == null ? null : task.report;
+  // The answer's report when harness-manager read one (the board's `report` on the task named), else the reply as compact
+  // Markdown. Only a coding task's answer is a run's report: a plain worker's task has no harness.
+  const report = task?.detail?.answer == null || task.harness == null ? null : task.report;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>

@@ -61,6 +61,14 @@ describe("a teammate's finished task's popup", () => {
     expect(within(popup).queryByRole("region", { name: "Result" })).toBeNull();
   });
 
+  it("draws a teammate's answer with a run report's headings as its own Markdown, nothing read as a check", async () => {
+    // The board reads a report from any named task's answer; only a coding task's is a run's report.
+    const { popup } = openTask(doneRow("## What changed\nRead the docs.\n\n## Checks\n- passed: pnpm test"));
+    const box = await within(popup).findByRole("region", { name: "Result" });
+    await waitFor(() => expect(box.textContent).toContain("passed: pnpm test"));
+    expect(box.querySelector("[data-check]")).toBeNull();
+  });
+
   it("control: a task still running says nothing about a result yet", async () => {
     const { popup } = openTask(doneRow(null, { status: "in_progress" }));
     await within(popup).findByText("Not started yet.");
