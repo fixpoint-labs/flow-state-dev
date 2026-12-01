@@ -24,6 +24,7 @@ import { defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { ORG, boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
+import { CONVERSATION_BOARD_VIEW, ROSTER_FLOW } from "../src/workers/keys";
 
 /** A row a turn files: a step for itself, or, with `assignee`, a task for that delegate. */
 type Step = { id: string; goal: string; deps?: string[]; assignee?: string; session?: "new" | "ongoing" };
@@ -527,6 +528,21 @@ describe("a step is the worker's: the tools settle no step, and nothing else fil
       await h.settled();
       const listed = (await h.act("alice", lead, "listTasks_tasks", {}, "stepper")).output as { tasks: Array<{ id: string; assignee: string }> };
       expect(listed.tasks.map((task) => task.assignee).sort()).toEqual(["editor", "writer"]);
+      // A screen of the conversation reads the roster's user view, not the session: it must list the step too.
+      const path = [ROSTER_FLOW, "views", CONVERSATION_BOARD_VIEW];
+      const res = await (await h.router()).POST(
+        new Request(`http://localhost/api/flows/${path.join("/")}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-user": "alice" },
+          body: JSON.stringify({ userId: "alice", input: { sessionId: lead } })
+        }),
+        { params: { path } }
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { output: unknown[]; hears: Array<{ topic: { resource?: string } }> };
+      expect(body.output).toEqual(listed.tasks);
+      // Heard on the plan ledger's change topic too, so a step filed later re-runs it.
+      expect(body.hears.some((hearing) => hearing.topic.resource?.endsWith("/plan/**") === true)).toBe(true);
     } finally {
       await h.dispose();
     }

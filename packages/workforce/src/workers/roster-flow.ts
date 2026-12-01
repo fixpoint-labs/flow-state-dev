@@ -33,11 +33,12 @@ import { defineWorkerMessagesView } from "../messages/worker-messages-view";
 import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
 import type { WorkerInstallation } from "./installation";
 import { defineWorkstreamReportView } from "../projects/workstream-report-view";
-import { INBOX_VIEW, ROSTER_FLOW, ROSTER_VIEW, SESSION_TURNS_VIEW, WORKER_INSTRUCTIONS_VIEW, WORKER_MESSAGES_VIEW, WORKER_SESSIONS_VIEW, WORKER_USAGE_VIEW, WORKSTREAM_REPORT_VIEW } from "./keys";
+import { CONVERSATION_BOARD_VIEW, INBOX_VIEW, ROSTER_FLOW, ROSTER_VIEW, SESSION_TURNS_VIEW, WORKER_INSTRUCTIONS_VIEW, WORKER_MESSAGES_VIEW, WORKER_SESSIONS_VIEW, WORKER_USAGE_VIEW, WORKSTREAM_REPORT_VIEW } from "./keys";
 import { defineWorkerInstructionsView } from "./worker-instructions-view";
 import { defineSessionTurnsView, defineWorkerSessionsView } from "./session-views";
 import { defineRosterView } from "./roster-view";
 import { defineInboxView } from "./inbox-view";
+import { defineConversationBoardView } from "./conversation-board-view";
 import { INVENTORY_RESOURCE, inventoryWorkerEntries } from "../inventory/inventory-resource";
 import { defineWorkerUsageView } from "./worker-usage";
 
@@ -82,6 +83,8 @@ export function defineWorkerRosterFlow(
       [WORKER_MESSAGES_VIEW]: defineWorkerMessagesView(),
       // FIX-2774: what waits on the user across their sessions, and every board row.
       [INBOX_VIEW]: defineInboxView(installation),
+      // FIX-2946: one conversation's board, read across the user's sessions.
+      [CONVERSATION_BOARD_VIEW]: defineConversationBoardView(),
       // FIX-2624: a workstream entry's report, which a direct read doesn't serve (it is content).
       [WORKSTREAM_REPORT_VIEW]: defineWorkstreamReportView(),
       // FIX-2624: the user's routines, the app's declared ones joined in.

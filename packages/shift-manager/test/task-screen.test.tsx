@@ -53,8 +53,8 @@ async function openLab(options: Parameters<typeof openRunLab>[0] = {}) {
 /** Whether `url` is a read of the user's conversation boards: the snapshot's, or one task screen's. */
 const isBoardRead = (url: string) => new URL(url, "http://lab.local").pathname.endsWith(`/resources/${CONVERSATION_BOARD_COLLECTION}`);
 
-/** Whether `url` is a read of a conversation board's task-list view: what a task screen reads its row from. */
-const isBoardViewRead = (url: string) => new URL(url, "http://lab.local").pathname.endsWith("/views/listTasks_tasks");
+/** Whether `url` is a read of the conversation board view: what a task screen reads its row from. */
+const isBoardViewRead = (url: string) => new URL(url, "http://lab.local").pathname.endsWith("/views/conversationBoard");
 
 /** Rewrite the rows each board view read answers, in the view's own row shape. */
 function rewriteViewTasks(edit: (rows: Array<Record<string, unknown>>) => Array<Record<string, unknown>>) {
