@@ -46,9 +46,14 @@ operator `PrincipalResolver` in `@flow-state-dev/node`, built from the engine's
 `pickPrincipalResolver`), with the bind guard's premise fixed in the same change. Teammates is the
 only host wired in this epic. Shift Manager, the Claude Code-style lab and Kitchen Sink each adopt
 it in a follow-up issue. BP-031 is the bar. The issue spec picks the exchange and must state the
-limit: a run that can read the user's files can lift whatever the browser holds, and the `access`
-setting, not this credential, is the fence against that. **What would change my mind:** the alpha
-is explicitly single-user with trusted repositories only, and you accept the README saying so.
+limit: a run that can read the user's files can lift whatever the browser holds or the terminal
+printed, and the `access` setting, not this credential, is the fence against that. Teammates runs
+Codex `contained`, but Cursor, the default, has its sandbox off, and Cursor's `read-only` level
+still allows reads. So the closure run's step D proves only the property the credential has: a
+caller without it is refused. The README says, where it names the default harness, that a
+sandbox-off run on an untrusted repository can act as you. **What would change my mind:** you want
+the alpha's default to be closed rather than stated. Then the default harness becomes Codex
+(`contained`) and Cursor is opt-in, a one-line change in the lab's settings.
 
 ## D4 · FIX-2990 leaves this epic for the PR feedback loop (FIX-2955)
 

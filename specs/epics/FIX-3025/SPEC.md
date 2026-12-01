@@ -20,7 +20,9 @@ backlog. This spec takes stock once, settles what is left, and fixes the rules t
 
 **Someone who isn't us can clone the repository, point Teammates at their own repository, and
 take one coding task from a conversation to a merged pull request with any of the three
-harnesses, and a run can't act as them while it does.**
+harnesses, and a run that doesn't hold the operator's credential can't act as them while it
+does.** A run that can read the user's own files can still lift that credential. Today that is
+Cursor, whose sandbox is off, and the README says so in plain words (D3).
 
 How we'll know: the closure issue runs that path from one fresh clone and install, on a scratch
 repository that is not flow-state-dev, once per harness, and checks each step below. It builds on
@@ -31,7 +33,7 @@ measure: the epic wraps when the closure run passes, not when the children close
 flowchart LR
   A[Fresh clone, own repo] --> B[Ask a teammate for a change]
   B --> C[Coding task runs: Claude Code, Codex, Cursor]
-  C --> D[Run calls an operator route on loopback: refused]
+  C --> D[Run calls an operator route on loopback without the credential: refused]
   C --> E[Feed receipt: PR link, summary, check counts]
   E --> F[Done or Close task now, and it lands]
   F --> G[PR merges: checked on GitHub]
@@ -102,14 +104,14 @@ The three children are independent and run in parallel. The closure run waits fo
 | Already here | What the set does with it |
 |---|---|
 | `harness-manager/browser` review reader (`reviewRounds`, `latestReviewStop`, `runReport`) | **Builds on.** No child adds a second parser ([ER-2](DECISIONS.md#who-owns-what)) |
-| The `access` setting on the place (FIX-2440) | **Leaves alone.** Teammates sets none, so each harness runs as before; FIX-2882 does not lean on it ([D3](DECISIONS.md#d3)) |
+| The `access` setting on the place (FIX-2440) | **Leaves alone.** Teammates runs Codex `contained` and Claude Code and Cursor unset. It is the only fence against a run that reads the user's files, and this epic doesn't change it ([D3](DECISIONS.md#d3)) |
 | The engine's secret auth (`createBearerSecretPrincipalResolver`, `constant-time`, `pickPrincipalResolver`) and node's `bind-guard` | **Deepens**, in FIX-2882: one module owns who the operator is on this host, and the bind guard stops treating loopback as trusted |
 | FIX-2840's hire that lands at once on your turn | **Amended** by [D2](DECISIONS.md#d2): a hire waits for approval like a fire |
 
 | The debt | |
 |---|---|
 | **Removes** | The dead *Close task now* path, the second heading, #5809's conflicting branch, the "every caller is the operator" principal, and the "loopback is trusted" premise |
-| **Adds** | One mechanism: the per-start operator resolver and its cookie exchange, with tests. A guess, before its spec: a few hundred lines |
+| **Adds** | One mechanism: the per-start operator resolver and its credential exchange (picked by FIX-2882's spec), with tests. A guess, before its spec: a few hundred lines |
 | **Leaves** | Registry copies of `run-report`, `run-checks` and `review-hold` in five apps (by design of the registry); the Linear drift on FIX-3001 and FIX-3002, which you can close in two clicks |
 
 **Net: up by one mechanism**, which replaces a trust assumption rather than sitting beside it. Two UI paths that lied stop lying.
@@ -124,8 +126,10 @@ outside user hits the operator hole or a README that only works here.
    If wrong: alpha users we wanted on `npx` don't come, and that is a separate packaging issue.
 2. **[D2](DECISIONS.md#d2) · Hiring from a conversation waits for your yes, and every chat
    teammate can hire.** If wrong: one extra click per hire, undone by reverting one check.
-3. **[D3](DECISIONS.md#d3) · FIX-2882 blocks the alpha.** If wrong: we spend its spec and build
-   on a lab most users run alone.
+3. **[D3](DECISIONS.md#d3) · FIX-2882 blocks the alpha, and its limit is stated rather than closed.**
+   A run without the credential can't act as you. A sandbox-off run that can read your files
+   (Cursor, the default) still can. If wrong: an outside user runs Cursor on an untrusted
+   repository, believes they are protected, and isn't.
 4. **[D4](DECISIONS.md#d4) · FIX-2990 moves to the PR feedback loop epic.** Until then, the Pull
    Requests tab can say open for a failed task's merged PR. If wrong: an alpha user trusts that
    tab and it misleads them.
