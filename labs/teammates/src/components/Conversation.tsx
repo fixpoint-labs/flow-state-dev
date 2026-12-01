@@ -35,7 +35,7 @@ const HEADER_BUTTON =
   "h-7 shrink-0 rounded-md border border-transparent px-2.5 text-sm font-medium text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** Gap above a risen user line, matching the feed's `pt-16` and the floating `ConversationNotch`. */
-const NOTCH_GAP_ABOVE_LINE = 64;
+export const NOTCH_GAP_ABOVE_LINE = 64;
 
 /** The ids of the messages the worker's sent lines sent. */
 const sentIds = (lines: readonly ItemLine[]) =>

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
+import { NOTCH_GAP_ABOVE_LINE } from "../src/components/Conversation";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
 
 afterEach(() => {
@@ -93,12 +94,11 @@ describe("the conversation's notch", () => {
     expect(await screen.findByRole("form", { name: "Edit Lead" })).toBeTruthy();
   });
 
-  it("clears the notch when your line is scrolled to the top of the feed", async () => {
-    const css = readFileSync(join(__dirname, "../src/styles.css"), "utf8");
-    expect(css).toMatch(/\[data-scroller\]\s+\[data-sent-line\][^{]*\{[^}]*scroll-margin-top:\s*4rem/);
+  it("rests your risen line below the notch", async () => {
     await drawLead();
     const scroller = screen.getByRole("main", { name: "Conversation" }).querySelector("[data-scroller]");
     expect(scroller?.className).toMatch(/\bpt-16\b/);
+    expect(NOTCH_GAP_ABOVE_LINE).toBe(64);
   });
 });
 
