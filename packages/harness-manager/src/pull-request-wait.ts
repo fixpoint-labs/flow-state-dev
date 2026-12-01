@@ -17,7 +17,7 @@
  */
 import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey } from "@flow-state-dev/core/harness";
 import { isExternalHold } from "@flow-state-dev/orchestration/tasks";
-import type { Client } from "@flow-state-dev/client";
+import { ClientHttpError, type Client } from "@flow-state-dev/client";
 import { REFRESH_PULL_REQUESTS } from "./coder-flow-name";
 import type { RecordedWorkClient } from "./recorded-work";
 
@@ -101,6 +101,20 @@ export type RefreshPullRequestsClient = RecordedWorkClient & Pick<Client, "flow"
 /** How long {@link refreshSessionPullRequests} waits for GitHub's answers: the server's own bound on them, and a margin. */
 const REFRESH_WAIT_MS = 75_000;
 
+/** Each run session's flow, by client: a run session's flow never changes, so it is looked up once. */
+const runFlows = new WeakMap<object, Map<string, string>>();
+
+async function runFlowOf(client: RefreshPullRequestsClient, runSessionId: string): Promise<string> {
+  const known = runFlows.get(client) ?? new Map<string, string>();
+  runFlows.set(client, known);
+  const kept = known.get(runSessionId);
+  if (kept !== undefined) return kept;
+  const detail = await client.sessions.get(runSessionId);
+  const flow = detail.flowId ?? detail.flowKind;
+  known.set(runSessionId, flow);
+  return flow;
+}
+
 // FIX-2990.
 /**
  * {@link readSessionPullRequests}, after the run session's coding flow has
@@ -109,7 +123,8 @@ const REFRESH_WAIT_MS = 75_000;
  * merged or closed after its task ended, or while nothing woke its wait, reads
  * as it is now. It never wakes the task. A refresh that fails, or a pull
  * request GitHub can't be asked about, leaves the record as it was: the entries
- * read then are its last sightings.
+ * read then are its last sightings. A refresh refused because another is
+ * running on the session (another open page's) is expected, and not reported.
  *
  * ```ts
  * const entries = await refreshSessionPullRequests(client, task.run.sessionId);
@@ -117,11 +132,12 @@ const REFRESH_WAIT_MS = 75_000;
  */
 export async function refreshSessionPullRequests(client: RefreshPullRequestsClient, runSessionId: string): Promise<SessionPullRequest[]> {
   try {
-    const detail = await client.sessions.get(runSessionId);
-    const sent = await client.flow(detail.flowId ?? detail.flowKind).send(REFRESH_PULL_REQUESTS, {}, { sessionId: runSessionId });
+    const sent = await client.flow(await runFlowOf(client, runSessionId)).send(REFRESH_PULL_REQUESTS, {}, { sessionId: runSessionId });
     await sent.wait({ timeoutMs: REFRESH_WAIT_MS });
   } catch (error) {
-    console.warn(`harness-manager: the pull requests of run session ${runSessionId} couldn't be read again from GitHub`, error);
+    if (!(error instanceof ClientHttpError && error.status === 409)) {
+      console.warn(`harness-manager: the pull requests of run session ${runSessionId} couldn't be read again from GitHub`, error);
+    }
   }
   return readSessionPullRequests(client, runSessionId);
 }

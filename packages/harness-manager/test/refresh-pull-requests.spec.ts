@@ -19,10 +19,10 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { CollectionListPage, ResourceManifest } from "@flow-state-dev/client";
+import { ClientHttpError, type CollectionListPage, type ResourceManifest } from "@flow-state-dev/client";
 import { OBSERVED_PULL_REQUESTS, pullRequestKey, writePullRequests, type PullRequestCollection } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { refreshRecordedPullRequests } from "../src/await-pull-requests";
+import { readPullRequestStates, refreshRecordedPullRequests, waitedPullRequests } from "../src/await-pull-requests";
 import { refreshSessionPullRequests, type RefreshPullRequestsClient } from "../src/browser";
 import { REFRESH_PULL_REQUESTS } from "../src/coder-flow-name";
 
@@ -242,6 +242,22 @@ describe("refreshRecordedPullRequests", () => {
   });
 });
 
+// The task's wait reads the same record, so the same agent-written host must not reach the host's `gh` there either.
+describe("readPullRequestStates, a task's wait reading its pull requests", () => {
+  it("never asks a host other than GitHub's, and calls the read unreadable", async () => {
+    const { collection, ctx } = recordCollection();
+    await seenOn(collection, "evil.example", 7);
+    setGh({ states: { 7: "merged" } });
+
+    const prs = await waitedPullRequests(ctx, [keyOn("evil.example", 7)]);
+    const read = await readPullRequestStates(ctx, prs, OPTIONS);
+
+    expect(prs).toHaveLength(1);
+    expect(read).toEqual({ unreadable: expect.stringContaining("evil.example") });
+    expect(ghReads()).toEqual([]);
+  });
+});
+
 /** A client over one run session's record, whose `refreshPullRequests` send runs `onRefresh` against it. */
 function pageClient(record: Map<string, Record<string, unknown>>, onRefresh: () => Promise<void>) {
   const sent: Array<{ flow: string; action: string; sessionId: string }> = [];
@@ -251,8 +267,14 @@ function pageClient(record: Map<string, Record<string, unknown>>, onRefresh: () 
       { ref: OBSERVED_PULL_REQUESTS, kind: "collection", scope: "session", pattern: `${OBSERVED_PULL_REQUESTS}/**`, hasClientData: true, client: { state: { read: true } } },
     ],
   };
+  const lookups: string[] = [];
   const client = {
-    sessions: { get: async () => ({ flowId: "coder-instance-1", flowKind: "coder" }) },
+    sessions: {
+      get: async (id: string) => {
+        lookups.push(id);
+        return { flowId: "coder-instance-1", flowKind: "coder" };
+      },
+    },
     flow: (address: string) => ({
       send: async (action: string, _input: unknown, options: { sessionId: string }) => {
         sent.push({ flow: address, action, sessionId: options.sessionId });
@@ -267,7 +289,7 @@ function pageClient(record: Map<string, Record<string, unknown>>, onRefresh: () 
       }),
     },
   } as unknown as RefreshPullRequestsClient;
-  return { client, sent };
+  return { client, sent, lookups };
 }
 
 describe("refreshSessionPullRequests", () => {
@@ -305,6 +327,29 @@ describe("refreshSessionPullRequests", () => {
 
     expect(read.map((pr) => [pr.number, pr.state])).toEqual([[7, "open"]]);
     expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("looks a run session's flow up once, however often it refreshes", async () => {
+    const { client, sent, lookups } = pageClient(new Map(), async () => {});
+
+    await refreshSessionPullRequests(client, "dsx_run");
+    await refreshSessionPullRequests(client, "dsx_run");
+
+    expect(sent).toHaveLength(2);
+    expect(lookups).toEqual(["dsx_run"]);
+  });
+
+  // Two open pages each send one; the session runs one walk and refuses the other, which is no failure.
+  it("says nothing when the refresh is refused because one is already running", async () => {
+    const { client } = pageClient(new Map(), async () => {
+      throw new ClientHttpError("refreshPullRequests is running", { status: 409, body: null });
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await refreshSessionPullRequests(client, "dsx_run");
+
+    expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 });

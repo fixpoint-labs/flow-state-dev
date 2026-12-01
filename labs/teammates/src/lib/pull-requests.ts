@@ -10,7 +10,7 @@
  * {@link REFRESH_EVERY_MS}, so one merged or closed after its task ended stops
  * reading open, and one recorded from a bare link gains its title.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   readSessionPullRequests,
   refreshSessionPullRequests,
@@ -121,8 +121,9 @@ const hasOpen = (entries: readonly SessionPullRequest[]): boolean => entries.som
  *
  * While the page is visible, each run session whose record holds a pull
  * request not yet merged or closed is read again from GitHub, at once and then
- * every {@link REFRESH_EVERY_MS}, until each has ended. It only rewrites the
- * record's state and title: it never wakes the task.
+ * every {@link REFRESH_EVERY_MS}, until each has ended. Re-reading the record
+ * (a task's status changed, the page showed again) never asks sooner. It only
+ * rewrites the record's state and title: it never wakes the task.
  */
 export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): TeammatePullRequest[] | undefined {
   const { client } = useAppClient();
@@ -131,6 +132,9 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
   // What a re-read keys on: each run session, and every task's status (a merge ends a wait, a new run opens one).
   const key = `${sessions.join("\n")}|${tasks.map((t) => `${t.id}:${t.status}`).join(",")}`;
   const [recorded, setRecorded] = useState<ReadonlyMap<string, readonly SessionPullRequest[]>>();
+  // When each run session was last asked, kept across re-reads: a task's status change or the page showing again
+  // re-reads the record, and must not ask GitHub sooner than every REFRESH_EVERY_MS.
+  const askedAt = useRef(new Map<string, number>());
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -140,12 +144,17 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
       for (const [id, opened] of read) entries.set(id, opened);
       if (current) setRecorded(new Map(entries));
     };
-    // GitHub is asked only about run sessions still holding an open pull request, and only while the page shows.
+    // GitHub is asked only about run sessions still holding an open pull request, only while the page shows, and
+    // each at most once every REFRESH_EVERY_MS; the timer wakes for the next one due.
     const refresh = async () => {
+      if (!current || !visible) return;
       const open = ids.filter((id) => hasOpen(entries.get(id) ?? []));
-      if (!current || !visible || open.length === 0) return;
-      take(await Promise.all(open.map((id) => entriesOf(id, refreshSessionPullRequests(client, id)))));
-      if (current && ids.some((id) => hasOpen(entries.get(id) ?? []))) timer = setTimeout(() => void refresh(), REFRESH_EVERY_MS);
+      const dueAt = (id: string) => (askedAt.current.get(id) ?? -Infinity) + REFRESH_EVERY_MS;
+      const due = open.filter((id) => dueAt(id) <= Date.now());
+      for (const id of due) askedAt.current.set(id, Date.now());
+      if (due.length > 0) take(await Promise.all(due.map((id) => entriesOf(id, refreshSessionPullRequests(client, id)))));
+      const next = ids.filter((id) => hasOpen(entries.get(id) ?? [])).map(dueAt);
+      if (current && next.length > 0) timer = setTimeout(() => void refresh(), Math.max(0, Math.min(...next) - Date.now()));
     };
     void Promise.all(ids.map((id) => entriesOf(id, readSessionPullRequests(client, id)))).then((read) => {
       take(read);

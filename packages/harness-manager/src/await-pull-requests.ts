@@ -155,7 +155,8 @@ export async function waitedPullRequests(ctx: Pick<BlockContext, "resources">, k
  * deadline of `timeoutMs`. Each read state is written back to the record, so a
  * screen shows *merged* once it was read merged. Any one that can't be read
  * makes the whole read `unreadable`: a task never settles on part of its
- * pull requests.
+ * pull requests. One whose host isn't `github.com` or the operator's
+ * `GH_HOST` is never asked, and is unreadable.
  */
 export async function readPullRequestStates(
   ctx: Pick<BlockContext, "resources">,
@@ -177,8 +178,14 @@ export async function readPullRequestStates(
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** `pr` as GitHub has it now, through the host's `gh`; throws when `gh` can't say. */
+/**
+ * `pr` as GitHub has it now, through the host's `gh`; throws when `gh` can't
+ * say, or when its host isn't one `gh` may be asked (see `askableHost`). Both
+ * readers of the record go through here, so neither hands an agent-written
+ * host the host's credentials.
+ */
 async function readOne(pr: TaskPullRequest, options: { readonly cwd: string; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<PullRequestRead> {
+  if (!askableHost(pr.host)) throw new Error(`${pr.host} is not GitHub's host, so it isn't asked.`);
   const now = await readPullRequest({ ...options, number: pr.number, repository: pr.repository, host: pr.host });
   return { ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state, head: now.commit, branch: now.branch, base: now.base, mergedAt: now.mergedAt };
 }
@@ -254,10 +261,6 @@ export async function refreshRecordedPullRequests(
   const unreadable: Array<{ key: string; reason: string }> = [];
   for (const pr of live) {
     if (options.signal?.aborted) break;
-    if (!askableHost(pr.host)) {
-      unreadable.push({ key: pr.key, reason: `${pr.host} is not GitHub's host, so it isn't asked.` });
-      continue;
-    }
     try {
       read.push(await readOne(pr, { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()), ...(options.signal ? { signal: options.signal } : {}) }));
     } catch (error) {

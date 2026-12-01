@@ -91,7 +91,7 @@ describe("a recorded pull request read again from GitHub", () => {
   });
 
   it("asks again on its interval while one stays open, and stops once it has ended", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
     const recorded: NonNullable<StubData["recorded"]> = {
       "run-a": { pullRequests: [{ number: 7, url: "https://github.com/o/r/pull/7", title: "Keep", state: "open" }] },
     };
@@ -110,5 +110,20 @@ describe("a recorded pull request read again from GitHub", () => {
     await waitFor(() => expect(server.refreshes).toHaveLength(2), POPUP_READ);
     await vi.advanceTimersByTimeAsync(REFRESH_EVERY_MS * 3);
     expect(server.refreshes).toHaveLength(2);
+  });
+
+  // A busy board re-reads the record on every status change; GitHub is still asked once per interval.
+  it("asks no sooner when a task's status changes and the record is read again", async () => {
+    const task = { ...failed("t-a", "run-a"), status: "in_progress" } as CodingBoardTask;
+    const server = renderPanel({
+      board: { s1: [task] },
+      recorded: { "run-a": { pullRequests: [{ number: 7, url: "https://github.com/o/r/pull/7", title: "Keep", state: "open" }] } },
+    });
+    await waitFor(() => expect(server.refreshes).toEqual(["run-a"]), POPUP_READ);
+    const readsBefore = server.boardReads.length;
+    server.board.s1![0] = { ...task, status: "failed" };
+    await waitFor(() => expect(server.boardReads.length).toBeGreaterThan(readsBefore + 1), POPUP_READ);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(server.refreshes).toEqual(["run-a"]);
   });
 });
