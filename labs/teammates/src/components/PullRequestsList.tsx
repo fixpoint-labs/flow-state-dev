@@ -74,7 +74,7 @@ function PagedPullRequests({ id, label, list, sessionId, onOpen }: { id: string;
         ))}
       </ul>
       {list.length > shown ? (
-        <button type="button" onClick={() => setShown((n) => n + PAGE)} className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline">
+        <button type="button" aria-label={`Load more ${label.toLowerCase()}`} onClick={() => setShown((n) => n + PAGE)} className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline">
           Load more
         </button>
       ) : null}

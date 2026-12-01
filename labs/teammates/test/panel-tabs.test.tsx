@@ -207,11 +207,11 @@ describe("a teammate's panel tabs", () => {
     expect(drawn()).toBe(10);
     // The heading still counts them all.
     expect(screen.getByRole("button", { name: /^Open/ }).textContent?.replace(/\s+/g, "")).toBe("Open25");
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load more open pull requests" }));
     expect(drawn()).toBe(20);
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load more open pull requests" }));
     expect(drawn()).toBe(25);
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Load more/ })).toBeNull();
   });
 
   it("badges a task card with each open pull request its run recorded, linked to it, and not one whose record says merged", async () => {
