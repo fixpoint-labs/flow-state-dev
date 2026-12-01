@@ -16,12 +16,14 @@ import { cursorHarness, cursorStateRemover } from "@flow-state-dev/cursor";
  * Cursor kept for a removed worktree), `github` into `operatorGitHub` (the account a
  * follow takes as its own), and `harnesses()` is Claude Code, Codex and
  * Cursor, each run committing, pushing and running `gh` as the account.
+ * Claude Code prefers the machine's `claude` login over the server's
+ * `ANTHROPIC_API_KEY` unless `FSD_CLAUDE_CODE_AUTH` says otherwise.
  */
 export function codingAgents(account: GitHubAccount | undefined) {
   const runAs = account === undefined ? {} : { extraEnv: gitHubAccountEnv(account) };
   return {
     workspace: { onRemoved: [cursorStateRemover(), claudeCodeStateRemover()], ...(account === undefined ? {} : { pullRequestsAs: { token: account.token } }) },
     github: account === undefined ? {} : { agentToken: account.token },
-    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], ...runAs }), codexHarness({ access: "contained", recordPlan: true, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...runAs })],
+    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], defaultAuth: "prefer-login", ...runAs }), codexHarness({ access: "contained", recordPlan: true, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...runAs })],
   };
 }

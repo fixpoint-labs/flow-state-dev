@@ -1,4 +1,4 @@
-// FIX-2536 D1, D2, D3; epic FIX-2471 D10.
+// FIX-2536 D1, D2, D3; epic FIX-2471 D10; FIX-2901 D1.
 /**
  * Polling: one schedule resource per user and thread, at
  * `workforce/subscription-polls/*` in the user's cell, keyed by the thread. It
@@ -12,7 +12,8 @@
  *   hour and one poll's fires are exactly `everyMinutes` apart.
  * - **What it stores.** A schedule resource (`defineScheduleCollection`), whose
  *   `input` carries the thread and the poll's own mark: `polledThrough`, the
- *   ETags, and the deliveries it still owes (D2). Not a subscription:
+ *   ETags, and the deliveries it still owes (D2), and `checkedAt`, when the
+ *   provider last answered it. Not a subscription:
  *   only `subscribe` and `unsubscribe` write those (ER-5).
  * - **Its life.** `subscribe` creates it or speeds it up ({@link ensurePollSchedule});
  *   a fire that finds no enabled subscription on the thread turns it off, and
@@ -75,6 +76,9 @@ export const pollScheduleInputSchema = z.object({
   etags: z.record(z.string()).optional(),
   /** Deliveries the poll still owes, as `[subscription, object, version, polls, at]`: given up after {@link POLL_GIVE_UP_AFTER}. */
   owed: z.array(z.tuple([z.string(), z.string(), z.number(), z.number(), z.number()])).optional(),
+  // FIX-2901 D1.
+  /** When GitHub last answered this poll, changed or not, in ms on the server's clock. A fetch that throws leaves it. */
+  checkedAt: z.number().optional(),
   /** What this fire's fetch reached, applied by its last step: its end and validators. */
   fetched: z.object({ through: z.number(), etags: z.record(z.string()).optional(), incomplete: z.literal(true).optional() }).optional()
 });
