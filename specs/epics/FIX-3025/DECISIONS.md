@@ -10,7 +10,7 @@ Is Teammates ready for someone who isn't us?
 ├─ Who may change the roster from a chat? ─ D2 any chat teammate, and only with your yes (merged)
 ├─ Can a run act as the operator? ──────── D3 not after FIX-2882, built on existing auth
 ├─ Does a PR's state stay true? ──────── D4 yes, by a re-read, never a follow
-└─ What may still change on the review? ── D8 only the foot you asked for, built once
+└─ What may still change on the review? ── D8, D9 only the foot and the waiting dot you asked for
 ```
 
 ## D1 · Alpha means a fresh clone against your own repository, proven by a closure run
@@ -96,7 +96,7 @@ synced together, so no copy drifts. That is an export, not a new option.
 
 ### D7 · No new review shape
 
-The one exception is FIX-3032's foot (D8), which you asked for. Any other change a child wants to a review surface's shape is a new issue outside this epic, with a
+The exceptions are FIX-3032's foot (D8) and FIX-3034's waiting dot on the panel card (D9), both asked for. Any other change a child wants to a review surface's shape is a new issue outside this epic, with a
 screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earned.
 
 ### D8 · FIX-3032 and FIX-3033 join the epic, each built once
@@ -118,13 +118,28 @@ in a new epic. Each is held to one shape:
   the *Message from …:* prefix is dropped when drawn, so sessions written before the change read
   the same (BP-030). What the run itself is told is unchanged.
 
+### D9 · FIX-3034's dot on the panel card is a deliberate reversal, and the last card change
+
+FIX-2999 settled that a task under *Waiting on You* carries no mark of its own: the section says
+it waits. FIX-3034 reverses that with a yellow dot on the section title and on each card under it,
+because you asked on Dec 1 to drop the yellow notch and keep the signal where the task is. That is
+a shape change to the panel card, so it is named here and in ER-1 rather than left implied. It is
+the last change this epic makes to the card; `task-panel.test.tsx`'s "no card badge" case changes
+with it.
+
+"A task waits on you" has two homes today: `needsOf` in `labs/teammates/src/lib/status.ts`
+(`taskStatus(t) === "running" && holdOf(t) !== undefined`) and `groupTasks` in
+`TeammatePanel.tsx`, which repeats the predicate inline. They agree now. FIX-3034 extracts it as
+one exported predicate in `lib/status.ts` that both call, so the dots, the section, the Tasks
+badge, the sidebar and FIX-3031's task badges all read one rule by construction.
+
 ## Who owns what
 
 ![Ownership: each rule has one owner](figures/ownership.svg)
 
 | Rule | | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | The feed card is a receipt, the popup is the full review, the panel card is one line. No child changes a surface's role; the only shape change is FIX-3032's foot (D7, D8) | this epic | every child's PR |
+| ER-1 | The feed card is a receipt, the popup is the full review, the panel card is one line. No child changes a surface's role; the only shape changes are FIX-3032's foot and FIX-3034's waiting dot on the panel card (D7, D8, D9) | this epic | every child's PR |
 | ER-2 | Review and report data come from `harness-manager/browser`. No app-side parser | FIX-3028 (done) | every child's PR |
 | ER-3 | A shared UI change shrinks app code net; copied registry lines don't count | every child | PR body states net app lines |
 | ER-4 | No operator-only action trusts caller-controllable input (BP-031) | FIX-2882 | closure step D |
@@ -136,7 +151,7 @@ in a new epic. Each is held to one shape:
 | Seam | Between | Rule |
 |---|---|---|
 | `pull-requests.ts` / `useTeammatePullRequests` | FIX-3031, FIX-2990 | FIX-3031 owns how the tab and badges draw; FIX-2990 owns the record they read. Whichever merges second merges the other |
-| `TeammatePanel` Tasks tab badge, `WorkersList`, `ConversationNotch` | FIX-3034, FIX-3031 | FIX-3034 owns the needs-you signal, including the Tasks tab's badge (it supersedes FIX-3031's "leave the Tasks badge" clause). FIX-3031 owns the PRs tab. Whichever merges second updates the other's tests. Both read `needsOf` / `statusOf`; no second rule for "needs you" |
+| `TeammatePanel` Tasks tab badge, `WorkersList`, `ConversationNotch` | FIX-3034, FIX-3031 | FIX-3034 owns the needs-you signal, including the Tasks tab's badge (it supersedes FIX-3031's "leave the Tasks badge" clause). FIX-3031 owns the PRs tab. Whichever merges second updates the other's tests. FIX-3034 makes "a task waits on you" one predicate (D9); every mark on either side reads it |
 | `run-report.tsx` in the registry and four apps | review loose ends, every app | The export lands in all five copies in one PR |
 | `WaitingCard` / `TaskReview` | review loose ends, FIX-3032 | ER-1. The loose ends merge first and change behaviour, not layout. FIX-3032 then replaces both feet's Done / Request changes pair with one shared control, and leaves *Close task now*, the landing actions and *Abandon task…* where FIX-3023 put them |
 | The lab's line renderers (`lines.tsx`, `flow-state/workforce-lines.tsx`) | FIX-3033, the conversation | FIX-3033 draws a filer's or the board's message through the conversation's collapsed line; anything else the renderers draw is unchanged |

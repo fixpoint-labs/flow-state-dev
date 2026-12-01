@@ -64,8 +64,8 @@ flowchart LR
    in the task dialog is a collapsed line with who sent it and a one-line preview. Your ask, filed Dec 1.
 7. **One quiet needs-you signal** ([FIX-3034](https://linear.app/fixpoint-labs/issue/FIX-3034)): no
    yellow notch and no wait text when it opens; a yellow dot on the *Waiting on You* title and its
-   task cards; the sidebar keeps its mark with a readable line. The conversation's card is unchanged.
-   Your ask, filed Dec 1.
+   task cards ([D9](DECISIONS.md#d9)); the sidebar keeps its mark with a readable line. The
+   conversation's card is unchanged. Your ask, filed Dec 1.
 8. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
    outsider.
 
@@ -97,10 +97,10 @@ flowchart TD
   X3032[FIX-3032 one review action] --> CL
   X3033[FIX-3033 sender line] --> CL
   X3034[FIX-3034 one needs-you signal] --> CL
-  X3031 -.->|Tasks badge: FIX-3034 decides| X3034
   LE -.->|Close task now wired first| X3032
   LE[FIX-3035 review loose ends] --> CL
   X3031[FIX-3031 PRs tab and badges] --> CL
+  X3031 -.-|Tasks badge: FIX-3034 owns it| X3034
   X2990[FIX-2990 PR re-read] --> CL
   X2990 -.->|badges are true once it lands| X3031
   X2687[FIX-2687 env secrets, epic FIX-2689]:::input -.-> CL
@@ -114,8 +114,9 @@ The seven children build in parallel, with one order: the loose ends merge befor
 
 - **The three review surfaces.** The feed card is a receipt (FIX-3029), the popup is the full
   review (FIX-3019, FIX-3023), the panel card is a line (FIX-2989, FIX-2999). Their roles don't change
-  ([ER-1](DECISIONS.md#who-owns-what)). The one change inside them is FIX-3032's foot, which you
-  asked for, built once and used by both feet ([D8](DECISIONS.md#d8)).
+  ([ER-1](DECISIONS.md#who-owns-what)). Two changes inside them, both your asks: FIX-3032's foot,
+  built once and used by both feet ([D8](DECISIONS.md#d8)), and FIX-3034's dot on a waiting task's
+  panel card ([D9](DECISIONS.md#d9)).
 - **Shift Manager, the Claude Code-style lab, Kitchen Sink.** Each adopts FIX-2882's resolver in
   its own follow-up issue, outside this epic.
 - **Out of this alpha:** the PR feedback loop
