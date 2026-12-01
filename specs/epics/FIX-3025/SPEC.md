@@ -130,7 +130,7 @@ The seven children build in parallel, with one order: the loose ends (FIX-3035) 
 |---|---|
 | `harness-manager/browser` review reader (`reviewRounds`, `latestReviewStop`, `runReport`) | **Builds on.** No child adds a second parser ([ER-2](DECISIONS.md#who-owns-what)) |
 | The `access` setting on the place (FIX-2440) | **Leaves alone.** Teammates runs Codex `contained` and Claude Code and Cursor unset. It is the only fence against a run that reads the user's files, and this epic doesn't change it ([D3](DECISIONS.md#d3)) |
-| The engine's secret auth (`createBearerSecretPrincipalResolver`, `constant-time`, `pickPrincipalResolver`) and node's `bind-guard` | **Deepens**, in FIX-2882: one module owns who the operator is on this host, and the bind guard stops treating loopback as trusted |
+| The engine's secret auth (`createBearerSecretPrincipalResolver`, `constant-time`, `pickPrincipalResolver`) and node's `bind-guard` | **Deepens**, in FIX-2882: one module owns who the operator is on this host, and the docs stop treating loopback as trusted. The bind guard's own check moves to FIX-3043 |
 | FIX-2840's hire that lands at once on your turn | **Amended** by [D2](DECISIONS.md#d2), merged in #5928: a hire waits for approval like a fire |
 | Two review feet (`ReviewFooter` in the popup, `ReviewAnswers` / `Reply` on the feed card) | **Folds** into one foot control both use, in FIX-3032 (ER-3) |
 | The conversation's collapsed message lines (`SentLine`, `ReceivedLine` in `workforce-lines.tsx`) | **Builds on** in FIX-3033: a filer's or the board's message draws through the same line |

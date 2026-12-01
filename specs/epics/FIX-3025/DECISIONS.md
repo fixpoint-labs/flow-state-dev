@@ -46,8 +46,10 @@ call the app on loopback and approve its own review. The framework states the sa
 **Locks in** FIX-2882 writing an issue spec before any code. Its starting point is a per-start
 operator `PrincipalResolver` in `@flow-state-dev/node`, built from the engine's
 `transports/auth/` pieces (`createBearerSecretPrincipalResolver`, `constant-time`,
-`pickPrincipalResolver`), with the bind guard's premise fixed in the same change. Teammates is the
-only host wired in this epic. Shift Manager, the Claude Code-style lab and Kitchen Sink each adopt
+`pickPrincipalResolver`). The docs drop the "loopback is safe" premise in the same change; the
+bind guard's check, which sees only the default resolver, moves to FIX-3043. Teammates is the
+only host wired in this epic, including its entry in the super-app, which FIX-2882 wires only
+when a sign-in is configured (FIX-2882 D2). Shift Manager, the Claude Code-style lab and Kitchen Sink each adopt
 it in a follow-up issue. BP-031 is the bar. The issue spec picks the exchange and must state the
 limit: a run that can read the user's files can lift whatever the browser holds or the terminal
 printed, and the `access` setting, not this credential, is the fence against that. Teammates runs
