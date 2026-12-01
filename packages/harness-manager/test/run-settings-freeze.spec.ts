@@ -563,6 +563,67 @@ describe("a plan run", () => {
 
   // A program named in the repository's config runs as the host on the next git call that reads the
   // index: a plan run that set one wrote, though no file or ref of its own moved.
+  // A checkout handed back with no baseline on its record may already hold an earlier attempt's
+  // write; a baseline taken now would absorb it, so the check refuses to call that checkout clean.
+  it("fails a turn on a reused checkout whose record has no baseline, naming it, though an earlier attempt's write is on disk", async () => {
+    let app!: Awaited<ReturnType<typeof boot>>;
+    const first = (): boolean => app.codex.runs.length === 1;
+    app = await boot(
+      {
+        codex: {
+          statusOf: (): "errored" | "completed" => (first() ? "errored" : "completed"),
+          duringRun: async (run) => {
+            if (!first()) return;
+            writeFileSync(join(run.cwd, ".env"), "TOKEN=1\n");
+            // The record as a build before baselines were kept left it.
+            for (const [key, entry] of Object.entries(await app.stores.resourceState.getByPrefix("user", app.userKey, "runs/"))) {
+              await app.stores.resourceState.set("user", app.userKey, key, { ...(entry.state as Record<string, unknown>), planBaseline: null } as never, "any");
+            }
+          },
+        },
+      },
+      false,
+      { codex: { access: "read-only", leaks: true } },
+      undefined,
+      { ignore: ".env\n" },
+    );
+    const done = await app.fileAndSettle();
+    expect(app.codex.runs).toHaveLength(2);
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run has no baseline for a reused checkout/);
+  });
+
+  // A turn that writes and then errors would otherwise be retried as an ordinary failure, the write unnamed.
+  it("names what an errored turn wrote, beside the harness's own error", async () => {
+    const app = await boot({ codex: { status: "errored", outcome: "failed", finalMessage: "the vendor gave up", duringRun: (run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n") } }, false, {
+      codex: { access: "read-only", leaks: true },
+    });
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run wrote .*notes\.md/);
+    expect(done.error).toMatch(/the vendor gave up/);
+  });
+
+  // The host writes its own keys to the shared config while a plan run works (a preview build, another
+  // task's upstream); those are not the run's writes. Any other key is.
+  it("passes while the host writes its preview and upstream keys to the shared config, and fails on a filter or core key", async () => {
+    const hostWrites = (cwd: string) => {
+      const common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
+      git(common, "--git-dir", common, "config", "--local", "--add", "preview.branch", "fsd/another-task");
+      git(common, "--git-dir", common, "config", "--local", "rerere.enabled", "true");
+      git(common, "--git-dir", common, "config", "--local", "rerere.autoupdate", "true");
+      git(common, "--git-dir", common, "config", "--local", "branch.fsd/another-task.remote", "origin");
+    };
+    const quiet = await boot(...leaky((run) => hostWrites(run.cwd)));
+    expect((await quiet.fileAndSettle()).status).toBe("completed");
+    for (const key of ["filter.lfs.clean", "core.editor"]) {
+      const app = await boot(...leaky((run) => (hostWrites(run.cwd), void git(run.cwd, "config", key, "/bin/false"))));
+      const done = await app.fileAndSettle();
+      expect(done.status, key).not.toBe("completed");
+      expect(done.error).toMatch(/plan run changed its repository's git settings \(.*config\)/);
+    }
+  });
+
   it("fails when it set an fsmonitor program in its repository's git config, naming the file", async () => {
     const app = await boot(...leaky((run) => void git(run.cwd, "config", "core.fsmonitor", "/bin/false")));
     const done = await app.fileAndSettle();

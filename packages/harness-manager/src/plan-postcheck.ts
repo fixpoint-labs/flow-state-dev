@@ -26,9 +26,9 @@
  *   an ignored file whose size or modification time changed is named. The
  *   inventory lists an ignored folder as one entry (`ls-files --directory`),
  *   so it costs one git listing and a `lstat` per top-level ignored file.
- * - **The repository's git settings**: `config` and `config.worktree` (their
- *   entries, `branch.*` aside, which the host writes for other tasks'
- *   branches), `info/exclude`, `info/attributes` and every file under
+ * - **The repository's git settings**: `config` and `config.worktree` (every
+ *   entry but the keys the host itself writes there while other tasks run,
+ *   {@link HOST_WRITTEN_KEYS}), `info/exclude`, `info/attributes` and every file under
  *   `hooks/`, in the checkout's own git directory and the common one. A
  *   digest taken with the inventory must match one taken after the turn; a
  *   change is named, and a run whose digest was never taken fails.
@@ -92,14 +92,32 @@ export async function ignoredInventory(cwd: string): Promise<Record<string, stri
 
 const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
-/** One settings file's digest: a config file by its entries (`branch.*` aside), any other by its bytes. */
+/**
+ * The config keys the host writes to the repository a run's checkout shares,
+ * while other tasks run: left out of the settings digest, so a concurrent
+ * write of the host's never fails a plan run. Each names its writer; any key
+ * not here, an unknown one included, is in the digest. None names a program.
+ */
+const HOST_WRITTEN_KEYS: readonly string[] = [
+  // `branch.<name>.remote` / `.merge`: workspace's `localWorkspaceHost` sets another task's branch upstream (`branch --set-upstream-to`).
+  "branch.",
+  // `preview.branch`: workspace's `buildPreview` lists the branches a preview build keeps.
+  "preview.",
+  // `rerere.enabled` / `rerere.autoupdate`: workspace's `buildPreview` turns rerere on for its merges.
+  "rerere.",
+];
+
+/** One settings file's digest: a config file by its entries ({@link HOST_WRITTEN_KEYS} aside), any other by its bytes. */
 async function settingsFile(cwd: string, path: string, config: boolean): Promise<string> {
   const stat = await lstat(path).catch(() => undefined);
   if (stat === undefined) return "absent";
   if (stat.isSymbolicLink()) return `link:${await readlink(path)}`;
   if (config) {
     const listed = await checkoutGit(cwd, ["config", "--file", path, "-z", "--list"]).catch(() => undefined);
-    if (listed !== undefined) return sha(listed.split("\0").filter((entry) => !entry.toLowerCase().startsWith("branch.")).join("\0"));
+    if (listed !== undefined) {
+      const ours = (entry: string) => HOST_WRITTEN_KEYS.some((prefix) => entry.toLowerCase().startsWith(prefix));
+      return sha(listed.split("\0").filter((entry) => !ours(entry)).join("\0"));
+    }
   }
   return sha(await readFile(path));
 }

@@ -3270,14 +3270,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
       // FIX-2878: what a plan run's checkout ignores before it runs, setup's output included, so only its own writes are named.
-      // Once per checkout: a tree made by this provision takes it, a tree handed back keeps the one on
-      // the record, so a write an earlier attempt left is never the baseline. A record without one takes it now.
+      // Once per checkout: only a checkout no earlier turn of this record ran in takes one (a tree this
+      // provision made, or the record's first run), and a checkout handed back keeps the one on its
+      // record, so a write an earlier attempt left is never the baseline. A checkout handed back to a
+      // record that has none (stored before baselines were kept) gets none: its check fails closed.
       if (harnessAccess === "read-only" && place.repo !== undefined) {
         const identity = identityOf(ctx, ctx.sequencer?.state);
         const recorded = (await readRunRecord(ctx, identity.topic))?.planBaseline ?? null;
         const made = place.origin !== undefined && place.origin !== "live";
-        const planBaseline = recorded !== null && !made ? recorded : { ignored: await ignoredInventory(place.cwd), settings: await gitSettingsDigest(place.cwd) };
-        if (planBaseline !== recorded) await fenced(writeRunRecord(ctx, identity, { planBaseline }), "the plan run's baseline was recorded");
+        const unrun = made || managerState(ctx.sequencer?.state).run === 1;
+        const planBaseline =
+          recorded !== null && !made ? recorded : unrun ? { ignored: await ignoredInventory(place.cwd), settings: await gitSettingsDigest(place.cwd) } : null;
+        if (planBaseline !== null && planBaseline !== recorded) await fenced(writeRunRecord(ctx, identity, { planBaseline }), "the plan run's baseline was recorded");
         await ctx.sequencer!.patchState({ planBaseline });
       }
       // Where the checkout's git lives, for a later talk turn's git dirs.
@@ -3575,16 +3579,24 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const held = await holdWork(ctx);
       const saved = await saveKeptFiles(ctx);
 
-      // FIX-2878: **a plan run that wrote fails here, before any question or check** — a
-      // question would hold the task with the write in place. A plan harness is one whose own
-      // level is `read-only`; the vendor holds its runs, and this names what got past it.
-      if (succeeded && harnessAccess === "read-only" && state.filesOnly !== true) {
-        const wrote = await planRunWrote(
-          { workspacePath: state.workspacePath, branch: state.branch!, baseCommit: state.baseCommit },
-          state.planBaseline?.ignored ?? null,
-          state.planBaseline?.settings ?? null,
-        );
-        if (wrote !== undefined) throw new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.`);
+      // FIX-2878: **a plan run that wrote fails here, before any question, check or arm** — a
+      // question would hold the task with the write in place, and a turn that errored would be
+      // retried with it unnamed. A plan harness is one whose own level is `read-only`; the vendor
+      // holds its runs, and this names what got past it. A reused checkout with no baseline fails closed.
+      if (harnessAccess === "read-only" && state.filesOnly !== true) {
+        const wrote =
+          state.planBaseline == null
+            ? "has no baseline for a reused checkout, so what earlier turns wrote there can't be told apart"
+            : await planRunWrote(
+                { workspacePath: state.workspacePath, branch: state.branch!, baseCommit: state.baseCommit },
+                state.planBaseline.ignored,
+                state.planBaseline.settings,
+              );
+        if (wrote !== undefined) {
+          // An errored turn keeps its own words beside the violation.
+          const harnessSaid = succeeded ? "" : ` The harness also reported: ${handle.outcome ?? "no result reported"}${handle.finalMessage === null ? "" : ` — ${handle.finalMessage}`}.`;
+          throw new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.${harnessSaid}`);
+        }
       }
 
       // **The ask, before any arm.** Reading THIS run's marker path — never
