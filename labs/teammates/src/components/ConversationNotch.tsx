@@ -7,7 +7,9 @@
  * to the rest: the whole status, the description, the settings line, the
  * harness list, and the teammate's actions (Edit, and ⋯ for one you hired).
  * Escape or a click outside closes it. What would make a coding task fail
- * here stays on it, open or closed.
+ * here stays on it, open or closed. What waits on you never shows here, open
+ * or closed, and never turns it yellow: the conversation's cards, the
+ * sidebar's chip and the task panel's dots say it.
  */
 import { ChevronDownIcon } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
@@ -24,8 +26,7 @@ import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
 import { HarnessesPill } from "./HarnessesPill";
 
 /**
- * The status follows the bot: blue while it works, the highlighter when it
- * needs you, green once done, a dashed ring while it waits on someone else,
+ * The status follows the bot: blue while it works, green once done, a dashed ring while it waits on someone else,
  * quiet when idle.
  */
 const PILL: Record<BotStatus, string> = {
@@ -128,7 +129,9 @@ export function ConversationNotch({
   const ready = harnesses?.filter((r) => r.ready).length;
   const entry = context?.harness === undefined ? undefined : harnesses?.find((r) => r.harness === context.harness);
   const harnessDot = harnesses === undefined ? "unknown" : entry !== undefined && harnessState(entry) === "not-ready" ? "not-ready" : ready === harnesses.length ? "ready" : "unknown";
-  const hidden = status.text === "" || status.needsYou;
+  // What waits on you is a card in the conversation, never words here: the sidebar's chip and the task panel's dots say it waits.
+  const line = status.needsYou ? "" : status.text;
+  const hidden = line === "";
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-4">
@@ -168,16 +171,15 @@ export function ConversationNotch({
             <h1 className="max-w-48 shrink-0 truncate text-sm leading-5 font-semibold">{name}</h1>
             {/* Drawn while empty too (before the first read), hidden: what reads the line finds it from the start. */}
             <span
-              // What waits on you is a card in the conversation, never a banner here: the rail and the task panel say it waits.
               hidden={hidden}
               // A failed coding task keeps its red, as the sidebar's line does: the one status drawn as a pill inside the notch.
               className={cn("inline-flex min-w-0 shrink items-center gap-1.5 text-xs font-medium", failed ? cn("rounded-full bg-(--redbg) px-1.5", status.tone) : PILL[state], stale && STALE_CLASS)}
               data-header-status
               data-state={state}
-              title={status.text}
+              title={line}
             >
               <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-current" : DOT[state])} />
-              <span className={cn("truncate", !expanded && "max-w-56")}>{status.text}</span>
+              <span className={cn("truncate", !expanded && "max-w-56")}>{line}</span>
             </span>
             {onRecheck === undefined ? null : (
               <span
@@ -200,9 +202,9 @@ export function ConversationNotch({
               layout="position"
               className="flex min-w-0 flex-col gap-3 border-t border-border px-4 pt-3 pb-3"
             >
-              {status.text === "" ? null : (
+              {hidden ? null : (
                 <p className={cn("text-sm", failed ? status.tone : "text-foreground", stale && STALE_CLASS)} data-notch-status>
-                  {status.text}
+                  {line}
                 </p>
               )}
               {description ? <p className="text-sm text-text-2">{description}</p> : null}

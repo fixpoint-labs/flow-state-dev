@@ -16,6 +16,7 @@ export const panelSectionListId = (id: string) => `${id}-list`;
 export function PanelSection({
   id,
   label,
+  marker,
   count,
   open,
   onToggle,
@@ -26,6 +27,8 @@ export function PanelSection({
   /** The heading's id; the section is labelled by it. */
   id: string;
   label: string;
+  /** Drawn before the label, such as the yellow dot on *Waiting on You*. */
+  marker?: ReactNode;
   count: number;
   open: boolean;
   onToggle: () => void;
@@ -48,6 +51,7 @@ export function PanelSection({
           className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+          {marker}
           {label}
           <span className="font-mono font-normal text-text-3 tabular-nums">{count}</span>
         </button>

@@ -80,7 +80,7 @@ const sections = (panel: HTMLElement) =>
 describe("a teammate's tasks in its panel", () => {
   it("totals the open ones in the heading, and sections them Running, Waiting on You, Idle, Failed, Done, each counted, Failed and Done closed", async () => {
     const panel = await renderPanel();
-    expect(within(panel).getByRole("tab", { name: "Tasks 3, 1 waiting on you" })).toBeTruthy();
+    expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
     // One list of sections, no second tab bar to flip through. Done counts completed and cancelled alike.
     expect(within(panel).queryByRole("tablist", { name: "Task status" })).toBeNull();
     expect(sections(panel)).toEqual([
@@ -100,12 +100,15 @@ describe("a teammate's tasks in its panel", () => {
     expect(sections(panel).map(([text]) => text)).toEqual(["Running1", "Done1"]);
   });
 
-  it("lists a task waiting on you under Waiting on You, its card with no waiting-on-you badge: the section says it", async () => {
+  it("lists a task waiting on you under Waiting on You, its card marked by a yellow dot, never a waiting-on-you badge", async () => {
     const panel = await renderPanel();
     const waiting = within(panel).getByRole("list", { name: "Waiting on You" });
     expect(rows(waiting)).toEqual(["Asked researcher to task r-asks"]);
     expect(statusOf(waiting, 0)).toBeNull();
     expect(waiting.textContent).not.toMatch(/waiting on/i);
+    // The one mark is a small dot (FIX-3034); a card in any other section has none.
+    expect(within(waiting).getByRole("button").querySelector("[data-attention-dot]")).not.toBeNull();
+    expect(within(panel).getByRole("list", { name: "Running" }).querySelector("[data-attention-dot]")).toBeNull();
     // Its now line is just the question: no "Waiting on your answer:" before it.
     expect(waiting.querySelector("[data-now]")?.textContent).toBe("Which branch?");
     const running = within(panel).getByRole("list", { name: "Running" });

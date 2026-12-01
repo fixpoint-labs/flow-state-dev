@@ -175,9 +175,9 @@ describe("the sidebar", () => {
     fireEvent.click(teammate("writer"));
     await tell("writer", "Publish the draft.");
     await waitFor(() => expect(teammate("writer").querySelector("[data-needs-you]")).toBeTruthy());
-    // Its bot says it too: the needs-you state, drawn on the highlighter whatever its team color.
-    expect(teammate("writer").querySelector<HTMLElement>("[data-avatar]")?.dataset.state).toBe("needs");
-    expect(teammate("researcher").querySelector<HTMLElement>("[data-avatar]")?.dataset.state).not.toBe("needs");
+    // The corner dot is the one yellow mark: its bot keeps its own look (FIX-3034).
+    expect(teammate("writer").querySelector<HTMLElement>("[data-avatar]")?.dataset.state).not.toBe("needs");
+    expect(teammate("writer").title).toBe("writer · Needs you · 1");
   });
 });
 

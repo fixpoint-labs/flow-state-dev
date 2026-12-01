@@ -13,8 +13,8 @@
  * client, so an answer clears it everywhere: the rail, the task panel, and the
  * card itself, which keeps one line saying what you answered.
  *
- * The bot that waits on you sits still on the highlighter: nothing on it
- * hops, flashes or raises its arms. Only a working bot moves (its ring, its
+ * The bot that waits on you sits still in its own colour, never on the
+ * highlighter (FIX-3034): nothing on it hops, flashes or raises its arms. Only a working bot moves (its ring, its
  * antenna and eyes), unless the viewer asks for reduced motion.
  *
  * Red states produced before this was trusted: on `main` the header carries
@@ -90,7 +90,7 @@ function leadWith(kind: "question" | "review", items: unknown[] = [], prompt?: s
 const conversation = () => screen.getByRole("main", { name: "Conversation" });
 const card = () => screen.findByRole("region", { name: "Asks you" }, { timeout: 3000 });
 const railLine = () => document.querySelector<HTMLElement>(`[data-worker] [data-status]`)?.closest("[data-worker]");
-const lead = () => [...document.querySelectorAll<HTMLElement>("[data-worker]")].find((entry) => entry.querySelector("[data-status]")?.textContent?.startsWith("Waiting on you"));
+const lead = () => [...document.querySelectorAll<HTMLElement>("[data-worker]")].find((entry) => entry.querySelector("[data-status]")?.textContent?.startsWith("Needs you"));
 /** The task panel lists a task under *Waiting on You*. */
 const panelWaits = () => document.querySelector("aside [data-section=waiting] [data-task]") !== null;
 
@@ -371,12 +371,12 @@ describe("a task waiting on you for more than one thing", () => {
 });
 
 describe("the bot that waits on you", () => {
-  it("sits still on the highlighter: no ring, hop, flash or raised arms", async () => {
+  it("sits still in its own colour, never the highlighter: no ring, hop, flash or raised arms", async () => {
     leadWith("question");
     await card();
     const bot = () => conversation().querySelector<HTMLElement>("header [data-avatar]")!;
-    await waitFor(() => expect(bot().dataset.state).toBe("needs"));
-    expect(bot().style.background).toBe("var(--hl)");
+    await waitFor(() => expect(bot().dataset.state).toBe("idle"));
+    expect(bot().style.background).not.toBe("var(--hl)");
     expect(conversation().querySelector<HTMLElement>("header [data-working-ring]")!.dataset.working).toBe("false");
     expect(bot().querySelector(".hb-flash")).toBeNull();
     expect(bot().querySelector(".hb-arms")).toBeNull();

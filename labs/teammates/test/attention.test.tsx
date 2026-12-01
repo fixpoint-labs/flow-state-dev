@@ -34,7 +34,7 @@ const status = (over: Partial<StatusInputs>) => statusOf("writer", inputs(over),
 
 describe("the status line puts what needs you first", () => {
   it("an approval you haven't answered, even while the teammate is answering", () => {
-    expect(status({ lines: [approval()], activity: { running: true, lastActiveAt: NOW } as StatusInputs["activity"] })).toEqual({ text: "Needs your OK: Publish the draft?", tone: "text-text-2", needsYou: true, state: "needs" });
+    expect(status({ lines: [approval()], activity: { running: true, lastActiveAt: NOW } as StatusInputs["activity"] })).toEqual({ text: "Needs you · 1", tone: "text-muted-foreground", needsYou: true, state: "running" });
     // Answered, it needs nothing.
     expect(status({ lines: [approval("approved")] }).needsYou).toBe(false);
   });
@@ -42,14 +42,16 @@ describe("the status line puts what needs you first", () => {
   it("an approval a store kept from core 0.2.0, under its old reason, still needs your OK", () => {
     // A store written before the reason was renamed holds the stop under its old name; it is the same yes.
     const stored = linesOf([approvalItem("ap", "q", "s", "Publish the draft?", "human_approval")])[0]!; // retired-name-refusal: a stop core 0.2.0 stored
-    expect(status({ lines: [stored] })).toMatchObject({ text: "Needs your OK: Publish the draft?", needsYou: true });
+    expect(status({ lines: [stored] })).toMatchObject({ text: "Needs you · 1", needsYou: true });
   });
 
   it("a task that waits on you, above the same task running", () => {
     const asks = task("t1", { asks: [openHold("question", "Which branch?")] });
-    expect(status({ tasks: [asks] })).toEqual({ text: "Waiting on you: Which branch?", tone: "text-text-2", needsYou: true, state: "needs" });
+    // Counted, never its question: the conversation's card says what it asks (FIX-3034).
+    expect(status({ tasks: [asks] })).toEqual({ text: "Needs you · 1", tone: "text-muted-foreground", needsYou: true, state: "idle" });
+    expect(status({ tasks: [asks], lines: [approval()] }).text).toBe("Needs you · 2");
     expect(status({ tasks: [task("t1", { leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Task t1");
-    // The bot follows the line: blue-eyed while a run works, the highlighter while the task waits on you.
+    // The bot follows the line: blue-eyed while a run works; it is never yellow, the sidebar's chip is.
     expect(status({ tasks: [task("t1", { leaseUntil: NOW + 60_000 })] }).state).toBe("running");
   });
 
@@ -218,7 +220,7 @@ describe("a teammate waiting on your yes, on screen", () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
-    await waitFor(() => expect(row("writer").querySelector("[data-status]")?.textContent).toBe("Needs your OK: Publish the draft to the team page?"));
+    await waitFor(() => expect(row("writer").querySelector("[data-status]")?.textContent).toBe("Needs you · 1"));
     expect(row("writer").querySelector("[data-needs-you]")).toBeTruthy();
     await waitFor(() => expect(document.title).toBe("(1) Teammates"));
     expect(sent).toEqual(["writer needs your OK: Publish the draft to the team page?"]);
