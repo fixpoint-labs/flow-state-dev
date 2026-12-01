@@ -86,6 +86,7 @@ import {
   workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const USER = "u_background_error";
 const ORG = "org_background_error";
@@ -486,7 +487,7 @@ function buildHost(filename: string) {
     const http = actingAs((await state.getRouter()) as never, USER);
     /** Every stored row of the user's conversation ledgers, from the store. */
     const rows = async (): Promise<Task[]> =>
-      Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, "tasks/")).map((value) => value.state as Task);
+      sessionBoardRows<Task>(runtime.stores as never, USER, ORG);
     const byId = async (id: string) => (await rows()).find((r) => r.id === id);
     const until = async (check: () => Promise<boolean>, ms: number) => {
       for (const deadline = Date.now() + ms; Date.now() < deadline; await sleep(25)) if (await check()) return true;

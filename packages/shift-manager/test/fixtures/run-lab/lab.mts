@@ -465,11 +465,15 @@ export async function openRunLab(options: { asking?: boolean; holdAsk?: boolean;
     kind: "waiting",
   });
 
-  /** Every row of the user's conversation boards, read from the store. */
-  const storedRows = async (): Promise<Task[]> =>
-    Object.values(await runtime.stores.resourceState.getByPrefix("user", `${RUN_LAB_USER_ID}:~org:${orgId}`, "tasks/")).map(
-      (value) => value.state as unknown as Task,
-    );
+  /** Every row of the user's conversation boards, read from the store: each session keeps its own. */
+  const storedRows = async (): Promise<Task[]> => {
+    const stored: Task[] = [];
+    for (const record of await runtime.stores.session.list({ userId: RUN_LAB_USER_ID, orgId, parentage: "all" } as never)) {
+      const entries = await runtime.stores.resourceState.getByPrefix("session", (record as { id: string }).id, "tasks/");
+      stored.push(...Object.values(entries).map((value) => (value as { state: unknown }).state as unknown as Task));
+    }
+    return stored;
+  };
 
   /** Abort every run still holding, through its own flow, so the Lab can close without waiting on them. */
   const stopHeldRuns = async () => {

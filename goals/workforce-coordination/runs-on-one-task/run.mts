@@ -185,7 +185,7 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
   if (research.length > 0 && admitted.length !== research.length) {
     f.push(`a:one-settled — ${admitted.length} onTaskSettled request(s) admitted a notice in writer's task session for ${research.length} research ending(s) (${settled.length} in all, outputs ${show(settled.map((r) => r.output), 200)})`);
   }
-  const steps = planRows(store).filter((r) => r.partition.startsWith(`${writerSession}~`) && (r as { session?: string }).session === "new");
+  const steps = planRows(store).filter((r) => r.board === writerSession && (r as { session?: string }).session === "new");
   const step = steps[0];
   if (step === undefined) f.push(`a:step-dispatched — writer filed no step for itself in a session of its own`);
   else {
@@ -208,7 +208,7 @@ function gradeA(store: string, w: WalkA, cast: Cast, tell: Tell): string[] {
   // The follow-up's result is a turn of writer's after it was filed, not the original's answer handed back.
   const fuAnswered = fu === undefined ? [] : lines(store, writerSession ?? "").filter((m) => m.agentName === "agent-answer" && Number(m.ts ?? 0) >= (fu.createdAt ?? Infinity) && textOf(m) === outputText(fu.output));
   if (w.followUp === undefined) f.push(`a:follow-up — not filed: writer's task never completed`);
-  else if (fu === undefined || fu.status !== "completed" || (fu as { followUpOf?: string }).followUpOf !== R.id || !fu.partition.startsWith(w.conv) || fu.run?.sessionId !== writerSession || fuAnswered.length === 0) {
+  else if (fu === undefined || fu.status !== "completed" || (fu as { followUpOf?: string }).followUpOf !== R.id || fu.board !== w.conv || fu.run?.sessionId !== writerSession || fuAnswered.length === 0) {
     f.push(`a:follow-up — wanted a completed follow-up of ${R.id}, filed from Alice's conversation, run in writer's task session, answered by a turn of writer's after it was filed (${fuAnswered.length}): ${show(w.followUp.output)} ${show({ ...fu, output: outputText(fu?.output).slice(0, 80) })}`);
   } else if (outputText(fu.output) === draft) {
     f.push(`a:follow-up-differs — writer's follow-up turn wrote the original word for word: ${show(draft, 160)}`);

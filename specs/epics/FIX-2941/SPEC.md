@@ -102,7 +102,6 @@ flowchart LR
   D -->|"the view's read"| E
   E -->|"the task names its board"| F["FIX-2947 · work, not copies"]
   A -->|"reach by session"| G["FIX-2948 · per-user keys"]
-  E -->|"the one mover"| G
   X -.-> G
   X -.-> F
   A & B & C & D & E & F & G --> H["FIX-2949 · closure"]

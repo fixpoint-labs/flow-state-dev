@@ -120,7 +120,7 @@ async function fileAndSettle(lab: Lab, message: string): Promise<Record<string, 
     const tasks = ((await act(lab, "coordinator", sessionId, LIST_TASKS_ACTION, {})).output?.tasks ?? []) as Array<Record<string, any>>;
     return ["completed", "errored", "cancelled", "failed"].includes(tasks[0]?.status) ? tasks[0] : undefined;
   }, "the task to settle", 30_000);
-  return (Object.values(await lab.stored("user", "tasks/")) as Array<Record<string, any>>).find((task) => task.id === listed.id)!;
+  return (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((task) => task.id === listed.id)!;
 }
 
 /** The mode segments a task's runs are stored under: the last segment of each run record key for its task. */

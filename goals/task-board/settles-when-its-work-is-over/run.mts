@@ -69,6 +69,7 @@ import {
   workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const USER = "u_settles_when_over";
 const ORG = "org_settles_when_over";
@@ -370,12 +371,8 @@ function buildHost(filename: string) {
   const connect = async () => {
     const runtime = await state.getRuntime();
     const http = actingAs((await state.getRouter()) as never, USER);
-    /** Every stored row of the user's conversation ledgers, from the store, with its partition. */
-    const rows = async (): Promise<Array<Task & { partition: string }>> =>
-      Object.entries(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, "tasks/")).map(([key, value]) => ({
-        ...(value.state as Task),
-        partition: key.split("/")[1]!
-      }));
+    /** Every stored row of the user's conversation boards, from the store, with the session whose board holds it. */
+    const rows = async (): Promise<Array<Task & { board: string }>> => sessionBoardRows<Task>(runtime.stores as never, USER, ORG);
     const byId = async (id: string) => (await rows()).find((r) => r.id === id);
     const act = (session: string, action: string, input: unknown) => http.act("desk", session, action, input);
     const until = async (check: () => Promise<boolean>, ms: number) => {
@@ -416,7 +413,7 @@ const word = (name: string) => `${name} ${RUN_STAMP}`;
 // ---- the legs ----------------------------------------------------------------
 
 type Host = Awaited<ReturnType<ReturnType<typeof buildHost>["connect"]>>;
-type Row = Task & { partition: string };
+type Row = Task & { board: string };
 type Tell = Parameters<Parameters<typeof runGoal>[0]>[1];
 
 /** What every leg reads and writes through. */

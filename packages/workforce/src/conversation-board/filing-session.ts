@@ -2,8 +2,8 @@
 /**
  * A conversation's `filingSessionId`: its id plus its incarnation, from data
  * only the server writes. One function, because three things must agree on it:
- * the delegate sessions a conversation's deliveries open, the
- * partition its task board keeps its rows in, and the task sessions its board
+ * the delegate sessions a conversation's deliveries open, the chains its
+ * tasks are counted in, and the task sessions its board
  * hands work to. Any two spellings would drift.
  *
  * And the workstream a session works for, and the project, which a task
@@ -73,11 +73,24 @@ export function filingProjectAddressOf(state: unknown): ProjectAddressRef | unde
   return project === undefined ? undefined : parseProjectRef(project);
 }
 
-/** Hex of the first 8 bytes of the SHA-256 of `text`. */
+/** How many lineages' digests are kept; the oldest goes first. */
+const DIGESTS_KEPT = 1024;
+const digests = new Map<string, string>();
+
+/**
+ * Hex of the first 8 bytes of the SHA-256 of `text`. Kept once read: every
+ * board reach reads it before its write, and waiting there for the digest
+ * (work done off the event loop) let an answer sent with a cancel run the task
+ * to its end before the cancel reached the stop.
+ */
 async function shortDigest(text: string): Promise<string> {
+  const kept = digests.get(text);
+  if (kept !== undefined) return kept;
   const bytes = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   let hex = "";
   for (const byte of bytes.subarray(0, 8)) hex += byte.toString(16).padStart(2, "0");
+  if (digests.size >= DIGESTS_KEPT) digests.delete(digests.keys().next().value!);
+  digests.set(text, hex);
   return hex;
 }
 

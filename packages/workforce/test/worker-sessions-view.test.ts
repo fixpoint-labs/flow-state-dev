@@ -207,14 +207,15 @@ describe("a user's conversations with one worker", () => {
 });
 
 describe("an empty board read for a named conversation", () => {
-  it("empty-board · is heard on the conversation's board notices, so a first task filed reaches the list", async () => {
+  it("empty-board · is heard on the owner's change topic for the boards, so a first task filed reaches the list", async () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
     try {
       const lead = await h.conversation("alice", "lead");
-      // A user view runs in no session: its board read names the conversation it read for.
+      // A user view runs in no session: it reads the conversation's board across the user's sessions,
+      // heard on the owner's change topic for the board's collection, so a row filed in any session is heard.
       const answer = await h.fsd("alice").view(workerSessionsViewRef(), { worker: "lead" });
       expect(answer.value.map((entry) => [entry.id, entry.waiting])).toEqual([[lead, []]]);
-      expect(answer.hears).toContainEqual({ topic: { scope: "session", id: lead, resource: "tasks" }, kinds: ["board"] });
+      expect(answer.hears.some((hearing) => hearing.topic.resource?.startsWith("/sessions/") === true && hearing.topic.resource.endsWith("/tasks/**"))).toBe(true);
       // The list, on the user topic's `run` (beside the roster's own resource reads).
       expect(answer.hears.find((hearing) => hearing.topic.scope === "user" && hearing.topic.resource === undefined)?.kinds).toContain("run");
       // Its turns are heard on its request notices; nothing hears its streamed items.

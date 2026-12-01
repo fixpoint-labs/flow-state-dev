@@ -44,7 +44,7 @@ import type { TaskCollectionRef } from "../collection/types";
 import { readCommittedTask } from "../collection/read-committed";
 import { decideTake, requestStates } from "../helpers/request-states";
 import { cancelledDependents, clearNotice, deferredNoticePatch, isNoticeOwed, noticeTakenBy, type TaskNotice } from "./task-notice";
-import { filerResolver, TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
+import { taskFiler, TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
 import { delegatingBoardsOf, payBoardDebts, settlePassWake, type BoardDebts } from "./pass";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
@@ -103,7 +103,7 @@ async function isRunning(ctx: BlockContext, requestId: string): Promise<boolean>
   return (await requestStates(ctx, [requestId]))?.[requestId] === "running";
 }
 
-/** The running session's board a notice names, at this session's partition. */
+/** The running session's board a notice names. */
 async function boardOf(ctx: BlockContext, boardId: string) {
   return (await delegatingBoardsOf(ctx, boardId)).find((board) => board.ref.collectionId === boardId);
 }
@@ -134,7 +134,7 @@ export async function withCascadeNamed(
     // What it cancelled before failing is named below; the rest waits for the next touch.
   }
   const { cancelled: _sent, ...rest } = notice;
-  const named = cancelledDependents(row, board.ref.list(), filerResolver(board.delivery, board.ref.partition));
+  const named = cancelledDependents(row, board.ref.list(), taskFiler);
   return named.length > 0 ? { ...rest, cancelled: named } : rest;
 }
 
@@ -207,8 +207,8 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
     outputSchema: admittedSchema,
     execute: async (input, ctx) => {
       if (!("taskId" in input)) {
-        // A wake: pay every delegating ledger this flow declares, at this
-        // session's partition. A scan of each, which is fine at a session's
+        // A wake: pay every delegating ledger this flow declares, this
+        // session's own board of each. A scan of each, which is fine at a session's
         // scale; Workforce's board runs its own pass entry instead.
         const wake = await requestHostOf(ctx)?.wakes?.read(TASK_SETTLED_ENTRY);
         let nextDue: BoardDebts["nextDue"];
@@ -216,7 +216,7 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
           const debts = await payBoardDebts(ctx, ref, {
             ...(delivery.noticeEntry !== undefined ? { noticeEntry: delivery.noticeEntry } : {}),
             ...(delivery.onUndeliverable !== undefined ? { onUndeliverable: delivery.onUndeliverable } : {}),
-            filerOf: filerResolver(delivery, ref.partition)
+            filerOf: taskFiler
           });
           if (debts.nextDue !== undefined) nextDue = nextDue === undefined ? debts.nextDue : Math.min(nextDue, debts.nextDue);
         }

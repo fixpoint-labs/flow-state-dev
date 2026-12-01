@@ -42,6 +42,7 @@ import { defineCapability, type DefinedCapability } from "@flow-state-dev/core";
 import {
   getPatternPrefix,
   type AcrossSessionsCollection,
+  type AcrossSessionsWhere,
   type BlockContext,
   type MaybePromise,
   type StateRef,
@@ -49,6 +50,7 @@ import {
 import {
   getOrCreateTaskCollection,
   type DefinedTaskCollection,
+  type PerSessionLedger,
   type Task,
   type TaskCollectionRef,
   type TaskFilter,
@@ -60,6 +62,8 @@ import {
 import { taskBoardStateSchema } from "./schemas";
 import { assertSafeCapabilityKey } from "../tasks/collection/safe-key";
 import { resolveResourceTaskCollection } from "./resolve-resource";
+import { keepsBoardPerSession } from "../tasks/collection/define-task-collection";
+import { currentWorkerTask } from "./flow-policy-wiring";
 
 /**
  * Sequencer-spec options. Resolves the collection via
@@ -195,12 +199,24 @@ export type TaskBoardAcrossSessionsPage<TInput = unknown, TOutput = unknown> = {
 export interface TaskBoardAcrossSessions<TInput = unknown, TOutput = unknown> {
   /**
    * One page of every session's rows, ordered by session, then by task id.
-   * Pass the previous page's `next` as `after` for the next one. `where.taskId`
-   * reads the one row with that id in each session that holds one, answered by
-   * the row's key in the store's query.
+   * Pass the previous page's `next` as `after` for the next one, with the same
+   * `where`. `where.taskId` reads the one row with that id in each session
+   * that holds one, answered by the row's key in the store's query.
+   * `where.session` reads that one session's board alone, in the same query,
+   * and answers a session the caller can't reach as an empty board.
    */
-  list(query?: { after?: string; where?: { taskId: string } }): Promise<TaskBoardAcrossSessionsPage<TInput, TOutput>>;
+  list(query?: { after?: string; where?: TaskBoardAcrossSessionsWhere }): Promise<TaskBoardAcrossSessionsPage<TInput, TOutput>>;
 }
+
+/** What a board read across sessions filters by: a task id, one session, or both. */
+export type TaskBoardAcrossSessionsWhere = { taskId: string; session?: string } | { session: string };
+
+/**
+ * The task a claimed worker runs, as its board names it: the task's id and the
+ * session whose board holds it. Set by the board's claim gate from the row it
+ * verified, never from the dispatch's input.
+ */
+export type TaskBoardCurrentTask = { readonly id: string; readonly session: string };
 
 /**
  * What a board kept per session adds to its accessor: another session's board
@@ -217,20 +233,26 @@ export type TaskBoardSessionReach<TInput = unknown, TOutput = unknown> = {
   at: (target: TaskBoardSessionTarget) => TaskBoardCapabilityAccessor<TInput, TOutput>;
   /** The board in every session the owner has, read-only (`ctx.resources.acrossSessions()`). */
   acrossSessions: () => TaskBoardAcrossSessions<TInput, TOutput>;
+  /**
+   * The task this run works, when a claimed worker of this board runs it: its
+   * id and the session whose board holds it. Settle it there:
+   * `ctx.cap.<name>.at({ session: ctx.cap.<name>.task()!.session })`.
+   * `undefined` outside a claimed worker. A function, as every member of a
+   * capability's accessor is.
+   */
+  task: () => TaskBoardCurrentTask | undefined;
 };
 
 /**
  * Whether a board on `TCollection` reaches other sessions' boards: only a
- * `defineTaskCollection` whose scope is declared literally `"session"`. A
- * user- or org-scoped ledger is one board for the owner, a request, sequencer
- * or factory board has none in another session the board could find, and a
- * scope the type doesn't name is not proven to be per session.
+ * {@link PerSessionLedger}, a session-scoped ledger not shared to a lineage,
+ * the one `keepsBoardPerSession` guards at runtime. A user- or org-scoped
+ * ledger is one board for the owner, a lineage-shared one one board for the
+ * lineage, a request, sequencer or factory board has none in another session
+ * the board could find, and a scope the type doesn't name is not proven to be
+ * per session.
  */
-export type TaskBoardReach<TCollection> = TCollection extends DefinedTaskCollection<infer TScope>
-  ? [TScope] extends ["session"]
-    ? true
-    : false
-  : false;
+export type TaskBoardReach<TCollection> = [TCollection] extends [PerSessionLedger] ? true : false;
 
 /** What `ctx.cap.<name>` reads for a board: the board's accessor, with the reach when the board has it. */
 export type TaskBoardAccessor<TInput = unknown, TOutput = unknown, TReach extends boolean = false> = TReach extends true
@@ -263,12 +285,27 @@ function buildTaskBoardAccessor<TInput, TOutput>(
  * Build a `DefinedCapability` that exposes a Task Board's collection at
  * `ctx.cap.<boardName>`. See module doc. The returned capability is reused as a
  * singleton by `taskBoard()` — consumers use `board.capability`, not this.
+ *
+ * `TReach` is the caller's `TaskBoardReach` of the board's collection. The
+ * accessor has the reach exactly when `keepsBoardPerSession` holds for a
+ * resource board's ledger, the runtime half of that same type, so this is the
+ * one place the type is set from the guard.
  */
 export function createTaskBoardCapability<
   TInput = unknown,
   TOutput = unknown,
   const TName extends string = string,
+  TReach extends boolean = false,
 >(
+  options: TaskBoardCapabilityOptions<TInput, TOutput> & { boardName: TName }
+): DefinedCapability<TName, TaskBoardAccessor<TInput, TOutput, TReach>> {
+  return buildTaskBoardCapability<TInput, TOutput, TName>(options) as DefinedCapability<
+    TName,
+    TaskBoardAccessor<TInput, TOutput, TReach>
+  >;
+}
+
+function buildTaskBoardCapability<TInput, TOutput, const TName extends string>(
   // `& { boardName: TName }` captures the board name as a string literal (via the
   // `const` type param) so the returned capability is `DefinedCapability<TName,
   // …>`, not `DefinedCapability<string, …>`. That matters downstream: core's
@@ -332,19 +369,20 @@ export function createTaskBoardCapability<
         })
       );
     // Only a board kept per session has another session's board to name (`TaskBoardReach`).
-    const reaches = ledger.scope === "session";
+    const reaches = keepsBoardPerSession(ledger);
     return defineCapability({
       name: capabilityName,
       // Compose the internal resource-declaring capability so any block that
       // lists `board.capability` also installs the durable collection.
       uses: [resourceCapability],
-      fns: (ctx: BlockContext): TaskBoardCapabilityAccessor<TInput, TOutput> =>
-        reaches
-          ? Object.assign(accessorIn(ctx), {
-              at: (target: TaskBoardSessionTarget) => accessorIn(ctx, target.session),
-              acrossSessions: () => boardAcrossSessions<TInput, TOutput>(ctx, resourceKey, ledger),
-            } satisfies TaskBoardSessionReach<TInput, TOutput>)
-          : accessorIn(ctx),
+      fns: (ctx: BlockContext): TaskBoardCapabilityAccessor<TInput, TOutput> => {
+        if (!reaches) return accessorIn(ctx);
+        return Object.assign(accessorIn(ctx), {
+          at: (target: TaskBoardSessionTarget) => accessorIn(ctx, target.session),
+          acrossSessions: () => boardAcrossSessions<TInput, TOutput>(ctx, resourceKey, ledger),
+          task: () => currentBoardTask(ctx, collectionId),
+        } satisfies TaskBoardSessionReach<TInput, TOutput>);
+      },
     });
   }
 
@@ -403,7 +441,7 @@ function boardAcrossSessions<TInput, TOutput>(
       }
       const page = await collection.list({
         ...(query?.after !== undefined ? { after: query.after } : {}),
-        ...(query?.where !== undefined ? { where: { key: `${prefix}/${query.where.taskId}` } } : {}),
+        ...(query?.where !== undefined ? { where: acrossSessionsWhere(prefix, query.where) } : {}),
       });
       return {
         entries: page.entries.map((entry) => ({ session: entry.session, task: entry.value as unknown as Task<TInput, TOutput> })),
@@ -411,4 +449,21 @@ function boardAcrossSessions<TInput, TOutput>(
       };
     },
   };
+}
+
+/** The resource read's filter for a board's: a task id is the row's key under the collection's prefix. */
+function acrossSessionsWhere(prefix: string, where: TaskBoardAcrossSessionsWhere): AcrossSessionsWhere {
+  const session = where.session !== undefined ? { session: where.session } : {};
+  return "taskId" in where ? { ...session, key: `${prefix}/${where.taskId}` } : { session: where.session };
+}
+
+/**
+ * The task a claimed worker of board `collectionId` runs, as the claim gate
+ * stamped it from the row it verified: never from the dispatch's input. A
+ * task on another board, or none, answers `undefined`.
+ */
+function currentBoardTask(ctx: BlockContext, collectionId: string): TaskBoardCurrentTask | undefined {
+  const task = currentWorkerTask(ctx);
+  if (task === undefined || task.collectionId !== collectionId || task.session === undefined) return undefined;
+  return Object.freeze({ id: task.taskId, session: task.session });
 }

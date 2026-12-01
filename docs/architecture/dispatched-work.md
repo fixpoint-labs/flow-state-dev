@@ -46,9 +46,11 @@ What crosses, exactly:
 
 - **The payload.** A `dispatcher()` sends its `payload`; a board's dispatcher sends the
   `TaskDispatchInput` envelope — `{ boardId, assignee, taskId, attempt, createdAt,
-  incarnationId?, partition?, payload }`, where `payload` is the worker input the drain
-  packed at claim time, and `partition` is present when the board's ledger keeps
-  one set of tasks per partition (see below). The dispatch round-trips it through JSON before
+  incarnationId?, session?, payload }`, where `payload` is the worker input the drain
+  packed at claim time, and `session` is present when the board's ledger is
+  session-scoped: it names the session whose board holds the task (see below). An
+  envelope that names a `partition`, from a release that kept boards per partition,
+  is refused by name. The dispatch round-trips it through JSON before
   sending, so the in-process and queued paths see the same value and a payload
   that cannot serialize fails the task in the drain rather than in the child.
 - **Identity, server-derived.** The envelope's `source` is the dispatch type
@@ -262,9 +264,9 @@ state belongs on the task, not on a session that may run many of them.
 **An entry may name where its tasks come from instead of being reached by one
 board.** `task: { actions: { work: { block, from } } }`, where `from` is a
 binding `taskLedgers({ name, resolve })` builds: `resolve(ledgerId, ctx,
-partition)` maps the id a dispatch carries (the sending board's `boardId`) to
-that ledger, or to nothing. `partition` is the envelope's, `undefined` for an
-unpartitioned sender. It is the same gate with a second ledger source: the board-bound
+session)` maps the id a dispatch carries (the sending board's `boardId`) to
+that ledger, or to nothing. `session` is the envelope's, `undefined` for a
+sender whose board is not session-scoped. It is the same gate with a second ledger source: the board-bound
 gate reads its one ledger, this one reads the ledger the dispatch names. An id
 `resolve` does not answer for is refused (`UnknownTaskLedgerError`) before any
 task is read, which keeps what the board-scoped input schema protects; then the
@@ -280,18 +282,18 @@ Because the sender picks the session policy, such an entry may opt out of the
 `sessionStateSchema` refusal (`allowSessionState`) when its session state is
 its own and the same shape for every task.
 
-**A partitioned ledger crosses a flow and stays one conversation's.** A
-`user`-scoped `defineTaskCollection({ partitionBy })` keeps one set of tasks per
-partition, and a board resolved in a session reads and writes only the
-partition `partitionBy` names from that session's server-set identity. The
-drain's claim ticket names that partition and the dispatch puts it on the
+**A session's board crosses a flow and stays that session's.** A
+`session`-scoped `defineTaskCollection({ scope: "session" })` keeps one board per
+session (FIX-2946; `partitionBy` is refused by name). The drain's claim ticket
+names the session whose board it claimed on and the dispatch puts it on the
 envelope, so the child, on this flow or another, reads and settles the task
-there and never computes a partition from its own context: a board's gate
-resolves its ledger at the envelope's partition, and a `taskLedgers` resolver
-gets it as its third argument. The gate refuses a ledger resolved at any other
-partition, before the task is read and again before the recorders settle it,
-and the read is at the running user's scope, so it reaches only that user's
-tasks.
+there through `ctx.cap.<name>.at({ session })` (the board's
+`ctx.resources.at`), which admits only the running owner's sessions, and never
+computes the session from its own context: a board's gate resolves its ledger
+at the envelope's session, and a `taskLedgers` resolver gets it as its third
+argument. The gate refuses a ledger resolved at any other session, before the
+task is read and again before the recorders settle it. Inside the run,
+`ctx.cap.<name>.task()` names the claimed task and its board's session.
 
 **The gate re-reads the task and runs the worker only if the claim is still
 current** — the task exists, `attempts` matches, `createdAt` and

@@ -72,6 +72,7 @@ import { useMessages } from "../../../packages/shift-manager/src/lib/messages.ts
 import { PageReadsProvider, useReadPageAgain } from "../../../packages/shift-manager/src/lib/page-reads.tsx";
 import { conversationBoardRef } from "../../../packages/shift-manager/src/lib/boards.ts";
 import { TaskProvider, useTask } from "../../../packages/shift-manager/src/lib/task.tsx";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-app-views");
@@ -516,8 +517,8 @@ async function taskScreen(on: Host, writer: Client) {
     async dispatch(): Promise<number> {
       await act("updateTask_tasks", { id: taskId, deps: [] });
       for (const until = Date.now() + 5_000; Date.now() < until; await delay(5)) {
-        const rows = Object.values(await on.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, "tasks/")) as Array<{ state: { id?: string; run?: unknown } }>;
-        if (rows.some((row) => row.state.id === taskId && row.state.run != null)) return Date.now();
+        const rows = await sessionBoardRows<{ id?: string; run?: unknown }>(on.stores as never, "alice", ORG);
+        if (rows.some((row) => row.id === taskId && row.run != null)) return Date.now();
       }
       throw new Error("setup: the board never linked the task's run");
     },

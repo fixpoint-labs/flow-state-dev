@@ -395,15 +395,16 @@ org. `items`, `state` and `resync` name nothing. Ids are hints: a reader that
 can't use them reads everything, and a client from before them ignores the
 field.
 
-A `board` notice for a row added to a partitioned ledger (a conversation's
-board, kept per conversation on the user's scope) also names its `partition`
-(FIX-2750), and a view's answer lists the partitions it read in its hearing
-(`ViewHearing.partitions`), empty ones included. The client's hearing rule
-(`hearsNotice`) skips a `board` notice whose partition the answer didn't read,
-so one conversation's filing, which goes out on the user topic every board of
-that user hears, wakes no other conversation's board. A notice with no
-partition (an unpartitioned ledger's, an older server's, or a fold of two
-partitions) wakes every board, and so does an answer that lists none. Inside
+A conversation's board is its own session's (FIX-2946), so its `board` notices
+go out on that session's topic, and a screen of one conversation reads it
+across sessions with `where: { session }`, heard on the owner's change topic
+below. A `board` notice can still name a `partition` (FIX-2750), and a view's
+answer lists the partitions it read in its hearing (`ViewHearing.partitions`),
+empty ones included: the client's hearing rule (`hearsNotice`) skips a `board`
+notice whose partition the answer didn't read. No task board names one since
+boards moved to session scope; the owner notice below does. A notice with no
+partition (an older server's, or a fold of two partitions) wakes every board,
+and so does an answer that lists none. Inside
 the server the partition is raw; it reaches a browser only as an opaque key
 (`push/partition-key.ts`): an HMAC-SHA256 under the router's push secret over
 the tenant and the partition, made where it leaves the server, by the socket

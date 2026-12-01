@@ -105,8 +105,8 @@ function labelOf(key: string): string {
 /** Fields the ledger keeps and never sends to a client, so no screen can show them. */
 const SERVER_ONLY = new Set<string>(SERVER_ONLY_TASK_FIELDS);
 
-/** Where the driver found a row in the store (its partition and scope), added to the row it reads; not fields of the row. */
-const STORE_PLACEMENT = new Set(["partition", "scopeId"]);
+/** Where the driver found a row in the store (the session whose board holds it, and its owner), added to the row it reads; not fields of the row. */
+const STORE_PLACEMENT = new Set(["board", "userId"]);
 
 const failures: string[] = [];
 const notes: string[] = [];

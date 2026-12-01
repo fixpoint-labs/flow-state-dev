@@ -105,7 +105,7 @@ import { agentWorkerTurn, type AgentWorkerFlowOptions } from "../agent-worker-fl
 import { foldedRequestIds } from "../worker-default-layer";
 import { markUserTurn, userTurnStateSchema } from "../standing-rules/user-turn";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
-import { filingSessionIdOf } from "../conversation-board/filing-session";
+import { filingSessionIdOf, sessionIdOfFiling } from "../conversation-board/filing-session";
 import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
 import {
   resolveWorkstreamTarget,
@@ -466,7 +466,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    */
   const roundTasksOf = async (ctx: RoutingContext): Promise<RoundTasks> => {
     const open = ctx.session.state[ROUNDS_STATE];
-    const ref = open.length === 0 ? undefined : await conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+    const ref = open.length === 0 ? undefined : await conversationLedgerAt(ctx);
     const byRound = new Map<string, Task[]>();
     for (const row of ref?.list() ?? []) {
       const brief = routedBriefOf(row);
@@ -612,7 +612,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       if (filed === "exists") {
         // The same tool call replayed after a crash: its own task, filed the first time.
         const same = brief.call !== undefined
-          && routedBriefOf((await conversationLedgerAt(ctx, request.filingSessionId))?.get(id))?.call === brief.call;
+          && routedBriefOf((await conversationLedgerAt(ctx, sessionIdOfFiling(request.filingSessionId)))?.get(id))?.call === brief.call;
         return same ? { routed: { ...named, outcome: "delivered" }, taskId: id } : { ...handedBefore, taskId: id };
       }
       return { routed: { ...named, outcome: "delivered" }, taskId: id };
@@ -845,7 +845,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const again = filed.routed.outcome === "delivered" && current.dispatches.some((entry) => entry.outcome === "delivered" && sameDelegate(entry, filed.routed));
       return again ? current : { ...current, dispatches: [...current.dispatches, filed.routed] };
     });
-    const row = filed.taskId === undefined ? undefined : (await conversationLedgerAt(ctx, post.filingSessionId))?.get(filed.taskId);
+    const row = filed.taskId === undefined ? undefined : (await conversationLedgerAt(ctx, sessionIdOfFiling(post.filingSessionId)))?.get(filed.taskId);
     if (filed.routed.outcome === "delivered" && row !== undefined) return row;
     // A refusal's reason is a sentence of its own, often with its period.
     throw new TaskWriteRefusedError(

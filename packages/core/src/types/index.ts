@@ -277,6 +277,7 @@ export type {
   AcrossSessions,
   AcrossSessionsCollection,
   AcrossSessionsListQuery,
+  AcrossSessionsWhere,
   AcrossSessionsPage,
   AcrossSessionsEntry,
   ResourceCanWrite,

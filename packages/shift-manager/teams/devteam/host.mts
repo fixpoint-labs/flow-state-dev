@@ -53,7 +53,6 @@ import {
 import { ensureSessionRecord, type PrincipalResolver } from "@flow-state-dev/engine/host";
 import { defineCapability, readResourceContentTool, resourceSearchTools } from "@flow-state-dev/core";
 import {
-  encodeUserSegment,
   type FlowInstance,
   type InitialSkill,
   type ModelResolver,
@@ -63,7 +62,6 @@ import {
   GOAL_JUDGE_MODEL,
   harnessUsageFlow,
   HARNESS_USAGE_FLOW,
-  upgradeKeptTurns,
 } from "@flow-state-dev/harness-manager";
 import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
 import { cursorStateRemover } from "@flow-state-dev/cursor";
@@ -129,7 +127,6 @@ import {
   type ErrorReporterOptions,
   type ProjectBlocks,
   type WorkstreamBlocks,
-  backfillBoardWakes,
   PROJECTS_FLOW,
 } from "@flow-state-dev/workforce";
 import { readWorkforceFolder, type WorkforceFolder } from "@flow-state-dev/workforce/loader";
@@ -178,7 +175,7 @@ export const PROJECTS_SESSION = "devforce-projects";
 
 /**
  * The collection a session's board keeps its rows in: Workforce's
- * conversation ledger, under each session's partition.
+ * conversation ledger, each session's own board.
  */
 const SESSION_BOARD_COLLECTION = "tasks";
 
@@ -671,9 +668,10 @@ export interface Lab {
   /**
    * Every stored resource key in one scope, with its state — the raw storage
    * a check reads to say where a row lives and that no copy of it exists
-   * anywhere else. `org` reads the lab's organization, `user` the lab's user.
+   * anywhere else. `org` reads the lab's organization, `user` the lab's user, `sessions` every session of the
+   * lab's user (its boards), keyed `<session>/<key>`.
    */
-  stored(scope: "org" | "user", prefix?: string): Promise<Record<string, unknown>>;
+  stored(scope: "org" | "user" | "sessions", prefix?: string): Promise<Record<string, unknown>>;
   /**
    * Every row on the board of the EM worker's own session, by stored key.
    *
@@ -1319,28 +1317,11 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   if (options.logger !== undefined) {
     (runtime.runtimeConfig as { logger?: unknown }).logger = options.logger;
   }
-  // Before the router is built, which starts the durability sweep, so no wake
-  // fires before it is owed.
-  // A notice, report or split settle a board owed before its debts had wakes
-  // (FIX-2078) gets one now, so its conversation's pass pays it without a touch.
-  // A no-op on a store that keeps no wakes, and on a Lab that owes nothing.
-  await backfillBoardWakes(runtime.stores, {
-    userCell: (userId, orgId) => resolveUserStorageKey(userId, orgId, { id: "", isolateUserState: false }),
-  });
-
   // After the logger is set, so the router the door probes run through is
   // built with it too.
   const router = await state.getRouter();
   // Door probes reach the router the way a request from outside would.
   const inProcess = createInProcessFetch(router);
-  // A user's line the coder's door kept for a run before lines became steers
-  // (FIX-2086) becomes a steer on its task, so the run still takes it. Every
-  // coder run is on a conversation's board (`tasks`). A second start adds nothing.
-  await upgradeKeptTurns(runtime.stores as never, {
-    userCell: (userId, orgId) => resolveUserStorageKey(userId, orgId, { id: "", isolateUserState: false }),
-    ledgers: ["tasks"],
-  });
-
   // The Error Reporter, bound to this runtime: it runs as the Lab's user, and
   // restarts whatever report the store says is still owed.
   if (reporter !== undefined) {
@@ -1471,16 +1452,11 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   }
 
   /**
-   * The rows on the board of the EM worker's own session: the lab user's,
-   * under the session's partition (its id, then `~`).
+   * The rows on the board of the EM worker's own session.
    */
   const emRows = async (): Promise<Record<string, Task>> => {
     if (emRecords.length !== 1) return {};
-    const found = await runtime.stores.resourceState.getByPrefix(
-      "user",
-      LAB_USER_CELL,
-      `${SESSION_BOARD_COLLECTION}/${encodeUserSegment(`${sessionFor(emRecords[0]!.id)}~`)}`,
-    );
+    const found = await runtime.stores.resourceState.getByPrefix("session", sessionFor(emRecords[0]!.id), `${SESSION_BOARD_COLLECTION}/`);
     return Object.fromEntries(
       Object.entries(found).map(([key, record]) => [key, (record as { state: unknown }).state as Task]),
     );
@@ -1614,7 +1590,18 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
 
     featureRow: async (issue: string) => featureRowOf(await emRows(), issue),
 
-    stored: async (scope: "org" | "user", prefix = "") => {
+    stored: async (scope: "org" | "user" | "sessions", prefix = "") => {
+      // Every session's own rows (its boards), keyed `<session>/<key>`.
+      if (scope === "sessions") {
+        const out: Record<string, unknown> = {};
+        for (const record of await runtime.stores.session.list({ userId: LAB_USER_ID, orgId: LAB_ORG_ID, parentage: "all" } as never)) {
+          const id = (record as { id: string }).id;
+          for (const [key, value] of Object.entries(await runtime.stores.resourceState.getByPrefix("session", id, prefix))) {
+            out[`${id}/${key}`] = (value as { state: unknown }).state;
+          }
+        }
+        return out;
+      }
       const found = await runtime.stores.resourceState.getByPrefix(
         scope,
         scope === "org" ? LAB_ORG_ID : LAB_USER_CELL,
@@ -1804,13 +1791,12 @@ function featureRowOf(rows: Record<string, Task>, issue: string): Task | undefin
 /** One wording for whatever a refusal turns out to be. */
 /**
  * Where a report's ids open in Shift Manager: a task's page, on the board of
- * the conversation it was filed in (the partition's session, everything
- * before its last `~`). Relative to wherever the Lab is served.
+ * the conversation it was filed in (the session whose board holds it).
+ * Relative to wherever the Lab is served.
  */
-function reportLinks(ids: { taskId?: string; partition?: string }): Record<string, string> {
-  if (ids.taskId === undefined || ids.partition === undefined) return {};
-  const conversation = ids.partition.slice(0, Math.max(0, ids.partition.lastIndexOf("~")));
-  if (conversation === "") return {};
+function reportLinks(ids: { taskId?: string; session?: string }): Record<string, string> {
+  if (ids.taskId === undefined || ids.session === undefined || ids.session === "") return {};
+  const conversation = ids.session;
   return { "Task in Shift Manager": `/tasks/${encodeURIComponent(`${conversation}.tasks`)}/${encodeURIComponent(ids.taskId)}/session` };
 }
 

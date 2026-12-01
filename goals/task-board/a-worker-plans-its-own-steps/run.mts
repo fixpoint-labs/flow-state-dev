@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
-import { encodeUserSegment } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { createModelResolver } from "@flow-state-dev/core";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
@@ -146,15 +145,19 @@ function startHost(db: string) {
 }
 
 type Host = ReturnType<typeof startHost>;
-type Row = Task & { partition: string };
+/** A row, with the session whose board holds it. */
+type Row = Task & { board: string };
 
 async function storeOf(host: Host) {
   const stores = (await host.getRuntime()).stores as any;
-  const scope = `${USER_ID}:~org:${ORG_ID}`;
-  const read = async (prefix: string): Promise<Row[]> =>
-    Object.entries(await stores.resourceState.getByPrefix("user", scope, prefix))
-      .map(([key, value]: [string, any]) => ({ ...(value.state as Task), partition: key.split("/")[1]! }))
-      .sort((a, b) => a.createdAt - b.createdAt);
+  // Each session keeps its own board: read every one of the user's.
+  const read = async (prefix: string): Promise<Row[]> => {
+    const rows: Row[] = [];
+    for (const session of (await stores.session.list({ userId: USER_ID, orgId: ORG_ID, parentage: "all" })) as Array<{ id: string }>) {
+      for (const value of Object.values(await stores.resourceState.getByPrefix("session", session.id, prefix)) as any[]) rows.push({ ...(value.state as Task), board: session.id });
+    }
+    return rows.sort((a, b) => a.createdAt - b.createdAt);
+  };
   return {
     tasks: () => read("tasks/"),
     steps: () => read("plan/"),
@@ -213,11 +216,10 @@ await runGoal(async (failures, tell) => {
         tell.over(`${leg} · the steps filed`, steps);
 
         // In the task's own session, all the worker's, all ended completed.
-        const own = taskSession === undefined ? undefined : encodeUserSegment(`${taskSession}~`);
-        const misplaced = steps.filter((row) => row.status !== "completed" || row.assignee !== WRITER || own === undefined || !row.partition.startsWith(own));
+        const misplaced = steps.filter((row) => row.status !== "completed" || row.assignee !== WRITER || taskSession === undefined || row.board !== taskSession);
         if (steps.length !== count || misplaced.length > 0) {
           legFailures.push(
-            `${leg}:steps-in-task-session — wanted ${count} steps for ${WRITER}, completed, in its task session ${taskSession}; read ${show(steps.map((row) => [row.goal.slice(0, 40), row.status, row.assignee, row.partition.slice(0, 30)]))}`
+            `${leg}:steps-in-task-session — wanted ${count} steps for ${WRITER}, completed, in its task session ${taskSession}; read ${show(steps.map((row) => [row.goal.slice(0, 40), row.status, row.assignee, row.board.slice(0, 30)]))}`
           );
         }
         // Each started after the one before it ended.

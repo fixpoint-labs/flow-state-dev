@@ -24,7 +24,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { encodeUserSegment, type GeneratorModel, type ModelResolver } from "@flow-state-dev/core/types";
+import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import { runAction } from "./helpers/run-action";
 import type { Client } from "@flow-state-dev/client";
@@ -212,7 +212,7 @@ describe("the EM files from the workstream it leads", () => {
     // The EM filed one task per part, from the workstream session, on that session's board; each ran and completed.
     const settled = await eventually(async () => {
       // The routed task to the EM is a row on the project coordinator's board, its brief sealed on it; the coder's tasks are the rest.
-      const rows = (Object.values(await lab!.stored("user", "tasks/")) as Array<Record<string, any>>).filter((r) => r.sealed?.messageRequestId === undefined);
+      const rows = (Object.values(await lab!.stored("sessions", "tasks/")) as Array<Record<string, any>>).filter((r) => r.sealed?.messageRequestId === undefined);
       return rows.length === ISSUES.length && rows.every((r) => r.status === "completed") ? rows : undefined;
     }, "both tasks completed", 60_000);
     expect(settled.map((r) => ({ mode: r.input.mode, issue: r.input.issue })).sort((a, b) => a.issue.localeCompare(b.issue))).toEqual(
@@ -222,7 +222,7 @@ describe("the EM files from the workstream it leads", () => {
     // The EM was told its workstream's project before it filed, so it never has to guess one.
     expect(emPrompts[0]).toContain(JSON.stringify('the shared project "storefront"').slice(1, -1));
     // Every row is on the workstream session's board: none filed anywhere else.
-    expect(Object.keys(await lab.stored("user", `tasks/${encodeUserSegment(`${workstream}~`)}`))).toHaveLength(ISSUES.length);
+    expect(Object.keys(await lab.stored("sessions", "tasks/")).filter((key) => key.startsWith(`${workstream}/`))).toHaveLength(ISSUES.length);
     // Each ran in a checkout of Storefront's repository, found through the workstream.
     expect(stub.runs).toHaveLength(ISSUES.length);
 
@@ -249,7 +249,7 @@ describe("the EM files from the workstream it leads", () => {
     // so the EM's answer lands in her project coordinator conversation and the workstream session is free
     // for her next ask.
     const routed = await eventually(async () => {
-      const rows = (Object.values(await lab!.stored("user", "tasks/")) as Array<Record<string, any>>).filter((r) => r.sealed?.messageRequestId !== undefined);
+      const rows = (Object.values(await lab!.stored("sessions", "tasks/")) as Array<Record<string, any>>).filter((r) => r.sealed?.messageRequestId !== undefined);
       return rows.length === 1 && rows[0]!.status === "completed" ? rows[0]! : undefined;
     }, "the routed task completed", 30_000);
     expect(routed.targetSessionId).toBe(workstream);

@@ -104,7 +104,7 @@ import {
   type TaskWorkerInput,
 } from "../tasks";
 
-/** The `task` envelope, re-exported from core: `{ boardId, assignee, taskId, attempt, createdAt, incarnationId?, partition?, payload }`. */
+/** The `task` envelope, re-exported from core: `{ boardId, assignee, taskId, attempt, createdAt, incarnationId?, session?, payload }`. */
 export { taskDispatchInputSchema };
 export type { TaskDispatchInput };
 
@@ -117,20 +117,18 @@ export interface TaskGateOptions {
    * Resolve this board's collection from a block context.
    *
    * **Resolved against the running context, which in the child is the child's
-   * own session.** A session-scoped board is therefore reachable here only when
-   * it resolves to the lineage root (`sharedToLineage`); `taskBoard()` refuses
-   * the other shape at construction, because arriving here would mean the gate
-   * reads an empty ledger and calls every claim stale.
+   * own session.** A board kept per session is never read through it: see
+   * `collectionInSession`.
    */
   collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
   /**
-   * Resolve this board's ledger at a named partition, present exactly when the
-   * ledger keeps one set of rows per partition (`partitionBy`). The gate then
-   * reads each dispatch's row at the partition the dispatch names, the one the
-   * board claimed it in, and never calls `collection`: the child's own context
-   * names the child's partition, not the board's.
+   * Resolve this board in a named session, present exactly when the ledger
+   * keeps one board per session. The gate then reads each dispatch's row on
+   * the board of the session the dispatch names, the one the board claimed it
+   * on, and never calls `collection`: the child's own context names the
+   * child's board, not the filer's.
    */
-  collectionInPartition?: (ctx: BlockContext, partition: string) => Promise<TaskCollectionRef>;
+  collectionInSession?: (ctx: BlockContext, session: string) => Promise<TaskCollectionRef>;
   /**
    * The board's own resource declarations — the same `uses` the drain carries.
    * The entry is a second action root, not a step under the drain: a `task`
@@ -160,18 +158,18 @@ export interface TaskGateOptions {
  * entry's own execution policy (`concurrency`, hooks) rides through untouched.
  */
 export function createTaskGate(options: TaskGateOptions): TaskBinding["gate"] {
-  const { boardId, collection, collectionInPartition } = options;
+  const { boardId, collection, collectionInSession } = options;
   return buildTaskGate({
     ...options,
     // One board, one ledger: every dispatch this entry accepts names this
     // board (the input schema below refuses any other before the tap reads),
-    // so the ledger does not depend on the dispatch, except for the partition
-    // a partitioned ledger was claimed in.
+    // so the ledger does not depend on the dispatch, except for the session
+    // whose board a board kept per session claimed it on.
     ledger: {
       kind: "board",
       boardId,
       collection,
-      ...(collectionInPartition !== undefined ? { collectionInPartition } : {}),
+      ...(collectionInSession !== undefined ? { collectionInSession } : {}),
     },
   });
 }
@@ -189,11 +187,11 @@ export interface TaskLedgersOptions {
    * `ctx`, never a process-wide map of every ledger. The row re-read on the
    * returned ledger is what authorizes the run, exactly as on a board's gate.
    *
-   * `partition` is the partition the dispatch names, present when the sending
-   * board's ledger keeps one set of rows per partition (`partitionBy`): resolve
-   * the ledger at it (`getOrCreateTaskCollection({ ..., partition })`). It is
-   * read at the running user's scope, so it reaches only that user's rows, and
-   * a ledger resolved at any other partition is refused before a row is read.
+   * `session` is the session whose board the dispatch names, present when the
+   * sending board's ledger keeps one board per session: resolve the ledger
+   * there (`ctx.resources.at({ session })`, which admits only the running
+   * owner's sessions). A ledger resolved on any other session's board is
+   * refused before a row is read.
    *
    * `taskId` is the row the dispatch (or the claim being settled) names, so a
    * resolver can answer for a ledger only when that row is one the running
@@ -203,7 +201,7 @@ export interface TaskLedgersOptions {
   resolve: (
     ledgerId: string,
     ctx: BlockContext,
-    partition: string | undefined,
+    session: string | undefined,
     taskId: string
   ) => Promise<TaskCollectionRef | undefined>;
   /** Declarations the resolved ledgers need in scope (their resources). */
@@ -259,7 +257,7 @@ type GateLedger =
       kind: "board";
       boardId: string;
       collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
-      collectionInPartition?: (ctx: BlockContext, partition: string) => Promise<TaskCollectionRef>;
+      collectionInSession?: (ctx: BlockContext, session: string) => Promise<TaskCollectionRef>;
     }
   | { kind: "by-id"; resolve: TaskLedgersOptions["resolve"] };
 
@@ -278,58 +276,58 @@ function buildTaskGate(options: {
 }): TaskBinding["gate"] {
   const { name, boardId, ledger, uses, onError } = options;
 
-  // A board's ledger, at the partition the claim was taken in when it keeps
-  // one per partition. A partition named for a ledger that keeps none, or
+  // A board's ledger, on the board of the session the claim was taken on when
+  // it keeps one per session. A session named for a ledger that keeps none, or
   // missing for one that does, is a dispatch this board's claim never made.
   const boardLedgerAt = async (
     board: Extract<GateLedger, { kind: "board" }>,
     ctx: BlockContext,
     taskId: string,
-    partition: string | undefined
+    session: string | undefined
   ): Promise<TaskCollectionRef> => {
-    if (board.collectionInPartition === undefined) {
-      if (partition !== undefined) {
+    if (board.collectionInSession === undefined) {
+      if (session !== undefined) {
         throw new StaleTaskClaimError(
           taskId,
-          `it names partition "${partition}", but board "${boardId}" keeps no partitions`
+          `it names session "${session}", but board "${boardId}" keeps no board per session`
         );
       }
       return board.collection(ctx);
     }
-    if (partition === undefined) {
+    if (session === undefined) {
       throw new StaleTaskClaimError(
         taskId,
-        `board "${boardId}" keeps its tasks per partition, and the dispatch names none`
+        `board "${boardId}" keeps a board per session, and the dispatch names none`
       );
     }
-    return board.collectionInPartition(ctx, partition);
+    return board.collectionInSession(ctx, session);
   };
 
   // The ledger a dispatch's row lives on. A resolver that does not answer is
   // a refusal decided before any row is read.
   const ledgerFor = async (ctx: BlockContext, dispatch: TaskDispatchInput): Promise<TaskCollectionRef> => {
-    if (ledger.kind === "board") return boardLedgerAt(ledger, ctx, dispatch.taskId, dispatch.partition);
-    const resolved = await ledger.resolve(dispatch.boardId, ctx, dispatch.partition, dispatch.taskId);
+    if (ledger.kind === "board") return boardLedgerAt(ledger, ctx, dispatch.taskId, dispatch.session);
+    const resolved = await ledger.resolve(dispatch.boardId, ctx, dispatch.session, dispatch.taskId);
     if (resolved === undefined) {
       throw new UnknownTaskLedgerError(name, dispatch.taskId, dispatch.boardId);
     }
-    return inPartition(resolved, dispatch.taskId, dispatch.boardId, dispatch.partition);
+    return onBoardOf(resolved, dispatch.taskId, dispatch.boardId, dispatch.session);
   };
 
   // The row read and settled is the one the dispatch named: a resolver that
-  // answered with another partition (or with a whole partitioned ledger) is
-  // refused before the read, and again before the recorders write.
-  const inPartition = (
+  // answered with another session's board (or with no session's) is refused
+  // before the read, and again before the recorders write.
+  const onBoardOf = (
     resolved: TaskCollectionRef,
     taskId: string,
     ledgerId: string,
-    partition: string | undefined
+    session: string | undefined
   ): TaskCollectionRef => {
-    if (resolved.partition !== partition) {
+    if (resolved.session !== session) {
       throw new StaleTaskClaimError(
         taskId,
-        `it names partition ${JSON.stringify(partition ?? null)} of ledger "${ledgerId}", ` +
-          `and the resolver answered with ${JSON.stringify(resolved.partition ?? null)}`
+        `it names the board of session ${JSON.stringify(session ?? null)} on ledger "${ledgerId}", ` +
+          `and the resolver answered with ${JSON.stringify(resolved.session ?? null)}'s`
       );
     }
     return resolved;
@@ -337,16 +335,16 @@ function buildTaskGate(options: {
 
   // The recorders run after the tap, inside the same gate, and settle the
   // claim the tap put on state. A board's ledger is constant up to the
-  // partition the claim names; a resolved one is re-resolved from the ledger
+  // session the claim names; a resolved one is re-resolved from the ledger
   // id the tap recorded beside the claim.
   const collectionFactory = async (ctx: TaskBoardWorkerBodyContext): Promise<TaskCollectionRef> => {
     const { currentClaim: claim, currentLedger: ledgerId } = ctx.sequencer!.state;
     if (ledger.kind === "board") {
-      return boardLedgerAt(ledger, ctx, claim?.taskId ?? "(no claim)", claim?.partition);
+      return boardLedgerAt(ledger, ctx, claim?.taskId ?? "(no claim)", claim?.session);
     }
     if (ledgerId !== undefined && claim !== undefined) {
-      const resolved = await ledger.resolve(ledgerId, ctx, claim.partition, claim.taskId);
-      if (resolved !== undefined) return inPartition(resolved, claim.taskId, ledgerId, claim.partition);
+      const resolved = await ledger.resolve(ledgerId, ctx, claim.session, claim.taskId);
+      if (resolved !== undefined) return onBoardOf(resolved, claim.taskId, ledgerId, claim.session);
     }
     throw new Error(
       `[task-board] "${name}" cannot settle its claim: the ledger it was read from ` +
@@ -438,7 +436,7 @@ function buildTaskGate(options: {
           const resumed = userResumeOf(ctx, row);
           if (resumed === "stopped" && row.status === "in_progress") await cancelForStop(board, row);
           if (resumed === "stopped" || (resumed === "cancelled" && row.status === "cancelled")) {
-            stampCurrentTask({ collectionId: board.collectionId, ...(board.partition !== undefined ? { partition: board.partition } : {}), taskId: row.id }, ctx);
+            stampCurrentTask({ collectionId: board.collectionId, ...(board.session !== undefined ? { session: board.session } : {}), taskId: row.id }, ctx);
             ctx._markTaskScope?.(row.id);
             return;
           }
@@ -476,9 +474,9 @@ function buildTaskGate(options: {
           // authority for it. It rides the state under the SAME key the drain's
           // worker body uses, so the shipped recorders settle this row without a
           // second implementation of the fence.
-          // On a partitioned ledger it names the partition the row was read
-          // in, which is where the recorders below settle it.
-          let ticket = ticketForClaim(board.collectionId, held, board.partition);
+          // On a board kept per session it names the session whose board the row
+          // was read on, which is where the recorders below settle it.
+          let ticket = ticketForClaim(board.collectionId, held, board.session);
 
           // THE RUN LINK (FIX-1668): this run names itself on the row. Only
           // the run knows which session it landed in, so the coordinate comes
@@ -599,7 +597,7 @@ function userResumeOf(ctx: BlockContext, row: Task): "cancelled" | "stopped" | u
  * claim, so a row another attempt took is left alone.
  */
 async function cancelForStop(board: TaskCollectionRef, row: Task): Promise<void> {
-  await board.cancel(row.id, STOPPED_WHILE_WAITING, { claim: ticketForClaim(board.collectionId, row, board.partition) });
+  await board.cancel(row.id, STOPPED_WHILE_WAITING, { claim: ticketForClaim(board.collectionId, row, board.session) });
 }
 
 // FIX-1668.

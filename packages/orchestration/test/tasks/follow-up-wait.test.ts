@@ -39,7 +39,7 @@ function flowOf(model: ReturnType<typeof stepModel>["model"]): FlowInstance {
       const board = (await boardOf(ctx))!;
       await board.createTask({ id: "root", goal: "the first job", assignee: "researcher" });
       const claimed = (await board.claim("w"))!;
-      const ticket = ticketForClaim(board.collectionId, claimed, board.partition);
+      const ticket = ticketForClaim(board.collectionId, claimed, board.session);
       await board.linkRun("root", { sessionId: "s-root", requestId: "r-root", attempt: claimed.attempts }, { claim: ticket });
       await board.complete("root", "done", { claim: ticket });
       return null;

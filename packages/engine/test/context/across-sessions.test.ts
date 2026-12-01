@@ -251,6 +251,49 @@ describe("ctx.resources.acrossSessions()", () => {
     expect(out).toEqual({ ok: { byKey: ["a a1", "b b1"], done: ["a a1", "b b2"] } });
   });
 
+  it("reads one session's rows by naming it, with a key or index filter beside it, and answers a session it can't reach as empty", async () => {
+    // A screen of one conversation's tasks reads that session alone, in the
+    // store's query, never every session's rows and then one of them.
+    const env = await boot();
+    await env.seedIn(alpha, "a", [{ key: "t1", text: "a1", status: "done" }, { key: "t2", text: "a2" }]);
+    await env.seedIn(beta, "b", [{ key: "t1", text: "b1" }, { key: "t2", text: "b2", status: "done" }]);
+    await env.seedIn(beta, "bobs", [{ key: "t1", text: "bob's" }], env.as("bob"));
+    const reads: Array<{ session?: string }> = [];
+    const read = env.stores.resourceState.listAcrossSessions!.bind(env.stores.resourceState);
+    env.stores.resourceState.listAcrossSessions = async (query) => {
+      reads.push({ ...(query.session !== undefined ? { session: query.session } : {}) });
+      return read(query);
+    };
+    const out = await env.reachFrom(async (ctx) => {
+      const across = ctx.resources.acrossSessions().notes;
+      const lines = (page: { entries: Array<{ session: string; value: { text: string } }> }) => page.entries.map((r) => `${r.session} ${r.value.text}`);
+      return {
+        b: lines(await across.list({ where: { session: "b" } })),
+        bKey: lines(await across.list({ where: { session: "b", key: "notes/t2" } })),
+        bDone: lines(await across.list({ where: { session: "b", index: "byStatus", value: "done" } })),
+        bobs: lines(await across.list({ where: { session: "bobs" } })),
+        nobody: lines(await across.list({ where: { session: "no-such" } }))
+      };
+    });
+    expect(out).toEqual({ ok: { b: ["b b1", "b b2"], bKey: ["b b2"], bDone: ["b b2"], bobs: [], nobody: [] } });
+    // Each read named its session to the store.
+    expect(reads).toEqual([{ session: "b" }, { session: "b" }, { session: "b" }, { session: "bobs" }, { session: "no-such" }]);
+  });
+
+  it("binds a cursor to the session it filtered by: it opens under no other", async () => {
+    const env = await boot();
+    await env.seedIn(alpha, "a", Array.from({ length: 55 }, (_, i) => ({ key: `n${String(i).padStart(2, "0")}`, text: "x" })));
+    const out = await env.reachFrom(async (ctx) => {
+      const across = ctx.resources.acrossSessions().notes;
+      const first = await across.list({ where: { session: "a" } });
+      const elsewhere = await across.list({ after: first.next, where: { session: "b" } }).catch((e: Error) => e.name);
+      const unfiltered = await across.list({ after: first.next }).catch((e: Error) => e.name);
+      const second = await across.list({ after: first.next, where: { session: "a" } });
+      return { elsewhere, unfiltered, second: second.entries.length };
+    });
+    expect(out).toEqual({ ok: { elsewhere: "AcrossSessionsCursorError", unfiltered: "AcrossSessionsCursorError", second: 5 } });
+  });
+
   it("refuses a filter on a field with no declared index, naming it, rather than filtering after the read", async () => {
     const env = await boot();
     await env.seedIn(alpha, "a", [{ key: "1", text: "mine" }]);

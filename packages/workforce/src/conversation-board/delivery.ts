@@ -16,8 +16,6 @@
  *   is a coordinator's, and only a coordinator files for one. From anywhere
  *   else the wake delivers, its flow read from the filer's own session record
  *   by the engine.
- * - **A row filed before `Task.filer`** is heard by the conversation
- *   its partition names.
  * - **A notice nobody can take** (the filer's session is gone) is said where
  *   its writer runs, and a final failure's report goes to the Error Reporter
  *   from there (epic decision (f)).
@@ -29,7 +27,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import type { DeclaredDelivery, Task, TaskNotice } from "@flow-state-dev/orchestration/tasks";
 import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
-import { boardAboveOf } from "./board-above";
+import { boardSessionFromBirthState } from "./birth-state-board";
 import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
 import { sendTaskReport } from "./report-owed";
@@ -56,7 +54,6 @@ export function conversationDelivery(ledgerId: string): DeclaredDelivery {
       }
       return undefined;
     },
-    legacyFiler: (_row, partition) => (partition === undefined ? undefined : sessionIdOfFiling(partition)),
     // A task's question, told to its filer as a message (FIX-2241), by the
     // running flow's own `onMessageReceived`, which knows its installation.
     onMidwayQuestion: async (ctx, row, holds) => {
@@ -72,13 +69,13 @@ export function conversationDelivery(ledgerId: string): DeclaredDelivery {
       ctx.emit.message(`The conversation that filed task "${taskTitle(row)}" couldn't be told it ${notice.ending}: ${detail}`);
       // The board the task is on: the conversation this session was opened
       // for, or, in a workstream's session, the one whose routed task it works.
-      const partition = boardAboveOf(ctx);
-      if (notice.ending === "errored" && partition !== undefined) {
+      const session = boardSessionFromBirthState(ctx);
+      if (notice.ending === "errored" && session !== undefined) {
         await sendTaskReport(
           ctx,
           row,
           { attempt: notice.attempt, error: notice.error ?? "" },
-          { boardId: ledgerId, partition },
+          { boardId: ledgerId, session },
           "conversation-board-undeliverable"
         );
       }

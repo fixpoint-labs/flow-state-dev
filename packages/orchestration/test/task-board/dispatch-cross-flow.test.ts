@@ -17,7 +17,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
-import { encodeUserSegment, type FlowInstance } from "@flow-state-dev/core/types";
+import type { CapabilityRef } from "@flow-state-dev/core";
+import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { FlowStateRuntime } from "@flow-state-dev/engine/host";
 import type { StoreRegistry } from "@flow-state-dev/engine";
@@ -203,35 +204,25 @@ describe("a cross-flow task-board dispatch", () => {
 // ─── A ledger kept per conversation, handed to another flow ─────────────────
 //
 // A board in each conversation of a coordinator flow, handing its rows to an
-// agent flow's task entry. A lineage stops at a flow, so the rows sit at the
-// owner's user scope, which crosses it; `partitionBy` keeps one set of rows
-// per conversation there. Promoted from the FIX-1794 POC (its U1, E1 and X1
-// legs): without the partition, one conversation's drain takes another's task
-// (U1), and a claim filter alone still lists and waits on it (E1).
+// agent flow's task entry. The ledger is session-scoped: each conversation
+// has its own board, and the task session on the other flow reaches it by the
+// session the dispatch names, never through its own. Without that, one
+// conversation's drain takes another's task (U1), and a claim filter alone
+// still lists and waits on it (E1).
 
-const COORD = "partition-coordinator";
-const AGENT = "partition-agent";
-const PARTITION_BOARD = "partition-board";
-const PARTITION_LEDGER = "partition-tasks";
+const COORD = "conversation-coordinator";
+const AGENT = "conversation-agent";
+const PARTITION_BOARD = "conversation-board";
+const PARTITION_LEDGER = "conversation-tasks";
 const ALICE = "alice";
 const BOB = "bob";
-
-/**
- * What the composing layer would derive from server-written data: the
- * conversation's id plus a value minted at its birth. The test holds the
- * births so it can delete and recreate a conversation (BR-14).
- */
-const births = new Map<string, number>();
-const conversationKey = ({ sessionId }: { sessionId: string }): string =>
-  `${sessionId}#${births.get(sessionId) ?? 0}`;
 
 /** Each telling of a midway question to its filer (FIX-2241): the row, its filer, the questions. */
 const told: Array<{ taskId: string; filer: string | undefined; questions: string[]; prompts: string[] }> = [];
 
-const partitionedLedger = defineTaskCollection({
+const perSessionLedger = defineTaskCollection({
   id: PARTITION_LEDGER,
-  scope: "user",
-  partitionBy: conversationKey,
+  scope: "session",
   // The board's default delivery, plus a declared telling of midway questions.
   delivery: {
     onMidwayQuestion: async (_ctx, row, holds) => {
@@ -241,13 +232,11 @@ const partitionedLedger = defineTaskCollection({
 });
 
 /** Each run of the agent-flow entry, with where and as whom it ran. */
-const agentRuns: Array<{ taskId: string; attempt: number; userId: string; sessionId: string }> = [];
+const agentRuns: Array<{ taskId: string; attempt: number; userId: string; sessionId: string; task?: unknown }> = [];
 /** Per-task script for the agent's worker: what each attempt does. */
 const scripts = new Map<string, (attempt: number) => "complete" | "die" | "park" | "park-twice" | "slow">();
 /** Releases the runs a script left for dead, so the test's teardown finds no request still open. */
 let releaseDead: () => void = () => undefined;
-/** Where a `park` script parks its row: the partition the test filed it in. */
-const parkIn = new Map<string, string>();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -261,16 +250,16 @@ const shortLease: ClaimOrder = {
 /**
  * The coordinator flow. `sameFlow` hands rows to its own `work` entry instead
  * of the agent flow's: the child is then on the board's own flow, where its
- * context still names its own partition, not the board's. `isolated` keeps
+ * context still names its own session, not the filer's. `isolated` keeps
  * the flow's own user state to itself (`isolateUserState`), as a flow with a
  * private memory does.
  */
-function partitionCoordinator(sameFlow = false, isolated = false) {
+function conversationCoordinator(sameFlow = false, isolated = false) {
   const board = taskBoard({
     name: "conv_board",
     boardId: PARTITION_BOARD,
     mode: "delegation",
-    collection: partitionedLedger,
+    collection: perSessionLedger,
     claimOrder: shortLease,
     // Bounded, so a drain that never reaches its exit shows as a number rather
     // than a hang (POC E1): by default a board polls 10,000 times.
@@ -315,26 +304,34 @@ function partitionCoordinator(sameFlow = false, isolated = false) {
       file,
       drain: { block: board.drain },
       read,
-      // The board's task tools as public actions: `listTasks_partition-tasks`, …
+      // The board's task tools as public actions: `listTasks_conversation-tasks`, …
       ...taskToolActions(board),
     },
-    ...(sameFlow ? { task: { actions: { work: { block: agentWorker() } } } } : {}),
+    ...(sameFlow ? { task: { actions: { work: { block: agentWorker(board.capability, "conv_board") } } } } : {}),
   })({ id: COORD });
 }
 
-/** The task entry's worker: records each run, then does what its script says. */
-function agentWorker() {
+/**
+ * The task entry's worker: records each run, then does what its script says.
+ * It reaches its task's board through the board's own capability, at the
+ * session `.task` names: the conversation that filed it, never its own.
+ */
+function agentWorker(capability: CapabilityRef, capName: string) {
   return handler({
     name: "agent-work",
     inputSchema: taskWorkerInputSchema,
     outputSchema: z.object({ handled: z.string() }),
+    uses: [capability],
     execute: async (input: TaskWorkerInput, ctx) => {
+      const cap = (ctx.cap as any)[capName];
       agentRuns.push({
         taskId: input.taskId,
         attempt: input.attempts,
         userId: ctx.session.identity.userId as string,
         sessionId: ctx.session.identity.id,
+        task: cap.task(),
       });
+      const boardOfTask = async () => cap.at({ session: cap.task().session }).tasks();
       const step = scripts.get(input.taskId)?.(input.attempts) ?? "complete";
       if (step === "die") {
         // The run dies as far as the board can tell: its renewal stops and it
@@ -352,28 +349,15 @@ function agentWorker() {
       }
       if (step === "slow") await sleep(MIN_LEASE_DURATION_MS * 2);
       if (step === "park") {
-        // The worker holds its row on a question in the partition that filed
-        // it, which is never the one this (child) session's own context would
-        // name.
-        const tasks = await getOrCreateTaskCollection({
-          ctx,
-          backing: "resource",
-          collectionId: PARTITION_LEDGER,
-          collection: resolveResourceCollection(ctx, PARTITION_LEDGER)!,
-          partition: parkIn.get(input.taskId),
-        });
+        // The worker holds its row on a question on the board of the session
+        // that filed it, which is never this (child) session's own.
+        const tasks = await boardOfTask();
         const asked = await askMidway(ctx, tasks, [{ prompt: "needs a person" }]);
         if (!asked.ok) throw new Error(`the question was refused: ${asked.reason}`);
       }
       if (step === "park-twice") {
         // A replayed turn: the same question again, after the first took the lease.
-        const tasks = await getOrCreateTaskCollection({
-          ctx,
-          backing: "resource",
-          collectionId: PARTITION_LEDGER,
-          collection: resolveResourceCollection(ctx, PARTITION_LEDGER)!,
-          partition: parkIn.get(input.taskId),
-        });
+        const tasks = await boardOfTask();
         const first = await askMidway(ctx, tasks, [{ prompt: "which region?" }]);
         if (!first.ok) throw new Error(`the question was refused: ${first.reason}`);
         const again = await askMidway(ctx, tasks, [{ prompt: "which region?" }]);
@@ -384,20 +368,20 @@ function agentWorker() {
   });
 }
 
-function partitionAgent() {
-  const worker = agentWorker();
-
+function conversationAgent() {
   // The agent flow gates its entry with the same board over the same ledger.
-  // It never drains, and it never computes a partition: the dispatch names it.
+  // It never drains, and never names the filer's session: the dispatch does.
   const board = taskBoard({
     name: "agent_board",
     boardId: PARTITION_BOARD,
     mode: "delegation",
-    collection: partitionedLedger,
+    collection: perSessionLedger,
     workers: {
       work: dispatcher<TaskWorkerInput>({ name: "agent-dispatch", action: "work", session: "per-task" }),
     },
   });
+
+  const worker = agentWorker(board.capability, "agent_board");
 
   return defineFlow({ internal: { actions: { ...heard } },
     kind: AGENT,
@@ -406,14 +390,12 @@ function partitionAgent() {
   })({ id: AGENT });
 }
 
-async function bootPartitioned(sameFlow = false, isolated = false) {
+async function bootPerSession(sameFlow = false, isolated = false) {
   agentRuns.length = 0;
   told.length = 0;
   scripts.clear();
-  parkIn.clear();
-  births.clear();
-  const coordinator = partitionCoordinator(sameFlow, isolated);
-  const agent = partitionAgent();
+  const coordinator = conversationCoordinator(sameFlow, isolated);
+  const agent = conversationAgent();
   const state = createFlowState({
     flows: [coordinator, agent],
     stores: { default: { primary: inMemoryStores() } },
@@ -440,15 +422,9 @@ async function bootPartitioned(sameFlow = false, isolated = false) {
       runtimeConfig: { ...runtime.runtimeConfig },
     });
 
-  /** The row as stored: `<ledger>/<partition segment>/<task id>`, in the user's cell in the org. */
-  const row = async (userId: string, partition: string, taskId: string) =>
-    (
-      await stores.resourceState.get(
-        "user",
-        `${userId}:~org:${DEFAULT_ORG_ID}`,
-        `${PARTITION_LEDGER}/${encodeUserSegment(partition)}/${taskId}`
-      )
-    )?.state as Task | undefined;
+  /** The row as stored: `<ledger>/<task id>`, in the filing session's own cell. The user only names whose test line it is. */
+  const row = async (_userId: string, sessionId: string, taskId: string) =>
+    (await stores.resourceState.get("session", sessionId, `${PARTITION_LEDGER}/${taskId}`))?.state as Task | undefined;
 
   const ids = async (userId: string, sessionId: string): Promise<string[]> => {
     const result = await act(userId, sessionId, "read");
@@ -468,7 +444,7 @@ async function bootPartitioned(sameFlow = false, isolated = false) {
 
 describe("a ledger kept per conversation, handed to a task session", () => {
   it("U1 · one conversation's drain claims, lists and waits on only its own task", async () => {
-    const h = await bootPartitioned();
+    const h = await bootPerSession();
     try {
       expect((await h.act(ALICE, "conv_a", "file", { id: "a1" })).error).toBeUndefined();
       expect((await h.act(ALICE, "conv_b", "file", { id: "b1" })).error).toBeUndefined();
@@ -476,26 +452,28 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // E1's wake: the drain reaches its exit rather than polling on a row it
       // can never claim.
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a#0", "a1"))?.status === "completed", "a1");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
 
       // U1: conv_b's task was not taken. It waits, pending, for its own conversation.
-      expect((await h.row(ALICE, "conv_b#0", "b1"))?.status).toBe("pending");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       // E1's read: each conversation lists its own row only.
       expect(await h.ids(ALICE, "conv_a")).toEqual(["a1"]);
       expect(await h.ids(ALICE, "conv_b")).toEqual(["b1"]);
       // And so do the board's task tools, sent as actions.
-      const listed = await h.act(ALICE, "conv_a", "listTasks_partition-tasks");
+      const listed = await h.act(ALICE, "conv_a", "listTasks_conversation-tasks");
       expect(listed.error).toBeUndefined();
       expect(JSON.stringify(listed.output)).toContain('"a1"');
       expect(JSON.stringify(listed.output)).not.toContain('"b1"');
       // A cancel naming conv_b's task from conv_a reaches nothing.
-      await h.act(ALICE, "conv_a", "updateTask_partition-tasks", { id: "b1", status: "cancelled" });
-      expect((await h.row(ALICE, "conv_b#0", "b1"))?.status).toBe("pending");
+      await h.act(ALICE, "conv_a", "updateTask_conversation-tasks", { id: "b1", status: "cancelled" });
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
 
-      // The task session ran on the agent flow, as alice, a child of conv_a.
+      // The task session ran on the agent flow, as alice, a child of conv_a,
+      // and its board's capability named the task and the session holding it.
       const a1 = agentRuns[0]!;
       expect(a1.userId).toBe(ALICE);
+      expect(a1.task).toEqual({ id: "a1", session: "conv_a" });
       expect(await h.stores.session.get(a1.sessionId)).toMatchObject({
         userId: ALICE,
         flowKind: AGENT,
@@ -504,7 +482,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
 
       // conv_b's own drain runs conv_b's task, in a child of conv_b.
       expect((await h.drained(ALICE, "conv_b"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_b#0", "b1"))?.status === "completed", "b1");
+      await until(async () => (await h.row(ALICE, "conv_b", "b1"))?.status === "completed", "b1");
       const b1 = agentRuns.find((run) => run.taskId === "b1")!;
       expect((await h.stores.session.get(b1.sessionId))?.parentSessionId).toBe("conv_b");
     } finally {
@@ -513,14 +491,14 @@ describe("a ledger kept per conversation, handed to a task session", () => {
   });
 
   it("hands its rows across a flow when the sending flow keeps its own user state to itself", async () => {
-    // A flow with a private memory isolates its user state. Its partitioned
-    // ledger still sits in the user's own cell, the one every flow of theirs
-    // reads, or the task session on the other flow would find no row.
-    const h = await bootPartitioned(false, true);
+    // A flow with a private memory isolates its user state. Its board is the
+    // conversation's own, so the task session on the other flow still finds
+    // the row there, whatever the flow keeps to itself.
+    const h = await bootPerSession(false, true);
     try {
       expect((await h.act(ALICE, "conv_a", "file", { id: "a1" })).error).toBeUndefined();
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a#0", "a1"))?.status === "completed", "a1");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       expect(await h.ids(ALICE, "conv_a")).toEqual(["a1"]);
     } finally {
@@ -528,14 +506,14 @@ describe("a ledger kept per conversation, handed to a task session", () => {
     }
   });
 
-  it("U1 on one flow · a same-flow dispatch reads its row in the board's partition, not its own", async () => {
-    const h = await bootPartitioned(true);
+  it("U1 on one flow · a same-flow dispatch reads its row on the filer's board, not its own", async () => {
+    const h = await bootPerSession(true);
     try {
       await h.act(ALICE, "conv_a", "file", { id: "a1" });
       await h.act(ALICE, "conv_b", "file", { id: "b1" });
       expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      await until(async () => (await h.row(ALICE, "conv_a#0", "a1"))?.status === "completed", "a1");
-      expect((await h.row(ALICE, "conv_b#0", "b1"))?.status).toBe("pending");
+      await until(async () => (await h.row(ALICE, "conv_a", "a1"))?.status === "completed", "a1");
+      expect((await h.row(ALICE, "conv_b", "b1"))?.status).toBe("pending");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["a1"]);
       expect((await h.stores.session.get(agentRuns[0]!.sessionId))).toMatchObject({
         flowKind: COORD,
@@ -548,52 +526,36 @@ describe("a ledger kept per conversation, handed to a task session", () => {
   });
 
   it("keeps two conversations' rows of one task id apart", async () => {
-    const h = await bootPartitioned();
+    const h = await bootPerSession();
     try {
       await h.act(ALICE, "conv_a", "file", { id: "same" });
       await h.act(ALICE, "conv_b", "file", { id: "same" });
       await h.drained(ALICE, "conv_a");
-      await until(async () => (await h.row(ALICE, "conv_a#0", "same"))?.status === "completed", "conv_a's row");
-      expect((await h.row(ALICE, "conv_b#0", "same"))?.status).toBe("pending");
+      await until(async () => (await h.row(ALICE, "conv_a", "same"))?.status === "completed", "conv_a's row");
+      expect((await h.row(ALICE, "conv_b", "same"))?.status).toBe("pending");
     } finally {
       await h.state.dispose();
     }
   });
 
   it("X1 · BR-13 · bob's conversation on the same declaration reads and drains only bob's rows", async () => {
-    const h = await bootPartitioned();
+    const h = await bootPerSession();
     try {
       await h.act(ALICE, "conv_a", "file", { id: "a1" });
       await h.act(BOB, "conv_bob", "file", { id: "x1" });
 
       expect(await h.ids(BOB, "conv_bob")).toEqual(["x1"]);
       await h.drained(BOB, "conv_bob");
-      await until(async () => (await h.row(BOB, "conv_bob#0", "x1"))?.status === "completed", "x1");
-      expect((await h.row(ALICE, "conv_a#0", "a1"))?.status).toBe("pending");
+      await until(async () => (await h.row(BOB, "conv_bob", "x1"))?.status === "completed", "x1");
+      expect((await h.row(ALICE, "conv_a", "a1"))?.status).toBe("pending");
       expect(agentRuns.map((run) => run.userId)).toEqual([BOB]);
     } finally {
       await h.state.dispose();
     }
   });
 
-  it("BR-14 · a conversation deleted and created again under the same id starts with an empty board", async () => {
-    const h = await bootPartitioned();
-    try {
-      await h.act(ALICE, "conv_a", "file", { id: "old" });
-      // The conversation is recreated: same id, a new birth.
-      births.set("conv_a", 1);
-      expect(await h.ids(ALICE, "conv_a")).toEqual([]);
-      expect((await h.drained(ALICE, "conv_a"))?.shouldContinue).toBe(false);
-      expect(agentRuns).toEqual([]);
-      // The old row stays in the store, unread and unclaimed.
-      expect((await h.row(ALICE, "conv_a#0", "old"))?.status).toBe("pending");
-    } finally {
-      await h.state.dispose();
-    }
-  });
-
   it("V2 · the agent-flow task entry is not a public action", async () => {
-    const h = await bootPartitioned();
+    const h = await bootPerSession();
     try {
       await expect(h.act(ALICE, "conv_x", "work", {}, h.agent)).rejects.toThrow(
         /does not define action "work"/
@@ -604,35 +566,34 @@ describe("a ledger kept per conversation, handed to a task session", () => {
     }
   });
 
-  it("V2 · a cross-flow task session renews its row's lease in the named partition", async () => {
-    const h = await bootPartitioned();
+  it("V2 · a cross-flow task session renews its row's lease on the filer's board", async () => {
+    const h = await bootPerSession();
     try {
       scripts.set("slow", () => "slow");
       await h.act(ALICE, "conv_a", "file", { id: "slow" });
       await h.drained(ALICE, "conv_a");
-      await until(async () => (await h.row(ALICE, "conv_a#0", "slow"))?.run !== undefined, "the run link");
-      const first = (await h.row(ALICE, "conv_a#0", "slow"))!.leaseUntil!;
+      await until(async () => (await h.row(ALICE, "conv_a", "slow"))?.run !== undefined, "the run link");
+      const first = (await h.row(ALICE, "conv_a", "slow"))!.leaseUntil!;
       // Past the first lease: only the task session's renewal keeps it ahead.
       await sleep(MIN_LEASE_DURATION_MS * 1.2);
-      const renewed = await h.row(ALICE, "conv_a#0", "slow");
+      const renewed = await h.row(ALICE, "conv_a", "slow");
       expect(renewed?.status).toBe("in_progress");
       expect(renewed!.leaseUntil!).toBeGreaterThan(first);
-      await until(async () => (await h.row(ALICE, "conv_a#0", "slow"))?.status === "completed", "slow");
+      await until(async () => (await h.row(ALICE, "conv_a", "slow"))?.status === "completed", "slow");
       expect(agentRuns.map((run) => run.taskId)).toEqual(["slow"]);
     } finally {
       await h.state.dispose();
     }
   }, 20_000);
 
-  it("V2 · a cross-flow task session holds its row on a question in the named partition", async () => {
-    const h = await bootPartitioned();
+  it("V2 · a cross-flow task session holds its row on a question on the filer's board", async () => {
+    const h = await bootPerSession();
     try {
       scripts.set("ask", () => "park");
-      parkIn.set("ask", "conv_a#0");
       await h.act(ALICE, "conv_a", "file", { id: "ask" });
       await h.drained(ALICE, "conv_a");
       const held = async () => {
-        const row = await h.row(ALICE, "conv_a#0", "ask");
+        const row = await h.row(ALICE, "conv_a", "ask");
         return row !== undefined && row.status === "in_progress" && openOwnHolds(row).length === 1;
       };
       await until(held, "the question");
@@ -645,14 +606,13 @@ describe("a ledger kept per conversation, handed to a task session", () => {
   });
 
   it("FIX-2241 · a midway question is told to the ledger's declared filer hook, from the committed row", async () => {
-    const h = await bootPartitioned();
+    const h = await bootPerSession();
     try {
       scripts.set("ask", () => "park");
-      parkIn.set("ask", "conv_a#0");
       await h.act(ALICE, "conv_a", "file", { id: "ask" });
       await h.drained(ALICE, "conv_a");
       await until(() => told.length > 0, "the telling");
-      const row = await h.row(ALICE, "conv_a#0", "ask");
+      const row = await h.row(ALICE, "conv_a", "ask");
       const holds = openOwnHolds(row!);
       expect(told).toEqual([{ taskId: "ask", filer: "conv_a", questions: holds.map((hold) => hold.id), prompts: ["needs a person"] }]);
     } finally {
@@ -661,14 +621,13 @@ describe("a ledger kept per conversation, handed to a task session", () => {
   });
 
   it("FIX-2241 · a replayed ask that is declined tells the same question again, by the same hold id", async () => {
-    const h = await bootPartitioned();
+    const h = await bootPerSession();
     try {
       scripts.set("replay", () => "park-twice");
-      parkIn.set("replay", "conv_a#0");
       await h.act(ALICE, "conv_a", "file", { id: "replay" });
       await h.drained(ALICE, "conv_a");
       await until(() => told.length >= 2, "both tellings");
-      const row = await h.row(ALICE, "conv_a#0", "replay");
+      const row = await h.row(ALICE, "conv_a", "replay");
       const [hold] = openOwnHolds(row!);
       // One question on the row; both tellings name it, so a per-hold id dedupes them.
       expect(openOwnHolds(row!)).toHaveLength(1);
@@ -679,7 +638,7 @@ describe("a ledger kept per conversation, handed to a task session", () => {
   });
 
   it("V2 · BR-15 · a dead cross-flow run's row is taken back by its own board, not another conversation's", async () => {
-    const h = await bootPartitioned();
+    const h = await bootPerSession();
     try {
       scripts.set("t", (attempt) => (attempt === 1 ? "die" : "complete"));
       await h.act(ALICE, "conv_a", "file", { id: "t" });
@@ -691,13 +650,13 @@ describe("a ledger kept per conversation, handed to a task session", () => {
       // Another conversation's drain never reaches the row.
       await h.drained(ALICE, "conv_b");
       expect(agentRuns).toHaveLength(1);
-      expect((await h.row(ALICE, "conv_a#0", "t"))?.status).toBe("in_progress");
+      expect((await h.row(ALICE, "conv_a", "t"))?.status).toBe("in_progress");
 
       // Its own board takes it back and runs it once more.
       await h.act(ALICE, "conv_a", "drain");
-      await until(async () => (await h.row(ALICE, "conv_a#0", "t"))?.status === "completed", "the reclaim");
+      await until(async () => (await h.row(ALICE, "conv_a", "t"))?.status === "completed", "the reclaim");
       expect(agentRuns.map((run) => run.attempt)).toEqual([1, 2]);
-      const settled = (await h.row(ALICE, "conv_a#0", "t"))!;
+      const settled = (await h.row(ALICE, "conv_a", "t"))!;
       expect(settled.attempts).toBe(2);
       expect(settled.abandonments).toBe(1);
     } finally {

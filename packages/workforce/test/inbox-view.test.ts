@@ -13,11 +13,11 @@
  * it says it hears, then the notices the writes publish.
  */
 import { describe, expect, it } from "vitest";
-import { hearsNotice, type ViewHearing } from "@flow-state-dev/contracts/types/view-hearing";
+import type { ViewHearing } from "@flow-state-dev/contracts/types/view-hearing";
 import type { WireNotice } from "@flow-state-dev/contracts/types/push-delivery";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
-import { encodeUserSegment, type FlowInstance } from "@flow-state-dev/core/types";
+import type { FlowInstance } from "@flow-state-dev/core/types";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
@@ -58,6 +58,8 @@ async function capture(h: BoardHost, userId: string) {
     const resource = topic.resource === undefined ? {} : { resource: topic.resource };
     if (topic.scope === "user" && topic.id === userId) published.push({ ...notice, topic: { scope: "user", ...resource } } as WireNotice);
     if (topic.scope === "session") published.push({ ...notice, topic: { scope: "session", id: topic.id, ...resource } } as WireNotice);
+    // The owner's change topic, which a read across sessions is heard on: kept as the bus carries it.
+    if (topic.scope === "owner") published.push(notice as unknown as WireNotice);
     return publish(notice);
   };
   return published;
@@ -95,11 +97,11 @@ describe("the inbox view hears every board row written", () => {
       expect(task?.holds?.length, "the task's run held its row on a question").toBe(1);
       expect(task!.run!.sessionId).not.toBe(lead);
       // The hold's write came from the task's session, after the view answered:
-      // the view's hearing must cover the ledger notice that write published
-      // on the user topic, not only a turn's notice on the board holder's session.
-      const ledgerWrites = published.filter((notice) => notice.kind === "resource" && notice.topic.scope === "user" && notice.topic.resource === "tasks");
-      expect(ledgerWrites).not.toEqual([]);
-      expect(ledgerWrites.filter((notice) => hearsNotice(before.hears, notice))).toEqual(ledgerWrites);
+      // it published on the owner's change topic, which the view's read across
+      // sessions is heard on, not only a turn's notice on the board holder's session.
+      expect(before.hears?.some((hearing) => hearing.topic.resource?.startsWith("/sessions/") === true && hearing.topic.resource.endsWith("/tasks/**"))).toBe(true);
+      const ownerWrites = published.filter((notice) => notice.kind === "resource" && (notice.topic.scope as string) === "owner");
+      expect(ownerWrites).not.toEqual([]);
       // And the view, run again, answers the row with its hold.
       const after = await inboxOf(h, "alice");
       expect(after.output.tasks.map((task) => [task.id, task.holds.length])).toEqual([[task!.id, 1]]);
@@ -297,18 +299,19 @@ describe("the inbox view's boards", () => {
       const filed = await h.act("bob", bobs, "createTask_tasks", { goal: "Bob's brief", assignee: "eng.tasker", held: true });
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       const [bobTask] = await h.rows("bob");
-      // A task in alice's cell for another organization, filed on alice's own live conversation:
-      // only a read of the wrong cell could answer it, since its conversation and partition are hers.
+      // A task on a conversation of alice's in another organization: only a read
+      // past the owner's organization could answer it.
       const lead = await h.conversation("alice", "lead");
-      const partition = encodeUserSegment(await h.filingOf("alice", lead));
-      const { partition: _bobPartition, ...plant } = bobTask!;
-      const store = (await h.state.getRuntime()).stores.resourceState;
-      await store.set("user", `alice:~org:globex`, `tasks/${partition}/t_globex`, { ...plant, id: "t_globex", goal: "Globex's brief" } as never, "any" as never);
+      const { partition: _bobSession, ...plant } = bobTask!;
+      const stores = (await h.state.getRuntime()).stores;
+      const own = (await stores.session.get(lead))!;
+      await stores.session.set("globex-conv", { ...own, id: "globex-conv", orgId: "globex" } as never, "absent" as never);
+      await stores.resourceState.set("session", "globex-conv", "tasks/t_globex", { ...plant, id: "t_globex", goal: "Globex's brief" } as never, "any" as never);
 
       expect((await inboxOf(h, "alice")).output.tasks).toEqual([]);
       expect((await inboxOf(h, "bob")).output.tasks.map((task) => task.id)).toEqual([bobTask!.id]);
-      // Control: the same plant in alice's own cell is answered, so the empty list above is the cell, not the plant.
-      await store.set("user", `alice:~org:${ORG}`, `tasks/${partition}/t_globex`, { ...plant, id: "t_globex", goal: "Globex's brief" } as never, "any" as never);
+      // Control: the same plant on alice's own conversation is answered, so the empty list above is the organization, not the plant.
+      await stores.resourceState.set("session", lead, "tasks/t_globex", { ...plant, id: "t_globex", goal: "Globex's brief" } as never, "any" as never);
       expect((await inboxOf(h, "alice")).output.tasks.map((task) => task.id)).toEqual(["t_globex"]);
     } finally {
       await h.dispose();
@@ -328,11 +331,23 @@ describe("what the inbox view reads per run", () => {
       const { partition, ...task } = stored!;
       await h.writeRow("alice", decodeURIComponent(partition), { ...task, status: "completed" } as never);
 
-      const sessions = (await h.state.getRuntime()).stores.session;
+      const stores = (await h.state.getRuntime()).stores;
+      const sessions = stores.session;
       const get = sessions.get.bind(sessions);
       const reads: string[] = [];
+      // The read across sessions joins each row to its session inside the store's own query; only reads outside it count.
+      let inQuery = false;
+      const across = stores.resourceState.listAcrossSessions!.bind(stores.resourceState);
+      stores.resourceState.listAcrossSessions = async (query) => {
+        inQuery = true;
+        try {
+          return await across(query);
+        } finally {
+          inQuery = false;
+        }
+      };
       sessions.get = (async (key: string, ...rest: unknown[]) => {
-        reads.push(key);
+        if (!inQuery) reads.push(key);
         return (get as (...args: unknown[]) => unknown)(key, ...rest);
       }) as typeof sessions.get;
 

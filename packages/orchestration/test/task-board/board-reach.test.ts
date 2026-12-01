@@ -136,6 +136,25 @@ describe("ctx.cap.<board>.acrossSessions()", () => {
     expect(listed).toEqual({ ok: ["chat-1:a", "chat-2:b"] });
   });
 
+  it("reads one session's board by naming it, alone or with a task id, and answers a session it can't reach as an empty board", async () => {
+    // A screen of one conversation's tasks reads that conversation alone.
+    const env = await boot();
+    await env.inSession(launch, "chat-1", async (ctx) => ctx.cap.work.createTasks([{ id: "a", goal: "first" }, { id: "b", goal: "second" }]));
+    await env.inSession(launch, "chat-2", async (ctx) => ctx.cap.work.createTask({ id: "a", goal: "elsewhere" }));
+    await env.inSession(launch, "bobs-chat", async (ctx) => ctx.cap.work.createTask({ id: "a", goal: "bob's" }), "bob");
+
+    const read = await env.inSession(coder, "coder-1", async (ctx) => {
+      const across = ctx.cap.work.acrossSessions();
+      const goals = (page: { entries: Array<{ session: string; task: { goal: string } }> }) => page.entries.map((e) => `${e.session}:${e.task.goal}`);
+      return {
+        chat1: goals(await across.list({ where: { session: "chat-1" } })),
+        chat2a: goals(await across.list({ where: { session: "chat-2", taskId: "a" } })),
+        bobs: goals(await across.list({ where: { session: "bobs-chat" } })),
+      };
+    });
+    expect(read).toEqual({ ok: { chat1: ["chat-1:first", "chat-1:second"], chat2a: ["chat-2:elsewhere"], bobs: [] } });
+  });
+
   it("finds one task by its id, in whichever session holds it", async () => {
     const env = await boot();
     await env.inSession(launch, "chat-1", async (ctx) => ctx.cap.work.createTask({ id: "a", goal: "first" }));
@@ -146,5 +165,27 @@ describe("ctx.cap.<board>.acrossSessions()", () => {
       return page.entries.map((entry: { session: string; task: { goal: string } }) => [entry.session, entry.task.goal]);
     });
     expect(found).toEqual({ ok: [["chat-2", "second"]] });
+  });
+});
+
+describe("which boards reach", () => {
+  it("a board shared to a lineage has one board for the lineage, so its accessor offers no reach", () => {
+    // Its rows are kept per lineage, which a read across sessions refuses and
+    // a named session's board doesn't hold: offering the reach would fail at runtime.
+    const shared = taskBoard({
+      name: "shared",
+      collection: defineTaskCollection({ id: "shared", scope: "session", sharedToLineage: true }),
+      workers: {},
+    });
+    const accessor = shared.capability.fns!({} as never) as Record<string, unknown>;
+    expect(accessor.at).toBeUndefined();
+    expect(accessor.acrossSessions).toBeUndefined();
+    expect(accessor.task).toBeUndefined();
+  });
+
+  it("refuses a ledger declared with partitionBy, by name: boards kept per conversation are session-scoped", () => {
+    expect(() => defineTaskCollection({ id: "old", scope: "user", partitionBy: () => "p" } as never)).toThrow(
+      /partitionBy is gone.*scope: "session"/
+    );
   });
 });

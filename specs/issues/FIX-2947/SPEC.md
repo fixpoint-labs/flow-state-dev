@@ -65,6 +65,12 @@ flowchart LR
 The child keeps its parent's id and is handed the work. The task row carries what was fixed at
 filing. The rest is read from the parent by name.
 
+This PR also deletes workforce's `boardSessionFromBirthState` (`conversation-board/birth-state-board.ts`),
+together with the filing-session and routed-from state it reads. FIX-2946 kept it for turns that
+hold no claim (a notice of a piece's ending, a steer, a held-task lookup, a cascade, delivery,
+progress), where the board's `ctx.cap.<name>.task()` has no claim to read; those turns name their
+board the way this issue's children do instead.
+
 **Docs:** the glossary retires *lineage*, *shared to lineage*, *filing session*, *task chain record*
 and *routed session* in this PR. The changeset says what replaced each. The task-board guide's
 *splitting work* section follows at release.
@@ -100,7 +106,7 @@ and *routed session* in this PR. The changeset says what replaced each. The task
 | The debt | |
 |---|---|
 | **Removes** | `lineage-scope.ts` (306 lines) and about 244 lineage lines in the engine, `session-fields.ts`'s hand-over half, `filing-session.ts` (115), `routed-session.ts` (143), `chain.ts` (229), the carried-hop parts of `hop.ts`, five retired terms, and the tests that only prove them |
-| **Adds** | Rows written before the upgrade carry no depth or top (BP-030): FIX-2946's mover writes both onto each, from the chain record that counted it. It goes with that mover, under the same follow-up ([FIX-2950](https://linear.app/fixpoint-labs/issue/FIX-2950)). Old sessions' stamped state is ignored, not read |
+| **Adds** | Nothing for rows written before the upgrade: those with no depth or top fall under the same reset as the boards (no mover, hosts reset, [FIX-2946 D2](../FIX-2946/DECISIONS.md#d2)). Old sessions' stamped state is ignored, not read |
 | **Leaves** | The two board stores (epic D2) |
 
 **Net: down**, by roughly a thousand lines.

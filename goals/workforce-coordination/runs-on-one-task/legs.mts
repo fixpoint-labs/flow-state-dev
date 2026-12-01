@@ -17,14 +17,15 @@ import { sleep } from "../../lib/time.mts";
 export const GRACE_MS = 6_000;
 const TERMINAL = new Set(["completed", "errored", "cancelled"]);
 
-/** Every row on a plan ledger (`plan/<partition>/<id>`), with its partition. */
+/** Every row on a session's plan ledger (`plan/<id>` in session scope), with the session whose board holds it. */
 export function planRows(file: string): Array<StoredTask & { session?: string; filedByTask?: string }> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout = 5000");
-    return (db.prepare("SELECT resource_key, state FROM resource_state WHERE resource_key LIKE 'plan/%'").all() as Array<{ resource_key: string; state: string }>).map((row) => ({
+    return (db.prepare("SELECT scope_id, state FROM resource_state WHERE scope_type = 'session' AND resource_key LIKE 'plan/%'").all() as Array<{ scope_id: string; state: string }>).map((row) => ({
       ...(JSON.parse(row.state) as StoredTask),
-      partition: decodeURIComponent(row.resource_key.split("/")[1] ?? ""),
+      // A tenant's session is stored under `<tenant>:<session>`.
+      board: row.scope_id.slice(row.scope_id.lastIndexOf(":") + 1),
     }));
   } finally {
     db.close();

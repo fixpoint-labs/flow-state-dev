@@ -499,7 +499,7 @@ export interface AttemptIdentity {
   /**
    * How to read this task on a board read from the claim, in place of
    * resolving {@link boardCollectionId} off `ctx.resources`: such a board is
-   * one of many the host's resolver answers for, at the partition the claim
+   * one of many the host's resolver answers for, on the board of the session the claim
    * names, and is never registered under one accessor. Answers `undefined`
    * when the row is not there.
    */

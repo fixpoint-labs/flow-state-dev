@@ -94,13 +94,18 @@ async function runHost(root: string, env: Record<string, string>, kill = false):
   return JSON.parse(reported.slice("__GOAL__".length));
 }
 
-/** Every task row `userId` owns in the file, across every board. */
+/** Every task row on the boards of `userId`'s sessions in the file: each conversation keeps its own. */
 function allRows(file: string, userId: string): Array<Record<string, any>> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout = 5000");
     return (
-      db.prepare("SELECT state FROM resource_state WHERE scope_type = 'user' AND scope_id LIKE ? AND resource_key LIKE 'tasks/%' AND lifecycle = 'live'").all(`${userId}:%`) as Array<{ state: string }>
+      db
+        .prepare(
+          "SELECT r.state FROM resource_state r JOIN sessions s ON r.scope_id = CASE WHEN s.tenant_id IS NULL OR s.tenant_id = '' THEN s.id ELSE s.tenant_id || ':' || s.id END " +
+            "WHERE r.scope_type = 'session' AND s.user_id = ? AND r.resource_key LIKE 'tasks/%' AND r.lifecycle = 'live'",
+        )
+        .all(userId) as Array<{ state: string }>
     ).map((row) => JSON.parse(row.state) as Record<string, any>);
   } finally {
     db.close();

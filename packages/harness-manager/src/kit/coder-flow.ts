@@ -344,11 +344,11 @@ export type FrozenForTask = { readonly id: string; readonly followUpOf?: string;
 async function frozenRunSettingsFor(
   ctx: CollectionHoldingContext,
   resolved: ResolvedModes,
-  board: { readonly collectionId: string; readonly partition: string | undefined; readonly lookup: (id: string) => Task | undefined },
+  board: { readonly collectionId: string; readonly session: string | undefined; readonly lookup: (id: string) => Task | undefined },
   task: FrozenForTask,
   ownMode: string | undefined,
 ): Promise<FrozenRunSettings | undefined> {
-  const epic = runBoardSegment(board.collectionId, board.partition);
+  const epic = runBoardSegment(board.collectionId, board.session);
   const { lookup } = board;
   const root = followUpRootId(task, lookup);
   const chain = runChainOf(task);
@@ -460,7 +460,7 @@ export function coderWorkerFlow(
               // whatever the app's default says now; a task that froze none is read as the claim reads it.
               runOf: async (task: Task) => {
                 const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
-                const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.partition, (id) => filed.tasks.get(id), task, own?.name);
+                const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
                 const spec = frozen !== undefined && Object.hasOwn(resolved.modes, frozen.mode) ? resolved.modes[frozen.mode]!.spec : undefined;
                 const mode =
                   spec !== undefined
@@ -570,11 +570,11 @@ export function coderWorkerFlow(
       const frozenFor = (
         ctx: Ctx,
         collectionId: string,
-        partition: string | undefined,
+        session: string | undefined,
         lookup: (id: string) => Task | undefined,
         task: FrozenForTask,
         ownMode: string | undefined,
-      ) => frozenRunSettingsFor(ctx, resolved, { collectionId, partition, lookup }, task, ownMode);
+      ) => frozenRunSettingsFor(ctx, resolved, { collectionId, session, lookup }, task, ownMode);
       /** The built harness a run settings' harness names, and its manager by their review mode. */
       const builtFor = (settings: FrozenRunSettings) => {
         const found = built[settings.harness];
@@ -593,7 +593,7 @@ export function coderWorkerFlow(
         const task = filed === undefined ? undefined : sessionTask(filed.tasks, ctx.session.identity.id);
         if (filed !== undefined && task !== undefined) {
           const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
-          const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.partition, (id) => filed.tasks.get(id), task, own?.name);
+          const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
           if (frozen !== undefined) return frozen;
           if (talks && isTerminalStatus(task.status)) throw new SessionDoorRefused("before-run-settings");
         }
@@ -633,9 +633,9 @@ export function coderWorkerFlow(
        */
       const trusted = (name: string, block: BlockDefinition<any, any>) =>
         sequencer({ name, inputSchema: taskWorkerInputSchema.passthrough() }).step(
-          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; partition?: string; incarnationId?: string } }, ctx: never) => {
+          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; session?: string; incarnationId?: string } }, ctx: never) => {
             const claim = task.claim;
-            const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.partition, task.taskId);
+            const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.session, task.taskId);
             const stored = ledger?.get(task.taskId);
             const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
             const raw = (task.input ?? {}) as Record<string, unknown>;
@@ -646,7 +646,7 @@ export function coderWorkerFlow(
                 : await claimedCodingTask(
                     ctx,
                     resolved,
-                    { collectionId: claim.collectionId, partition: claim.partition, lookup: (id) => ledger?.get(id) },
+                    { collectionId: claim.collectionId, session: claim.session, lookup: (id) => ledger?.get(id) },
                     {
                       id: task.taskId,
                       ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }),

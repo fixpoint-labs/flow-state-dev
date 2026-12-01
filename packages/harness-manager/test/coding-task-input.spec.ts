@@ -110,15 +110,16 @@ async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace
   const file = (assignee: string, input?: Record<string, unknown>) =>
     tool("createTask_tasks", { goal: `Skip archived rows in export ${(filings += 1)}`, assignee, held: true, ...(input === undefined ? {} : { input }) });
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
+  // The conversation's board is its own session's.
   const stored = async (taskId: string) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     return Object.values(entries).map((entry) => entry.state as { id: string; status: string; assignee?: string; input?: Record<string, unknown>; metadata?: Record<string, unknown> }).find((task) => task.id === taskId)!;
   };
   /** Write a task as an older build stored it. */
   const restore = async (taskId: string, shape: (task: Record<string, any>) => Record<string, unknown>) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key, record] = Object.entries(entries).find(([, entry]) => (entry.state as { id?: string }).id === taskId)!;
-    await stores.resourceState.set("user", userKey, key, shape(record.state as Record<string, any>) as never, "any");
+    await stores.resourceState.set("session", conversation, key, shape(record.state as Record<string, any>) as never, "any");
   };
   /** The mode segment of each run record the task's run wrote. */
   const runModes = async (taskId: string) =>

@@ -202,11 +202,11 @@ export interface ResourceBackedOptions {
    */
   immutableAssignee?: boolean;
   /**
-   * The partition `collection` is narrowed to, reported as the ref's
-   * `partition`. The narrowing itself is `collection`'s: this backing reads and
-   * writes only through it.
+   * The session whose board `collection` is, on a session-scoped ledger,
+   * reported as the ref's `session`. Which session's rows it reads is
+   * `collection`'s own: this backing reads and writes only through it.
    */
-  partition?: string;
+  session?: string;
   /**
    * The ledger's ending recorder (`defineTaskCollection({ recordEnding })`),
    * run inside every write that records how a task ended. Its `metadata`
@@ -674,7 +674,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
 
   const ref = createTaskMethodTable<TInput, TOutput>({
     collectionId: options.collectionId,
-    ...(options.partition !== undefined ? { partition: options.partition } : {}),
+    ...(options.session !== undefined ? { session: options.session } : {}),
     // The one clock this collection stamps and judges leases against (FIX-1005).
     now,
     storage,

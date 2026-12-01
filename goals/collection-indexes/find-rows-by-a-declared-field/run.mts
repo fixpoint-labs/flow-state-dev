@@ -5,11 +5,10 @@
  * (FIX-2532).
  *
  * **Model-free.** A real `createFlowState` host per store (memory, SQLite on a
- * file, Postgres on PGlite), each serving one flow over a task ledger kept per
- * partition (`defineTaskCollection({ partitionBy })`, which declares
- * `byTaskId`). The flow's `file` action files tasks through the ledger's own
- * add, in the partition its session names; its `find` action answers which
- * partitions hold an id, through `findTaskPartitions`, which is `findBy`.
+ * file, Postgres on PGlite), each serving one flow over a user-scoped
+ * collection of task rows kept per partition, with a declared `byTaskId`
+ * index; its `file` action adds rows in the partition its session names, and
+ * its `find` action answers which partitions hold an id, through `findBy`.
  *
  * Order, per store:
  *   1. Seed ledger rows and `__ids` markers straight into the store, as an
@@ -40,20 +39,14 @@
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { z } from "zod";
-import { DEFAULT_ORG_ID, defineFlow, handler } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
 import { encodeUserSegment, type ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { ResourceStateSetOptions } from "@flow-state-dev/engine/host";
 import type { StoreRegistry } from "@flow-state-dev/engine";
-import {
-  defineTaskCollection,
-  getOrCreateTaskCollection,
-  taskSchema
-} from "@flow-state-dev/orchestration/tasks";
-import { findTaskPartitions, taskLedgerResources } from "@flow-state-dev/orchestration/internal";
+import { taskSchema } from "@flow-state-dev/orchestration/tasks";
 import { createPostgresStores } from "@flow-state-dev/store-postgres/host";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
-import { resolveTaskPartition } from "../../../packages/orchestration/src/tasks/collection/partition.ts";
 import { goalTmpDir, loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -75,14 +68,24 @@ const CELL = `${USER}:~org:${DEFAULT_ORG_ID}`;
 
 // ── the flow ─────────────────────────────────────────────────────────────────
 
-const ledger = defineTaskCollection({ id: LEDGER, scope: "user", partitionBy: ({ sessionId }) => sessionId });
+// A user-scoped collection of task rows kept per partition (`<ledger>/<partition segment>/<task id>`),
+// with a declared `byTaskId` index: the shape task ledgers had before boards moved to session scope,
+// kept here as the collection whose declared field is read through its index.
+const TASK_ID_INDEX = "byTaskId";
+const ledger = defineResourceCollection({
+  pattern: `${LEDGER}/**`,
+  scope: "user",
+  stateSchema: taskSchema,
+  prefetchMode: "lazy",
+  indexes: { [TASK_ID_INDEX]: (_key: string, state: { id?: unknown }) => (typeof state.id === "string" ? state.id : undefined) }
+});
 
 const fileInput = z.object({ ids: z.array(z.string()) });
 const findInput = z.object({ id: z.string() });
 
 const flow = defineFlow({
   kind: "find-rows",
-  resources: taskLedgerResources(ledger),
+  resources: { [LEDGER]: ledger },
   actions: {
     file: {
       inputSchema: fileInput,
@@ -92,9 +95,12 @@ const flow = defineFlow({
         outputSchema: z.object({}),
         execute: async (input, ctx) => {
           const collection = ctx.resources[LEDGER] as unknown as ResourceCollectionRef;
-          const partition = await resolveTaskPartition(LEDGER, ledger.__taskCollection.partitionBy!, ctx);
-          const ref = await getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: LEDGER, collection, partition });
-          await ref.createTasks(input.ids.map((id: string) => ({ id, goal: `do ${id}` })));
+          // The partition is the session the rows are filed in.
+          const segment = encodeUserSegment(ctx.session.identity.id);
+          const now = Date.now();
+          for (const id of input.ids) {
+            await collection.create(`${segment}/${id}`, { id, goal: `do ${id}`, status: "pending", attempts: 0, createdAt: now, updatedAt: now } as never);
+          }
           return {};
         }
       })
@@ -105,7 +111,18 @@ const flow = defineFlow({
         name: "find",
         inputSchema: findInput,
         outputSchema: z.array(z.string()),
-        execute: async (input, ctx) => (await findTaskPartitions(ctx, LEDGER, input.id)).sort()
+        execute: async (input, ctx) => {
+          // Which partitions hold the id, answered by the declared index: `<partition segment>/<task id>` rows only.
+          const collection = ctx.resources[LEDGER] as unknown as ResourceCollectionRef;
+          const prefix = `${LEDGER}/`;
+          const partitions = new Set<string>();
+          for (const row of await collection.findBy(TASK_ID_INDEX, input.id)) {
+            const [segment, id, ...rest] = row.path.slice(prefix.length).split("/");
+            if (!row.path.startsWith(prefix) || segment === undefined || id !== input.id || rest.length > 0) continue;
+            partitions.add(decodeURIComponent(segment));
+          }
+          return [...partitions].sort();
+        }
       })
     }
   }

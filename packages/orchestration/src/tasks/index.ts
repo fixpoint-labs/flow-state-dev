@@ -166,9 +166,8 @@ export {
   type DefinedTaskCollection,
   type DefineTaskCollectionOptions,
   type DeclaredFiledCascade,
+  type PerSessionLedger,
 } from "./collection/define-task-collection";
-// A ledger kept per partition (`defineTaskCollection({ partitionBy })`).
-export type { TaskPartitionContext, TaskPartitionFn } from "./collection/partition";
 // A ledger's ending recorder (`defineTaskCollection({ recordEnding })`): what
 // each ending write hands it, inside that same write.
 export type { TaskEnding, TaskEndingRecorder } from "./collection/ending";

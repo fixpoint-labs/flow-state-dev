@@ -143,7 +143,7 @@ export function createSQLiteResourceStateStore(
   // one's rows read by the primary key's range on the collection's prefix, so
   // rows come in (session, key) order and the LIMIT stops the walk.
   const acrossStatements = new Map<string, Database.Statement>();
-  const acrossStatement = (shape: { bounded: boolean; key: boolean; index: boolean; after: boolean }): Database.Statement => {
+  const acrossStatement = (shape: { session: boolean; bounded: boolean; key: boolean; index: boolean; after: boolean }): Database.Statement => {
     const id = JSON.stringify(shape);
     let statement = acrossStatements.get(id);
     if (statement === undefined) {
@@ -156,6 +156,7 @@ export function createSQLiteResourceStateStore(
             : " ") +
           "FROM sessions s CROSS JOIN resource_state rs " +
           "WHERE s.user_id = ? AND s.tenant_id IS ? AND s.org_id IS ? " +
+          (shape.session ? "AND s.id = ? " : "") +
           "AND rs.scope_type = 'session' AND rs.scope_id = s.id AND rs.lifecycle = 'live' " +
           "AND rs.resource_key >= ? " +
           (shape.bounded ? "AND rs.resource_key < ? " : "") +
@@ -551,16 +552,19 @@ export function createSQLiteResourceStateStore(
       const successor = keyPrefixSuccessor(query.keyPrefix);
       const { index, after } = query;
       const statement = acrossStatement({
+        session: query.session !== undefined,
         bounded: successor !== null,
         key: query.key !== undefined,
         index: index !== undefined,
         after: after !== undefined
       });
+      // One session of the owner's: the same join, narrowed by the sessions primary key.
       const rows = statement.all(
         ...(index !== undefined ? [index.collection, index.index] : []),
         query.owner.userId,
         query.owner.tenantId ?? null,
         query.owner.orgId ?? null,
+        ...(query.session !== undefined ? [query.session] : []),
         query.keyPrefix,
         ...(successor !== null ? [successor] : []),
         ...(query.key !== undefined ? [query.key] : []),

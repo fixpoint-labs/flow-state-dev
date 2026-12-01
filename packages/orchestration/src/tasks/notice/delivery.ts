@@ -60,9 +60,6 @@ export interface DeclaredDelivery {
    * on the running flow.
    */
   readonly address?: (ctx: BlockContext, filerSessionId: string) => NoticeAddress | undefined;
-  // BP-030.
-  /** The filer of a row filed before `Task.filer`, from its partition. */
-  readonly legacyFiler?: (row: Task, partition: string | undefined) => string | undefined;
   /** A notice settled undeliverable: its filer's session is gone. */
   readonly onUndeliverable?: (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => Promise<void>;
   // FIX-2241.
@@ -92,14 +89,12 @@ export function undeliverableRecord(notice: Pick<TaskNotice, "attempt" | "ending
   return { [`${UNDELIVERABLE_PREFIX}${notice.attempt}:${notice.ending}`]: { at, detail } };
 }
 
-// BP-030.
 /**
- * Who filed a row on a ledger with `declared` delivery: `Task.filer`, or for a
- * row filed before it, the ledger's legacy filer at `partition`. The
- * one rule a cascade's notice suppression and a notice's naming both use.
+ * Who filed a row: `Task.filer`'s session. The one rule a cascade's notice
+ * suppression and a notice's naming both use.
  */
-export function filerResolver(declared: DeclaredDelivery, partition: string | undefined): (row: Task) => string | undefined {
-  return (row) => row.filer?.sessionId ?? declared.legacyFiler?.(row, partition);
+export function taskFiler(row: Task): string | undefined {
+  return row.filer?.sessionId;
 }
 
 /** What a backing runs around an ending's write, bound to the running request. */
@@ -160,15 +155,15 @@ const FILER_GONE = "session-not-found";
 /**
  * Bind a ledger's delivery to the running request.
  *
- * @param board The ledger's id and the partition this resolution reads.
+ * @param board The ledger's id and the session whose board this resolution reads.
  */
 export function createDelivery(
   ctx: BlockContext,
   declared: DeclaredDelivery,
-  board: { readonly collectionId: string; readonly partition?: string }
+  board: { readonly collectionId: string; readonly session?: string }
 ): DeliveryHooks {
   const passEntry = declared.passEntry ?? TASK_SETTLED_ENTRY;
-  const filerOf = filerResolver(declared, board.partition);
+  const filerOf = taskFiler;
   const addressOf = (filer: string): NoticeAddress | undefined =>
     declared.address !== undefined ? declared.address(ctx, filer) : { session: { id: filer } };
 
@@ -243,7 +238,7 @@ export function createDelivery(
     // request reaches the same request-end list.
     const seam = (ctx as { readonly [REQUEST_END_SEAM]?: object })[REQUEST_END_SEAM];
     if (seam === undefined) return;
-    const boardKey = `${board.collectionId}\u0000${board.partition ?? ""}`;
+    const boardKey = `${board.collectionId}\u0000${board.session ?? ""}`;
     const registered = sendsAtStop.get(seam) ?? new Set<string>();
     if (registered.has(boardKey)) return;
     registered.add(boardKey);

@@ -46,7 +46,7 @@ import type { DeliveryOrigin } from "../execution/delivery-origin";
 import { FlowStateConfigError } from "../errors/flow-error";
 import { ownerKeyAdmits } from "../resources/owner-private";
 import { findIndexedKeys } from "../resources/resource-indexes";
-import { toBareSessionId } from "../stores/scope-keys";
+import { resolveSessionStorageKey, toBareSessionId } from "../stores/scope-keys";
 import type { AcrossSessionsOwner, AcrossSessionsQuery, ResourceStateStore } from "../stores/types";
 import { namedRecordAdmission, UntrustedReachError, type NamedSessionAdmission } from "./named-session";
 
@@ -171,6 +171,7 @@ type Filter =
 /** The filter `where` asks for, checked against `config`'s declarations. */
 function filterOf(config: ResourceCollectionConfig, where: AcrossSessionsListQuery["where"]): Filter {
   if (where === undefined) return { kind: "none" };
+  if (!("key" in where) && !("index" in where)) return { kind: "none" };
   if ("key" in where) {
     if (typeof where.key !== "string" || where.key.length === 0) throw new TypeError("`where.key` is an entry's key, as an entry read across sessions names it");
     return { kind: "key", key: where.key };
@@ -191,6 +192,19 @@ function filterOf(config: ResourceCollectionConfig, where: AcrossSessionsListQue
     value,
     check: (key, state) => value !== undefined && canonicalIndexValues(index.value(key, state as never)).includes(value)
   };
+}
+
+/**
+ * The one session `where` narrows the read to, by its bare id: answered in the
+ * store's query, still joined on the owner and admitted per row, so a session
+ * the caller can't reach answers an empty page, as one holding nothing does.
+ */
+function sessionOf(where: AcrossSessionsListQuery["where"]): string | undefined {
+  if (where === undefined || !("session" in where) || where.session === undefined) return undefined;
+  if (typeof where.session !== "string" || where.session.length === 0) {
+    throw new TypeError("`where.session` is a session's id, as `ctx.resources.at({ session })` takes it");
+  }
+  return where.session;
 }
 
 /** The reads one run makes across its owner's sessions, by accessor. */
@@ -214,6 +228,7 @@ async function listPage(
 ): Promise<AcrossSessionsPage<JsonObject>> {
   if (inputs.origin !== undefined) throw new UntrustedReachError();
   const filter = filterOf(config, query?.where);
+  const session = sessionOf(query?.where);
   const rawPrefix = getPatternPrefix(config.pattern);
   const keyPrefix = rawPrefix === "" ? "" : `${rawPrefix}/`;
   if (inputs.sharesLineage(keyPrefix)) {
@@ -229,12 +244,20 @@ async function listPage(
   inputs.record?.(config);
   if (filter.kind === "index" && filter.value === undefined) return { entries: [] };
   const { owner } = inputs;
-  const binding = JSON.stringify([owner.userId, owner.orgId ?? null, owner.tenantId ?? null, config.pattern, filter.kind === "key" ? filter.key : filter.kind === "index" ? [filter.stored, filter.value] : null]);
+  const binding = JSON.stringify([
+    owner.userId,
+    owner.orgId ?? null,
+    owner.tenantId ?? null,
+    config.pattern,
+    filter.kind === "key" ? filter.key : filter.kind === "index" ? [filter.stored, filter.value] : null,
+    session ?? null
+  ]);
   const key = cursorKey(inputs.sealingSecret);
   const after = query?.after === undefined ? undefined : openCursor(query.after, binding, key);
   const request: AcrossSessionsQuery = {
     owner,
     keyPrefix,
+    ...(session !== undefined ? { session: resolveSessionStorageKey(session, owner.tenantId) } : {}),
     ...(filter.kind === "key" ? { key: filter.key } : {}),
     ...(filter.kind === "index" ? { index: { collection: config.pattern, index: filter.stored, value: filter.value! } } : {}),
     ...(after !== undefined ? { after } : {}),
