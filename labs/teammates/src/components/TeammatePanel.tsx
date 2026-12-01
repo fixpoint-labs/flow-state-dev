@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronRightIcon, ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -15,11 +15,12 @@ import { costAmount, tokenCount, tokenTotal } from "./flow-state/spend";
 import { taskSignal } from "./flow-state/task-signals";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
-import { PullRequestsList } from "./PullRequestsList";
+import { PanelSection, panelSectionListId } from "./PanelSection";
+import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
-import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
+import { isOpenPullRequest, openPullRequestsByTask, useTeammatePullRequests } from "../lib/pull-requests";
 
 /**
  * How many cards a section shows before *Show N more*: enough to answer
@@ -104,10 +105,11 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), the open one kept per
- * teammate in this browser. A tab holding something that waits on you carries a
- * yellow pill counting it, in the *waiting on you* chip's colour: *Tasks* what
- * its *Waiting on You* section lists, *PRs* the rows its chip marks. *PRs* lists what the runs of this
- * conversation's tasks recorded opening (`PullRequestsList`).
+ * teammate in this browser. *Tasks* carries a yellow pill counting what its
+ * *Waiting on You* section lists, in the *waiting on you* chip's colour. *PRs*
+ * lists what the runs of this conversation's tasks recorded opening
+ * (`PullRequestsList`), and carries no such pill: a pull request has nothing to
+ * answer here, it only links out.
  *
  * *Tasks*: one list of collapsible sections, *Running*, *Waiting on You*,
  * *Idle*, *Failed* and *Done*, each headed by its name and count and listing
@@ -117,7 +119,8 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
  * then *Show N more* / *Show fewer*. *Failed* has *Clear*, which moves its
  * tasks to *Done* in this browser; the tasks themselves are unchanged. *Done*
  * holds completed and cancelled tasks too, a cancelled one marked so on its
- * card. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
+ * card. A card with an open pull request carries a `#N` badge per pull request,
+ * linking to it on GitHub. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
  * active one's clock on this attempt, with a line saying what it is doing now,
  * and *Long-running* once it has been open a day; an idle one's time since it
  * last moved; an ended one's age. Then
@@ -173,12 +176,10 @@ export function TeammatePanel({
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
-  // How many items in each tab wait on you, read from what the tab itself marks: the *Waiting on You* section, the rows whose chip says so.
-  const panelWaiting: Record<PanelTab, number> = {
-    tasks: groups.waiting.length,
-    routines: 0,
-    "pull-requests": pullRequests?.filter((pr) => pr.attention).length ?? 0,
-  };
+  // How many items in each tab wait on you: only *Tasks* holds any, what its *Waiting on You* section lists.
+  const panelWaiting: Record<PanelTab, number> = { tasks: groups.waiting.length, routines: 0, "pull-requests": 0 };
+  // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
+  const openPullRequests = useMemo(() => openPullRequestsByTask(pullRequests ?? []), [pullRequests]);
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
@@ -211,8 +212,9 @@ export function TeammatePanel({
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
     const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
+    const prs = openPullRequests.get(t.id) ?? [];
     return (
-      <li key={t.id}>
+      <li key={t.id} className="relative">
         <button
           type="button"
           aria-current={t.id === openTask ? "true" : undefined}
@@ -263,7 +265,16 @@ export function TeammatePanel({
               ) : null}
             </span>
           </span>
+          {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
+          {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </button>
+        {prs.length > 0 ? (
+          <span className={cn("absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden", stale && STALE_CLASS)} data-task-pull-requests>
+            {prs.map((pr) => (
+              <PullRequestBadge key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} />
+            ))}
+          </span>
+        ) : null}
       </li>
     );
   };
@@ -319,21 +330,16 @@ export function TeammatePanel({
               const showAll = showingAll.has(id);
               const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
               return (
-                <section key={id} aria-labelledby={`tasks-section-${id}`} data-section={id} className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      id={`tasks-section-${id}`}
-                      aria-expanded={open}
-                      aria-controls={`tasks-section-${id}-list`}
-                      onClick={() => toggleSection(id)}
-                      className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-                      {label}
-                      <span className="font-mono font-normal text-text-3 tabular-nums">{all.length}</span>
-                    </button>
-                    {id === "failed" ? (
+                <PanelSection
+                  key={id}
+                  id={`tasks-section-${id}`}
+                  section={id}
+                  label={label}
+                  count={all.length}
+                  open={open}
+                  onToggle={() => toggleSection(id)}
+                  actions={
+                    id === "failed" ? (
                       <button
                         type="button"
                         aria-label={`Clear failed (${all.length})`}
@@ -343,26 +349,23 @@ export function TeammatePanel({
                       >
                         Clear
                       </button>
-                    ) : null}
-                  </div>
-                  {open ? (
-                    <>
-                      <ul id={`tasks-section-${id}-list`} aria-label={label} className="flex flex-col gap-2">
-                        {shown.map((t) => card(t, id))}
-                      </ul>
-                      {all.length > FIRST_SHOWN ? (
-                        <button
-                          type="button"
-                          aria-expanded={showAll}
-                          onClick={() => toggleShowAll(id)}
-                          className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-                        >
-                          {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
-                        </button>
-                      ) : null}
-                    </>
-                  ) : null}
-                </section>
+                    ) : null
+                  }
+                >
+                  <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
+                    {shown.map((t) => card(t, id))}
+                  </ul>
+                {all.length > FIRST_SHOWN ? (
+                  <button
+                    type="button"
+                    aria-expanded={showAll}
+                    onClick={() => toggleShowAll(id)}
+                    className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                  >
+                    {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
+                  </button>
+                ) : null}
+                </PanelSection>
               );
             })}
           </section>
@@ -399,7 +402,7 @@ export function TeammatePanel({
             </div>
           </section>
         ) : null}
-        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} sessionId={sessionId} onOpen={onOpen} /> : null}
+        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
       </div>
     </aside>
   );
@@ -533,3 +536,4 @@ export function codingSpendLine(tasks: readonly Pick<CodingBoardTask, "spend">[]
   const partial = spent.some((s) => s.unreported || s.inputTokens === null || s.outputTokens === null);
   return [tokenCount(tokens), charged.length === 0 ? null : costAmount(cost), partial ? "partial" : null].filter(Boolean).join(" · ");
 }
+
