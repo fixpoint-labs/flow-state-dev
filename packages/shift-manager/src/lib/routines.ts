@@ -10,7 +10,7 @@
  */
 import { useCallback, useMemo } from "react";
 import { useView } from "@flow-state-dev/react";
-import { ROUTINE_VERBS, SCHEDULES_PATTERN, listedRoutineSchema, routinesView, type ListedRoutine } from "@flow-state-dev/workforce/browser";
+import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesView, viewedRoutineSchema, type ListedRoutine, type ViewedRoutine } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
 import { describeFailure, type Failure } from "./failure";
@@ -22,11 +22,11 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
  * routines soonest next run first, then event routines). Each is parsed by
  * Workforce's own schema; one that doesn't parse is left out.
  */
-export function toRoutines(output: unknown): ListedRoutine[] {
+export function toRoutines(output: unknown): ViewedRoutine[] {
   const listed = (output as { routines?: unknown } | null | undefined)?.routines;
   if (!Array.isArray(listed)) return [];
   return listed.flatMap((item) => {
-    const parsed = listedRoutineSchema.safeParse(item);
+    const parsed = viewedRoutineSchema.safeParse(item);
     return parsed.success ? [parsed.data] : [];
   });
 }
@@ -47,6 +47,19 @@ export function eventOf(routine: ListedRoutine): { thread: string; kinds: string
 export function taskOf(routine: ListedRoutine): { goal: string | null; assignee: string | null } {
   const task = (routine.task ?? {}) as Record<string, unknown>;
   return { goal: text(task.goal), assignee: text(task.assignee) };
+}
+
+// FIX-2901.
+/**
+ * The routines, each event routine with its follow (its task and its poll),
+ * for the lines of tasks waiting on a pull request. The same live read as
+ * {@link useRoutines}: one per screen, however many lines watch it.
+ * `undefined` until it is read, and when it can't be.
+ */
+export function useRoutineFollows(): ViewedRoutine[] | undefined {
+  const { client } = useLab();
+  const { value } = useView(routinesView, {}, { client });
+  return useMemo(() => (value === undefined ? undefined : toRoutines(value)), [value]);
 }
 
 /** What a pause, resume or delete came to: `undefined` when it went through, or why it didn't. */

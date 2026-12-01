@@ -64,10 +64,10 @@ import {
   ROUTINE_CADENCES,
   ROUTINE_VERBS
 } from "./keys";
-import { listedRoutineSchema, routineMakerSchema, type ListedRoutine, type RoutineMaker } from "./listed-routine";
+import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type ListedRoutine, type RoutineMaker, type ViewedRoutine } from "./listed-routine";
 import { routineProvidersOf } from "./routines-options";
 import { routineResourcesOf, type RoutineResources } from "./routine-resources";
-import { pollingOn, type SubscriptionPolling } from "../subscriptions/poll";
+import { pollSchedulesOf, pollingOn, type SubscriptionPolling } from "../subscriptions/poll";
 
 // ---- inputs ------------------------------------------------------------------
 
@@ -349,7 +349,33 @@ async function listWithDeclared(
   return inListOrder([...stored, ...unseeded]);
 }
 
-const routinesViewOutputSchema = z.object({ routines: z.array(listedRoutineSchema) });
+// FIX-2901.
+/**
+ * `routines` with each event routine's follow joined in: its task, and its
+ * poll's cadence and last answer, from one read of the user's polls. `polls`
+ * is `false` when the app doesn't poll. A routine the seed hasn't written yet
+ * follows for no task and has no poll of its own: it reads as the thread's.
+ */
+async function withFollows(ctx: BlockContext, routines: ListedRoutine[], polls: boolean): Promise<ViewedRoutine[]> {
+  const collection = polls ? pollSchedulesOf(ctx) : undefined;
+  // One poll per user and thread: its input names the thread.
+  const byThread = new Map((collection === undefined ? [] : await collection.list()).map((ref) => [ref.state.input.thread, ref.state]));
+  const subscriptions = new Map((await subscriptionsOf(ctx).list()).map((ref) => [ref.state.id, ref.state]));
+  return routines.map((routine) => {
+    if (!("event" in routine.trigger)) return routine;
+    const taskId = subscriptions.get(routine.id.slice(EVENT_ROUTINE_PREFIX.length))?.taskId;
+    const state = byThread.get(routine.trigger.event.thread);
+    const poll =
+      collection === undefined
+        ? undefined
+        : state == null || state.enabled === false
+          ? null
+          : { everyMinutes: state.input.everyMinutes, checkedAt: state.input.checkedAt === undefined ? null : new Date(state.input.checkedAt).toISOString() };
+    return { ...routine, follow: { ...(taskId === undefined ? {} : { taskId }), ...(poll === undefined ? {} : { poll }) } };
+  });
+}
+
+const routinesViewOutputSchema = z.object({ routines: z.array(viewedRoutineSchema) });
 
 /** The `routines` view, as the roster flow serves it. Import as a type in client code. */
 export type RoutinesViewDefinition = ViewDefinition<BlockDefinition<z.ZodObject<Record<string, never>>, typeof routinesViewOutputSchema>, "user">;
@@ -833,7 +859,9 @@ export function defineRoutineActions(installation: WorkerInstallation, options: 
       inputSchema: z.object({}),
       outputSchema: routinesViewOutputSchema,
       resources,
-      execute: async (_input, ctx) => ({ routines: await listWithDeclared(ctx, installation, options, ctx.request.identity) })
+      execute: async (_input, ctx) => ({
+        routines: await withFollows(ctx, await listWithDeclared(ctx, installation, options, ctx.request.identity), pollingOn(installation) !== undefined)
+      })
     })
   }) as RoutinesViewDefinition;
   return { actions, seed, view, resources };

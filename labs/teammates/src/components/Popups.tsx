@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
-import { conversationLines, useSessionFeed, type ItemLine } from "@flow-state-dev/react";
+import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
-import type { RosterEntry, WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { followsOfTask, routinesView, viewedRoutineSchema, type RosterEntry, type ViewedRoutine, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import {
   useAppClient,
@@ -214,7 +215,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
     if (missing) onMissing?.();
   }, [missing, onMissing]);
   const work = useTaskWork(task);
-  const { client } = useAppClient();
+  const { client, pollIntervalMs } = useAppClient();
+  // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
+  const routines = useView(routinesView, {}, { client, pollIntervalMs }).value;
+  const follows = useMemo(() => (routines === undefined || task === undefined ? undefined : followsOfTask(viewedRoutines(routines), task.id)), [routines, task?.id]);
   // A changed file's diff, read when the review's Files list opens it; one reader per run.
   const loadPatch = useMemo(() => runPatchReader(client, task), [client, task?.id, task?.run?.sessionId, task?.runFlow]);
   // "Changes so far" open while the run works, kept here so it survives re-renders and opens the review's Files list.
@@ -318,6 +322,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
     ) : null;
   const feed = (
     <>
+      {/* Whether anything checks the pull request it waits on, and when it last did; unsaid until the routines are read. */}
+      {pullRequestOpen && follows !== undefined ? (
+        <p data-step="pull-request-check" className="font-mono text-xs text-text-3">
+          <PullRequestCheckLine follows={follows} />
+        </p>
+      ) : null}
       {/* What a coding task's run changed, what it ran and how long it took, without opening a step. */}
       {task && coding ? <TaskSummary task={task} steps={steps} /> : null}
       {task && coding && work.plan !== undefined && work.plan !== null ? (
@@ -431,6 +441,14 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       )}
     </SessionOverlay>
   );
+}
+
+/** The routines view's answer, each routine parsed by Workforce's own schema; one that doesn't parse is left out. */
+function viewedRoutines(value: { routines?: unknown }): ViewedRoutine[] {
+  return (Array.isArray(value.routines) ? value.routines : []).flatMap((item) => {
+    const parsed = viewedRoutineSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 /** The board statuses a task can still be steered in. */
