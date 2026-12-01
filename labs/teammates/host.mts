@@ -101,7 +101,18 @@ export async function openTeammates(options: TeammatesOptions) {
         hire: { models },
         github: { provider: github, poll: true },
       }),
-      harnesses({ workspace, defaultHarness: harness, review: true, checks, ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), branchPrefix: "teammates/", logReadiness: true, onPullRequestRecorded: reviewers.follow(github) }),
+      harnesses({
+        workspace,
+        defaultHarness: harness,
+        review: true,
+        checks,
+        ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
+        branchPrefix: "teammates/",
+        logReadiness: true,
+        onPullRequestRecorded: reviewers.follow(github),
+        // An open review's base is checked on its own clock, from a third index (one index ticks one flow).
+        reviewLanding: { index: sqliteScheduleIndex({ filename: beside("reviews") }) },
+      }),
     ],
     // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
     fill: { [harnesses.slots.harnesses]: scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")] },

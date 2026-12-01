@@ -492,12 +492,12 @@ export interface OpenLabOptions {
   /** GitHub's REST API root. Absent: GitHub's own. A goal check names its stub. */
   githubApiUrl?: string;
   /**
-   * The SQLite files the routines' two schedule indexes keep, beside the
-   * store: `clock` for clock routines, `poll` for GitHub's polls (one index
-   * ticks one flow). `serve()` ticks both. Absent: each in memory, for a Lab
-   * opened on in-memory stores.
+   * The SQLite files the Lab's schedule indexes keep, beside the store:
+   * `clock` for clock routines, `poll` for GitHub's polls, `reviews` for the
+   * check of each open review's base (one index ticks one flow). `serve()`
+   * ticks each. Absent: each in memory, for a Lab opened on in-memory stores.
    */
-  scheduleIndexes?: { clock: string; poll: string };
+  scheduleIndexes?: { clock: string; poll: string; reviews?: string };
 
   // ---- controls, each the red state of one claim -------------------------
 
@@ -1181,6 +1181,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // Clock routines and GitHub's polls tick from two files beside the store (`serve()` ticks both).
   const clockDb = options.scheduleIndexes?.clock ?? ":memory:";
   const pollDb = options.scheduleIndexes?.poll ?? ":memory:";
+  const reviewsDb = options.scheduleIndexes?.reviews ?? ":memory:";
   // `serve()`'s tick sends `CRON_SECRET` as its bearer: a Lab started without one makes one for this process.
   if (process.env.CRON_SECRET === undefined || process.env.CRON_SECRET === "") process.env.CRON_SECRET = randomBytes(32).toString("hex");
 
@@ -1236,7 +1237,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       }),
       // The coder, and which harnesses can run here: the harness kit's `coder` flow, its `readiness` view
       // (read with no session) and its start log, all over the one harness list.
-      harnesses({ ...coderConfig, logReadiness: true }),
+      // An open review's base is checked on its own clock, from a third index.
+      harnesses({ ...coderConfig, logReadiness: true, reviewLanding: { index: scheduleIndexAt(reviewsDb) } }),
     ],
     fill: {
       [workforce.slots.workerFlows]: { ...Object.fromEntries(labFlows.map((name) => [name, labFlow(name)])), ...options.workerFlows },
