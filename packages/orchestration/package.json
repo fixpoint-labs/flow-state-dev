@@ -49,6 +49,10 @@
       "types": "./dist/inbox/check.d.ts",
       "default": "./src/inbox/check.ts"
     },
+    "./steer-line": {
+      "types": "./dist/skills/steer-line.d.ts",
+      "default": "./src/skills/steer-line.ts"
+    },
     "./internal": {
       "types": "./dist/internal.d.ts",
       "default": "./src/internal.ts"
@@ -79,6 +83,10 @@
       "./inbox": {
         "types": "./dist/inbox/index.d.ts",
         "default": "./dist/inbox/index.js"
+      },
+      "./steer-line": {
+        "types": "./dist/skills/steer-line.d.ts",
+        "default": "./dist/skills/steer-line.js"
       },
       "./internal": {
         "types": "./dist/internal.d.ts",
