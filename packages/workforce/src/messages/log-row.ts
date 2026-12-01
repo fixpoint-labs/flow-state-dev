@@ -66,6 +66,14 @@ export const workerMessageResourceStateSchema = z.object({
    * delivery from the event, never from model input. Absent on every other message.
    */
   forward: z.object({ as: z.enum(["addressed", "inferred"]), url: z.string() }).strict().optional(),
+  // FIX-3008.
+  /**
+   * A service's delivery of a close to a subscription that hears it, naming what
+   * closed (`event`, `key`, from the subscription's `closes`): it ends a task's stop that
+   * names the same (a review of work on that pull request). Server-written from the
+   * subscription, never from model input. Absent on every other message.
+   */
+  closes: z.object({ event: z.string().min(1), key: z.string().min(1) }).strict().optional(),
   text: z.string(),
   /** The first message's id in this exchange: a message's own id, or the exchange of the message it answers. */
   exchange: z.string().min(1),

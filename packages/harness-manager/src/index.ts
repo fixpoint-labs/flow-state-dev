@@ -114,7 +114,6 @@ export { PROGRESS_NOTE_MS, progressNoteOf } from "./progress-note";
 // ── A task waiting on its pull requests (`awaitPullRequests`) ───────────────
 export { CLOSED_WITHOUT_MERGING } from "./await-pull-requests";
 export {
-  PULL_REQUEST_EVENT,
   pullRequestWait,
   readSessionPullRequests,
   type PullRequestRecordResourceState,
@@ -200,17 +199,6 @@ export {
   HarnessRunChangesRefused,
   type HarnessRunChangesViewOptions,
 } from "./run-changes";
-export {
-  MAX_DIFF_FILES,
-  MAX_PATCH_CHARS,
-  runChangesSchema,
-  runDiffSchema,
-  runFilePatchSchema,
-  type RunChanges,
-  type RunDiff,
-  type RunDiffFile,
-  type RunFilePatch,
-} from "./commits";
 
 // ── The issue a coding run is for, and its spec brief ───────────────────
 export {

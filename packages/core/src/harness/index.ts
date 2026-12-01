@@ -116,6 +116,7 @@ export type {
 export {
   DEFAULT_PULL_REQUEST_RULES,
   OBSERVED_PULL_REQUESTS,
+  PULL_REQUEST_EVENT,
   githubPullRequestRule,
   observedPullRequestStateSchema,
   observedPullRequestsCollection,

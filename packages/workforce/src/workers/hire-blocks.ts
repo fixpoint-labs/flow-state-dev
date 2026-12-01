@@ -23,6 +23,7 @@
  */
 import { containsSecret, handler, type JsonObject } from "@flow-state-dev/core";
 import { describeModelRoute } from "@flow-state-dev/core/models";
+import { deepEqual } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { AGENT_FLOW } from "../agent-worker-flow";
@@ -172,6 +173,32 @@ function refuseProblems(installation: WorkerInstallation, id: string, worker: Wo
 }
 
 /**
+ * The settings a save of worker `id` of the user's own on `flow` writes for
+ * `settings`, what the flow's `settingsOnSave` makes of them, with what that
+ * added or changed checked as the save's own: a credential, a model `checks`
+ * refuses, a setting the flow retired. The flow's schema checks the whole row
+ * after. `settings` itself was checked as the save's input.
+ *
+ * @throws With the reason, when any check refuses. Nothing is written.
+ */
+function savedSettings(
+  installation: WorkerInstallation,
+  id: string,
+  flow: string,
+  settings: Record<string, unknown> | undefined,
+  checks: HireChecks
+): Record<string, unknown> | undefined {
+  const onSave = installation.workerFlows()[flow]?.settingsOnSave;
+  if (onSave === undefined) return settings;
+  // The hook gets a copy, so a change it makes in place still differs from what was checked.
+  const saved = onSave(structuredClone(settings ?? {}));
+  const written = Object.fromEntries(Object.entries(saved).filter(([key, value]) => !deepEqual(value, settings?.[key])));
+  refuseUnsafe(id, written, written.model, checks);
+  refuseRetired(installation, id, flow, written);
+  return saved;
+}
+
+/**
  * The worker a hire of `input` writes, after every check the write makes short
  * of the roster itself (an id already there): a standard worker's id, a
  * credential, a refused model, a retired setting, and the flow's own schema.
@@ -183,13 +210,14 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
     throw new Error(`"${input.id}" is a standard worker, which nobody can hire over. Fork it to get a worker of your own.`);
   }
   refuseUnsafe(input.id, input, input.settings?.model, checks);
+  const flow = input.flow ?? AGENT_FLOW;
   const worker = workerResourceStateSchema.parse({
-    flow: input.flow ?? AGENT_FLOW,
+    flow,
     name: textOrNull(input.name),
     description: input.description,
     instructions: textOrNull(input.instructions),
     skills: input.skills,
-    settings: input.settings
+    settings: savedSettings(installation, input.id, flow, input.settings, checks)
   });
   refuseRetired(installation, input.id, worker.flow, input.settings);
   refuseProblems(installation, input.id, worker);
@@ -348,8 +376,11 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       };
       refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       refuseUnsafe(input.id, input, input.settingsPatch?.model ?? input.settings?.model, checks);
-      // A setting stored before its flow retired it goes with this write.
-      const next: WorkerResourceState = { ...edited, settings: withoutRetired(edited.flow, edited.settings) };
+      // A setting stored before its flow retired it goes with this write. A worker of the user's own
+      // takes what its flow writes on a save; a standard worker's copy keeps what its file says.
+      const kept = withoutRetired(edited.flow, edited.settings);
+      const settings = file === undefined ? savedSettings(installation, input.id, edited.flow, kept, checks) : kept;
+      const next: WorkerResourceState = { ...edited, settings: settings ?? {} };
       check(input.id, next);
       await workers.create(input.id, next as unknown as JsonObject, {
         replace: true

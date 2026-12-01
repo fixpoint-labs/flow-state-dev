@@ -174,6 +174,15 @@ export interface SubscribeWrite {
   // FIX-2784; FIX-2535 D3.
   /** Its thread's close reaches it whatever its kinds, screens and cap, then it ends: `followPullRequest`'s. */
   readonly hearsClose?: true;
+  // FIX-3008.
+  /** What its thread's close is, with `hearsClose`: a stop that names the same ends when it is delivered. */
+  readonly closes?: { readonly event: string; readonly key: string };
+  // FIX-3008.
+  /**
+   * Refused (`closed:`) when the session's saved subscription to the thread ended because the
+   * thread closed: a follow made again (a follow-up task's) never follows a merged pull request.
+   */
+  readonly notAfterClose?: true;
   // FIX-2873.
   /**
    * The custom screen any bot sender is handed on to, past the sender screen, which then decides:
@@ -243,6 +252,8 @@ function nextEntry(current: SubscriptionResourceState | undefined, asked: Subscr
         ...(asked.outsiders === true && current.outsiders === true ? { outsiders: true as const } : {}),
         hearsClose: true as const,
         ...(asked.taskId === undefined && current.taskId !== undefined ? { taskId: current.taskId } : {}),
+        // What its close is stays the follow's: only the server's follow write names it.
+        ...(current.closes === undefined ? {} : { closes: current.closes }),
         ...(keptBots === undefined ? {} : { botsScreenedBy: keptBots }),
         // A follow stays as current or as legacy as it was: only the server's follow write marks one.
         ...(current.followRev === 2 ? { followRev: 2 as const } : {}),
@@ -472,6 +483,7 @@ async function writeSubscription(
     worker: hears.worker,
     ...((write.taskId ?? hears.taskId) === undefined ? {} : { taskId: write.taskId ?? hears.taskId }),
     ...(write.hearsClose === true ? { hearsClose: true as const, followRev: 2 as const, hostScreens: screens } : {}),
+    ...(write.hearsClose === true && write.closes !== undefined ? { closes: { event: write.closes.event, key: write.closes.key } } : {}),
     userId: identity.userId,
     orgId: identity.orgId,
     // The tenant its session runs under, so its deliveries reach that session.
@@ -482,6 +494,12 @@ async function writeSubscription(
   };
   if (row.flow.length === 0) return { refused: "no_session: this host can't read this session's record, so nothing could be delivered to it." };
   const saved = subscriptionsOf(ctx);
+  if (write.notAfterClose === true) {
+    const was = (await saved.getOptional(id))?.state;
+    if (was !== undefined && !was.enabled && was.endedReason === "thread_closed" && was.thread === thread) {
+      return { refused: "closed: its thread closed, so it isn't followed again." };
+    }
+  }
   const ref = life === "resume" ? await saved.getOptional(id) : await saved.getOrCreate(id, row);
   if (ref === undefined) return { refused: "ended: it no longer exists." };
   // One committed transition: what it replaced, and what it left.

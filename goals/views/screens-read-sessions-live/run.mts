@@ -34,6 +34,7 @@ import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, type ModulePatch } from "../../lib/index.mts";
 import { bootBoardHost } from "../../../packages/workforce/test/conversation-board-harness.ts";
 import { codingBoardView } from "../../../packages/harness-manager/src/kit/coding-board.ts";
+import { codingModes } from "../../../packages/harness-manager/src/kit/coder-flow.ts";
 import { TURN_ACTIONS } from "../../../packages/workforce/src/workers/turn-actions.ts";
 import { createWorkforceClient } from "../../../packages/workforce/src/workers/client.ts";
 import { filingSessionIdOf } from "../../../packages/workforce/src/conversation-board/filing-session.ts";
@@ -124,7 +125,7 @@ await runGoal(async (failures, tell) => {
   const evidence: string[] = [];
   const host = bootBoardHost({
     plainFlowsOf: (installation) => ({
-      harnesses: defineFlow({ kind: "harnesses", views: { codingBoard: codingBoardView(installation) } } as never)({ id: "harnesses" } as never) as unknown as FlowInstance
+      harnesses: defineFlow({ kind: "harnesses", views: { codingBoard: codingBoardView(installation, codingModes({})) } } as never)({ id: "harnesses" } as never) as unknown as FlowInstance
     })
   });
   let handle: ServeHandle | undefined;
