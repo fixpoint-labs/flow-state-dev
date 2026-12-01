@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
-import { followsOfTask, routinesView, viewedRoutineSchema, type RosterEntry, type ViewedRoutine, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { followsOfTask, routinesOfView, routinesView, type RosterEntry, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import {
@@ -218,7 +218,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const { client, pollIntervalMs } = useAppClient();
   // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
   const routines = useView(routinesView, {}, { client, pollIntervalMs, enabled: task !== undefined && waitsOnPullRequest(task) }).value;
-  const follows = useMemo(() => (routines === undefined || task === undefined ? undefined : followsOfTask(viewedRoutines(routines), task.id)), [routines, task?.id]);
+  const follows = useMemo(() => (routines === undefined || task === undefined ? undefined : followsOfTask(routinesOfView(routines), task.id)), [routines, task?.id]);
   // A changed file's diff, read when the review's Files list opens it; one reader per run.
   const loadPatch = useMemo(() => runPatchReader(client, task), [client, task?.id, task?.run?.sessionId, task?.runFlow]);
   // "Changes so far" open while the run works, kept here so it survives re-renders and opens the review's Files list.
@@ -441,14 +441,6 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       )}
     </SessionOverlay>
   );
-}
-
-/** The routines view's answer, each routine parsed by Workforce's own schema; one that doesn't parse is left out. */
-function viewedRoutines(value: { routines?: unknown }): ViewedRoutine[] {
-  return (Array.isArray(value.routines) ? value.routines : []).flatMap((item) => {
-    const parsed = viewedRoutineSchema.safeParse(item);
-    return parsed.success ? [parsed.data] : [];
-  });
 }
 
 /** The board statuses a task can still be steered in. */

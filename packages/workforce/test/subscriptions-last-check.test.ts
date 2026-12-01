@@ -181,6 +181,29 @@ describe("a follow nothing polls", () => {
   });
 });
 
+describe("a tenant's follow", () => {
+  it("reads not checked on a schedule, never the thread's poll: only push reaches a tenant's subscription", async () => {
+    const host = bootSubscriptionsHost({ poll: {} });
+    try {
+      // A polled follow of alice's on the PR, and one of hers under a tenant, on the same PR.
+      await followFor(host);
+      const tenantSession = await host.followerInTenant("alice", "t1");
+      const made = await host.subscribe("alice", tenantSession, { thread: PR }, "t1");
+      expect("id" in made).toBe(true);
+      await run(host, 5);
+      const routines = (await clientOf(host, "alice").view(routinesView, {})).value.routines as ViewedRoutine[];
+      const polled = routines.find((r) => r.follow?.taskId === TASK);
+      const tenant = routines.find((r) => "id" in made && r.id === `event:${made.id}`);
+      expect(polled?.follow?.poll?.checkedAt).not.toBeNull();
+      expect(tenant).toBeDefined();
+      expect(tenant!.follow).toEqual({});
+      expect(pullRequestCheck([tenant!], now).status).toBe("unscheduled");
+    } finally {
+      await host.dispose();
+    }
+  });
+});
+
 describe("the line", () => {
   const polled = (checkedAt: number | null, everyMinutes = 5, extra: Partial<ViewedRoutine> = {}): ViewedRoutine => ({
     id: "event:s1",

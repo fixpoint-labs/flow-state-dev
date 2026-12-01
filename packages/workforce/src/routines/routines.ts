@@ -64,10 +64,10 @@ import {
   ROUTINE_CADENCES,
   ROUTINE_VERBS
 } from "./keys";
-import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type ListedRoutine, type RoutineMaker, type ViewedRoutine } from "./listed-routine";
+import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type ListedRoutine, type RoutineFollow, type RoutineMaker, type ViewedRoutine } from "./listed-routine";
 import { routineProvidersOf } from "./routines-options";
 import { routineResourcesOf, type RoutineResources } from "./routine-resources";
-import { pollSchedulesOf, pollingOn, type SubscriptionPolling } from "../subscriptions/poll";
+import { pollSchedulesOf, pollingOn, type PollScheduleState, type SubscriptionPolling } from "../subscriptions/poll";
 
 // ---- inputs ------------------------------------------------------------------
 
@@ -245,9 +245,12 @@ function listedClock(key: string, schedule: StoredSchedule): ListedRoutine {
   };
 }
 
+/** An event routine's id: what pause and delete take. */
+const eventRoutineId = (subscription: SubscriptionResourceState) => `${EVENT_ROUTINE_PREFIX}${subscription.id}`;
+
 function listedEvent(subscription: SubscriptionResourceState): ListedRoutine {
   return {
-    id: `${EVENT_ROUTINE_PREFIX}${subscription.id}`,
+    id: eventRoutineId(subscription),
     name: subscription.thread,
     worker: subscription.worker,
     paused: !subscription.enabled,
@@ -277,11 +280,17 @@ const declaredRefusal = (id: string, verb: string) =>
 
 const isDeclared = (key: string, madeBy: RoutineMaker | undefined) => madeBy?.by === "app" || key.startsWith(DECLARED_ROUTINE_KEY_PREFIX);
 
-/** Every routine of the running user `caller` reaches: clock soonest next run first, then event, each by name. */
-async function listRoutinesOf(ctx: BlockContext, caller: Caller): Promise<ListedRoutine[]> {
+/** The running user's stored subscriptions: every event routine, live, paused or ended. */
+const storedSubscriptions = async (ctx: BlockContext) => (await subscriptionsOf(ctx).list()).map((ref) => ref.state);
+
+/**
+ * Every routine of the running user `caller` reaches: clock soonest next run first, then event, each by name.
+ * `subscriptions` when the caller already read them ({@link storedSubscriptions}), so they are read once.
+ */
+async function listRoutinesOf(ctx: BlockContext, caller: Caller, subscriptions?: readonly SubscriptionResourceState[]): Promise<ListedRoutine[]> {
   const clocks = (await schedulesOf(ctx).list()).map((ref) => listedClock(scheduleKeyOf(ref.path), ref.state));
   // Paused event routines list; ended ones don't.
-  const events = (await subscriptionsOf(ctx).list()).map((ref) => ref.state).filter((subscription) => subscription.enabled || isPaused(subscription)).map(listedEvent);
+  const events = (subscriptions ?? (await storedSubscriptions(ctx))).filter((subscription) => subscription.enabled || isPaused(subscription)).map(listedEvent);
   return inListOrder([...clocks, ...events].filter((r) => reaches(caller, r.worker)));
 }
 
@@ -308,10 +317,11 @@ async function listWithDeclared(
   ctx: BlockContext,
   installation: WorkerInstallation,
   options: Pick<RoutinesOptions, "providers" | "declared">,
-  caller: { userId?: string; orgId?: string }
+  caller: { userId?: string; orgId?: string },
+  subscriptions: readonly SubscriptionResourceState[]
 ): Promise<ListedRoutine[]> {
   const declared = options.declared ?? [];
-  const stored = await listRoutinesOf(ctx, { by: "user" });
+  const stored = await listRoutinesOf(ctx, { by: "user" }, subscriptions);
   const unseeded: ListedRoutine[] = [];
   for (const entry of entriesFor(declared, caller)) {
     const key = await declaredRoutineKey(entry.id);
@@ -351,30 +361,36 @@ async function listWithDeclared(
 
 // FIX-2901.
 /**
- * `routines` with each event routine's follow joined in: its task, and its
- * poll's cadence and last answer, from one read of the user's polls. `polls`
- * is `false` when the app doesn't poll. A routine the seed hasn't written yet
- * follows for no task and has no poll of its own: it reads as the thread's.
+ * A follow's poll, as the view answers it. Absent when nothing polls it: the
+ * app doesn't poll, or the subscription is a tenant's, which only push reaches
+ * (a poll runs under no tenant). `null` when the app polls but the thread's
+ * poll is gone or off. Otherwise its cadence, its last answer, and its mark.
  */
-async function withFollows(ctx: BlockContext, routines: ListedRoutine[], polls: boolean): Promise<ViewedRoutine[]> {
-  const collection = polls ? pollSchedulesOf(ctx) : undefined;
+function pollOfFollow(subscription: SubscriptionResourceState | undefined, polls: boolean, state: PollScheduleState | undefined): RoutineFollow["poll"] {
+  if (!polls || subscription?.tenantId !== undefined) return undefined;
+  if (state == null || state.enabled === false) return null;
+  return {
+    everyMinutes: state.input.everyMinutes,
+    checkedAt: state.input.checkedAt === undefined ? null : new Date(state.input.checkedAt).toISOString(),
+    ...(state.input.polledThrough === undefined ? {} : { since: new Date(state.input.polledThrough).toISOString() })
+  };
+}
+
+/**
+ * `routines` with each event routine's follow joined in: its task, and its
+ * poll, from the subscriptions the listing read and one read of the user's
+ * polls. `polls` is `false` when the app doesn't poll. A routine the seed
+ * hasn't written yet follows for no task and reads the thread's poll.
+ */
+async function withFollows(ctx: BlockContext, routines: ListedRoutine[], subscriptions: readonly SubscriptionResourceState[], polls: boolean): Promise<ViewedRoutine[]> {
   // One poll per user and thread: its input names the thread.
-  const byThread = new Map((collection === undefined ? [] : await collection.list()).map((ref) => [ref.state.input.thread, ref.state]));
-  const subscriptions = new Map((await subscriptionsOf(ctx).list()).map((ref) => [ref.state.id, ref.state]));
+  const byThread = new Map((polls ? await pollSchedulesOf(ctx)?.list() ?? [] : []).map((ref) => [ref.state.input.thread, ref.state]));
+  const byId = new Map(subscriptions.map((subscription) => [eventRoutineId(subscription), subscription]));
   return routines.map((routine) => {
     if (!("event" in routine.trigger)) return routine;
-    const taskId = subscriptions.get(routine.id.slice(EVENT_ROUTINE_PREFIX.length))?.taskId;
-    const state = byThread.get(routine.trigger.event.thread);
-    const poll =
-      collection === undefined
-        ? undefined
-        : state == null || state.enabled === false
-          ? null
-          : {
-              everyMinutes: state.input.everyMinutes,
-              checkedAt: state.input.checkedAt === undefined ? null : new Date(state.input.checkedAt).toISOString(),
-              ...(state.input.polledThrough === undefined ? {} : { since: new Date(state.input.polledThrough).toISOString() })
-            };
+    const subscription = byId.get(routine.id);
+    const taskId = subscription?.taskId;
+    const poll = pollOfFollow(subscription, polls, byThread.get(routine.trigger.event.thread));
     return { ...routine, follow: { ...(taskId === undefined ? {} : { taskId }), ...(poll === undefined ? {} : { poll }) } };
   });
 }
@@ -863,9 +879,12 @@ export function defineRoutineActions(installation: WorkerInstallation, options: 
       inputSchema: z.object({}),
       outputSchema: routinesViewOutputSchema,
       resources,
-      execute: async (_input, ctx) => ({
-        routines: await withFollows(ctx, await listWithDeclared(ctx, installation, options, ctx.request.identity), pollingOn(installation) !== undefined)
-      })
+      execute: async (_input, ctx) => {
+        // The subscriptions, read once for the listing and the follows.
+        const subscriptions = await storedSubscriptions(ctx);
+        const listed = await listWithDeclared(ctx, installation, options, ctx.request.identity, subscriptions);
+        return { routines: await withFollows(ctx, listed, subscriptions, pollingOn(installation) !== undefined) };
+      }
     })
   }) as RoutinesViewDefinition;
   return { actions, seed, view, resources };

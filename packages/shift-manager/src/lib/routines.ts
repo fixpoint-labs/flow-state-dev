@@ -10,7 +10,7 @@
  */
 import { useCallback, useMemo } from "react";
 import { useView } from "@flow-state-dev/react";
-import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesView, viewedRoutineSchema, type ListedRoutine, type ViewedRoutine } from "@flow-state-dev/workforce/browser";
+import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesOfView, routinesView, type ListedRoutine, type ViewedRoutine } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
 import { describeFailure, type Failure } from "./failure";
@@ -22,14 +22,7 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
  * routines soonest next run first, then event routines). Each is parsed by
  * Workforce's own schema; one that doesn't parse is left out.
  */
-export function toRoutines(output: unknown): ViewedRoutine[] {
-  const listed = (output as { routines?: unknown } | null | undefined)?.routines;
-  if (!Array.isArray(listed)) return [];
-  return listed.flatMap((item) => {
-    const parsed = viewedRoutineSchema.safeParse(item);
-    return parsed.success ? [parsed.data] : [];
-  });
-}
+export const toRoutines = (output: unknown): ViewedRoutine[] => routinesOfView(output);
 
 /** A clock routine's cron, zone and next run; `null` for an event routine. */
 export function clockOf(routine: ListedRoutine): { cron: string; timezone: string; nextRunAt: string | null } | null {

@@ -122,6 +122,7 @@ export {
   listedRoutineSchema,
   routineFollowSchema,
   routineMakerSchema,
+  routinesOfView,
   viewedRoutineSchema,
   type ListedRoutine,
   type RoutineFollow,

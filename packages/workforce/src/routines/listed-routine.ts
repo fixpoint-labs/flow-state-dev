@@ -80,3 +80,17 @@ export type RoutineFollow = z.infer<typeof routineFollowSchema>;
 export const viewedRoutineSchema = listedRoutineSchema.extend({ follow: routineFollowSchema.optional() });
 
 export type ViewedRoutine = z.infer<typeof viewedRoutineSchema>;
+
+/**
+ * The routines in a `routines` view answer, in its order, each parsed by
+ * {@link viewedRoutineSchema}; one that doesn't parse is left out, and an
+ * answer with no list reads as none. The one parse every host shares.
+ */
+export function routinesOfView(value: unknown): ViewedRoutine[] {
+  const listed = (value as { routines?: unknown } | null | undefined)?.routines;
+  if (!Array.isArray(listed)) return [];
+  return listed.flatMap((item) => {
+    const parsed = viewedRoutineSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
