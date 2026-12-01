@@ -46,6 +46,12 @@ describe("the sidebar Delegates section", () => {
     expect(names(sidebar()).sort()).toEqual(["Lead", "researcher", "writer"]);
   });
 
+  it("comes after the team list, so the teammates who hand work on are read first", async () => {
+    renderApp();
+    await waitFor(() => expect(names(section())).toEqual(["researcher", "writer"]));
+    expect(teamList().compareDocumentPosition(section()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("opens a delegate's conversation from its entry", async () => {
     renderApp();
     await waitFor(() => expect(names(section())).toContain("writer"));
@@ -95,7 +101,7 @@ describe("the sidebar Delegates section", () => {
     const entry = section().querySelector<HTMLElement>('[data-worker="writer"]')!;
     fireEvent.click(within(sidebar()).getByRole("button", { name: /Collapse sidebar$/ }));
     await waitFor(() => expect(within(section()).queryByRole("button", { name: "Delegates" })).toBeNull());
-    expect(shown(sidebar())).toEqual(["researcher", "writer", "Lead"]);
+    expect(shown(sidebar())).toEqual(["Lead", "researcher", "writer"]);
     // The same element: the rail didn't remount it.
     expect(section().querySelector('[data-worker="writer"]')).toBe(entry);
   });
