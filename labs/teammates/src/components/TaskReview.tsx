@@ -508,7 +508,7 @@ const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullReques
 /** What the primary button does, in a line under the buttons. Exported for its test. */
 export function landHint(
   land: ReviewLand | null,
-  review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip" | "pullRequest" | "commits">,
+  review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip" | "pullRequest" | "commits" | "awaitsPullRequests">,
   open: number,
 ): string {
   const branch = review.branch === null ? "the run's branch" : shortBranch(review.branch);
@@ -516,13 +516,15 @@ export function landHint(
   const on = review.pullRequest ?? null;
   // The server offers no push onto a pull request that already holds the work, or has commits the branch lacks.
   const tip = land === null && onto !== null ? (review.openPullRequestTip ?? null) : null;
+  // What Done does beside a pull request: the server says whether it waits on it.
+  const doneThen = review.awaitsPullRequests === true ? "Done keeps the task open until it merges." : "Done completes the task.";
   const said =
     land === null && on?.state === "merged"
       ? `PR #${on.number} merged. Done completes the task.`
       : land === null && review.commits === 0
         ? "No changes. Done completes the task."
         : tip === "pushed"
-          ? `Work is on PR #${onto!.number}; nothing is left to push. Done keeps the task open until it merges.`
+          ? `Work is on PR #${onto!.number}; nothing is left to push. ${doneThen}`
           : tip === "diverged"
             ? `PR #${onto!.number} has commits ${branch} doesn't, so nothing is pushed to it. Request changes to reconcile them, or Done to leave the work where it is.`
             : land === "pull-request"
@@ -532,7 +534,7 @@ export function landHint(
               : land === "merge"
                 ? `Merges ${branch} into your checkout.`
                 : on !== null && on.state !== "closed"
-                  ? `Work is on PR #${on.number}. Done keeps the task open until it merges.`
+                  ? `Work is on PR #${on.number}. ${doneThen}`
                   : "Done completes the task; the branch stays as it is.";
   return open === 0 ? said : `${said} ${open} check${open === 1 ? " is" : "s are"} still open.`;
 }
@@ -543,8 +545,8 @@ export function landHint(
  * words back to the run; each way to land the server offers (`lands`) is an
  * accept naming it, carrying the words as its note (the coding session reads
  * it if landing fails); **Done** accepts without landing, and leads when there
- * is no way to land. While the work has an open pull request, Done keeps the
- * task waiting on it, and **Close task now** completes it at once. A failed
+ * is no way to land. Where the server says Done waits on the work's open pull
+ * request (`awaitsPullRequests`), **Close task now** completes it at once. A failed
  * landing shows why, and its way comes first, as **Retry**. A hold whose
  * review can't be read (not a coding run's, or not read yet) gets the same
  * foot with its prompt above the box: Done and Request changes, no ways to land.
@@ -629,8 +631,9 @@ export function ReviewFooter({
   const on = review?.pullRequest ?? null;
   const linked = on ?? onto;
   // Done waits on the task's pull requests until they merge or close; Close task now doesn't.
-  const waitsOn = on?.state === "merged" || on?.state === "closed" ? null : (linked ?? review?.pullRequests?.[0] ?? null);
-  const done = waitsOn === null && (review?.commits ?? 0) > 0 && ordered.length > 0 ? "Done (keep branch)" : "Done";
+  // Done waits on the PR only where the server says it does, and never on one that merged or closed.
+  const waitsOn = review?.awaitsPullRequests === true && on?.state !== "merged" && on?.state !== "closed" ? linked : null;
+  const done = linked === null && (review?.commits ?? 0) > 0 && ordered.length > 0 ? "Done (keep branch)" : "Done";
   const primaryClass =
     "h-9 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
   // A disabled secondary keeps its border, so it still reads as a button; only its words dim.

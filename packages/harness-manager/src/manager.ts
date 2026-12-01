@@ -1059,16 +1059,14 @@ type ManagerOutput = z.infer<typeof managerOutputSchema>;
  * merges it into the base branch of the person's checkout. Offered only on a
  * host that can land (`WorkspaceHost.land`), as the review's `data.lands`.
  * An accept that lands nothing may `close` the task at once: it completes
- * now rather than waiting on its pull requests to merge or close.
+ * now rather than waiting on its pull requests to merge or close (the
+ * review's `data.awaitsPullRequests`). `close` with a `land` is refused.
  */
-export const harnessReviewAnswerSchema = z.discriminatedUnion("verdict", [
+export const harnessReviewAnswerSchema = z.union([
   // FIX-2658: the person's note on an accept, for a landing that fails.
-  z.object({
-    verdict: z.literal("accepted"),
-    land: z.enum(["pull-request", "merge"]).optional(),
-    words: z.string().optional(),
-    close: z.literal(true).optional(),
-  }),
+  z.object({ verdict: z.literal("accepted"), land: z.enum(["pull-request", "merge"]).optional(), words: z.string().optional(), close: z.never().optional() }),
+  // FIX-3023: closing lands nothing, so an answer with both `close` and `land` matches neither accept and is refused.
+  z.object({ verdict: z.literal("accepted"), close: z.literal(true), words: z.string().optional(), land: z.never().optional() }),
   // A word, not just space: a revision with none is refused when it is given.
   z.object({ verdict: z.literal("revise"), words: z.string().regex(/\S/) }),
 ]);
@@ -4515,6 +4513,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               openPullRequest: openPullRequestOf(onPullRequest ?? named),
               // Whether that pull request already holds the work, so the card offers no push that would do nothing.
               openPullRequestTip: (onPullRequest ?? named) === null ? null : openTip,
+              // Whether an accept that lands nothing waits on the task's pull requests, so the card offers Close task now only then.
+              awaitsPullRequests: awaitPullRequests,
               pullRequest: workPullRequest,
               round: thisRound,
               // The review card reads these fields through reviewDetail: the type keeps writer and reader in step.

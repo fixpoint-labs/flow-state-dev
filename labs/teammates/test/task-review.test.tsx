@@ -251,13 +251,22 @@ describe("the review's foot, state by state", () => {
 
   it("PR open, the branch ahead of it: Push to PR #N leads, Done beside it, and Close task now doesn't wait on the PR", async () => {
     const answer = vi.fn(async () => {});
-    render(<Footer detail={review({ lands: ["pull-request"], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead" })} answer={answer} />);
+    render(<Footer detail={review({ lands: ["pull-request"], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead", awaitsPullRequests: true })} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
     expect(buttonsOf(foot)).toEqual(["Request changes", "Done", "Push to PR #5809", "Close task now"]);
     expect(within(foot).getByRole("link", { name: "View PR #5809" })).toBeTruthy();
     fireEvent.click(within(foot).getByRole("button", { name: "Close task now" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", close: true });
+  });
+
+  // Done waits on a PR only on a host whose run waits on its pull requests; elsewhere Done already completes the
+  // task, so offering Close task now, or saying Done waits, would be wrong.
+  it("a host whose run doesn't wait on its PR: Done completes the task, and no Close task now", () => {
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed", awaitsPullRequests: false })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809; nothing is left to push. Done completes the task.");
   });
 
   it("PR merged: says so, Done, and nothing to land or wait on", () => {

@@ -96,6 +96,13 @@ export interface ReviewDetail {
    * Optional, as `lands` is.
    */
   pullRequest?: ReviewWorkPullRequest | null;
+  // FIX-3023.
+  /**
+   * Whether an accept that lands nothing waits on the task's pull requests until they merge
+   * or close (the manager's `awaitPullRequests`); an accept with `close` then completes it at
+   * once. `false` on a review recorded before this field. Optional, as `lands` is.
+   */
+  awaitsPullRequests?: boolean;
   /**
    * This round's commits, when the branch had commits before it: how many
    * and their subjects, newest first. `null` when the round is the whole
@@ -273,6 +280,7 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
     openPullRequest: pullRequestOf(data.openPullRequest),
     openPullRequestTip: isTip(data.openPullRequestTip) ? data.openPullRequestTip : null,
     pullRequest: workPullRequestOf(data.pullRequest),
+    awaitsPullRequests: data.awaitsPullRequests === true,
     round: roundOf(data.round),
     files: Array.isArray(data.files) ? data.files.map(fileOf).filter((file): file is ReviewFile => file !== null) : null,
     fileCount: isCount(data.fileCount) ? data.fileCount : null,

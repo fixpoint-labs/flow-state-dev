@@ -116,10 +116,18 @@ describe("a coding task's popup has its buttons", () => {
     expect(server.posts.map(actionOf)).toContainEqual({ action: "updateTask_tasks", input: { id: "t1", message: "Keep the old wording." } });
     expect(server.posts.every((posted) => posted.path.startsWith(`/api/flows/agent/${encodeURIComponent(BOARD)}/actions/`))).toBe(true);
 
+    // Esc closes the menu and its confirm, never the popup under them.
+    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
+    fireEvent.click(within(popup).getByRole("menuitem", { name: "Abandon task…" }));
+    fireEvent.keyDown(within(popup).getByRole("button", { name: "Keep it" }), { key: "Escape" });
+    expect(within(popup).queryByRole("dialog", { name: "Abandon task?" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: TASK })).toBe(popup);
+    expect(document.activeElement).toBe(within(popup).getByRole("button", { name: "More for this task" }));
+
     // Abandon asks once, saying what it keeps and what goes with it; then the task reads cancelled, and the buttons follow it.
     fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
     fireEvent.click(within(popup).getByRole("menuitem", { name: "Abandon task…" }));
-    expect(popup.querySelector("[data-abandon-confirm]")?.textContent).toContain(ABANDON_CONFIRM);
+    expect(within(popup).getByRole("dialog", { name: "Abandon task?" }).querySelector("[data-abandon-confirm]")?.textContent).toContain(ABANDON_CONFIRM);
     expect(ABANDON_CONFIRM).toMatch(/branch and any PR stay as they are.*Tasks waiting on it are cancelled too/);
     fireEvent.click(within(popup).getByRole("button", { name: "Abandon task" }));
     await waitFor(() => expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("cancelled"));

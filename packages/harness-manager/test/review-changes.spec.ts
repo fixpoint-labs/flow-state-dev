@@ -462,6 +462,8 @@ describe("a coding run that made changes waits for a person's review", () => {
         openPullRequest: null,
         pullRequest: null,
         openPullRequestTip: null,
+        // This host doesn't wait on pull requests: Done completes the task.
+        awaitsPullRequests: false,
         round: null,
         files: [{ path: "change-1.txt", added: 1, removed: 0 }],
         fileCount: 1,
@@ -1448,6 +1450,8 @@ process.stdout.write(out);
       // Whether a push adds anything is the tip's to say; an unread state never hides it.
       expect(detail?.lands).toEqual(["pull-request", "merge"]);
       expect(detail?.pullRequest).toEqual({ number: 42, url: PR_URL, state: mode === "error" ? null : "open" });
+      // This host doesn't wait on pull requests, so Done completes the task: the card offers no Close task now.
+      expect(detail?.awaitsPullRequests).toBe(false);
     } finally {
       await h.dispose();
     }
@@ -1572,7 +1576,11 @@ process.stdout.write(out);
       const h = host({ script: ["commits"], remote: true, awaitPullRequests: true });
       try {
         await h.start();
-        await h.until(h.waiting, "the review");
+        const asked = await h.until(h.waiting, "the review");
+        // The review says Done waits on the task's pull requests, so the card offers Close task now only here.
+        expect(reviewDetail((await h.stop(h.review(asked)!))?.data)?.awaitsPullRequests).toBe(true);
+        // Closing without landing can't also land: refused when it is given, not dropped.
+        if (close) expect((await h.answer({ verdict: "accepted", land: "pull-request", close: true })).status).toBe(400);
         await h.answer(close ? { verdict: "accepted", close: true } : { verdict: "accepted" });
         const settled = await h.until(
           (t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"),
