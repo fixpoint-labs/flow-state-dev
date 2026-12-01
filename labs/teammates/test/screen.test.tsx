@@ -76,7 +76,8 @@ const editTeammate = () => {
 /** A status line of the conversation itself: the composer's attachment notices are a status region too. */
 const OUTSIDE_COMPOSER = { name: (_name: string, element: Element) => element.closest("form") === null };
 const panel = (name: string) => screen.getByRole("complementary", { name: `${name}'s panel` });
-const teammates = () => within(workers()).getByRole("list", { name: "Team" });
+/** Every teammate's entry, in the team list or under Delegates. */
+const sidebarEntries = () => workers();
 const workerRow = (name: string) => workers().querySelector<HTMLElement>(`[data-worker="${name}"]`)!;
 /** Opens a task of Lead's conversation by its address, as a link to it would: a done task has no tile in the panel to open it from. */
 const openByAddress = async (taskId: string) =>
@@ -135,7 +136,7 @@ function layOutFeeds(height: (feed: HTMLElement) => number = () => 5000) {
 describe("the teammates screen", () => {
   it("lists teammates, not sessions, and opens on Lead's one conversation", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
-    await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(3));
+    await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(3));
     // Coding is a background task, not a teammate: the worker coding tasks run on is not listed.
     for (const coder of ["Claude Code", "Codex", "Cursor"]) expect(workers().querySelector(`[data-worker="${coder}"]`), coder).toBeNull();
     expect(workerRow("Lead").getAttribute("aria-current")).toBe("true");
@@ -810,7 +811,7 @@ describe("the teammates screen", () => {
 
   it("gives each teammate the bot face and color its file sets, the same in the list, the header, a message line and its popup", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
-    await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(3));
+    await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(3));
     const look = (worker: HTMLElement) => {
       const avatar = worker.querySelector<HTMLElement>("[data-avatar]")!;
       return [avatar.dataset.face, avatar.dataset.avatar];
@@ -893,7 +894,7 @@ describe("the teammates screen", () => {
     await act(async () => fireEvent.keyDown(instructions, { key: "Enter" }));
     expect(hires()).toHaveLength(0);
     await act(async () => fireEvent.keyDown(instructions, { key: "Enter", metaKey: true }));
-    await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(4));
+    await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(4));
 
     await screen.findByLabelText("Message tester");
     fireEvent.click(editTeammate());
@@ -1016,7 +1017,7 @@ describe("the teammates screen", () => {
     fireEvent.change(within(form).getByLabelText("Teammate name"), { target: { value: "Tester" } });
     fireEvent.change(within(form).getByLabelText("Teammate role"), { target: { value: "Runs the tests." } });
     await act(async () => fireEvent.click(within(form).getByRole("button", { name: "Hire" })));
-    await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(4));
+    await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(4));
     expect(await screen.findByLabelText("Message tester")).toBeTruthy();
 
     fireEvent.click(editTeammate());
@@ -1072,7 +1073,7 @@ describe("the teammates screen", () => {
     fireEvent.click(more);
     fireEvent.click(within(conversation()).getByRole("menuitem", { name: "Fire QA Bot" }));
     await act(async () => fireEvent.click(within(within(conversation()).getByRole("group", { name: "Fire QA Bot?" })).getByRole("button", { name: "Fire" })));
-    await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(3));
+    await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(3));
     expect(workerRow("QA Bot")).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import type { Client } from "@flow-state-dev/client";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/browser";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { App } from "../src/components/App";
-import { delegatesOf, emptyLine, starterLines } from "../src/lib/first-run";
+import { delegatesOf, emptyLine, sidebarGroups, starterLines } from "../src/lib/first-run";
 import { scriptedServer, ScriptedProvider, rosterEntry } from "./scripted-server";
 
 afterEach(() => {
@@ -43,6 +43,23 @@ describe("the first run's lines", () => {
     expect(delegatesOf(lead, roster, context({ "t.lead": ["t.scout"] })).map((w) => w.name)).toEqual(["Scout"]);
     expect(delegatesOf(row("t.scout", "Scout"), roster, context({ "t.lead": "all" }))).toEqual([]);
     expect(emptyLine(row("t.scout", "Scout", { description: "Finds facts." }), [])).toBe("Say hello to Scout. This is your one conversation with it. Finds facts.");
+  });
+});
+
+describe("the sidebar's groups", () => {
+  const lead = row("t.lead", "Lead");
+  const roster = [lead, row("t.scout", "Scout"), row("t.other", "Other")];
+  const ids = (groups: ReturnType<typeof sidebarGroups>) => ({ delegates: groups.delegates.map((w) => w.id), team: groups.team.map((w) => w.id) });
+
+  it("moves every worker that declares no delegates, even one the lead's list leaves out", () => {
+    // Other is in no lead's list: it still hands nothing on, so it is a delegate, not a lead.
+    expect(ids(sidebarGroups(roster, context({ "t.lead": ["t.scout"] })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
+    expect(ids(sidebarGroups(roster, context({ "t.lead": "all" })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
+  });
+
+  it("moves nobody until some worker declares delegates, or before the context is read", () => {
+    expect(ids(sidebarGroups(roster, context({})))).toEqual({ delegates: [], team: ["t.lead", "t.scout", "t.other"] });
+    expect(ids(sidebarGroups(roster, undefined))).toEqual({ delegates: [], team: ["t.lead", "t.scout", "t.other"] });
   });
 });
 

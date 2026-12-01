@@ -17,8 +17,8 @@ import { SessionOverlayArea, SessionOverlayProvider } from "./flow-state/session
 import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
+import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
-import { delegatesOf } from "../lib/first-run";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 
 /**
@@ -196,12 +196,7 @@ export function App() {
   }, [workers]);
   const teammates = workers.filter((w) => !takesTasks(w));
   const coders = useMemo(() => workers.filter(takesTasks), [workers]);
-  const sidebarDelegates = useMemo(() => {
-    if (context === undefined) return [];
-    const lead = teammates.find((w) => context.delegates[w.id] !== undefined);
-    if (lead === undefined) return [];
-    return delegatesOf(lead, teammates, context);
-  }, [teammates, context]);
+  const groups = useMemo(() => sidebarGroups(teammates, context), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
   const selectWorker = useCallback((id: string) => {
@@ -339,7 +334,7 @@ export function App() {
             hiring={hiring}
             onHiring={setHiring}
             workspace={context === undefined ? undefined : { name: context.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? context.folder, path: context.folder }}
-            delegates={sidebarDelegates}
+            groups={groups}
             choices={{ models: context?.models }}
             defaults={{ model: context?.model }}
             collapsed={sidebar.collapsed}
