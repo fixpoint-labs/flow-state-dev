@@ -202,7 +202,7 @@ function ChecksCount({ lines }: { lines: readonly ReportCheckLine[] }) {
  * A hold's answers on the card: the note the popup's foot draws ({@link ReviewNote}). A question's words go
  * back as its reply. A review's go back as **Request changes**, beside **Open review**; while its box is empty
  * the action is **Done** only when the popup's foot leads with Done too (`reviewChoices`), with the same hint.
- * Otherwise where the work lands is the popup's choice, and an empty box has no action here.
+ * Otherwise where the work lands is the popup's choice, and an empty box has no action here. Words to send lead.
  */
 function Answer({
   task,
@@ -222,8 +222,10 @@ function Answer({
   const [words, setWords] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { primary, doneLeads, open, suggestions } = reviewChoices(review?.detail);
-  const settled = review?.detail !== undefined && doneLeads;
+  const detail = review?.detail;
+  const { primary, doneLeads, open, suggestions } = reviewChoices(detail);
+  const settled = detail !== undefined && doneLeads;
+  const sendLeads = review === undefined || settled || words.trim() !== "";
   const send = async (verdict: Parameters<typeof actions.answer>[1], line: string) => {
     if (pending) return;
     setPending(true);
@@ -244,14 +246,14 @@ function Answer({
       suggestions={suggestions}
       pending={pending}
       error={error}
-      done={settled ? { label: "Done", title: landHint(primary, review!.detail!, open), accept: () => void send({ verdict: "accepted" }, "Done") } : null}
+      done={settled && detail ? { label: "Done", title: landHint(primary, detail, open), accept: () => void send({ verdict: "accepted" }, "Done") } : null}
       send={review ? { label: "Request changes", words: (note) => void send({ verdict: "revise", words: note }, `Asked for changes: ${note}`) } : { label: "Send reply", words: (text) => void send({ text }, text) }}
-      actionClass={review === undefined || settled ? PRIMARY : BUTTON}
+      actionClass={sendLeads ? PRIMARY : BUTTON}
       label={review ? "What should change" : "Your reply"}
       {...(review ? { placeholder: settled ? "What should change? Leave empty for Done" : "What should change? Where the work lands is in Open review" } : {})}
       before={
         review && (
-          <button type="button" onClick={review.onOpen} className={settled ? BUTTON : PRIMARY}>
+          <button type="button" onClick={review.onOpen} className={sendLeads ? BUTTON : PRIMARY}>
             Open review
           </button>
         )

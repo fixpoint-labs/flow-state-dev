@@ -306,6 +306,9 @@ describe("a task waiting on you is answered in the conversation", () => {
     fireEvent.click(within(within(shown).getByRole("group", { name: "Suggested changes" })).getByRole("button", { name: "Fix the failing check: pnpm lint (2 errors)" }));
     expect(box.value).toBe("Fix the failing check: pnpm lint (2 errors)");
     expect([has("Done"), has("Request changes"), has("Open review")]).toEqual([false, true, true]);
+    // Words to send lead the card.
+    expect(within(shown).getByRole("button", { name: "Request changes" }).className).toContain("bg-primary");
+    expect(within(shown).getByRole("button", { name: "Open review" }).className).not.toContain("bg-primary");
     await act(async () => fireEvent.click(within(shown).getByRole("button", { name: "Request changes" })));
     expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "revise", words: "Fix the failing check: pnpm lint (2 errors)" });
   });

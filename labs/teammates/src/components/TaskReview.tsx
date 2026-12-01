@@ -146,6 +146,9 @@ const checkRequest = (line: ReportCheckLine) => {
   return line.state === "failed" ? `Fix the failing check: ${words}` : `Do this check: ${words}`;
 };
 
+/** A request added to the compose box: on its own line under what is there, or alone in an empty box. Chips and the body's Request fix both add this way. */
+export const appendRequest = (words: string, request: string) => (words.trim() === "" ? request : `${words.trimEnd()}\n${request}`);
+
 /**
  * A run's report in a card, compact: the registry's `RunReportView` over the `report` harness-manager read
  * (the board's task, a review), the checks the harness ran first in it; with no report, the answer as compact
@@ -370,7 +373,7 @@ export function reviewChoices(review: ReviewDetail | undefined) {
 
 /**
  * The note at a review's foot, popup and card alike: the box, a chip per open check's request (a click adds it
- * to the box; the box never starts filled), and one action: `done` while the box is empty, `send` once it has
+ * to the box, and a chip in the box hides; the box never starts filled), and one action: `done` while the box is empty, `send` once it has
  * words (Cmd/Ctrl+Enter too). `before` and `after` are the foot's other buttons, beside the action.
  */
 export function ReviewNote({ words, setWords, suggestions, pending, error, done, send: action, actionClass, label, placeholder, before, after }: {
@@ -390,6 +393,7 @@ export function ReviewNote({ words, setWords, suggestions, pending, error, done,
   after?: ReactNode;
 }) {
   const note = words.trim();
+  const chips = suggestions.filter((request) => !words.includes(request));
   const send = () => {
     if (note !== "") action.words(note);
   };
@@ -410,16 +414,16 @@ export function ReviewNote({ words, setWords, suggestions, pending, error, done,
         {...(placeholder ? { placeholder } : {})}
         className="w-full resize-none rounded-xl border border-border-strong bg-card px-3.5 py-3 text-sm placeholder:text-text-3 focus-visible:border-ring focus-visible:outline-none"
       />
-      {suggestions.length === 0 ? null : (
+      {chips.length === 0 ? null : (
         <div role="group" aria-label="Suggested changes" className="flex flex-wrap gap-1.5">
-          {suggestions.map((request) => (
+          {chips.map((request, i) => (
             <button
-              key={request}
+              key={`${i}:${request}`}
               type="button"
               data-suggestion
               disabled={pending}
               title={request}
-              onClick={() => setWords(note === "" ? request : `${words.trimEnd()}\n${request}`)}
+              onClick={() => setWords(appendRequest(words, request))}
               className="max-w-full truncate rounded-full border border-border-strong px-2.5 py-0.5 text-xs text-text-2 hover:bg-accent hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
             >
               {request}

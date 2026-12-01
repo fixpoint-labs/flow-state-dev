@@ -264,9 +264,11 @@ describe("the review's foot offers one action", () => {
     fireEvent.click(chips[1]!);
     expect(note().value).toBe("Do this check: visual check (neither app was opened in a browser)");
     expect([has("Done"), has("Request changes")]).toEqual([false, true]);
-    // A second chip adds its request under the first.
-    fireEvent.click(chips[0]!);
+    // A chip in the box is gone; the other adds its request under the first.
+    expect(has("Do this check: visual check (neither app was opened in a browser)")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Fix the failing check: pnpm lint (2 errors)" }));
     expect(note().value).toBe("Do this check: visual check (neither app was opened in a browser)\nFix the failing check: pnpm lint (2 errors)");
+    expect(screen.queryByRole("group", { name: "Suggested changes" })).toBeNull();
   });
 
   it("control: no open check, no chips", () => {
