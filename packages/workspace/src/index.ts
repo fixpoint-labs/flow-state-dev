@@ -119,6 +119,7 @@ export {
   MAX_COUNTED_FILES,
   MAX_DIFF_FILES,
   MAX_PATCH_CHARS,
+  headInBase,
   mergedBaseOf,
   readRunChanges,
   readRunCommits,

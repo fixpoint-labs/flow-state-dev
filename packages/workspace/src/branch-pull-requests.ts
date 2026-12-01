@@ -346,8 +346,13 @@ export interface PullRequestRead {
   readonly state: "open" | "closed";
   /** Whether it was merged. */
   readonly merged: boolean;
+  // FIX-3022.
+  /** When it was merged, as GitHub's ISO time; `null` when it wasn't, or GitHub named no time. */
+  readonly mergedAt: string | null;
   /** The branch its work is on. */
   readonly branch: string | null;
+  /** The branch it merges into; `null` when GitHub named none. */
+  readonly base: string | null;
   /** The commit at its head when asked. */
   readonly commit: string | null;
   /** `owner/name` of the repository its head is in; another repository's for a fork's. `null` once that repository is gone. */
@@ -371,7 +376,7 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     merged?: unknown;
     merged_at?: unknown;
     head?: { ref?: unknown; sha?: unknown; repo?: { full_name?: unknown } | null };
-    base?: { repo?: { full_name?: unknown } | null };
+    base?: { ref?: unknown; repo?: { full_name?: unknown } | null };
   };
   const repo = options.repository ?? "{owner}/{repo}";
   // Named, it is passed on even when it is github.com: left to gh, a `GH_HOST` set for an Enterprise host would win.
@@ -394,7 +399,9 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     title: text(answer.title),
     state: answer.state === "open" || answer.state === "closed" ? answer.state : null,
     merged: answer.merged === true || typeof answer.merged_at === "string",
+    mergedAt: text(answer.merged_at),
     branch: text(answer.head?.ref),
+    base: text(answer.base?.ref),
     commit: text(answer.head?.sha),
     headRepository: text(answer.head?.repo?.full_name),
     baseRepository: text(answer.base?.repo?.full_name),
@@ -416,6 +423,56 @@ export async function readPullRequest(options: ReadPullRequestOptions): Promise<
     throw new WorkspaceRefusedError("pull-request-unreadable", `GitHub named no state for pull request #${options.number}.`);
   }
   return { ...read, state: read.state };
+}
+
+// FIX-3022.
+/** Options for {@link commitInPullRequestHead}. */
+export interface CommitInPullRequestHeadOptions {
+  /** Where `gh` runs; with no `repository`, `gh` resolves it from this checkout's remote. */
+  readonly cwd: string;
+  /** `owner/name`, when known. */
+  readonly repository?: string;
+  /** The forge's host, passed to `gh` as `--hostname`. */
+  readonly host?: string;
+  /** The pull request's head commit, as GitHub read it. */
+  readonly head: string;
+  /** The commit asked about. */
+  readonly commit: string;
+  /** The wall clock for the one `gh` call. Default {@link BRANCH_PULL_REQUESTS_TIMEOUT_MS}. */
+  readonly timeoutMs?: number;
+  /** The `gh` to run. Default `"gh"` on `PATH`. */
+  readonly gh?: string;
+}
+
+/** A full commit id, the only kind a head or a commit is compared by. */
+const COMMIT_ID = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether a pull request's head holds `commit` in its history, asked of GitHub
+ * (`repos/<repo>/compare/<head>...<commit>`), which has every commit pushed to
+ * it, those a checkout never fetched included. `true` when GitHub says the two
+ * are the same or `commit` is behind the head, `false` when it says `commit`
+ * has history the head lacks, and `null` when it can't say (`gh` failed, an
+ * answer with no status, or either side not a full commit id).
+ */
+export async function commitInPullRequestHead(options: CommitInPullRequestHeadOptions): Promise<boolean | null> {
+  if (!COMMIT_ID.test(options.head) || !COMMIT_ID.test(options.commit)) return null;
+  const repo = options.repository ?? "{owner}/{repo}";
+  const host = options.host !== undefined ? ["--hostname", options.host] : [];
+  try {
+    const { stdout } = await run(options.gh ?? "gh", ["api", ...host, `repos/${repo}/compare/${options.head}...${options.commit}`], {
+      cwd: options.cwd,
+      timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
+      env: { GH_PROMPT_DISABLED: "1" },
+      pass: HOST_REMOTE_PASS, gitCredentials: true,
+    });
+    const status = (JSON.parse(stdout) as { status?: unknown }).status;
+    if (status === "identical" || status === "behind") return true;
+    if (status === "ahead" || status === "diverged") return false;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /** Options for {@link pullRequestHead}. */

@@ -105,7 +105,11 @@ export const TaskCard = memo(function TaskCard({
             <>
               {on === undefined && !(coding && task.spend) ? null : <span aria-hidden>·</span>}
               <span data-task-landed={task.landed.kind} className="shrink-0">
-                {task.landed.kind === "pull-request" ? `PR #${task.landed.number}` : `merged into ${task.landed.branch}`}
+                {task.landed.kind === "pull-request"
+                  ? `PR #${task.landed.number}`
+                  : task.landed.kind === "in-base"
+                    ? `landed on ${task.landed.base}`
+                    : `merged into ${task.landed.branch}`}
               </span>
             </>
           )}
