@@ -101,7 +101,7 @@ function usePageVisible(): boolean {
 }
 
 /** `read` (a run session's entries, or a read's error) as that session's entries: an error counts as none. */
-function rowsOf(id: string, read: Promise<SessionPullRequest[]>): Promise<[string, readonly SessionPullRequest[]]> {
+function entriesOf(id: string, read: Promise<SessionPullRequest[]>): Promise<[string, readonly SessionPullRequest[]]> {
   return read.then(
     (opened): [string, readonly SessionPullRequest[]] => [id, opened],
     (error): [string, readonly SessionPullRequest[]] => {
@@ -144,10 +144,10 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
     const refresh = async () => {
       const open = ids.filter((id) => hasOpen(entries.get(id) ?? []));
       if (!current || !visible || open.length === 0) return;
-      take(await Promise.all(open.map((id) => rowsOf(id, refreshSessionPullRequests(client, id)))));
+      take(await Promise.all(open.map((id) => entriesOf(id, refreshSessionPullRequests(client, id)))));
       if (current && ids.some((id) => hasOpen(entries.get(id) ?? []))) timer = setTimeout(() => void refresh(), REFRESH_EVERY_MS);
     };
-    void Promise.all(ids.map((id) => rowsOf(id, readSessionPullRequests(client, id)))).then((read) => {
+    void Promise.all(ids.map((id) => entriesOf(id, readSessionPullRequests(client, id)))).then((read) => {
       take(read);
       return refresh();
     });
