@@ -65,9 +65,10 @@ titles for PRs recorded from a URL, so the tab shows the repository's name. The 
 wrong fix: `workforce`'s `followPullRequest` hears reviews, comments and checks too, so keeping
 it past a failed task would wake an ended task's session (FIX-2955's job). A read is the right
 fix. #5872 was built and reviewed in that shape: an action that reads each entry not yet ended
-and writes state and title back, called by the open tab while the page is visible, at most one
-walk per session, stopping once every entry has ended. **Locks in** a rebuild from #5872 on
-`main`, reproduce-first (a failed task's PR merges; the record and the badge say merged; a PR
+and writes state and title back, at most one walk per session, stopping once every entry has
+ended. #5872 called it from the open tab only; the rebuild calls it from whatever draws the tab
+or a task's badge while the page is visible, since the task list is on screen when the tab isn't. **Locks in** a rebuild from #5872 on
+`main`, reproduce-first (a failed task's PR merges; the record says merged and the task's badge goes away; a PR
 recorded from a URL gains its title), a failed or cancelled task staying deaf to comments, and
 reads of `github.com` or the server's exact `GH_HOST` only (#5872's security review). **What
 would change my mind:** why you closed #5872. If it was the page pull, the same read can run on

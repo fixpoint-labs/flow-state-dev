@@ -36,7 +36,7 @@ flowchart LR
   C --> D[Run calls an operator route on loopback without the credential: refused]
   C --> E[Feed receipt: PR link, summary, check counts]
   E --> F[Done or Close task now, and it lands]
-  F --> G[PR merges: the Pull Requests tab and the task's badge say so]
+  F --> G[PR merges: the Pull Requests tab says merged and the task's badge goes away]
 ```
 
 ## What's in the box
