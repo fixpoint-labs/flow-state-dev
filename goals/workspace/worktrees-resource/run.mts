@@ -106,7 +106,7 @@ const workspace: HarnessSessionWorkspace = {
   // no-checkout: the turn-end read is left out, so the row keeps what provision wrote.
   ...(CONTROL === "no-checkout"
     ? {}
-    : { recordCheckout: async (place: { sessionId: string }, request: Parameters<NonNullable<HarnessSessionWorkspace["recordCheckout"]>>[1]) => await host.recordCheckout!({ place: [place.sessionId] }, request) }),
+    : { recordCheckout: async (place: { sessionId: string }, request: Parameters<NonNullable<HarnessSessionWorkspace["recordCheckout"]>>[1]) => await host.recordCheckout!({ place: [place.sessionId], ...(request.baseTip === undefined ? {} : { baseTip: request.baseTip }) }, request) }),
 };
 
 // ---- the stub harness: commits once a turn; "switch" commits twice, then leaves the branch

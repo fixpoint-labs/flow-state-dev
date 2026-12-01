@@ -149,7 +149,7 @@ await runGoal(async (failures) => {
         locate: (place) => host.locate(source, { place: [place.flowKind, place.sessionId] }).cwd,
         branch: (place) => branchOf(place.sessionId),
         attach: async (owner, request) => await host.attach!({ place: [owner.flowKind, owner.sessionId] }, request),
-        recordCheckout: async (place, request) => await host.recordCheckout!({ place: [place.flowKind, place.sessionId] }, request),
+        recordCheckout: async (place, request) => await host.recordCheckout!({ place: [place.flowKind, place.sessionId], ...(request.baseTip === undefined ? {} : { baseTip: request.baseTip }) }, request),
       },
       agent: (feeds: HarnessFeeds) =>
         handler({
