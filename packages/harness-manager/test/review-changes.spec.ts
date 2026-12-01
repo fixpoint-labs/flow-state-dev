@@ -1485,6 +1485,8 @@ describe("a run on a branch with a pull request already open from it puts its wo
   let pr42: string;
   // When written, the commit #42's head reads as.
   let pr42Head: string;
+  // When written, what GitHub's compare of two commits answers, for commits the checkout doesn't have.
+  let compareStatus: string;
   const ghCalls = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim().split("\n") : []);
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -1498,6 +1500,7 @@ describe("a run on a branch with a pull request already open from it puts its wo
     headFrom = join(bin, "head-from");
     pr42 = join(bin, "pr-42");
     pr42Head = join(bin, "pr-42-head");
+    compareStatus = join(bin, "compare-status");
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env node
@@ -1542,6 +1545,15 @@ const out =
             const sha = fs.existsSync(${JSON.stringify(pr42Head)}) ? fs.readFileSync(${JSON.stringify(pr42Head)}, "utf8") : "0";
             return JSON.stringify({ number: 42, html_url: ${JSON.stringify(PR_URL)}, state: now === "open" ? "open" : "closed", merged: now === "merged", head: { ref: "x", sha } });
           })()
+      : args[0] === "api" && /\\/compare\\//.test(args[args.length - 1])
+        ? (() => {
+            // GitHub's compare of base...head: "behind" when base holds head, as GitHub has every pushed commit.
+            if (fs.existsSync(${JSON.stringify(compareStatus)})) return JSON.stringify({ status: fs.readFileSync(${JSON.stringify(compareStatus)}, "utf8") });
+            const [base, head] = args[args.length - 1].split("/compare/")[1].split("...");
+            const holds = (a, b) => { try { require("node:child_process").execFileSync("git", ["merge-base", "--is-ancestor", b, a], { stdio: "ignore" }); return true; } catch { return false; } };
+            if (base === head) return JSON.stringify({ status: "identical" });
+            return JSON.stringify({ status: holds(base, head) ? "behind" : holds(head, base) ? "ahead" : "diverged" });
+          })()
         : "[]";
 process.stdout.write(out);
 `,
@@ -1558,6 +1570,7 @@ process.stdout.write(out);
     rmSync(headFrom, { force: true });
     rmSync(pr42, { force: true });
     rmSync(pr42Head, { force: true });
+    rmSync(compareStatus, { force: true });
   });
 
   it.each(["open", "error"])("names the open pull request's state, and keeps its push, when GitHub's read is %s", async (mode) => {
@@ -1877,6 +1890,45 @@ process.stdout.write(out);
       expect(await h.statuses()).toContain("Pull request #42 was merged, so the review is settled as accepted. Nothing more lands.");
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
       expect(h.seen).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // The merged pull request's head is a commit pushed on GitHub (a suggestion, an edit in the browser) that the run's
+  // checkout never fetched: GitHub says the head holds the run's commit, so the merge settles the review.
+  it("settles the review when the task's pull request merged at a head the run's checkout never fetched", async () => {
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      writeFileSync(listsLeft, "0");
+      await h.start();
+      await h.until(h.waiting, "the review");
+      writeFileSync(pr42Head, "e".repeat(40));
+      writeFileSync(compareStatus, "behind");
+      writeFileSync(pr42, "merged");
+      expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
+      const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 42, state: "merged" } });
+      expect(ghCalls().some((call) => call.includes(`compare/${"e".repeat(40)}...`))).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // Nothing is left to read the run's head from: the merge of the task's pull request settles it, as it did before
+  // the run's head was checked.
+  it("settles the review when the task's pull request merged after the run's checkout was removed", async () => {
+    const h = host({ script: ["commits"], remote: true });
+    try {
+      writeFileSync(listsLeft, "0");
+      await h.start();
+      await h.until(h.waiting, "the review");
+      writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD~1"));
+      rmSync(h.seen[0]!.cwd, { recursive: true, force: true });
+      writeFileSync(pr42, "merged");
+      expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
+      const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "pull-request", number: 42, state: "merged" } });
     } finally {
       await h.dispose();
     }

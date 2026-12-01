@@ -165,7 +165,7 @@ import {
 } from "./await-pull-requests";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { effectiveCut, headCommit, headInBase, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
+import { commitInPullRequestHead, effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
@@ -4728,11 +4728,28 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           });
         } else reads = read.read;
       }
-      if (cwd == null) return { reads };
+      // The run's head, while its checkout is there to read it from.
+      const live = cwd != null && existsSync(cwd) ? cwd : null;
+      const runHead = live === null ? null : await headCommit(live);
       for (const pr of reads) {
-        if (pr.state === "merged" && pr.head !== null && (await headInBase(cwd, pr.head)) !== null) return { merged: pr };
+        if (pr.state !== "merged") continue;
+        // Asked of GitHub, which has every commit pushed to the pull request: only its "the head lacks the
+        // run's head" keeps the review. A head or a run head it can't read settles on the merge.
+        const holds =
+          pr.head === null || runHead === null
+            ? null
+            : await commitInPullRequestHead({
+                cwd: live ?? process.cwd(),
+                repository: pr.repository,
+                host: pr.host,
+                head: pr.head,
+                commit: runHead,
+                timeoutMs: NETWORK_CALL_TIMEOUT_MS,
+              });
+        if (holds !== false) return { merged: pr };
       }
-      const onBase = await workOnBase(host, cwd, state.baseBranch ?? state.baseRef);
+      if (live === null) return { reads };
+      const onBase = await workOnBase(host, live, state.baseBranch ?? state.baseRef);
       if (onBase !== null) return { inBase: { kind: "in-base" as const, ...onBase } };
       if (reviewedOn !== null && reads.find((pr) => pr.key === reviewedOn.key)?.state === "closed") return { closed: reviewedOn };
       return { reads };

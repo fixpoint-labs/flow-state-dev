@@ -422,6 +422,56 @@ export async function readPullRequest(options: ReadPullRequestOptions): Promise<
   return { ...read, state: read.state };
 }
 
+// FIX-3022.
+/** Options for {@link commitInPullRequestHead}. */
+export interface CommitInPullRequestHeadOptions {
+  /** Where `gh` runs; with no `repository`, `gh` resolves it from this checkout's remote. */
+  readonly cwd: string;
+  /** `owner/name`, when known. */
+  readonly repository?: string;
+  /** The forge's host, passed to `gh` as `--hostname`. */
+  readonly host?: string;
+  /** The pull request's head commit, as GitHub read it. */
+  readonly head: string;
+  /** The commit asked about. */
+  readonly commit: string;
+  /** The wall clock for the one `gh` call. Default {@link BRANCH_PULL_REQUESTS_TIMEOUT_MS}. */
+  readonly timeoutMs?: number;
+  /** The `gh` to run. Default `"gh"` on `PATH`. */
+  readonly gh?: string;
+}
+
+/** A full commit id, the only kind a head or a commit is compared by. */
+const COMMIT_ID = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether a pull request's head holds `commit` in its history, asked of GitHub
+ * (`repos/<repo>/compare/<head>...<commit>`), which has every commit pushed to
+ * it, those a checkout never fetched included. `true` when GitHub says the two
+ * are the same or `commit` is behind the head, `false` when it says `commit`
+ * has history the head lacks, and `null` when it can't say (`gh` failed, an
+ * answer with no status, or either side not a full commit id).
+ */
+export async function commitInPullRequestHead(options: CommitInPullRequestHeadOptions): Promise<boolean | null> {
+  if (!COMMIT_ID.test(options.head) || !COMMIT_ID.test(options.commit)) return null;
+  const repo = options.repository ?? "{owner}/{repo}";
+  const host = options.host !== undefined ? ["--hostname", options.host] : [];
+  try {
+    const { stdout } = await run(options.gh ?? "gh", ["api", ...host, `repos/${repo}/compare/${options.head}...${options.commit}`], {
+      cwd: options.cwd,
+      timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
+      env: { GH_PROMPT_DISABLED: "1" },
+      pass: HOST_REMOTE_PASS, gitCredentials: true,
+    });
+    const status = (JSON.parse(stdout) as { status?: unknown }).status;
+    if (status === "identical" || status === "behind") return true;
+    if (status === "ahead" || status === "diverged") return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Options for {@link pullRequestHead}. */
 export interface PullRequestHeadOptions {
   /** A checkout of the repository the pull request is in; `gh` resolves the repository from its remote. */
