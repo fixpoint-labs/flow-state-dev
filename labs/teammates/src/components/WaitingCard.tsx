@@ -23,6 +23,7 @@ import { latestReviewStop, type CodingBoardTask, type ReviewDetail } from "@flow
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useSessionFeed } from "@flow-state-dev/react";
 import { useAppClient, useTaskActions } from "../app";
+import { pullRequestLabel } from "../lib/pull-requests";
 import { REVIEW_HEADLINE } from "../lib/task";
 import { historyRead, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
@@ -173,7 +174,7 @@ function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
     <>
       {pr === null ? null : (
         <a href={pr.url} target="_blank" rel="noreferrer" data-review-pull-request className="inline-flex w-fit items-center gap-0.5 text-sm font-medium text-brand underline-offset-2 hover:underline">
-          {`PR #${pr.number}${state === null ? "" : ` · ${state}`}`}
+          {pullRequestLabel(pr.number, state)}
           <ArrowUpRightIcon aria-hidden className="size-3" />
         </a>
       )}

@@ -35,13 +35,22 @@ const GITHUB_HOST = "github.com";
  * link comes from what a run's tools returned, which an agent can steer, so a
  * `javascript:` link or another site's never reaches an `href`.
  */
-function safePullRequestUrl(url: string): string | null {
+export function safePullRequestUrl(url: string): string | null {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "https:" && parsed.hostname === GITHUB_HOST ? parsed.href : null;
   } catch {
     return null;
   }
+}
+
+/** A pull request as the lab names it: `PR #N`, then ` · state` when one is known. */
+export const pullRequestLabel = (number: number, state: string | null | undefined): string => `PR #${number}${state == null ? "" : ` · ${state}`}`;
+
+/** Where a task's accepted work went, in words: `PR #N` (with its state when given), `merged into …` or `landed on …`. */
+export function landedLabel(landed: NonNullable<CodingBoardTask["landed"]>, state?: string | null): string {
+  if (landed.kind === "pull-request") return pullRequestLabel(landed.number, state);
+  return landed.kind === "in-base" ? `landed on ${landed.base}` : `merged into ${landed.branch}`;
 }
 
 /** A state that ended the pull request. */

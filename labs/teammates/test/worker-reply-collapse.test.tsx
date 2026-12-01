@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { FlowProvider } from "@flow-state-dev/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LineContext } from "../src/components/flow-state/conversation-lines";
-import { Line, teammatesRenderers } from "../src/components/lines";
+import { Line, PullRequestStatesProvider, teammatesRenderers } from "../src/components/lines";
 import { drawLines, linesOf, message, received, result } from "./lines";
 import { codingTask, stubServer, TestProvider, type StubData } from "./stub-server";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -87,18 +87,16 @@ describe("a finished task's line", () => {
   const ENDING = 'Task "Plan the PR tab" (task_a77ed7ba463f48a38320) completed.';
   const REPLY = "## Plan\n\nPoll the pull requests every minute, and mark a stale row.";
   const draw = (reply = REPLY, harness: string | null = null, extra: { task?: Partial<CodingBoardTask>; recorded?: StubData["recorded"] } = {}) => {
-    const server = stubServer({
-      board: { wks_cos: [codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", harness, detail: { answer: reply, answerCut: false }, ...extra.task })] },
-      ...(extra.recorded === undefined ? {} : { recorded: extra.recorded }),
-    });
+    const task = codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", harness, detail: { answer: reply, answerCut: false }, ...extra.task });
+    const server = stubServer({ board: { wks_cos: [task] }, ...(extra.recorded === undefined ? {} : { recorded: extra.recorded }) });
+    // As the conversation does: one read of the run records for every card, when the test has records.
+    const lines = linesOf([result("r", "q1", { taskId: "task_y", from: WRITER, title: "Plan the PR tab", text: ENDING, ending: "completed" })]).map((line) => <Line key={line.id} line={line} />);
     const opened: string[] = [];
     render(
       <TestProvider client={server.client}>
         <FlowProvider sessionId="wks_cos" renderers={teammatesRenderers}>
           <LineContext.Provider value={{ nameOf: () => "Writer", openTask: (id) => void opened.push(id) }}>
-            {linesOf([result("r", "q1", { taskId: "task_y", from: WRITER, title: "Plan the PR tab", text: ENDING, ending: "completed" })]).map((line) => (
-              <Line key={line.id} line={line} />
-            ))}
+            {extra.recorded === undefined ? lines : <PullRequestStatesProvider tasks={[task]}>{lines}</PullRequestStatesProvider>}
           </LineContext.Provider>
         </FlowProvider>
       </TestProvider>,
@@ -155,30 +153,44 @@ describe("a finished task's line", () => {
     await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
   });
 
-  // A finished coding task's run recorded its pull request: the card names it while still folded, from that record.
+  // A finished coding task's work landed on a PR: the card names it while still folded, as the task card does.
   const run = { sessionId: "run-y", requestId: "q-y", attempt: 1 };
-  const PR = { number: 5999, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5999", title: "Delegates section", state: "merged" };
+  const URL5999 = "https://github.com/fixpoint-labs/flow-state-dev/pull/5999";
+  const onPullRequest = { kind: "pull-request", number: 5999, url: URL5999, branch: "fix", base: "main", state: "open" } as unknown as CodingBoardTask["landed"];
+  const landedOf = (line: HTMLElement) => line.querySelector("[data-task-landed]");
 
-  it("names a coding task's pull request and its state while folded, as a link that doesn't unfold it", async () => {
-    const { line } = draw(REPLY, "claude-code", { task: { run }, recorded: { "run-y": { pullRequests: [PR] } } });
+  it("names a coding task's pull request while folded, its state the run's record's, as a link that doesn't unfold it", async () => {
+    // Stamped open when the task settled; the run's follow has since heard it merge.
+    const recorded = { "run-y": { pullRequests: [{ number: 5999, url: URL5999, title: "Delegates section", state: "merged" }] } };
+    const { line } = draw(REPLY, "claude-code", { task: { run, landed: onPullRequest }, recorded });
     const link = await waitFor(() => within(line).getByRole("link", { name: "PR #5999 · merged" }));
-    expect(link.getAttribute("href")).toBe(PR.url);
+    expect(link.getAttribute("href")).toBe(URL5999);
     expect(line.getAttribute("data-state")).toBe("closed");
     fireEvent.click(link);
     expect(line.getAttribute("data-state")).toBe("closed");
   });
 
-  it("says no PR on a coding task whose run recorded none", async () => {
-    const { line } = draw(REPLY, "claude-code", { task: { run }, recorded: { "run-y": { pullRequests: [] } } });
-    await waitFor(() => expect(line.querySelector("[data-task-pull-request]")?.textContent).toBe("no PR"));
+  it("control: with no record read, the card names the state its landing was stamped with", async () => {
+    const { line } = draw(REPLY, "claude-code", { task: { run, landed: onPullRequest } });
+    await waitFor(() => expect(within(line).getByRole("link", { name: "PR #5999 · open" })).toBeTruthy());
+  });
+
+  it("says where a coding task's work went when it landed without a PR, never no PR", async () => {
+    const { line } = draw(REPLY, "claude-code", { task: { run, landed: { kind: "merge", branch: "main", commit: "abc1234" } as unknown as CodingBoardTask["landed"] } });
+    await waitFor(() => expect(landedOf(line)?.textContent).toBe("merged into main"));
+    expect(line.textContent).not.toContain("no PR");
+  });
+
+  it("says no PR on a coding task whose work landed nowhere", async () => {
+    const { line } = draw(REPLY, "claude-code", { task: { run } });
+    await waitFor(() => expect(landedOf(line)?.textContent).toBe("no PR"));
     expect(line.getAttribute("data-state")).toBe("closed");
   });
 
-  it("control: a plain teammate's task names no pull request at all", async () => {
-    const { line } = draw(REPLY, null, { task: { run }, recorded: { "run-y": { pullRequests: [PR] } } });
-    await waitFor(() => expect(line.textContent).toContain("Plan the PR tab"));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(line.querySelector("[data-task-pull-request]")).toBeNull();
+  it("control: a plain teammate's task says nothing of where its work went", async () => {
+    const { line } = draw(REPLY, null, { task: { run, landed: onPullRequest } });
+    // The coding twin above draws its landing from the same read within this wait; a plain task's never does.
+    await expect(waitFor(() => expect(landedOf(line)).not.toBeNull(), { timeout: 300 })).rejects.toThrow();
   });
 
   it("opens the task from its title, apart from the expand toggle", () => {

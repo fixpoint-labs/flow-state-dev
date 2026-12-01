@@ -2,10 +2,8 @@
 
 /**
  * Worker-originated text in the conversation: two-line preview when long,
- * collapsed by default; short text is fully visible with no control. A
- * folding card's whole header toggles it ({@link toggleOnHeader}).
+ * collapsed by default; short text is fully visible with no control.
  */
-import type { MouseEvent } from "react";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { CollapsibleContent } from "./ui/collapsible";
@@ -76,16 +74,4 @@ export function WorkerReplyStaticBody({ text }: { text: string }) {
       <MarkdownText compact text={text} />
     </div>
   );
-}
-
-/**
- * A folding card's header as its toggle: a click anywhere on it opens or folds
- * the card, except on a link or a button inside it (the title that opens the
- * task, a pull request's link, the chevron, which toggles by itself).
- */
-export function toggleOnHeader(open: boolean, setOpen: (open: boolean) => void) {
-  return (event: MouseEvent<HTMLElement>) => {
-    if ((event.target as Element).closest("a, button") !== null) return;
-    setOpen(!open);
-  };
 }
