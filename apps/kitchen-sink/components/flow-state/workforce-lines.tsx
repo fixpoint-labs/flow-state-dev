@@ -29,6 +29,10 @@
  * - brief: the words workforce hands a worker when it starts a task are
  *   what the session was given, not words the user typed, so they fold to
  *   one *Task brief* line that opens to the message as the app draws it.
+ * - steer: a message the task's filer or the board sent into a running task
+ *   is not the worker's own words, so it folds to one line under who sent it,
+ *   *From the task's filer*, with its first line beside it, opening to the
+ *   message as the app draws it.
  *
  * Names, pictures and what a click opens come from the screen's line context
  * (`conversation-lines`): `nameOf`, `avatarOf`, `openMessage`, `openTask`,
@@ -50,7 +54,7 @@ import {
   type SentMessageValue,
   type TaskResultValue,
 } from "@flow-state-dev/workforce/browser";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, MessageSquareIcon } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { useLineContext } from "./conversation-lines";
@@ -224,26 +228,75 @@ export function isTaskBrief(item: { type: string; metadata?: Readonly<Record<str
   return item.type === "message" && taskBriefOf(item) !== undefined;
 }
 
+/**
+ * Who sent a message into a running task, by the line's `agentName`: the
+ * task's filer or the board; nothing for any other line. Orchestration's
+ * `showTakenSteers` writes theirs as an assistant line under that name, its
+ * words led by *Message from the task's filer:* for the run to read. A
+ * user's steer is a `user` line with their words alone, and stays theirs.
+ */
+export function steerSenderOf(item: { type: string; role?: string; agentName?: string }): string | undefined {
+  if (item.type !== "message" || item.role === "user") return undefined;
+  return item.agentName === "filer" ? "the task's filer" : item.agentName === "board" ? "the board" : undefined;
+}
+
+/** A steer without the lead that names its sender for the run: the line says who sent it. Text written without one is kept whole. */
+function withoutLead(item: MessageItem, sender: string): MessageItem {
+  const lead = `Message from ${sender}: `;
+  let led = false;
+  const content = item.content.map((part) => {
+    if (led || !("text" in part) || typeof part.text !== "string") return part;
+    led = true;
+    return part.text.startsWith(lead) ? { ...part, text: part.text.slice(lead.length) } : part;
+  });
+  return { ...item, content } as MessageItem;
+}
+
 type MessageRenderer = ComponentType<{ item: MessageItem; line?: ItemLine }>;
+
+/** One folded line over `Message`'s drawing of `item`: what the fold says, then the message once opened. */
+function Fold({ kind, item, line, Message, children, ...data }: { kind: string; item: MessageItem; line?: ItemLine; Message: MessageRenderer; children: ReactNode } & Record<`data-${string}`, string>) {
+  return (
+    <Collapsible className="group/fold not-prose w-full" data-line={kind} {...data}>
+      <CollapsibleTrigger className="inline-flex max-w-full items-center gap-1 text-left text-sm text-muted-foreground hover:text-foreground">
+        {children}
+        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[state=open]/fold:rotate-90" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-1.5 ml-1 border-l pl-3 text-muted-foreground outline-none" data-part="body">
+        <Message item={item} {...(line === undefined ? {} : { line })} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 /**
  * A `message` renderer that folds a task's brief to one *Task brief* line,
- * opening to the brief as `Message` draws it; every other message is
- * `Message`'s. Call it once, at module level, beside the registry.
+ * and a message the task's filer or the board sent into the task to one line
+ * under who sent it ({@link steerSenderOf}), each opening to the message as
+ * `Message` draws it; every other message is `Message`'s. Call it once, at
+ * module level, beside the registry.
  */
 export function withBrief(Message: MessageRenderer): MessageRenderer {
   return function MessageOrBrief({ item, line }) {
+    const sender = steerSenderOf(item);
+    if (sender !== undefined) {
+      const said = withoutLead(item, sender);
+      const first = said.content.map((part) => ("text" in part && typeof part.text === "string" ? part.text : "")).join("").split("\n").find((l) => l.trim() !== "") ?? "";
+      return (
+        <Fold kind="steer" item={said} line={line} Message={Message} data-from={item.agentName ?? ""}>
+          <MessageSquareIcon aria-hidden className="size-3.5 shrink-0" />
+          <span className="shrink-0 font-medium text-foreground">From {sender}</span>
+          <span className="min-w-0 truncate group-data-[state=open]/fold:hidden" data-part="preview">
+            {first}
+          </span>
+        </Fold>
+      );
+    }
     if (!isTaskBrief(item)) return <Message item={item} {...(line === undefined ? {} : { line })} />;
     return (
-      <Collapsible className="group/brief not-prose w-full" data-line="brief">
-        <CollapsibleTrigger className="inline-flex max-w-full items-center gap-1 text-left text-sm text-muted-foreground hover:text-foreground">
-          <span className="truncate">Task brief</span>
-          <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[state=open]/brief:rotate-90" />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="mt-1.5 ml-1 border-l pl-3 text-muted-foreground outline-none">
-          <Message item={item} {...(line === undefined ? {} : { line })} />
-        </CollapsibleContent>
-      </Collapsible>
+      <Fold kind="brief" item={item} line={line} Message={Message}>
+        <span className="truncate">Task brief</span>
+      </Fold>
     );
   };
 }

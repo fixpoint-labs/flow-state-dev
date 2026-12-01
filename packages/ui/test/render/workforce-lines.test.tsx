@@ -26,7 +26,7 @@ import {
   type TaskResultValue,
 } from "@flow-state-dev/workforce/browser";
 import { LineContext, type LineContextValue } from "../../registry/components/conversation-lines";
-import { isTaskBrief, withBrief, workforceLineRenderers } from "../../registry/components/workforce-lines";
+import { isTaskBrief, steerSenderOf, withBrief, workforceLineRenderers } from "../../registry/components/workforce-lines";
 
 afterEach(cleanup);
 
@@ -192,5 +192,41 @@ describe("a task's brief", () => {
     expect(fold.querySelector("[data-mine]")!.textContent).toBe("Fix the flaky test.");
     // Every other message is the app's own, unfolded.
     expect([...document.querySelectorAll("[data-mine]")].map((p) => p.textContent)).toEqual(["Fix the flaky test.", "Hello"]);
+  });
+});
+
+describe("a message sent into a running task", () => {
+  /** As orchestration's `showTakenSteers` writes a filer's or the board's: an assistant line under the sender's name. */
+  const steer = (id: string, agentName: string, text: string, role = "assistant") =>
+    ({ ...base(id), type: "message", role, agentName, content: [{ type: "output_text", text }] }) as unknown as MessageItem;
+  const Mine = ({ item }: { item: MessageItem }) => <p data-mine>{(item.content[0] as { text: string }).text}</p>;
+  const renderers: RendererRegistry = { message: withBrief(Mine) };
+
+  // The filer's words are not the worker's: drawn as its prose, nobody sent them.
+  it("folds to one line under who sent it, opening to the words without the run's lead", () => {
+    draw([steer("s1", "filer", "Message from the task's filer: Drop the margin change.\nKeep the Delegates section.")], undefined, renderers);
+    const fold = document.querySelector<HTMLElement>('[data-line="steer"]')!;
+    expect(fold.dataset.from).toBe("filer");
+    const toggle = within(fold).getByRole("button");
+    expect(toggle.textContent).toBe("From the task's filerDrop the margin change.");
+    expect(fold.querySelector("[data-mine]")).toBeNull();
+    fireEvent.click(toggle);
+    expect(fold.querySelector("[data-mine]")!.textContent).toBe("Drop the margin change.\nKeep the Delegates section.");
+  });
+
+  // Who sent it is the line's name, never read out of the words; words with no lead stay whole.
+  it("names the sender from the line, and keeps words written without the lead", () => {
+    draw([steer("s1", "board", "Pause until the review lands.")], undefined, renderers);
+    const fold = document.querySelector<HTMLElement>('[data-line="steer"]')!;
+    expect(within(fold).getByRole("button").textContent).toBe("From the boardPause until the review lands.");
+  });
+
+  it("leaves a user's steer, and any other worker's line, as the app draws them", () => {
+    expect(steerSenderOf(steer("u1", "filer", "Keep it small.", "user"))).toBeUndefined();
+    expect(steerSenderOf(steer("w1", "ada", "Done."))).toBeUndefined();
+    expect(steerSenderOf({ type: "message", role: "assistant", agentName: "constructor" })).toBeUndefined();
+    draw([steer("w1", "ada", "Message from the board: not a steer.")], undefined, renderers);
+    expect(document.querySelector('[data-line="steer"]')).toBeNull();
+    expect(document.querySelector("[data-mine]")!.textContent).toBe("Message from the board: not a steer.");
   });
 });
