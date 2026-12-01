@@ -808,6 +808,27 @@ describe("a judged run on a board read from the claim, with review on", () => {
     expect(prompt).not.toContain("a teammate's change");
   }, 60_000);
 
+  it("shows the reviewer only the run's own work for a run cut from a local-only preview branch that merged the base in", async () => {
+    // The run records the preview as the branch it was cut on. That branch has no
+    // upstream, so its tip alone is no base: the remote's default branch is.
+    const lab = claimHost({
+      mode: "claim",
+      durable: true,
+      upstream: true,
+      checkedOutBase: true,
+      previewBranch: true,
+      script: [{ answer: "added the line", commits: 1, during: async () => mergeTeammateWork(lab.upstream, lab.seen.at(-1)!.cwd) }],
+      manager: { reviewChanges: true },
+    });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    const prompt = task.holds?.find((h) => h.source.kind === "suspension")?.ask.prompt;
+    expect(prompt).toContain("2 commits on");
+    expect(prompt).not.toContain("a teammate's change");
+    expect(prompt).not.toContain("work only the preview has");
+  }, 60_000);
+
   // FIX-2847.
   it("ends the run that reaches its review after its task was cancelled, so no stopped run is left counted", async () => {
     // The judge reads after the harness step, where no poll of the row stops the run: a cancel
