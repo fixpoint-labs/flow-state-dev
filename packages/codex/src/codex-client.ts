@@ -42,7 +42,9 @@ export function readInstalledCodexSdkVersion(): InstalledSdkVersion {
 
 /**
  * Build a resolver that loads the SDK via `importSdk` and constructs its client
- * with `clientOptions`. Throws {@link CodexSdkNotInstalledError} when the module
+ * with `clientOptions`, and a run's own `configOverrides` after the client's.
+ * Each call constructs a client of its own, so one run's overrides never reach
+ * another's. Throws {@link CodexSdkNotInstalledError} when the module
  * cannot be loaded or does not export `Codex`.
  *
  * Exported mainly so a test can supply an importer that rejects; production
@@ -71,14 +73,19 @@ export function createDefaultResolveCodexClient(
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
     // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
-    if (overrides?.config === undefined) return new Ctor(clientOptions);
-    // Raw `configOverrides` are passed after `config` and win, so the level's keys go last there too.
+    if (overrides?.config === undefined && overrides?.configOverrides === undefined) return new Ctor(clientOptions);
+    // Raw `configOverrides` are passed after `config` and win, so the level's keys go last there too,
+    // and the run's own raw overrides after those.
     const client = new Ctor({
       ...clientOptions,
-      config: deepMerge(clientOptions.config ?? {}, overrides.config),
-      configOverrides: [...(clientOptions.configOverrides ?? []), ...dottedOverrides(overrides.config)],
+      ...(overrides.config === undefined ? {} : { config: deepMerge(clientOptions.config ?? {}, overrides.config) }),
+      configOverrides: [
+        ...(clientOptions.configOverrides ?? []),
+        ...(overrides.config === undefined ? [] : dottedOverrides(overrides.config)),
+        ...(overrides.configOverrides ?? []),
+      ],
     });
-    builtWithConfig.set(client, overrides.config);
+    builtWithConfig.set(client, overrides);
     return client;
   };
 }
@@ -93,16 +100,17 @@ function dottedOverrides(config: Record<string, unknown>, prefix = ""): string[]
   );
 }
 
-/** Each client this module's resolver built with a level's config, and that config. */
-const builtWithConfig = new WeakMap<object, NonNullable<CodexClientOptions["config"]>>();
+/** Each client this module's resolver built with a run's asks, and those asks. */
+const builtWithConfig = new WeakMap<object, Pick<CodexClientOptions, "config" | "configOverrides">>();
 
 /**
  * Whether `client` was built by {@link createDefaultResolveCodexClient} with
- * `config` laid over its own. A run whose level asks its client for config
+ * `asked` (a level's config, or a run's own raw overrides) laid over its own.
+ * A run whose level asks its client for config, or that asks raw overrides,
  * runs only on such a client: a host resolver that builds its own client, or
  * drops the config, gets no run rather than a sandbox wider than its level.
  */
-export function clientAppliesConfig(client: object, config: NonNullable<CodexClientOptions["config"]>): boolean {
-  return builtWithConfig.get(client) === config;
+export function clientAppliesConfig(client: object, asked: Pick<CodexClientOptions, "config" | "configOverrides">): boolean {
+  return builtWithConfig.get(client) === asked;
 }
 

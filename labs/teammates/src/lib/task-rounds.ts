@@ -23,12 +23,16 @@ import { plainLine, waitsFor } from "./task";
 const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";
 const textOf = (item: OutputItem) => ((item as { content?: Array<{ text?: unknown }> }).content ?? []).map((part) => (typeof part.text === "string" ? part.text : "")).join("");
 
-/** Whether a message is the stored answer: the same start or the same end, plain, so a cut or extended copy still is. */
+/**
+ * Whether a message is the stored answer, plain: equal, or, when both are long enough for a window to
+ * mean something, the same first or last 80 characters, so a cut or extended copy still is.
+ */
 function echoes(text: string, answer: string): boolean {
   const [a, b] = [plainLine(text), plainLine(answer)];
-  const n = Math.min(80, a.length, b.length);
-  return n > 0 && (a.slice(0, n) === b.slice(0, n) || a.slice(-n) === b.slice(-n));
+  if (a.length < ECHO_WINDOW || b.length < ECHO_WINDOW) return a !== "" && a === b;
+  return a.slice(0, ECHO_WINDOW) === b.slice(0, ECHO_WINDOW) || a.slice(-ECHO_WINDOW) === b.slice(-ECHO_WINDOW);
 }
+const ECHO_WINDOW = 80;
 
 /** The task's own items of its run session: those of `requests`, in the session's order. */
 export function ownItems(items: readonly OutputItem[], requests: readonly string[]): OutputItem[] {

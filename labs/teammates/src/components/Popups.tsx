@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRightIcon, ChevronRightIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
 import { followsOfTask, routinesOfView, routinesView, type RosterEntry, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
@@ -29,7 +29,7 @@ import { MarkdownText } from "./flow-state/message-response";
 import { LandedOutcome, type ReviewAnswer } from "./flow-state/review-hold";
 import { Spend } from "./flow-state/spend";
 import { StreamingIndicator } from "./flow-state/streaming-indicator";
-import { TaskActions, type TaskRerunOption } from "./flow-state/task-actions";
+import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "./flow-state/task-actions";
 import { workingStatus } from "./flow-state/working-status";
 import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
@@ -175,13 +175,14 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, o
 
 /**
  * A task's run session and its result (or, done with none written, a line
- * saying so), with its action row: Cancel while it is open, Release while
- * held, Retry and a Re-run per other harness once it failed or was
- * cancelled. The board decides each; the row shows its words.
+ * saying so). Every action on it stays out of the scrolling body: the
+ * header's menu holds **Abandon task…** while it is open, and the pinned foot
+ * holds the rest, Release while held, Retry and a Re-run per other harness
+ * once it failed or was cancelled. The board decides each; the buttons show its words.
  *
  * Its foot holds one compose box: while the task is open it steers it; while
  * a coding run waits for your review it is the review's note, beside Request
- * changes and the ways to land the work (`ReviewFooter`), and the review
+ * changes, the ways to land the work and Done (`ReviewFooter`), and the review
  * itself leads the body (`ReviewBody`), the run's steps folded under it.
  */
 function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing, onOpen }: {
@@ -305,7 +306,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
           ? { label: "PR open", tone: "success", icon: <GitPullRequestArrowIcon aria-hidden /> }
           : { label: status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
-  const footer =
+  // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
+  const answering =
     task && waiting === "review" ? (
       <ReviewFooter
         key={task.id}
@@ -335,6 +338,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
         quickReplies={pullRequestOpen ? PULL_REQUEST_REPLIES : undefined}
       />
     ) : null;
+  const footer = taskButtons === null && answering === null ? null : (
+    <div className="flex flex-col gap-2">
+      {taskButtons}
+      {answering}
+    </div>
+  );
   const feed = (
     <>
       {/* The result comes first, once: the steps below hold how it got there. */}
@@ -433,10 +442,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       status={badge.label}
       statusTone={badge.tone}
       {...(badge.icon ? { statusIcon: badge.icon } : {})}
+      {...(task !== undefined && OPEN.has(task.status) ? { actions: <TaskMenu key={task.id} id={task.id} cancel={actions.cancel} /> } : {})}
       onClose={onClose}
       footer={footer}
     >
-      {task === undefined ? null : <TaskActions key={task.id} id={task.id} status={task.status} actions={actions} rerun={rerun} />}
       {task && review ? (
         <>
           <ReviewLead key={hold?.id}>
@@ -460,6 +469,117 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
 
 /** The board statuses a task can still be steered in. */
 const OPEN = new Set(["pending", "held", "in_progress"]);
+
+/** What Abandon task… asks before it cancels: what it stops, what it keeps, and what goes with it. */
+export const ABANDON_CONFIRM =
+  "Stops the run and closes the task as abandoned. The branch and any PR stay as they are. Tasks waiting on it are cancelled too.";
+
+/**
+ * The header's menu (…) on an open task: **Abandon task…**, which asks once
+ * ({@link ABANDON_CONFIRM}) before the board's cancel. A refusal shows in the
+ * menu, in the board's words; once the task is cancelled the menu is gone.
+ * The open menu sits in a dialog, so the popup leaves Esc to it: Esc closes
+ * the menu (or its confirm) and focus goes back to the … button.
+ */
+function TaskMenu({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"] }) {
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const shut = () => {
+    setOpen(false);
+    setConfirming(false);
+  };
+  // A press outside closes it.
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) shut();
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const abandon = async () => {
+    if (busy) return;
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await cancel(id);
+      shut();
+    } catch (error) {
+      setRefusal(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div
+      ref={root}
+      className="relative"
+      // A Tab away closes it. Only a move to somewhere else counts: a click doesn't focus a button in Safari, so a
+      // blur with nowhere to go is left to the outside-pointerdown check, or it would close before the click lands.
+      onBlur={(event) => open && event.relatedTarget !== null && !root.current?.contains(event.relatedTarget as Node) && shut()}
+    >
+      <button
+        ref={more}
+        type="button"
+        aria-label="More for this task"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => (open ? shut() : (setRefusal(null), setOpen(true)))}
+        className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <EllipsisIcon aria-hidden className="size-4" />
+      </button>
+      {open ? (
+        <div
+          role="dialog"
+          aria-label={confirming ? "Abandon task?" : "Task"}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            shut();
+            more.current?.focus();
+          }}
+          className="absolute top-full right-0 z-20 mt-1 w-72 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)"
+        >
+          {confirming ? (
+            <div data-abandon-confirm className="flex flex-col gap-2 px-2.5 py-2 text-sm">
+              <p>{ABANDON_CONFIRM}</p>
+              <div className="flex justify-end gap-2">
+                <button type="button" autoFocus disabled={busy} onClick={shut} className="h-8 rounded-md border border-border-strong px-3 text-sm font-medium hover:bg-accent disabled:opacity-50">
+                  Keep it
+                </button>
+                <button type="button" disabled={busy} onClick={() => void abandon()} className="h-8 rounded-md border border-danger px-3 text-sm font-semibold text-danger hover:bg-accent disabled:opacity-50">
+                  {busy ? "Abandoning…" : "Abandon task"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div role="menu" aria-label="Task">
+              <button
+                type="button"
+                role="menuitem"
+                autoFocus
+                onClick={() => setConfirming(true)}
+                className="flex w-full rounded-md px-2.5 py-1.5 text-left text-sm text-danger hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Abandon task…
+              </button>
+            </div>
+          )}
+          {refusal === null ? null : (
+            <p role="alert" data-testid="task-menu-refusal" className="px-2.5 pb-2 text-xs text-destructive">
+              {refusal}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /** The review, brought into view once as it arrives: the feed under it opens on its latest step. */
 function ReviewLead({ children }: { children: ReactNode }) {

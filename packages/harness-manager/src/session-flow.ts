@@ -405,6 +405,13 @@ export interface HarnessSessionWorkspace {
   /** Where the session's working directory is, without making it. */
   locate(place: HarnessSessionPlace): string;
   /**
+   * The git dirs outside the session's worktree that git writes there, for a
+   * sandboxed harness (`HarnessFeeds.gitDirs`): `checkoutGitDirs` over the
+   * repository the host cut the worktree from, its path and the branch the
+   * host named. Optional: without it, the session's harness is fed none.
+   */
+  gitDirs?(place: HarnessSessionPlace): readonly string[];
+  /**
    * The branch whose pull requests the turn-end check reads, or `null` to
    * skip the check. A branch `provision` named is read first.
    */
@@ -813,6 +820,8 @@ export function harnessSessionFeeds(
       return made.path;
     },
     worktree: (ctx: SessionContext) => workspace.locate(workPlaceOf(kind, ctx)),
+    // An attached session works in its owner's worktree, so it is fed the owner's.
+    gitDirs: (ctx: SessionContext) => workspace.gitDirs?.(workPlaceOf(kind, ctx)) ?? [],
     resume: async (ctx: SessionContext) => {
       const requestId = ctx.request.identity.id;
       return (

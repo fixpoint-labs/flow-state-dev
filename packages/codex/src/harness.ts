@@ -3,20 +3,47 @@
  * `harnesses` slot.
  *
  * Each run, and each readiness check, usage read and model list, gets only
- * Codex's own environment (`harnessEnv` over `CODEX_PASS`). A run fed no level
- * works in `workspace-write` sandbox mode unless the options say otherwise; a
- * run fed one works in that level's sandbox (`codexAccessOptions`). With
- * `access`, the value's own level, every run is narrowed to at most it.
+ * Codex's own environment (`harnessEnv` over `CODEX_PASS`).
+ *
+ * A run works under a permission profile of its own (`fsd_run`), built per
+ * run, rather than a sandbox mode: it reads everything, and writes its
+ * checkout, the temp dirs, and the git dirs its runner feeds (`gitDirs`), so
+ * git works in a worktree checkout whose index, objects and refs live in the
+ * primary repository's git dir. Network is on unless the options turn it off:
+ * a coding run fetches and pushes, as a Claude Code or Cursor run (neither
+ * sandboxed) does. What it never writes:
+ *
+ * - the checkout's `.git` and `.codex`: what git and Codex obey when the host
+ *   or a later run works there, and for the same reason its worktree git
+ *   dir's `commondir`, `gitdir` and `config.worktree`;
+ * - an object store's `info` and `pack`: `info/alternates` would point the
+ *   person's repository at objects of the run's choosing, and a pack is read
+ *   without being re-hashed. The run's git is configured to keep fetched
+ *   objects loose and never repack, so it has no need to.
+ *
+ * Loose objects stay writable, so a run could swap one's content: landing
+ * re-hashes what it lands (`@flow-state-dev/workspace`'s `landRun`).
+ *
+ * That is a run fed no level. A host that names `thread.sandboxMode` gets that
+ * mode instead, with the fed git dirs added to it as writable directories; a
+ * run fed a level works in that level's sandbox (`codexAccessOptions`):
+ * `contained` is a profile of the run's own too, with its git dirs, no temp
+ * dirs and network to GitHub only. With `access`, the value's own level, every
+ * run is narrowed to at most it.
  */
-import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
+import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { checkCodexReadiness } from "./account-probe";
+import { codexRunProfile } from "./access";
 import { codexAgent, type CodexAgentOptions } from "./agent";
 import { CODEX_PASS } from "./env-pass";
 import { listCodexModels } from "./model-list";
 import { readCodexUsage } from "./usage";
 
 /** What `codexHarness` takes: the Codex block's options, less what each run feeds it. */
-export type CodexHarnessOptions = Omit<CodexAgentOptions, "cwd" | "resume" | "onSession" | "onActivity" | "onEvent" | "access"> & {
+export type CodexHarnessOptions = Omit<
+  CodexAgentOptions,
+  "cwd" | "resume" | "writableDirectories" | "runConfig" | "onSession" | "onActivity" | "onEvent" | "access"
+> & {
   // FIX-2997.
   /**
    * The value's own level: every run is narrowed to at most it, whatever its
@@ -34,6 +61,49 @@ export type CodexHarnessOptions = Omit<CodexAgentOptions, "cwd" | "resume" | "on
 /** How long the readiness check waits for Codex's account to answer. */
 const READINESS_TIMEOUT_MS = 30_000;
 
+/** git config for a run: fetched objects stay loose (never a pack), and nothing repacks them. */
+const LOOSE_OBJECTS: ReadonlyArray<readonly [string, string]> = [
+  ["transfer.unpackLimit", "2147483647"],
+  ["fetch.unpackLimit", "2147483647"],
+  ["gc.auto", "0"],
+];
+
+/** `env` with `config` added as `GIT_CONFIG_*` pairs after any it already counts. */
+function withGitConfig(env: Record<string, string>, config: ReadonlyArray<readonly [string, string]>): Record<string, string> {
+  const at = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+  const out: Record<string, string> = { ...env, GIT_CONFIG_COUNT: String(at + config.length) };
+  config.forEach(([key, value], i) => {
+    out[`GIT_CONFIG_KEY_${at + i}`] = key;
+    out[`GIT_CONFIG_VALUE_${at + i}`] = value;
+  });
+  return out;
+}
+
+/** The sandbox options a run's block is built with, from the host's options and the run's feeds. */
+function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Partial<CodexAgentOptions> {
+  if (thread?.sandboxMode !== undefined) {
+    return {
+      thread: { networkAccessEnabled: true, ...thread },
+      ...(feeds.gitDirs === undefined ? {} : { writableDirectories: feeds.gitDirs }),
+    };
+  }
+  // Network kept on the thread too, where a level's sandbox mode reads it.
+  const { additionalDirectories = [], ...rest } = thread ?? {};
+  const networkAccessEnabled = rest.networkAccessEnabled ?? true;
+  return {
+    thread: { ...rest, networkAccessEnabled },
+    // The run's git dirs, resolved once by the block; a level, or the profile below, decides what they become.
+    ...(feeds.gitDirs === undefined ? {} : { writableDirectories: feeds.gitDirs }),
+    runConfig: (run) =>
+      codexRunProfile({
+        checkout: run.workingDirectory ?? process.cwd(),
+        writable: [...additionalDirectories, ...run.writableDirectories],
+        tmp: true,
+        network: networkAccessEnabled,
+      }),
+  };
+}
+
 /**
  * Codex as a harness value.
  *
@@ -50,8 +120,8 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
       codexAgent({
         name: "codex",
         ...agentOptions,
-        thread: { sandboxMode: "workspace-write", ...agentOptions.thread },
-        client: { ...agentOptions.client, env: env() },
+        ...sandboxOf(agentOptions.thread, feeds),
+        client: { ...agentOptions.client, env: withGitConfig(env(), LOOSE_OBJECTS) },
         cwd: feeds.cwd,
         resume: feeds.resume,
         onSession: feeds.onSession,
