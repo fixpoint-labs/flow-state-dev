@@ -22,8 +22,9 @@ backlog. This spec takes stock once, settles what is left, and fixes the rules t
 take one coding task from a conversation to a merged pull request with any of the three
 harnesses, and a run can't act as them while it does.**
 
-How we'll know: the closure issue runs that path from a fresh clone, on a scratch repository
-that is not flow-state-dev, once per harness, and checks each step below. It is the lead
+How we'll know: the closure issue runs that path from one fresh clone and install, on a scratch
+repository that is not flow-state-dev, once per harness, and checks each step below. It builds on
+the existing closure goals under `goals/` rather than a one-off script. It is the lead
 measure: the epic wraps when the closure run passes, not when the children close.
 
 ```mermaid
@@ -64,7 +65,7 @@ flowchart LR
 |---|---|---|---|
 | [FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882) | Operator-only routes need a per-start credential a run doesn't hold | Backlog | Issue spec first |
 | [FIX-3007](https://linear.app/fixpoint-labs/issue/FIX-3007) | Copies of standard workers read the file's grants; hire waits for approval; chat teammates can hire | [#5928](https://github.com/fixpoint-labs/flow-state-dev/pull/5928), CI red | None: D2 settles the product call |
-| [FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990) | A recorded pull request is followed until it ends, not until its task ends | PR closed; rebuild | None: D4 settles the approach |
+| [FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990) | A failed or cancelled task's PR still records its merge or close | PR closed; rebuild | None: D4 settles the approach |
 | `FIX-XXX · review loose ends` | #5991, the double heading, #5809 | To file | None (bug) |
 | `FIX-XXX · alpha closure run` | The goal check above, three harnesses, fresh clone | To file | None |
 
@@ -106,13 +107,13 @@ The four children are independent and run in parallel. The closure run waits for
 |---|---|
 | `harness-manager/browser` review reader (`reviewRounds`, `latestReviewStop`, `runReport`) | **Builds on.** No child adds a second parser ([ER-2](DECISIONS.md#who-owns-what)) |
 | The `access` setting on the place (FIX-2440) | **Leaves alone.** Teammates sets none, so each harness runs as before; FIX-2882 does not lean on it ([D3](DECISIONS.md#d3)) |
-| harness-manager's PR follow while a task waits (FIX-3008, FIX-3022) | **Extends**, in FIX-2990: the follow outlives the task until the PR ends |
+| The PR follow, which already outlives a completed task (FIX-3008, FIX-3022) | **Extends**, in FIX-2990: a failed or cancelled task's PR still records its merge or close |
 | FIX-2840's hire that lands at once on your turn | **Amended** by [D2](DECISIONS.md#d2): a hire waits for approval like a fire |
 
 | The debt | |
 |---|---|
 | **Removes** | The dead *Close task now* path, the second heading, #5809's conflicting branch, and the "every caller is the operator" principal |
-| **Adds** | One per-start operator credential in a shared host piece; a longer PR follow |
+| **Adds** | One per-start operator credential in a shared host piece; a PR state follow for failed and cancelled tasks |
 | **Leaves** | Registry copies of `run-report`, `run-checks` and `review-hold` in five apps (by design of the registry); the Linear drift on FIX-3001 and FIX-3002, which you can close in two clicks |
 
 **Net: flat on code, down on surprises.** No new surface; two buttons and one tab that lied stop lying.
@@ -129,7 +130,7 @@ outside user hits the operator hole or a README that only works here.
    teammate can hire.** If wrong: one extra click per hire, undone by reverting one check.
 3. **[D3](DECISIONS.md#d3) · FIX-2882 blocks the alpha.** If wrong: we spend its spec and build
    on a lab most users run alone.
-4. **[D4](DECISIONS.md#d4) · FIX-2990 is rebuilt as a server-side follow.** If wrong: you closed
+4. **[D4](DECISIONS.md#d4) · FIX-2990 is rebuilt on the server: a failed task's PR still records its merge.** If wrong: you closed
    #5872 to drop the bug from this epic, and I rebuild something you didn't want.
 
 **Open: none.** Engineering calls are in [DECISIONS.md](DECISIONS.md).

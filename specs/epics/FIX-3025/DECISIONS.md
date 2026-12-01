@@ -39,23 +39,23 @@ the injection risk.
 alone. **Because** this is the one gap a public user hits without doing anything unusual: the
 default harness is Cursor with its sandbox off, so a coding run can call the app on loopback
 and approve its own review. Shift Manager has the same hole with a constant bearer in source.
-**Locks in** FIX-2882 writing an issue spec before any code, and both hosts consuming one piece.
-My recommendation for that spec, not decided here: a token minted at host start, shown only in
-the terminal launch link (as Jupyter does), exchanged once for an HttpOnly cookie; a caller
-without it is not the operator. Known limit its spec must state: a run that can read the
-browser's profile on disk can still lift the cookie, and the `access` setting, not this
+**Locks in** FIX-2882 writing an issue spec before any code, both hosts consuming one piece, and
+BP-031 as the bar. The issue spec picks the mechanism. It must also state the limit: a run that
+can read the user's files can lift whatever the browser holds, and the `access` setting, not this
 credential, is the fence against that. **What would change my mind:** the alpha is explicitly
 single-user with trusted repositories only, and you accept the README saying so.
 
 ## D4 · FIX-2990 is rebuilt as a server-side follow, not a page pull
 
 **Instead of** #5872's approach: the open Pull Requests tab asks the server to re-read GitHub
-on a timer. You closed #5872 on Nov 30 with no comment. **Because** the root cause is that
-harness-manager stops following a recorded pull request when its task ends. Following it until
-it merges or closes fixes every surface that reads the record, costs no per-viewer GitHub calls,
-and needs no page change. It reuses the follow FIX-3008 and FIX-3022 already run. **Locks in**
-a follow that outlives its task, bounded by the PR ending, and reading only `github.com` or the
-operator's `GH_HOST` (the host check #5872's security review asked for). **What would change my
+on a timer. You closed #5872 on Nov 30 with no comment. **Because** a PR follow already
+outlives a task that *completes* (`subscriptions-task-ending.test.ts`), but ends when the task
+*fails or is cancelled*. #5801's task failed. So the fix is narrow: a failed or cancelled task
+stops hearing its PR's comments, but its PR's merge or close still reaches the recorded
+state. That fixes every surface that reads the record, with no per-viewer GitHub calls and no
+page change. **Locks in** a reproduce-first test (task fails with its PR open, PR merges, record
+says merged) and reads of `github.com` or the operator's `GH_HOST` only (the host check #5872's
+security review asked for). **What would change my
 mind:** you closed #5872 to move this to the PR feedback loop epic (FIX-2955). Then FIX-2990
 leaves this set and the closure run drops step G.
 
@@ -69,11 +69,9 @@ case (a copy saved before the fix still gains what the file added).
 
 ### D6 · Review loose ends are one bug issue, reproduce-first
 
-#5991 is ready and +12 lines: merge it under the new issue. The second *Checks* heading: the
-receipt's fold already says "Checks:", so its open body passes a no-heading option to
-`ReportChecks` rather than editing the registry copy in five apps. #5809: port its
-`idle-timer.test.tsx` to `main` first. If it passes unchanged, close #5809 as superseded by
-FIX-2999 and FIX-3000; if it fails, take only the fix that turns it green.
+#5991 (ready), the second *Checks* heading in the receipt's open fold, and #5809. Each starts
+from a failing test, and none changes a surface's shape (ER-1). #5809 is closed as superseded if
+its test already passes on `main`. How each is built is the issue's call.
 
 ### D7 · No new review shape
 
@@ -100,7 +98,7 @@ screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earne
 | `labs/teammates/host.mts` principal | FIX-2882, FIX-3007 | FIX-2882 owns `resolvePrincipal`; FIX-3007 doesn't touch it |
 | harness-manager PR follow | FIX-2990, FIX-2955 (other epic) | FIX-2990 only extends the follow's lifetime; answering PR comments stays FIX-2955's |
 | `WaitingCard` / `TaskReview` | review loose ends, any later issue | ER-1; the loose-ends issue changes behaviour, not layout |
-| Workspace child environment | FIX-2687 (epic FIX-2689), the closure run | The closure run records whether secrets reach the run; it doesn't fix them |
+| Workspace child environment | FIX-2687 (epic FIX-2689), the closure run | The closure run records whether secrets reach the run and doesn't fail on it; FIX-2687 owns the fix |
 
 ## How it got here: what landed, and where it went back and forth
 
