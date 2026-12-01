@@ -8,8 +8,9 @@ const HEADING =
 
 /**
  * One collapsible block in the open sidebar: a titled header and content you
- * show only while it is expanded. Sections beside the teammate list share
- * this shell; each keeps its own open state in the browser.
+ * show only while it is expanded (folded, it stays mounted). Sections beside the teammate list share
+ * this shell; each keeps its own open state in the browser. `bare` draws the
+ * content alone, always shown, so the rail keeps the same entries in place.
  */
 export function SidebarSection({
   sectionId,
@@ -17,6 +18,8 @@ export function SidebarSection({
   defaultOpen = true,
   testId,
   panelId,
+  bare = false,
+  folded,
   children,
 }: {
   sectionId: string;
@@ -25,29 +28,35 @@ export function SidebarSection({
   testId?: string;
   /** Id of the region the header's `aria-controls` names; defaults from `sectionId`. */
   panelId?: string;
+  /** No header and never folded: the content alone. */
+  bare?: boolean;
+  /** Drawn beside the title while folded: what the hidden content would say. */
+  folded?: ReactNode;
   children: ReactNode;
 }) {
   const [open, toggle] = useSidebarSectionOpen(sectionId, defaultOpen);
   const region = panelId ?? `sidebar-section-${sectionId}`;
   const heading = `sidebar-section-${sectionId}`;
   return (
-    <section aria-labelledby={heading} data-testid={testId} data-sidebar-section={sectionId} className="px-2 pb-2">
-      <button
-        type="button"
-        id={heading}
-        aria-expanded={open}
-        aria-controls={region}
-        onClick={toggle}
-        className={HEADING}
-      >
-        <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-        {title}
-      </button>
-      {open ? (
-        <div id={region} className="mt-1">
-          {children}
-        </div>
-      ) : null}
+    <section aria-labelledby={bare ? undefined : heading} data-testid={testId} data-sidebar-section={sectionId} className={bare ? undefined : "mt-3 px-2 pb-2"}>
+      {bare ? null : (
+        <button
+          type="button"
+          id={heading}
+          aria-expanded={open}
+          aria-controls={region}
+          onClick={toggle}
+          className={HEADING}
+        >
+          <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+          {title}
+          {open ? null : folded}
+        </button>
+      )}
+      {/* Folded, the content stays mounted and hidden, so what it draws keeps reporting. */}
+      <div id={region} hidden={!bare && !open} className={bare ? undefined : "mt-1"}>
+        {children}
+      </div>
     </section>
   );
 }

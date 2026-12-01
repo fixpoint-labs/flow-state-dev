@@ -1,0 +1,4 @@
+{
+  "ask": "Please add CSV export to the monthly report, so finance can download it as a spreadsheet.",
+  "subTask": "Test that the CSV export quotes commas and line breaks inside a cell"
+}

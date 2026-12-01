@@ -210,27 +210,33 @@ function CheckLineView({ line, density, onRequestFix }: { line: ReportCheckLine;
   );
 }
 
-/**
- * The Checks list, from {@link reportCheckLines}. Full with `onRequestFix`, a failed check offers
- * Request fix and a not-done one Request check, each handing the line back. Draws nothing for no lines.
- */
-export function ReportChecks({
-  lines,
-  density = "full",
-  onRequestFix,
-}: {
+type ReportChecksProps = {
   lines: readonly ReportCheckLine[];
   density?: RunReportDensity;
   onRequestFix?: (line: ReportCheckLine) => void;
-}) {
+};
+
+/**
+ * The check lines alone, with no heading, for a surface that labels them itself (a fold's summary).
+ * Full with `onRequestFix`, a failed check offers Request fix and a not-done one Request check,
+ * each handing the line back.
+ */
+export function ReportCheckList({ lines, density = "full", onRequestFix }: ReportChecksProps) {
+  return (
+    <ul className="overflow-hidden rounded-lg border border-border bg-card">
+      {lines.map((line, i) => (
+        <CheckLineView key={`${i}:${line.title}`} line={line} density={density} {...(onRequestFix ? { onRequestFix } : {})} />
+      ))}
+    </ul>
+  );
+}
+
+/** The Checks section, from {@link reportCheckLines}: its label over {@link ReportCheckList}. Draws nothing for no lines. */
+export function ReportChecks({ lines, density = "full", onRequestFix }: ReportChecksProps) {
   if (lines.length === 0) return null;
   return (
     <ReportSection label="Checks" part="checks" density={density}>
-      <ul className="overflow-hidden rounded-lg border border-border bg-card">
-        {lines.map((line, i) => (
-          <CheckLineView key={`${i}:${line.title}`} line={line} density={density} {...(onRequestFix ? { onRequestFix } : {})} />
-        ))}
-      </ul>
+      <ReportCheckList lines={lines} density={density} {...(onRequestFix ? { onRequestFix } : {})} />
     </ReportSection>
   );
 }

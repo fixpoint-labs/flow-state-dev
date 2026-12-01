@@ -17,7 +17,7 @@ import {
 import { harnessName } from "../lib/harness";
 import { runPatchReader } from "../lib/run-patch";
 import { settingOf, takesTasks } from "../lib/roster";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -35,7 +35,7 @@ import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
-import { CompactReport, Fold, ReviewBody, ReviewFooter, RunMeta, SteerCompose } from "./TaskReview";
+import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
 import { teammatesRenderers } from "./lines";
@@ -291,10 +291,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const recordedChecks = task?.run?.requestId !== undefined && work.reviewRequest === task.run.requestId ? (work.review?.checks ?? null) : null;
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
-  // The current attempt's time, including waits; the live line counts only its reply.
+  // The current attempt's time, stopped where it began to wait on you; the live line counts only its reply.
   const now = useNow(undefined, status === "running");
-  const started = task === undefined ? undefined : attemptStartedAt(task);
-  const totalMs = status === "running" && started !== undefined ? now - started : undefined;
+  const totalMs = status === "running" && task !== undefined ? attemptRunningMs(task, now) : undefined;
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
     // What waits on you is the highlighter's pill (`styles.css` reads `data-needs-you`); everything else keeps the overlay's tones.
@@ -449,7 +448,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       {task && review ? (
         <>
           <ReviewLead key={hold?.id}>
-            <ReviewBody review={review} onDraft={setWords} filesOpen={changesOpen} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
+            <ReviewBody review={review} onDraft={(request) => setWords(appendRequest(words, request))} filesOpen={changesOpen} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
           </ReviewLead>
           <Fold data-run-steps label="How it got there">
             <div className="flex flex-col gap-3">{feed}</div>

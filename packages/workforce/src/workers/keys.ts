@@ -199,6 +199,10 @@ export const WORKSTREAM_REPORT_VIEW = "workstreamReport";
 /** The inbox view's name on the roster flow (`defineInboxView`). */
 export const INBOX_VIEW = "inbox";
 
+// FIX-2946.
+/** The conversation board view's name on the roster flow (`defineConversationBoardView`). */
+export const CONVERSATION_BOARD_VIEW = "conversationBoard";
+
 /** The worker instructions view's name on the roster flow (`defineWorkerInstructionsView`). */
 export const WORKER_INSTRUCTIONS_VIEW = "workerInstructions";
 

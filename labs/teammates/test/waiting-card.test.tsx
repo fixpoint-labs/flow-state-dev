@@ -3,8 +3,9 @@
  * What a task waits on you for is answered where you are reading: the
  * conversation. A task the teammate filed that asks you a question, or waits
  * for your review, draws a card in the conversation, at the point it asked, with
- * the whole question and a way to answer it: a reply box, which on a review
- * sends your words back as changes, beside Open review for the popup's Done. The header carries no banner for it: the rail and the
+ * the whole question and a way to answer it: a reply box, or on a review the
+ * popup's one-action note (Done while empty, Request changes once it has
+ * words) beside Open review. The header carries no banner for it: the rail and the
  * task panel say it waits on you, and the card is where you act.
  *
  * The card reads the hold the board's task holds (the coding board view's
@@ -107,6 +108,8 @@ describe("a task waiting on you is answered in the conversation", () => {
     await waitFor(() => expect(lead()).toBeTruthy());
     await waitFor(() => expect(panelWaits()).toBe(true));
 
+    // The reply box is the review's note: an empty box offers nothing to send.
+    expect(within(asked).queryByRole("button", { name: "Send reply" })).toBeNull();
     fireEvent.change(within(asked).getByLabelText("Your reply"), { target: { value: "Wait for my OK." } });
     await act(async () => fireEvent.click(within(asked).getByRole("button", { name: "Send reply" })));
     // The answer went to the board's hold, as Inbox sends it.
@@ -124,13 +127,9 @@ describe("a task waiting on you is answered in the conversation", () => {
     const server = leadWith("review");
     const asked = await card();
     expect(asked.textContent).toContain("2 commits on teammates/t1--hire");
-    // The box is folded under Request changes, so an empty box never leads the card.
-    expect(within(asked).queryByRole("textbox")).toBeNull();
-    fireEvent.click(within(asked).getByRole("button", { name: "Request changes…" }));
-    // The box opens with the cursor in it.
-    expect(document.activeElement).toBe(within(asked).getByLabelText("What should change"));
-    // Changes need words: the run must know what to change.
-    expect((within(asked).getByRole("button", { name: "Request changes" }) as HTMLButtonElement).disabled).toBe(true);
+    // The box starts empty, and an empty box asks for no changes: the run must know what to change.
+    expect((within(asked).getByLabelText("What should change") as HTMLTextAreaElement).value).toBe("");
+    expect(within(asked).queryByRole("button", { name: "Request changes" })).toBeNull();
     fireEvent.change(within(asked).getByLabelText("What should change"), { target: { value: "Keep hires waiting for my OK." } });
     await act(async () => fireEvent.click(within(asked).getByRole("button", { name: "Request changes" })));
     expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "revise", words: "Keep hires waiting for my OK." });
@@ -147,7 +146,9 @@ describe("a task waiting on you is answered in the conversation", () => {
     const asked = await card();
     expect(asked.querySelector("[data-hold-headline]")?.textContent).toBe("Review the run's changes");
     await waitFor(() => expect(asked.querySelector("[data-review-receipt]")).not.toBeNull(), { timeout: 3000 });
-    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks"]);
+    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed"]);
+    // Its checks are the receipt's own fold, labelled by its summary.
+    expect(asked.querySelector("details[data-review-checks] li[data-check]")).not.toBeNull();
     expect(asked.textContent).toContain("The lead can hire a teammate.");
     // The prompt is the Inbox's: none of its joined text is drawn here.
     expect(asked.textContent).not.toContain("Asked: ");
@@ -158,7 +159,7 @@ describe("a task waiting on you is answered in the conversation", () => {
   // FIX-3027. A run whose work is already on its pull request: before, the card drew the hold's prompt (that
   // sentence, then the whole brief after "Asked:") above an empty box and a disabled Request changes, so the
   // owner couldn't tell what to look at, and Done was only in the popup.
-  it("leads a review with what the run did and the pull request it is on, never the brief; Done on the card, Request changes folded", async () => {
+  it("leads a review with what the run did and the pull request it is on, never the brief; Done on the card while the note is empty", async () => {
     const brief = `Stop timers ticking on idle tasks. In labs/teammates/src/components/Steps.tsx line 212 the elapsed timer ${"keeps counting while nothing runs, ".repeat(12)}so fix it.`;
     const prompt = "The work is already on PR #5809, so nothing is left to push.\n\n" + "Asked: " + brief + "\n\n2 commits on teammates/t1--hire";
     const answer = "Stopped the timers on idle tasks.\n\n## What changed\nAn idle task's timer stops.\n\n## Checks\n- passed: pnpm test — 40 tests passed";
@@ -198,9 +199,10 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(text).not.toContain("Stop timers ticking");
     expect(text).not.toContain("Asked: ");
     expect(text).not.toContain("nothing is left to push");
-    // Nothing is left to push: Done is on the card beside Open review, and no box leads it.
+    // Nothing is left to push: Done is on the card beside Open review, under the receipt and an empty note.
     expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
-    expect(within(shown).queryByRole("textbox")).toBeNull();
+    expect(within(shown).queryByRole("button", { name: "Request changes" })).toBeNull();
+    expect(text.indexOf("An idle task's timer stops.")).toBeLessThan(text.indexOf("Open review"));
     await act(async () => fireEvent.click(within(shown).getByRole("button", { name: "Done" })));
     expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "accepted" });
     await waitFor(() => expect(shown.textContent).toContain("You answered: Done"));
@@ -252,10 +254,15 @@ describe("a task waiting on you is answered in the conversation", () => {
     const checks = shown.querySelector<HTMLDetailsElement>("details[data-review-checks]")!;
     expect(checks.open).toBe(false);
     expect(checks.querySelector("summary")!.textContent).toBe("Checks: 4 passed · 3 not done");
+    // Open, the fold's own summary is the one Checks heading: its lines sit under it with no second label.
+    checks.open = true;
+    expect(checks.querySelectorAll("li[data-check]")).toHaveLength(7);
+    expect(checks.querySelector("h3")).toBeNull();
+    expect(checks.querySelector("section[aria-label=Checks]")).toBeNull();
     // Worth knowing, the files and their lines, and the original request live in Open review.
     for (const gone of ["NOTE-ONE", "Worth knowing", "FILE-ONE", "files changed", "GOAL-MARK", "Original request"]) expect(text).not.toContain(gone);
     expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
-    expect(within(shown).getByRole("button", { name: "Request changes…" })).toBeTruthy();
+    expect(within(shown).getByRole("textbox", { name: "What should change" })).toBeTruthy();
     expect(within(shown).getByRole("button", { name: "Done" })).toBeTruthy();
   });
 
@@ -283,6 +290,34 @@ describe("a task waiting on you is answered in the conversation", () => {
     await waitFor(() => expect(shown.textContent).toContain("Lets the lead hire."), { timeout: 3000 });
     expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
     expect(within(shown).queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  // FIX-3032: once the box was open the card showed Request changes beside Done, as the popup's foot did. The card
+  // draws the popup's one-action note: Done while it is empty, Request changes once it has words, never both.
+  it("offers one action, as the popup's foot: Done while the note is empty, Request changes once it has words; a check's chip fills it", async () => {
+    const answer = "Lets the lead hire.\n\n## Checks\n- passed: pnpm test\n- failed: pnpm lint — 2 errors";
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer, lands: [] } };
+    const server = leadWith("review", [stop]);
+    const shown = await card();
+    await waitFor(() => expect(shown.textContent).toContain("Lets the lead hire."), { timeout: 3000 });
+    const box = within(shown).getByLabelText("What should change") as HTMLTextAreaElement;
+    const has = (name: string) => within(shown).queryByRole("button", { name }) !== null;
+    expect(box.value).toBe("");
+    expect([has("Done"), has("Request changes")]).toEqual([true, false]);
+    fireEvent.change(box, { target: { value: "Keep hires waiting." } });
+    expect([has("Done"), has("Request changes")]).toEqual([false, true]);
+    fireEvent.change(box, { target: { value: "" } });
+    expect([has("Done"), has("Request changes")]).toEqual([true, false]);
+    // Open review stays a separate button whatever the box holds.
+    expect(has("Open review")).toBe(true);
+    fireEvent.click(within(within(shown).getByRole("group", { name: "Suggested changes" })).getByRole("button", { name: "Fix the failing check: pnpm lint (2 errors)" }));
+    expect(box.value).toBe("Fix the failing check: pnpm lint (2 errors)");
+    expect([has("Done"), has("Request changes"), has("Open review")]).toEqual([false, true, true]);
+    // Words to send lead the card.
+    expect(within(shown).getByRole("button", { name: "Request changes" }).className).toContain("bg-primary");
+    expect(within(shown).getByRole("button", { name: "Open review" }).className).not.toContain("bg-primary");
+    await act(async () => fireEvent.click(within(shown).getByRole("button", { name: "Request changes" })));
+    expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "revise", words: "Fix the failing check: pnpm lint (2 errors)" });
   });
 
   // Accepting picks where the work lands, which the popup's review lays out: the card leads there.

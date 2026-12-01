@@ -46,7 +46,7 @@
  */
 import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
 import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources } from "@flow-state-dev/core";
-import type { PullRequestFollower } from "@flow-state-dev/core/harness";
+import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection, type PullRequestFollower } from "@flow-state-dev/core/harness";
 import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { assertDispatchEntrySupported } from "@flow-state-dev/orchestration/internal";
@@ -88,7 +88,8 @@ import { codingTaskInput, lockedToHarness, modeProblem, noteRunSettings, taskHar
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
-import { CODER_FLOW } from "../coder-flow-name";
+import { CODER_FLOW, REFRESH_PULL_REQUESTS } from "../coder-flow-name";
+import { refreshRecordedPullRequests } from "../await-pull-requests";
 import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
 import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
@@ -687,7 +688,8 @@ export function coderWorkerFlow(
       // The app's documents meet the installation's by the flow-build rule: a shared accessor must be the same resource.
       const flowResources = mergeDeclaredResources(options.worker?.resources, { ...installation.resources, ...workerMessagesResources });
       const appActions = options.worker?.actions?.(installation) ?? {};
-      const taken = Object.keys(appActions).filter((name) => name === "respond" || name === "harness");
+      const served: readonly string[] = ["respond", "harness", REFRESH_PULL_REQUESTS];
+      const taken = Object.keys(appActions).filter((name) => served.includes(name));
       if (taken.length > 0) {
         throw new Error(`${CODER_FLOW}: the app's \`worker.actions\` declares ${taken.map((name) => `"${name}"`).join(", ")}, which the flow already serves.`);
       }
@@ -713,6 +715,27 @@ export function coderWorkerFlow(
               outputSchema: z.object({ harness: z.string() }),
               resources: { ...installation.resources, [RUNS]: runRecordCollection },
               execute: async (_input, ctx) => ({ harness: (await sessionSettings(ctx, false)).harness }),
+            }),
+          },
+          // FIX-2990: a screen listing a run's pull requests reads their state and title again from GitHub through
+          // this. The record is otherwise written only by the run and by its task's wait, so one merged after the
+          // task ended would read `open` for good. It only reads and writes the record: it follows nothing and wakes
+          // no task. Beside a running turn, never its resume target; a second send while one walk runs is refused.
+          [REFRESH_PULL_REQUESTS]: {
+            inputSchema: z.object({}),
+            concurrency: { policy: "reject", key: (d) => `${d.tenantId ?? ""}:${d.sessionId}:${REFRESH_PULL_REQUESTS}` },
+            autoResume: false,
+            block: handler({
+              name: `${CODER_FLOW}-refresh-pull-requests`,
+              inputSchema: z.object({}),
+              outputSchema: z.object({ read: z.number(), unreadable: z.number() }),
+              resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
+              execute: async (_input, ctx) => {
+                // Every entry names its host and repository, so `gh` needs no checkout of it; and `gh`'s sign-in is
+                // per host, not per checkout, so any directory reads with the same credentials.
+                const done = await refreshRecordedPullRequests(ctx, { cwd: process.cwd(), timeoutMs: NETWORK_CALL_TIMEOUT_MS, signal: ctx.signal });
+                return { read: done.read.length, unreadable: done.unreadable.length };
+              },
             }),
           },
         },

@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronRightIcon, ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useTasks } from "../app";
 import { displayName } from "../lib/roster";
 import { useNow, useStale } from "../lib/use-watch";
-import { attemptStartedAt, elapsedText, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
+import { attemptRunningMs, elapsedText, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -15,11 +15,12 @@ import { costAmount, tokenCount, tokenTotal } from "./flow-state/spend";
 import { taskSignal } from "./flow-state/task-signals";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
-import { PullRequestsList } from "./PullRequestsList";
+import { PanelSection, panelSectionListId } from "./PanelSection";
+import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
-import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
+import { isOpenPullRequest, openPullRequestsByTask, useTeammatePullRequests } from "../lib/pull-requests";
 import { waitsOnYou } from "../lib/status";
 
 /**
@@ -104,10 +105,10 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), the open one kept per
- * teammate in this browser. *PRs* carries a yellow pill counting the pull requests its
- * *waiting on you* chip marks; *Tasks* carries none, since its *Waiting on You*
- * section and each card under it carry a yellow dot. *PRs* lists what the runs of this
- * conversation's tasks recorded opening (`PullRequestsList`).
+ * teammate in this browser. No tab carries a yellow count: on *Tasks* the
+ * *Waiting on You* title and each card under it carry a small yellow dot, and
+ * *PRs* lists what the runs of this conversation's tasks recorded opening
+ * (`PullRequestsList`), which has nothing to answer here, it only links out.
  *
  * *Tasks*: one list of collapsible sections, *Running*, *Waiting on You*,
  * *Idle*, *Failed* and *Done*, each headed by its name and count and listing
@@ -117,7 +118,8 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
  * then *Show N more* / *Show fewer*. *Failed* has *Clear*, which moves its
  * tasks to *Done* in this browser; the tasks themselves are unchanged. *Done*
  * holds completed and cancelled tasks too, a cancelled one marked so on its
- * card. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
+ * card. A card with an open pull request carries a `#N` badge per pull request,
+ * linking to it on GitHub. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
  * active one's clock on this attempt, with a line saying what it is doing now,
  * and *Long-running* once it has been open a day; an idle one's time since it
  * last moved; an ended one's age. Then
@@ -173,12 +175,8 @@ export function TeammatePanel({
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
-  // How many items in each tab wait on you: the pull requests whose chip says so. Tasks has no count: its *Waiting on You* section's dot says it.
-  const panelWaiting: Record<PanelTab, number> = {
-    tasks: 0,
-    routines: 0,
-    "pull-requests": pullRequests?.filter((pr) => pr.attention).length ?? 0,
-  };
+  // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
+  const openPullRequests = useMemo(() => openPullRequestsByTask(pullRequests ?? []), [pullRequests]);
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
@@ -204,15 +202,15 @@ export function TeammatePanel({
     const { view, run } = timeSignalOf(t);
     const signal = taskSignal(view, run, now, { stale });
     const long = isLongRunning(t, now);
-    const start = attemptStartedAt(t);
-    const elapsed = elapsedOf(t, start, now, signal);
+    const elapsed = elapsedOf(t, now, signal);
     const tokens = tokenTotal(t.spend);
     const meta = [runs.harness, runs.model, tokens].filter((x): x is string => x !== undefined);
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
     const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
+    const prs = openPullRequests.get(t.id) ?? [];
     return (
-      <li key={t.id}>
+      <li key={t.id} className="relative">
         <button
           type="button"
           aria-current={t.id === openTask ? "true" : undefined}
@@ -264,7 +262,16 @@ export function TeammatePanel({
               ) : null}
             </span>
           </span>
+          {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
+          {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </button>
+        {prs.length > 0 ? (
+          <span className={cn("absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden", stale && STALE_CLASS)} data-task-pull-requests>
+            {prs.map((pr) => (
+              <PullRequestBadge key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} />
+            ))}
+          </span>
+        ) : null}
       </li>
     );
   };
@@ -286,7 +293,7 @@ export function TeammatePanel({
               id={`panel-tab-${id}`}
               aria-selected={selected}
               aria-controls="panel-tabpanel"
-              aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}${panelWaiting[id] > 0 ? `, ${panelWaiting[id]} waiting on you` : ""}`}
+              aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}`}
               title={PANEL_NAMES[id]}
               tabIndex={selected ? 0 : -1}
               onClick={() => setPanelTab(id)}
@@ -298,12 +305,6 @@ export function TeammatePanel({
               <Icon aria-hidden data-tab-icon={id} className="size-3.5 shrink-0" />
               {PANEL_LABELS[id]}{" "}
               <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id]}</span>
-              {/* What in the tab waits on you, counted, in the *waiting on you* chip's colour; on the open tab too. */}
-              {panelWaiting[id] > 0 ? (
-                <span data-attention aria-hidden className="rounded-full bg-attention px-1.5 py-px font-mono text-xs leading-none font-semibold text-attention-foreground tabular-nums">
-                  {panelWaiting[id]}
-                </span>
-              ) : null}
             </button>
           );
         })}
@@ -320,22 +321,17 @@ export function TeammatePanel({
               const showAll = showingAll.has(id);
               const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
               return (
-                <section key={id} aria-labelledby={`tasks-section-${id}`} data-section={id} className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      id={`tasks-section-${id}`}
-                      aria-expanded={open}
-                      aria-controls={`tasks-section-${id}-list`}
-                      onClick={() => toggleSection(id)}
-                      className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-                      {id === "waiting" ? <AttentionDot /> : null}
-                      {label}
-                      <span className="font-mono font-normal text-text-3 tabular-nums">{all.length}</span>
-                    </button>
-                    {id === "failed" ? (
+                <PanelSection
+                  key={id}
+                  id={`tasks-section-${id}`}
+                  section={id}
+                  label={label}
+                  marker={id === "waiting" ? <AttentionDot /> : undefined}
+                  count={all.length}
+                  open={open}
+                  onToggle={() => toggleSection(id)}
+                  actions={
+                    id === "failed" ? (
                       <button
                         type="button"
                         aria-label={`Clear failed (${all.length})`}
@@ -345,26 +341,23 @@ export function TeammatePanel({
                       >
                         Clear
                       </button>
-                    ) : null}
-                  </div>
-                  {open ? (
-                    <>
-                      <ul id={`tasks-section-${id}-list`} aria-label={label} className="flex flex-col gap-2">
-                        {shown.map((t) => card(t, id))}
-                      </ul>
-                      {all.length > FIRST_SHOWN ? (
-                        <button
-                          type="button"
-                          aria-expanded={showAll}
-                          onClick={() => toggleShowAll(id)}
-                          className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-                        >
-                          {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
-                        </button>
-                      ) : null}
-                    </>
-                  ) : null}
-                </section>
+                    ) : null
+                  }
+                >
+                  <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
+                    {shown.map((t) => card(t, id))}
+                  </ul>
+                {all.length > FIRST_SHOWN ? (
+                  <button
+                    type="button"
+                    aria-expanded={showAll}
+                    onClick={() => toggleShowAll(id)}
+                    className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                  >
+                    {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
+                  </button>
+                ) : null}
+                </PanelSection>
               );
             })}
           </section>
@@ -401,7 +394,7 @@ export function TeammatePanel({
             </div>
           </section>
         ) : null}
-        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} sessionId={sessionId} onOpen={onOpen} /> : null}
+        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
       </div>
     </aside>
   );
@@ -468,12 +461,15 @@ export function ResetButton({ name, onReset }: { name: string; onReset: () => Pr
   );
 }
 
-/** A card's time: an active task's clock on this attempt; an idle one's time since it last moved; an ended one's age, as its signal reads it. */
-function elapsedOf(task: CodingBoardTask, start: number | undefined, now: number, signal: ReturnType<typeof taskSignal>): string | undefined {
+/** A card's time: an active task's clock on this attempt, stopped while it waits on you; an idle one's time since it last moved; an ended one's age, as its signal reads it. */
+function elapsedOf(task: CodingBoardTask, now: number, signal: ReturnType<typeof taskSignal>): string | undefined {
   if (isIdle(task)) return task.updatedAt == null ? undefined : elapsedText(now - task.updatedAt);
   // A running task no run holds (parked, owing a turn) shows how long it has been idle, never a running clock.
   if (isActive(task) && signal?.kind === "idle") return signal.text;
-  if (isActive(task)) return start === undefined ? undefined : elapsedText(now - start);
+  if (isActive(task)) {
+    const ms = attemptRunningMs(task, now);
+    return ms === undefined ? undefined : elapsedText(ms);
+  }
   return signal?.kind === "ended" ? signal.text : undefined;
 }
 
@@ -545,3 +541,4 @@ export function codingSpendLine(tasks: readonly Pick<CodingBoardTask, "spend">[]
   const partial = spent.some((s) => s.unreported || s.inputTokens === null || s.outputTokens === null);
   return [tokenCount(tokens), charged.length === 0 ? null : costAmount(cost), partial ? "partial" : null].filter(Boolean).join(" · ");
 }
+

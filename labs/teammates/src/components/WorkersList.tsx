@@ -17,8 +17,9 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "./flow-state/connection-banner";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
-import { SidebarSections } from "./SidebarSections";
+import { SidebarSection } from "./SidebarSection";
 import { drawsLine } from "./lines";
+import { TeammatesLogo } from "./TeammatesLogo";
 
 /** The lines that count toward unread: every line the lab draws but your own. */
 export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) => line.kind !== "user" && drawsLine(line)).length;
@@ -37,8 +38,9 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * teammates with something for you, and *Notify me*, in the foot, adds a
  * desktop notification while the tab is in the background.
  *
- * Collapsible sections (`SidebarSections`) sit above the roster while the
- * sidebar is open. `collapsed` draws it as a rail: each teammate's icon with its badges, the
+ * While the sidebar is open, the teammates with no delegates of their own
+ * move out of the team list into a Delegates section you can fold away, drawn
+ * as the same entries (`groups`). `collapsed` draws it as a rail: each teammate's icon with its badges, the
  * hire button, and the toggle that opens it again. The rows stay mounted, so
  * the tab's title and the notifications keep counting. With `overlay` it
  * opens over the conversation instead of taking its width.
@@ -54,8 +56,7 @@ export function WorkersList({
   onHire,
   hiring,
   onHiring,
-  workspace,
-  delegates = [],
+  groups,
   choices,
   defaults,
   collapsed = false,
@@ -75,10 +76,8 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The working folder's name (and full path for its tooltip), shown under the app's name. */
-  workspace?: { name: string; path: string };
-  /** Teammates the lead hands work to, drawn under the working folder when the sidebar is open. */
-  delegates?: readonly RosterEntry[];
+  /** The teammates split for the sidebar: `delegates` in the Delegates section, `team` in the team list. Without it, everyone is in the team list. */
+  groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
   /** The lab's model: where the hire form's settings start. */
@@ -104,9 +103,12 @@ export function WorkersList({
   const waiting = Object.values(current).some((a) => a.alerts.some((alert) => !alert.key.startsWith("ended:")));
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
-  const list = (
-    <ul aria-label={teamName} className="flex flex-col gap-0.5">
-      {workers.map((w) => (
+  const { delegates, team } = groups ?? { delegates: [], team: workers };
+  // A folded Delegates section hides its entries' pills: its header carries one for them.
+  const delegateWaits = delegates.some((d) => current[d.id]?.alerts.some((alert) => !alert.key.startsWith("ended:")));
+  const list = (label: string, entries: readonly RosterEntry[]) => (
+    <ul aria-label={label} className="flex flex-col gap-0.5">
+      {entries.map((w) => (
         <li key={w.id}>
           <WorkerItem
             worker={w}
@@ -140,16 +142,14 @@ export function WorkersList({
         <div className={cn("flex items-center gap-2.5 pt-4 pb-3", collapsed ? "justify-center px-2" : "px-4")}>
           {collapsed ? null : (
             <>
-              <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-foreground text-base leading-none font-bold text-background">
-                T
-              </span>
+              <TeammatesLogo className="text-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-foreground">Teammates</span>
-                {workspace ? (
-                  <span className="block truncate font-mono text-xs text-text-3" title={workspace.path}>
-                    {workspace.name}
-                  </span>
-                ) : null}
+                {/* eslint-disable-next-line fsd/no-hardcoded-text-size -- a decorative tagline, hidden from assistive tech, sized to fit beside the header's buttons. */}
+                <span aria-hidden className="block truncate text-[11px] text-text-3">
+                  {/* eslint-disable-next-line fsd/no-hardcoded-text-size -- part of the same decorative tagline. */}
+                  <span className="text-[10px]">powered by</span> <span className="font-semibold text-text-2">Flow State</span>
+                </span>
               </span>
               <ThemeSwitch />
             </>
@@ -168,9 +168,14 @@ export function WorkersList({
           )}
         </div>
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
-          {collapsed ? null : <SidebarSections delegates={delegates} />}
-          {/* One list in both widths, so each teammate's entry keeps its place; folded, they stay mounted and the tab's title and the notifications keep counting. */}
-          {list}
+          {/* The same two lists in both widths, so each entry keeps its place; the rail drops only the section's header. */}
+          {/* Every entry stays mounted, on the rail and in a folded section, so the tab's title and the notifications keep counting. */}
+          {list(teamName, team)}
+          {delegates.length === 0 ? null : (
+            <SidebarSection sectionId="delegates" title="Delegates" testId="sidebar-delegates" panelId="sidebar-delegates-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
+              {list("Delegates", delegates)}
+            </SidebarSection>
+          )}
         </div>
         <div className={cn("flex flex-col gap-3 border-t border-border py-3 text-xs text-text-2", collapsed ? "items-center px-2" : "px-4")}>
           <button

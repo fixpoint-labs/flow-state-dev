@@ -140,7 +140,7 @@ export function elapsedText(ms: number): string {
   return hours < 24 ? durationText(ms) : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-/** It is still active and this attempt started more than {@link LONG_RUNNING_MS} before `now`. Active is `taskStatus`'s "running", which folds in queued and waiting-on-you, so a review left waiting a day is tagged too; an {@link isIdle} task is not active, so a pull request left open a day is not. */
+/** It is still active and this attempt started more than {@link LONG_RUNNING_MS} before `now`. Active is `taskStatus`'s "running", which folds in queued and waiting-on-you, so a review left waiting a day is tagged too (on purpose: the tag says it has waited long, while its clock stops at the hold, `attemptRunningMs`); an {@link isIdle} task is not active, so a pull request left open a day is not. */
 export function isLongRunning(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "run" | "startedAt">, now: number): boolean {
   const start = attemptStartedAt(task);
   return isActive(task) && start !== undefined && now - start > LONG_RUNNING_MS;
@@ -171,6 +171,13 @@ export function attemptDurationMs(task: Pick<CodingBoardTask, "status" | "run" |
   return end - start;
 }
 
+/** How long this active attempt has run: from its start to `now`, stopped where its open hold opened, so a task waiting on you doesn't count up. `undefined` with no start. */
+export function attemptRunningMs(task: Pick<CodingBoardTask, "asks" | "run" | "startedAt">, now: number): number | undefined {
+  const start = attemptStartedAt(task);
+  if (start === undefined) return undefined;
+  return Math.max(0, (holdOf(task)?.openedAt ?? now) - start);
+}
+
 /**
  * What a re-run sets over the task it copies: the worker it now goes to, and
  * its brief (read whole, `context`) with one line added naming the task it
@@ -191,5 +198,12 @@ export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | 
 export function inboxAnswerOf(answer: { text: string } | ReviewAnswer): InboxAnswer {
   if ("text" in answer) return { text: answer.text };
   if (answer.verdict === "revise") return { value: { verdict: "revise", words: answer.words } };
-  return { value: { verdict: "accepted", ...(answer.land === undefined ? {} : { land: answer.land }), ...(answer.words === undefined ? {} : { words: answer.words }) } };
+  return {
+    value: {
+      verdict: "accepted",
+      ...(answer.land === undefined ? {} : { land: answer.land }),
+      ...(answer.words === undefined ? {} : { words: answer.words }),
+      ...(answer.close === undefined ? {} : { close: answer.close }),
+    },
+  };
 }

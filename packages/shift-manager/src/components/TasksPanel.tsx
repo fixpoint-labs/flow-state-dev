@@ -1,8 +1,8 @@
-// FIX-1794 S11; FIX-2286; FIX-2429; FIX-2623.
+// FIX-1794 S11; FIX-2286; FIX-2429; FIX-2623; FIX-2946.
 /**
  * TASKS, at Shift Coordinator: the tasks the user's
- * conversation filed for its delegates, as the conversation's own
- * task-list view answers them (`lib/conversation-tasks.ts`), which stores
+ * conversation filed for its delegates, as the conversation board view
+ * answers them (`lib/conversation-tasks.ts`), which stores
  * nothing, so a look costs no request. Each conversation
  * keeps a board of its own, so this watches that one board and nothing else.
  *
@@ -43,7 +43,7 @@ export function TasksPanel({
   /** List only the active tasks, with the done and the errored each folded into a closed group. */
   activeOnly?: boolean;
 }) {
-  const { tasks, stale } = useConversationTasks(worker.kind, sessionId);
+  const { tasks, stale } = useConversationTasks(sessionId);
 
   if (sessionId === null || worker.kind === null) {
     return (
