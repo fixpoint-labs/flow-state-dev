@@ -112,7 +112,7 @@ describe("a task's rounds", () => {
 
   it("splits rounds at review stops, not at requests: two stops in one request are two rounds", () => {
     const own = ownItems(SESSION as unknown as OutputItem[], ["q_a"]);
-    const { items, earlier } = taskRounds(own, "result");
+    const { items, earlier } = taskRounds(own, "result", ROUND_TWO);
     expect(earlier.map((r) => [r.n, r.stop, r.review.answer])).toEqual([[1, "s1", ROUND_ONE]]);
     // Each round's report is left for its place: round 1's for its line, round 2's for the Result.
     expect(items.map((i) => i.id)).toEqual(["e1", "s1", "rv", "e2", "s2"]);
@@ -122,7 +122,15 @@ describe("a task's rounds", () => {
     const own = ownItems(SESSION as unknown as OutputItem[], ["q_b"]);
     expect(taskRounds(own, null).items.map((i) => i.id)).toEqual(["e3", "m3"]);
     const mid = [said("x1", "q_c", "Looking first."), tool("x2", "q_c")] as unknown as OutputItem[];
-    expect(taskRounds(mid, "result").items.map((i) => i.id)).toEqual(["x1", "x2"]);
+    expect(taskRounds(mid, "result", "Looking first.").items.map((i) => i.id)).toEqual(["x1", "x2"]);
+  });
+
+  it("keeps an ended task's last message among the steps when its stored answer is something else", () => {
+    // A worker's output can differ from its last message ("Done, see the summary" over a structured output):
+    // the Result shows the output, so the message stays in the steps rather than vanish from the popup.
+    const own = [said("y1", "q_d", "Done, see the summary.")] as unknown as OutputItem[];
+    expect(taskRounds(own, "result", "## Summary\nThree pull requests are ready.").items.map((i) => i.id)).toEqual(["y1"]);
+    expect(taskRounds(own, "result", "Done, see the summary.").items).toEqual([]);
   });
 });
 

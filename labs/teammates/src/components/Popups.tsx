@@ -4,7 +4,6 @@ import { conversationLines, useSessionFeed, type ItemLine } from "@flow-state-de
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
 import type { RosterEntry, WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
-import { suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
 import {
   useAppClient,
   usePullRequestLinks,
@@ -218,7 +217,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   // The task's own steps; the report shown on top, and each earlier round's, are left for their place (`useTaskWork`).
   const steps = work.lines;
   // The tasks before this one that ran in the same run session (a follow-up's), each one line opening its own popup.
-  const earlier = task?.run?.sessionId === undefined ? [] : (tasks ?? []).slice(0, tasks!.indexOf(task)).filter((t) => t.run?.sessionId === task.run!.sessionId);
+  // The board lists a conversation's tasks oldest first (`useTasks`), so the ones before it in the list came first.
+  const at = task === undefined ? -1 : (tasks?.indexOf(task) ?? -1);
+  const earlier = at <= 0 || task?.run?.sessionId === undefined ? [] : tasks!.slice(0, at).filter((t) => t.run?.sessionId === task.run!.sessionId);
   const to = task === undefined ? "" : workerOf(task);
   const coding = task !== undefined && isCoding(to);
   const line = task ? taskLine({ title: task.title, to }, coding, nameOf) : "Task";
@@ -281,8 +282,8 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   // A coding run's review leads the body; one it can't read leaves the foot with the hold's prompt.
   const review = task && waiting === "review" ? work.review : undefined;
   // The checks the harness ran on this run: its last review stop's, only when that stop is the current run's, so a retry
-  // never shows the last attempt's. The stop's hold id leads with its request (`suspensionHoldId`), so a prefix names the run.
-  const recordedChecks = task?.run?.requestId !== undefined && work.reviewStop?.startsWith(suspensionHoldId(task.run.requestId, "")) ? (work.review?.checks ?? null) : null;
+  // never shows the last attempt's: the request it stopped in is the run's.
+  const recordedChecks = task?.run?.requestId !== undefined && work.reviewRequest === task.run.requestId ? (work.review?.checks ?? null) : null;
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, including waits; the live line counts only its reply.

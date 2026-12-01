@@ -72,12 +72,12 @@ export function useTaskWork(task: CodingBoardTask | undefined) {
     const inFlight = running ? inFlightOf(stream.items as unknown as readonly OutputItem[], fed, requestId) : undefined;
     const steps = running ? plan?.rows.map(({ title, status }): PlanRowNow => ({ title, status })) : undefined;
     return {
-      ...taskFeed(ownItems(fed, requests.split(" ")), top, teammatesRenderers),
+      ...taskFeed(ownItems(fed, requests.split(" ")), top, task?.detail?.answer ?? null, teammatesRenderers),
       replyStartedAt: running ? stream.startedAt : undefined,
       working: { ...(inFlight === undefined ? {} : { inFlight }), ...(steps === undefined ? {} : { plan: steps }) },
       plan: flowKind === CODER_FLOW ? plan : undefined,
     };
-  }, [feed?.items, requests, top, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
+  }, [feed?.items, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
 }
 
 /**

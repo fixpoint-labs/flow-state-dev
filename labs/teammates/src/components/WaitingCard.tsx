@@ -12,13 +12,19 @@
  * answered.
  */
 import { useState, type ReactNode } from "react";
+import type { OutputItem } from "@flow-state-dev/core/items";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { useTaskActions, useTaskWork } from "../app";
+import { useSessionFeed } from "@flow-state-dev/react";
+import { useAppClient, useTaskActions } from "../app";
 import { REVIEW_HEADLINE } from "../lib/task";
+import { latestReview, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { CompactReport } from "./TaskReview";
+
+/** The one item type a card reads of a run session: its review stops. */
+const REVIEW_STOPS = ["suspension"];
 
 /** A button on the card. */
 const BUTTON =
@@ -89,10 +95,14 @@ export function WaitingCard({
 
 /**
  * A review's ask: the headline, then the run's report, compact, from the run's latest review stop. A hold
- * whose run has no review to read shows its prompt, whole.
+ * whose run has no review to read shows its prompt, whole. The card follows only its run's stops, not
+ * its whole feed (the popup's `useTaskWork`).
  */
 function NeedsYouReview({ task, prompt }: { task: CodingBoardTask; prompt: string }) {
-  const review = useTaskWork(task).review;
+  const { client } = useAppClient();
+  const stops = useSessionFeed(task.run?.sessionId ?? null, { client, itemTypes: REVIEW_STOPS });
+  const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
+  const review = latestReview(ownItems((stops?.items ?? []) as readonly OutputItem[], requests));
   return (
     <div data-hold-ask className="flex flex-col gap-2">
       <p data-hold-headline className="text-base font-medium text-foreground">

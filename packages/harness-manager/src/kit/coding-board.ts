@@ -30,7 +30,7 @@ import { defineView, handler } from "@flow-state-dev/core";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import { inboxItems, taskView, type InboxHold, type TaskViewStatus } from "@flow-state-dev/orchestration/inbox";
 import { listedTaskSchema, readable, taskListEntriesFor } from "@flow-state-dev/orchestration/internal";
-import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
+import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
   conversationLedgerAt,
@@ -217,8 +217,9 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
 
 /** The requests `task`'s runs were admitted under: its spend's, deduped, then its current run's when the spend has none of it yet. */
 function requestsOf(task: Task | undefined): string[] {
-  const spent = (task?.spend as { requests?: Array<{ requestId?: unknown }> } | null | undefined)?.requests ?? [];
-  const ids = spent.flatMap((entry) => (typeof entry.requestId === "string" ? [entry.requestId] : []));
+  // A spend that doesn't parse names no requests: the current run's still does.
+  const spent = taskSpendSchema.safeParse(task?.spend ?? {});
+  const ids = spent.success ? spent.data.requests.map((entry) => entry.requestId) : [];
   const current = task?.run?.requestId;
   return [...new Set(current === undefined ? ids : [...ids, current])];
 }
