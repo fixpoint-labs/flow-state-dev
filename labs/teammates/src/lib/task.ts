@@ -111,6 +111,9 @@ export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefine
 /** When this attempt's run started: its run link's start, else the task's own (a retry keeps its first start). */
 export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt">): number | undefined => task.run?.startedAt ?? task.startedAt;
 
+/** Where an active attempt's clock stops: when its open hold opened, so a task waiting on you shows how long it ran before it asked and doesn't count up; else `now`. */
+export const attemptClockEnd = (task: Pick<CodingBoardTask, "asks">, now: number): number => holdOf(task)?.openedAt ?? now;
+
 /**
  * Whether a run is on it now: it is running and holds a lease that hasn't
  * lapsed (the board's rule, `leaseLapsed`: lapsed at its deadline). A task kept

@@ -165,7 +165,7 @@ const STATE_LABEL: Record<ReportCheckState, string> = {
 };
 
 /** One check: its mark, what was checked and found, how it ended, its output, and in full its next step. */
-function CheckLineView({ line, density, onRequestFix }: { line: ReportCheckLine; density: RunReportDensity; onRequestFix?: (line: ReportCheckLine) => void }) {
+export function CheckLineView({ line, density, onRequestFix }: { line: ReportCheckLine; density: RunReportDensity; onRequestFix?: (line: ReportCheckLine) => void }) {
   const good = line.state === "passed";
   const bad = line.state === "failed";
   const gap = line.state === "not done";

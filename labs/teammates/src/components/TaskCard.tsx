@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { attemptStartedAt, harnessOf, isActive, modelOf, taskStatus, workerOf } from "../lib/task";
+import { attemptClockEnd, attemptStartedAt, harnessOf, isActive, modelOf, taskStatus, workerOf } from "../lib/task";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import { Spend } from "./flow-state/spend";
@@ -72,8 +72,8 @@ export const TaskCard = memo(function TaskCard({
   const status = taskStatus(task);
   const active = isActive(task);
   const started = attemptStartedAt(task);
-  // Only an active task counts up; an idle one says what it waits on, an ended one how it ended.
-  const since = active && typeof started === "number" ? sinceShort(Date.now() - started) : undefined;
+  // Only an active task counts up, and not while it waits on you; an idle one says what it waits on, an ended one how it ended.
+  const since = active && typeof started === "number" ? sinceShort(attemptClockEnd(task, Date.now()) - started) : undefined;
   // A coding task leads with its title (the tile says it is code); a teammate's says what was asked of whom.
   const title = coding ? task.title : line;
   return (
