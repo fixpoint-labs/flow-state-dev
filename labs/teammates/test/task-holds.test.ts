@@ -29,4 +29,8 @@ describe("an accept carries its note to the run", () => {
   it("sends a bare accept as before", () => {
     expect(inboxAnswerOf({ verdict: "accepted" })).toEqual({ value: { verdict: "accepted" } });
   });
+
+  it("sends Close task now on an accept", () => {
+    expect(inboxAnswerOf({ verdict: "accepted", close: true })).toEqual({ value: { verdict: "accepted", close: true } });
+  });
 });
