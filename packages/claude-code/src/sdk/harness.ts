@@ -101,6 +101,6 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
     readiness: (check) => checkClaudeCodeReadiness({ env: env(), ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CLAUDE_CODE_PASS,
     usage: (read) => readClaudeCodeUsage({ env: env(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),
-    models: () => listClaudeCodeModels({ env: env() }),
+    models: (list) => listClaudeCodeModels({ env: env(), ...(list?.signal === undefined ? {} : { signal: list.signal }) }),
   };
 }

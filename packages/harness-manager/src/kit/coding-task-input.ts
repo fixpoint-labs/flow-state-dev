@@ -38,9 +38,8 @@ import { taskInputSchema, type TaskInputRecord, type TaskInputSchema } from "@fl
 import { stampMatches } from "@flow-state-dev/workforce/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { harnessModelSchema, type HarnessModel } from "@flow-state-dev/core/harness";
+import { harnessModelLabel, harnessModelSchema, type HarnessModel } from "@flow-state-dev/core/harness";
 import { deepEqual } from "@flow-state-dev/core/helpers";
-import { modelName } from "./model-check";
 import { z } from "zod";
 import { HARNESS_FEATURE_KEY, harnessFeatureSchema } from "../manager";
 import { isTrackerIssue, TRACKER_ISSUE_REFUSED } from "../issue-spec";
@@ -75,10 +74,8 @@ export const codingTaskInputSchema = z
       .optional()
       .describe("The tracker issue the task works on, such as ENG-142. A mode that needs one refuses a task without it."),
     harness: z.string().optional().describe("Written by the server."),
-    model: z
-      .union([z.string(), z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() }).strict()])
-      .optional()
-      .describe("Written by the server."),
+    // The shared schema: its JSON Schema, and so the stamp's fingerprint, is the inline union's it replaced.
+    model: harnessModelSchema.optional().describe("Written by the server."),
     plan: z.boolean().optional().describe("Written by the server."),
   })
   .passthrough();
@@ -292,7 +289,7 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
     const pinned = lock[field];
     const asked = resolved[field];
     if (pinned === undefined || deepEqual(pinned, asked)) continue;
-    const named = (value: string | HarnessModel | undefined) => (value === undefined ? "none" : modelName(value));
+    const named = (value: string | HarnessModel | undefined) => (value === undefined ? "none" : harnessModelLabel(value));
     return {
       code: `${field}_locked`,
       text:

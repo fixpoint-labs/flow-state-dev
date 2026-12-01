@@ -22,4 +22,9 @@ describe("codexHarness", () => {
     expect(block.config.name).toBe("codex");
     expect(harness.pass).toContain("CODEX_API_KEY");
   });
+
+  // FIX-2878. The block refuses `model` beside `thread.model`; a fed model must not trip that.
+  it("builds a block fed a model when its options name a thread model", () => {
+    expect(() => codexHarness({ thread: { model: "gpt-6" } }).agent({ ...feeds, model: () => "gpt-6-luna" } as never)).not.toThrow();
+  });
 });

@@ -581,6 +581,13 @@ export function harnessModelId(model: HarnessModel | null | undefined): string |
   return typeof model === "string" ? model : model.id;
 }
 
+/** A {@link HarnessModel} as a user reads it: its id, then its params (`grok-5 (effort high)`). */
+export function harnessModelLabel(model: HarnessModel): string {
+  if (typeof model === "string") return model;
+  const params = Object.entries(model.params ?? {});
+  return params.length === 0 ? model.id : `${model.id} (${params.map(([name, value]) => `${name} ${String(value)}`).join(", ")})`;
+}
+
 /** What a {@link HarnessModel} is checked against wherever one is stored. */
 export const harnessModelSchema: z.ZodType<HarnessModel, z.ZodTypeDef, unknown> = z.union([
   z.string(),

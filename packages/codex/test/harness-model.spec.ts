@@ -32,6 +32,25 @@ describe("codexHarness and the model feed", () => {
     expect(await resolved(seen.options[0]!)).toBe("gpt-6-luna");
   });
 
+  // `codexAgent` refuses `model` beside `thread.model`, so a fed resolver beside a thread model would
+  // fail every run of the documented `codexHarness({ thread: { model } })` setup.
+  it("runs the fed model over a thread model, handing the block one model setting", async () => {
+    codexHarness({ thread: { model: "gpt-6" } }).agent({ ...feeds, model: () => "gpt-6-luna" });
+    expect(seen.options[0]!.thread?.model).toBeUndefined();
+    expect(await resolved(seen.options[0]!)).toBe("gpt-6-luna");
+  });
+
+  it("runs the thread model when the feed names none", async () => {
+    const harness = codexHarness({ thread: { model: "gpt-6" } });
+    harness.agent({ ...feeds, model: () => undefined });
+    expect(seen.options[0]!.thread?.model).toBeUndefined();
+    expect(await resolved(seen.options[0]!)).toBe("gpt-6");
+    // With no feed, the thread options go as they came.
+    harness.agent(feeds);
+    expect(seen.options[1]!.thread?.model).toBe("gpt-6");
+    expect(harness.defaultModel).toBe("gpt-6");
+  });
+
   it("runs its own option when the runner feeds no model, and says which it is", async () => {
     const harness = codexHarness({ model: "gpt-6" });
     harness.agent({ ...feeds, model: () => undefined });

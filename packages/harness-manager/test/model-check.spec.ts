@@ -25,4 +25,16 @@ describe("the first claim's model check", () => {
     stop.abort(new Error("stopped"));
     await expect(checked).rejects.toThrow("stopped");
   });
+
+  // A list that ignores the signal (a CLI with no way to stop it) must not hold a stopped claim for
+  // the whole listing timeout.
+  it("rejects at once for a claim stopped during a list that never answers, whatever the list does with the signal", async () => {
+    const stop = new AbortController();
+    const hanging = harness(() => new Promise(() => undefined));
+    const started = Date.now();
+    const checked = checkTaskModel(hanging, "gpt-7", stop.signal);
+    setTimeout(() => stop.abort(new Error("stopped")), 20);
+    await expect(checked).rejects.toThrow("stopped");
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });

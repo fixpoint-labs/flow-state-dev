@@ -19,6 +19,7 @@ export {
   HARNESS_ACCESS_LEVELS,
   harnessFailureKind,
   harnessModelId,
+  harnessModelLabel,
   harnessModelSchema,
   harnessRunEnvelopeSchema,
   harnessRunHandleSchema,

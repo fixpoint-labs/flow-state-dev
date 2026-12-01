@@ -33,6 +33,25 @@ describe("cursorHarness and the model feed", () => {
     expect(await resolved(seen.options[0]!)).toEqual({ id: "grok-5", params: [{ id: "effort", value: "high" }] });
   });
 
+  // `cursorAgent` refuses `model` beside `agent.model` or `send.model`, and the harness always hands
+  // it a `model`: a model named in either bag must move into it, or every run fails to build.
+  it.each(["agent", "send"] as const)("runs the fed model over a model named in `%s`, handing the block one model setting", async (bag) => {
+    cursorHarness({ [bag]: { model: { id: "composer-2" } } }).agent({ ...feeds, model: () => "grok-5" });
+    expect(seen.options[0]![bag]?.model).toBeUndefined();
+    expect(await resolved(seen.options[0]!)).toBe("grok-5");
+  });
+
+  it.each(["agent", "send"] as const)("runs the model named in `%s` when the feed names none, and says which it is", async (bag) => {
+    const harness = cursorHarness({ [bag]: { model: { id: "composer-2" } } });
+    harness.agent({ ...feeds, model: () => undefined });
+    harness.agent(feeds);
+    for (const built of seen.options) {
+      expect(built[bag]?.model).toBeUndefined();
+      expect(await resolved(built)).toEqual({ id: "composer-2" });
+    }
+    expect(harness.defaultModel).toBe("composer-2");
+  });
+
   it("runs its own option when the runner feeds no model, and says which it is", async () => {
     const harness = cursorHarness({ model: { id: "grok-5", params: [{ id: "effort", value: "low" }] } });
     harness.agent({ ...feeds, model: () => undefined });

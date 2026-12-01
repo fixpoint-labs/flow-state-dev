@@ -20,6 +20,9 @@ export interface ListClaudeCodeModelsOptions {
   timeoutMs?: number;
   /** How the SDK module is loaded. A seam for tests; the default imports the installed SDK. */
   importSdk?: ClaudeCodeSdkImporter;
+  // FIX-2878.
+  /** Stops the list: Claude Code is closed and the list is `failed`, without waiting out `timeoutMs`. */
+  signal?: AbortSignal;
 }
 
 /** A row of the SDK's `supportedModels()`, as far as this reads it. */
@@ -50,10 +53,11 @@ export async function listClaudeCodeModels(options: ListClaudeCodeModelsOptions)
   // `FSD_CLAUDE_CODE_AUTH` applies, so the list is the one a run would see.
   const env = await applyClaudeCodeAuthPreference(options.env, options.importSdk === undefined ? {} : { importSdk: options.importSdk });
   const asked = await runIdleQuery<ModelQuery, SdkModelEntry[]>(
-    { env, timeoutMs, importSdk: options.importSdk },
+    { env, timeoutMs, importSdk: options.importSdk, ...(options.signal === undefined ? {} : { signal: options.signal }) },
     (handle) => handle.supportedModels(),
   );
   if (asked.status === "sdk-missing") return { status: "failed", reason: asked.reason };
+  if (asked.status === "timeout" && options.signal?.aborted === true) return { status: "failed", reason: "The model list was stopped before Claude Code answered" };
   if (asked.status === "timeout") return { status: "failed", reason: `Claude Code did not list its models within ${timeoutMs} ms` };
   if (asked.status === "error") return { status: "failed", reason: `Claude Code could not be asked for its models: ${asked.reason}` };
   const models = toModels(Array.isArray(asked.value) ? asked.value : []);

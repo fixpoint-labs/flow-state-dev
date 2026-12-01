@@ -55,7 +55,17 @@ export type CursorHarnessOptions = Omit<CursorAgentOptions, "cwd" | "resume" | "
  * @param options The Cursor block's options. Its environment is always Cursor's own.
  */
 export function cursorHarness(options: CursorHarnessOptions = {}): Harness {
-  const { access: own, extraEnv, ...agentOptions } = options;
+  const { access: own, extraEnv, ...given } = options;
+  // The block takes one model setting and the harness always names `model`, so a model named in
+  // `agent` or `send` moves into it: `model`, then `agent.model`, then `send.model`.
+  const { model: agentModel, ...agentBag } = given.agent ?? {};
+  const { model: sendModel, ...sendBag } = given.send ?? {};
+  const agentOptions = {
+    ...given,
+    model: given.model ?? agentModel ?? sendModel,
+    ...(given.agent === undefined ? {} : { agent: agentBag }),
+    ...(given.send === undefined ? {} : { send: sendBag }),
+  };
   const env = () => ({ ...harnessEnv({ pass: CURSOR_PASS }), ...extraEnv });
   // FIX-2878: what a run fed no model runs: the options' model, else Cursor's own pick.
   const ownModel = agentOptions.model ?? "default";

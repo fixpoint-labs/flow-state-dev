@@ -50,17 +50,22 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
     label: "Codex",
     ...(own === undefined ? {} : { access: own }),
     ...(defaultModel === undefined || defaultModel === "" ? {} : { defaultModel }),
-    agent: (feeds) =>
-      codexAgent({
+    agent: (feeds) => {
+      // FIX-2878: the fed model (a task's frozen one) runs in place of the options'; with none fed, they
+      // stand as given. The block takes one model setting, so with a feed `thread.model` moves into the
+      // resolver as its last fallback: the fed model, then `model`, then `thread.model`.
+      const fed = feeds.model;
+      const { model: threadModel, ...threadRest } = agentOptions.thread ?? {};
+      return codexAgent({
         name: "codex",
         ...agentOptions,
-        thread: { sandboxMode: "workspace-write", ...agentOptions.thread },
+        thread: { sandboxMode: "workspace-write", ...(fed === undefined ? agentOptions.thread : threadRest) },
         client: { ...agentOptions.client, env: env() },
-        // FIX-2878: the fed model (a task's frozen one) runs in place of the options'; with none fed, they stand.
-        ...(feeds.model === undefined
+        ...(fed === undefined
           ? {}
           : {
-              model: async (ctx) => harnessModelId(await feeds.model!(ctx)) ?? (typeof ownModel === "function" ? await ownModel(ctx) : ownModel),
+              model: async (ctx) =>
+                harnessModelId(await fed(ctx)) ?? (typeof ownModel === "function" ? await ownModel(ctx) : ownModel) ?? threadModel,
             }),
         cwd: feeds.cwd,
         resume: feeds.resume,
@@ -73,7 +78,8 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
           : feeds.access === undefined
             ? {}
             : { access: feeds.access }),
-      }),
+      });
+    },
     readiness: (check) => checkCodexReadiness({ env: env(), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CODEX_PASS,
     usage: (read) => readCodexUsage({ env: env(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),

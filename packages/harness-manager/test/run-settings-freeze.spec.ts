@@ -214,6 +214,31 @@ describe("a coding task's run settings", () => {
     expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna", "gpt-6-luna"]);
   });
 
+  // A harness that can't name its default up front (Claude Code, a Codex built with no model) still
+  // freezes a concrete model: the one its list marks as the default at the first claim. Freezing
+  // null would run whatever the vendor's default is at each attempt.
+  it("freeze the default the harness's list marks when it declares none, and keep it after that default moves", async () => {
+    const listing = (id: string): Partial<Harness> => ({
+      models: async () => ({ status: "models", models: [{ id, label: id, isDefault: true }, { id: "gpt-old", label: "old", isDefault: false }] }),
+    });
+    const before = await boot({}, false, { codex: listing("gpt-6-luna") });
+    const done = await before.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(before.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna"]);
+    const [[, record]] = await before.records(done.id);
+    expect(record!.state).toMatchObject({ frozenModel: "gpt-6-luna", frozenModelRefusal: null });
+    const entries = await before.stores.resourceState.getByPrefix("user", before.userKey, "tasks/");
+    const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
+    const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
+    await before.stores.resourceState.set("user", before.userKey, key, { ...rest, status: "pending" } as never, "any");
+    // The vendor's default moves on.
+    await before.state.dispose();
+    const app = await boot({}, false, { codex: listing("gpt-7") }, before.again);
+    await app.fileAndSettle("Which rows does the nightly export read?");
+    expect((await app.ended(done.id)).status).toBe("completed");
+    expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
+  });
+
   it("keep a task claimed again on the model its first claim froze, though the harness's default changed and the task's model went", async () => {
     const before = await boot({}, false, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await before.fileAndSettle();
