@@ -79,6 +79,7 @@
  * changed and does not change with the scope: a copy, never a source.
  */
 import { defineResourceCollection } from "@flow-state-dev/core";
+import { harnessModelSchema } from "@flow-state-dev/core/harness";
 import { readCommitted, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import { commandCheckResultSchema } from "./command-check";
@@ -346,10 +347,18 @@ export const runRecordStateSchema = z.object({
    * fresh session (D2).
    */
   frozenHarness: z.string().nullable().default(null),
-  frozenModel: z.union([z.string(), z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() })]).nullable().default(null),
+  frozenModel: harnessModelSchema.nullable().default(null),
   frozenPlan: z.boolean().nullable().default(null),
   frozenReview: z.boolean().nullable().default(null),
   frozenMode: z.string().nullable().default(null),
+  // FIX-2878.
+  /**
+   * Why the first claim refused the model the task carried (one its harness
+   * doesn't list, or a list that failed), naming it: the run froze the
+   * harness's default instead. `null` when nothing was refused, and on a row
+   * stored before the check.
+   */
+  frozenModelRefusal: z.string().nullable().default(null),
   // BP-030.
   /**
    * The follow-up chain the task that last opened the record is of: its root's
@@ -758,6 +767,7 @@ export async function openRunRecord(
             frozenPlan: opened.frozen.plan,
             frozenReview: opened.frozen.review,
             frozenMode: opened.frozen.mode,
+            frozenModelRefusal: opened.frozen.modelRefused ?? null,
           }),
       chainRoot: opened.chain?.root ?? null,
       chainRootIncarnationId: opened.chain?.rootIncarnationId ?? null,
@@ -800,10 +810,13 @@ export function runChainOf(task: {
 /** The run settings a task's first claim freezes on its run record. */
 export const frozenRunSettingsSchema = z.object({
   harness: z.string(),
-  model: z.union([z.string(), z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() })]).nullable(),
+  model: harnessModelSchema.nullable(),
   plan: z.boolean().nullable(),
   review: z.boolean(),
   mode: z.string(),
+  // FIX-2878.
+  /** Why the claim refused the task's own model, naming it, when it froze the harness's default instead. */
+  modelRefused: z.string().nullable().optional(),
 });
 
 /** What {@link frozenRunSettingsSchema} holds. */
@@ -849,6 +862,7 @@ export function frozenRunSettingsOf(
     plan: record.frozenPlan ?? null,
     review: record.frozenReview === true,
     mode: record.frozenMode,
+    modelRefused: record.frozenModelRefusal ?? null,
   };
 }
 

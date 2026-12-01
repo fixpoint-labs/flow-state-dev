@@ -27,6 +27,7 @@ export function codingBoardTask(patch: Partial<CodingBoardTask> = {}): CodingBoa
     attempts: 1,
     asks: [],
     harness: null,
+    modelRefused: null,
     review: null,
     landed: null,
     error: null,

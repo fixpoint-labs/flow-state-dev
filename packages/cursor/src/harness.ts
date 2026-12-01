@@ -10,11 +10,28 @@
  * (`cursorCreateOptionsFor`). With `access`, the value's own level, every run
  * is narrowed to at most it.
  */
-import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
+import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess, type HarnessModel } from "@flow-state-dev/core/harness";
 import { cursorAgent, type CursorAgentOptions } from "./agent";
 import { CURSOR_PASS } from "./env-pass";
 import { listCursorModels } from "./model-list";
 import { checkCursorReadiness } from "./sign-in";
+import type { CursorModelSelection } from "./types";
+
+// FIX-2878.
+/** A model as Cursor takes it: a selection's params as Cursor's `{ id, value }` pairs. */
+function cursorSelection(model: HarnessModel): string | CursorModelSelection {
+  if (typeof model === "string") return model;
+  const params = Object.entries(model.params ?? {}).map(([id, value]) => ({ id, value: String(value) }));
+  return params.length === 0 ? { id: model.id } : { id: model.id, params };
+}
+
+/** A model Cursor takes, as a harness value names it: its params as one record. */
+function harnessModelOf(selection: string | CursorModelSelection): HarnessModel {
+  if (typeof selection === "string" || selection.params === undefined || selection.params.length === 0) {
+    return typeof selection === "string" ? selection : selection.id;
+  }
+  return { id: selection.id, params: Object.fromEntries(selection.params.map((param) => [param.id, param.value])) };
+}
 
 /** What `cursorHarness` takes: the Cursor block's options, less what each run feeds it. */
 export type CursorHarnessOptions = Omit<CursorAgentOptions, "cwd" | "resume" | "onSession" | "onSteerable" | "onActivity" | "onEvent" | "access"> & {
@@ -40,15 +57,26 @@ export type CursorHarnessOptions = Omit<CursorAgentOptions, "cwd" | "resume" | "
 export function cursorHarness(options: CursorHarnessOptions = {}): Harness {
   const { access: own, extraEnv, ...agentOptions } = options;
   const env = () => ({ ...harnessEnv({ pass: CURSOR_PASS }), ...extraEnv });
+  // FIX-2878: what a run fed no model runs: the options' model, else Cursor's own pick.
+  const ownModel = agentOptions.model ?? "default";
   return {
     id: "cursor",
     label: "Cursor",
     ...(own === undefined ? {} : { access: own }),
+    ...(typeof ownModel === "function" ? {} : { defaultModel: harnessModelOf(ownModel) }),
     agent: (feeds) =>
       cursorAgent({
         name: "cursor",
-        model: "default",
         ...agentOptions,
+        // The fed model (a task's frozen one) runs in place of the options'; with none fed, they stand.
+        model:
+          feeds.model === undefined
+            ? ownModel
+            : async (ctx) => {
+                const fed = await feeds.model!(ctx);
+                if (fed !== undefined) return cursorSelection(fed);
+                return typeof ownModel === "function" ? ownModel(ctx) : ownModel;
+              },
         agent: { mode: "agent", ...agentOptions.agent, local: { sandboxOptions: { enabled: false }, ...agentOptions.agent?.local } },
         env: env(),
         cwd: feeds.cwd,

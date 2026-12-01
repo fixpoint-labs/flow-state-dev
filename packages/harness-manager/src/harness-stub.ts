@@ -32,6 +32,7 @@ import type {
   HarnessBlock,
   HarnessCallbackContext,
   HarnessFeeds,
+  HarnessModel,
   HarnessRunOutcome,
   HarnessRunStatus,
 } from "@flow-state-dev/core/harness";
@@ -53,6 +54,9 @@ export interface StubRun {
   // FIX-2900.
   /** What the runner's `access` feed answered, or `undefined` when it handed none. */
   access?: HarnessAccess;
+  // FIX-2878.
+  /** What the runner's `model` feed answered, or `undefined` when it handed none or it named none. */
+  model?: HarnessModel;
 }
 
 /**
@@ -208,7 +212,7 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
   return {
     runs,
     toolCalls,
-    slot: ({ cwd, resume, onSession, mcpTools, onToolApproval, onEvent, access }) => {
+    slot: ({ cwd, resume, onSession, mcpTools, onToolApproval, onEvent, access, model }) => {
       const block = handler({
         name: "harness-stub",
         inputSchema: harnessRunInputSchema,
@@ -219,12 +223,14 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
           sessions += 1;
           const session = `sess_stub_${sessions}`;
           const runAccess = await access?.(ctx);
+          const runModel = await model?.(ctx);
           const run: StubRun = {
             prompt: input.prompt,
             cwd: await cwd(ctx),
             resume: await resume(ctx),
             session,
             ...(runAccess !== undefined ? { access: runAccess } : {}),
+            ...(runModel !== undefined ? { model: runModel } : {}),
           };
           // A read-only run changes nothing: no scripted call, no work in the checkout.
           const readOnly = runAccess === "read-only" && enforcesAccess.includes("read-only");

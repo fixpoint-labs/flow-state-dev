@@ -9,7 +9,7 @@
  * `seed` does not interrogate a row it finds at its id. A third goal that needs
  * any of those should say so here rather than copy this host as if it had them.
  */
-import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { harnessModelId, type HarnessCallbackContext, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import { claudeCodeAgent } from "@flow-state-dev/claude-code";
 import { z } from "zod";
@@ -151,10 +151,12 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     runTimeoutMs,
     // The feeds are spread, so a feed the manager adds (onUsage was the last)
     // reaches the harness without an edit here.
-    harness: slot ?? ((feeds) =>
+    harness: slot ?? (({ model, ...feeds }) =>
       claudeCodeAgent({
         ...(agent ?? {}),
         ...feeds,
+        // The task's frozen model, as the id Claude Code takes.
+        ...(model === undefined ? {} : { model: async (ctx: HarnessCallbackContext) => harnessModelId(await model(ctx)) }),
         detached: true,
         recordWork: true,
       })),

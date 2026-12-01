@@ -27,7 +27,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { harnessEnv } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId } from "@flow-state-dev/core/harness";
 import {
   CURSOR_PASS,
   checkCursorReadiness,
@@ -107,7 +107,7 @@ export function cursorBlockOptions(feeds: HarnessFeeds, seams: CursorSeams = {})
     onSteerable: feeds.onSteerable,
     // Each event the run sends keeps a working turn from being stopped as silent.
     ...(feeds.onEvent !== undefined ? { onEvent: feeds.onEvent } : {}),
-    model: async (ctx) => cursorModelSelection(await feeds.model?.(ctx)),
+    model: async (ctx) => cursorModelSelection(harnessModelId(await feeds.model?.(ctx))),
     // Declares no plan record, so goal leg **p** can be seen to fail.
     recordPlan: goalControl() !== "no-record",
     // Records no pull request in the turn, so goal leg **r1** can be seen to fail.

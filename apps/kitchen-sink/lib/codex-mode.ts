@@ -43,7 +43,7 @@
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { delimiter } from "node:path";
-import { harnessEnv } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId } from "@flow-state-dev/core/harness";
 import {
   CODEX_PASS,
   CodexAgentAbortedError,
@@ -229,7 +229,7 @@ export function codexBlockOptions(feeds: HarnessFeeds, seams: CodexSeams = {}): 
     ...(feeds.onEvent !== undefined ? { onEvent: feeds.onEvent } : {}),
     // A session stored before models could be picked names none; it runs
     // Codex's own default, never the model your Codex settings name.
-    model: async (ctx) => (await feeds.model?.(ctx)) ?? (await codexDefaultModel(seams)),
+    model: async (ctx) => harnessModelId(await feeds.model?.(ctx)) ?? (await codexDefaultModel(seams)),
     // The place's level (`full`: Kitchen Sink confines no run), mapped by the Codex package alone.
     access: feeds.access,
     resolveCodexClient: seams.resolveCodexClient ?? (codexIsScripted() ? scriptedCodex() : codexClient()),

@@ -78,6 +78,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
+import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
 import { frozenRunSettingsOf, readModeRunRecord, RUNS, runChainOf, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runBoardSegment, runIssueSegment, sameSegment, taskIssueSegment } from "../workspace";
@@ -433,7 +434,9 @@ export function coderWorkerFlow(
       const owned = (workerId: string) => installation.standardWorker(workerId) === undefined;
       const declaration = codingTaskInput({
         modes: resolved,
-        ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }),
+        ...(options.defaultHarness === undefined
+          ? {}
+          : { defaultHarness: options.defaultHarness, defaultModel: () => harnesses[options.defaultHarness!]!.defaultModel }),
         harnesses: ids,
         ...(options.project === true ? { project: true } : {}),
         owned,
@@ -538,7 +541,8 @@ export function coderWorkerFlow(
       // FIX-2878 D1.
       /**
        * The run settings a task runs with when its run record froze none: its own (the filler's),
-       * then its worker's `harness:`, then the kit's default. The review mode is the worker's, with
+       * then its worker's `harness:`, then the kit's default. The model is the task's own, then that
+       * harness's `defaultModel` (`null` when it declares none). The review mode is the worker's, with
        * the kit's `review` a floor: a worker can turn it on, never off, so a worker anyone can hire
        * never settles a change no user saw.
        */
@@ -549,11 +553,21 @@ export function coderWorkerFlow(
         }
         return {
           harness,
-          model: (input.model as FrozenRunSettings["model"] | undefined) ?? null,
+          model: (input.model as FrozenRunSettings["model"] | undefined) ?? harnesses[harness]?.defaultModel ?? null,
           plan: (input.plan as boolean | undefined) ?? null,
           review: options.review === true || worker.config.review === true,
           mode: modeOfTask(input, resolved),
         };
+      };
+      /**
+       * A first claim's settings with their model checked once against what the harness lists: a
+       * model it can't run is refused by name, and the harness's default frozen in its place.
+       */
+      const checkedSettings = async (settings: FrozenRunSettings, signal?: AbortSignal): Promise<FrozenRunSettings> => {
+        const harness = harnesses[settings.harness];
+        if (harness === undefined) return settings;
+        const checked = await checkTaskModel(harness, settings.model, signal);
+        return { ...settings, model: checked.model, modelRefused: checked.refused };
       };
       const frozenFor = (
         ctx: Ctx,
@@ -607,7 +621,7 @@ export function coderWorkerFlow(
               const missing = await refusal(chosen.id);
               if (missing !== undefined) throw new Error(missing);
             }
-            noteRunSettings((ctx as { session: object }).session, { harness: chosen.id });
+            noteRunSettings((ctx as { session: object }).session, { harness: chosen.id, ...(settings.model === null ? {} : { model: settings.model }) });
             return pick(chosen);
           },
         });
@@ -645,13 +659,13 @@ export function coderWorkerFlow(
                     stamped,
                   );
             const worker = await installation.resolveWorker(ctx, CODER_FLOW);
-            const runSettings = frozen ?? resolveSettings(input, worker);
+            const runSettings = frozen ?? (await checkedSettings(resolveSettings(input, worker), (ctx as Ctx).signal));
             const runs = { ...input, mode: runSettings.mode };
             // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
             const problem = modeProblem(runs, resolved);
             if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
             // And the worker's lock, read as this claim resolves the worker, against the settings the run takes.
-            const locked = taskLockProblem(worker, { ...runs, harness: runSettings.harness }, { modes: resolved, harnesses: ids, owned, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
+            const locked = taskLockProblem(worker, { ...runs, harness: runSettings.harness, model: runSettings.model ?? undefined }, { modes: resolved, harnesses: ids, owned, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
             if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
             return { ...task, input: runs, runSettings };
           },

@@ -3,7 +3,8 @@
  * A conversation's coding board as a user view on the harness kit's own
  * `harnesses` flow: the board's task-list rows, each with its title and the
  * state the user sees it in (orchestration's `taskView`, read with its asks),
- * what holds it for the user and where each answer goes, the harness it runs through, how its
+ * what holds it for the user and where each answer goes, the harness it runs through, the model
+ * its first claim refused (when it ran its harness's default instead), how its
  * review ended, where its work landed, why it failed, and the numbers of the
  * pull requests it waits on.
  *
@@ -67,6 +68,9 @@ const codingTaskSchema = listedTaskSchema.extend({
   asks: z.array(z.custom<InboxHold>((value) => typeof value === "object" && value !== null)),
   /** The harness it runs through: its run's, else its worker's `harness:` setting. `null` for a plain worker's task. */
   harness: z.string().nullable(),
+  // FIX-2878.
+  /** Why its first claim refused the model it carried, naming it, when the run took its harness's default instead; `null` otherwise. */
+  modelRefused: z.string().nullable(),
   /** How a coding run's review ended: `accepted`, `deadline` (nobody answered); `null` when none was asked or it isn't done. */
   review: z.enum(["accepted", "deadline"]).nullable(),
   /** Where an accepted run's work went, once it landed. */
@@ -140,9 +144,9 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
         // follow-up's chain's, which it continues), then the harness the server filled on it, which its
         // first claim runs (FIX-2878), and only one that carries none takes its worker's setting.
-        const harnessOf = async (entry: (typeof listed)[number], task: Task): Promise<string | null> => {
+        // Beside it, the model refusal its run froze (FIX-2878), whatever reported the harness.
+        const runOf = async (entry: (typeof listed)[number], task: Task): Promise<{ harness: string | null; modelRefused: string | null }> => {
           const reported = entry.spend?.harness;
-          if (typeof reported === "string") return reported;
           const stamped = isCheckedCodingTask(task);
           const worker = roster.find((entry) => entry.id === task.assignee && !entry.standard) ?? roster.find((entry) => entry.id === task.assignee);
           // A coding task, stamped or stored before the stamp, read as its claim reads it.
@@ -153,21 +157,22 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
               (read) => read.frozen,
               () => undefined,
             );
-            if (frozen !== undefined) return frozen.harness;
+            if (frozen !== undefined) return { harness: typeof reported === "string" ? reported : frozen.harness, modelRefused: frozen.modelRefused ?? null };
           }
+          if (typeof reported === "string") return { harness: reported, modelRefused: null };
           const filled = (task.input as { harness?: unknown } | undefined)?.harness;
-          if (stamped && typeof filled === "string") return filled;
-          if (worker === undefined || worker.flow !== CODER_FLOW) return null;
+          if (stamped && typeof filled === "string") return { harness: filled, modelRefused: null };
+          if (worker === undefined || worker.flow !== CODER_FLOW) return { harness: null, modelRefused: null };
           const setting = worker.settings.harness;
-          return typeof setting === "string" ? setting : (defaultHarness ?? null);
+          return { harness: typeof setting === "string" ? setting : (defaultHarness ?? null), modelRefused: null };
         };
-        const harnesses = await Promise.all(listed.map((entry) => {
+        const runs = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
-          return task === undefined ? null : harnessOf(entry, task);
+          return task === undefined ? { harness: null, modelRefused: null } : runOf(entry, task);
         }));
         return listed.map((entry, at) => {
           const task = full.get(entry.id);
-          const harness = harnesses[at]!;
+          const { harness, modelRefused } = runs[at]!;
           const output = (task?.output ?? {}) as Record<string, unknown>;
           const review = harness !== null && entry.status === "completed" && (output.review === "accepted" || output.review === "deadline") ? output.review : null;
           const wait = task === undefined ? null : pullRequestWait(task);
@@ -180,6 +185,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             state: seen.state,
             asks: held,
             harness,
+            modelRefused,
             review,
             landed: landedOf(output.landed) ?? null,
             error: (entry.status === "errored" || entry.status === "cancelled") && typeof task?.error === "string" ? task.error : null,

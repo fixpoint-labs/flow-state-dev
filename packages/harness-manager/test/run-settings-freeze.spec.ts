@@ -50,23 +50,33 @@ type Stored = { id: string; status: string; error?: string; input?: Record<strin
  * An app on two scripted harnesses, `codex` the kit's default, whose one coder's own `harness:` is
  * `cursor`: Lead files to it.
  */
-async function boot(stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOptions } = {}, kitModeOnly = false) {
-  const root = mkdtempSync(join(tmpdir(), "fsd-run-settings-"));
-  dirs.push(root);
+async function boot(
+  stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOptions } = {},
+  kitModeOnly = false,
+  models: { codex?: Partial<Harness> } = {},
+  /** The app started again over an earlier one's stores, folders and conversation, as after a redeploy. */
+  restart?: { root: string; primary: ReturnType<typeof inMemoryStores>; conversation: string },
+) {
+  const root = restart?.root ?? mkdtempSync(join(tmpdir(), "fsd-run-settings-"));
   const repo = join(root, "repo");
-  mkdirSync(repo);
-  seedRepo(repo);
   const directory = join(root, "team");
-  for (const [file, body] of Object.entries({
-    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
-    "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
-  })) {
-    mkdirSync(join(directory, file, ".."), { recursive: true });
-    writeFileSync(join(directory, file), body);
+  if (restart === undefined) {
+    dirs.push(root);
+    mkdirSync(repo);
+    seedRepo(repo);
+    for (const [file, body] of Object.entries({
+      "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
+      "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
+    })) {
+      mkdirSync(join(directory, file, ".."), { recursive: true });
+      writeFileSync(join(directory, file), body);
+    }
   }
+  const primary = restart?.primary ?? inMemoryStores();
   const codex = harnessStub(stubs.codex);
   const cursor = harnessStub(stubs.cursor);
-  const harness = (id: string, stub: typeof codex): Harness => ({ id, label: id, agent: stub.slot, readiness: async () => ({ ready: true }), pass: [] });
+  const harness = (id: string, stub: typeof codex, extra: Partial<Harness> = {}): Harness =>
+    Object.assign(extra, { id, label: id, agent: stub.slot, readiness: async () => ({ ready: true as const }), pass: [] });
   const state = createFlowState({
     kits: [
       harnesses({
@@ -83,8 +93,8 @@ async function boot(stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOpt
       }),
       workforce({ directory }),
     ],
-    fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor", cursor)] },
-    stores: { default: { primary: inMemoryStores() } },
+    fill: { [harnesses.slots.harnesses]: [harness("codex", codex, models.codex), harness("cursor", cursor)] },
+    stores: { default: { primary } },
   });
   states.push(state);
   await state.ready();
@@ -97,9 +107,12 @@ async function boot(stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOpt
     );
     return { status: res.status, body: (await res.json()) as any };
   };
-  const created = await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const conversation = created.body.session.id as string;
+  const conversation = await (async () => {
+    if (restart !== undefined) return restart.conversation;
+    const created = await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    return created.body.session.id as string;
+  })();
   const settle = async (requestId: string) => {
     for (let n = 0; n < 500 && (await stores.request.get(requestId))?.status === "in_progress"; n++) await new Promise((r) => setTimeout(r, 10));
     return stores.request.get(requestId);
@@ -136,6 +149,31 @@ async function boot(stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOpt
     }
     return stored;
   };
+  /** File a held no-pick task to core.coder, so nothing runs until the check releases it; answers its id. */
+  const fileHeld = async (goal: string) => {
+    const sent = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal, assignee: "core.coder", held: true } });
+    const filed = (await settle(sent.body.request.id))?.result?.output as { ok: boolean; taskId: string };
+    expect(filed, JSON.stringify(filed)).toMatchObject({ ok: true });
+    return filed.taskId;
+  };
+  /** Release a held task with its stored input changed, as a row its filler wrote other values on; the next filing's pass claims it. */
+  const releaseWith = async (taskId: string, input: (stored: Record<string, unknown>) => Record<string, unknown>) => {
+    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === taskId)!;
+    const state = entry.state as Stored;
+    await stores.resourceState.set("user", userKey, key, { ...state, status: "pending", input: input(state.input ?? {}) } as never, "any");
+  };
+  /** Wait for a task to end. */
+  const ended = async (taskId: string) => {
+    let stored = await task(taskId);
+    for (let n = 0; n < 500 && !FINISHED.includes(stored.status); n++) {
+      await new Promise((r) => setTimeout(r, 20));
+      stored = await task(taskId);
+    }
+    return stored;
+  };
+  /** The conversation's coding board, as a screen reads it. */
+  const codingBoard = async () => (await post(["harnesses", "views", "codingBoard"], { userId: "alice", input: { sessionId: conversation } })).body.output as any[];
   /** A line typed in the run's own session, through its door. */
   const say = async (sessionId: string, message: string) => {
     const sent = await post(["coder", sessionId, "actions", "respond"], { userId: "alice", input: { message } });
@@ -143,7 +181,7 @@ async function boot(stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOpt
     const done = await settle(sent.body.request.id);
     return { error: done?.result?.error === undefined ? undefined : JSON.stringify(done.result.error), status: done?.status };
   };
-  return { codex, cursor, fileAndSettle, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, stores };
+  return { codex, cursor, fileAndSettle, fileHeld, releaseWith, ended, codingBoard, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, stores, again: { root, primary, conversation }, state };
 }
 
 describe("a coding task's run settings", () => {
@@ -155,6 +193,120 @@ describe("a coding task's run settings", () => {
     expect(app.cursor.runs).toHaveLength(0);
     const [[, record]] = await app.records(done.id);
     expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenModel: null, frozenPlan: null, frozenReview: false, frozenMode: "answer", source: null });
+  });
+
+  // FIX-2878. Without a frozen model a task runs whatever its harness was built with, so a model
+  // named once (by a user, or by the run that filed it) never reaches the run.
+  it("freeze the default harness's default model on a no-pick filing, and feed it to the run", async () => {
+    const app = await boot({}, false, { codex: { defaultModel: "gpt-6-luna" } });
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.input).toMatchObject({ harness: "codex", model: "gpt-6-luna" });
+    expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna"]);
+    const [[, record]] = await app.records(done.id);
+    expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenModel: "gpt-6-luna" });
+  });
+
+  it("talk to a finished run on the model its first claim froze", async () => {
+    const app = await boot({}, false, { codex: { defaultModel: "gpt-6-luna" } });
+    const done = await app.fileAndSettle();
+    expect((await app.say(done.run!.sessionId!, "And the deleted rows?")).error).toBeUndefined();
+    expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna", "gpt-6-luna"]);
+  });
+
+  it("keep a task claimed again on the model its first claim froze, though the harness's default changed and the task's model went", async () => {
+    const before = await boot({}, false, { codex: { defaultModel: "gpt-6-luna" } });
+    const done = await before.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    // The task is to run again, and its stored model is gone: only the freeze holds it.
+    const entries = await before.stores.resourceState.getByPrefix("user", before.userKey, "tasks/");
+    const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
+    const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
+    const { model: _model, ...input } = (rest.input ?? {}) as Record<string, unknown>;
+    await before.stores.resourceState.set("user", before.userKey, key, { ...rest, input, status: "pending" } as never, "any");
+    // The app is redeployed with another default model.
+    await before.state.dispose();
+    const app = await boot({}, false, { codex: { defaultModel: "gpt-7" } }, before.again);
+    // Another filing runs the board's pass, which claims the task again.
+    await app.fileAndSettle("Which rows does the nightly export read?");
+    let again = await app.task(done.id);
+    for (let n = 0; n < 500 && !FINISHED.includes(again.status); n++) {
+      await new Promise((r) => setTimeout(r, 20));
+      again = await app.task(done.id);
+    }
+    expect(again.status, JSON.stringify(again)).toBe("completed");
+    // The task runs again on its frozen model; the one filed after the change runs the new default.
+    expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
+  });
+
+  // FIX-2878. A model the harness can't run would fail the run at its vendor, or run something
+  // else untold: the claim runs the harness's default instead, and says which model it refused and why.
+  describe("a model its harness doesn't list", () => {
+    const listing = (ids: string[]): Partial<Harness> => ({
+      defaultModel: "gpt-6-luna",
+      models: async () => ({ status: "models", models: ids.map((id) => ({ id, label: id, isDefault: id === "gpt-6-luna" })) }),
+    });
+
+    it("runs the harness's default, and the run record and the coding board say which model was refused", async () => {
+      const app = await boot({}, false, { codex: listing(["gpt-6-luna", "gpt-7"]) });
+      const held = await app.fileHeld("Skip archived rows");
+      await app.releaseWith(held, (input) => ({ ...input, model: "gpt-gone" }));
+      await app.fileAndSettle("Which rows does the nightly export read?");
+      const done = await app.ended(held);
+      expect(done.status, JSON.stringify(done)).toBe("completed");
+      expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna", "gpt-6-luna"]);
+      const [[, record]] = await app.records(held);
+      expect(record!.state).toMatchObject({ frozenModel: "gpt-6-luna" });
+      expect((record!.state as { frozenModelRefusal?: string }).frozenModelRefusal).toMatch(/gpt-gone/);
+      const shown = (await app.codingBoard()).find((entry: { id: string }) => entry.id === held);
+      expect(shown.modelRefused).toMatch(/gpt-gone/);
+    });
+
+    it("runs a model it lists as named, refusing nothing", async () => {
+      const app = await boot({}, false, { codex: listing(["gpt-6-luna", "gpt-7"]) });
+      const held = await app.fileHeld("Skip archived rows");
+      await app.releaseWith(held, (input) => ({ ...input, model: "gpt-7" }));
+      await app.fileAndSettle("Which rows does the nightly export read?");
+      expect((await app.ended(held)).status).toBe("completed");
+      expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
+      const [[, record]] = await app.records(held);
+      expect(record!.state).toMatchObject({ frozenModel: "gpt-7", frozenModelRefusal: null });
+    });
+
+    it("runs the default when the harness can't list its models, naming the reason", async () => {
+      const app = await boot({}, false, { codex: { defaultModel: "gpt-6-luna", models: async () => ({ status: "failed", reason: "no answer in time" }) } });
+      const held = await app.fileHeld("Skip archived rows");
+      await app.releaseWith(held, (input) => ({ ...input, model: "gpt-7" }));
+      await app.fileAndSettle("Which rows does the nightly export read?");
+      expect((await app.ended(held)).status).toBe("completed");
+      expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna", "gpt-6-luna"]);
+      const [[, record]] = await app.records(held);
+      expect((record!.state as { frozenModelRefusal?: string }).frozenModelRefusal).toMatch(/gpt-7.*no answer in time/);
+    });
+
+    it("tells two variants of one model apart by their params", async () => {
+      const app = await boot({}, false, {
+        codex: {
+          defaultModel: "grok-5",
+          models: async () => ({
+            status: "models",
+            models: [{ id: "grok-5", label: "Grok 5", isDefault: false, variants: [{ params: [{ id: "effort", value: "high" }], label: "high", isDefault: true }] } as never],
+          }),
+        },
+      });
+      const listed = await app.fileHeld("Skip archived rows");
+      const unlisted = await app.fileHeld("Skip deleted rows");
+      await app.releaseWith(listed, (input) => ({ ...input, model: { id: "grok-5", params: { effort: "high" } } }));
+      await app.releaseWith(unlisted, (input) => ({ ...input, model: { id: "grok-5", params: { effort: "low" } } }));
+      await app.fileAndSettle("Which rows does the nightly export read?");
+      await app.ended(listed);
+      await app.ended(unlisted);
+      const [[, ran]] = await app.records(listed);
+      expect(ran!.state).toMatchObject({ frozenModel: { id: "grok-5", params: { effort: "high" } }, frozenModelRefusal: null });
+      const [[, refused]] = await app.records(unlisted);
+      expect(refused!.state).toMatchObject({ frozenModel: "grok-5" });
+      expect((refused!.state as { frozenModelRefusal?: string }).frozenModelRefusal).toMatch(/grok-5.*low/);
+    });
   });
 
   it("keep a retry on what the first claim froze, whatever the task's input says by then", async () => {

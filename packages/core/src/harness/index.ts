@@ -18,6 +18,8 @@
 export {
   HARNESS_ACCESS_LEVELS,
   harnessFailureKind,
+  harnessModelId,
+  harnessModelSchema,
   harnessRunEnvelopeSchema,
   harnessRunHandleSchema,
   harnessRunInputSchema,
@@ -39,6 +41,7 @@ export type {
   HarnessCostBasis,
   HarnessFailureKind,
   HarnessFeeds,
+  HarnessModel,
   HarnessModelInfo,
   HarnessModelList,
   HarnessReadiness,

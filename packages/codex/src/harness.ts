@@ -8,7 +8,7 @@
  * run fed one works in that level's sandbox (`codexAccessOptions`). With
  * `access`, the value's own level, every run is narrowed to at most it.
  */
-import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
 import { checkCodexReadiness } from "./account-probe";
 import { codexAgent, type CodexAgentOptions } from "./agent";
 import { CODEX_PASS } from "./env-pass";
@@ -42,16 +42,26 @@ const READINESS_TIMEOUT_MS = 30_000;
 export function codexHarness(options: CodexHarnessOptions = {}): Harness {
   const { access: own, extraEnv, ...agentOptions } = options;
   const env = () => ({ ...harnessEnv({ pass: CODEX_PASS }), ...extraEnv });
+  // FIX-2878: the model a run fed none runs, when the options name one outright.
+  const ownModel = agentOptions.model;
+  const defaultModel = typeof ownModel === "string" && ownModel !== "" ? ownModel : agentOptions.thread?.model;
   return {
     id: "codex",
     label: "Codex",
     ...(own === undefined ? {} : { access: own }),
+    ...(defaultModel === undefined || defaultModel === "" ? {} : { defaultModel }),
     agent: (feeds) =>
       codexAgent({
         name: "codex",
         ...agentOptions,
         thread: { sandboxMode: "workspace-write", ...agentOptions.thread },
         client: { ...agentOptions.client, env: env() },
+        // FIX-2878: the fed model (a task's frozen one) runs in place of the options'; with none fed, they stand.
+        ...(feeds.model === undefined
+          ? {}
+          : {
+              model: async (ctx) => harnessModelId(await feeds.model!(ctx)) ?? (typeof ownModel === "function" ? await ownModel(ctx) : ownModel),
+            }),
         cwd: feeds.cwd,
         resume: feeds.resume,
         onSession: feeds.onSession,

@@ -282,7 +282,7 @@ function placeholderOf(item: DataItem, value: Partial<FiledTaskValue>, harness: 
   if (task === undefined || task.harness !== (harness ?? null)) {
     const title = value.title ?? "";
     // Pending with nothing open: the view says `queued` for such a row.
-    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "pending", state: "queued", attempts: 0, asks: [], harness: harness ?? null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null };
+    task = { id: value.taskId ?? "", goal: title, title, assignee: value.assignee ?? "", status: "pending", state: "queued", attempts: 0, asks: [], harness: harness ?? null, modelRefused: null, review: null, landed: null, error: null, pullRequests: [], runFlow: null, detail: null };
     placeholders.set(item, task);
   }
   return task;
