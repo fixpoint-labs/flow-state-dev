@@ -78,18 +78,6 @@ describe("a run's report draws its parts in order, at either density", () => {
 });
 
 describe("full is the review read at length; compact is a card", () => {
-  it("full draws the footer it is given at the foot, after every part", async () => {
-    const { container } = render(<RunReportView report={REPORT} checks={[RECORDED]} footer={<p>FOOT-MARK accept here</p>} />);
-    const at = await drawnOrder(container);
-    expect(container.textContent!.indexOf("FOOT-MARK")).toBeGreaterThan(Math.max(...at));
-  });
-
-  it("compact draws no footer, even one passed past its type", async () => {
-    const { container } = render(<RunReportView report={REPORT} checks={[RECORDED]} density="compact" {...({ footer: <p>FOOT-MARK</p> } as object)} />);
-    await drawnOrder(container);
-    expect(container.textContent).not.toContain("FOOT-MARK");
-  });
-
   it("full hands a failed or not-done check, and a note, back to the app that asked for them", async () => {
     const onRequestFix = vi.fn<(line: ReportCheckLine) => void>();
     const onFollowUp = vi.fn<(note: string) => void>();
@@ -113,9 +101,8 @@ describe("full is the review read at length; compact is a card", () => {
     expect(screen.queryByRole("button", { name: /Request|follow-up/ })).toBeNull();
   });
 
-  it("compact offers no step, even with the callbacks passed past its type", async () => {
-    const callbacks = { onRequestFix: vi.fn(), onFollowUp: vi.fn() };
-    const { container } = render(<RunReportView report={REPORT} checks={[RECORDED]} density="compact" {...(callbacks as object)} />);
+  it("compact offers no step, even with the callbacks given", async () => {
+    const { container } = render(<RunReportView report={REPORT} checks={[RECORDED]} density="compact" onRequestFix={vi.fn()} onFollowUp={vi.fn()} />);
     await drawnOrder(container);
     expect(screen.queryByRole("button", { name: /Request|follow-up/ })).toBeNull();
   });

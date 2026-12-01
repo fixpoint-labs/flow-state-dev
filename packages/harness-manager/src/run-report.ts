@@ -12,9 +12,9 @@
  * The reader is tolerant of what a run writes around the report: prose
  * before it is the report's `lead`, and any other section (a "Next steps")
  * is kept in order as `extra`, so a card drawing the report drops nothing.
- * {@link reportStart} finds where the report begins, and {@link keepReport}
- * cuts a long message so that it survives; all three read lines through one
- * scanner, so they agree on which report counts.
+ * {@link keepReport} cuts a long message so that its report survives; the
+ * cut and the reader find the report through one scanner, so they agree on
+ * which report counts.
  *
  * A report is still Markdown a person can read whole: an app that draws the
  * answer as it is loses nothing. Browser-safe: it imports nothing.
@@ -152,32 +152,28 @@ function reportLines(message: string): ReportLine[] {
 }
 
 /**
- * Where the report starts among `lines`: walking back from the end, each of
- * the brief's sections once, until one repeats or What changed (its first) is
- * reached. A section named earlier in the message (a plan's "Checks") is
- * not the report. `-1` when there is none.
+ * Where the report starts among `lines`, as an offset; `-1` when there is
+ * none. The report is the brief's sections at the message's end, in any
+ * order: walking back from the end, each section once, while they stay
+ * together (only text and sub-headings between them). A repeated section, or
+ * a `#`/`##` heading of another name between two of them, ends the walk, so a
+ * section named earlier in the message (a plan's "Checks") is not the report.
  */
 function startOf(lines: readonly ReportLine[]): number {
   const seen = new Set<Section>();
   let start = -1;
   for (let i = lines.length - 1; i >= 0; i--) {
-    const section = lines[i]!.heading?.section;
-    if (section == null) continue;
-    if (seen.has(section)) break;
-    seen.add(section);
+    const heading = lines[i]!.heading;
+    if (heading === null) continue;
+    if (heading.section === null) {
+      if (start >= 0 && heading.level <= 2) break;
+      continue;
+    }
+    if (seen.has(heading.section)) break;
+    seen.add(heading.section);
     start = lines[i]!.at;
-    if (section === "changed") break;
   }
   return start;
-}
-
-/**
- * Where the report begins in a message: the offset of its first heading, the
- * report being the brief's sections at the message's end, outside code
- * blocks. `-1` when it has none.
- */
-export function reportStart(message: string): number {
-  return startOf(reportLines(message));
 }
 
 // FIX-3019.
@@ -186,7 +182,7 @@ const OMITTED = "\n\n*(The middle of this message was left out to fit.)*\n\n";
 
 /**
  * A message cut to `max` characters so that its report survives: whole up to
- * `max`. A longer one keeps its report (see {@link reportStart}) whole when it
+ * `max`. A longer one keeps its report (the brief's sections at its end) whole when it
  * fits, and as much of the head as fits before it, in whole lines and outside
  * a code block, joined by one line saying the middle was left out. A message
  * with no report keeps its head; a report too long on its own keeps its start.
@@ -211,7 +207,7 @@ export function keepReport(message: string, max: number): string {
 
 /**
  * A run's answer read as its report: the sections under the brief's headings
- * at its end ({@link reportStart}, the same report a cut keeps), the prose
+ * at its end (the same report {@link keepReport} keeps), the prose
  * before everything (`lead`) and any other section (`extra`), a section the
  * brief names that comes before the report included. `null` when the answer
  * has none of the brief's headings, so a caller shows the answer whole. A

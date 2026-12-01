@@ -51,6 +51,13 @@ describe("keepReport", () => {
     expect(whole.extra[0]).toMatchObject({ heading: "Checks", text: expect.stringMatching(/^I'll run the tests first\./) });
   });
 
+  it("keeps checks written before What changed, the report being every section at the end", () => {
+    const report = "## Checks\n- passed: pnpm test\n\n## What changed\nRenamed.\n\n## Worth knowing\n- A note.";
+    const answer = keepReport(`I renamed the flag.\n\n${notes(12_000)}\n${report}`, MAX);
+    expect(answer.endsWith(report)).toBe(true);
+    expect(runReport(answer)?.checks).toEqual([{ status: "passed", text: "pnpm test" }]);
+  });
+
   it("never ends the head inside a code block, which would hide the report's headings", () => {
     const message = `I renamed the flag.\n\n\`\`\`\n${notes(12_000)}\n\`\`\`\n\n${REPORT}`;
     const answer = keepReport(message, MAX);
