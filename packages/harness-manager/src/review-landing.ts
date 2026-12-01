@@ -97,21 +97,31 @@ export function reviewLandingCheck(options: ReviewLandingCheckOptions): PollTick
       const prefix = `${REVIEWS_OPEN}/`;
       for (const entry of await open.list()) {
         const topic = entry.path.startsWith(prefix) ? entry.path.slice(prefix.length) : entry.path;
-        const review = openReviewSchema.parse(entry.state);
-        const event = { event: WORK_LANDED_EVENT, key: topic };
-        const board = await options.ledgers(review.collectionId, ctx, review.partition ?? undefined);
-        const task = board === undefined ? undefined : await readCommittedTask(board, review.taskId);
-        const waits =
-          task !== undefined &&
-          openHolds(task)
-            .filter(isSuspensionHold)
-            .some((hold) => (hold.source.closedBy ?? []).some((by) => by.event === event.event && by.key === event.key));
-        if (!waits) {
-          await open.delete(topic).catch(() => undefined);
-          continue;
+        // Each review on its own: one that can't be read never keeps the rest from their check.
+        try {
+          const parsed = openReviewSchema.safeParse(entry.state);
+          if (!parsed.success) {
+            await open.delete(topic).catch(() => undefined);
+            continue;
+          }
+          const review = parsed.data;
+          const event = { event: WORK_LANDED_EVENT, key: topic };
+          const board = await options.ledgers(review.collectionId, ctx, review.partition ?? undefined);
+          const task = board === undefined ? undefined : await readCommittedTask(board, review.taskId);
+          const waits =
+            task !== undefined &&
+            openHolds(task)
+              .filter(isSuspensionHold)
+              .some((hold) => (hold.source.closedBy ?? []).some((by) => by.event === event.event && by.key === event.key));
+          if (!waits) {
+            await open.delete(topic).catch(() => undefined);
+            continue;
+          }
+          if ((await workOnBase(options.workspace, review.cwd, review.baseRef)) === null) continue;
+          await releaseUserStop(ctx, task!, event);
+        } catch (error) {
+          console.warn(`[harness-manager] review-landing: review "${topic}" skipped: ${error instanceof Error ? error.message : String(error)}`);
         }
-        if ((await workOnBase(options.workspace, review.cwd, review.baseRef)) === null) continue;
-        await releaseUserStop(ctx, task!, event);
       }
     },
   };

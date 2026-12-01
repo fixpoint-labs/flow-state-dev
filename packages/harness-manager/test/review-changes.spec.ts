@@ -22,7 +22,7 @@ import {
   harnessRunHandleSchema,
   harnessRunInputSchema,
 } from "@flow-state-dev/core/harness";
-import type { BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction, type StoreAdapter } from "@flow-state-dev/engine";
 import {
@@ -47,7 +47,7 @@ import {
 import { harnessTaskId } from "../src/workspace";
 import { RunFileNotChanged } from "@flow-state-dev/workspace";
 import { reviewDetail } from "../src/browser";
-import { reviewLandingCheck } from "../src/review-landing";
+import { REVIEWS_OPEN, reviewLandingCheck, type OpenReview } from "../src/review-landing";
 import { seedRepo } from "./fixtures";
 import { CONVERSATIONS, claimHost, cleanUpHosts, mergeTeammateWork } from "./claim-host";
 
@@ -282,19 +282,25 @@ function host(options: {
         return workspace.baseTip!(target);
       },
     },
-    ledgers: async (ledgerId, ctx) =>
-      getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: ledgerId, collection: resolveResourceCollection(ctx, ledgerId)! }),
+    ledgers: async (ledgerId, ctx) => {
+      // A ledger the host can't read fails the read, as a store error would.
+      if (ledgerId !== BOARD_ID) throw new Error(`no ledger ${ledgerId}`);
+      return getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: ledgerId, collection: resolveResourceCollection(ctx, ledgerId)! });
+    },
   });
   const check = handler({
     name: "review-landing-check",
-    inputSchema: z.object({}),
-    outputSchema: z.object({ baseTips: z.number() }),
+    inputSchema: z.object({ unreadable: z.string().optional() }),
+    outputSchema: z.object({ baseTips: z.number(), open: z.array(z.string()) }),
     uses: [board.capability],
     resources: landingCheck.resources as never,
-    execute: async (_input, ctx) => {
+    execute: async (input, ctx) => {
+      const open = (ctx.resources as Record<string, ResourceCollectionRef<OpenReview>>)[REVIEWS_OPEN]!;
+      // An open review on a ledger the check can't read, beside the real one.
+      if (input.unreadable !== undefined) await open.upsert(input.unreadable, { taskId: "elsewhere", collectionId: "unreadable-ledger", cwd: "/nowhere" });
       const before = baseTips;
       await landingCheck.run(ctx as never);
-      return { baseTips: baseTips - before };
+      return { baseTips: baseTips - before, open: (await open.list()).map((entry) => entry.path) };
     },
   });
   // What the run changed, read from its session as a review screen reads it (FIX-2384).
@@ -1406,10 +1412,28 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.until(h.waiting, "the review");
       const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
-      expect((await h.act("check")).output).toEqual({ baseTips: 1 });
+      expect((await h.act("check")).output).toMatchObject({ baseTips: 1 });
       const done = await h.until((t) => t.status === "completed", "the review to settle on the landed work", 20_000);
       expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
       expect(h.seen).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("still settles a landed review when the check of another open review beside it fails", async () => {
+    const h = host({ script: ["commits"], upstream: true });
+    try {
+      await h.start();
+      await h.until(h.waiting, "the review");
+      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
+      git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
+      const result = await h.act("check", { unreadable: "0-unreadable" });
+      expect(result.error).toBeUndefined();
+      const checked = result.output as { baseTips: number; open: string[] };
+      expect(checked.baseTips).toBe(1);
+      const done = await h.until((t) => t.status === "completed", "the review to settle past the unreadable one", 20_000);
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
     } finally {
       await h.dispose();
     }
@@ -1421,7 +1445,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.start();
       const held = await h.until(h.waiting, "the review");
       // The base was read, and the review not ended: the same card still waits.
-      expect((await h.act("check")).output).toEqual({ baseTips: 1 });
+      expect((await h.act("check")).output).toMatchObject({ baseTips: 1 });
       await new Promise((resolve) => setTimeout(resolve, 500));
       const after = await h.until(() => true, "the task");
       expect(after.status).toBe("in_progress");
@@ -1440,7 +1464,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.until((t) => t.status === "completed", "the review answered");
       const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
-      expect((await h.act("check")).output).toEqual({ baseTips: 0 });
+      expect((await h.act("check")).output).toMatchObject({ baseTips: 0 });
     } finally {
       await h.dispose();
     }
