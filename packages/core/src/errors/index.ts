@@ -28,4 +28,4 @@ export {
   SuspensionTimeoutError
 } from "./suspension-error";
 export { resolveAllowedActions } from "./resolve-allowed-actions";
-export type { SuspendOptions } from "./suspension-error";
+export type { SuspendOptions, SuspensionReleaser } from "./suspension-error";

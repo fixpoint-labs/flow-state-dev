@@ -40,13 +40,13 @@ import type { TraceNode } from "../../lib/trace-tree";
 
 type ItemDetailProps = {
   /**
-   * The active tab opens a selected block's detail under its own row (the
-   * Trace tab), so the rail leaves block selections to it and shows only items.
+   * The active tab opens a selected block's or item's detail under its own
+   * row (the Trace tab), so the rail leaves the selection to it.
    */
-  blockDetailInline?: boolean;
+  detailInline?: boolean;
 };
 
-export function ItemDetail({ blockDetailInline = false }: ItemDetailProps = {}) {
+export function ItemDetail({ detailInline = false }: ItemDetailProps = {}) {
   const { selection, selectedItem, selectedStateSnapshots, selectedBlockNode } = useSelection();
 
   if (selection === null) {
@@ -56,9 +56,11 @@ export function ItemDetail({ blockDetailInline = false }: ItemDetailProps = {}) 
   }
 
   if (selection.kind === "block") {
-    if (blockDetailInline || !selectedBlockNode) return null;
+    if (detailInline || !selectedBlockNode) return null;
     return <BlockNodeDetail node={selectedBlockNode} />;
   }
+
+  if (detailInline) return null;
 
   if (selectedItem) {
     return <ItemDetailContent item={selectedItem} stateSnapshots={selectedStateSnapshots} />;
@@ -423,7 +425,12 @@ function DebugPayloadSection({ payload }: { payload: BlockDebugPayload }) {
   );
 }
 
-function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem; stateSnapshots: import("../../lib/trace-tree").StateSnapshot[] | null }) {
+/**
+ * An item's detail: type-specific body, copy button, provenance. The Trace tab
+ * renders it under the item's row; the rail renders it for an item selected
+ * from another tab.
+ */
+export function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem; stateSnapshots: import("../../lib/trace-tree").StateSnapshot[] | null }) {
   const handleCopy = () => {
     void navigator.clipboard.writeText(JSON.stringify(item, null, 2));
   };

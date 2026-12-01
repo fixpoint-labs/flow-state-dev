@@ -47,6 +47,7 @@ import {
   OBSERVED_PULL_REQUESTS,
   observedPullRequestsCollection,
   followRecordedPullRequests,
+  PULL_REQUEST_EVENT,
   pullRequestKey,
   pullRequestRecordedOf,
   pullRequestRefFromUrl,
@@ -155,12 +156,12 @@ import {
   pullRequestsVerdict,
   pullRequestWaitPrompt,
   readPullRequestStates,
+  sessionPullRequestsToFollow,
   taskPullRequests,
   waitedPullRequests,
   type PullRequestRead,
   type TaskPullRequest,
 } from "./await-pull-requests";
-import { PULL_REQUEST_EVENT } from "./pull-request-wait";
 import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
@@ -1541,6 +1542,14 @@ function onPullRequestLine(open: ExistingPullRequest): string {
 function openPullRequestOf(open: ExistingPullRequest | null): ReviewPullRequest | null {
   const ref = open === null ? null : pullRequestRefFromUrl(open.url);
   return ref === null ? null : { number: ref.number, url: ref.url };
+}
+
+// FIX-3008.
+/** The pull request a review names, as a task pull request: what its stop is ended by, and what that end reads. */
+function reviewedPullRequest(open: ExistingPullRequest | null): TaskPullRequest | null {
+  const link = open === null ? null : pullRequestRefFromUrl(open.url);
+  if (link === null) return null;
+  return { key: pullRequestKey(link), host: link.host, repository: `${link.owner}/${link.name}`, number: link.number, url: link.url, title: null };
 }
 
 // FIX-2920.
@@ -3009,6 +3018,37 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }
   };
 
+  // FIX-3008.
+  /**
+   * Follow the session's recorded pull requests again, for this run's task:
+   * a follow is bound to the task that made it, so it ended with that task, and
+   * the record hands a pull request to the follower only the first time it is
+   * seen. A follow-up task in the same session would otherwise run, and wait
+   * on its review, deaf to its pull request's reviews, CI and merge. Each follow
+   * is one subscription per session and thread, so following again rebinds it
+   * here rather than adding one. A follow that fails is a status note, never a
+   * failed run.
+   */
+  const refollowSessionPullRequests = async (ctx: ManagerContext): Promise<void> => {
+    if (onPullRequestRecorded === undefined) return;
+    let prs: Awaited<ReturnType<typeof sessionPullRequestsToFollow>>;
+    try {
+      prs = await sessionPullRequestsToFollow(ctx);
+    } catch {
+      return;
+    }
+    const run = followingRun(ctx);
+    for (const pr of prs) {
+      try {
+        await onPullRequestRecorded(ctx, pr, run);
+      } catch (error) {
+        ctx.emit.status(`The pull request ${pr.url} is not being followed: ${error instanceof Error ? error.message : String(error)}`, {
+          transient: false,
+        });
+      }
+    }
+  };
+
   const prepare = handler({
     name: "harness-manager-prepare",
     inputSchema: taskWorkerInputSchema,
@@ -3043,6 +3083,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // the ORDER is the manager's: a fold whose order depends on where a phase
       // happens to sort is a prompt that changes between replays.
       const answers = answeredQuestions(await committedRow(ctx));
+      await refollowSessionPullRequests(ctx);
 
       const run: PromptRunContext = {
         epic: state.epic!,
@@ -4387,6 +4428,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const pullRequestOffered = () => workPullRequest === null || ((onPullRequest ?? named)?.url === workPullRequest.url && workOpen());
       // A local merge only while no pull request holds the work: it would land the work beside that one.
       const mergeOffered = () => (onPullRequest ?? named) === null && !workOpen();
+      // FIX-3008: whether an end of the review already read its pull request still open.
+      let releasedOpen = false;
       for (let round = 0; ; round++) {
         let answer: HarnessReviewAnswer;
         if (again !== null) {
@@ -4394,9 +4437,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           again = null;
         } else {
         let asked: Awaited<ReturnType<BlockContext["suspendForUser"]>>;
+        // FIX-3008: the pull request the review names, whose merge or close ends the review unanswered.
+        const reviewedOn = reviewedPullRequest(onPullRequest ?? named);
         try {
           asked = await ctx.suspendForUser({
             kind: "review",
+            ...(reviewedOn === null ? {} : { closedBy: [{ event: PULL_REQUEST_EVENT, key: reviewedOn.key }] }),
             title: failed === null ? "Review the run's changes" : "The accepted changes didn't land",
             prompt:
               (failed === null ? "" : `${landFailedLine(failed, lands.length > 1)}\n\n`) +
@@ -4448,6 +4494,33 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           return input;
         }
         if (asked.cancelled) {
+          // FIX-3008: ended by the named pull request's merge or close, with the task still this run's.
+          const ended = reviewedOn === null ? null : await pullRequestEndedReview(ctx, state, reviewedOn, round);
+          if (ended === "merged") {
+            ctx.emit.status(`Pull request #${reviewedOn!.number} was merged, so the review is settled as accepted. Nothing more lands.`, {
+              transient: false,
+            });
+            await reviewed("accepted");
+            return input;
+          }
+          if (ended === "closed") {
+            // As an accept onto a pull request closed since it was named (FIX-2920): asked again without it,
+            // with every way to land the work.
+            ctx.emit.status(`Pull request #${reviewedOn!.number} was closed without merging, so the review is asked again without it.`, {
+              transient: false,
+            });
+            named = null;
+            onPullRequest = null;
+            workPullRequest = null;
+            lands = ways;
+            continue;
+          }
+          // Still open, or unreadable: asked again, once. A second end that reads open is a cancel's
+          // (a stop ended for another reason), so a stop that keeps being ended can't ask forever.
+          if (ended === "open" && !releasedOpen) {
+            releasedOpen = true;
+            continue;
+          }
           await reviewed("cancelled");
           return input;
         }
@@ -4538,6 +4611,36 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       }
     },
   });
+
+  // FIX-3008.
+  /**
+   * What ended a review that names pull request `pr` unanswered: `null` when its
+   * task ended or another attempt holds it (a cancel, or a stop superseded),
+   * which reads as the cancel it is. Otherwise the stop was ended by the pull
+   * request's close (`releaseUserStop`), and the pull request is read from
+   * GitHub, once per round so a resume reads the same: `merged` or `closed`;
+   * `open` when it still reads open or can't be read, and the review is asked again.
+   */
+  const pullRequestEndedReview = async (
+    ctx: ManagerContext,
+    state: ManagerState,
+    pr: TaskPullRequest,
+    round: number,
+  ): Promise<"merged" | "closed" | "open" | null> => {
+    const read = async (): Promise<"merged" | "closed" | "open" | null> => {
+      const committed = await committedRow(ctx);
+      if (committed === undefined || committed.status !== "in_progress" || committed.attempts !== state.attempt) return null;
+      const reads = await readTaskPullRequests(ctx, [pr]);
+      if ("unreadable" in reads) {
+        ctx.emit.status(`Pull request #${pr.number} couldn't be read from GitHub, so the review is asked again: ${reads.unreadable}`, {
+          transient: false,
+        });
+        return "open";
+      }
+      return reads.read[0]?.state ?? "open";
+    };
+    return ctx.runOnce === undefined ? read() : ctx.runOnce(`review:released:${state.steerSteps ?? 0}:${round}`, read);
+  };
 
   // FIX-2781.
   /**
