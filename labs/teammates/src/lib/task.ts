@@ -191,5 +191,12 @@ export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | 
 export function inboxAnswerOf(answer: { text: string } | ReviewAnswer): InboxAnswer {
   if ("text" in answer) return { text: answer.text };
   if (answer.verdict === "revise") return { value: { verdict: "revise", words: answer.words } };
-  return { value: { verdict: "accepted", ...(answer.land === undefined ? {} : { land: answer.land }), ...(answer.words === undefined ? {} : { words: answer.words }) } };
+  return {
+    value: {
+      verdict: "accepted",
+      ...(answer.land === undefined ? {} : { land: answer.land }),
+      ...(answer.words === undefined ? {} : { words: answer.words }),
+      ...(answer.close === undefined ? {} : { close: answer.close }),
+    },
+  };
 }
