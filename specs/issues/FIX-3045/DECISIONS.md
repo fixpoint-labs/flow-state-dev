@@ -9,7 +9,7 @@ the sign-off surface. Everything else here is context for them.
 
 ```mermaid
 flowchart TD
-  I["FIX-3045"] --> D1["D1 · the project's command takes them<br/>head in the checkout · base in a scratch worktree"]
+  I["FIX-3045"] --> D1["D1 · the project's command takes them<br/>head in the checkout · base in a clean copy"]
   D1 -.->|"rejected"| X1["the agent takes them<br/>it shows what it meant to build"]
   I --> D2["D2 · kept in the user's own files<br/>one new generic core call"]
   D2 -.->|"rejected"| X2["committed to the branch or a PR comment<br/>ships in the PR or needs a PR"]
@@ -21,7 +21,7 @@ flowchart TD
 Solid edges are what you're signing. Dashed edges lost or moved out, and the label says why.
 
 <a name="d1"></a>
-## D1 · The project's own command takes the screenshots, at the head in the run's checkout and at the base in a scratch worktree, after the checks pass
+## D1 · The project's own command takes the screenshots, at the head in the run's checkout and at the base in a clean copy of its commit, after the checks pass
 
 | | |
 |---|---|
@@ -43,7 +43,7 @@ the app headless). Then agent screenshots, labelled as the agent's, are better t
 |---|---|
 | **Instead of** | Committing the images to the run's branch, or posting them on the PR |
 | **Because** | A review exists before any PR does, and a run without a PR has nowhere to post. Committed images ship in the PR: Codex's turn images were moved out of the checkout for that reason. The user's file store already serves images inline to their own browser, with an owner and a size limit |
-| **Locks in** | Core gains a generic way for a block to keep bytes it made in the running user's files (no review or task noun in it). Kept files are never deleted today, so every review round with UI changes adds images until a cleanup lands |
+| **Locks in** | Core gains a generic way for a block to keep bytes it made in the running user's files (no review or task noun in it). On a board kept per organization the running user is the run's starter, so other members can't load the images; an org owner for files does not exist today and would be its own change. No lifecycle deletes kept files today, so every review round with UI changes adds images until a cleanup lands |
 
 ![D2: where the images live. Chosen: the user's own files. Instead of: the run's branch or the PR. Decides it: a review with no PR still has them, and nothing ships in the PR. Price: a new core call and storage that grows. Locks in uncapped storage until cleanup; flips if a host has no file store](figures/d2-where-kept.svg)
 
@@ -70,11 +70,15 @@ It comes down to the click: a folded line hides the miss the same way the card d
 - **Only when a changed file matches `paths`.** Matched against the run's diff file list
   (`readRunDiff`, which the review already reads); `runChangedFiles` only says yes or no. No match,
   no command.
-- **Before is taken in a scratch worktree** detached at the base commit, outside the checkout,
-  removed when the capture ends. The agent's checkout, its HEAD and what the review reads after
+- **Before is taken in a clean copy of the base commit**: `git archive <base>` unpacked under the
+  user's private temp root, removed when the capture ends. Nothing is registered in git, so
+  `git worktree list`, `fsdev worktrees` and `wt:prune` never see it, and a killed capture leaves
+  only a temp folder. The agent's checkout, its HEAD and what the review reads after
   the check are never moved. The capture has its own time budget inside the done check's, so a
-  slow build ends the capture with "No screenshots: timed out", never the attempt; the drain budget
-  covers two builds. A run at start is never photographed: that would cost every run, UI or not.
+  slow build ends the capture with "No screenshots: timed out", never the attempt. The capture is an option on `commandCheck`, so it runs only after the commands
+  pass, by construction, and its bound is part of the one `timeoutMs` the host already sizes. That
+  bound joins the drain budget of every run on a host that names screenshots, UI or not; a host
+  that names none pays nothing. A run at start is never photographed: that would cost every run, UI or not.
 - **The folder is outside the checkout**, under the user's private temp root as Codex's turn
   images are, and goes when the capture ends. Nothing can be committed by accident.
 - **Pairs match by file name.** Byte-identical pairs are "unchanged"; the command freezes clocks
@@ -83,7 +87,7 @@ It comes down to the click: a folded line hides the miss the same way the card d
   contracts' attachment size limit apply; past the cap the review says how many were left out.
 - **Layers.** Core gets the bytes-keeping call on the existing user attachment seam, on
   `core/internal`, with no task, run or review word. Engine implements it beside `keep`. The
-  wrapper and the review field live in `harness-manager`; the setting in `workforce` projects
+  `commandCheck` option and the review field live in `harness-manager`; the setting in `workforce` projects
   and the coder kit; the pair component in the `ui` registry; the drawing in Teammates. Shift
   Manager's copies sync if they copy the component, and draw nothing new.
 - **The review's data carries references only**, never bytes (BP-042). `reviewDetail` reads
@@ -97,6 +101,9 @@ It comes down to the click: a folded line hides the miss the same way the card d
 | Alternative | Why not |
 |---|---|
 | The agent takes the screenshots (D1) | Not independent, see D1. It also depends on each harness having a browser |
+| A sibling mode wrapper beside `commandCheck` | The first draft. Either order composes and type-checks, so "after the checks pass" would rest on the host, and it adds a second time bound. Folded in review |
+| The framework boots the app from a declared `PreviewBoot` and photographs listed paths | Projects would write config, not a script, which answers D1's flip condition. It puts Chromium in a framework package and needs seeded state passed through the boot. Worth it when a second project wants screenshots; not for the first |
+| Capture after settlement, outside the claim | No drain cost and clean trees. Needs a path that updates a review's data after it is asked, which doesn't exist |
 | Before at run start, after at the end | Simpler, and no checkout move. It photographs every run, UI or not, and a screenshot command can take a minute |
 | Moving the run's own checkout to the base and back | No second install. A restore cut off by the done check's deadline leaves HEAD at the base, so the review and the landing read zero commits, and the attempt fails; "before" also runs on the head's installed dependencies and builds. Dropped after analysis |
 | Screenshots inside the run report text | The report is read from the agent's answer (FIX-3019 D1). Images the system took don't belong in text the agent wrote |
@@ -112,7 +119,7 @@ It comes down to the click: a folded line hides the miss the same way the card d
    [Builds on / Adds](SPEC.md#whats-already-here-and-the-debt).
 2. **Prior art** — Chromatic, Argos, Percy and Playwright's `toHaveScreenshot` capture each
    commit in a clean build, never the author's pictures and never by re-rendering the base inside
-   the author's tree. Confirms D1, and moved "before" into a scratch worktree.
+   the author's tree. Confirms D1, and moved "before" out of the agent's checkout.
 3. **Other shapes** — agent screenshots and before-at-start, both in *Considered and dropped*.
 4. **New factors** — FIX-3030 (judge advisory) and FIX-2962 (review feedback record) took (b)
    and (c) out of scope. PR #6015 (FIX-3032) edits the same card files; the build lands after it.
@@ -120,7 +127,7 @@ It comes down to the click: a folded line hides the miss the same way the card d
 6. **Ergonomics** — one setting and a command with a short contract. The setting's shape differs
    from `checks` (a list of commands with paths); noted for the implementer.
 7. **Concerns** — **folded:** moving the agent's checkout to the base risked a cut-off restore
-   (`manager.ts` done-check deadline); "before" now uses a scratch worktree. **Folded:** "taken by
+   (`manager.ts` done-check deadline); "before" now uses a clean copy of the base. **Folded:** "taken by
    the system" overstated independence, since the agent can edit the command; the spec now states
    the weaker guarantee, as `commandCheck` does. **Fixed:** changed paths come from the run's diff, not `runChangedFiles`; the debt
    lists every added piece. **Recorded:** storage growth.
@@ -130,8 +137,12 @@ It comes down to the click: a folded line hides the miss the same way the card d
 - **Draft** — framed as an independent view of what a run did to the screens; a project-owned
   capture wrapper beside `commandCheck`, images kept in the user's files, one pair on the card.
   (b) and (c) moved to the judge and to FIX-2962.
-- **Analysis** — "before" moved from the agent's own checkout to a scratch worktree at the base,
+- **Analysis** — "before" moved from the agent's own checkout to a separate tree at the base,
   because a restore cut off by the done check's deadline would leave the review on the wrong
   commits.
+- **Review, round 1** — the capture became an option on `commandCheck` instead of a sibling
+  wrapper, so its order and time bound hold by construction; the base copy became `git archive`
+  instead of a worktree, which registers nothing in git; D2's *Locks in* now names the org-board
+  limit. Because the reviewer showed both the order and a worktree's leftovers were unowned.
 
 **Open: none.**

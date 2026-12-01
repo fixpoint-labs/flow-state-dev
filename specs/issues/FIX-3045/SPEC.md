@@ -66,9 +66,10 @@ only when a changed file matches a screenshot path.
 
 **The command's whole contract:** prepare its own tree (install, build), then write one PNG per
 screen into the folder in `FSD_SCREENSHOTS_DIR`, named the same at the base and at the head. It
-runs once in the run's checkout and once in a scratch worktree at the base.
+runs once in the run's checkout and once in a clean copy of the base commit (`git archive`, under
+the user's private temp root; nothing is registered in git).
 
-**Docs:** update the harness-manager README (the capture wrapper, beside `commandCheck`) and the
+**Docs:** update the harness-manager README (the `screenshots` option on `commandCheck`) and the
 coder kit's options page with `screenshots`; extend the projects page's settings list. No new page.
 
 ```mermaid
@@ -76,14 +77,14 @@ flowchart LR
   R["run ends · checks pass"] --> M{"a changed file matches paths"}
   M -->|"no"| V["review as today"]
   M -->|"yes"| H["command at the head"]
-  H --> B["command at the base · a scratch worktree"]
+  H --> B["command at the base · a clean copy of its commit"]
   B --> K["keep the images in the user's files"]
   K --> V2["review data carries the pairs"]
   V2 --> C["Teammates card and Open review"]
 ```
 
-Capture is a wrapper on the run's mode, like `commandCheck`, so a host that doesn't name a
-command gets the same run it gets today.
+Capture is an option on `commandCheck`, so it runs only after the commands pass, by construction,
+and one time bound covers both. A host that names no screenshots gets the same run it gets today.
 
 ## What stays as it is
 
@@ -97,9 +98,11 @@ command gets the same run it gets today.
 
 | Already here | What this does with it |
 |---|---|
-| `commandCheck` (`harness-manager`) and `projectChecks()` (`workforce`): project commands run in the run's checkout, results on the review's data | **Builds on.** The capture is a sibling wrapper with the same shape and the same project-settings path |
+| `commandCheck` (`harness-manager`) and `projectChecks()` (`workforce`): project commands run in the run's checkout, results on the review's data | **Extends.** `screenshots` is an option on `commandCheck`, read through the same project-settings path. One wrapper means the capture follows green commands and shares one time bound |
 | `runCheckoutCommands` (`workspace` mechanism) | **Builds on.** Runs the command; nothing new runs commands |
 | The user attachment seam (`attachment` mechanism): `keepAttachmentsForUser` copies existing files into the user's scope | **Extends.** One more call keeps bytes a block made, not a copy ([D2](DECISIONS.md#d2)) |
+| `PreviewBoot` (`workspace`, `src/preview.ts`): a project declares how its app boots headless, for `fsdev worktrees preview --boot` | **Leaves alone, for now.** A shape where a project declares a boot and a list of paths, and the framework photographs them, is in [Considered and dropped](DECISIONS.md#considered-and-dropped). Its boot runner only proves a boot and is not exported. The Teammates script boots the lab through the goals' existing `startTeammates`, so the lab gets no new way to boot |
+| Worktree creation (`provisionWorktree`, `workspace`) | **Not used.** The base is a `git archive` copy, not a worktree: nothing registers in the shared git directory, and a killed capture leaves only a temp folder |
 | The blob read route, `GET …/blobs/:id`, images inline, user-kept files readable by their user | **Builds on.** The card loads images there |
 | The registry `attachments` thumbnails | **Builds on.** The pair draws with them |
 | The goal judge and its verdict at the top of Open review | **Leaves alone.** It is the intent check (b) asks for |
@@ -109,7 +112,8 @@ command gets the same run it gets today.
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| A capture wrapper on a mode, `screenshots` on its verdict and the review's data | `commandCheck` | Composed beside it, not inside: a check is a gate with a pass/fail, a screenshot is evidence with neither |
+| A `screenshots` option on `commandCheck`, `screenshots` on its verdict and the review's data | `commandCheck`; a sibling mode wrapper | Extends `commandCheck`. The verdict already carries evidence (`checks`). A sibling wrapper could compose in either order and would add a second time bound |
+| A clean copy of the base commit for the "before" run | `provisionWorktree`; moving the run's checkout | New, small: `git archive` into the private temp root, removed with the capture. A worktree registers in the shared git directory; moving the checkout risks the review's commits |
 | A way for a block to keep new bytes in the user's files | `attachment` · `keepAttachmentsForUser` | Extended: it only copies files that already have a reference. Same owner, same read path, same limits |
 | `screenshots` on the project settings and the coder kit | `checks` on both | Mirrors it. Optional and empty by default (BP-030) |
 | A `screenshots` command for the Teammates lab | `goals/teammates-lab/lab.mts`, the lab's boot | Composed: it starts the lab the way goals do and photographs named screens |
@@ -117,10 +121,10 @@ command gets the same run it gets today.
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
-| **Adds** | A wrapper, a `screenshots` field on the done verdict and on the review data, a registry pair component, a project and coder-kit setting, the public `FSD_SCREENSHOTS_DIR`, and a Playwright dependency for the Teammates lab. A second command list beside `checks` is permanent by design: the two lists mean different things. No lifecycle deletes files kept for the user when their task goes (a `discard` call exists, nothing calls it on task removal); brief files already work this way, and screenshots add more per review round. Issue to file on merge (filing was blocked here) |
-| **Leaves** | Shift Manager and the claude-code-style lab carry the data but draw no screenshots. The judge's line on the feed card and the review-comment count, as above |
+| **Adds** | A `commandCheck` option, the base-copy step, a `screenshots` field on the done verdict and on the review data, a registry pair component, a project and coder-kit setting, the public `FSD_SCREENSHOTS_DIR`, and a Playwright dependency for the Teammates lab. A second command list beside `checks` is permanent by design: the two lists mean different things. No lifecycle deletes files kept for the user when their task goes (a `discard` call exists, nothing calls it on task removal); brief files already work this way, and screenshots add more per review round. Issue to file on merge (filing was blocked here) |
+| **Leaves** | Shift Manager and the claude-code-style lab carry the data but draw no screenshots. On a board kept per organization, the images are the run starter's files, so only the starter's browser loads them ([D2](DECISIONS.md#d2)); Teammates boards are per user. The judge's line on the feed card and the review-comment count, as above |
 
-**Net: up.** A wrapper, a seam call, two data fields, a setting, a component and a lab script,
+**Net: up.** An option, a base-copy step, a seam call, two data fields, a setting, a component and a lab script,
 with a storage cleanup owed. Nothing is removed.
 
 ## Sign off
@@ -130,12 +134,12 @@ system, on the card and in Open review, on Jake's own repository. (b) and (c) go
 wrong: we ship pictures in a fixture only, or hold this open for an intent check the judge
 already does.
 
-**[The debt](#whats-already-here-and-the-debt), net up:** a wrapper, a seam call, two fields, a
-setting, a component and a lab script are added, nothing removed, and kept images pile up until a cleanup lands. If wrong: storage
+**[The debt](#whats-already-here-and-the-debt), net up:** an option, a base-copy step, a seam call, two
+fields, a setting, a component and a lab script are added, nothing removed, and kept images pile up until a cleanup lands. If wrong: storage
 grows without an owner.
 
 1. **[D1](DECISIONS.md#d1) · The project's own command takes the screenshots, at the head in the
-   run's checkout and at the base in a scratch worktree, after the checks pass.** If wrong: every
+   run's checkout and at the base in a clean copy of its commit, after the checks pass.** If wrong: every
    project must write a command before it sees anything, and each capture pays a base build.
 2. **[D2](DECISIONS.md#d2) · Images are kept in the user's own files, through one new generic
    core call.** If wrong: one more framework seam, and storage that only grows.

@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 422" role="img" aria-label="D1, who takes a run&#x27;s screenshots. Chosen: the project&#x27;s own command, at the base and at the head. Instead of: the coding agent. It comes down to the first row: the project&#x27;s command shows the result whatever the agent believed, while the agent&#x27;s own pictures show what it meant to build, as #5999 did. The price is the second row: each project writes a screenshot command and each capture pays a base build in a scratch worktree, where agent pictures need neither. The third row: the agent&#x27;s way needs a browser in every harness. Locks in: a public command contract. Flips if: most projects can&#x27;t start their app headless."
+<svg viewBox="0 0 940 422" role="img" aria-label="D1, who takes a run&#x27;s screenshots. Chosen: the project&#x27;s own command, at the base and at the head. Instead of: the coding agent. It comes down to the first row: the project&#x27;s command shows the result whatever the agent believed, while the agent&#x27;s own pictures show what it meant to build, as #5999 did. The price is the second row: each project writes a screenshot command and each capture pays a base build from a clean copy, where agent pictures need neither. The third row: the agent&#x27;s way needs a browser in every harness. Locks in: a public command contract. Flips if: most projects can&#x27;t start their app headless."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -67,7 +67,7 @@
     <text class="t-lbl" x="32" y="235">A PROJECT</text>
     <text class="mark minus" x="228" y="224">−</text>
     <text class="t-b" x="248" y="223">A command, and a base build</text>
-    <text class="t-s" x="248" y="241">base runs in a scratch worktree</text>
+    <text class="t-s" x="248" y="241">the base is built from a clean copy</text>
     <text class="mark plus" x="592" y="224">+</text>
     <text class="t-b" x="612" y="223">Nothing to write</text>
     <text class="t-s" x="612" y="241">the brief asks for pictures</text>
