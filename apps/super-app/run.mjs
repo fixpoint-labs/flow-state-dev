@@ -181,7 +181,7 @@ if (apps.some((a) => a.id === "teammates")) {
     warn: (line) => process.stderr.write(`[super-app] ${line}\n`),
   });
   if (workdir.status === "error") {
-    process.stderr.write(`[super-app] Teammates will fail to start until ${workdir.reason}\n`);
+    process.stderr.write(`[super-app] Teammates will fail to start: ${workdir.reason}\n`);
   }
 }
 for (const app of apps) {

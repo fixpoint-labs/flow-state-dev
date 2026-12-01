@@ -72,7 +72,10 @@ export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, 
   }
 
   if (st !== undefined && readdirSync(workdir).length > 0) {
-    const reason = `TEAMMATES_WORKDIR names ${workdir}, which already has files and is not a git checkout; leaving it alone`;
+    const hint = workdir === "/app" || workdir === process.cwd()
+      ? " Point it at a folder on the volume, for example /fsdev/flow-state-dev, not the deployed tree."
+      : "";
+    const reason = `TEAMMATES_WORKDIR names ${workdir}, which already has files and is not a git checkout; leaving it alone.${hint}`;
     warn(reason);
     return { status: "error", reason, workdir };
   }
