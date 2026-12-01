@@ -112,7 +112,7 @@ const CHECKOUT_READS: Record<string, ReadonlySet<string>> = {
   "rev-parse": new Set(["--verify", "--quiet", "--show-object-format", "--path-format=absolute", "--git-common-dir"]),
   "merge-base": new Set(["--is-ancestor"]),
   "rev-list": new Set(["--count", "--not"]),
-  log: new Set(["--max-count=", "--format=", "--not"]),
+  log: new Set(["--max-count=", "--format=", "--not", "--no-merges", "--no-renames", "--name-only", "-z"]),
   diff: new Set(["--name-only", "--numstat", "--no-renames", "--no-color", "-z"]),
   "ls-tree": new Set(["-r", "-l", "-z", "--full-tree"]),
   "ls-files": new Set(["-s", "-z", "--others", "--exclude-standard"]),
