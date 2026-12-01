@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-// BR-3; FIX-2776 D3.
+// BR-3; FIX-2776 D3; FIX-2946.
 /**
- * One open task, on package reads: its row from orchestration's
- * task-list view on the conversation that holds the board, live, with no
+ * One open task, on package reads: its row from workforce's conversation
+ * board view, naming the conversation that holds the board, live, with no
  * re-read of its own; its run's status from the run's own request stream; and
  * Interrupt as a stop of that one run through workforce's `stopRun`, drawn
  * *interrupted* only once the run's stream says `aborted` (the run's record decides).
@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   status: "in_progress",
   completedAt: undefined as number | undefined,
   streaming: true,
-  viewed: [] as Array<{ flow: string | null; sessionId: string | null }>,
+  viewed: [] as Array<{ sessionId: string | null }>,
   streamed: [] as Array<{ flowKind?: string; requestId?: string; enabled?: boolean }>,
 }));
 const stopRun = vi.fn();
@@ -36,9 +36,9 @@ vi.mock("../src/lib/inbox", () => ({ useBoardActions: (at: unknown) => (at === u
 vi.mock("../src/lib/workforce", () => ({ useWorkforce: () => ({ stopRun }) }));
 vi.mock("../src/lib/conversation-tasks", async (original) => ({
   ...(await original<typeof import("../src/lib/conversation-tasks")>()),
-  useConversationTasks: (flow: string | null, sessionId: string | null) => {
-    state.viewed.push({ flow, sessionId });
-    return { tasks: flow === null ? undefined : state.tasks, stale: state.stale };
+  useConversationTasks: (sessionId: string | null) => {
+    state.viewed.push({ sessionId });
+    return { tasks: sessionId === null ? undefined : state.tasks, stale: state.stale };
   },
 }));
 vi.mock("@flow-state-dev/react", async (original) => ({
@@ -86,10 +86,12 @@ afterEach(() => {
 });
 
 describe("a task's entry on its board", () => {
-  it("is the board's view on the conversation that holds it, through the flow that conversation runs on", async () => {
+  it("is the conversation board view naming the conversation that holds it, with no read of that conversation's flow", async () => {
     draw();
     await settle();
-    expect(state.viewed.at(-1)).toEqual({ flow: "coordinator", sessionId: CONVERSATION });
+    expect(state.viewed.at(-1)).toEqual({ sessionId: CONVERSATION });
+    // Read at user scope across the user's sessions: the screen needs no session of the conversation's to read it on.
+    expect(sessionsGet).not.toHaveBeenCalledWith(CONVERSATION);
     expect(last().row).toMatchObject({ id: "t1", boardRef: BOARD, title: "Fix it", run: null, deps: [], attachments: [] });
     expect(last().waiting).toBe(true);
   });

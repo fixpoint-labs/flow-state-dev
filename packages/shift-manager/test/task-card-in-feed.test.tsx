@@ -28,12 +28,13 @@ const subscribe = (topics: readonly WireTopic[], options: SubscribeOptions) => {
   subscriptions.push(entry);
   return { close: () => void (entry.closed = true) };
 };
-/** The Lab's client's `view`, faked: the conversation board's rows as its task-list view answers them. */
-const view = async (ref: { flow: string; view: string }, _input: unknown, options?: { sessionId?: string }) => {
-  calls.push(`${ref.view} ${ref.flow} ${options?.sessionId}`);
+/** The Lab's client's `view`, faked: the conversation board's rows as the conversation board view answers them. */
+const view = async (ref: { flow: string; view: string }, input: unknown, options?: { sessionId?: string }) => {
+  // The board is read at user scope, naming the conversation in its input: never on that conversation's session.
+  calls.push(`${ref.view} ${ref.flow} ${(input as { sessionId?: string }).sessionId} ${options?.sessionId ?? "no session"}`);
   if (failing) throw new Error("network");
   const listed = rows.map((row) => ({ ...row }));
-  const answer = { value: listed, topics: [{ scope: "session", id: options!.sessionId! }] as WireTopic[], keys: listed.map((task) => task.id) };
+  const answer = { value: listed, topics: [{ scope: "session", id: (input as { sessionId: string }).sessionId }] as WireTopic[], keys: listed.map((task) => task.id) };
   // A case holding reads open answers each when it releases it.
   if (holdReads) return new Promise((resolve) => held.push(() => resolve(answer)));
   return answer;
@@ -113,7 +114,7 @@ const filed = (requestId: string, id: string, title: string, assignee: string): 
   }) as unknown as OutputItem;
 
 const scope = (items: OutputItem[], requestIds: string[]) => (
-  <SessionScope sessionId="s1" flow="coordinator" items={items}>
+  <SessionScope sessionId="s1" items={items}>
     {requestIds.map((requestId) => (
       <TaskBoardMeta key={requestId} item={meta(requestId)} />
     ))}
@@ -222,7 +223,7 @@ describe("a delegated post's task in the feed", () => {
     render(scope(items, ["r1", "r2"]));
     await tick(0);
     // One shared read for both cards: once, and once more on the answer's topics.
-    expect(calls).toEqual(["listTasks_tasks coordinator s1", "listTasks_tasks coordinator s1"]);
+    expect(calls).toEqual(["conversationBoard workforce-roster s1 no session", "conversationBoard workforce-roster s1 no session"]);
   });
 });
 

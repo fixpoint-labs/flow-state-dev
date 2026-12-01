@@ -1,11 +1,12 @@
-// BR-3; FIX-2776.
+// BR-3; FIX-2776; FIX-2946.
 /**
  * One open task: its row, the run the row's link names, that run's state, and
  * the asks it waits on. Held once for the task screen and its inspector, so
  * the centre and the right panel always read the same row and the same run.
  *
- * **The row.** From orchestration's task-list view on the conversation that
- * holds the board (`taskListViewRef`, through `useConversationTasks`), kept
+ * **The row.** From workforce's conversation board view, naming the
+ * conversation that holds the board (`useConversationTasks`), read at user
+ * scope across the user's sessions and kept
  * live by the server: a row filed, linked, moved or settled in any session,
  * on any process, reaches the screen with no re-read of its own. While the
  * row is not on the board yet, or is `in_progress` with no run linked, or its
@@ -168,32 +169,13 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
   const holderFlowId = !conversationBoard ? undefined : (sessions?.find((session) => session.id === holder)?.flowId ?? undefined);
   const board = useBoardActions(holderFlowId === undefined ? undefined : { id: holder, flowId: holderFlowId });
 
-  // ---- the row: the holding conversation's flow, read once, then its board's view.
-  const [holderFlow, setHolderFlow] = useState<{ flow: string } | { failure: Failure } | undefined>(undefined);
-  const [flowReads, setFlowReads] = useState(0);
-  useEffect(() => {
-    if (!conversationBoard) return;
-    let live = true;
-    setHolderFlow(undefined);
-    client.sessions.get(holder).then(
-      (session) => live && setHolderFlow({ flow: session.flowId ?? session.flowKind }),
-      (error: unknown) => live && setHolderFlow({ failure: describeFailure(error) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [client, holder, conversationBoard, flowReads]);
-  const flow = holderFlow !== undefined && "flow" in holderFlow ? holderFlow.flow : null;
-  const { tasks, stale } = useConversationTasks(flow, conversationBoard ? holder : null);
+  // ---- the row: the holding conversation's board, through the conversation board view.
+  const { tasks, stale } = useConversationTasks(conversationBoard ? holder : null);
   const boardRows = useMemo(() => (tasks ?? []).map((task) => rowOf(boardRef, task)), [tasks, boardRef]);
   const row = boardRows.find((r) => r.id === taskId);
   const boardRead = tasks !== undefined;
   const rowFailure: Failure | undefined =
-    holderFlow !== undefined && "failure" in holderFlow
-      ? holderFlow.failure
-      : stale && !boardRead
-        ? { message: "This task's board didn't load. Shift Manager reads it again on its own." }
-        : undefined;
+    stale && !boardRead ? { message: "This task's board didn't load. Shift Manager reads it again on its own." } : undefined;
 
   // The missing row's deadline: a timer only, from the view's first answer, and afresh from each Retry.
   const [missedOut, setMissedOut] = useState(false);
@@ -292,13 +274,11 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
     }
   }, [workforce, openRun, interrupt.kind]);
 
-  // The view is live: Retry reads the holder's flow again when that failed, and waits a fresh deadline.
-  const holderFlowFailed = holderFlow !== undefined && "failure" in holderFlow;
+  // The view is live: Retry waits a fresh deadline.
   const readTaskAgain = useCallback(() => {
     setMissedOut(false);
     setRowRetries((n) => n + 1);
-    if (holderFlowFailed) setFlowReads((n) => n + 1);
-  }, [holderFlowFailed]);
+  }, []);
   // The task's Retry is the board's own; the row is read again either way, and the views on screen keep themselves current.
   const retryTask = useMemo(
     () =>
