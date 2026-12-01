@@ -12,6 +12,17 @@ export const teammates: AppInventory = {
   rules: ["L1", "L2", "L3", "L4", "H", "own sessions"],
   gone: ["src/adapter.ts", "test/fake-app.ts"],
   typesSkip: ["src/components/"],
+  /**
+   * The configuration's cap: its code alone (`host.mts` and
+   * `fsdev.config.mts`), with headroom over their current count.
+   * Teammates is becoming a full app, and its team's and workers'
+   * instructions (`TEAM.md`, `WORKER.md` under `workforce/`) are its own
+   * content, not glue: capping them pushes nothing into packages, so they
+   * count as content. The code stays capped, so reusable behaviour still
+   * can't settle in the app.
+   */
+  configLines: 250,
+  instructions: "content",
   /** `src/app/` is the read model the screen still reaches the server through: no file there may grow, and a new one fails. */
   readModel: ["src/app/"],
   /**

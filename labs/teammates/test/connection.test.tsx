@@ -41,7 +41,7 @@ describe("the server going away", () => {
       fireEvent.change(box, { target: { value: "Outline the post." } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
-    const bot = () => document.querySelector<HTMLElement>("[data-bot-figure]")!.dataset.state;
+    const bot = () => document.querySelector<HTMLElement>("header [data-avatar]")!.dataset.state;
     await waitFor(() => expect([headerStatus().dataset.state, bot()]).toEqual(["running", "running"]), { interval: 5 });
 
     act(() => lab.setConnection("lapsed"));
@@ -80,7 +80,7 @@ describe("the server going away", () => {
     expect(row().className).not.toContain(STALE);
 
     act(() => lab.setConnection("lapsed"));
-    // The whole card greys, so STALE_CLASS's pulse suppression reaches everything inside it (a running card's bar).
+    // The whole card greys, so STALE_CLASS's pulse suppression reaches everything inside it (a running card's now line).
     expect(row().className).toContain(STALE);
     expect(row().className).toContain("[&_.animate-pulse]:animate-none");
 

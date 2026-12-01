@@ -16,17 +16,20 @@
 // LAB-152.
 /** The harness contract: the run's input, envelope and handle, and the hooks a host wires. */
 export {
+  HARNESS_ACCESS_LEVELS,
   harnessFailureKind,
   harnessRunEnvelopeSchema,
   harnessRunHandleSchema,
   harnessRunInputSchema,
   harnessSchema,
   harnessUsageWindowSchema,
+  narrowestAccess,
   reportHarnessSpend,
 } from "../types/harness";
 export type {
   ClassifiedHarnessError,
   HarnessActivity,
+  HarnessAccess,
   HarnessActivityHook,
   HarnessBilling,
   HarnessEventHook,
@@ -113,6 +116,7 @@ export type {
 export {
   DEFAULT_PULL_REQUEST_RULES,
   OBSERVED_PULL_REQUESTS,
+  PULL_REQUEST_EVENT,
   githubPullRequestRule,
   observedPullRequestStateSchema,
   observedPullRequestsCollection,
@@ -145,8 +149,8 @@ export {
 export type { PullRequestRecorderContext, RecordPullRequestsOptions } from "../helpers/pull-request-recorder";
 
 /** The allowlisted environment for a harness's child process, and the base every harness's list starts from. */
-export { HARNESS_BASE_PASS, harnessEnv } from "../helpers/harness-env";
-export type { HarnessEnvOptions } from "../helpers/harness-env";
+export { GH_TOKEN_CREDENTIAL_HELPER, gitHubAccountEnv, gitHubAccountFrom, HARNESS_BASE_PASS, harnessEnv } from "../helpers/harness-env";
+export type { GitHubAccount, HarnessEnvOptions } from "../helpers/harness-env";
 /** One flow's live steering: the hook its harness is handed, and the action that hands a line in. */
 export { harnessSteering } from "../helpers/harness-steering";
 export type { HarnessSteerActionOptions, HarnessSteerAnswer, HarnessSteering } from "../helpers/harness-steering";

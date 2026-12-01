@@ -63,6 +63,16 @@ afterEach(() => {
 
 const workers = () => screen.getByRole("navigation", { name: "Workers" });
 const conversation = () => screen.getByRole("main", { name: "Conversation" });
+/** Opens the conversation's notch, where the teammate's actions are, unless it is open. */
+const openNotch = () => {
+  const toggle = within(conversation()).getByRole("button", { name: /^Details for / });
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+};
+/** The notch's Edit teammate, opening the notch first. */
+const editTeammate = () => {
+  openNotch();
+  return within(conversation()).getByRole("button", { name: "Edit teammate" });
+};
 /** A status line of the conversation itself: the composer's attachment notices are a status region too. */
 const OUTSIDE_COMPOSER = { name: (_name: string, element: Element) => element.closest("form") === null };
 const panel = (name: string) => screen.getByRole("complementary", { name: `${name}'s panel` });
@@ -83,7 +93,6 @@ async function tell(worker: string, text: string) {
     fireEvent.keyDown(box, { key: "Enter" });
   });
 }
-
 
 /**
  * Lay the scrolling feeds out as a browser would (happy-dom lays nothing out): the conversation's
@@ -267,13 +276,14 @@ describe("the teammates screen", () => {
     // Step 3: a second line before researcher answers. Lead takes it, and the reply arrives mid-turn.
     const leadAnswers = lab.holdNextTurn("teammates.chief-of-staff");
     await tell("Lead", "Make section 2 about pricing.");
-    await waitFor(() => expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/Lead is answering/));
+    // The script stamps items with a sequence, not a clock, so its turn's time says nothing here.
+    await waitFor(() => expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/^Lead · thinking · /));
     act(() => researcherAnswers());
     await waitFor(() => expect(conversation().querySelector("[data-pending]")?.textContent).toBe("← researcher replied · Lead reads it after this turn"), {
       interval: 5,
       timeout: 2000,
     });
-    expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/Lead is answering/);
+    expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/^Lead · thinking · /);
     expect(entries("received")).toHaveLength(2); // only writer's two older replies so far
 
     // The reply lands as its own line after Lead's answer to you, and Lead's next line uses it.
@@ -344,32 +354,32 @@ describe("the teammates screen", () => {
     expect(within(panel("writer")).queryByRole("tab", { name: /^Tasks/ })).toBeNull();
   });
 
-  it("counts running, failed and done tasks on its tiles, lists the selected tile's, and moves a task that ends off Running live", async () => {
+  it("counts failed and done tasks on their sections, lists an opened section's, and moves a task that ends off Running live", async () => {
     const ended = (id: string, title: string, status: "completed" | "errored" | "cancelled") => codingTask({ id, assignee: "teammates.researcher", title, status });
     const { server } = renderOnBoard({
       [LEAD]: [ended("t-1", "Look up the launch date", "completed"), ended("t-2", "Check the beta numbers", "errored"), ended("t-3", "Find a customer quote", "completed"), ended("t-4", "Pull the survey", "cancelled")],
     });
     const side = await screen.findByRole("complementary", { name: "Lead's panel" });
-    const tiles = () => within(within(side).getByRole("tablist", { name: "Task status" })).getAllByRole("tab").map((t) => t.textContent);
-    await waitFor(() => expect(tiles()).toEqual(["Running0", "Idle0", "Failed1", "Done3"]));
-    // A failure is one click away, on its tile.
-    fireEvent.click(within(side).getByRole("tab", { name: /Failed/ }));
+    const sections = () => [...side.querySelectorAll("[data-section]")].map((s) => s.querySelector("[aria-expanded]")!.textContent);
+    // No open task: no Running, Waiting on You or Idle section.
+    await waitFor(() => expect(sections()).toEqual(["Failed1", "Done3"]));
+    // A failure is one click away, under its section.
+    fireEvent.click(within(side).getByRole("button", { name: /^Failed\s*1$/ }));
     const failed = within(side).getByRole("list", { name: "Failed" });
     expect(within(failed).getByRole("button", { name: "Asked researcher to check the beta numbers" })).toBeTruthy();
     // Finished work stays findable: completed and cancelled together under Done.
-    fireEvent.click(within(side).getByRole("tab", { name: /Done/ }));
+    fireEvent.click(within(side).getByRole("button", { name: /^Done\s*3$/ }));
     expect(within(within(side).getByRole("list", { name: "Done" })).getAllByRole("button").map((b) => b.getAttribute("aria-label")).sort()).toEqual(
       ["Asked researcher to find a customer quote", "Asked researcher to look up the launch date", "Asked researcher to pull the survey"],
     );
 
     // A task filed now counts on Running, and leaves it when it ends, with no reload.
-    fireEvent.click(within(side).getByRole("tab", { name: /Running/ }));
     const board = server.board[LEAD]!;
-    board.push(coding("t-5", "cursor"));
+    board.push(coding("t-5", "cursor", { leaseUntil: Date.now() + 60 * 60_000 }));
     const active = await within(side).findByRole("list", { name: "Running" }, { timeout: 2000 });
     expect(within(active).getByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" })).toBeTruthy();
     board[4] = { ...board[4]!, status: "completed", completedAt: Date.now() };
-    await waitFor(() => expect(tiles()[0]).toBe("Running0"), { timeout: 4000 });
+    await waitFor(() => expect(sections()).toEqual(["Failed1", "Done4"]), { timeout: 4000 });
     expect(within(side).queryByRole("list", { name: "Running" })).toBeNull();
   });
 
@@ -385,7 +395,7 @@ describe("the teammates screen", () => {
     expect(document.body.textContent).not.toMatch(/project/i);
 
     server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "completed", completedAt: Date.now() };
-    // Done, it leaves Running: done tasks have no tile.
+    // Done, it leaves Running for Done, which starts closed.
     await waitFor(() => expect(within(side).queryByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" })).toBeNull(), { timeout: 2000 });
     expect(document.body.textContent).not.toMatch(/project/i);
   });
@@ -518,7 +528,7 @@ describe("the teammates screen", () => {
     const reason = "Cursor isn't set up on this machine: no sign-in found. Sign in to Cursor, then start the task again.";
     renderOnBoard({ [LEAD]: [coding("t-1", "cursor", { status: "errored", completedAt: Date.now(), error: reason })] });
     const side = await screen.findByRole("complementary", { name: "Lead's panel" });
-    fireEvent.click(await within(side).findByRole("tab", { name: /^Failed\s*1/ }, POPUP_READ));
+    fireEvent.click(await within(side).findByRole("button", { name: /^Failed\s*1$/ }, POPUP_READ));
     const line = await within(within(side).getByRole("list", { name: "Failed" })).findByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" });
     expect(line.getAttribute("data-task")).toBe("failed");
     expect(line.textContent).toMatch(/Cursor isn't set up on this machine/);
@@ -886,9 +896,11 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(4));
 
     await screen.findByLabelText("Message tester");
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const edit = screen.getByRole("form", { name: "Edit tester" });
-    const box = within(edit).getByLabelText("New instructions for tester");
+    // A teammate you hired shows its own instructions, as saved, to rewrite.
+    const box = (await within(edit).findByLabelText("Instructions for tester")) as HTMLTextAreaElement;
+    expect(box.value).toBe("Run them all.");
     // Nothing changed yet: the shortcut saves nothing.
     await act(async () => fireEvent.keyDown(box, { key: "Enter", ctrlKey: true }));
     expect(screen.getByRole("form", { name: "Edit tester" })).toBeTruthy();
@@ -903,7 +915,8 @@ describe("the teammates screen", () => {
     render(<TestProvider server={lab} client={stubServer().client}><App /></TestProvider>);
     await waitFor(() => expect(workerRow("researcher")).not.toBeNull());
     fireEvent.click(workerRow("researcher"));
-    const open = await within(conversation()).findByRole("button", { name: "Edit teammate" });
+    await within(conversation()).findByRole("button", { name: "Details for researcher" });
+    const open = editTeammate();
     expect(open.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(open);
     const dialog = screen.getByRole("dialog", { name: "Edit researcher" });
@@ -915,11 +928,40 @@ describe("the teammates screen", () => {
     // Saved: the dialog closes and the header names the new name.
     await waitFor(() => expect(within(conversation()).getByRole("heading", { name: "Ada" })).toBeTruthy());
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset Ada to default" })));
     expect(resets()).toEqual(["teammates.researcher"]);
     // A reset closes the dialog: its fields still held "Ada", and Save would put the edited name back.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("shows a file's teammate's core instructions read-only, and saves only additional instructions; clearing them removes them", async () => {
+    const lab = fast();
+    const edits = () => lab.rosterWrites.filter((w) => w.action === "edit").map((w) => w.input);
+    render(<TestProvider server={lab}><App /></TestProvider>);
+    await screen.findByLabelText("Message Lead");
+    fireEvent.click(editTeammate());
+    const edit = screen.getByRole("form", { name: "Edit Lead" });
+    const core = await within(edit).findByRole("region", { name: "Core instructions for Lead" });
+    expect(core.textContent).toBe("You are Lead. Keep the launch on track.");
+    // No box replaces the core: the one box is for additions, and it starts empty.
+    expect(within(edit).queryByLabelText("Instructions for Lead")).toBeNull();
+    const added = within(edit).getByLabelText("Additional instructions for Lead") as HTMLTextAreaElement;
+    expect(added.value).toBe("");
+    fireEvent.change(added, { target: { value: "Reply in French." } });
+    await act(async () => fireEvent.click(within(edit).getByRole("button", { name: "Save" })));
+    expect(edits()).toEqual([{ id: "teammates.chief-of-staff", additionalInstructions: "Reply in French." }]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Opened again, the box holds what was saved; cleared, the save removes the additions.
+    fireEvent.click(editTeammate());
+    const again = await screen.findByDisplayValue("Reply in French.");
+    fireEvent.change(again, { target: { value: "" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(edits()).toEqual([
+      { id: "teammates.chief-of-staff", additionalInstructions: "Reply in French." },
+      { id: "teammates.chief-of-staff", additionalInstructions: null },
+    ]);
   });
 
   // FIX-2526.
@@ -934,7 +976,7 @@ describe("the teammates screen", () => {
     expect(await within(panel("Lead")).findByRole("button", { name: "Asked researcher to check the launch date" })).toBeTruthy();
     // Not edited yet: nothing to reset.
     fireEvent.click(workerRow("researcher"));
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
     const edit = screen.getByRole("form", { name: "Edit researcher" });
     fireEvent.change(within(edit).getByLabelText("Name of researcher"), { target: { value: "Ada" } });
@@ -951,7 +993,7 @@ describe("the teammates screen", () => {
 
     // Reset to default: the file's name is back everywhere, and there is nothing left to reset.
     fireEvent.click(workerRow("Ada"));
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset Ada to default" })));
     expect(resets()).toEqual(["teammates.researcher"]);
     // The dialog closes with the reset: its fields still held "Ada", and Save would have put the old name back.
@@ -965,7 +1007,8 @@ describe("the teammates screen", () => {
     const edits = () => lab.rosterWrites.filter((w) => w.action === "edit").map((w) => w.input);
     render(<TestProvider server={lab}><App /></TestProvider>);
     await screen.findByLabelText("Message Lead");
-    // A worker from the files has no fire control.
+    // A worker from the files has no fire control, even with its notch open.
+    openNotch();
     expect(within(conversation()).queryByRole("button", { name: /^More for / })).toBeNull();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Hire a teammate" })[0]!);
@@ -976,13 +1019,13 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(4));
     expect(await screen.findByLabelText("Message tester")).toBeTruthy();
 
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const edit = screen.getByRole("form", { name: "Edit tester" });
     // The name starts as it is, and can be changed.
     const name = within(edit).getByLabelText("Name of tester") as HTMLInputElement;
     expect([name.value, name.readOnly]).toEqual(["tester", false]);
     fireEvent.change(name, { target: { value: "QA Bot" } });
-    fireEvent.change(within(edit).getByLabelText("New instructions for tester"), { target: { value: "Answer in one sentence." } });
+    fireEvent.change(await within(edit).findByLabelText("Instructions for tester"), { target: { value: "Answer in one sentence." } });
     await act(async () => fireEvent.click(within(edit).getByRole("button", { name: "Save" })));
     // The id stays: only the name the list and header show changes.
     expect(edits()).toEqual([{ id: "tester", name: "QA Bot", instructions: "Answer in one sentence." }]);
@@ -990,17 +1033,17 @@ describe("the teammates screen", () => {
     expect(workerRow("QA Bot")).not.toBeNull();
 
     // Its look is picked in the same form: a bot face and a color, saved as its icon and color, and drawn everywhere.
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const look = screen.getByRole("form", { name: "Edit QA Bot" });
     fireEvent.click(within(within(look).getByRole("radiogroup", { name: "Face for QA Bot" })).getByRole("radio", { name: "sprocket" }));
     fireEvent.click(within(within(look).getByRole("radiogroup", { name: "Color for QA Bot" })).getByRole("radio", { name: "rose" }));
     await act(async () => fireEvent.click(within(look).getByRole("button", { name: "Save" })));
     expect(edits().at(-1)).toEqual({ id: "tester", settingsPatch: { icon: "sprocket", color: "rose" } });
     await waitFor(() => expect(workerRow("QA Bot").querySelector<HTMLElement>("[data-avatar]")!.dataset).toMatchObject({ face: "sprocket", avatar: "rose" }));
-    expect(conversation().querySelector<HTMLElement>("[data-bot-figure]")!.dataset).toMatchObject({ face: "sprocket", avatar: "rose" });
+    expect(conversation().querySelector<HTMLElement>("header [data-avatar]")!.dataset).toMatchObject({ face: "sprocket", avatar: "rose" });
     expect(screen.getByLabelText("Message QA Bot")).toBeTruthy();
     // A teammate you hired has no file to go back to.
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1009,7 +1052,8 @@ describe("the teammates screen", () => {
     window.confirm = () => {
       throw new Error("Fire must not open a browser confirm");
     };
-    // Fire is in the header's ⋯ menu.
+    // Fire is in the notch's ⋯ menu.
+    openNotch();
     const more = within(conversation()).getByRole("button", { name: "More for QA Bot" });
     // The menu closes when focus leaves it, a click outside or a Tab away, so it never hangs open over the page.
     fireEvent.click(more);

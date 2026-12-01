@@ -221,7 +221,7 @@ describe("createScheduledEndpointAdapter — dispatch", () => {
     // RESOURCE-BACKED resolver, where the principal comes from data rather
     // than from the flow definition — see resource-collection-resolver.test.ts.
     // A person the resolver named, so a person's fire; no resolver produced it, so no `resolvedBy`.
-    expect(envelope?.principal).toEqual({ userId: "u_1", orgId: "org_test", kind: "person" });
+    expect(envelope?.principal).toEqual({ userId: "u_1", orgId: "org_test" });
     expect(schedMeta(envelope).origin).toBe("dynamic");
   });
 
@@ -459,12 +459,12 @@ describe("createScheduledEndpointAdapter — dispatch", () => {
     const { request, ctx } = postRequest("reminders", "for-u-7");
     const response = await route.handler(request, ctx);
     expect(response.status).toBe(202);
-    // A schedule naming a person runs as that person: not a machine that owns nothing.
-    expect(host.dispatchCalls[0]?.envelope.principal).toEqual({ userId: "u_7", orgId: "org_sys", kind: "person" });
+    // A schedule naming a person runs as that person.
+    expect(host.dispatchCalls[0]?.envelope.principal).toEqual({ userId: "u_7", orgId: "org_sys" });
     expect(schedMeta(host.dispatchCalls[0]?.envelope)).not.toHaveProperty("machinePrincipal");
   });
 
-  it("stamps a schedule naming the system principal as a machine's, whatever the gateway is", async () => {
+  it("runs a schedule naming the system principal as the system user, whatever the gateway is", async () => {
     const adapter = createScheduledEndpointAdapter();
     const flow = defineFlow({
       kind: "reminders",
@@ -481,10 +481,10 @@ describe("createScheduledEndpointAdapter — dispatch", () => {
     const route = adapter.createBindings(host).routes!.find((r) => r.method === "POST")!;
     const { request, ctx } = postRequest("reminders", "sweep");
     expect((await route.handler(request, ctx)).status).toBe(202);
-    expect(host.dispatchCalls[0]?.envelope.principal.kind).toBe("machine");
+    expect(host.dispatchCalls[0]?.envelope.principal).toEqual({ userId: "system", orgId: "org_sys" });
   });
 
-  it("stamps a schedule naming the gateway's own user and org as a machine's, as the fallback is", async () => {
+  it("runs a schedule naming the gateway's own user and org as the gateway, as the fallback does", async () => {
     const adapter = createScheduledEndpointAdapter();
     const flow = defineFlow({
       kind: "reminders",
@@ -503,7 +503,7 @@ describe("createScheduledEndpointAdapter — dispatch", () => {
     const route = adapter.createBindings(host).routes!.find((r) => r.method === "POST")!;
     const { request, ctx } = postRequest("reminders", "sweep");
     expect((await route.handler(request, ctx)).status).toBe(202);
-    expect(host.dispatchCalls[0]?.envelope.principal.kind).toBe("machine");
+    expect(host.dispatchCalls[0]?.envelope.principal).toEqual({ userId: "cron-gateway", orgId: "org_sys" });
   });
 
   it("static schedule with no principal falls back to the gateway principal", async () => {
@@ -519,8 +519,7 @@ describe("createScheduledEndpointAdapter — dispatch", () => {
     const { request, ctx } = postRequest("billing", "monthly-invoices");
     const response = await route.handler(request, ctx);
     expect(response.status).toBe(202);
-    // The gateway fallback is a machine's principal: it owns no session but its own.
-    expect(host.dispatchCalls[0]?.envelope.principal).toEqual({ userId: "system", orgId: "org_sys", kind: "machine" });
+    expect(host.dispatchCalls[0]?.envelope.principal).toEqual({ userId: "system", orgId: "org_sys" });
   });
 
   it("disabled static schedule responds 404", async () => {

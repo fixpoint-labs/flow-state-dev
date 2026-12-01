@@ -186,8 +186,6 @@ function host(flows: unknown[]) {
       userId: USER,
       orgId: DEFAULT_ORG_ID,
       sessionId,
-      // As a door sets it: a run with no principal kind is a machine's, and reaches no other session.
-      principalKind: "person",
       stores: runtime.stores,
       runtimeConfig: { ...runtime.runtimeConfig, logger: silentLogger }
     } as never);

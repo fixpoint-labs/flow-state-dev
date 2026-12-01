@@ -140,6 +140,8 @@ export function claudeCodeBlock(feeds: HarnessFeeds, seams: ClaudeCodeSeams = {}
     resume: feeds.resume,
     onSession: feeds.onSession,
     model: feeds.model,
+    // The place's level (`full`: Kitchen Sink confines no run), mapped by the Claude Code package alone.
+    access: feeds.access,
     // Each event the run sends keeps a working turn from being stopped as silent.
     ...(feeds.onEvent !== undefined ? { onEvent: feeds.onEvent } : {}),
     detached: true,

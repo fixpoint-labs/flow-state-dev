@@ -58,6 +58,7 @@ import { CONVERSATION_BOARD_CLIENT_FIELDS, ledgerIn } from "./ledger";
 import { conversationDelivery } from "./delivery";
 import { taskMessage } from "./task-message";
 import { requestHostOf } from "@flow-state-dev/core/internal";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /**
  * The plan ledger's id: its resource key. **Pinned**: rows are stored under it.
@@ -228,7 +229,7 @@ function stepMessage(task: TaskWorkerInput): string {
 /** What the answering turn is told: how each step this request worked ended. */
 function answerMessage(steps: readonly Task[]): string {
   const endings = steps.map((row, index) => {
-    const label = `${index + 1}. "${row.title ?? row.goal}" (${row.id})`;
+    const label = `${index + 1}. "${taskTitle(row)}" (${row.id})`;
     if (row.status === "completed") return `${label} completed: ${shown(row.output ?? null)}`;
     if (row.status === "errored") return `${label} failed: ${row.error ?? "no error was recorded"}`;
     return `${label} ${row.status}${row.error !== undefined ? `: ${row.error}` : ""}`;

@@ -98,11 +98,10 @@ import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../exe
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
 import { readDispatchStamp } from "../execution/dispatch-metadata";
-import { principalOwns, withRequestOrg, type Principal } from "./principal";
-import { resolveSessionKindRecord } from "./session-kind";
+import type { Principal } from "./principal";
 import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { ownTaskOf, waitedByOf } from "../durability/wait-chain";
-import { createNamedSessionAt, isNamedReachable, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
+import { createNamedSessionAt, isReachableCollection, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
 import { createAcrossSessions } from "./across-sessions";
 import { changeTopicResource } from "../bus/owner-topic";
 
@@ -155,6 +154,7 @@ import {
   reachHasFlag,
   resolveOwnershipFlag,
   sessionRoutingIndex,
+  storageReachOf,
   type OwnershipBuckets,
   type StorageReach
 } from "../resources/lineage-scope";
@@ -164,11 +164,10 @@ import { createInitialRequestRecord } from "./initial-request-record";
 import {
   FlowInstanceBindingMismatchError,
   OrgBindingMismatchError,
-  RequestOwnerMismatchError,
   TenantBindingMismatchError,
   UserBindingMismatchError
 } from "./binding-errors";
-import { claimRequestRecord } from "./request-principal";
+import { assertRequestOwner, claimRequestRecord } from "./request-principal";
 import { refuseInstancePin } from "./instance-pin";
 import { requestInSessionScope, sessionRequestScope } from "./session-request-scope";
 import { recordRequestStop } from "../execution/record-request-stop";
@@ -740,8 +739,13 @@ export async function createExecutionContext<
   // drops its session declarations below, since a user view reads them there.
   const acrossSessionConfigs: Record<string, ResourceCollectionConfig> = Object.create(null);
   for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
-    if (isNamedReachable(config)) acrossSessionConfigs[accessor] = config;
+    if (isReachableCollection(config)) acrossSessionConfigs[accessor] = config;
   }
+  // Every session declaration and every accessor's scope, as the flow declares
+  // them: what `ctx.resources.at` reaches another session by, kept for the
+  // same reason, since a user or org view reads another session there too.
+  const declaredSessionConfigs: Record<string, ResourceConfig | ResourceCollectionConfig> = Object.assign(Object.create(null), sessionResourceConfigs);
+  const declaredAccessorScope: Record<string, "session" | "user" | "org"> = Object.assign(Object.create(null), accessorScope);
 
   // FIX-2623: a user or org view has no session, so it installs none of the
   // session's resources. Reaching for one refuses with `NoSessionError` (the
@@ -755,7 +759,7 @@ export async function createExecutionContext<
       delete accessorScope[accessor];
     }
   }
-  resolveStringContentTemplates(sessionResourceConfigs);
+  resolveStringContentTemplates(declaredSessionConfigs);
   resolveStringContentTemplates(userResourceConfigs);
   resolveStringContentTemplates(orgResourceConfigs);
 
@@ -836,11 +840,10 @@ export async function createExecutionContext<
   // Asked before the read: a run that stops ending after this has already
   // recorded what it handed on, so the read below sees it (FIX-2145).
   const interruptedEndingLive = isInterruptedEndingHeld(stores.request, requestId);
-  const [storedSession, loadedRequest] = await Promise.all([
+  const [loadedSession, loadedRequest] = await Promise.all([
     noSession ? undefined : stores.session.get(sessionKey),
     stores.request.get(requestId)
   ]);
-  let loadedSession = storedSession;
   if (
     loadedSession !== undefined &&
     tenantMatches(loadedSession.tenantId, options.tenantId) &&
@@ -866,30 +869,15 @@ export async function createExecutionContext<
     );
   }
   // A request id is an address: another user's record under it is never
-  // adopted, however the id reached this run.
-  if (
-    loadedRequest !== undefined &&
-    !principalOwns(await withRequestOrg(stores, loadedRequest), { userId, orgId: options.orgId, tenantId: options.tenantId })
-  ) {
-    throw new RequestOwnerMismatchError(requestId);
+  // adopted, however the id reached this run, and nor is the caller's own
+  // from before organizations (BR-14).
+  if (loadedRequest !== undefined) {
+    assertRequestOwner(loadedRequest, { userId, orgId: options.orgId, tenantId: options.tenantId }, requestId);
   }
 
-  // FIX-2942: who this run is, as its door set it and carried unchanged: the
-  // options' principal, else the request record's (a continuation, a queued
-  // job), else its session's own kind (a wake or an owner run, started from
-  // a stored record with no principal kind of its own). A run that has none
-  // and creates its session is a machine's. Backfilling a session from before
-  // kinds writes the kind and moves its version on, so the run builds on the
-  // record as written, not the copy read above.
-  let runKind = options.principalKind ?? loadedRequest?.principalKind ?? undefined;
-  if (runKind === undefined && loadedSession !== undefined) {
-    const resolved = await resolveSessionKindRecord(stores, loadedSession, {
-      queuedGraceMs: options.effectiveRuntimeConfig?.queuedGraceMs
-    });
-    runKind = resolved.kind;
-    loadedSession = resolved.session;
-  }
-  runKind ??= "machine";
+  // FIX-2942: which resolver produced this run's principal, as its door set
+  // it and carried unchanged: the options', else the request record's (a
+  // continuation, a queued job).
   const runResolvedBy = options.resolvedBy ?? loadedRequest?.resolvedBy ?? undefined;
 
   // The same filter as the session's reads; see `sessionRequestScope`.
@@ -1054,8 +1042,7 @@ export async function createExecutionContext<
         },
         state: options.sessionState,
         fromCaller: true,
-        via: "action",
-        principalKind: runKind
+        via: "action"
       },
       () => ({
       id: sessionKey,
@@ -1271,7 +1258,6 @@ export async function createExecutionContext<
             userId,
             orgId: resolvedOrgId,
             ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
-            kind: runKind,
             ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {})
           } satisfies Principal,
           deliveryOrigin: readDeliveryOrigin(options.source, options.metadata),
@@ -1698,8 +1684,10 @@ export async function createExecutionContext<
     scopeIdOf: (storageKey: string) => string | undefined = (key) => resolveResourceStorageScopeId(scope, key)
   ): Record<string, T> => {
     const owned = ownKeyRecord<T>();
+    // A session's rows are seeded by every session declaration: a view with no
+    // session of its own still reads another's (`ctx.resources.at`).
     const scopeConfigs = Object.values(
-      scope === "session" ? sessionResourceConfigs : scope === "user" ? userResourceConfigs : orgResourceConfigs
+      scope === "session" ? declaredSessionConfigs : scope === "user" ? userResourceConfigs : orgResourceConfigs
     );
     for (const [key, value] of Object.entries(rows)) {
       if (!ownerKeyMaySeed(key, userId, scopeConfigs)) continue;
@@ -1807,7 +1795,6 @@ export async function createExecutionContext<
         tenantId: options.tenantId,
         orgId: orgRecord?.orgId,
         source: options.source,
-        principalKind: runKind,
         ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {}),
         metadata: options.metadata,
         input: options.input,
@@ -3127,14 +3114,17 @@ export async function createExecutionContext<
     { scope: "user" as const, read: readUserResourceContent },
     { scope: "org" as const, read: readProjectResourceContent }
   ];
-  templateResolverRef.current = (ref: string): string | null => {
-    for (const { scope, read } of templateScopes) {
-      viewDependencies?.resource(scope, ref, { key: ref });
-      const content = read()[ref];
-      if (typeof content === "string") return content;
-    }
-    return null;
-  };
+  const resolveTemplateIn =
+    (scopes: typeof templateScopes) =>
+    (ref: string): string | null => {
+      for (const { scope, read } of scopes) {
+        viewDependencies?.resource(scope, ref, { key: ref });
+        const content = read()[ref];
+        if (typeof content === "string") return content;
+      }
+      return null;
+    };
+  templateResolverRef.current = resolveTemplateIn(templateScopes);
 
 
 
@@ -3296,7 +3286,14 @@ export async function createExecutionContext<
       transient: transientStateChanges,
       // FIX-1506: session, user and org writes publish on their scope's topic,
       // stream or not; request state publishes nothing.
-      ...(scope === "request" ? {} : { onCommitted: () => publishScopeNotice(scope, "state") })
+      ...(scope === "request"
+        ? {}
+        : {
+            onCommitted: () => publishScopeNotice(scope, "state"),
+            // The browser sees the fields the scope exposes, on the stream as in client data.
+            // Expose only, the clientData keys: not clientVisibleStateKeys (expose plus readonly).
+            exposedKeys: new Set<string>(flow[scope]?.client?.expose ?? [])
+          })
     });
   }
 
@@ -3565,9 +3562,8 @@ export async function createExecutionContext<
   /** What the handle at `accessor` can reach: its storage key, or a collection's prefix. */
   const reachOf = (accessor: string, scope: "session" | "user" | "org"): StorageReach => {
     const config = scope === "session" ? sessionResourceConfigs[accessor] : scope === "user" ? userResourceConfigs[accessor] : orgResourceConfigs[accessor];
-    return config !== undefined && isCollectionConfig(config)
-      ? { prefix: getPatternPrefix(config.pattern) === "" ? "" : `${getPatternPrefix(config.pattern)}/` }
-      : { key: scopeStorageKeyMaps[scope][accessor] ?? accessor };
+    const key = scopeStorageKeyMaps[scope][accessor] ?? accessor;
+    return config !== undefined ? storageReachOf(config, key) : { key };
   };
   // FIX-2623: in a view, every resource reached through `ctx.resources` is
   // recorded, by accessor, against its scope. The handle handed back is the
@@ -3607,18 +3603,21 @@ export async function createExecutionContext<
     resolvedOrgId,
     sessionId,
     noSession,
-    runKind,
     runResolvedBy,
-    sessionResourceConfigs,
-    accessorScope,
+    sessionResourceConfigs: declaredSessionConfigs,
+    accessorScope: declaredAccessorScope,
     scopeBuckets,
-    inView: viewDependencies !== undefined,
+    // A view hears what it read in another session on that session's topic.
+    ...(viewDependencies !== undefined
+      ? { recordNamedRead: (session: string, accessor: string, reach: StorageReach) => viewDependencies.sessionResource(session, accessor, reach) }
+      : {}),
     flatResourcesRegistry,
     makeKeyPersisters,
     makeLazyLoad,
     makeResourceChangeHandler,
     recordResourceLoad,
-    templateResolverRef,
+    // A named session's template looks there first, then in the run's user and org.
+    resolveTemplateOutsideSession: resolveTemplateIn(templateScopes.filter(({ scope }) => scope !== "session")),
     buildProjectedResourceContext
   });
   (flatResourcesRegistry as { at: unknown }).at = namedAt.at;
@@ -3636,7 +3635,7 @@ export async function createExecutionContext<
     if (flows === undefined) {
       throw new FlowStateConfigError("`ctx.resources.acrossSessions()` needs the host's flow registry, to admit each session as the routes do.");
     }
-    const reach = namedReach({ options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy });
+    const reach = namedReach({ options, userId, resolvedOrgId, sessionId, runResolvedBy });
     acrossSessionsHandles = createAcrossSessions({
       configs: acrossSessionConfigs,
       store: stores.resourceState,

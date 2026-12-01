@@ -1,0 +1,6 @@
+{
+  "processName": "dev",
+  "branches": { "removed": "feat/export-csv", "restarted": "fix/login-redirect", "stopped": "chore/bump-deps", "killed": "feat/dark-mode" },
+  "liveUser": "jake",
+  "otherUser": "dana"
+}

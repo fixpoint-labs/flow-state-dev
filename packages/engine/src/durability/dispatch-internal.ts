@@ -34,14 +34,14 @@ export interface InternalDispatch {
 
 /** Start `run` through `host` as `run.as`, fire-and-forget. */
 export function dispatchInternalAs(host: Pick<InboundTransportHost, "dispatch">, run: InternalDispatch): InboundDispatchHandle {
-  const { userId, orgId, tenantId, kind, resolvedBy } = run.as;
+  const { userId, orgId, tenantId, resolvedBy } = run.as;
   return host.dispatch(asFrameworkDispatch({
     source: INTERNAL_SOURCE,
     flowKind: run.flowKind,
     action: run.entry,
     input: run.input,
     sessionId: run.sessionId,
-    principal: { userId, orgId, kind, ...(resolvedBy !== undefined ? { resolvedBy } : {}) },
+    principal: { userId, orgId, ...(resolvedBy !== undefined ? { resolvedBy } : {}) },
     orgId,
     ...(tenantId !== undefined ? { tenantId } : {}),
     metadata: { ...run.metadata, ...deliveryOriginMetadata(run.origin) },

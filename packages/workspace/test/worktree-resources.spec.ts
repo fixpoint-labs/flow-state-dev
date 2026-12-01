@@ -20,6 +20,7 @@ import {
 } from "../src/worktrees";
 import { localWorkspaceHost } from "../src/local-host";
 import { recordBranchPullRequests } from "../src/branch-pull-requests";
+import { effectiveCut, readRunCommits } from "../src/run-commits";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
 
 const noSource = () => ({ kind: "refused" as const, reason: "unused", message: "unused" });
@@ -79,7 +80,14 @@ afterEach(() => {
 });
 
 function host() {
-  return localWorkspaceHost({ root, remotes: { allow: [] }, localRepositories: [repo], source: noSource });
+  return localWorkspaceHost({
+    root,
+    remotes: { allow: [] },
+    localRepositories: [repo],
+    source: noSource,
+    // The person's origin is a local fixture; it stands for the GitHub repository o/r.
+    pullRequestRepo: (url) => (url === upstream.url ? "github.com/o/r" : undefined),
+  });
 }
 
 const owner = { kind: "session" as const, id: "s-1" };
@@ -161,6 +169,34 @@ describe("recordCheckout", () => {
     await worktrees.upsert(key, { baseCommit: null });
     await h.recordCheckout!({ place: ["s-1"] }, { worktrees });
     expect(worktrees.all.get(key)!.commits).toBeNull();
+  });
+
+  // A row and a review that disagree on what a run made send a person to read
+  // commits nobody on the run wrote. Both count through one reader, from the
+  // base's tip now, so a run that merged the moved-on base owns none of it.
+  it("counts what the review counts after the run merged the moved-on base, given the run's base", async () => {
+    const h = host();
+    const worktrees = rows();
+    const place = await h.provision({ kind: "repo", repo, baseRef: "main" }, { place: ["s-1"], branch: "fsd/s-1", worktrees: { collection: worktrees, owner } });
+    const key = worktreeKey(h.hostId(), ["s-1"]);
+    writeFileSync(join(place.cwd, "own.txt"), "own");
+    git(place.cwd, "add", "-A");
+    git(place.cwd, "commit", "-q", "-m", "own");
+    upstream.commit("main", "a.txt", "a teammate's change");
+    upstream.commit("main", "b.txt", "another");
+    git(place.cwd, "fetch", "-q", upstream.url, "main");
+    git(place.cwd, "merge", "-q", "--no-edit", "FETCH_HEAD");
+
+    const tip = await h.baseTip!({ cwd: place.cwd, baseRef: "main" });
+    const review = await readRunCommits(place.cwd, "main", await effectiveCut(place.cwd, worktrees.all.get(key)!.baseCommit, tip ?? null));
+    const read = await h.recordCheckout!({ place: ["s-1"], baseRef: "main" }, { worktrees });
+
+    // Its own commit and its merge; the base's two are the base's.
+    expect(review).toMatchObject({ count: 2, verified: true });
+    expect(read).toMatchObject({ present: true, commits: review.count });
+    expect(worktrees.all.get(key)!.commits).toBe(2);
+    // Control: with no base named, the row counts from the cut, base commits and all.
+    expect((await h.recordCheckout!({ place: ["s-1"] }, { worktrees }))).toMatchObject({ commits: 4 });
   });
 
   it("marks the row lost when the directory is gone", async () => {
@@ -315,6 +351,11 @@ describe("the pull requests on the branch", () => {
     const worktrees = rows();
     const place = await h.provision({ kind: "repo", repo }, { place: ["s-1"], branch: "fsd/s-1", worktrees: { collection: worktrees, owner } });
     const key = worktreeKey(h.hostId(), ["s-1"]);
+    const repository = await h.pullRequestRepository!({ cwd: place.cwd, baseRef: null });
+    expect(repository).toBe("github.com/o/r");
+    // The run can repoint the remote its checkout shares; the repository asked is still the pinned one.
+    git(place.cwd, "remote", "set-url", "origin", "https://github.com/someone-else/elsewhere.git");
+    expect(await h.pullRequestRepository!({ cwd: place.cwd, baseRef: null })).toBe("github.com/o/r");
     const gh = join(tempDir("gh"), "gh");
     writeFileSync(
       gh,
@@ -328,7 +369,7 @@ describe("the pull requests on the branch", () => {
     };
     const ctx = { resources: { "observed-pull-requests": observed }, request: { identity: { id: "r1" } } };
     for (let i = 0; i < 2; i++) {
-      const result = await recordBranchPullRequests(ctx, { cwd: place.cwd, gh, worktree: { collection: worktrees, key } });
+      const result = await recordBranchPullRequests(ctx, { cwd: place.cwd, gh, repository, worktree: { collection: worktrees, key } });
       expect(result.status).toBe("recorded");
     }
     expect(worktrees.all.get(key)!.pullRequests).toEqual([{ url: "https://github.com/o/r/pull/7", number: 7, state: "open", title: "T" }]);
@@ -348,6 +389,7 @@ describe("the pull requests on the branch", () => {
     const place = await h.provision({ kind: "repo", repo }, { place: ["s-1"], branch: "fsd/s-1", worktrees: { collection: worktrees, owner } });
     const key = worktreeKey(h.hostId(), ["s-1"]);
     await addWorktreePullRequests(worktrees, key, [{ url: "https://github.com/o/r/pull/7", number: 7, state: "open", title: "T" }]);
+    const repository = await h.pullRequestRepository!({ cwd: place.cwd, baseRef: null });
     const gh = join(tempDir("gh"), "gh");
     writeFileSync(
       gh,
@@ -363,6 +405,7 @@ describe("the pull requests on the branch", () => {
     const result = await recordBranchPullRequests(ctx, {
       cwd: place.cwd,
       gh,
+      repository,
       openedSince: Date.parse("2031-01-01T00:00:00Z"),
       worktree: { collection: worktrees, key },
     });
@@ -375,6 +418,8 @@ describe("the pull requests on the branch", () => {
     const worktrees = rows();
     const place = await h.provision({ kind: "repo", repo }, { place: ["s-1"], branch: "fsd/s-1", worktrees: { collection: worktrees, owner } });
     const key = worktreeKey(h.hostId(), ["s-1"]);
+    const repository = await h.pullRequestRepository!({ cwd: place.cwd, baseRef: null });
+    expect(repository).toBe("github.com/o/r");
     const gh = join(tempDir("gh"), "gh");
     writeFileSync(
       gh,
@@ -393,6 +438,7 @@ describe("the pull requests on the branch", () => {
     const result = await recordBranchPullRequests(ctx, {
       cwd: place.cwd,
       gh,
+      repository,
       openedSince: Date.parse("2031-01-01T00:00:00Z"),
       worktree: { collection: worktrees, key, startedOn: 7 },
     });
@@ -400,6 +446,27 @@ describe("the pull requests on the branch", () => {
     expect(session.size).toBe(0);
     // The one it started on, not the branch's other older one.
     expect(worktrees.all.get(key)!.pullRequests).toEqual([{ url: "https://github.com/o/r/pull/7", number: 7, state: "open", title: "Started on" }]);
+  });
+});
+
+describe("the repository the branch check asks", () => {
+  it("is the record's remote for a clone of an allowed remote, whatever the run sets the clone's remote to", async () => {
+    const h = localWorkspaceHost({
+      root,
+      remotes: { allow: ["file"] },
+      source: noSource,
+      // The fixture remote is a file URL; it stands for the GitHub repository o/r.
+      pullRequestRepo: (url) => (url === upstream.url ? "github.com/o/r" : undefined),
+    });
+    const place = await h.provision({ kind: "repo", repo: upstream.url }, { place: ["s-clone"], branch: "fsd/s-clone" });
+    const remote = place.repo!.remote;
+    // The clone's config is the run's to write: a remote it adds names another repository.
+    git(place.cwd, "remote", "add", "origin", "https://github.com/someone-else/elsewhere.git");
+    expect(await h.pullRequestRepository!({ cwd: place.cwd, baseRef: null, remote })).toBe("github.com/o/r");
+    // No record of the remote, nothing to ask: the clone's config is never read for it.
+    expect(await h.pullRequestRepository!({ cwd: place.cwd, baseRef: null })).toBeUndefined();
+    // A remote the checkout is not a clone of is not its repository.
+    expect(await h.pullRequestRepository!({ cwd: place.cwd, baseRef: null, remote: createRemote("other").url })).toBeUndefined();
   });
 });
 

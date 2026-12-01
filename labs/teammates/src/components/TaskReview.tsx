@@ -6,6 +6,9 @@
  * and **Open pull request** (its menu accepts without landing). A branch
  * with a pull request already open from it offers **Push to PR #N** and a
  * **View PR #N** link instead: its work goes there, never onto a second one.
+ * When that pull request already holds the work (the run pushed it), or has
+ * commits the branch lacks, the review offers no way to land: the foot says
+ * so, links it, and **Accept** completes the task.
  *
  * What changed, the run's own checks and its notes come from the run's
  * report, read with harness-manager's `runReport`; an answer without the
@@ -22,7 +25,8 @@ import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, InfoIco
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { LandFailure, landLabel, orderedLands, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
-import { RunChanges } from "./flow-state/run-changes";
+import { CommitTimeline } from "./CommitTimeline";
+import { RunChanges, type RunChangesPatch } from "./flow-state/run-changes";
 import { runCheckPassed } from "./flow-state/run-checks";
 
 /** How a check line ended, as the review draws it. `reported` is a run's line that didn't say. */
@@ -349,8 +353,23 @@ export function RunAnswer({ answer, report: asReport }: { answer: string; report
  * The review's body: verdict, What changed, Checks, Worth knowing, Files and
  * the original request. `onDraft` puts words in the compose box; `onFollowUp`
  * asks the task's filer to follow up on a note. Either absent: no button.
+ * `loadPatch` reads one changed file's diff, so a file in Files opens to it;
+ * absent, the files list their lines and don't open. `filesOpen` starts the
+ * Files list open (it was open while the run worked).
  */
-export function ReviewBody({ review, onDraft, onFollowUp }: { review: ReviewDetail; onDraft?: (text: string) => void; onFollowUp?: (note: string) => void }) {
+export function ReviewBody({
+  review,
+  onDraft,
+  onFollowUp,
+  loadPatch,
+  filesOpen = false,
+}: {
+  review: ReviewDetail;
+  onDraft?: (text: string) => void;
+  onFollowUp?: (note: string) => void;
+  loadPatch?: (path: string) => Promise<RunChangesPatch>;
+  filesOpen?: boolean;
+}) {
   // Parsed once per answer, not on each keystroke in the compose box.
   const report = useMemo(() => wholeReport(review.answer), [review.answer]);
   const lines = checkLines(review, report);
@@ -358,6 +377,8 @@ export function ReviewBody({ review, onDraft, onFollowUp }: { review: ReviewDeta
   const changed = report === null ? (review.answer ?? null) : report.changed;
   const round = review.round ?? null;
   const subjects = round?.subjects ?? review.subjects;
+  // The log when the review carried one; an older review's bare subjects otherwise.
+  const log = (round === null ? review.log : round.log) ?? subjects.map((subject) => ({ subject }));
   return (
     <div data-review-body className="flex flex-col gap-6 [overflow-wrap:anywhere]">
       <section aria-label="Verdict" data-review-judge data-tone={verdict.tone} className="flex items-start gap-4 rounded-lg border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
@@ -377,6 +398,8 @@ export function ReviewBody({ review, onDraft, onFollowUp }: { review: ReviewDeta
               {...(review.fileCount != null ? { fileCount: review.fileCount } : {})}
               {...(review.added != null ? { added: review.added } : {})}
               {...(review.removed != null ? { removed: review.removed } : {})}
+              {...(loadPatch ? { loadPatch } : {})}
+              defaultOpen={filesOpen}
               className="rounded-lg border-border bg-card [&>button]:px-3.5 [&>button]:py-2.5"
             />
           </Section>
@@ -386,13 +409,7 @@ export function ReviewBody({ review, onDraft, onFollowUp }: { review: ReviewDeta
             data-review-commits
             label={round === null ? `${review.commits ?? subjects.length} commit${(review.commits ?? subjects.length) === 1 ? "" : "s"}` : `${round.commits} commit${round.commits === 1 ? "" : "s"} this round`}
           >
-            <ul className="flex flex-col gap-1 font-mono text-xs text-text-2">
-              {subjects.map((subject, i) => (
-                <li key={i}>
-                  <MarkdownText inline text={subject} className={WRAP} />
-                </li>
-              ))}
-            </ul>
+            <CommitTimeline commits={log} />
           </Fold>
         ) : null}
         {review.goal ? (
@@ -475,16 +492,29 @@ export function RunMeta({
   );
 }
 
-/** Each way to land, as the footer's buttons say it; onto a pull request already open, the registry's "Push to PR #N". */
-const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullRequest"> | undefined): string =>
-  land === "pull-request" && review?.openPullRequest == null ? "Open pull request" : landLabel(land, review?.openPullRequest);
+/**
+ * Each way to land, as the footer's buttons say it: onto the pull request the work is already on, "Push update";
+ * onto one open from the branch, the registry's "Push to PR #N".
+ */
+const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullRequest" | "pullRequest"> | undefined): string =>
+  land === "pull-request" && review?.pullRequest != null && review.openPullRequest?.url === review.pullRequest.url
+    ? "Push update"
+    : land === "pull-request" && review?.openPullRequest == null
+      ? "Open pull request"
+      : landLabel(land, review?.openPullRequest);
 
 /** What the primary button does, in a line under the buttons. Exported for its test. */
-export function landHint(land: ReviewLand | null, review: Pick<ReviewDetail, "branch" | "openPullRequest">, open: number): string {
+export function landHint(land: ReviewLand | null, review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip">, open: number): string {
   const branch = review.branch === null ? "the run's branch" : shortBranch(review.branch);
   const onto = review.openPullRequest ?? null;
+  // The server offers no push onto a pull request that already holds the work, or has commits the branch lacks.
+  const tip = land === null && onto !== null ? (review.openPullRequestTip ?? null) : null;
   const said =
-    land === "pull-request"
+    tip === "pushed"
+      ? `The work is already on PR #${onto!.number}; nothing is left to push. Accept completes the task, and the PR is where it lands.`
+      : tip === "diverged"
+        ? `PR #${onto!.number} has commits ${branch} doesn't, so nothing is pushed to it. Request changes to reconcile them, or Accept to complete the task without landing.`
+        : land === "pull-request"
       ? onto !== null
         ? `Pushes ${branch} to PR #${onto.number}, already open from it; no second PR is opened.`
         : `Opens a PR from ${branch}, with the goal, commits, checks and the judge's verdict as its description.`
@@ -525,6 +555,16 @@ export function ReviewFooter({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const acceptMenuRoot = useRef<HTMLDivElement>(null);
+  const acceptMenuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: PointerEvent) => {
+      if (!acceptMenuRoot.current?.contains(event.target as Node)) setMenu(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [menu]);
   const [sent, setSent] = useState<string | null | undefined>(undefined);
   // A new hold on the board starts a fresh foot, but not while a verdict is still landing.
   const seenHold = useRef(holdId);
@@ -580,6 +620,9 @@ export function ReviewFooter({
   const open = (review === undefined ? [] : checkLines(review, report)).filter((line) => line.state === "failed" || line.state === "not done").length;
   const label = (land: ReviewLand) => (failed?.land === land ? `Retry: ${landButton(land, review)}` : landButton(land, review));
   const onto = review?.openPullRequest ?? null;
+  // The pull request the work is already on, with its state as read; else the one open from the branch.
+  const on = review?.pullRequest ?? null;
+  const linked = on ?? onto;
   // A disabled secondary keeps its border, so it still reads as a button; only its words dim.
   const secondary = "h-9 rounded-md border border-border-strong px-3.5 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-ring";
   return (
@@ -624,7 +667,18 @@ export function ReviewFooter({
             {label(land)}
           </button>
         ))}
-        <div className="relative flex">
+        <div
+          ref={acceptMenuRoot}
+          className="relative flex"
+          onKeyDown={(event) => {
+            if (!menu) return;
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setMenu(false);
+              acceptMenuButton.current?.focus();
+            }
+          }}
+        >
           <button
             type="button"
             data-land={primary ?? undefined}
@@ -637,6 +691,7 @@ export function ReviewFooter({
           {primary === null ? null : (
             <>
               <button
+                ref={acceptMenuButton}
                 type="button"
                 aria-label="More ways to accept"
                 aria-haspopup="menu"
@@ -649,7 +704,7 @@ export function ReviewFooter({
               </button>
               {menu ? (
                 <div role="menu" className="absolute right-0 bottom-full z-10 mb-1.5 min-w-60 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
-                  <button type="button" role="menuitem" onClick={() => accept()} className="flex w-full flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left text-sm font-medium hover:bg-accent">
+                  <button type="button" role="menuitem" autoFocus onClick={() => accept()} className="flex w-full flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left text-sm font-medium hover:bg-accent">
                     Accept without landing
                     <span className="text-xs font-normal text-text-2">Completes the task; the branch stays as it is.</span>
                   </button>
@@ -661,11 +716,11 @@ export function ReviewFooter({
       </div>
       <p className="text-xs leading-relaxed text-text-3" data-land-hint>
         {landHint(primary, review ?? { branch: null }, open)}
-        {onto === null ? null : (
+        {linked === null ? null : (
           <>
             {" "}
-            <a href={onto.url} target="_blank" rel="noreferrer" data-open-pull-request className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline">
-              View PR #{onto.number}
+            <a href={linked.url} target="_blank" rel="noreferrer" data-open-pull-request className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline">
+              {on === null ? `View PR #${linked.number}` : `PR #${on.number}${on.state === null ? "" : ` · ${on.state}`}`}
               <ArrowUpRightIcon aria-hidden className="size-3" />
             </a>
           </>
@@ -694,23 +749,25 @@ export function SteerCompose({
 }: {
   words: string;
   setWords: (words: string) => void;
-  steer: (message: string) => Promise<void>;
+  /** Resolves to the board's note when it kept the words but no turn started for them. */
+  steer: (message: string) => Promise<string | undefined>;
   placeholder?: string;
   /** Lines one press sends as they are, shown under the box. */
   quickReplies?: readonly string[];
 }) {
   const [pending, setPending] = useState(false);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [said, setSaid] = useState<{ ok: boolean; text: string; note?: boolean } | null>(null);
   const send = async (quick?: string) => {
     const message = (quick ?? words).trim();
     if (message === "" || pending) return;
     setPending(true);
     setSaid(null);
     try {
-      await steer(message);
+      const note = await steer(message);
       // A quick reply leaves what was typed in the box.
       if (quick === undefined) setWords("");
-      setSaid({ ok: true, text: "Sent to the task." });
+      // Kept, but nothing runs on it yet: say so, rather than "sent".
+      setSaid(note === undefined ? { ok: true, text: "Sent to the task." } : { ok: true, text: note, note: true });
     } catch (error) {
       setSaid({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -765,7 +822,11 @@ export function SteerCompose({
         </div>
       )}
       {said === null ? null : (
-        <p role={said.ok ? "status" : "alert"} data-testid={said.ok ? "task-action-outcome" : "task-action-refusal"} className={cn("text-xs", said.ok ? "text-muted-foreground" : "text-destructive")}>
+        <p
+          role={said.ok ? "status" : "alert"}
+          data-testid={!said.ok ? "task-action-refusal" : said.note ? "task-action-note" : "task-action-outcome"}
+          className={cn("text-xs", !said.ok ? "text-destructive" : said.note ? "text-foreground" : "text-muted-foreground")}
+        >
           {said.text}
         </p>
       )}

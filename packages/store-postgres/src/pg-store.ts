@@ -102,9 +102,8 @@ export type PgRecordStoreConfig<TRecord, TListOptions> = {
    * value wins in both directions, as for {@link preserveJsonKeys}. Enforced
    * inside the UPDATE itself, for the same reason.
    *
-   * Used by the session store for `principalKind`: a birth writes it, a
-   * session from before the field gets its backfilled kind once, and no
-   * later whole-record write changes either.
+   * Used by the session store for `incarnationToken`: a birth writes it, and
+   * no later whole-record write changes it.
    *
    * Keys are trusted, non-parameterized SQL literals — framework constants,
    * never caller input.

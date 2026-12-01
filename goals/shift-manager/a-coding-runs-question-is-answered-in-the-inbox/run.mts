@@ -41,7 +41,6 @@ process.env.FSDEV_TRACE_OBSERVABILITY = "0";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunInputSchema } from "@flow-state-dev/core/harness";
@@ -53,7 +52,8 @@ import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { probeClaudeCodeAccount } from "@flow-state-dev/claude-code";
 import { createInboxClient, taskActionName, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { reconcileInbox, taskTruthOf, suspensionTruthOf } from "@flow-state-dev/orchestration/inbox/check";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, runGoal, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { REPO_ROOT, RUN_STAMP, runPatchedGoal, goalTmpDir, loadFixture, runGoal, silentLogger, stripIntentOverrides, type ModulePatch } from "../../lib/index.mts";
+import { DEFAULT_RUN_CAP_MS } from "../../../packages/harness-manager/src/run-stops.ts";
 import { claudeCodeEnv, claudeCodeHarness, selectHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { harnessStub, type HarnessStubOptions, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
@@ -113,17 +113,11 @@ if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
 }
 if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
   const { patches, must } = CONTROLS[CONTROL]!;
-  console.error(describePatches(patches, REPO_ROOT));
-  const mark = join(SCRATCH, `patched-${RUN_STAMP}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url)], {
-    stdio: ["inherit", "pipe", "pipe"],
-    env: { ...process.env, ...modulePatchEnv(patches, REPO_ROOT, mark) },
-    encoding: "utf8",
+  const { output: out } = runPatchedGoal({
+    patches,
+    scratch: SCRATCH,
+    capture: {}
   });
-  process.stdout.write(child.stdout ?? "");
-  process.stderr.write(child.stderr ?? "");
-  assertPatched(patches, REPO_ROOT, mark);
-  const out = `${child.stdout ?? ""}${child.stderr ?? ""}`;
   const failedOn = must.filter((assertion) => /^FAIL/m.test(out) && out.includes(`${assertion} —`));
   console.log(
     failedOn.length > 0
@@ -241,14 +235,14 @@ interface Host {
 }
 
 /** Open the DevTeam Lab on a durable SQLite store, serve it, file one coder task from a conversation, and give the legs their reads. */
-async function open(label: string, goal: string, slot: (feeds: any) => HarnessBlock, runTimeoutMs: number, seed: Record<string, string> = {}): Promise<Host> {
+async function open(label: string, goal: string, slot: (feeds: any) => HarnessBlock, runTimeoutMs: number | undefined, seed: Record<string, string> = {}): Promise<Host> {
   const remote = createBareRemote(`coding-question-${label}`, { seed: { "README.md": "# Storefront\n\n## Checkout\n\n## Catalog\n", ...seed } });
   const root = join(SCRATCH, `${label}-${RUN_STAMP}`);
   mkdirSync(join(root, "runs"), { recursive: true });
   const lab = await openLab({
     stores: sqliteStores({ filename: join(root, "lab.sqlite") }),
     harnesses: [readyHarness(slot as never)],
-    runTimeoutMs,
+    ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
     workspace: { root: join(root, "runs"), remotes: { allow: ["file"] } },
     coderWorkerId: CODER,
     inventory: true,
@@ -410,7 +404,7 @@ await runGoal(async (failures, tell) => {
         real.runTimeoutMs,
       );
       try {
-        const held = await host.until(host.task, (t) => isHeld(t) || isSettled(t), real.runTimeoutMs + 60_000);
+        const held = await host.until(host.task, (t) => isHeld(t) || isSettled(t), (real.runTimeoutMs ?? DEFAULT_RUN_CAP_MS) + 60_000);
         // ---- a
         const item = await host.itemOf();
         const asked = tell.over("a · the item's holds", [...(item?.holds ?? [])]);
@@ -433,7 +427,7 @@ await runGoal(async (failures, tell) => {
           if (fixture.answer.includes(fact)) fail("b:anti-game", "the answer carries the fact");
           const sent = await host.answerInInbox(fixture.answer);
           if (sent !== "ok") fail("b:answered", `the Inbox's answer was refused: ${sent}`);
-          const done = await host.until(host.task, (t) => isSettled(t), real.runTimeoutMs + 60_000);
+          const done = await host.until(host.task, (t) => isSettled(t), (real.runTimeoutMs ?? DEFAULT_RUN_CAP_MS) + 60_000);
           if (done?.attempts !== 1) fail("b:same-attempt", `the task is on attempt ${done?.attempts}; an answer spends no try`);
           const first = seen.confirmed.get(1);
           if (first === undefined || seen.resumes[1] !== first) fail("b:same-session", `the answer's run resumed ${show(seen.resumes[1])}; the first run confirmed ${show(first)}`);

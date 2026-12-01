@@ -25,7 +25,6 @@ import type { DurabilityProvider } from "../durability/types";
 import type { RuntimeConfig } from "../runtime-config";
 import type { RecordedRead } from "./view-reads";
 import type { SessionAdmission, SuspensionAdmission } from "./request-sessions";
-import type { PrincipalKind } from "./principal";
 import type { FlowRegistry } from "../registry/flow-registry";
 
 export type RequestRuntime = {
@@ -109,12 +108,6 @@ export type CreateExecutionContextOptions<
    * Defaults to `"http"` for callers that don't supply one.
    */
   source?: string;
-  /**
-   * The kind of the principal this run runs as, as its door set it
-   * (`context/principal.ts`). Absent → the request record's, then the
-   * session's; a run that creates its session with none is a machine's.
-   */
-  principalKind?: PrincipalKind;
   /** The resolver identity that produced the principal (`Principal.resolvedBy`). Absent → the request record's, or none. */
   resolvedBy?: string;
   requestState?: TRequestState;

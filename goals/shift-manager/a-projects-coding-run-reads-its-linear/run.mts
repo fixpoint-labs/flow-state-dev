@@ -48,7 +48,8 @@ import { createModelResolver } from "@flow-state-dev/core";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { fail, goalTmpDir, REPO_ROOT, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
-import { claudeCodeHarness, CLAUDE_CODE_RUN_TIMEOUT_MS, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { DEFAULT_RUN_CAP_MS } from "../../../packages/harness-manager/src/run-stops.ts";
+import { claudeCodeHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 import { CHECKOUTS } from "../../../packages/shift-manager/teams/devteam/fsd-checkouts.mts";
 import { FSD_MCP_SERVERS, FSD_PROJECTS } from "../../../packages/shift-manager/teams/devteam/fsd-projects.mts";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
@@ -193,7 +194,6 @@ await runGoal(async (failures) => {
     lab = await openLab({
       stores: inMemoryStores(),
       harnesses: [readyHarness(claudeCodeHarness, "claude-code", "Claude Code")],
-      runTimeoutMs: CLAUDE_CODE_RUN_TIMEOUT_MS,
       workspace: { root: runsRoot, remotes: { allow: [] }, checkouts: CHECKOUTS.map((entry) => ({ ...entry, checkout })) },
       coderWorkerId: CODER,
       inventory: true,
@@ -238,7 +238,7 @@ await runGoal(async (failures) => {
     // While the run works, read every process working in the runs' places.
     const seen = new Map<number, ReadProcess>();
     let task: Record<string, any> | undefined;
-    for (const deadline = Date.now() + CLAUDE_CODE_RUN_TIMEOUT_MS + 60_000; Date.now() < deadline; await sleep(250)) {
+    for (const deadline = Date.now() + DEFAULT_RUN_CAP_MS + 60_000; Date.now() < deadline; await sleep(250)) {
       for (const [pid, proc] of processesUnder(runsRoot)) if (!seen.has(pid)) seen.set(pid, proc);
       task = ((await act(LIST_TASKS_ACTION, {})).output as { tasks?: Array<Record<string, any>> } | undefined)?.tasks?.[0];
       if (["completed", "errored", "cancelled", "failed"].includes(task?.status)) break;

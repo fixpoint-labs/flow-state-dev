@@ -72,6 +72,7 @@
  */
 import type { Task } from "../schema/task";
 import type { TaskEnding } from "../collection/ending";
+import { taskTitle } from "../derived-title";
 
 // FIX-2078.
 /**
@@ -647,7 +648,7 @@ export function noticeText(
   notice: TaskNotice,
   task: { readonly goal: string; readonly title?: string; readonly assignee?: string }
 ): string {
-  const named = `Task "${task.title ?? task.goal}" (${notice.taskId})`;
+  const named = `Task "${taskTitle(task)}" (${notice.taskId})`;
   const worker = task.assignee ?? "its worker";
   // The dependents its ending cancelled, which owe no notice of their own (D2).
   const cascade =
@@ -714,7 +715,7 @@ export function noticeMetadata(
       taskId: notice.taskId,
       attempt: notice.attempt,
       ending: notice.ending,
-      title: task.title ?? task.goal,
+      title: taskTitle(task),
       ...(detail !== undefined ? { detail } : {}),
       ...(notice.cancelled !== undefined && notice.cancelled.length > 0 ? { cancelled: [...notice.cancelled] } : {})
     }

@@ -101,6 +101,8 @@ export {
   didWriteLand,
   type TaskWriteToken,
 } from "./write-provenance";
+// What a task is called: its chosen title, else one derived from its goal, by one rule for every reader.
+export { DERIVED_TITLE_MAX_LENGTH, derivedTitle, taskTitle } from "./derived-title";
 // The client-emission projection (FIX-1005). Exported so a transport adapting
 // `onChange` itself can apply the same omission; see
 // `collection/change-event.ts` for why it is a deny-list.

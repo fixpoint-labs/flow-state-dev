@@ -1,0 +1,91 @@
+<svg viewBox="0 0 940 500" role="img" aria-label="What&#x27;s in the box. In the box, how far a run reaches: one access setting on the place, read-only, contained or full; each consumer&#x27;s mapping for Claude Code, Codex, Cursor and bash; no run under a level the consumer does not declare. What the host takes back: merged worktrees swept on proof; removal stops processes and takes vendor state; run folders go at request end. What the host serves: one preview of every in-flight branch in the primary checkout, and host-owned processes for a worktree. A fence: contained confines writes and commands, it is not the secrets boundary, which is FIX-1930. Composed in by the app: which access a place gets, which bash provider, when to sweep, which process to start. Not built: the secrets boundary, harness runs in containers, new backends or libraries, idle or disk-cap removal, and a provider per worker with mount modes."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg { fill:var(--surface); } .ask { fill:var(--surface-2); } .foot { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); } .bar { fill:var(--accent); }
+    .row, .line { stroke:var(--rule); stroke-width:1; }
+    .box { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .chip { fill:var(--surface); stroke:var(--code); stroke-width:1; }
+    .app { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .none { fill:var(--surface); stroke:var(--gone); stroke-width:1.2; stroke-dasharray:5 4; }
+    .fence { stroke:var(--gone); stroke-width:2; stroke-dasharray:8 5; }
+    .o { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .u { fill:var(--accent-soft); }
+    .c { fill:var(--surface); stroke:var(--accent); stroke-width:1; stroke-dasharray:3 3; }
+    .t-col { fill:var(--ink); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; font-weight:600; }
+    .t-id { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; }
+    .t-o { fill:var(--code); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; font-weight:600; }
+    .t-u { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10px; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13.5px; }
+    .t-b { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus { fill:var(--code); } .minus { fill:var(--gone); } .tie { fill:var(--ink-3); }
+    .c-code { fill:var(--code); } .c-mute { fill:var(--ink-3); } .c-lost { fill:var(--ink-2); }
+    .c-acc { fill:var(--accent); } .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="500"/>
+  <rect class="box" x="16" y="16" width="612" height="336" rx="8"/>
+  <text class="t-tag c-code" x="32" y="38">IN THE BOX · ONE PLACE, ONE SETTING, ONE LIFECYCLE</text>
+  <text class="t-lbl" x="32" y="62">HOW FAR A RUN REACHES</text>
+  <rect class="chip" x="32" y="70" width="282" height="46" rx="4"/>
+  <text class="t-b" x="44" y="89">One access on the place</text>
+  <text class="t-s" x="44" y="106">read-only · contained · full</text>
+  <rect class="chip" x="32" y="124" width="282" height="46" rx="4"/>
+  <text class="t-b" x="44" y="143">Each consumer&#x27;s mapping</text>
+  <text class="t-s" x="44" y="160">Claude Code, Codex, Cursor, bash</text>
+  <rect class="chip" x="32" y="178" width="282" height="46" rx="4"/>
+  <text class="t-b" x="44" y="197">No run under an undeclared level</text>
+  <text class="t-s" x="44" y="214">fails closed, as read-only does</text>
+  <text class="t-lbl" x="330" y="62">WHAT THE HOST TAKES BACK</text>
+  <rect class="chip" x="330" y="70" width="282" height="46" rx="4"/>
+  <text class="t-b" x="342" y="89">Merged worktrees swept</text>
+  <text class="t-s" x="342" y="106">FIX-2904, on proof</text>
+  <rect class="chip" x="330" y="124" width="282" height="46" rx="4"/>
+  <text class="t-b" x="342" y="143">Removal stops processes</text>
+  <text class="t-s" x="342" y="160">and takes vendor state</text>
+  <rect class="chip" x="330" y="178" width="282" height="46" rx="4"/>
+  <text class="t-b" x="342" y="197">Run folders go at request end</text>
+  <text class="t-s" x="342" y="214">FIX-1287</text>
+  <text class="t-lbl" x="32" y="252">WHAT THE HOST SERVES</text>
+  <rect class="chip" x="32" y="260" width="580" height="30" rx="4"/>
+  <text class="t-b" x="44" y="280">One preview in the primary checkout · a worktree's own processes</text>
+  <text class="t-s" x="492" y="280">FIX-2905 · FIX-2251</text>
+  <line class="fence" x1="16" y1="304" x2="628" y2="304"/>
+  <text class="t-tag c-gone" x="32" y="322">FENCE · ER-8</text>
+  <text class="t-b" x="124" y="322">contained confines writes and commands; it is not the secrets boundary</text>
+  <text class="t-s" x="32" y="340">what a run may read from the host is FIX-1930</text>
+  <rect class="app" x="644" y="16" width="280" height="336" rx="8"/>
+  <text class="t-tag c-acc" x="660" y="38">COMPOSED IN BY THE APP</text>
+  <text class="t-b" x="660" y="66">Which access a place gets</text>
+  <text class="t-s" x="660" y="83">unset keeps each harness's own</text>
+  <text class="t-b" x="660" y="126">Which bash provider</text>
+  <text class="t-s" x="660" y="143">just-bash, local, moat, …</text>
+  <text class="t-b" x="660" y="186">When to sweep</text>
+  <text class="t-s" x="660" y="203">on request</text>
+  <text class="t-b" x="660" y="246">Which process to start</text>
+  <text class="t-s" x="660" y="263">a dev server, in a worktree</text>
+  <rect class="none" x="16" y="368" width="908" height="116" rx="8"/>
+  <text class="t-tag c-gone" x="32" y="390">NOT BUILT</text>
+  <text class="t-b" x="32" y="420">The secrets boundary</text>
+  <text class="t-s" x="32" y="438">FIX-1930</text>
+  <text class="t-b" x="262" y="420">Harness runs in containers</text>
+  <text class="t-s" x="262" y="438">FIX-2066, held</text>
+  <text class="t-b" x="492" y="420">New backends or libraries</text>
+  <text class="t-s" x="492" y="438">no Sandcastle</text>
+  <text class="t-b" x="722" y="420">Idle or disk-cap removal</text>
+  <text class="t-s" x="722" y="438">FIX-2904 D2 defers it</text>
+  <text class="t-s" x="32" y="468">a provider per worker with mount modes (FIX-1382) is held too</text>
+</svg>

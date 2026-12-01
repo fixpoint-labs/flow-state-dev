@@ -18,6 +18,7 @@ import { z } from "zod";
 import { fingerprintOf, type FingerprintParts } from "./fingerprint";
 import { appendHistory, HISTORY_MESSAGE_CHARS, HISTORY_RETENTION_DAYS, historyHourSchema, historyKeysOfDay, statusEntryKey, type HistoryEntry, type HistoryHour } from "./history";
 import { redact } from "./redact";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /** The accessor a flow declares the report rows under. */
 export const ERROR_REPORTS_RESOURCE = "errorReports";
@@ -364,7 +365,7 @@ export function markdownLiteral(text: string): string {
 export function sourceInWords(report: Pick<ReportResourceState, "source" | "parts" | "task" | "storm">): string {
   switch (report.source) {
     case "task":
-      return `a failed task (${markdownLiteral((report.task?.title ?? report.task?.goal ?? report.parts.actionName).split("\n")[0]!.slice(0, 80))})`;
+      return `a failed task (${markdownLiteral((report.task === undefined ? undefined : taskTitle(report.task)) ?? report.parts.actionName.split("\n")[0]!.slice(0, 80))})`;
     case "request":
       return `a failed request (${markdownLiteral(report.parts.flowKind)} / ${markdownLiteral(report.parts.actionName)})`;
     case "manual":

@@ -720,7 +720,15 @@ function mirrorOf(ctx: BlockContext, ending: TaskEnding): SuspensionHold | undef
     actor: "user",
     openedAt: Date.now(),
     ...(suspension.expiresAt !== undefined ? { due: suspension.expiresAt } : {}),
-    source: { kind: "suspension", requestId: ctx.request.identity.id, suspensionId: suspension.suspensionId },
+    source: {
+      kind: "suspension",
+      requestId: ctx.request.identity.id,
+      suspensionId: suspension.suspensionId,
+      // FIX-3008: the events that end it unanswered, as its call named them.
+      ...(suspension.closedBy !== undefined && suspension.closedBy.length > 0
+        ? { closedBy: suspension.closedBy.map((r) => ({ by: "event" as const, event: r.event, key: r.key })) }
+        : {}),
+    },
     ask: {
       kind,
       prompt: prompt.length > MAX_QUESTION_PROMPT ? `${prompt.slice(0, MAX_QUESTION_PROMPT - 1)}…` : prompt,

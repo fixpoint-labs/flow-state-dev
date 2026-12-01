@@ -59,7 +59,9 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@flow-state-dev/claude-code": "workspace:*",
     "@flow-state-dev/core": "workspace:*",
+    "@flow-state-dev/cursor": "workspace:*",
     "@flow-state-dev/node": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
     "@flow-state-dev/store-sqlite": "workspace:*",

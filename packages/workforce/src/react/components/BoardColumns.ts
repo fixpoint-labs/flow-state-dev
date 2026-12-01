@@ -33,6 +33,7 @@ import {
   retryLine,
   rowStyle
 } from "./chrome";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /**
  * The statuses a board column is drawn for, in the order work moves through
@@ -174,7 +175,7 @@ function defaultCardBody(row: BoardCardRow): ReactNode {
   return createElement(
     "div",
     { style: rowStyle },
-    createElement("span", { style: labelStyle }, card.title ?? card.goal ?? card.id),
+    createElement("span", { style: labelStyle }, taskTitle(card) ?? card.id),
     card.assignee == null
       ? null
       : createElement(

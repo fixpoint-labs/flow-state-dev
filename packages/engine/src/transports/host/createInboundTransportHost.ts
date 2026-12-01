@@ -46,8 +46,8 @@ import {
   RequestOwnerMismatchError,
   UserBindingMismatchError
 } from "../../context/binding-errors";
-import { isOrgAttributed } from "../../context/org-attribution";
-import { claimRequestRecord } from "../../context/request-principal";
+import { isOrgAttributed, UnattributedOrgError } from "../../context/org-attribution";
+import { assertRequestOwner, claimRequestRecord } from "../../context/request-principal";
 import { pinRejectsCaller, UnknownFlowError } from "../../context/instance-pin";
 import { foreignRecordRefusal, ownsRecord } from "../../context/record-owner";
 import {
@@ -76,7 +76,7 @@ import {
   type ConcurrencyArbiter
 } from "../concurrency/arbiter";
 import { pickPrincipalResolver, principalResolverIdentity } from "../auth/pickPrincipalResolver";
-import { principalOwns, type Principal } from "../../context/principal";
+import type { Principal } from "../../context/principal";
 import {
   defaultBodyUserIdPrincipalResolver,
   isDefaultBodyUserIdPrincipalResolver
@@ -174,6 +174,7 @@ function isRefusedAdmission(error: unknown): boolean {
   return (
     error instanceof FlowInstanceBindingMismatchError ||
     error instanceof RequestOwnerMismatchError ||
+    error instanceof UnattributedOrgError ||
     error instanceof UserBindingMismatchError ||
     error instanceof OrgBindingMismatchError ||
     error instanceof SessionCreateRefusedError
@@ -350,14 +351,13 @@ function createPrincipalResolution(options: {
       );
     }
 
-    // FIX-2942: the door names a person, and which resolver answered, with
-    // the settings it applied. A door that fires for a machine says so itself.
+    // FIX-2942: the door names which resolver answered, with the settings it
+    // applied.
     const resolvedBy = principalResolverIdentity(registry, context.envelope.flowKind, resolvePrincipal);
     return {
       principal: {
         userId,
         orgId: resolveOrgIdentity(context, isDevelopmentDefault, orgId),
-        kind: "person",
         ...(resolvedBy !== undefined ? { resolvedBy } : {})
       },
       isDevelopmentDefault
@@ -649,9 +649,7 @@ export function createInboundTransportHost(
         refusal.reason
       );
     }
-    if (active !== undefined && !principalOwns(active, dispatchEnvelope)) {
-      throw new RequestOwnerMismatchError(dispatchEnvelope.requestId);
-    }
+    if (active !== undefined) assertRequestOwner(active, dispatchEnvelope, dispatchEnvelope.requestId);
     return session;
   };
 
@@ -755,7 +753,6 @@ export function createInboundTransportHost(
       orgId: envelope.orgId ?? envelope.principal.orgId,
       tenantId: envelope.tenantId,
       // FIX-2942: the door's principal, carried unchanged to the run.
-      ...(envelope.principal.kind != null ? { principalKind: envelope.principal.kind } : {}),
       ...(envelope.principal.resolvedBy != null ? { resolvedBy: envelope.principal.resolvedBy } : {}),
       source: envelope.source,
       // An adapter's envelope cannot carry a delivery origin: only one the

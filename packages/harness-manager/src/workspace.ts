@@ -72,6 +72,7 @@ import {
   WORKTREES,
   worktreeLockPath,
   type IgnoredDirectory,
+  type LockHolder,
   type WorktreeCollection,
   type WorkspaceHost,
   type RunSourceAnswer,
@@ -885,6 +886,9 @@ export interface OwnershipBounds {
  * `staleAfterMs` outlasts the longest a live holder goes between them.
  * The lock sits BESIDE the checkout, so `git worktree add` never meets a
  * non-empty directory. A cancelled `signal` stops the wait at once.
+ * A lock whose process is gone on this host is taken at once, without waiting
+ * out `staleAfterMs` (`acquireLock`). `onHeld` is told, once, who holds the
+ * checkout when a live holder makes this attempt wait.
  */
 export async function acquireCheckout(
   checkoutPath: string,
@@ -892,11 +896,18 @@ export async function acquireCheckout(
   bounds: OwnershipBounds,
   now: () => number = Date.now,
   signal?: AbortSignal,
+  onHeld?: (holder: LockHolder) => void,
 ): Promise<CheckoutLease> {
   const lease = await acquireLock(
     lockPathFor(checkoutPath),
     { waitMs: bounds.waitMs, pollMs: bounds.pollMs, staleAfterMs: bounds.staleAfterMs },
-    { owner, now, ...(signal !== undefined ? { signal } : {}), what: `the checkout at ${checkoutPath}` },
+    {
+      owner,
+      now,
+      ...(signal !== undefined ? { signal } : {}),
+      ...(onHeld !== undefined ? { onHeld } : {}),
+      what: `the checkout at ${checkoutPath}`,
+    },
   );
   return { lockPath: lease.path, token: lease.token };
 }

@@ -84,18 +84,16 @@ export function withStoredAbortRequested<T extends RequestRecord>(
 
 // FIX-2942.
 /** The session record fields a birth writes once and every later `set` keeps: {@link withWriteOnceSessionFields}. */
-const WRITE_ONCE_SESSION_FIELDS = ["principalKind", "incarnationToken"] as const;
+const WRITE_ONCE_SESSION_FIELDS = ["incarnationToken"] as const;
 
 /**
  * Force a session record's write-once fields ({@link WRITE_ONCE_SESSION_FIELDS}:
- * its creator's `principalKind` and its `incarnationToken`) to the values
- * already stored, whatever the incoming record says: the rule that keeps them
- * as its birth wrote them. A write that omits one keeps the stored one, and
- * one that carries another (a stale snapshot of an earlier session written
- * over one reborn under the same id) cannot change it. With none stored, the
- * incoming value is written as it is: that is how a birth sets it, and how a
- * session from before `principalKind` gets its backfilled kind, once
- * (`context/session-kind.ts`).
+ * its `incarnationToken`) to the values already stored, whatever the incoming
+ * record says: the rule that keeps them as its birth wrote them. A write that
+ * omits one keeps the stored one, and one that carries another (a stale
+ * snapshot of an earlier session written over one reborn under the same id)
+ * cannot change it. With none stored, the incoming value is written as it is:
+ * that is how a birth sets it.
  *
  * The memory and filesystem session stores call it inside their write; the
  * SQL adapters keep the same rule inside the write statement

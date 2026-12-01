@@ -20,6 +20,9 @@
     "scripts/codemod/*.ts",
     ".omp/extensions/*.ts",
     ".omp/test/*.mjs",
+    // Claude Code hook scripts, run by path from .claude/settings.json. Hidden, so only
+    // seen when a script names a path under .claude/ (wt:preview's root).
+    ".claude/helpers/*.cjs",
 
     "packages/*/test/**/*.{test,spec}.{ts,tsx}",
     "packages/*/test/**/*.type-test.ts",
@@ -72,7 +75,9 @@
     "plugins/flow-state-dev/test/**/*.test.mjs",
     "plugins/flow-state-dev/skills/install-fsd/detect/detect.mjs",
 
-    "goals/scripts/*.mts"
+    "goals/scripts/*.mts",
+    // The sweep discovers and spawns this runner by path. It sits above the goal-local glob.
+    "goals/closure-smarter-agents/run.mts"
   ],
 
   // Goals load their own files by path (the runnable check, fixtures, labs,
@@ -304,7 +309,9 @@
     "@cursor/sdk-win32-x64",
     // TypeDoc loads it by name from its `plugin` option (apps/docs/scripts/api-reference).
     "typedoc-plugin-markdown",
-    // Core's model resolver imports it by name for an `openrouter/…` route; the Teammates lab installs it so one can load.
+    // Core's model resolver loads the gateway packages by name at runtime
+    // (GATEWAY_PACKAGES in packages/core/src/models/createModelResolver.ts).
+    "@ai-sdk/gateway",
     "@openrouter/ai-sdk-provider"
   ]
 }

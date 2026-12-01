@@ -20,9 +20,10 @@ export const taskSchema = z.object({
   id: z.string(),
   goal: z.string(),
   /**
-   * Concise human-readable label for the task, distinct from the full
-   * `goal`. Optional. Plan UIs render `title ?? goal` so the task list
-   * stays scannable when `goal` is a verbose self-contained objective.
+   * The short label the task's filer chose, distinct from the full `goal`.
+   * Optional, and only ever what was chosen: readers name a task with
+   * `taskTitle(task)`, which derives a short title from the goal when this
+   * is unset, so a list or header never shows a whole brief.
    */
   title: z.string().optional(),
   /**
@@ -143,6 +144,17 @@ export const taskSchema = z.object({
    * **Absent** on every task that is not a follow-up.
    */
   followUpOf: z.string().optional(),
+
+  // BP-030.
+  /**
+   * The incarnation of the root a follow-up followed (`followUpOf`) when it
+   * was filed: the root task as it stood then, so a root deleted and filed
+   * again under its id is told apart from the one it follows. Server-written
+   * from the root's row by the add that files the follow-up; a caller's is
+   * replaced. **Absent** on a task that is not a follow-up, and on a
+   * follow-up stored before it was written.
+   */
+  followUpOfIncarnationId: z.string().optional(),
 
   // FIX-2081; BP-030.
   /**

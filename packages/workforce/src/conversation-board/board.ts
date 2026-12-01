@@ -180,6 +180,7 @@ import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration
 import { FILLED_FOR, type CheckedInput } from "../task-input/filing-check";
 import { checkedPatch, checkFiledInput, withRootWorker, type InputLookup } from "../task-input/checked-ledger";
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /**
  * How many attempts a filed task gets: a failure with one left runs the task
@@ -324,7 +325,7 @@ function saidYes(task: Task): boolean {
  * which the call then reads as, else by the task. Returns the task.
  */
 function writeTaskLine(ctx: BlockContext, task: Task): Task {
-  const value: FiledTaskValue = { taskId: task.id, title: task.title ?? task.goal, ...(task.assignee === undefined ? {} : { assignee: task.assignee }) };
+  const value: FiledTaskValue = { taskId: task.id, title: taskTitle(task), ...(task.assignee === undefined ? {} : { assignee: task.assignee }) };
   ctx.emit?.data(FILED_TASK_DATA_TYPE, value, { key: callLineKey(ctx) ?? `task:${task.id}`, itemVisibility: { client: true, history: false } });
   return task;
 }
@@ -508,7 +509,7 @@ async function sessionSettingOf(ctx: BlockContext, taskId: string): Promise<Pick
 async function handedTitleOf(ctx: BlockContext, taskId: string): Promise<Record<string, string>> {
   const ref = await conversationLedgerAt(ctx);
   const task = ref?.get(taskId);
-  const title = task?.title ?? task?.goal;
+  const title = (task === undefined ? undefined : taskTitle(task));
   return typeof title === "string" && title.length > 0 ? { [TASK_TITLE_STATE_KEY]: title } : {};
 }
 

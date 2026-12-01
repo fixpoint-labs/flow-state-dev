@@ -119,12 +119,11 @@ export interface InboundRequestEnvelope {
    * before dispatch, and carried unchanged. The runtime treats this as
    * authoritative.
    *
-   * `kind` and `resolvedBy` are the door's (`Principal`). A principal
-   * assembled without them (a direct `host.dispatch` from server code) runs
-   * as its session's kind when the session exists, and as a machine's when
-   * the run creates it.
+   * `resolvedBy` is the door's (`Principal`). A principal assembled without
+   * it (a direct `host.dispatch` from server code) names no resolver, and
+   * reaches no session whose flow has a resolver of its own.
    */
-  principal: ResolvedPrincipal & Partial<Pick<Principal, "kind" | "resolvedBy">>;
+  principal: ResolvedPrincipal & Partial<Pick<Principal, "resolvedBy">>;
 
   /** Adapter-specific provenance (webhook headers, MCP session ids, etc.). */
   metadata?: Record<string, unknown>;

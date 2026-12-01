@@ -362,6 +362,9 @@ interface ServiceMessage {
   readonly id: string;
   /** An unheard event forwarded to an unmatched subscription: how it reached it, and its link. */
   readonly forward?: WorkerMessageResourceState["forward"];
+  // FIX-3008.
+  /** A close heard on a subscription that names what it closes: the mark the message carries. */
+  readonly closes?: WorkerMessageResourceState["closes"];
   // FIX-2630 D2.
   /** A published event's publishing turn: the message lands in its chain, one hop past it, instead of the delivering run's. */
   readonly after?: HopAt;
@@ -395,7 +398,8 @@ export async function sendServiceMessage(
       recipientId: message.to.worker,
       destination: { sessionId: message.to.sessionId, flow: message.to.flow, ...(message.to.state === undefined ? {} : { state: message.to.state }) },
       addressed: { addressedBy: "session" as const },
-      ...(message.forward === undefined ? {} : { forward: message.forward })
+      ...(message.forward === undefined ? {} : { forward: message.forward }),
+      ...(message.closes === undefined ? {} : { closes: message.closes })
     }
   );
 }
@@ -458,6 +462,8 @@ interface Resolved {
   readonly addressed: Pick<WorkerMessageResourceState, "addressedBy" | "toTask">;
   /** A service's forward: the mark the message carries. */
   readonly forward?: WorkerMessageResourceState["forward"];
+  /** What a subscription's close ends: the mark the message carries. */
+  readonly closes?: WorkerMessageResourceState["closes"];
 }
 
 /** Every send's tail, once its recipient is checked: the budget, the owed id, the row, then one dispatch. */
@@ -486,6 +492,7 @@ async function sendTo(
     to: resolved.recipientId,
     ...resolved.addressed,
     ...(resolved.forward === undefined ? {} : { forward: resolved.forward }),
+    ...(resolved.closes === undefined ? {} : { closes: resolved.closes }),
     text: input.text,
     exchange: resolved.exchange ?? id,
     ...(input.inReplyTo === undefined ? {} : { inReplyTo: input.inReplyTo }),

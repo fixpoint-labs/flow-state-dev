@@ -48,7 +48,6 @@
  * change which failures cost one lease of latency, at the price of coupling the
  * dispatching request to the child's startup.
  */
-import type { PrincipalKind } from "./principal";
 import type { BlockDispatchType } from "@flow-state-dev/core/types";
 import type { InboundTransportHost } from "../transports/types";
 import type { RuntimeConfig } from "../runtime-config";
@@ -102,8 +101,7 @@ export type DispatchOperation = (spec: {
    */
   orgId: string;
   // FIX-2942.
-  /** The sending request's principal kind and resolver identity (`Principal`), carried to the child unchanged. */
-  principalKind?: PrincipalKind;
+  /** The sending request's resolver identity (`Principal.resolvedBy`), carried to the child unchanged. */
   resolvedBy?: string;
   /**
    * Provenance stamped onto the request record — the address, the sending
@@ -255,7 +253,6 @@ export function createDispatchOperation(inputs: DispatchOperationInputs): Dispat
         principal: {
           userId: spec.userId,
           orgId: spec.orgId,
-          ...(spec.principalKind !== undefined ? { kind: spec.principalKind } : {}),
           ...(spec.resolvedBy !== undefined ? { resolvedBy: spec.resolvedBy } : {})
         },
         orgId: spec.orgId,

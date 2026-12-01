@@ -12,9 +12,9 @@
  * client, so an answer clears it everywhere: the rail, the task panel, and the
  * card itself, which keeps one line saying what you answered.
  *
- * The bot that waits on you sits still, with a waiting dot: nothing on it
- * hops, flashes or raises its arms. In every other state it moves (running
- * most of all), unless the viewer asks for reduced motion.
+ * The bot that waits on you sits still on the highlighter: nothing on it
+ * hops, flashes or raises its arms. Only a working bot moves (its ring, its
+ * antenna and eyes), unless the viewer asks for reduced motion.
  *
  * Red states produced before this was trusted: on `main` the header carries
  * "Waiting on you: …" and the conversation has no card, so every case fails at its
@@ -89,7 +89,8 @@ const conversation = () => screen.getByRole("main", { name: "Conversation" });
 const card = () => screen.findByRole("region", { name: "Asks you" }, { timeout: 3000 });
 const railLine = () => document.querySelector<HTMLElement>(`[data-worker] [data-status]`)?.closest("[data-worker]");
 const lead = () => [...document.querySelectorAll<HTMLElement>("[data-worker]")].find((entry) => entry.querySelector("[data-status]")?.textContent?.startsWith("Waiting on you"));
-const panelWaits = () => [...document.querySelectorAll<HTMLElement>("aside [data-task] [data-status]")].some((chip) => /waiting on you/i.test(chip.textContent ?? ""));
+/** The task panel lists a task under *Waiting on You*. */
+const panelWaits = () => document.querySelector("aside [data-section=waiting] [data-task]") !== null;
 
 describe("a task waiting on you is answered in the conversation", () => {
   it("draws the whole question as a card, with no header banner, and a reply clears it from the rail, the task panel and the card", async () => {
@@ -182,33 +183,34 @@ describe("a task waiting on you for more than one thing", () => {
 });
 
 describe("the bot that waits on you", () => {
-  it("sits still with a waiting dot: no hop, flash or raised arms", async () => {
+  it("sits still on the highlighter: no ring, hop, flash or raised arms", async () => {
     leadWith("question");
     await card();
-    const bot = conversation().querySelector<HTMLElement>("[data-bot-figure]")!;
-    await waitFor(() => expect(bot.dataset.state).toBe("needs"));
-    expect(bot.querySelector("[data-waiting-dot]")).toBeTruthy();
-    expect(bot.querySelector(".hb-flash")).toBeNull();
-    expect(bot.querySelector(".hb-arms")).toBeNull();
-    // happy-dom runs no CSS animation, so the stylesheet is where a moving bot would be: no animated rule names needs-you.
+    const bot = () => conversation().querySelector<HTMLElement>("header [data-avatar]")!;
+    await waitFor(() => expect(bot().dataset.state).toBe("needs"));
+    expect(bot().style.background).toBe("var(--hl)");
+    expect(conversation().querySelector<HTMLElement>("header [data-working-ring]")!.dataset.working).toBe("false");
+    expect(bot().querySelector(".hb-flash")).toBeNull();
+    expect(bot().querySelector(".hb-arms")).toBeNull();
+    // happy-dom runs no CSS animation, so the stylesheet is where a moving bot would be: every animated rule names a working ring.
     const animated = animatedBotSelectors();
     expect(animated.length).toBeGreaterThan(0);
-    expect(animated.filter((s) => s.includes('data-state="needs"'))).toEqual([]);
+    expect(animated.filter((s) => !s.includes('[data-working="true"]'))).toEqual([]);
   });
 
   it("moves while it works, and only for a viewer who allows motion", () => {
-    // The owner wants to see the bot working, beside the loading dots: the running bot's antenna, eyes and chest are animated.
+    // The owner wants to see the bot working, beside the loading dots: the working ring turns, and the bot's antenna and eyes move.
     const animated = animatedBotSelectors();
-    const running = animated.filter((s) => s.includes('data-state="running"'));
-    expect(running.some((s) => s.includes(".hb-antenna"))).toBe(true);
-    expect(running.some((s) => s.includes(".hb-type"))).toBe(true);
+    expect(animated.some((s) => s.endsWith("::before"))).toBe(true);
+    expect(animated.some((s) => s.includes(".hb-antenna"))).toBe(true);
+    expect(animated.some((s) => s.includes(".hb-eyes"))).toBe(true);
     // Every animated bot rule sits inside the no-preference block, so reduced motion keeps the bot still.
     expect(animatedBotSelectors({ insideMotionOk: true })).toEqual(animated);
   });
 });
 
 /**
- * The selectors of `styles.css` rules that animate the header bot. With
+ * The selectors of `styles.css` rules that animate the notch avatar. With
  * `insideMotionOk`, only those inside `@media (prefers-reduced-motion: no-preference)`.
  */
 function animatedBotSelectors({ insideMotionOk = false } = {}): string[] {
@@ -232,7 +234,7 @@ function animatedBotSelectors({ insideMotionOk = false } = {}): string[] {
   const out: string[] = [];
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!/(^|;|\s)animation\s*:/.test(m[2]!)) continue;
-    for (const sel of m[1]!.split(",")) if (sel.includes("[data-bot-figure]")) out.push(sel.trim());
+    for (const sel of m[1]!.split(",")) if (sel.includes("[data-working-ring]")) out.push(sel.trim());
   }
   return out;
 }

@@ -4,8 +4,11 @@
  * `workerFlows` slot, built over every harness the app filled.
  *
  * A task handed to a worker on it becomes a supervised coding run through the
- * harness the worker's own `WORKER.md` names in `harness:` (the kit's
- * `defaultHarness` when it names none). What a task takes is declared on the
+ * harness its run settings name: the one the server filled on the task at
+ * filing, else the worker's own `harness:`, else the kit's `defaultHarness`.
+ * The first claim freezes them on the run record, with the review mode and
+ * the task's mode, and every later attempt, steer, message and line in the
+ * run's session reads them there. What a task takes is declared on the
  * flow's `work` entry (`./coding-task-input`): the mode it runs in and the
  * issue it works on, which the filer writes and the filing check checks, and
  * the run settings, which only the server writes. A worker's `lock:` refuses a
@@ -44,10 +47,10 @@
 import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources } from "@flow-state-dev/core";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
-import type { BlockDefinition } from "@flow-state-dev/core/types";
+import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { assertDispatchEntrySupported } from "@flow-state-dev/orchestration/internal";
 import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
-import type { Task } from "@flow-state-dev/orchestration/tasks";
+import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
 import {
   conversationLedgers,
   filingConversationBoard,
@@ -66,7 +69,7 @@ import {
   type WorkerInstallation,
 } from "@flow-state-dev/workforce";
 import { stampMatches } from "@flow-state-dev/workforce/internal";
-import { GIT_TIMEOUT_MS, run as exec, type WorkspaceHost } from "@flow-state-dev/workspace";
+import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { codingBrief } from "../coding-brief";
 import { commandCheck, type CommandCheckCommands } from "../command-check";
@@ -75,10 +78,11 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
-import { harnessSessionDoor, harnessTalkTurn } from "../session-door";
-import { runIssueSegment } from "../workspace";
+import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
+import { frozenRunSettingsOf, readModeRunRecord, RUNS, runChainOf, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { followUpRootId, runBoardSegment, runIssueSegment, sameSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
-import { codingTaskInput, modeProblem, noteRunSettings, taskLockProblem, trustedCodingInput, workerLockSchema } from "./coding-task-input";
+import { codingTaskInput, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
@@ -86,6 +90,7 @@ import { CODER_FLOW } from "../coder-flow-name";
 import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
 import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
+import { checkoutGit, workingTreeChanged } from "@flow-state-dev/workspace/internal";
 
 export { CODER_FLOW };
 
@@ -231,23 +236,22 @@ function requireAppSettings<F extends (options?: { id?: string; config?: Record<
   return Object.assign(mint, flow);
 }
 
-async function git(cwd: string, args: string[]): Promise<string> {
-  return (await exec("git", args, { cwd, timeoutMs: GIT_TIMEOUT_MS })).stdout;
-}
-
 /**
  * Whether the run changed its worktree: files left uncommitted, or a tree that
  * differs from the commit its branch was cut at. Trees are compared, not
  * commits counted, so a run that moved its branch back still counts. No base,
  * or anything git can't answer, counts as changed, so the checks run.
+ *
+ * Read in the server, in the run's checkout, so through workspace's
+ * `checkoutGit` and `workingTreeChanged`: no command the run named there runs.
  */
-async function runChangedFiles(run: CompletionRunContext): Promise<boolean> {
+export async function runChangedFiles(run: CompletionRunContext): Promise<boolean> {
   if (run.baseCommit == null) return true;
   try {
-    if ((await git(run.workspacePath, ["status", "--porcelain"])).trim() !== "") return true;
+    if (await workingTreeChanged(run.workspacePath)) return true;
     const [base, head] = await Promise.all([
-      git(run.workspacePath, ["rev-parse", `${run.baseCommit}^{tree}`]),
-      git(run.workspacePath, ["rev-parse", "HEAD^{tree}"]),
+      checkoutGit(run.workspacePath, ["rev-parse", `${run.baseCommit}^{tree}`]),
+      checkoutGit(run.workspacePath, ["rev-parse", "HEAD^{tree}"]),
     ]);
     return base.trim() !== head.trim();
   } catch {
@@ -311,6 +315,74 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
   };
 }
 
+/** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
+export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly followUpOfIncarnationId?: string; readonly incarnationId?: string };
+
+// BP-030.
+/**
+ * The run settings `task`'s run froze, or `undefined` for a task whose run froze none. Read
+ * under any of the app's modes (a row stored before this change keys its run by the mode its
+ * first claim read). A frozen mode that is a mode's `formerName` reads as that mode's name now:
+ * the former name only finds the record.
+ *
+ * Keyed as the manager keys the run: a follow-up by its chain's root. A record the task wrote
+ * itself wins, under any mode. Only when there is none does a follow-up, which continues its
+ * chain's run, take what an earlier task of its chain froze, and then only under its own mode
+ * (`ownMode`): a record whose chain is the one the task was filed with ({@link runChainOf}).
+ */
+async function frozenRunSettingsFor(
+  ctx: CollectionHoldingContext,
+  resolved: ResolvedModes,
+  board: { readonly collectionId: string; readonly session: string | undefined; readonly lookup: (id: string) => Task | undefined },
+  task: FrozenForTask,
+  ownMode: string | undefined,
+): Promise<FrozenRunSettings | undefined> {
+  const epic = runBoardSegment(board.collectionId, board.session);
+  const { lookup } = board;
+  const root = followUpRootId(task, lookup);
+  const chain = runChainOf(task);
+  const current = (frozen: FrozenRunSettings): FrozenRunSettings => {
+    if (Object.hasOwn(resolved.modes, frozen.mode)) return frozen;
+    const renamed = Object.values(resolved.modes).find(({ spec: { formerName } }) => formerName !== undefined && sameSegment(frozen.mode, formerName));
+    return renamed === undefined ? frozen : { ...frozen, mode: renamed.spec.name };
+  };
+  const read = async ({ spec }: ResolvedModes["modes"][string], chained: boolean) => {
+    const mode = spec.formerName === undefined ? { name: spec.name } : { name: spec.name, formerName: spec.formerName };
+    // A chain's record is told by the chain it names, below, so any writer is read here.
+    const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chained ? () => true : task.id)).record;
+    // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
+    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained && chain !== undefined ? { chain } : {}) });
+  };
+  for (const mode of Object.values(resolved.modes)) {
+    const own = await read(mode, false);
+    if (own !== undefined) return current(own);
+  }
+  if (ownMode === undefined || !Object.hasOwn(resolved.modes, ownMode)) return undefined;
+  const chained = await read(resolved.modes[ownMode]!, true);
+  return chained === undefined ? undefined : current(chained);
+}
+
+/**
+ * A stored coding task as a claim reads it: its input trusted as far as its
+ * stamp says (`trustedCodingInput`, so an unstamped row runs the default
+ * mode), and the run settings its run froze under the mode that input names.
+ * The claim and the coding board both read a task through this, so the board
+ * shows the harness the claim will run.
+ *
+ * @throws TaskWriteRefusedError as `trustedCodingInput` does.
+ */
+export async function claimedCodingTask(
+  ctx: CollectionHoldingContext,
+  resolved: ResolvedModes,
+  board: Parameters<typeof frozenRunSettingsFor>[2],
+  task: FrozenForTask,
+  raw: Record<string, unknown>,
+  stamped: boolean,
+): Promise<{ input: Record<string, unknown>; frozen: FrozenRunSettings | undefined }> {
+  const input = trustedCodingInput(raw, stamped, resolved);
+  return { input, frozen: await frozenRunSettingsFor(ctx, resolved, board, task, modeOfTask(input, resolved)) };
+}
+
 /**
  * How long a shutdown waits for a coding run still going: its run, the
  * ownership wait, the judge and the checks. A host hands it to
@@ -355,15 +427,17 @@ export function coderWorkerFlow(
   }
   const resolved = codingModes(options);
   const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
-  const declaration = codingTaskInput({
-    modes: resolved,
-    ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }),
-    harnesses: ids,
-    ...(options.project === true ? { project: true } : {}),
-  });
-
   return workerFlow(
     (installation: WorkerInstallation) => {
+      // A worker of the user's own (hired or forked, never a standard worker's copy) is locked to the harness it names.
+      const owned = (workerId: string) => installation.standardWorker(workerId) === undefined;
+      const declaration = codingTaskInput({
+        modes: resolved,
+        ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }),
+        harnesses: ids,
+        ...(options.project === true ? { project: true } : {}),
+        owned,
+      });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingConversationBoard>[0]) => {
         const filed = await filingConversationBoard(ctx);
@@ -371,8 +445,18 @@ export function coderWorkerFlow(
           ? undefined
           : {
               tasks: filed.tasks,
-              runOf: (task: Task) => {
-                const mode = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
+              // The mode a task's run is keyed by is the one its first claim froze, so a talk finds it
+              // whatever the app's default says now; a task that froze none is read as the claim reads it.
+              runOf: async (task: Task) => {
+                const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
+                const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
+                const spec = frozen !== undefined && Object.hasOwn(resolved.modes, frozen.mode) ? resolved.modes[frozen.mode]!.spec : undefined;
+                const mode =
+                  spec !== undefined
+                    ? spec.formerName === undefined
+                      ? { name: spec.name }
+                      : { name: spec.name, formerName: spec.formerName }
+                    : own;
                 // Keyed as the manager keys it: a follow-up by its root.
                 return mode === undefined ? undefined : { issue: runIssueSegment(task, (id) => filed.tasks.get(id)), mode };
               },
@@ -396,6 +480,8 @@ export function coderWorkerFlow(
           ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
           ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
           harnessLabel: harness.label ?? harness.id,
+          // FIX-2997: the harness value's own level, composed with its place's on every turn.
+          ...(harness.access === undefined ? {} : { harnessAccess: harness.access }),
           ...(options.branchPrefix === undefined ? {} : { branchPrefix: options.branchPrefix }),
           harness: harness.agent,
           reviewChanges,
@@ -447,42 +533,77 @@ export function coderWorkerFlow(
       );
       type Built = (typeof built)[string];
 
-      /** The harness the session's worker names, read from the worker as this turn resolves it, and its manager. */
-      const harnessOf = async (ctx: Parameters<WorkerInstallation["resolveWorker"]>[0]) => {
-        const worker = await installation.resolveWorker(ctx, CODER_FLOW);
-        const id = (worker.config.harness as string | undefined) ?? options.defaultHarness;
-        const found = id === undefined ? undefined : built[id];
-        if (id === undefined || found === undefined) {
+      type Worker = Awaited<ReturnType<WorkerInstallation["resolveWorker"]>>;
+      type Ctx = BlockContext;
+      // FIX-2878 D1.
+      /**
+       * The run settings a task runs with when its run record froze none: its own (the filler's),
+       * then its worker's `harness:`, then the kit's default. The review mode is the worker's, with
+       * the kit's `review` a floor: a worker can turn it on, never off, so a worker anyone can hire
+       * never settles a change no user saw.
+       */
+      const resolveSettings = (input: Record<string, unknown>, worker: Worker): FrozenRunSettings => {
+        const harness = taskHarness(input, worker, options.defaultHarness);
+        if (harness === undefined) {
           throw new Error(`worker "${worker.id}" names no \`harness:\` in its WORKER.md, and the harness kit sets no \`defaultHarness\`.`);
         }
-        // The kit's review is a floor: a worker's `review:` can turn it on, never off, so a worker anyone
-        // can hire never settles a change no user saw.
-        const review = options.review === true || worker.config.review === true;
-        return { ...found, id, manager: review ? found.reviewed : found.manager, worker };
+        return {
+          harness,
+          model: (input.model as FrozenRunSettings["model"] | undefined) ?? null,
+          plan: (input.plan as boolean | undefined) ?? null,
+          review: options.review === true || worker.config.review === true,
+          mode: modeOfTask(input, resolved),
+        };
+      };
+      const frozenFor = (
+        ctx: Ctx,
+        collectionId: string,
+        session: string | undefined,
+        lookup: (id: string) => Task | undefined,
+        task: FrozenForTask,
+        ownMode: string | undefined,
+      ) => frozenRunSettingsFor(ctx, resolved, { collectionId, session, lookup }, task, ownMode);
+      /** The built harness a run settings' harness names, and its manager by their review mode. */
+      const builtFor = (settings: FrozenRunSettings) => {
+        const found = built[settings.harness];
+        // A harness removed from the app fails its claimed tasks by name.
+        if (found === undefined) throw new Error(`harness_removed: this task runs on harness "${settings.harness}", which this app no longer has. Nothing ran.`);
+        return { ...found, id: settings.harness, manager: settings.review ? found.reviewed : found.manager };
       };
       /**
-       * Route by the session's worker; a run that starts work first checks the mode its task's checked
-       * input names, then asks whether its harness can run here. The harness chosen is noted for the
-       * request, so a task its coding session files carries it.
+       * The run settings a line or a message in this session reaches: those its task's run froze.
+       * A finished task that froze none ran before this change, so its session may be another
+       * harness's: talk to it is refused by name (D2). Any other session's are its worker's.
+       */
+      const sessionSettings = async (ctx: Ctx, talks: boolean): Promise<FrozenRunSettings> => {
+        const worker = await installation.resolveWorker(ctx, CODER_FLOW);
+        const filed = await board(ctx);
+        const task = filed === undefined ? undefined : sessionTask(filed.tasks, ctx.session.identity.id);
+        if (filed !== undefined && task !== undefined) {
+          const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
+          const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
+          if (frozen !== undefined) return frozen;
+          if (talks && isTerminalStatus(task.status)) throw new SessionDoorRefused("before-run-settings");
+        }
+        return resolveSettings({}, worker);
+      };
+      /**
+       * Route a turn to the harness its run settings name: a task's work and steer by the settings
+       * the read step resolved (which checked the mode and the worker's lock), a line or a message
+       * by its session's. A run that starts work asks whether its harness can run here. The harness
+       * is noted for the request, so a task its coding session files carries it.
        */
       const byHarness = (name: string, inputSchema: z.ZodTypeAny, pick: (b: Built) => BlockDefinition<any, any>, ready: boolean) =>
         router({
           name,
           inputSchema,
           routes: [...new Set(Object.values(built).flatMap((b) => [pick(b), pick({ ...b, manager: b.reviewed })]))],
-          resources: installation.resources,
+          resources: { ...installation.resources, [RUNS]: runRecordCollection },
           execute: async (input, ctx) => {
-            const task = ((input as { input?: unknown }).input ?? {}) as Record<string, unknown>;
+            const given = input as { input?: unknown; runSettings?: FrozenRunSettings };
+            const settings = given.runSettings ?? (await sessionSettings(ctx, !ready));
+            const chosen = builtFor(settings);
             if (ready) {
-              // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
-              const problem = modeProblem(task, resolved);
-              if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
-            }
-            const chosen = await harnessOf(ctx);
-            if (ready) {
-              // And the worker's lock, read as this claim resolves the worker: one set after the filing refuses it here.
-              const locked = taskLockProblem(chosen.worker, task, { modes: resolved, harnesses: ids, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
-              if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
               const missing = await refusal(chosen.id);
               if (missing !== undefined) throw new Error(missing);
             }
@@ -491,18 +612,48 @@ export function coderWorkerFlow(
           },
         });
       /**
-       * The task as a coding route reads it: its input as stored, trusted as far as the row's stamp
-       * says (`trustedCodingInput`). The row is read from the board the claim names, never from the
-       * input the route was handed, so a field a filer wrote on a row the check never stamped decides nothing.
+       * The task as a work or steer turn runs it. Its input as stored, trusted as far as the row's
+       * stamp says (`trustedCodingInput`), the row read from the board the claim names, never from
+       * the input the route was handed. Then its run settings: those its run record froze, or, on
+       * its first claim, resolved now and handed to the manager, which freezes them.
+       * The mode the settings name is the one the run takes. The claim then re-checks the mode and
+       * the worker's lock against them, on the worker resolved once for the claim.
        */
       const trusted = (name: string, block: BlockDefinition<any, any>) =>
         sequencer({ name, inputSchema: taskWorkerInputSchema.passthrough() }).step(
-          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; session?: string } }, ctx: never) => {
+          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; session?: string; incarnationId?: string } }, ctx: never) => {
             const claim = task.claim;
             const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.session, task.taskId);
             const stored = ledger?.get(task.taskId);
             const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
-            return { ...task, input: trustedCodingInput((task.input ?? {}) as Record<string, unknown>, stamped, resolved) };
+            const raw = (task.input ?? {}) as Record<string, unknown>;
+            const incarnationId = stored?.incarnationId ?? claim?.incarnationId;
+            const { input, frozen } =
+              claim === undefined
+                ? { input: trustedCodingInput(raw, stamped, resolved), frozen: undefined }
+                : await claimedCodingTask(
+                    ctx,
+                    resolved,
+                    { collectionId: claim.collectionId, session: claim.session, lookup: (id) => ledger?.get(id) },
+                    {
+                      id: task.taskId,
+                      ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }),
+                      ...(stored?.followUpOfIncarnationId === undefined ? {} : { followUpOfIncarnationId: stored.followUpOfIncarnationId }),
+                      ...(incarnationId === undefined ? {} : { incarnationId }),
+                    },
+                    raw,
+                    stamped,
+                  );
+            const worker = await installation.resolveWorker(ctx, CODER_FLOW);
+            const runSettings = frozen ?? resolveSettings(input, worker);
+            const runs = { ...input, mode: runSettings.mode };
+            // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
+            const problem = modeProblem(runs, resolved);
+            if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
+            // And the worker's lock, read as this claim resolves the worker, against the settings the run takes.
+            const locked = taskLockProblem(worker, { ...runs, harness: runSettings.harness }, { modes: resolved, harnesses: ids, owned, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
+            if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
+            return { ...task, input: runs, runSettings };
           },
           block,
         ) as BlockDefinition<any, any>;
@@ -534,8 +685,8 @@ export function coderWorkerFlow(
               name: `${CODER_FLOW}-harness`,
               inputSchema: z.object({}),
               outputSchema: z.object({ harness: z.string() }),
-              resources: installation.resources,
-              execute: async (_input, ctx) => ({ harness: (await harnessOf(ctx)).id }),
+              resources: { ...installation.resources, [RUNS]: runRecordCollection },
+              execute: async (_input, ctx) => ({ harness: (await sessionSettings(ctx, false)).harness }),
             }),
           },
         },
@@ -572,7 +723,9 @@ export function coderWorkerFlow(
         },
       }), options.worker?.settings);
     },
-    // Each coding worker's `harness:` rides on its roster row, so a task line can name it.
-    { roles: ["contributor"], showSettings: ["harness"] },
+    // Each coding worker's `harness:` rides on its roster row, so a task line can name it. A worker
+    // hired on a harness is locked to it, and an edit moves the lock with the harness, so a task
+    // that would run elsewhere is refused by name.
+    { roles: ["contributor"], showSettings: ["harness"], settingsOnSave: lockedToHarness },
   );
 }

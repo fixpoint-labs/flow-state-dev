@@ -118,6 +118,24 @@ function Footer({ detail, answer }: { detail: ReviewDetail; answer: (a: ReviewAn
 }
 
 describe("the review's foot", () => {
+  it("closes the accept menu on outside click or Escape without accepting", () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review()} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
+    expect(within(foot).getByRole("menu")).toBeTruthy();
+    fireEvent.pointerDown(within(foot).getByLabelText("Note for the run"));
+    expect(within(foot).queryByRole("menu")).toBeNull();
+    expect(answer).not.toHaveBeenCalled();
+
+    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
+    const more = within(foot).getByRole("button", { name: "More ways to accept" });
+    fireEvent.keyDown(within(foot).getByRole("menu"), { key: "Escape" });
+    expect(within(foot).queryByRole("menu")).toBeNull();
+    expect(answer).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(more);
+  });
+
   it("lands the work with the note as its words, and its menu accepts without landing", async () => {
     const answer = vi.fn(async () => {});
     const { unmount } = render(<Footer detail={review()} answer={answer} />);
@@ -158,6 +176,57 @@ describe("the review's foot", () => {
     fireEvent.click(within(foot).getByRole("button", { name: "Push to PR #5661" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", land: "pull-request" });
+  });
+
+  // The work was already on #5659, from the branch the checkout moved to, yet the footer still led with
+  // "Open pull request". With the pull request the work is on, it names it and its state, and never offers a second.
+  it("names the pull request the work is already on, with its state, and never offers to open another", () => {
+    const pr = { number: 5659, url: "https://github.com/acme/widgets/pull/5659" };
+    for (const state of ["open", "merged", "closed"] as const) {
+      const { unmount } = render(<Footer detail={review({ lands: ["merge"], pullRequests: [pr], openPullRequest: null, pullRequest: { ...pr, state } })} answer={async () => {}} />);
+      const foot = screen.getByRole("region", { name: "Your review" });
+      expect(within(foot).queryByRole("button", { name: /pull request|Push/ })).toBeNull();
+      expect(within(foot).getByRole("link", { name: `PR #5659 · ${state}` }).getAttribute("href")).toBe(pr.url);
+      expect(foot.querySelector("[data-land-hint]")?.textContent).not.toContain("Opens a PR");
+      unmount();
+    }
+  });
+
+  it("labels the push onto the open pull request the work is on Push update, and lands onto it", async () => {
+    const answer = vi.fn(async () => {});
+    const pr = { number: 5661, url: "https://github.com/acme/widgets/pull/5661" };
+    render(<Footer detail={review({ pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead", pullRequest: { ...pr, state: "open" } })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).queryByRole("button", { name: /Open pull request/ })).toBeNull();
+    expect(within(foot).getByRole("link", { name: "PR #5661 · open" }).getAttribute("href")).toBe(pr.url);
+    fireEvent.click(within(foot).getByRole("button", { name: "Push update" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", land: "pull-request" });
+  });
+
+  // The run pushed its branch to #5809 itself, and the foot still offered "Push to PR #5809" and "Merge locally":
+  // a push that would do nothing, with nothing saying the work was already there.
+  it("offers no push when the work is already on the open pull request: says so, links it, and settles with Accept", async () => {
+    const answer = vi.fn(async () => {});
+    const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed" })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).queryByRole("button", { name: /Push to PR/ })).toBeNull();
+    expect(within(foot).queryByRole("button", { name: /Merge locally/ })).toBeNull();
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("already on PR #5809");
+    expect(within(foot).getByRole("link", { name: "View PR #5809" }).getAttribute("href")).toBe(pr.url);
+    expect(within(foot).getByRole("button", { name: "Request changes" })).toBeTruthy();
+    fireEvent.click(within(foot).getByRole("button", { name: "Accept" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
+  });
+
+  it("says the open pull request has commits the branch lacks, rather than offer a blind push", () => {
+    const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
+    render(<Footer detail={review({ lands: [], openPullRequest: pr, openPullRequestTip: "diverged" })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).queryByRole("button", { name: /Push to PR/ })).toBeNull();
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("PR #5809 has commits");
   });
 
   it("says what the primary button does, and what is still open", () => {

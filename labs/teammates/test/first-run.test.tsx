@@ -46,9 +46,17 @@ describe("the first run's lines", () => {
   });
 });
 
+/** Opens the conversation's notch, where the settings line and the harness list are. */
+const openNotch = async () => fireEvent.click(await screen.findByRole("button", { name: /^Details for / }, { timeout: 3_000 }));
+
 describe("the context strip", () => {
-  it("shows the folder the server read, the teammate's model and default harness, and the harness list with its remedy behind one control", async () => {
+  it("shows the folder the server read, the teammate's model and default harness, and the harness list with its remedy, one click away", async () => {
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
+    // Closed, the notch says how many harnesses can run; the list is inside it.
+    const count = await screen.findByTestId("context-harnesses");
+    await waitFor(() => expect(count.title).toMatch(/^\d of \d harnesses can run here$/));
+    expect(screen.queryByRole("group", { name: "Coding harnesses" })).toBeNull();
+    await openNotch();
     const strip = await screen.findByRole("region", { name: "Working context" });
     // The folder reads by its last two segments; the whole path is in its tooltip.
     await waitFor(() => expect(within(strip).getByTestId("context-folder").textContent).toBe("Working folder work / launch-site"));
@@ -57,11 +65,7 @@ describe("the context strip", () => {
     await waitFor(() => expect(within(strip).getByTestId("context-model")).toBeTruthy());
     expect(within(strip).getByTestId("context-harness")).toBeTruthy();
     expect(within(strip).getByTestId("context-model").querySelector(":not(.sr-only)")?.textContent).not.toMatch(/model/i);
-    // Each harness's state is one control away: N of M harnesses.
-    const control = within(strip).getByTestId("context-harnesses");
-    await waitFor(() => expect(control.textContent).toMatch(/^\d of \d harnesses/));
-    expect(screen.queryByRole("group", { name: "Coding harnesses" })).toBeNull();
-    fireEvent.click(control);
+    // Each harness's state is in the open notch.
     const chips = await screen.findByRole("group", { name: "Coding harnesses" });
     await waitFor(() => expect(chips.querySelector('[data-harness="codex"]')?.textContent).toContain("Run `codex login`"));
     // A harness that can't run shows How to fix, not its error, until asked: then what to do.
@@ -78,7 +82,7 @@ describe("the context strip", () => {
   // The remedy must never be stuck open: whichever way the user dismisses it, it closes and focus goes back to How to fix.
   it("closes the How to fix remedy with How to fix again, Escape, or a click outside, and gives focus back to How to fix", async () => {
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
-    fireEvent.click(await screen.findByTestId("context-harnesses"));
+    await openNotch();
     const chips = await screen.findByRole("group", { name: "Coding harnesses" });
     await waitFor(() => expect(chips.querySelector('[data-harness="codex"] button')).not.toBeNull());
     const howToFix = within(chips.querySelector<HTMLElement>('[data-harness="codex"]')!).getByRole("button", { name: "How to fix" });
@@ -125,7 +129,7 @@ describe("the context strip", () => {
     expect(warning.textContent).toContain("Set CURSOR_API_KEY");
   });
 
-  it("marks the teammate's default harness when it can't run here, and its Sign in opens the harness list with the remedy", async () => {
+  it("marks the teammate's default harness when it can't run here, and its Sign in takes you to its remedy in the harness list", async () => {
     const lab = scriptedServer({ speed: 0.05 });
     const unready = (ready: boolean) =>
       editedReads(lab, (view, value) =>
@@ -134,17 +138,21 @@ describe("the context strip", () => {
           : value,
       );
     render(<ScriptedProvider server={lab} client={unready(false)}><App /></ScriptedProvider>);
+    await openNotch();
     const harness = await screen.findByTestId("context-harness");
     const signIn = await within(harness).findByRole("button", { name: "Sign in →" });
     expect(harness.textContent).toContain("can't run here");
     fireEvent.click(signIn);
     const chips = await screen.findByRole("group", { name: "Coding harnesses" });
-    expect(chips.querySelector('[data-harness="cursor"]')?.textContent).toContain("Set CURSOR_API_KEY");
+    const cursor = chips.querySelector<HTMLElement>('[data-harness="cursor"]')!;
+    expect(cursor.textContent).toContain("Set CURSOR_API_KEY");
+    expect(document.activeElement).toBe(within(cursor).getByRole("button", { name: "How to fix" }));
     cleanup();
     // Ready, it is just its name: no mark and no Sign in.
     render(<ScriptedProvider server={lab} client={unready(true)}><App /></ScriptedProvider>);
+    await openNotch();
     const fine = await screen.findByTestId("context-harness");
-    await waitFor(() => expect(screen.getByTestId("context-harnesses").textContent).toMatch(/of/));
+    await waitFor(() => expect(screen.getByTestId("context-harnesses").title).toMatch(/of/));
     expect(within(fine).queryByRole("button", { name: "Sign in →" })).toBeNull();
     expect(fine.textContent).not.toContain("can't run here");
   });
@@ -153,6 +161,7 @@ describe("the context strip", () => {
     const lab = scriptedServer({ speed: 0.05 });
     const client = editedReads(lab, (view, value) => (view === "context" ? { ...(value as object), setup: "pnpm install --frozen-lockfile", checks: ["pnpm typecheck", "pnpm test"] } : value));
     render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+    await openNotch();
     const folder = await screen.findByTestId("context-folder");
     await waitFor(() => expect(folder.title).toContain("Worktree setup: pnpm install --frozen-lockfile"));
     expect(folder.title).toContain("Run checks: pnpm typecheck; pnpm test");
@@ -178,7 +187,7 @@ describe("an empty conversation", () => {
     const lab = scriptedServer({ speed: 0.05 });
     render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
     // A teammate hired now has an empty conversation.
-    await screen.findByRole("region", { name: "Working context" });
+    await screen.findByLabelText("Message Lead", undefined, { timeout: 3_000 });
     const hired = await lab.hire({ name: "scout", role: "Finds facts.", instructions: "Find facts." });
     cleanup();
     render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);

@@ -79,6 +79,30 @@ is checked at claim only, as the epic allows, and this card goes.
 
 It comes down to who hears it: claim-only turns a refusal into a failed task later.
 
+<a name="follow-up-chain"></a>
+## Amendment, 2026-11-29 · A follow-up runs on its chain's frozen settings
+
+The EM's call while merging FIX-2274 into this PR ([#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)).
+
+| | |
+|---|---|
+| **Instead of** | A follow-up freezing its own settings at its first claim, like any other task |
+| **Because** | FIX-2274 makes a follow-up (`followUpOf`) continue the same run as the task it follows up: the same run record, checkout, branch and coding session. D1 freezes a run's settings at that run's first claim, so the settings its chain froze are this run's settings. Nothing new is decided, and switching harness mid-session can't work anyway, since a session only resumes on the harness that made it (D2) |
+| **Scope** | Only under the follow-up's own mode. A follow-up in another mode gets its own run, as before. Chain membership is stored, never read off which task rows are still on the board: filing a follow-up writes on it, server-side, the root it follows and that root's incarnation as it stood then (`followUpOf`, `followUpOfIncarnationId`), and every run record names the chain of the task that opened it (`chainRoot`, `chainRootIncarnationId`; a root's own id and incarnation for a root). A follow-up takes a record another task wrote only when the record names the same root and root incarnation, so a deleted chain task, or a root deleted and filed again under its id, never changes which record it takes. A record the task itself wrote is held to the task's own incarnation, as before. A follow-up or a record stored before chains were written takes, and is taken by, no other task's record: the follow-up starts fresh, and a line into a finished run whose record froze nothing for its task is refused as `before-run-settings` (D2) |
+| **Costs** | For a continuing run, a follow-up's own fill is ignored: the harness, model and plan its filing resolved to |
+
+<a name="hire-lock"></a>
+## Amendment, 2026-11-30 · A coder hired on a harness locks to it
+
+The owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802), under "What's asked of you".
+
+| | |
+|---|---|
+| **Instead of** | Running a hired coder's tasks on the default harness, untold, until a person can pick one; or keeping the hired worker's `harness:` as the task's harness, which lets text a model reads route a coding task to a harness by naming the worker |
+| **Because** | Under D1 and D2 a task's harness is the server's to fill, so a task for a coder hired on Cursor carries the default. A hire on a named harness also writes `lock: { harness: <name> }` on the worker, through D3's lock, so a filing that would run elsewhere is refused at filing, naming the harness, and nobody gets a task run on another vendor without being told. A filing filled with the hired harness runs on it |
+| **Scope** | A hire on the coding flow that names a harness. The lock follows the harness on an edit of a worker of the user's own; a worker from a file and a standard worker's copy are unchanged. The flow says what a save writes (`settingsOnSave` on its worker-flow entry), and the lock is D3's, checked at filing and at claim as before. A coder of the user's own hired before hires wrote the lock (a row with `harness` and no `lock.harness`) is held at the lock as locked to its harness, with no backfill; a standard worker's copy is not |
+| **Costs** | Until FIX-2879, a task for a hired coder runs only when it is filled with that coder's harness: from a coding run on it, or where it is the default. FIX-2879's *Code with* pick restores "runs on <harness>" for these coders |
+
 ## Decided, not asked
 
 - **One resolver, one reader.** The first claim writes the frozen settings and returns them
@@ -332,3 +356,9 @@ facts:* four `byHarness` routes and the `harness` action, by `grep` on `coder-fl
 - **Legacy table fold** — a stored marker maps by FIX-2877's old-to-new phase table (the kit's
   `code` becomes `default`, Shift Manager's `implement` stays `implement`), with a kit case in the
   Legacy feature signal; the unknown-mode check is an own-key lookup.
+- **Amendment: follow-up chains** (2026-11-29, the EM's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a follow-up
+  continues its chain's run under FIX-2274, so it runs on the settings that run froze, under its
+  own mode only ([the amendment](#follow-up-chain)).
+- **Amendment: lock on hire** (2026-11-30, the owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a coder hired on a
+  harness is locked to it, so a task that would run elsewhere is refused by name; FIX-2879's
+  *Code with* pick restores "runs on <harness>" for these coders ([the amendment](#hire-lock)).
