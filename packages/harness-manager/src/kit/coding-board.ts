@@ -90,10 +90,9 @@ const codingTaskSchema = listedTaskSchema.extend({
   /**
    * `detail`'s answer read as the run's report (`runReport`), on every read, so
    * a task stored before this field gets one too. `null` without an answer, or
-   * when it has none of the report's headings. Optional so a task built by
-   * hand needn't.
+   * when it has none of the report's headings.
    */
-  report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable().optional(),
+  report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
 });
 
 const codingBoardSchema = z.array(codingTaskSchema);
@@ -198,7 +197,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             pullRequests: wait === null ? [] : wait.pullRequests.map((pullRequest) => pullRequest.number),
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
             detail,
-            report: runReport(detail?.answer),
+            report: entry.id === input.taskId ? runReport(detail?.answer) : null,
           };
         });
       },
