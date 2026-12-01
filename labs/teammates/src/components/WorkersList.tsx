@@ -19,6 +19,7 @@ import { STALE_CLASS } from "./flow-state/connection-banner";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
 import { SidebarSection } from "./SidebarSection";
 import { drawsLine } from "./lines";
+import { TeammatesLogo } from "./TeammatesLogo";
 
 /** The lines that count toward unread: every line the lab draws but your own. */
 export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) => line.kind !== "user" && drawsLine(line)).length;
@@ -144,9 +145,7 @@ export function WorkersList({
         <div className={cn("flex items-center gap-2.5 pt-4 pb-3", collapsed ? "justify-center px-2" : "px-4")}>
           {collapsed ? null : (
             <>
-              <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-foreground text-base leading-none font-bold text-background">
-                T
-              </span>
+              <TeammatesLogo className="text-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-foreground">Teammates</span>
                 {workspace ? (
