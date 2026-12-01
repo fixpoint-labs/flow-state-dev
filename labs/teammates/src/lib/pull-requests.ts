@@ -135,6 +135,8 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
   // When each run session was last asked, kept across re-reads: a task's status change or the page showing again
   // re-reads the record, and must not ask GitHub sooner than every REFRESH_EVERY_MS.
   const askedAt = useRef(new Map<string, number>());
+  // Each refresh still running, also kept across re-reads: a re-read while one runs takes its answer when it lands.
+  const inFlight = useRef(new Map<string, Promise<[string, readonly SessionPullRequest[]]>>());
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -150,9 +152,16 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
       if (!current || !visible) return;
       const open = ids.filter((id) => hasOpen(entries.get(id) ?? []));
       const dueAt = (id: string) => (askedAt.current.get(id) ?? -Infinity) + REFRESH_EVERY_MS;
-      const due = open.filter((id) => dueAt(id) <= Date.now());
-      for (const id of due) askedAt.current.set(id, Date.now());
-      if (due.length > 0) take(await Promise.all(due.map((id) => entriesOf(id, refreshSessionPullRequests(client, id)))));
+      const answers = open.flatMap((id) => {
+        const running = inFlight.current.get(id);
+        if (running !== undefined) return [running];
+        if (dueAt(id) > Date.now()) return [];
+        askedAt.current.set(id, Date.now());
+        const asked = entriesOf(id, refreshSessionPullRequests(client, id)).finally(() => inFlight.current.delete(id));
+        inFlight.current.set(id, asked);
+        return [asked];
+      });
+      if (answers.length > 0) take(await Promise.all(answers));
       const next = ids.filter((id) => hasOpen(entries.get(id) ?? [])).map(dueAt);
       if (current && next.length > 0) timer = setTimeout(() => void refresh(), Math.max(0, Math.min(...next) - Date.now()));
     };

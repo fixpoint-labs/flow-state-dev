@@ -126,4 +126,32 @@ describe("a recorded pull request read again from GitHub", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(server.refreshes).toEqual(["run-a"]);
   });
+
+  // A status change while GitHub is still being asked re-reads the record; the answer still lands when it comes.
+  it("shows the answer of a refresh still running when a task's status changes", async () => {
+    const task = { ...failed("t-a", "run-a"), status: "in_progress" } as CodingBoardTask;
+    const recorded: NonNullable<StubData["recorded"]> = {
+      "run-a": { pullRequests: [{ number: 7, url: "https://github.com/o/r/pull/7", title: "Keep", state: "open" }] },
+    };
+    let answer: () => void = () => {};
+    const server = renderPanel({
+      board: { s1: [task] },
+      recorded,
+      refreshPullRequests: () =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            recorded["run-a"]!.pullRequests![0]!.state = "merged";
+            resolve();
+          };
+        }),
+    });
+    await waitFor(() => expect(server.refreshes).toEqual(["run-a"]), POPUP_READ);
+    const readsBefore = server.boardReads.length;
+    server.board.s1![0] = { ...task, status: "failed" };
+    await waitFor(() => expect(server.boardReads.length).toBeGreaterThan(readsBefore + 1), POPUP_READ);
+    answer();
+
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 0/), POPUP_READ);
+    expect(server.refreshes).toEqual(["run-a"]);
+  });
 });

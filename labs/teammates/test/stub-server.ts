@@ -47,7 +47,7 @@ export interface StubData {
    * A run session's pull requests read again from GitHub (its coding flow's `refreshPullRequests`):
    * what GitHub says now, written over that session's `recorded` entries. Each send is kept in `refreshes`.
    */
-  refreshPullRequests?: (sessionId: string) => void;
+  refreshPullRequests?: (sessionId: string) => void | Promise<void>;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
   boardFails?: boolean;
   /** Only the open task's read (the one naming a `taskId`) fails; the conversation's board read answers. */
@@ -164,7 +164,7 @@ export function stubServer(data: StubData = {}) {
       if (refresh !== null) {
         const sessionId = decodeURIComponent(refresh[1]!);
         refreshes.push(sessionId);
-        data.refreshPullRequests?.(sessionId);
+        await data.refreshPullRequests?.(sessionId);
         requests += 1;
         return json({ request: { id: `r${requests}`, flowId: path.split("/")[3], status: "completed" }, requestId: `r${requests}`, id: `r${requests}`, status: "completed", output: { read: 1, unreadable: 0 } });
       }
