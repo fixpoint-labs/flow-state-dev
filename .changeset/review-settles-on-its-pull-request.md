@@ -14,4 +14,4 @@ A coding task's review of work already on a pull request now ends when that pull
 - **`suspendForUser({ closedBy })`.** A stop can name events that end it unanswered (`{ event, key }`). The task's hold carries them (`source.closedBy`), and a followed pull request's close (`closes` on the message) ends a stop that names the same; the call then returns `{ cancelled: true }` with the task still running.
 - **`PULL_REQUEST_EVENT` moved to `@flow-state-dev/core/harness`.** It is no longer exported from `@flow-state-dev/harness-manager` or its `./browser` entry; import it from `@flow-state-dev/core/harness`.
 
-Docs: packages/harness-manager/README.md (the review's pull-request behaviour), apps/docs orchestration page for `suspendForUser`'s `closedBy`.
+Docs: packages/harness-manager/README.md (the review's pull-request behaviour), packages/core/README.md (`PULL_REQUEST_EVENT` on `./harness`, and `suspendForUser`'s `closedBy`).

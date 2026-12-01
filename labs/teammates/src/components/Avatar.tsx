@@ -1,15 +1,11 @@
 /**
  * A teammate's bot: one ink-drawn face per teammate on a 64×64 grid, the
- * same wherever the teammate shows. Two ways to draw it:
- *
- * - {@link Avatar}: a solid tile in the teammate's color with the bot in
- *   dark ink, in every theme. Its state wins over its color: running turns
- *   the eyes blue, needs-you puts it on the highlighter, queued draws it as a
- *   dashed outline, idle dims its eyes, done keeps them ink.
- * - {@link BotFigure}: the header's bot, full size with no frame, its head
- *   filled with the teammate's dark tint and animated by its state (the
- *   `hb-*` keyframes in `styles.css`). Every state moves except needs-you,
- *   which sits still beside a waiting dot; nothing moves under reduced motion.
+ * same wherever the teammate shows, drawn by {@link Avatar}: a solid tile in
+ * the teammate's color with the bot in dark ink, in every theme. Its state
+ * wins over its color: running turns the eyes blue, needs-you puts it on the
+ * highlighter, queued draws it as a dashed outline, idle dims its eyes, done
+ * keeps them ink. In the conversation's notch a working ring wraps it, and
+ * the running bot's antenna and eyes move (`styles.css`).
  *
  * The eleven faces (Pip, Tally, Bolt, Dot, Hex, Sprocket, Visor, Dome, Pod,
  * Telly, Chip) share one layout: an antenna at the top, the head, then the
@@ -196,8 +192,8 @@ const FACES: Record<BotFace, FaceParts> = {
   },
 };
 
-/** The bot itself, on the 64×64 grid: antenna, head, eyes, mouth, shoulders; `figure` adds the header's extras. */
-function BotSvg({ face, state, figure = false, size }: { face: BotFace; state: BotStatus; figure?: boolean; size: number }) {
+/** The bot itself, on the 64×64 grid: antenna, head, eyes, mouth, shoulders. */
+function BotSvg({ face, state, size }: { face: BotFace; state: BotStatus; size: number }) {
   const parts = FACES[face];
   const queued = state === "queued";
   return (
@@ -207,7 +203,7 @@ function BotSvg({ face, state, figure = false, size }: { face: BotFace; state: B
       viewBox="0 0 64 64"
       fill="none"
       stroke="var(--b-ink)"
-      strokeWidth={figure ? 2.5 : 3.5}
+      strokeWidth={3.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       strokeDasharray={queued ? "3 3.5" : undefined}
@@ -230,33 +226,8 @@ function BotSvg({ face, state, figure = false, size }: { face: BotFace; state: B
         {/* A smile once it is done; a flat mouth otherwise. */}
         <path className="hb-mouth" d={state === "done" ? "M27 36.5q5 3.5 10 0" : "M28 37h8"} />
         <path d="M20 62v-9a6 6 0 0 1 6-6h12a6 6 0 0 1 6 6v9" fill="var(--b-head)" />
-        {figure ? <FigureExtras state={state} /> : null}
       </g>
     </svg>
-  );
-}
-
-/** What only the header's bot draws: its arms, and its state's mark (typing dots, a tick, z's, a waiting dot). The waiting dot never moves. */
-function FigureExtras({ state }: { state: BotStatus }) {
-  return (
-    <>
-      <path d="M20 54l-5 7M44 54l5 7" />
-      {state === "running" ? (
-        <g className="hb-type" fill="var(--b-eye)" stroke="none">
-          <circle cx="27" cy="55" r="1.6" />
-          <circle cx="32" cy="55" r="1.6" />
-          <circle cx="37" cy="55" r="1.6" />
-        </g>
-      ) : null}
-      {state === "done" ? <path d="M51 12l3 3 6-7" stroke="var(--done)" strokeDasharray="none" /> : null}
-      {state === "queued" ? (
-        <g className="hb-zz" stroke="none" fill="var(--b-ink)" fontFamily="var(--font-mono)" fontSize="8" fontWeight="600">
-          <text x="50" y="14">z</text>
-          <text x="55" y="8" fontSize="6">z</text>
-        </g>
-      ) : null}
-      {state === "needs" ? <circle data-waiting-dot cx="54" cy="10" r="5" fill="var(--hl)" stroke="var(--bot-ink)" strokeWidth="1.5" /> : null}
-    </>
   );
 }
 
@@ -294,36 +265,6 @@ export function Avatar({ look, size = "md", state = "done" }: { look: Look; size
       className={cn("inline-flex shrink-0 items-end justify-center overflow-hidden", s.box)}
     >
       <BotSvg face={look.face} state={state} size={s.bot} />
-    </span>
-  );
-}
-
-/**
- * The header's bot: 64px with no frame, its head filled with the
- * teammate's dark tint, animated by its state. Running sways and pulses the
- * antenna, scans the eyes and types on the chest; done bobs and blinks with a
- * smile and a tick; idle blinks; queued breathes with its eyes shut under
- * drifting z's. Needs-you sits still beside a waiting dot: the bot that
- * waits on you is the one that doesn't move.
- */
-export function BotFigure({ look, state }: { look: Look; state: BotStatus }) {
-  return (
-    <span
-      aria-hidden
-      data-avatar={look.color}
-      data-face={look.face}
-      data-state={state}
-      data-bot-figure
-      style={
-        {
-          "--b-ink": "var(--ink)",
-          "--b-eye": state === "running" ? "var(--blue)" : "var(--ink)",
-          "--b-head": `var(--team-${look.color}-surface)`,
-        } as CSSProperties
-      }
-      className="inline-flex size-16 shrink-0"
-    >
-      <BotSvg face={look.face} state={state} size={64} figure />
     </span>
   );
 }

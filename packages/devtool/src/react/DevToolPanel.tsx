@@ -829,8 +829,8 @@ function PanelContent({ className }: { className?: string }) {
   // left behind: the ids come back, the visit does not.
   const workspaceKey = `${activeFlowId ?? "none"}:${effectiveSessionId ?? "none"}:${workspaceToken}`;
 
-  // The open workspace tab, read by the rail: on Trace a block's detail opens
-  // under its row, so the rail leaves it out. The Tabs stay uncontrolled and
+  // The open workspace tab, read by the rail: on Trace a block's or item's
+  // detail opens under its row, so the rail leaves it out. The Tabs stay uncontrolled and
   // remount (back to Stream) with the key; a value recorded under another key
   // is stale, which the derivation reads as Stream without an effect.
   const [tabVisit, setTabVisit] = useState<{ key: string; tab: string }>({ key: "", tab: "stream" });
@@ -1070,7 +1070,7 @@ function PanelContent({ className }: { className?: string }) {
           <div className="flex-1 divide-y divide-fs-ink/20 [&>*]:px-4 [&>*]:py-3.5">
             <TokenUsageSummary requestGroups={requestGroups} />
             <SessionContextPanel sessionId={effectiveSessionId} refreshKey={stateRefreshKey} />
-            <ItemDetail blockDetailInline={activeTab === "trace"} />
+            <ItemDetail detailInline={activeTab === "trace"} />
           </div>
         </aside>
         </SelectionProvider>

@@ -114,7 +114,7 @@ import {
   workstreamDelegateSeed
 } from "../projects/project-coordinator";
 import { isTerminalStatus, type Task, type TaskInit } from "@flow-state-dev/orchestration/tasks";
-import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
+import { derivedTitle, TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { conversationLedgerAt } from "../conversation-board/ledger";
 import { defineSessionBoard, workerMessageStateShape } from "../conversation-board/session-board";
 import { workerTaskEntry } from "../conversation-board/task-entry";
@@ -376,12 +376,6 @@ function routedIdParts(messageRequestId: string, round: number, delegate: Delega
   return parts.map(encodeURIComponent).join(":");
 }
 
-/** A routed task's title in its user's list: the message's first line, cut short. */
-function routedTitle(body: string): string {
-  const first = body.trim().split("\n", 1)[0] ?? "";
-  return first.length <= 80 ? first || "A message" : `${first.slice(0, 79)}…`;
-}
-
 /** The in-process round timers, by session and deadline: only where the host keeps no wakes (D2). */
 const roundTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -599,7 +593,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const filed = await sessionBoard.fileRouted(ctx, {
         // What the judgment turn's model asked beside the message: its goal,
         // its title and the rest. Never its id, its settings or a payload.
-        ...(filing?.title !== undefined ? { title: filing.title } : { title: routedTitle(request.body) }),
+        ...(filing?.title !== undefined ? { title: filing.title } : { title: derivedTitle(request.body) ?? "A message" }),
         ...(filing?.context !== undefined ? { context: filing.context } : {}),
         ...(filing?.input !== undefined ? { input: filing.input } : {}),
         ...(filing?.labels !== undefined ? { labels: filing.labels } : {}),
