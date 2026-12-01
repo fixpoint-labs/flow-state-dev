@@ -109,6 +109,7 @@ export async function openTeammates(options: TeammatesOptions) {
         ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
         branchPrefix: "teammates/",
         logReadiness: true,
+        exposeAccount: options.user === undefined,
         onPullRequestRecorded: reviewers.follow(github),
         // An open review's base is checked on its own clock, from a third index (one index ticks one flow).
         reviewLanding: { index: sqliteScheduleIndex({ filename: beside("reviews") }) },

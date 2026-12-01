@@ -4,7 +4,7 @@
  * one, so holding the key back is the only way a server that keeps a key for
  * direct model calls can run the harness on its `claude` sign-in.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyClaudeCodeAuthPreference,
   readClaudeCodeAuthPreference,
@@ -68,5 +68,26 @@ describe("applyClaudeCodeAuthPreference", () => {
     const hasLogin = vi.fn(async () => true);
     expect(await applyClaudeCodeAuthPreference(WITHOUT_KEY, { preference: "prefer-login", hasLogin })).toBe(WITHOUT_KEY);
     expect(hasLogin).not.toHaveBeenCalled();
+  });
+});
+
+describe("a host's default preference", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("applies when FSD_CLAUDE_CODE_AUTH is unset, so a host can prefer its sign-in in code", async () => {
+    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "");
+    expect(await applyClaudeCodeAuthPreference(WITH_KEY, { defaultPreference: "prefer-login", hasLogin: async () => true })).toEqual(WITHOUT_KEY);
+  });
+
+  it("gives way to an explicit FSD_CLAUDE_CODE_AUTH, so the server's own setting always wins", async () => {
+    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "api-key");
+    const hasLogin = vi.fn(async () => true);
+    expect(await applyClaudeCodeAuthPreference(WITH_KEY, { defaultPreference: "prefer-login", hasLogin })).toEqual(WITH_KEY);
+    expect(hasLogin).not.toHaveBeenCalled();
+  });
+
+  it("is what an unset variable reads as", () => {
+    expect(readClaudeCodeAuthPreference({}, "prefer-login")).toBe("prefer-login");
+    expect(readClaudeCodeAuthPreference({ FSD_CLAUDE_CODE_AUTH: "login-only" }, "prefer-login")).toBe("login-only");
   });
 });

@@ -439,10 +439,15 @@ export interface HarnessSessionWorkspace {
   ): Promise<string | HarnessSessionAttached | null>;
   /**
    * Read the worktree at a turn's end and write its branch and commit count to
-   * its row (`WorkspaceHost.recordCheckout`). Optional: without it, the row
-   * keeps what provision wrote.
+   * its row (`WorkspaceHost.recordCheckout`). `baseTip` is the tip the turn's
+   * diff was cut at ({@link HarnessSessionWorkspace.baseTip}), when the host
+   * gave one: hand it on, so the row leaves out the same merged base commits.
+   * Optional: without it, the row keeps what provision wrote.
    */
-  recordCheckout?(place: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by?: WorktreeOwner }): Promise<unknown>;
+  recordCheckout?(
+    place: HarnessSessionPlace,
+    request: { worktrees: WorktreeCollection; by?: WorktreeOwner; baseTip?: string },
+  ): Promise<unknown>;
   /**
    * The processes the host runs in the session's working directory
    * (`WorkspaceHost.processes`), named in each turn's brief with their
@@ -854,6 +859,8 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   const steering = harnessSteering();
   // Each running turn's in-use lease on its worktree, by request id; let go when the request ends.
   const inUse = new Map<string, LockLease>();
+  // The base tip each turn's diff was cut at (`writeTurnHead`), for its row's count at its end.
+  const turnTips = new Map<string, string>();
   // The branch each attached turn started on, by request id: it must end on it.
   const attachedHeads = new Map<string, string | null>();
   const approveTools = options.approveTools === true;
@@ -987,6 +994,8 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
     execute: async (_input: unknown, ctx): Promise<void> => {
       const requestId = ctx.request.identity.id;
+      const baseTip = turnTips.get(requestId);
+      turnTips.delete(requestId);
       const state = ctx.session.state;
       const place = workPlaceOf(options.kind, ctx);
       // Everything below runs while the turn still holds the worktree, the
@@ -1012,7 +1021,11 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
         const worktrees = worktreesOf(ctx);
         if (inUse.has(requestId) && worktrees !== undefined && options.workspace.recordCheckout !== undefined) {
           try {
-            await options.workspace.recordCheckout(place, { worktrees, by: { kind: "session", id: ctx.session.identity.id } });
+            await options.workspace.recordCheckout(place, {
+              worktrees,
+              by: { kind: "session", id: ctx.session.identity.id },
+              ...(baseTip === undefined ? {} : { baseTip }),
+            });
           } catch (error) {
             ctx.emit.status(`The worktree's resource was not updated: ${error instanceof Error ? error.message : String(error)}`, {
               transient: false,
@@ -1081,6 +1094,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     if (head === null) return;
     const base = ctx.session.state.turns![requestId]!.base!;
     const tip = await readBaseTip(options.workspace, workPlaceOf(options.kind, ctx));
+    if (tip !== undefined) turnTips.set(requestId, tip);
     const mergedBase = await mergedBaseOf(cwd, base, head, tip ?? null);
     await ctx.session.atomicState((state) => withTurn(state, requestId, (record) => ({ ...record, head, mergedBase })));
   }

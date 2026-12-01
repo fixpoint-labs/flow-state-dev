@@ -173,6 +173,7 @@ import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySc
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
+import { keepReport } from "./run-report";
 import {
   MAX_APPROVAL_STEPS,
   grantMatches,
@@ -1007,7 +1008,7 @@ const managerOutputSchema = z.object({
   issue: z.string(),
   phase: z.string(),
   sessionId: z.string().nullable(),
-  /** The run's final message, cut at {@link MAX_ANSWER_CHARS}; `null` when it reported none. */
+  /** The run's final message, cut by `keepReport` to keep its report; `null` when it reported none. */
   answer: z.string().nullable(),
   /** The run's branch; `null` for a run with no repository, only kept files. */
   branch: z.string().nullable(),
@@ -3465,7 +3466,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           issue: state.issue!,
           phase: state.phase!,
           sessionId: handle.sessionId,
-          answer: handle.finalMessage === null ? null : handle.finalMessage.slice(0, MAX_ANSWER_CHARS),
+          answer: handle.finalMessage === null ? null : keepReport(handle.finalMessage, MAX_ANSWER_CHARS),
           branch: state.filesOnly === true ? null : state.branch!,
           commits: commits.count,
           commitsVerified: commits.verified,
@@ -3674,7 +3675,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const judgeInput = judged
             ? {
                 goal: state.goal!,
-                answer: handle.finalMessage === null ? null : handle.finalMessage.slice(0, MAX_ANSWER_CHARS),
+                answer: handle.finalMessage === null ? null : keepReport(handle.finalMessage, MAX_ANSWER_CHARS),
                 commits: { count: commits.count, subjects: commits.subjects },
                 diff: diff?.verified === true ? diff : null,
               }

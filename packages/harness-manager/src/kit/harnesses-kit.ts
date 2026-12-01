@@ -46,6 +46,12 @@ export { HARNESSES_FLOW };
 export type HarnessesConfig = CoderFlowOptions & {
   /** Check every harness at start and log the rows as a table, never awaited: a missing sign-in never stops the app. Default false. */
   logReadiness?: boolean;
+  /**
+   * Give the `readiness` view's callers who each harness is signed in as (an
+   * email or plan). Default false, since every user of the app reads that
+   * view; turn it on only where the one user is the machine's owner.
+   */
+  exposeAccount?: boolean;
 };
 
 const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = z
@@ -101,6 +107,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
       .strict()
       .optional(),
     logReadiness: z.boolean().optional(),
+    exposeAccount: z.boolean().optional(),
     reviewLanding: z
       .object({
         index: z.custom<NonNullable<HarnessesConfig["reviewLanding"]>["index"]>(
@@ -167,7 +174,7 @@ export const harnesses = defineKit({
             description:
               "The coding harnesses' readiness and the coding board, read as views, and the check of each open review's base on its schedule. Nobody talks to it.",
             views: {
-              readiness: harnessReadinessView(readiness),
+              readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
               [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
             },
             // FIX-3022: each open review's schedule fires here, as its user. The coding tasks are on the conversation's board.
