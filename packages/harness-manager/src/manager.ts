@@ -4467,13 +4467,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       };
       // FIX-3022: what had already landed when the review was first asked. The run held the credentials that
       // push and merge, so a landing from before the card may be its own: only one that appears while the card
-      // waits ends it. Pull requests that can't be read count as landed, so a landing nobody saw is never taken.
-      const readLandedAtAsk = async (): Promise<{ inBase: boolean; merged: string[] }> => {
+      // waits ends it. Read from the run's checkout alone: a pull request's merge time says when it merged.
+      const readLandedAtAsk = async (): Promise<{ inBase: boolean; askedAt: number }> => {
         const cwd = state.workspacePath;
-        const inBase = cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null;
-        if (recorded.length === 0) return { inBase, merged: [] };
-        const read = await readTaskPullRequests(ctx, recorded);
-        return { inBase, merged: ("unreadable" in read ? recorded : read.read.filter((pr) => pr.state === "merged")).map((pr) => pr.key) };
+        const askedAt = Date.now();
+        return { inBase: cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null, askedAt };
       };
       const landedAtAsk =
         ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk);
@@ -4707,8 +4705,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * (`releaseUserStop`), and what it names is read again:
    *
    * - `merged`: one of `prs` (the task's recorded pull requests, and the one
-   *   open from its branch the review names) merged since the review was first
-   *   asked (`landedAtAsk`), unless GitHub says its head lacks the run's head;
+   *   open from its branch the review names) merged, by GitHub's time, after the
+   *   review was first asked (`landedAtAsk`), unless GitHub says its head lacks
+   *   the run's head;
    * - `inBase`: the base's tip, as the host fetches it (`baseTip`), holds the
    *   run's head, and didn't when the review was first asked;
    * - `closed`: `reviewedOn` closed without merging;
@@ -4721,7 +4720,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     round: number,
     prs: readonly TaskPullRequest[],
     reviewedOn: TaskPullRequest | null,
-    landedAtAsk: { readonly inBase: boolean; readonly merged: readonly string[] },
+    landedAtAsk: { readonly inBase: boolean; readonly askedAt: number },
   ): Promise<
     | null
     | { readonly merged: PullRequestRead }
@@ -4746,7 +4745,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const live = cwd != null && existsSync(cwd) ? cwd : null;
       const runHead = live === null ? null : await headCommit(live);
       for (const pr of reads) {
-        if (pr.state !== "merged" || landedAtAsk.merged.includes(pr.key)) continue;
+        // Merged since the review was first asked, by GitHub's time: one with no time to read could be the run's own.
+        const mergedAt = pr.mergedAt === null ? Number.NaN : Date.parse(pr.mergedAt);
+        if (pr.state !== "merged" || !(mergedAt > landedAtAsk.askedAt)) continue;
         // Asked of GitHub, which has every commit pushed to the pull request: only its "the head lacks the
         // run's head" keeps the review. A head or a run head it can't read settles on the merge.
         const holds =

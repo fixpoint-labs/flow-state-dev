@@ -346,9 +346,11 @@ export interface PullRequestRead {
   readonly state: "open" | "closed";
   /** Whether it was merged. */
   readonly merged: boolean;
+  // FIX-3022.
+  /** When it was merged, as GitHub's ISO time; `null` when it wasn't, or GitHub named no time. */
+  readonly mergedAt: string | null;
   /** The branch its work is on. */
   readonly branch: string | null;
-  // FIX-3022.
   /** The branch it merges into; `null` when GitHub named none. */
   readonly base: string | null;
   /** The commit at its head when asked. */
@@ -397,6 +399,7 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     title: text(answer.title),
     state: answer.state === "open" || answer.state === "closed" ? answer.state : null,
     merged: answer.merged === true || typeof answer.merged_at === "string",
+    mergedAt: text(answer.merged_at),
     branch: text(answer.head?.ref),
     base: text(answer.base?.ref),
     commit: text(answer.head?.sha),

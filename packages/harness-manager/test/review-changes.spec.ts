@@ -1525,6 +1525,8 @@ describe("a run on a branch with a pull request already open from it puts its wo
   let pr42: string;
   // When written, the commit #42's head reads as.
   let pr42Head: string;
+  // When written, when #42 merged, as GitHub names it; otherwise the time it is read.
+  let pr42MergedAt: string;
   // When written, what GitHub's compare of two commits answers, for commits the checkout doesn't have.
   let compareStatus: string;
   const ghCalls = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim().split("\n") : []);
@@ -1541,6 +1543,7 @@ describe("a run on a branch with a pull request already open from it puts its wo
     pr42 = join(bin, "pr-42");
     pr42Head = join(bin, "pr-42-head");
     compareStatus = join(bin, "compare-status");
+    pr42MergedAt = join(bin, "pr-42-merged-at");
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env node
@@ -1583,7 +1586,7 @@ const out =
             // What #42 reads as once a test merges or closes it.
             const now = fs.existsSync(${JSON.stringify(pr42)}) ? fs.readFileSync(${JSON.stringify(pr42)}, "utf8") : "open";
             const sha = fs.existsSync(${JSON.stringify(pr42Head)}) ? fs.readFileSync(${JSON.stringify(pr42Head)}, "utf8") : "0";
-            return JSON.stringify({ number: 42, html_url: ${JSON.stringify(PR_URL)}, state: now === "open" ? "open" : "closed", merged: now === "merged", head: { ref: "x", sha } });
+            return JSON.stringify({ number: 42, html_url: ${JSON.stringify(PR_URL)}, state: now === "open" ? "open" : "closed", merged: now === "merged", merged_at: now === "merged" ? (fs.existsSync(${JSON.stringify(pr42MergedAt)}) ? fs.readFileSync(${JSON.stringify(pr42MergedAt)}, "utf8") : new Date().toISOString()) : null, head: { ref: "x", sha } });
           })()
       : args[0] === "api" && /\\/compare\\//.test(args[args.length - 1])
         ? (() => {
@@ -1611,6 +1614,7 @@ process.stdout.write(out);
     rmSync(pr42, { force: true });
     rmSync(pr42Head, { force: true });
     rmSync(compareStatus, { force: true });
+    rmSync(pr42MergedAt, { force: true });
   });
 
   it.each(["open", "error"])("names the open pull request's state, and keeps its push, when GitHub's read is %s", async (mode) => {
@@ -1980,6 +1984,7 @@ process.stdout.write(out);
     try {
       writeFileSync(listsLeft, "0");
       writeFileSync(pr42, "merged");
+      writeFileSync(pr42MergedAt, new Date(Date.now() - 60_000).toISOString());
       await h.start();
       const held = await h.until(h.waiting, "the review");
       writeFileSync(pr42Head, git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
@@ -2251,7 +2256,7 @@ const out =
           }] : [])
         : args[0] === "api" && /pulls\\/44$/.test(last)
           ? JSON.stringify(fs.existsSync(${JSON.stringify(merged44)})
-              ? { number: 44, html_url: ${JSON.stringify(PR_URL)}, state: "closed", merged: true, head: { ref: own, sha: sha() } }
+              ? { number: 44, html_url: ${JSON.stringify(PR_URL)}, state: "closed", merged: true, merged_at: new Date().toISOString(), head: { ref: own, sha: sha() } }
               : { number: 44, html_url: ${JSON.stringify(PR_URL)}, state: "open", merged: false, merged_at: null, head: { ref: own, sha: sha() } })
           : "[]";
 process.stdout.write(out);

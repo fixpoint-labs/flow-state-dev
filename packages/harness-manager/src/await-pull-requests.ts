@@ -50,6 +50,8 @@ export interface PullRequestRead extends TaskPullRequest {
   /** The branch its work is on, and the one it merges into, as GitHub names them; `null` when it named none. */
   readonly branch: string | null;
   readonly base: string | null;
+  /** When it merged, as GitHub's ISO time; `null` when it hasn't, or GitHub named no time. */
+  readonly mergedAt: string | null;
 }
 
 /** What the record's collection ref offers here: the write path's slice, and a listing. */
@@ -167,7 +169,7 @@ export async function readPullRequestStates(
         host: pr.host,
         timeoutMs: Math.max(1, deadline - Date.now()),
       });
-      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state, head: now.commit, branch: now.branch, base: now.base });
+      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state, head: now.commit, branch: now.branch, base: now.base, mergedAt: now.mergedAt });
     } catch (error) {
       return { unreadable: error instanceof Error ? error.message : String(error) };
     }
