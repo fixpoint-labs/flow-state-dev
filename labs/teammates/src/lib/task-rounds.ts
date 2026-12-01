@@ -7,24 +7,19 @@
  * text. A keyed item takes the request of its latest write, so one a later
  * task wrote again is that task's.
  *
- * A round ends at its review stop, not at its request: a revise continues the
- * same request. The message the run wrote last before a stop, with no step
- * after it, is that round's report, which the stop's review carries (harness-manager's `reviewDetail`).
+ * A round ends at its review stop (harness-manager's `reviewRounds`). The
+ * message the run wrote last before a stop, with no step after it, is that
+ * round's report, which the stop's review carries.
  * An earlier round's report is left out of the steps and drawn as one line
  * that unfolds to it; the latest round's is left out when the popup shows it
  * on top: the review waiting on you, or an ended task's result when the
  * message is that answer (a worker's output can differ from its last message).
  */
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { reviewDetail, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
-import { suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
+import { latestReviewStop, reviewRounds, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { conversationLines, type RendererRegistry } from "@flow-state-dev/react";
 import { plainLine, waitsFor } from "./task";
 
-/** A review stop item, as the run session keeps it. */
-type Stop = OutputItem & { data?: unknown; suspensionId?: string };
-
-const isStop = (item: OutputItem): item is Stop => item.type === "suspension" && (item as { kind?: string }).kind === "review";
 const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";
 const textOf = (item: OutputItem) => ((item as { content?: Array<{ text?: unknown }> }).content ?? []).map((part) => (typeof part.text === "string" ? part.text : "")).join("");
 
@@ -41,55 +36,33 @@ export function ownItems(items: readonly OutputItem[], requests: readonly string
   return items.filter((item) => own.has(item.requestId));
 }
 
-/**
- * The task's items split into rounds, each ending at its review stop. Items
- * after the last stop that hold no message (a landing after Accept) belong to
- * the round they follow.
- */
-function roundsOf(items: readonly OutputItem[]): Array<{ items: OutputItem[]; stop?: Stop }> {
-  const rounds: Array<{ items: OutputItem[]; stop?: Stop }> = [{ items: [] }];
-  items.forEach((item, i) => {
-    const round = rounds[rounds.length - 1]!;
-    round.items.push(item);
-    if (isStop(item)) round.stop ??= item;
-    if (isStop(item) && i < items.length - 1) rounds.push({ items: [] });
-  });
-  const tail = rounds[rounds.length - 1]!;
-  if (rounds.length > 1 && tail.stop === undefined && !tail.items.some(isReply)) {
-    rounds.pop();
-    rounds[rounds.length - 1]!.items.push(...tail.items);
-  }
-  return rounds;
-}
-
 /** An earlier round, drawn as one line after its steps: its number, its stop's id (the line goes after it), and its review. */
 type EarlierRound = { n: number; stop: string; review: ReviewDetail };
 
 /**
  * The task's items as its popup draws them: every item but each round's
  * report that is drawn elsewhere, and a line for each earlier round whose
- * stop carries a review. `top` says what the popup shows on top: `"result"`
- * (an ended task's `answer`, the latest round's report when that message is
- * it) or `"review"` (the review waiting on you, when the latest round ends at its stop).
+ * stop carries a review. Rounds are harness-manager's `reviewRounds`. `top`
+ * says what the popup shows on top: `"result"` (an ended task's `answer`, the
+ * latest round's report when that message is it) or `"review"` (the review
+ * waiting on you, when the latest round ends at its stop).
  */
 export function taskRounds(items: readonly OutputItem[], top: "result" | "review" | null, answer: string | null = null) {
-  const rounds = roundsOf(items);
+  const rounds = reviewRounds(items);
   const dropped = new Set<string>();
   const earlier: EarlierRound[] = [];
-  rounds.forEach((round, i) => {
-    const latest = i === rounds.length - 1;
-    const before = round.stop === undefined ? round.items : round.items.slice(0, round.items.indexOf(round.stop));
+  rounds.forEach(({ items: own, stop }, i) => {
+    const before = stop === null ? own : own.slice(0, own.indexOf(stop.item));
     // The round's report is its final message: a reply with no step after it.
     const last = [...before].reverse().find((item) => isReply(item) || item.type === "tool_output" || item.type === "reasoning");
     const report = last !== undefined && isReply(last) ? last : undefined;
-    const review = round.stop === undefined ? undefined : (reviewDetail(round.stop.data) ?? undefined);
-    if (!latest) {
-      if (review === undefined) return;
+    if (i < rounds.length - 1) {
+      if (stop?.review == null) return;
       if (report !== undefined) dropped.add(report.id);
-      earlier.push({ n: i + 1, stop: round.stop!.id, review });
+      earlier.push({ n: i + 1, stop: stop.item.id, review: stop.review });
       return;
     }
-    const onTop = top === "result" ? answer !== null && report !== undefined && echoes(textOf(report), answer) : top === "review" && round.stop !== undefined;
+    const onTop = top === "result" ? answer !== null && report !== undefined && echoes(textOf(report), answer) : top === "review" && stop !== null;
     if (report !== undefined && onTop) dropped.add(report.id);
   });
   return { items: items.filter((item) => !dropped.has(item.id)), earlier };
@@ -99,29 +72,21 @@ export function taskRounds(items: readonly OutputItem[], top: "result" | "review
  * A task's popup feed from its own items ({@link ownItems}): its lines, with each round's report left
  * out where {@link taskRounds} leaves it; each earlier round's line (`rounds`, drawn after `after` of
  * the lines); and its latest review stop's review, with as `reviewStop` the id the board's hold for it
- * has (`suspensionHoldId`) and as `reviewRequest` the request it stopped in.
+ * has and as `reviewRequest` the request it stopped in.
  */
 export function taskFeed(own: readonly OutputItem[], top: "result" | "review" | null, answer: string | null, renderers: RendererRegistry) {
-  const stop = latestStop(own);
+  const stop = latestReviewStop(own);
   const { items, earlier } = taskRounds(own, top, answer);
   const lines = conversationLines(items, [], { renderers });
   const at = new Map(items.map((item, i) => [item.id, i]));
   return {
     lines,
     rounds: earlier.map(({ n, stop: id, review }) => ({ n, review, after: lines.filter((line) => (at.get(line.id) ?? -1) <= (at.get(id) ?? -1)).length })),
-    review: latestReview(own),
-    reviewStop: stop?.suspensionId === undefined ? undefined : suspensionHoldId(stop.requestId, stop.suspensionId),
+    review: stop?.review ?? undefined,
+    reviewStop: stop?.holdId,
     reviewRequest: stop?.requestId,
   };
 }
-
-const latestStop = (own: readonly OutputItem[]) => [...own].reverse().find(isStop);
-
-/** The review of a task's latest review stop, out of its own items: all a card needs of its run. */
-export const latestReview = (own: readonly OutputItem[]): ReviewDetail | undefined => {
-  const stop = latestStop(own);
-  return stop === undefined ? undefined : (reviewDetail(stop.data) ?? undefined);
-};
 
 /** What a task's popup shows on top: an ended task's answer (`"result"`), the review waiting on you (`"review"`), or neither. */
 export function topOf(task: CodingBoardTask | undefined, running: boolean): "result" | "review" | null {

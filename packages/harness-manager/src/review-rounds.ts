@@ -1,0 +1,68 @@
+// FIX-3028.
+/**
+ * A coding run's session items, read as review rounds, for a browser.
+ *
+ * With `reviewChanges` on, a run that made commits stops for review
+ * (`suspendForUser({ kind: "review" })`), and a revise continues the same
+ * request. So a round ends at its review stop, not at its request:
+ * {@link reviewRounds} splits the items there and reads each stop as
+ * {@link ReviewStop}: its item, the board's hold id for it, the request it
+ * stopped in, and its review ({@link reviewDetail}). Pure, and browser-safe:
+ * the items come from the caller's session feed.
+ */
+import type { OutputItem, SuspensionItem } from "@flow-state-dev/core/items";
+import { suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
+import { reviewDetail, type ReviewDetail } from "./review-detail";
+
+/** One review stop of a run. */
+export interface ReviewStop {
+  /** The stop's suspension item. */
+  item: SuspensionItem;
+  /** The board's hold id for the stop (`suspensionHoldId`): one per round, which is how an answer names the round on screen. */
+  holdId: string;
+  /** The request the run stopped in. */
+  requestId: string;
+  /** The stop's review, or `null` when its data isn't a review's. */
+  review: ReviewDetail | null;
+}
+
+/** One round of a run: its items, its stop among them last, or `null` while the round has not stopped. */
+export interface ReviewRound {
+  items: OutputItem[];
+  stop: ReviewStop | null;
+}
+
+const isStop = (item: OutputItem): item is SuspensionItem => item.type === "suspension" && (item as SuspensionItem).kind === "review";
+const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";
+
+function stopOf(item: SuspensionItem): ReviewStop {
+  return { item, holdId: suspensionHoldId(item.requestId, item.suspensionId), requestId: item.requestId, review: reviewDetail(item.data) };
+}
+
+/**
+ * The items split into rounds, each ending at its review stop, in order.
+ * Items after the last stop that hold no message (a landing after Accept)
+ * belong to the round they follow. No items, no rounds.
+ */
+export function reviewRounds(items: readonly OutputItem[]): ReviewRound[] {
+  const rounds: ReviewRound[] = [];
+  let open: OutputItem[] = [];
+  for (const item of items) {
+    open.push(item);
+    if (isStop(item)) {
+      rounds.push({ items: open, stop: stopOf(item) });
+      open = [];
+    }
+  }
+  if (open.length === 0) return rounds;
+  const last = rounds[rounds.length - 1];
+  if (last !== undefined && !open.some(isReply)) last.items.push(...open);
+  else rounds.push({ items: open, stop: null });
+  return rounds;
+}
+
+/** The latest review stop: a run sent back for changes stops again, and the latest wins. Undefined before the first. */
+export function latestReviewStop(items: readonly OutputItem[]): ReviewStop | undefined {
+  const item = [...items].reverse().find(isStop);
+  return item === undefined ? undefined : stopOf(item);
+}
