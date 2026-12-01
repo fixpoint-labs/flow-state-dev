@@ -77,8 +77,9 @@ describe("the page's address", () => {
     await pick();
     await ask("Research three vendors for a status page, one thread each.");
     const card = await within(thread()).findByRole("region", { name: "Task: Vendor B · regions" }, SLOW);
-    await waitFor(() => expect(within(card).getByRole("button", { name: /View task|Answer/ })).toBeTruthy(), SLOW);
-    fireEvent.click(within(card).getByRole("button", { name: /View task|Answer/ }));
+    // Every card offers View task; a thread waiting on you (this one asks which region) also offers Answer.
+    await waitFor(() => expect(within(card).getByRole("button", { name: "View task" })).toBeTruthy(), SLOW);
+    fireEvent.click(within(card).getByRole("button", { name: "View task" }));
     expect(screen.getByRole("dialog", { name: "Task: Vendor B · regions" })).toBeTruthy();
 
     reload();

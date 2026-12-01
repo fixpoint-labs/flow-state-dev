@@ -24,15 +24,15 @@ import { z } from "zod";
 import { runningTaskOf, afterTaskCheck, keepsFilerOpen } from "@flow-state-dev/orchestration/internal";
 import { taskRequestAdmission, type TaskEndRules } from "@flow-state-dev/orchestration/task-board";
 import { filedWorkKeepsOpen, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
-import { boardAboveOf } from "./board-above";
+import { boardSessionFromBirthState } from "./birth-state-board";
 import { CHECK_TASK_ENTRY, PIECE_OF, STEER_TURN_ENTRY } from "./board-entries";
-import { conversationLedgerAt, conversationLedgerResources, ledgerAboveOf, ownConversationLedger } from "./ledger";
+import { conversationLedgerAt, conversationLedgerResources, ledgerFromBirthState, ownConversationLedger } from "./ledger";
 import { anotherTurnWaitsOnItsPlan } from "./plan";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
-/** The running row this session works, on the board above it (`./board-above`), or none. */
+/** The running row this session works, on the board above it (`./birth-state-board`), or none. */
 async function ownTaskRow(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task } | undefined> {
-  const filing = boardAboveOf(ctx);
+  const filing = boardSessionFromBirthState(ctx);
   if (filing === undefined) return undefined;
   const ref = await conversationLedgerAt(ctx, filing);
   const sessionId = ctx.session.identity.id;
@@ -138,7 +138,7 @@ export function markAdmittedTask(name: string) {
     inputSchema: z.unknown(),
     resources: { ...conversationLedgerResources },
     execute: async (_input, ctx) => {
-      const running = await runningTaskOf(ledgerAboveOf, ctx);
+      const running = await runningTaskOf(ledgerFromBirthState, ctx);
       if (running !== undefined) ctx._markTaskScope?.(running.row.id);
     }
   });

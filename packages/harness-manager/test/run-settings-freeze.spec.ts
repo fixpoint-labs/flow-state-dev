@@ -106,7 +106,7 @@ async function boot(stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOpt
   };
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
   const task = async (taskId: string) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     return Object.values(entries).map((entry) => entry.state as Stored).find((stored) => stored.id === taskId)!;
   };
   /** The task's run records, by key. */
@@ -143,7 +143,7 @@ async function boot(stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOpt
     const done = await settle(sent.body.request.id);
     return { error: done?.result?.error === undefined ? undefined : JSON.stringify(done.result.error), status: done?.status };
   };
-  return { codex, cursor, fileAndSettle, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, stores };
+  return { codex, cursor, fileAndSettle, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, conversation, stores };
 }
 
 describe("a coding task's run settings", () => {
@@ -166,10 +166,10 @@ describe("a coding task's run settings", () => {
         statusOf: () => (first() ? "errored" : "completed"),
         duringRun: async () => {
           if (!first()) return;
-          const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+          const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
           const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).status === "in_progress")!;
           const state = entry.state as Stored;
-          await app.stores.resourceState.set("user", app.userKey, key, { ...state, input: { ...state.input, harness: "cursor" } } as never, "any");
+          await app.stores.resourceState.set("session", app.conversation, key, { ...state, input: { ...state.input, harness: "cursor" } } as never, "any");
         },
       },
     });
@@ -225,10 +225,10 @@ describe("a coding task's run settings", () => {
     // Its record names its own incarnation and session; make its settings tell, should they be taken.
     await app.rewriteRecord(gone.id, (record) => ({ ...record, frozenHarness: "cursor" }));
     // The task is deleted, and another filed under the same id: a new incarnation, never claimed.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === gone.id)!;
     const { run: _run, output: _output, completedAt: _completedAt, startedAt: _startedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
     // Another filing runs the board's pass, which starts the task filed again too.
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(gone.id);
@@ -251,10 +251,10 @@ describe("a coding task's run settings", () => {
     // A task stored before incarnation ids: its first claim froze settings on a record naming no incarnation.
     await app.rewriteRecord(gone.id, (record) => ({ ...record, incarnationId: null, frozenHarness: "cursor" }));
     // The task is deleted, and another filed under the same id, which does carry an incarnation.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === gone.id)!;
     const { run: _run, output: _output, completedAt: _completedAt, startedAt: _startedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(gone.id);
     for (let n = 0; n < 500 && !FINISHED.includes(again.status); n++) {
@@ -280,10 +280,10 @@ describe("a coding task's run settings", () => {
     expect(app.codex.runs).toHaveLength(2);
     expect(app.codex.runs[1]!.resume).toBe(session);
     // A retry of the task runs in the mode `code` became, on its session.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...rest, status: "pending" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending" } as never, "any");
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(done.id);
     for (let n = 0; n < 500 && !FINISHED.includes(again.status); n++) {
@@ -299,10 +299,10 @@ describe("a coding task's run settings", () => {
     const done = await app.fileAndSettle();
     // The mode the task would read as now differs from the one its first claim froze (`answer`),
     // as when an app's default mode changes after the freeze.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const state = entry.state as Stored;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...state, input: { ...state.input, mode: "implement", issue: "FIX-9" } } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...state, input: { ...state.input, mode: "implement", issue: "FIX-9" } } as never, "any");
     expect((await app.say(done.run!.sessionId!, "And the deleted rows?")).error).toBeUndefined();
     expect(app.codex.runs).toHaveLength(2);
     expect(app.codex.runs[1]!.resume).toBe(app.codex.runs[0]!.session);

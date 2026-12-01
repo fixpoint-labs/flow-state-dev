@@ -118,34 +118,23 @@ security hole. The scheduled-actions adapter is the reference
 implementation — it resolves from a server-side resource, never from the
 request body.
 
-### The run's principal: `kind` and `resolvedBy` (FIX-2942)
+### The run's principal: `resolvedBy` and the owner (FIX-2942)
 
 `host.resolvePrincipal` returns the one principal a run carries
-(`Principal`, `context/principal.ts`): `{ userId, orgId, tenantId, kind,
+(`Principal`, `context/principal.ts`): `{ userId, orgId, tenantId,
 resolvedBy }`. It is set once, at the door, and dispatch, sub-flows, owner
 runs, wakes, schedules and webhooks carry it unchanged (the envelope, the
-`DispatchEnvelope`, the request record).
+`DispatchEnvelope`, the request record). A recovery retry runs under the
+original request's `resolvedBy` (a record from before it: none).
 
-- **`kind`** is `"person"` from every door that resolves credentials (HTTP,
-  MCP, the in-process `cli` door). The scheduled route sets `"machine"` when a
-  fire runs as the gateway fallback, the gateway's own user and org, or the
-  system user (`scheduledFireKind`); a schedule naming a real person runs as
-  that person. The webhook route sets `"machine"` for a delivery, and owner
-  runs and a service's routing are machines. A session records its creator's
-  kind once, at birth (`SessionRecord.principalKind`), and every session
-  store's `set` keeps the stored value. A run whose principal, or whose
-  session, is a machine's reaches no other session. A session from before
-  the field is classified from its birth request: a request of its own
-  owner, organization, tenant and flow, written within the host's queued
-  grace (`queuedGraceMs`) of the record's `createdAt` (`context/session-kind.ts`).
-  Nothing says which incarnation wrote a request, so the session reads as a
-  kind only when every request that could be its birth request agrees: a
-  predecessor's request under an id reused within the window, a session
-  with no birth request left, or a later turn once retention pruned it,
-  reads as a machine's. The answer
-  is written onto the record the first time, and the store keeps it from
-  then on. A recovery retry runs under the original request's kind and
-  `resolvedBy` (a record from before them: a machine, none).
+Nothing on the principal or on a session says whether a person or a machine
+stands behind a run. A run in a session a host opened, a schedule's fire and
+a person's turn are all judged by the same owner chain. Schedules that fall
+back to the gateway principal, or name it, share one owner on purpose and
+reach each other's sessions; a schedule naming a real person runs as that
+person. A `principalKind` field on a stored session or request record, from
+an earlier build, is ignored on read.
+
 - **`resolvedBy`** is the identity of the resolver that answered, with the
   settings the host applied to its answer (`principalResolverIdentity`): the
   key the HTTP list resolves once per. A named reach into a session whose flow
@@ -180,6 +169,22 @@ session on the host.
 
 `packages/engine/src/routes/route-auth.ts` implements this section.
 The route/subject/owner table here is the contract that file follows.
+
+
+### Untrusted input has its own path (tenet 8)
+
+The owner check is the boundary on the path that acts for a user, and that
+path stays plain: it carries the principal, compares owners, and reads the
+marks the doors attached. It does not inspect content, and it grows no
+special cases for where a run started. Input a stranger wrote enters
+through a door of its own, which judges the sender and the content and, when
+the work it starts should reach less than the owner could, attaches a mark
+every run it starts carries. Today that door is the webhook transport: the
+delivery's origin (`readDeliveryOrigin`) holds the delivery's runs to their
+own session through `fenceNamedReach` (`state-and-scopes.md` → "Reaching
+another session's resources"). The mark follows dispatches; a wake or a filed task from a
+webhook-born session does not carry it yet (FIX-2686 carries it). See
+`docs/philosophy.md` tenet 8.
 
 ### The route-auth subject
 

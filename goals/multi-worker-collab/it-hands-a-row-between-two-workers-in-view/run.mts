@@ -298,7 +298,7 @@ async function main() {
       if (row.goal !== piece.goal) fail("V1", `row ${row.id} does not carry its piece verbatim: ${JSON.stringify(row.goal)}`);
       if (row.input?.desk !== piece.desk) fail("V1", `row ${row.id} carries desk ${JSON.stringify(row.input?.desk)}, not "${piece.desk}"`);
       if (!tree.delegates.includes(String(row.assignee))) fail("V1", `row ${row.id} is for "${row.assignee}", who is not among the planner's delegates`);
-      if (row.partition !== first.partition) fail("V1", `row ${row.id} is on board ${row.partition}, not the planner's conversation's ${first.partition}`);
+      if (row.board !== first.board) fail("V1", `row ${row.id} is on board ${row.board}, not the planner's conversation's ${first.board}`);
     }
 
     // ---- V3 (the ask). the worker asks, the row holds on the question, and nothing stays running
@@ -511,7 +511,7 @@ async function main() {
     }
     // Screen 3: the ledger collection, on the Resources panel of the session
     // open now — any session whose flow declares the ledger will do.
-    await screenThree(page, ledgerNow.filter((row) => row.partition === first.partition), lab.workLines());
+    await screenThree(page, ledgerNow.filter((row) => row.board === first.board), lab.workLines());
 
     // ---- V1 (a row for nobody). it reaches the board and runs nowhere -------
     const orphanFiled = await lab.file({ goal: fixture.orphan, maxAttempts: 1 });
@@ -573,8 +573,8 @@ async function main() {
       if (session?.state?.taskId !== line.taskId || session?.state?.workerId !== row?.assignee || line.worker !== row?.assignee) {
         fail("V4", `row ${line.taskId} (for ${row?.assignee}) ran on ${line.worker} in a session naming task ${session?.state?.taskId} and worker ${session?.state?.workerId}`);
       }
-      if (line.filingSession !== row?.partition) {
-        fail("V4", `row ${line.taskId} ran in a session born for ${line.filingSession}, not the board it is on (${row?.partition})`);
+      if (line.filingSession?.split("~")[0] !== row?.board) {
+        fail("V4", `row ${line.taskId} ran in a session born for ${line.filingSession}, not the board it is on (${row?.board})`);
       }
     }
 

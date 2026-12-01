@@ -18,7 +18,7 @@
  * conversation's own `listTasks`.
  *
  * Run:      pnpm tsx goals/coordinators/files-tasks-down-the-owners-chain/run.mts
- * Controls: GOAL_CONTROL=unpartitioned | no-follow-up (each runs the legs it must fail)
+ * Controls: GOAL_CONTROL=one-board | no-follow-up (each runs the legs it must fail)
  * Before:   GOAL_COMMIT=<sha> serves that commit, from its own tree and install
  * Legs:     GOAL_LEGS=a,c,d,e (default: all)
  * Attempts: GOAL_ATTEMPTS=<n> fresh Labs for leg e, until it first passes (default 3; under a control, only while the first turn never filed)
@@ -40,6 +40,8 @@ const ALL_LEGS = ["a", "c", "d", "e"] as const;
 const HOST_LEGS = new Set(["a", "c", "d"]);
 const say = (s: string) => console.error(`[tasks ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
+/** The session whose board a `filingSessionId` names: the conversation's (`<session>~<lineage>`). */
+const boardOf = (filing: unknown) => (typeof filing === "string" ? filing.slice(0, filing.lastIndexOf("~") < 0 ? undefined : filing.lastIndexOf("~")) : undefined);
 
 // ---- controls -------------------------------------------------------------------
 
@@ -54,31 +56,26 @@ interface Control {
 }
 
 const CONTROLS: Record<string, Control> = {
-  unpartitioned: {
-    name: "unpartitioned",
+  "one-board": {
+    name: "one-board",
     legs: ["c"],
     assertions: ["c:runs-its-own", "c:lists-its-own"],
     patches: [
-      // partitionBy: the drain's claim.
+      // Every read and write of a conversation board, the drain's claim included, lands on the
+      // first session that touched one (FIX-1992: patch the one resolver, not its callers).
       {
         module: "packages/workforce/src/conversation-board/ledger.ts",
-        from: String.raw`return filingSessionIdOf\(\{`,
-        to: 'return Promise.resolve("one-ledger"); return filingSessionIdOf({',
+        from: String.raw`const named = session !== undefined && session !== runningSessionIdOf\(ctx\) \? session : undefined;`,
+        to: 'if (ledgerId === CONVERSATION_LEDGER_ID) session = ((globalThis as { oneBoard?: string }).oneBoard ??= session ?? runningSessionIdOf(ctx)); const named = session !== undefined && session !== runningSessionIdOf(ctx) ? session : undefined;',
       },
-      // conversationLedgerAt: every caller (FIX-1992).
-      {
-        module: "packages/workforce/src/conversation-board/ledger.ts",
-        from: String.raw`collection,\s*partition,`,
-        to: 'collection, partition: "one-ledger",',
-      },
-      // The task entry's check that a task session works only its own conversation's partition.
+      // The task entry's check that a task session works only its own conversation's board.
       {
         module: "packages/workforce/src/conversation-board/task-entry.ts",
-        from: String.raw`if \(filingPartitionOf\(ctx\) === partition\) return ledgerId === PLAN_LEDGER_ID \? planLedgerAt\(ctx, partition\) : conversationLedgerAt\(ctx, partition\);`,
-        to: "return ledgerId === PLAN_LEDGER_ID ? planLedgerAt(ctx, partition) : conversationLedgerAt(ctx, partition);",
+        from: String.raw`if \(filing !== undefined && sessionIdOfFiling\(filing\) === session\) \{`,
+        to: "if (filing !== undefined) {",
       },
     ],
-    does: "one ledger for all of a user's conversations: every conversation's board reads and writes one partition, and a task session takes its task from it whichever conversation opened it",
+    does: "one board for all of a user's conversations: every conversation's board reads and writes the first one's, and a task session takes its task from it whichever conversation opened it",
   },
   "no-follow-up": {
     name: "no-follow-up",
@@ -164,9 +161,9 @@ function gradeA(o: any, store: string): LegResult {
   const reqs = requests(store);
   const row = rows.find((t) => t.id === A.taskId);
 
-  if (A.taskId === null || row === undefined || row.assignee !== "desk.alpha" || !row.partition.startsWith(`${A.conv}~`) || row.partition !== A.filingSessionId) {
+  if (A.taskId === null || row === undefined || row.assignee !== "desk.alpha" || row.board !== A.conv || boardOf(A.filingSessionId) !== row.board) {
     r.failures.push(
-      `a:filed — wanted the coordinator's own createTask to store a task for desk.alpha on this conversation's board (partition ${show(A.filingSessionId)}); its turn ${A.filing.status}, tools ${show(A.filed)}, row ${show(row)}`,
+      `a:filed — wanted the coordinator's own createTask to store a task for desk.alpha on this conversation's board (filing ${show(A.filingSessionId)}); its turn ${A.filing.status}, tools ${show(A.filed)}, row ${show(row)}`,
     );
   }
   if (row === undefined || row.status !== "completed" || row.completedAt === undefined || row.completedAt - A.filing.startedAt > 60_000) {
@@ -181,7 +178,7 @@ function gradeA(o: any, store: string): LegResult {
     t!.parentSessionId !== A.conv ||
     t!.flowKind !== "agent" ||
     t!.state.workerId !== "desk.alpha" ||
-    t!.state.filingSessionId !== row?.partition
+    boardOf(t!.state.filingSessionId) !== row?.board
   ) {
     r.failures.push(`a:task-session — wanted one new session for the task: Alice's, a child of the conversation, on agent, born naming desk.alpha and the conversation; found ${show(ts)}`);
   }
@@ -213,7 +210,7 @@ function gradeA(o: any, store: string): LegResult {
   const subSessions = all.filter((s) => s.state.taskId === S.taskId && S.taskId !== null);
   const sub = subSessions[0];
   const subTool = sub === undefined ? [] : items(store, sub.id, "tool_output").filter((i) => i.toolCall?.name === "createTask").map(toolOutput);
-  const pieces = allTaskRows(store).filter((x) => sub !== undefined && x.partition.startsWith(`${sub.id}~`));
+  const pieces = allTaskRows(store).filter((x) => sub !== undefined && x.board === sub.id);
   const toolPiece = pieces.find((x) => x.goal === `a piece of: Plan the ${S.word} rollout`);
   const pieceRun = toolPiece === undefined ? undefined : all.find((s) => s.state.taskId === toolPiece.id);
   // The output is the worker's answer, never a list of its pieces.
@@ -324,7 +321,7 @@ function gradeD(o: any, store: string): LegResult {
   const bobsTaskId = okTaskId(D.bobsOwn);
   const bobsTask = bobRows.find((x) => x.id === bobsTaskId);
   const bobsSessions = all.filter((s) => bobsTaskId !== null && s.state.taskId === bobsTaskId);
-  if (bobsTask?.status !== "completed" || !bobsTask.partition.startsWith(`${D.dB}~`) || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
+  if (bobsTask?.status !== "completed" || bobsTask.board !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
     r.failures.push(`d:bobs-own-runs — wanted Bob's own filing to run in a session of his, a child of his conversation; filed ${show(D.bobsOwn.output ?? D.bobsOwn.status)}, row ${show(bobsTask)}, sessions ${show(bobsSessions)}`);
   }
   const aliceConvs = new Set([o.a?.conv, o.c?.c1, o.c?.c2, D.dA].filter((x): x is string => typeof x === "string"));
@@ -361,7 +358,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
   const filedIds = firstFiled.filter((x) => x?.ok === true).map((x) => x.taskId as string);
   const task = rows.find((x) => filedIds.includes(x.id) && x.assignee === E.broken);
   const T = task?.id ?? "(none)";
-  if (task === undefined || !task.partition.startsWith(`${E.conv}~`)) {
+  if (task === undefined || task.board !== E.conv) {
     r.failures.push(`e:filed — wanted the Shift Coordinator's first turn to file a task for ${E.broken} with createTask; the turn ${E.turn.status}, its createTask calls answered ${show(firstFiled)}; tools it called: ${show(tools.filter((i) => i.requestId === E.turn.requestId).map((i) => i.toolCall?.name))}`);
     return r;
   }
@@ -387,7 +384,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
   }
   const woke = heard[0]?.requestId;
   const refiled = tools.filter((i) => i.requestId === woke && i.toolCall?.name === "createTask").map(toolOutput);
-  const again = rows.filter((x) => refiled.some((y) => y?.ok === true && y.taskId === x.id) && x.partition === task.partition && x.goal.includes(E.goalWord));
+  const again = rows.filter((x) => refiled.some((y) => y?.ok === true && y.taskId === x.id) && x.board === task.board && x.goal.includes(E.goalWord));
   if (woke === undefined || again.length === 0) {
     r.failures.push(`e:refiled — wanted the turn the notice woke to file the task again with createTask; its createTask calls answered ${show(refiled)}; tools it called ${show(tools.filter((i) => i.requestId === woke).map((i) => i.toolCall?.name))}`);
   }

@@ -64,6 +64,17 @@ describe("the buttons follow the board status", () => {
     expect(buttons()).toEqual(["task-action-retry"]);
   });
 
+  // A view that offers cancelling elsewhere (Teammates' header menu) draws the row without it, and nothing at all for
+  // a running task with no other button, so no empty row sits in its foot.
+  it("leaves Cancel off with cancel={false}: a held task keeps Release, a running one draws nothing", () => {
+    const { rerender, container } = render(<TaskActions id="t1" status="held" actions={calls()} cancel={false} />);
+    expect(buttons()).toEqual(["task-action-release"]);
+    rerender(<TaskActions id="t1" status="in_progress" actions={calls()} cancel={false} />);
+    expect(container.innerHTML).toBe("");
+    rerender(<TaskActions id="t1" status="in_progress" actions={calls()} cancel={false} steer />);
+    expect(buttons()).toEqual(["task-action-steer"]);
+  });
+
   it("a completed task, or a status it doesn't know, draws nothing", () => {
     expect(render(<TaskActions id="t1" status="completed" actions={calls()} rerun={[{ label: "Codex", run: async () => "t" }]} />).container.innerHTML).toBe("");
     cleanup();

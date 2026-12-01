@@ -30,8 +30,6 @@
  *   person talks to: the host says where sessions work and which harness
  *   runs. `harnessStub`, a scripted harness for the slot, for checks that run
  *   no model.
- * - `upgradeKeptTurns`, the upgrade's one-off step that writes a line the
- *   coding door kept before lines became steers onto its task as a steer.
  * - `runOwnerClaimOrder`, for a board kept per organization: a run belongs to
  *   the member who started it, and another member's drain leaves it alone.
  * - `followUpChainClaimOrder`, for any other board a manager drains: a task
@@ -239,7 +237,6 @@ export {
   type ToolGrant,
 } from "./tool-approval";
 // ── The upgrade's one-off step for lines the coding door kept ───────────────
-export { upgradeKeptTurns, type KeptTurnUpgradeOptions, type KeptTurnUpgradeStores } from "./upgrade-kept-turns";
 
 // ── Whose run a row is, on a board kept per organization ────────────────────
 export {
@@ -274,8 +271,8 @@ export {
   type CollectionHoldingContext,
 } from "./run-record";
 /**
- * The board segment of a run's identity: the ledger id, plus its partition on
- * a board read from the claim. `runTopic(runBoardSegment(ledgerId, partition),
+ * The board segment of a run's identity: the ledger id, plus its board's session on
+ * a board read from the claim. `runTopic(runBoardSegment(ledgerId, session),
  * issue, mode)` is that run's record key; `readModeRunRecord` also finds a run stored under its mode's former name.
  */
 export { runBoardSegment } from "./workspace";
@@ -332,6 +329,7 @@ export {
   type HarnessReadinessOptions,
   type HarnessReadinessRead,
   type HarnessReadinessView,
+  type HarnessReadinessViewOptions,
   type HarnessReadinessViewDefinition,
   type HarnessReadinessSlot,
   type ReadReadinessOptions,

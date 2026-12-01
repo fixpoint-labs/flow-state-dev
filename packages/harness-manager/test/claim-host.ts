@@ -6,9 +6,11 @@
  *   one unpartitioned, user-scoped ledger. The entry is the bare manager, so
  *   no claim reaches its input: today's shape.
  * - **Boards read from a claim**: a manager built with `ledgers`, over a
- *   ledger kept per partition (one set of rows per conversation). The test
- *   plays the trusted entry adapter, putting the claim's ledger and partition
- *   on the manager's input as the gate's ticket names them.
+ *   session-scoped ledger (a board per conversation). The test plays the
+ *   trusted entry adapter, putting the claim's ledger and the session whose
+ *   board holds the row on the manager's input as the gate's ticket names
+ *   them. A test names that conversation as `partition`: its session id. Its
+ *   board's actions run in that session.
  *
  * Real `createFlowState`, a real `taskLedgers` gate, real fenced settlement and
  * a real git checkout. Only the harness is a stub, scripted per call, and it
@@ -165,7 +167,7 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
 /** The claim a test puts on the manager's input, playing the entry adapter. */
 export interface InputClaim {
   collectionId: string;
-  partition?: string;
+  session?: string;
   incarnationId?: string;
 }
 
@@ -194,8 +196,8 @@ export interface HostOptions {
   durable?: boolean;
   /** Run inside the phase's prompt builder, on its context, before the prompt is built. */
   beforePrompt?: (ctx: BlockContext) => Promise<unknown>;
-  /** The resolver a `claim` host's manager is given. Default: the conversations ledger, at the claim's partition. */
-  ledgers?: (ledgerId: string, ctx: BlockContext, partition: string | undefined) => Promise<TaskCollectionRef | undefined>;
+  /** The resolver a `claim` host's manager is given. Default: the conversations ledger, on the claim's session's board. */
+  ledgers?: (ledgerId: string, ctx: BlockContext, session: string | undefined) => Promise<TaskCollectionRef | undefined>;
   /**
    * Another host's folder and stores, so this host is that one after a
    * restart: a new manager and engine over the same rows, records and checkouts.
@@ -245,30 +247,28 @@ export function claimHost(options: HostOptions) {
   }
 
   const fixedLedger = defineTaskCollection({ id: FIXED_BOARD, scope: "user" as const });
-  const conversations = defineTaskCollection({
-    id: CONVERSATIONS,
-    scope: "user" as const,
-    // Never asked: every ref this host makes names its partition.
-    partitionBy: () => "unused",
-  });
+  const conversations = defineTaskCollection({ id: CONVERSATIONS, scope: "session" as const });
 
-  /** A ledger as this request's user scope holds it, at `partition` when it keeps them. */
-  const ledgerAt = (ctx: BlockContext, ledgerId: string, partition: string | undefined) => {
+  /** A ledger: the fixed board, or the conversations board of session `session` (the running one's own, or another reached by naming it). */
+  const ledgerAt = (ctx: BlockContext, ledgerId: string, session: string | undefined) => {
     const declared = ledgerId === FIXED_BOARD ? fixedLedger : ledgerId === CONVERSATIONS ? conversations : undefined;
-    const collection = declared === undefined ? undefined : resolveResourceCollection(ctx, ledgerId);
+    if (declared === undefined) return Promise.resolve(undefined);
+    const named = session !== undefined && session !== ctx.session.identity.id ? session : undefined;
+    const resources = named === undefined ? ctx.resources : (ctx.resources.at({ session: named }) as BlockContext["resources"]);
+    const collection = resolveResourceCollection({ resources }, ledgerId);
     if (collection === undefined) return Promise.resolve(undefined);
     return getOrCreateTaskCollection({
       ctx,
       backing: "resource",
       collectionId: ledgerId,
       collection,
-      ...(partition !== undefined ? { partition } : {}),
+      ...(named !== undefined ? { session: named } : {}),
     });
   };
   const ledgers =
     options.ledgers ??
-    ((ledgerId: string, ctx: BlockContext, partition: string | undefined) =>
-      ledgerId === CONVERSATIONS && partition !== undefined ? ledgerAt(ctx, ledgerId, partition) : Promise.resolve(undefined));
+    ((ledgerId: string, ctx: BlockContext, session: string | undefined) =>
+      ledgerId === CONVERSATIONS && session !== undefined ? ledgerAt(ctx, ledgerId, session) : Promise.resolve(undefined));
 
   const seen: SeenRun[] = [];
   const answersSeen: Array<string | null | undefined> = [];
@@ -491,12 +491,12 @@ export function claimHost(options: HostOptions) {
           block: manager as BlockDefinition,
           from: taskLedgers({
             name: "claim-host-door",
-            resolve: async (ledgerId, ctx, partition) => {
+            resolve: async (ledgerId, ctx, session) => {
               const ref =
-                ledgerId === FIXED_BOARD && partition === undefined
+                ledgerId === FIXED_BOARD && session === undefined
                   ? await ledgerAt(ctx, ledgerId, undefined)
-                  : ledgerId === CONVERSATIONS && partition !== undefined
-                    ? await ledgerAt(ctx, ledgerId, partition)
+                  : ledgerId === CONVERSATIONS && session !== undefined
+                    ? await ledgerAt(ctx, ledgerId, session)
                     : undefined;
               return ref === undefined || options.gateLedger === undefined ? ref : options.gateLedger(ref);
             },
@@ -518,7 +518,14 @@ export function claimHost(options: HostOptions) {
   let sessions = 0;
   // Every action runs in this organization; `inOrg` moves the host's person to another.
   let orgId = ORG_ID;
-  const act = async (action: string, input: unknown, sessionId = `s_${++sessions}`, source?: string, requestId?: string) => {
+  // A board action on a conversation's board runs in that conversation's session (`partition`), as its own turn would.
+  const act = async (
+    action: string,
+    input: unknown,
+    sessionId = (input as { partition?: string } | null)?.partition ?? `s_${++sessions}`,
+    source?: string,
+    requestId?: string,
+  ) => {
     const runtime = await (state as unknown as {
       getRuntime(): Promise<{ stores: any; runtimeConfig: object }>;
     }).getRuntime();
@@ -561,7 +568,7 @@ export function claimHost(options: HostOptions) {
     const onInput =
       claimOnInput === undefined
         ? options.mode === "claim"
-          ? { collectionId: ledgerId, ...(partition !== undefined ? { partition } : {}) }
+          ? { collectionId: ledgerId, ...(partition !== undefined ? { session: partition } : {}) }
           : null
         : claimOnInput;
     const result = await act(
@@ -573,7 +580,7 @@ export function claimHost(options: HostOptions) {
         attempt: claimed.attempts,
         createdAt: claimed.createdAt,
         ...(claimed.incarnationId !== undefined ? { incarnationId: claimed.incarnationId } : {}),
-        ...(partition !== undefined ? { partition } : {}),
+        ...(partition !== undefined ? { session: partition } : {}),
         payload: {
           taskId: id,
           goal: claimed.goal,

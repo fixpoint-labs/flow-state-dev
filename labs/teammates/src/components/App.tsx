@@ -401,7 +401,7 @@ export function App() {
             }}
           />
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
-          {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} /> : null}
+          {popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}
         </div>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>

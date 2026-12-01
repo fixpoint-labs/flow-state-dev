@@ -420,6 +420,22 @@ export const ENTRIES = [
     decision: "FIX-2245",
     retires: [],
   },
+  {
+    term: "A session's board",
+    means:
+      "The tasks one session holds on a session-scoped task board: `ctx.cap.<name>` is this session's, `ctx.cap.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.cap.<name>.task()` names the board a claimed task sits on.",
+    decision: "Owner, 2026-11-28 (FIX-2946)",
+    // A board is kept per session, never per partition of one user's ledger. `partitionBy` itself stays
+    // until the skills library's goes (FIX-2948).
+    retires: [
+      {
+        id: "board-partition-names",
+        check: "sweep",
+        files: CODE_OR_PUBLISHED,
+        pattern: /\b(boardAboveOf|findTaskPartitions|TaskPartitionContext|TaskPartitionFn|filerResolver|legacyFiler|filingPartitionOf)\b/,
+      },
+    ],
+  },
 
   // Tasks and holds ---------------------------------------------------------------------------
   {
@@ -1092,6 +1108,19 @@ const EXEMPTIONS = [
     why: "FIX-2848: the release note that tells consumers which renamed React exports to replace",
   },
   {
+    path: /^\.changeset\/boards-kept-per-session\.md$/,
+    releaseNote: true,
+    rules: ["board-partition-names"],
+    why: "FIX-2946: the release note that tells consumers which partition exports are gone",
+  },
+  {
+    // Reviews of the published Task collections page name the partition exports it described; the
+    // page itself is rewritten at release.
+    path: /^docs\/contributing\/docs-revamp\/pages\/reference\/task-collections\.(facts|record)\.md$/,
+    rules: ["board-partition-names"],
+    why: "FIX-2946: the Task collections page's fact sheet and record, written while the page named partitions",
+  },
+  {
     path: /^\.changeset\/user-suspension-reasons\.md$/,
     releaseNote: true,
     rules: ["human-reasons"],
@@ -1538,8 +1567,9 @@ const EXEMPTIONS = [
     // FIX-2614: an event routine is a subscription, so the routine modules, tests and screen name its thread too.
     // FIX-2651: the service flows that route and deliver to subscriptions moved out of subscriptions/ and share its words.
     // FIX-2779: the Lab check that a coding task follows its pull request names the subscription's thread.
+    // FIX-2901: the task line's check that it shows when that follow's poll last answered.
     where: (path) =>
-      /^packages\/workforce\/(?:src\/subscriptions\/|src\/service-flows\/|src\/routines\/|test\/subscriptions-|test\/routines(?:-seed)?\.test\.ts$)|^packages\/shift-manager\/(?:src\/lib\/routines\.ts|src\/surfaces\/Routines\.tsx|test\/routines-view\.test\.tsx|test\/devteam-coder-follows-pull-request\.test\.ts)$/.test(path),
+      /^packages\/workforce\/(?:src\/subscriptions\/|src\/service-flows\/|src\/routines\/|test\/subscriptions-|test\/routines(?:-seed)?\.test\.ts$)|^packages\/shift-manager\/(?:src\/lib\/routines\.ts|src\/surfaces\/Routines\.tsx|test\/routines-view\.test\.tsx|test\/devteam-coder-follows-pull-request\.test\.ts|test\/conversation-task-pull-request\.test\.tsx)$/.test(path),
     strip: /\bthreads?\b|\bThreads?(?=[A-Z_]|\b)|(?<=[a-z])Threads?\b|\bmembers?\b|\bMEMBER\b|\bkinds?\b|(?<=\b|_)KINDS\b|(?<=[a-z])Kinds?\b/g,
     why: "an outside service's thread (a PR, an issue, a repository), a sender's `member` role there (GitHub's `MEMBER` association), and an event's kind: FIX-2471's signed subscription vocabulary, not a mailbox's thread or member, nor a worker flow",
   },

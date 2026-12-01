@@ -41,7 +41,7 @@ const occurrenceIdsSchema = z.object({
   orgId: z.string().optional(),
   taskId: z.string().optional(),
   boardId: z.string().optional(),
-  partition: z.string().optional(),
+  session: z.string().optional(),
   attempt: z.number().optional()
 });
 export type OccurrenceIds = z.infer<typeof occurrenceIdsSchema>;
@@ -75,7 +75,7 @@ export const occurrenceSchema = z.discriminatedUnion("kind", [
     at: z.number(),
     taskId: z.string(),
     boardId: z.string(),
-    partition: z.string().optional(),
+    session: z.string().optional(),
     attempt: z.number(),
     error: z.string(),
     userId: z.string(),
@@ -446,7 +446,7 @@ function isLive(row: ReportResourceState, now: number): boolean {
 function idsOf(occurrence: Occurrence): OccurrenceIds {
   const ids: OccurrenceIds = { at: occurrence.at };
   const from = occurrence as Record<string, unknown>;
-  for (const key of ["requestId", "sessionId", "userId", "orgId", "taskId", "boardId", "partition", "attempt"] as const) {
+  for (const key of ["requestId", "sessionId", "userId", "orgId", "taskId", "boardId", "session", "attempt"] as const) {
     if (from[key] !== undefined) (ids as Record<string, unknown>)[key] = from[key];
   }
   return ids;
@@ -470,7 +470,7 @@ function occurrenceKey(occurrence: Occurrence): string | undefined {
     case "held":
       return `request:${occurrence.requestId}`;
     case "task":
-      return `task:${occurrence.boardId}:${occurrence.partition ?? ""}:${occurrence.taskId}:${occurrence.attempt}`;
+      return `task:${occurrence.boardId}:${occurrence.session ?? ""}:${occurrence.taskId}:${occurrence.attempt}`;
     case "manual":
       return undefined;
   }
@@ -478,7 +478,7 @@ function occurrenceKey(occurrence: Occurrence): string | undefined {
 
 /** An occurrence's history entry: its time, ids, source and the start of its message, with the report it went to. */
 function occurrenceEntry(occurrence: Occurrence, to: { readonly reportId?: string; readonly fingerprint?: string; readonly since?: number }): HistoryEntry {
-  const { at: _at, orgId: _orgId, partition: _partition, ...ids } = idsOf(occurrence);
+  const { at: _at, orgId: _orgId, session: _session, ...ids } = idsOf(occurrence);
   const message = occurrence.kind === "task" ? occurrence.error : occurrence.kind === "manual" ? occurrence.description : occurrence.message;
   const key = occurrenceKey(occurrence);
   return {

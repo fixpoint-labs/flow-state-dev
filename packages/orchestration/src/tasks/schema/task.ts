@@ -140,7 +140,7 @@ export const taskSchema = z.object({
    * The finished task this one follows up: its root, never another
    * follow-up, so a chain of follow-ups names one task. A follow-up runs in
    * that task's session, with its worker. Written once, by the add that files
-   * it, after the add checked it in the same partition; never patched.
+   * it, after the add checked it on the same board; never patched.
    * **Absent** on every task that is not a follow-up.
    */
   followUpOf: z.string().optional(),

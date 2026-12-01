@@ -37,13 +37,12 @@
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { isOneOffSessionId } from "@flow-state-dev/core/helpers";
 import { requireRequestHost, type PeerSessionView, type RequestSessions } from "@flow-state-dev/core/internal";
-import type { BlockContext, BlockDefinition, PendingUserSuspension } from "@flow-state-dev/core/types";
+import type { BlockContext, BlockDefinition, JsonObject, PendingUserSuspension } from "@flow-state-dev/core/types";
 import { inboxItems, taskActionName, type InboxItem } from "@flow-state-dev/orchestration/inbox";
-import { resolveResourceCollection } from "@flow-state-dev/orchestration/tasks";
+
 import { z } from "zod";
 import { boardTaskOf, boardTaskSchema, isFinished } from "../conversation-board/board-task";
-import { CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
-import { filingSessionIdOf, sessionIdOfFiling } from "../conversation-board/filing-session";
+import { boardEntriesAcrossSessions, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
 import { INVENTORY_RESOURCE, inventoryWorkerEntries } from "../inventory/inventory-resource";
 import type { WorkerInstallation } from "./installation";
 import { WORKER_ID_STATE_KEY, WORKSTREAM_STATE_KEY } from "./keys";
@@ -155,18 +154,17 @@ export function defineInboxView(installation: WorkerInstallation): InboxView {
         }
         const flowKinds = [...new Set([...workerFlows, ...ownWorkers.values()])].sort();
 
-        const ledger = resolveResourceCollection(ctx, CONVERSATION_LEDGER_ID);
-        const [pending, stored] = await Promise.all([everyPendingSuspension(sessions, flowKinds), ledger === undefined ? [] : ledger.list()]);
+        // Every conversation's board, in one read across the user's sessions, heard on the owner's change topic.
+        const [pending, stored] = await Promise.all([everyPendingSuspension(sessions, flowKinds), boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID)]);
 
         // Each stored task, mapped once; a finished one is dropped here unless asked for, before any session is read for it.
         const filed = stored.flatMap((entry) => {
-          // `tasks/<partition segment>/<task id>`.
-          const parts = entry.path.split("/");
-          if (parts.length !== 3 || parts[0] !== CONVERSATION_LEDGER_ID) return [];
-          const partition = decodeURIComponent(parts[1]!);
-          const holder = sessionIdOfFiling(partition);
-          const task = boardTaskOf(`${holder}.${CONVERSATION_LEDGER_ID}`, holder, parts[2]!, entry.state);
-          return input.done === true || !isFinished(task.status) ? [{ partition, holder, task }] : [];
+          // `tasks/<task id>`, on the board of the session that holds it.
+          const prefix = `${CONVERSATION_LEDGER_ID}/`;
+          if (!entry.key.startsWith(prefix)) return [];
+          const holder = entry.session;
+          const task = boardTaskOf(`${holder}.${CONVERSATION_LEDGER_ID}`, holder, entry.key.slice(prefix.length), entry.value as JsonObject);
+          return input.done === true || !isFinished(task.status) ? [{ holder, task }] : [];
         });
         // One read per session a suspension sits in or a kept task's board is held by.
         const ids = [...new Set([...pending.flatMap((ask) => (ask.sessionId === undefined ? [] : [ask.sessionId])), ...filed.map((filing) => filing.holder)])];
@@ -176,16 +174,9 @@ export function defineInboxView(installation: WorkerInstallation): InboxView {
           if (read[at] !== undefined) found.set(id, read[at]!);
         });
 
-        // A conversation's rows: its current incarnation's partition only, and none once it is gone.
-        const partitions = new Map<string, string>();
-        await Promise.all(
-          [...new Set(filed.map((filing) => filing.holder))].map(async (holder) => {
-            const session = found.get(holder);
-            if (session !== undefined) partitions.set(holder, await filingSessionIdOf({ identity: { id: holder }, lineageId: session.lineageId }));
-          })
-        );
+        // A conversation's rows: none once it is gone.
         const tasks = filed
-          .filter((filing) => partitions.get(filing.holder) === filing.partition)
+          .filter((filing) => found.has(filing.holder))
           .map((filing) => ({ ...filing.task, owner: boardOwnerLabel(filing.holder, found.get(filing.holder)!) }));
 
         // Whose each suspension is: today's rule on its session, or nobody's for a run with no

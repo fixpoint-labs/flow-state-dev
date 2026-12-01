@@ -8,14 +8,17 @@ import { CheckIcon, MinusIcon } from "lucide-react";
 import { MarkdownText } from "./message-response";
 import { RunChanges, type RunChangesFile, type RunChangesPatch } from "./run-changes";
 import { RunChecks, type RunCheck } from "./run-checks";
+import { RunReportView, type RunReport } from "./run-report";
 
 /**
  * A review waiting on the user: **Accept** or **Ask for changes**. For a
  * coding run's review (harness-manager's `reviewChanges`) it shows what was
- * asked (the task's goal), the run's own summary, the commits the run made on
+ * asked (the task's goal), the run's report (`RunReportView`, compact, its
+ * Checks holding the project's checks too) or, with no report, its own summary
+ * and the project's checks (`RunChecks`), the commits the run made on
  * its branch (this round's apart from earlier ones), its pull requests, the
  * files it changed (`RunChanges`, each opening its patch through `loadPatch`
- * when the app can read one), the project's checks (`RunChecks`) and the
+ * when the app can read one) and the
  * judge's verdict with its whole reason; for any other
  * review it shows the stop's prompt, which holds the work under review.
  *
@@ -62,6 +65,8 @@ export interface ReviewDetail {
   goal?: string | null;
   /** The run's own summary of what it did and why (its final message), in Markdown. `null` or absent when it gave none. */
   answer?: string | null;
+  /** {@link answer} read as the run's report (harness-manager's `runReport`); `null` or absent when it has none. Drawn in place of the answer, with the checks in it. */
+  report?: RunReport | null;
   /** Where the work is up for review: the task's pull requests. Absent reads as none. */
   pullRequests?: Array<{ number: number; url: string }>;
   /** The pull request already open from the branch, which a `pull-request` accept puts the work on instead of opening one; `null` or absent when none is. */
@@ -81,8 +86,8 @@ export interface ReviewDetail {
 /** A way an accept lands the work: push and open a pull request, or merge into your checkout. */
 export type ReviewLand = "pull-request" | "merge";
 
-/** The two answers a review takes; an accept may name how the work lands. */
-export type ReviewAnswer = { verdict: "accepted"; land?: ReviewLand; words?: string } | { verdict: "revise"; words: string };
+/** The two answers a review takes; an accept may name how the work lands, or, landing nothing, `close` the task now rather than wait on its pull requests. */
+export type ReviewAnswer = { verdict: "accepted"; land?: ReviewLand; words?: string; close?: true } | { verdict: "revise"; words: string };
 
 /** Each way to land, as its button says it. */
 export const LAND_LABEL: Record<ReviewLand, string> = { "pull-request": "Open a PR", merge: "Merge locally" };
@@ -119,12 +124,14 @@ export function LandFailure({ failed }: { failed: { land: ReviewLand; message: s
 /** Where an accepted run's work went, as harness-manager's output records it. */
 export type LandedWork =
   | { kind: "pull-request"; url: string; number: number; branch: string; base: string; state?: "merged" | "closed" }
-  | { kind: "merge"; branch: string; commit: string; checkout: string; from: string };
+  | { kind: "merge"; branch: string; commit: string; checkout: string; from: string }
+  | { kind: "in-base"; base: string; commit: string };
 
 /**
  * Where an accepted run's work went, and what comes next: the pull request's
- * link, or the branch and commit it was merged at in your checkout. A pull
- * request that has since merged or closed says so, and asks for nothing next.
+ * link, the branch and commit it was merged at in your checkout, or the base
+ * it reached outside the review. A pull request that has since merged or
+ * closed says so, and asks for nothing next.
  */
 export function LandedOutcome({ landed }: { landed: LandedWork }) {
   return (
@@ -137,6 +144,10 @@ export function LandedOutcome({ landed }: { landed: LandedWork }) {
           </a>{" "}
           into <code className="font-mono">{landed.base}</code>.{" "}
           {landed.state === "merged" ? "It has merged." : landed.state === "closed" ? "It was closed without merging." : "Next: review and merge it."}
+        </>
+      ) : landed.kind === "in-base" ? (
+        <>
+          Landed on <code className="font-mono">{landed.base}</code> at <code className="font-mono">{landed.commit.slice(0, 12)}</code>.
         </>
       ) : (
         <>
@@ -287,7 +298,7 @@ export function ReviewHold({
       data-review-hold
       className="my-1.5 min-w-0 rounded-lg border border-success bg-success/10 px-3 py-2 text-sm [overflow-wrap:anywhere]"
     >
-      <div className="font-semibold">Ready for review</div>
+      <div className="text-base font-semibold">Ready for review</div>
       <LandFailure failed={failed} />
       {(review?.landAttempts?.length ?? 0) > 1 ? (
         <ol data-land-attempts className="mt-1 list-decimal pl-4 text-xs text-muted-foreground">
@@ -306,10 +317,12 @@ export function ReviewHold({
               <MarkdownText text={review.goal} className="text-muted-foreground" />
             </div>
           ) : null}
-          {review.answer ? (
-            <div className="mt-1 max-h-48 overflow-y-auto text-xs" data-review-answer>
-              <span className="font-semibold">The run's summary</span>
-              <MarkdownText text={review.answer} />
+          {review.report ? (
+            <RunReportView report={review.report} checks={review.checks ?? null} density="compact" className="mt-1.5" />
+          ) : review.answer ? (
+            <div className="mt-1 max-h-64 overflow-y-auto" data-review-answer>
+              <span className="text-xs font-semibold">The run's summary</span>
+              <MarkdownText compact text={review.answer} />
             </div>
           ) : null}
           <div className="mt-1 flex min-w-0 flex-wrap gap-x-1 text-xs">
@@ -354,7 +367,8 @@ export function ReviewHold({
             className="mt-1.5 bg-background"
           />
           {children}
-          <RunChecks checks={review.checks ?? null} className="mt-1.5" />
+          {/* One check drawing per card: with a report, its Checks hold the recorded ones. */}
+          {review.report ? null : <RunChecks checks={review.checks ?? null} className="mt-1.5" />}
           <div className="mt-1.5 text-xs" data-review-judge>
             <span className="font-semibold">{judgeLine(review)}</span>
             {review.judge && review.judge.reason !== "" ? (

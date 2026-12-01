@@ -44,6 +44,7 @@
  * A line typed in a task's session talks to that run's coding session (the
  * door), and a delivered message wakes it the same way.
  */
+import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
 import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources } from "@flow-state-dev/core";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
@@ -112,6 +113,16 @@ const CHECKS_TIMEOUT_MS = 10 * 60_000;
 export interface CoderFlowOptions {
   /** Where each run works. */
   workspace: WorkspaceHost;
+  // FIX-3022.
+  /**
+   * Check the base of each open review on its own clock: a schedule index of
+   * the app's own (one index ticks one flow; this one ticks the kit's
+   * `harnesses` flow), and how often, in minutes (default 5). Each review that
+   * waits is checked every `everyMinutes`, and closes, with its work landed on
+   * its base, once the run's commits reached the base outside it. Omitted, a
+   * review ends only on its pull requests' news or the user's answer.
+   */
+  reviewLanding?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
   /**
    * The harness a worker whose file names none runs on, and the one a coding
    * task filed from outside any coding run carries. Absent: such a worker's
@@ -333,11 +344,11 @@ export type FrozenForTask = { readonly id: string; readonly followUpOf?: string;
 async function frozenRunSettingsFor(
   ctx: CollectionHoldingContext,
   resolved: ResolvedModes,
-  board: { readonly collectionId: string; readonly partition: string | undefined; readonly lookup: (id: string) => Task | undefined },
+  board: { readonly collectionId: string; readonly session: string | undefined; readonly lookup: (id: string) => Task | undefined },
   task: FrozenForTask,
   ownMode: string | undefined,
 ): Promise<FrozenRunSettings | undefined> {
-  const epic = runBoardSegment(board.collectionId, board.partition);
+  const epic = runBoardSegment(board.collectionId, board.session);
   const { lookup } = board;
   const root = followUpRootId(task, lookup);
   const chain = runChainOf(task);
@@ -449,7 +460,7 @@ export function coderWorkerFlow(
               // whatever the app's default says now; a task that froze none is read as the claim reads it.
               runOf: async (task: Task) => {
                 const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
-                const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.partition, (id) => filed.tasks.get(id), task, own?.name);
+                const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
                 const spec = frozen !== undefined && Object.hasOwn(resolved.modes, frozen.mode) ? resolved.modes[frozen.mode]!.spec : undefined;
                 const mode =
                   spec !== undefined
@@ -493,6 +504,7 @@ export function coderWorkerFlow(
           },
           ...(options.judge === false ? {} : { judge: goalJudge({ name: `${name}-judge` }) }),
           awaitPullRequests: options.pullRequests !== false,
+          ...(options.reviewLanding === undefined ? {} : { reviewLanding: options.reviewLanding }),
           ...(follower === undefined ? {} : { onPullRequestRecorded: follower }),
           ...(options.replies === undefined ? {} : { replies: options.replies }),
           ...(options.approveTools === true ? { approveTools: true } : {}),
@@ -558,11 +570,11 @@ export function coderWorkerFlow(
       const frozenFor = (
         ctx: Ctx,
         collectionId: string,
-        partition: string | undefined,
+        session: string | undefined,
         lookup: (id: string) => Task | undefined,
         task: FrozenForTask,
         ownMode: string | undefined,
-      ) => frozenRunSettingsFor(ctx, resolved, { collectionId, partition, lookup }, task, ownMode);
+      ) => frozenRunSettingsFor(ctx, resolved, { collectionId, session, lookup }, task, ownMode);
       /** The built harness a run settings' harness names, and its manager by their review mode. */
       const builtFor = (settings: FrozenRunSettings) => {
         const found = built[settings.harness];
@@ -581,7 +593,7 @@ export function coderWorkerFlow(
         const task = filed === undefined ? undefined : sessionTask(filed.tasks, ctx.session.identity.id);
         if (filed !== undefined && task !== undefined) {
           const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
-          const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.partition, (id) => filed.tasks.get(id), task, own?.name);
+          const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
           if (frozen !== undefined) return frozen;
           if (talks && isTerminalStatus(task.status)) throw new SessionDoorRefused("before-run-settings");
         }
@@ -621,9 +633,9 @@ export function coderWorkerFlow(
        */
       const trusted = (name: string, block: BlockDefinition<any, any>) =>
         sequencer({ name, inputSchema: taskWorkerInputSchema.passthrough() }).step(
-          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; partition?: string; incarnationId?: string } }, ctx: never) => {
+          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; session?: string; incarnationId?: string } }, ctx: never) => {
             const claim = task.claim;
-            const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.partition, task.taskId);
+            const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.session, task.taskId);
             const stored = ledger?.get(task.taskId);
             const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
             const raw = (task.input ?? {}) as Record<string, unknown>;
@@ -634,7 +646,7 @@ export function coderWorkerFlow(
                 : await claimedCodingTask(
                     ctx,
                     resolved,
-                    { collectionId: claim.collectionId, partition: claim.partition, lookup: (id) => ledger?.get(id) },
+                    { collectionId: claim.collectionId, session: claim.session, lookup: (id) => ledger?.get(id) },
                     {
                       id: task.taskId,
                       ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }),

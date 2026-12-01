@@ -39,6 +39,7 @@ import { createWorkerInstallation } from "../src/workers/installation";
 import { workerConfigOf } from "../src/workers/verified-worker";
 import { hearsMessages } from "./conversation-board-harness";
 import { workerMessagesResources } from "../src/messages/message-log";
+import { storedBoardEntries } from "./board-rows";
 
 type ModelMessage = { role: string; content: unknown };
 
@@ -253,8 +254,8 @@ async function openDesk(routing: "best-fit" | "round-robin", options: DeskOption
 
   /** The conversation's post rows, read from the store. */
   const postRows = async (): Promise<any[]> =>
-    Object.values(await runtime.stores.resourceState.getByPrefix("user", "alice:~org:acme", "tasks/"))
-      .map((value) => value.state as any)
+    (await storedBoardEntries(runtime.stores, "alice", "acme", "tasks/"))
+      .map((entry) => entry.state as any)
       .filter((row) => typeof row?.sealed?.messageRequestId === "string");
 
   /** The session each delegate worked its post in, from the conversation's post rows. */

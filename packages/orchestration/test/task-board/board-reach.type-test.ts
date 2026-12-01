@@ -45,6 +45,18 @@ void request.at({ session: "chat" });
 void factory.at({ session: "chat" });
 // @ts-expect-error a factory board is not read across sessions.
 void factory.acrossSessions();
+const lineageBoard = taskBoard({
+  name: "lineage",
+  collection: defineTaskCollection({ id: "lineage", scope: "session", sharedToLineage: true }),
+  workers: {},
+});
+declare const lineage: AccessorOf<typeof lineageBoard.capability>;
+// @ts-expect-error a board shared to a lineage is one board for the lineage: no session to name.
+void lineage.at({ session: "chat" });
+// @ts-expect-error a board shared to a lineage is not read across sessions: its rows aren't kept per session.
+void lineage.acrossSessions();
+// @ts-expect-error a board shared to a lineage names no task's session.
+void lineage.task();
 
 // ── The reach takes a session, and nothing else names one ──────────────────
 // @ts-expect-error the target is a session id, never a bare string.

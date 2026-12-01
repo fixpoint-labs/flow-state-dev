@@ -1,0 +1,22 @@
+{
+  "filer": "teammates.chief-of-staff",
+  "coder": "teammates.cursor",
+  "task": {
+    "title": "Rename the retry flag",
+    "goal": "Rename the retry flag to retries in settings.ts, and commit it."
+  },
+  "revise": "Keep the old flag name working as an alias.",
+  "followUp": {
+    "title": "Document the retries flag",
+    "goal": "Add a line on the retries flag to the README, and commit it."
+  },
+  "filler": {
+    "line": "Run note {n}: read settings.ts, the loader that reads it and the tests that cover the flag before changing anything.",
+    "times": 80
+  },
+  "answers": {
+    "one": "Round one renamed the flag in settings.ts.\n\n## What changed\nRound one renamed the retry flag to retries.\n- settings.ts reads the new name.\n\n## Checks\n- passed: pnpm typecheck — no errors in settings.ts\n- not done: pnpm test — the suite needs a database this checkout lacks\n\n## Worth knowing\n- The old flag name still appears in the changelog.\n\n## Next steps\nRound one suggests a migration note for the old name.",
+    "two": "Round two kept the old name readable.\n\n{filler}\n\n## What changed\nRound two kept the old flag name working as an alias of retries.\n- The loader maps retry onto retries and warns once.\n\n## Checks\n- passed: pnpm typecheck — no errors after the alias\n- failed: pnpm lint — one unused import in loader.ts\n\n## Worth knowing\n- The alias warning prints once per process.\n- The changelog still names only the old flag.\n\n## Next steps\nRound two suggests dropping the alias in the next major release.",
+    "followUp": "The follow-up wrote the README line.\n\n## What changed\nThe follow-up documented the retries flag in the README.\n\n## Checks\n- passed: pnpm docs:check — the README renders\n\n## Worth knowing\n- The README had no section on settings before this.\n\n## Next steps\nThe follow-up suggests a settings page in the docs site."
+  }
+}

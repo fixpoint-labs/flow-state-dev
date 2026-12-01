@@ -160,7 +160,7 @@ type ClaimSlot = { ticket?: TaskClaimTicket; task?: WorkerTask; request?: string
  * has one, so a task it files names it as its filer, and the board refuses
  * that filing under the cancelled task.
  */
-export type WorkerTask = { readonly collectionId: string; readonly partition?: string; readonly taskId: string };
+export type WorkerTask = { readonly collectionId: string; readonly session?: string; readonly taskId: string };
 
 /**
  * The part of a block context a claim is bound to: the request it runs in.
@@ -415,7 +415,7 @@ export function stampCurrentClaim(
     );
   }
   slot.ticket = ticket;
-  slot.task = { collectionId: ticket.collectionId, ...(ticket.partition !== undefined ? { partition: ticket.partition } : {}), taskId: ticket.taskId };
+  slot.task = { collectionId: ticket.collectionId, ...(ticket.session !== undefined ? { session: ticket.session } : {}), taskId: ticket.taskId };
   slot.request = claimRequestKey(ctx);
 }
 

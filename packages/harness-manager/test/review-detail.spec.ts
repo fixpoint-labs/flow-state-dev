@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { reviewDetail } from "../src/browser";
 
 /** The fields a review stop's data had none of before the card showed what a person decides on (FIX-2782). */
-const NONE_OF_THE_DECISION = { log: null, goal: null, answer: null, report: null, pullRequests: [], openPullRequest: null, openPullRequestTip: null, pullRequest: null, round: null, files: null, fileCount: null, added: null, removed: null };
+const NONE_OF_THE_DECISION = { log: null, goal: null, answer: null, report: null, pullRequests: [], openPullRequest: null, openPullRequestTip: null, pullRequest: null, awaitsPullRequests: false, round: null, files: null, fileCount: null, added: null, removed: null };
 
 describe("reviewDetail", () => {
   it("reads a full review's data", () => {

@@ -14,6 +14,7 @@ import type { SuspensionItem } from "@flow-state-dev/core/items";
 import { FlowProvider, SuspensionResolverProvider } from "@flow-state-dev/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Approval } from "../../registry/components/approval";
+import { MarkdownText } from "../../registry/components/message-response";
 import { ReviewHold } from "../../registry/components/review-hold";
 import { SessionItemsProvider } from "../../registry/components/session-items-context";
 
@@ -126,5 +127,20 @@ describe("the approval card draws its message as Markdown", () => {
 
   it("shows HTML in a stop's message as text", async () => {
     await htmlStaysText(drawApproval(HTML));
+  });
+});
+
+// A run's report is a card's prose, not a document: compact keeps every rule above and draws a heading
+// as a heading, at the body's size. Sizes need a real browser; the type-scale goal measures them there.
+describe("compact Markdown keeps a card's rules", () => {
+  it("draws Markdown and keeps its headings as headings", async () => {
+    const { container } = render(<MarkdownText compact text={`## Details\n\n${MARKDOWN}`} />);
+    await drawsMarkdown(container);
+    expect(container.querySelector("h2")?.textContent).toBe("Details");
+  });
+
+  it("shows HTML as text and loads no image", async () => {
+    const { container } = render(<MarkdownText compact text={`${HTML} ![x](https://images.example/p.png)`} />);
+    await htmlStaysText(container);
   });
 });

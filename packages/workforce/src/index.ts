@@ -108,11 +108,6 @@ export {
 } from "./conversation-board/delegate-answer";
 export { MAX_ANSWERS_AGAIN } from "./conversation-board/plan";
 export {
-  backfillBoardWakes,
-  type BoardWakeBackfillOptions,
-  type BoardWakeBackfillStores
-} from "./conversation-board/backfill-wakes";
-export {
   createWorkerLookup,
   type WorkerLookup,
   type WorkerLookupAnswer,

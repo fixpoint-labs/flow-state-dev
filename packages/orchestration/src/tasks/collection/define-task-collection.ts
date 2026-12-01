@@ -23,7 +23,6 @@
  *   const board = taskBoard({ name: "todos", collection: todos, workers });
  */
 
-import type { JsonObject } from "@flow-state-dev/core";
 import {
   defineResourceCollection,
   type BlockContext,
@@ -34,17 +33,8 @@ import { z, type ZodTypeAny } from "zod";
 import { taskSchema, type Task } from "../schema/task";
 import type { TaskEnding, TaskEndingRecorder } from "./ending";
 import type { TaskSettingsSupport } from "./filing";
-import type { TaskPartitionFn } from "./partition";
 import { assertSafeCollectionId } from "./safe-key";
 import type { DeclaredDelivery } from "../notice/delivery";
-
-/** The index a partitioned ledger declares on its rows' task id (`findTaskPartitions`). */
-export const TASK_ID_INDEX = "byTaskId";
-
-/** The `byTaskId` index function: a row's task id, or nothing for a row without one. */
-function taskIdOfRow(_key: string, state: JsonObject): string | undefined {
-  return typeof state.id === "string" ? state.id : undefined;
-}
 
 /**
  * Build the resource-instance schema for a durable task: the whole `Task`
@@ -61,13 +51,16 @@ export function taskEnvelopeSchema(inputSchema: ZodTypeAny): ZodTypeAny {
  * plus an additive marker identifying it as a task collection and carrying its
  * literal id.
  */
-export type DefinedTaskCollection<TScope extends ResourceScope = ResourceScope> = DefinedResourceCollection & {
+export type DefinedTaskCollection<
+  TScope extends ResourceScope = ResourceScope,
+  TShared extends boolean = boolean,
+> = DefinedResourceCollection & {
   /** The scope the ledger lives in, as declared: a board kept per session (`"session"`) can be reached in another session. */
   readonly scope: TScope;
+  /** Whether a session-scoped ledger keeps one board for its whole lineage, as declared. */
+  readonly sharedToLineage?: TShared;
   readonly __taskCollection: {
     readonly id: string;
-    /** Present when the ledger keeps one set of rows per partition. */
-    readonly partitionBy?: TaskPartitionFn;
     /** Present when every ending written to the ledger goes through a recorder. */
     readonly recordEnding?: TaskEndingRecorder;
     /** Present when the ledger honours filing settings beyond the defaults. */
@@ -106,6 +99,7 @@ export interface DeclaredFiledCascade {
 export interface DefineTaskCollectionOptions<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
   TScope extends ResourceScope = ResourceScope,
+  TShared extends boolean = boolean,
 > {
   /**
    * Literal collection id. Forms the resource pattern (`<id>/**`), the
@@ -126,31 +120,7 @@ export interface DefineTaskCollectionOptions<
    * Session-scope only — `defineResourceCollection` rejects it at user/org
    * scope, where the ledger already spans every session the principal touches.
    */
-  sharedToLineage?: boolean;
-  /**
-   * Keep one set of rows per partition, at the owner's user scope: a ref
-   * resolved in a running context reads and writes only the partition this
-   * function names for it. Use it for a board kept per conversation whose rows
-   * a task entry on another flow works: the user scope crosses the flow, and
-   * the partition keeps each conversation's board its own. A board's dispatch
-   * carries the partition it claimed in, so the receiving entry reads the row
-   * there and never calls this function itself. The rows sit in the user's
-   * own cell, shared with every flow of theirs, even on a flow that isolates
-   * its user state (`isolateUserState`).
-   *
-   * Return a non-empty string from data only the server writes. The function
-   * gets the running session's server-set identity (`sessionId`, `userId`,
-   * `orgId`, `tenantId`) and nothing a caller supplies. `user` scope
-   * only, and not with `maxInstances`, whose cap would count every partition's
-   * rows. A partitioned ledger's task ids are one path segment (no `/`). Its
-   * rows load a partition at a time, on that partition's first read in a
-   * request, never the whole ledger when the request starts.
-   *
-   * A partitioned ledger also declares a `byTaskId` index on its rows, so a
-   * bare task id finds the partitions that hold it (`findTaskPartitions`)
-   * without reading any partition's rows.
-   */
-  partitionBy?: TaskPartitionFn;
+  sharedToLineage?: TShared;
   /**
    * Hand every write that records how a task ended to this function, inside
    * that same atomic write, and keep the `metadata` it returns on the row: a
@@ -205,11 +175,19 @@ export interface DefineTaskCollectionOptions<
 export function defineTaskCollection<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
   const TScope extends ResourceScope = ResourceScope,
+  const TShared extends boolean = false,
 >(
-  options: DefineTaskCollectionOptions<TInputSchema, TScope>
-): DefinedTaskCollection<TScope> {
+  options: DefineTaskCollectionOptions<TInputSchema, TScope, TShared>
+): DefinedTaskCollection<TScope, TShared> {
   assertSafeCollectionId(options.id);
-  if (options.partitionBy !== undefined) assertPartitionable(options);
+  // BP-030: a ledger kept per partition is now a session-scoped ledger, a board per session.
+  if ((options as { partitionBy?: unknown }).partitionBy !== undefined) {
+    throw new Error(
+      `[tasks] defineTaskCollection "${options.id}": partitionBy is gone. A board kept per conversation ` +
+        `is a session-scoped ledger (scope: "session"); another session's board is reached with ` +
+        `ctx.cap.<name>.at({ session }).`
+    );
+  }
   if (options.recordEnding !== undefined && typeof options.recordEnding !== "function") {
     throw new Error(
       `[tasks] defineTaskCollection "${options.id}": recordEnding must be a function of the task and its ending`
@@ -238,65 +216,45 @@ export function defineTaskCollection<
     ...(options.maxInstances !== undefined
       ? { maxInstances: options.maxInstances }
       : {}),
-    // A partitioned ledger is never read whole, so it isn't loaded whole when
-    // a request starts: each partition's rows load on its first read. Its rows
-    // sit in the user's own cell even on a flow that isolates its user state
-    // (`isolateUserState`): the task entry that works them runs on another
-    // flow, and reads that cell.
-    //
-    // Its rows are found by task id across partitions through the declared
-    // `byTaskId` index, written with each row (FIX-2532).
-    ...(options.partitionBy !== undefined
-      ? { prefetchMode: "lazy" as const, flowIsolation: false, indexes: { [TASK_ID_INDEX]: taskIdOfRow } }
-      : {}),
+    // A board kept per session is loaded on its first read, not when a request
+    // starts: a run reads the board when it first uses it, so a write that
+    // lands between the request's start and that read is in what it reads. A
+    // board that skips a trigger while the run it sent has not yet started
+    // relies on that: the run it is skipped behind reads the write.
+    ...(options.scope === "session" ? { prefetchMode: "lazy" as const } : {}),
   });
 
   return Object.assign(collection, {
     __taskCollection: {
       id: options.id,
-      ...(options.partitionBy !== undefined ? { partitionBy: options.partitionBy } : {}),
       ...(options.recordEnding !== undefined ? { recordEnding: options.recordEnding } : {}),
       ...(options.settings !== undefined ? { settings: options.settings } : {}),
       ...(options.cascadeFiled !== undefined ? { cascadeFiled: options.cascadeFiled } : {}),
       ...(options.delivery !== undefined ? { delivery: options.delivery } : {}),
     },
-  }) as unknown as DefinedTaskCollection<TScope>;
+  }) as unknown as DefinedTaskCollection<TScope, TShared>;
 }
 
-/**
- * The flow resources that install `ledger`: the ledger alone, under its id.
- * A partitioned ledger's id lookup is an index the ledger itself declares, so
- * nothing is installed beside it.
- */
+/** The flow resources that install `ledger`: the ledger alone, under its id. */
 export function taskLedgerResources(ledger: DefinedTaskCollection): Record<string, DefinedResourceCollection> {
   return { [ledger.__taskCollection.id]: ledger };
 }
 
 /**
- * Refuse a `partitionBy` the ledger cannot honour, at definition.
- *
- * `user` scope only: that is the scope that crosses a flow and holds one
- * owner's rows, which is what a partition narrows. `maxInstances` is refused
- * because the resource layer counts it across the whole namespace, so one
- * partition's add would be refused, or would evict a row, by another's.
+ * A ledger that keeps one board per session: session-scoped, and not shared
+ * to a lineage. The boards `ctx.cap.<name>.at({ session })` names and
+ * `ctx.cap.<name>.acrossSessions()` reads, and the only ledgers a claim names
+ * a session on.
  */
-function assertPartitionable(options: DefineTaskCollectionOptions): void {
-  const where = `[tasks] defineTaskCollection "${options.id}"`;
-  if (typeof options.partitionBy !== "function") {
-    throw new Error(`${where}: partitionBy must be a function of the running context`);
-  }
-  if (options.scope !== "user") {
-    throw new Error(
-      `${where}: partitionBy keeps one set of tasks per partition at the owner's user scope, ` +
-        `so the collection must be scope: "user" (got "${options.scope}").`
-    );
-  }
-  if (options.maxInstances !== undefined) {
-    throw new Error(
-      `${where}: partitionBy cannot be combined with maxInstances, which counts every ` +
-        `partition's tasks, so one partition's add would be refused or evict a task by another's.`
-    );
-  }
+export type PerSessionLedger = DefinedTaskCollection<"session", false>;
+
+/**
+ * Whether `ledger` keeps one board per session ({@link PerSessionLedger}). The
+ * one guard the board's reach, a ref's `session` and a claim's session are
+ * decided by; `TaskBoardReach` is its type.
+ */
+export function keepsBoardPerSession(ledger: DefinedTaskCollection): ledger is PerSessionLedger {
+  return ledger.scope === "session" && ledger.sharedToLineage !== true;
 }
 
 // FIX-982; narrowed by FIX-1780.

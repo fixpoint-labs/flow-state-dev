@@ -50,7 +50,7 @@ import { mockEvaluationModel } from "@flow-state-dev/testing";
 import * as workforce from "@flow-state-dev/workforce";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { z } from "zod";
-import { boardRowPrefix, toRoutedDeliveries } from "../../lib/routed-tasks.mts";
+import { toRoutedDeliveries } from "../../lib/routed-tasks.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const ORG = "goal-org";
@@ -262,7 +262,7 @@ async function conversation(worker: string) {
         record === undefined
           ? []
           : toRoutedDeliveries(
-              Object.values(await runtime.stores.resourceState.getByPrefix("user", `${ALICE}:~org:${ORG}`, boardRowPrefix(session.id))).flatMap(
+              Object.values(await runtime.stores.resourceState.getByPrefix("session", session.id, "tasks/")).flatMap(
                 (row) => {
                   if (typeof row !== "object" || row === null || !("state" in row)) return [];
                   const state = row.state;

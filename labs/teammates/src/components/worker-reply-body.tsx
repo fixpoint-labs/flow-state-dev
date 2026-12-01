@@ -61,9 +61,9 @@ export function WorkerReplyCollapsibleBody({
     <CollapsibleContent forceMount className="px-4 py-3 outline-none">
       <div data-part={open ? "body" : "preview"} className={open ? undefined : workerReplyPreviewClasses(fadeFromClass)}>
         {open ? (
-          <MarkdownText className="text-sm leading-[1.6]" text={text} />
+          <MarkdownText compact text={text} />
         ) : (
-          <MarkdownText inline className="text-sm leading-[1.6]" text={text} />
+          <MarkdownText inline className="text-base leading-relaxed" text={text} />
         )}
       </div>
     </CollapsibleContent>
@@ -74,7 +74,7 @@ export function WorkerReplyCollapsibleBody({
 export function WorkerReplyStaticBody({ text }: { text: string }) {
   return (
     <div className="px-4 py-3">
-      <MarkdownText className="text-sm leading-[1.6]" text={text} />
+      <MarkdownText compact text={text} />
     </div>
   );
 }

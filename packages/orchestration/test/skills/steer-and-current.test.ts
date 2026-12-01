@@ -30,7 +30,7 @@ async function board() {
 async function ran(ref: TaskCollectionRef, id: string, ending: "completed" | "errored" | "cancelled", output: unknown, followUpOf?: string) {
   await ref.createTask({ id, goal: `do ${id}`, ...(followUpOf !== undefined ? { followUpOf } : {}) });
   const claimed = (await ref.claim("w", { eligibility: (t) => t.id === id }))!;
-  const claim = { claim: ticketForClaim(ref.collectionId, claimed, ref.partition) };
+  const claim = { claim: ticketForClaim(ref.collectionId, claimed, ref.session) };
   if (ending === "completed") await ref.complete(id, output, claim);
   if (ending === "errored") await ref.fail(id, "boom", claim);
   if (ending === "cancelled") await ref.cancel(id);
@@ -139,7 +139,7 @@ describe("updateTask's message (FIX-2086)", () => {
     await b.ref.createTask({ id: "t", goal: "fix the bug" });
     const claimed = (await b.ref.claim("w"))!;
     const wait = { prompt: "Waiting on pull request #7 to merge or close.", events: [{ event: "pull-request", key: "github.com/acme/app/7" }] };
-    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.partition) });
+    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.session) });
     const actions = taskToolActions("desk", ownStateResolver);
     const asAlice = { ...(b.ctx as object), user: { identity: { userId: "u_alice" } } };
 
@@ -159,8 +159,8 @@ describe("updateTask's message (FIX-2086)", () => {
     for (let i = 0; i < MAX_STEERS - 1; i += 1) await b.ref.steer!("t", { message: `note ${i}`, from: "filer" });
     const wait = { prompt: "Waiting on pull request #7 to merge or close.", events: [{ event: "pull-request", key: "github.com/acme/app/7" }] };
     // Opened over untaken lines it would be answered at once, so they are taken first, as the turn did.
-    await b.ref.takeSteers!("t", { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.partition), takenIn: "turn-1", requestId: "req_1" });
-    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.partition) });
+    await b.ref.takeSteers!("t", { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.session), takenIn: "turn-1", requestId: "req_1" });
+    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.session) });
 
     expect(await b.call("updateTask", { id: "t", message: "fix the lint" })).toEqual({ ok: true });
     expect(b.get("t")!.steers!.at(-1)).toMatchObject({ message: "fix the lint", answers: opened.questions![0] });

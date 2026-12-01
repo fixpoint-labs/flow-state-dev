@@ -890,8 +890,8 @@ export function defineErrorReporterIntakeFlow(options: ErrorReporterIntakeFlowOp
         log: (m) => reporter.log(m)
       });
       // Taken: the board's owed mark is cleared here, once the report holds it, never on the send alone.
-      if (occurrence.kind === "task" && occurrence.partition !== undefined) {
-        const ledger = await conversationLedgerAt(ctx, occurrence.partition);
+      if (occurrence.kind === "task" && occurrence.session !== undefined) {
+        const ledger = await conversationLedgerAt(ctx, occurrence.session);
         await ledger?.patchMetadata(occurrence.taskId, { [reportOwedKey(occurrence.attempt)]: null });
       }
       reporter.follow(decision);

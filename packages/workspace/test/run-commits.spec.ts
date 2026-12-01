@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { localWorkspaceHost } from "../src/index";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { effectiveCut, readRunCommits, turnDiffStart } from "../src/run-commits";
+import { effectiveCut, headInBase, readRunCommits, readRunDiff, readRunFilePatch, turnDiffStart } from "../src/run-commits";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -331,6 +331,37 @@ describe("effectiveCut", () => {
     for (const tip of [unrelated, "0".repeat(40), "not a commit", null]) expect(await effectiveCut(dir, cut, tip)).toBe(cut);
   });
 
+  // FIX-3022. A security review's case: the user's main is one commit ahead of the origin the host fetches, and
+  // that commit changed auth.txt. The run writes auth.txt back to origin's bytes and edits README. A merge onto
+  // main at the cut still changes auth.txt, so the review, the judge and a file's patch must list it.
+  it("keeps the cut, listing a file the run wrote back to the stale tip's bytes, when the local base is ahead of the tip", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hm-commits-"));
+    dirs.push(dir);
+    git(dir, "init", "-q", "-b", "main");
+    writeFileSync(join(dir, "README"), "readme\n");
+    writeFileSync(join(dir, "auth.txt"), "upstream-policy\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "first");
+    const tip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "update-ref", "refs/remotes/origin/main", tip);
+    writeFileSync(join(dir, "auth.txt"), "local-only-control\n");
+    git(dir, "commit", "-q", "-am", "local only: tighten auth");
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-b", "run");
+    writeFileSync(join(dir, "auth.txt"), "upstream-policy\n");
+    writeFileSync(join(dir, "README"), "readme, edited\n");
+    git(dir, "commit", "-q", "-am", "the run's change");
+
+    const base = await effectiveCut(dir, cut, tip);
+    expect(base).toBe(cut);
+    const diff = await readRunDiff(dir, "main", base);
+    expect(diff.verified).toBe(true);
+    expect(diff.files.map((file) => file.path).sort()).toEqual(["README", "auth.txt"]);
+    const patch = await readRunFilePatch(dir, "main", base, "auth.txt");
+    expect(patch.verified).toBe(true);
+    expect(patch.patch).toContain("-local-only-control");
+  });
+
   it("keeps the cut for a tip that already has the run's HEAD in its history", async () => {
     // A run that pushed its own branch to the base: read against that tip, its work would count none and skip review.
     const dir = repo("local");
@@ -345,6 +376,24 @@ describe("effectiveCut", () => {
   it("answers no cut for a record with none, whatever the tip", async () => {
     const dir = repo("local");
     expect(await effectiveCut(dir, null, git(dir, "rev-parse", "HEAD").trim())).toBeNull();
+  });
+});
+
+// FIX-3022: a review settles when the run's head reached its base outside it.
+describe("headInBase", () => {
+  it("answers the run's head once the base's tip has it in its history, and none before or for a tip git can't read", async () => {
+    const dir = repo("local");
+    git(dir, "checkout", "-q", "-b", "work");
+    commit(dir, "the run's change");
+    const head = git(dir, "rev-parse", "HEAD").trim();
+    const before = git(dir, "rev-parse", "main").trim();
+    expect(await headInBase(dir, before)).toBeNull();
+    expect(await headInBase(dir, "0".repeat(40))).toBeNull();
+    // The base moves on past the run's commit, as a push of it to the base does.
+    git(dir, "checkout", "-q", "main");
+    git(dir, "merge", "-q", "--no-edit", "--no-ff", "work");
+    git(dir, "checkout", "-q", "work");
+    expect(await headInBase(dir, git(dir, "rev-parse", "main").trim())).toBe(head);
   });
 });
 

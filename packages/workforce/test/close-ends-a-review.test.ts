@@ -17,10 +17,6 @@ import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/task
 
 let ledger: TaskCollectionRef | undefined;
 
-vi.mock("@flow-state-dev/orchestration/internal", async (original) => ({
-  ...(await original<typeof import("@flow-state-dev/orchestration/internal")>()),
-  findTaskPartitions: async () => ["alice"]
-}));
 vi.mock("../src/conversation-board/ledger", async (original) => ({
   ...(await original<typeof import("../src/conversation-board/ledger")>()),
   conversationLedgerAt: async () => ledger
@@ -57,7 +53,7 @@ function heldOnReview(closedBy?: ReadonlyArray<{ event: string; key: string }>):
 function context(answer: { ok: true } | { ok: false; refused: string; detail: string } = { ok: true }) {
   const resumes: unknown[] = [];
   const ctx = {
-    session: { identity: { id: "s_task" }, state: { taskId: "t1" } },
+    session: { identity: { id: "s_task" }, state: { taskId: "t1", filingSessionId: "alice-conversation~0123456789abcdef" } },
     resources: {},
     requestHost: {
       resumeWait: async (input: unknown) => {

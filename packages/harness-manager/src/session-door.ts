@@ -34,6 +34,7 @@ import {
   steerFromLine,
   type LineSteerRefusal,
 } from "@flow-state-dev/orchestration/internal";
+import { checkoutGitDirs } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
 import { readModeRunRecord, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
@@ -163,7 +164,7 @@ export function sessionTask(tasks: TaskCollectionRef, sessionId: string): Task |
 export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoorBoard, task: Task): Promise<RunRecordState | undefined> {
   const identity = await board.runOf(task);
   if (identity === undefined) return undefined;
-  const epic = runBoardSegment(board.tasks.collectionId, board.tasks.partition);
+  const epic = runBoardSegment(board.tasks.collectionId, board.tasks.session);
   const lookup = (id: string) => board.tasks.get(id);
   const root = followUpRootId(task, lookup);
   const ofThisChain = (recorded: string) => followUpRootId({ id: recorded, followUpOf: lookup(recorded)?.followUpOf }, lookup) === root;
@@ -179,6 +180,9 @@ const talkPromptSchema = z.object({ prompt: z.string() });
 /** The talk's per-request values: where it runs and what it resumes. */
 const talkStateSchema = z.object({
   cwd: z.string().nullable().default(null),
+  /** The repository the checkout is a worktree of, and its branch, from the run record: what its git dirs are found from. */
+  repository: z.string().nullable().default(null),
+  branch: z.string().nullable().default(null),
   resume: z.string().nullable().default(null),
   taskId: z.string().nullable().default(null),
   /** The hold on the checkout the talk runs in, released when it ends. */
@@ -218,6 +222,13 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const cwd = sequencer?.state.cwd;
       return typeof cwd === "string" ? cwd : "";
     },
+    // The checkout's git dirs, from what the run recorded, never from the checkout itself.
+    gitDirs: ({ sequencer }) => {
+      const { cwd, repository, branch } = sequencer?.state ?? {};
+      return typeof cwd === "string" && typeof repository === "string" && typeof branch === "string"
+        ? checkoutGitDirs({ repository, checkout: cwd, branch })
+        : [];
+    },
     resume: ({ sequencer }) => {
       const resume = sequencer?.state.resume;
       return typeof resume === "string" ? resume : null;
@@ -251,6 +262,8 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const lease = await acquireCheckout(record.workspacePath, `talk:${row.id}:${ctx.request.identity.id}`, ownership, Date.now, ctx.signal);
       await ctx.sequencer!.patchState({
         cwd: record.workspacePath,
+        repository: record.repository,
+        branch: record.branch,
         resume: record.sessionId,
         taskId: row.id,
         lockPath: lease.lockPath,

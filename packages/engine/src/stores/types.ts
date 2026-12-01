@@ -21,7 +21,6 @@ import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import type { Lease, LeaseOptions } from "../durability/types";
 import type { ChangeBus } from "../bus/types";
 import type { BlobStore } from "../blobs/types";
-import type { PrincipalKind } from "../context/principal";
 
 export type { RequestStatus };
 
@@ -93,37 +92,17 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * records can never both fall back to one id.
    */
   lineageId?: string;
-  // FIX-2942; BP-030; BP-031.
-  /**
-   * The kind of the principal that created this session (`context/principal.ts`):
-   * a person's, or a machine's (a schedule's gateway, the system user, a
-   * delivery). A run in a machine's session reaches no session but its own.
-   * Written once, by the birth (`birthSession`), from the creating run's
-   * principal, never from a caller's input. `set` keeps the stored value
-   * whatever a later write carries, so a stale whole-record write can't
-   * change it.
-   *
-   * `== null` on a record written before the field existed: classified from
-   * its first request record instead (`context/session-kind.ts`).
-   */
-  principalKind?: PrincipalKind;
+  // FIX-2942.
   /**
    * A random token minted once per birth (`birthSession`): what tells two
    * incarnations of one session id apart when their birth time (millisecond
    * resolution) and lineage (inherited or derived) match. `set` keeps the
-   * stored value whatever a later write carries, as for {@link principalKind}.
+   * stored value whatever a later write carries.
    *
    * `== null` on a record written before the field: compared by its birth
    * time and lineage instead (`sameSessionIncarnation`).
    */
   incarnationToken?: string;
-  /**
-   * The incarnation of the session that dispatched this one
-   * (`sessionIncarnation`), recorded by the dispatch seam at the child's birth.
-   * Binds the child to that parent record, not to its reusable bare id.
-   * `== null` on a top-level session and on a child born before the field.
-   */
-  parentIncarnation?: string;
   // FIX-1010; BP-030.
   /**
    * Human-readable name for the body of work a child session was
@@ -187,13 +166,6 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * single-tenant requests.
    */
   tenantId?: string;
-  /**
-   * The kind of the principal this request runs as, as its door set it
-   * (`context/principal.ts`). A run started from this record (a continuation,
-   * a queued job, a recovery) reads it, never a payload. `== null` on a
-   * record written before the field.
-   */
-  principalKind?: PrincipalKind;
   /**
    * The resolver identity that produced the request's principal
    * (`Principal.resolvedBy`). `== null` → none: a run from this record
@@ -1770,6 +1742,8 @@ export type AcrossSessionsQuery = {
   owner: AcrossSessionsOwner;
   /** The collection's storage prefix: `""` or ending in `/`. */
   keyPrefix: string;
+  /** Only the rows of the session with this storage key (`resolveSessionStorageKey`), still joined on the owner. */
+  session?: string;
   /** Only the row at this exact key in each session. */
   key?: string;
   /**

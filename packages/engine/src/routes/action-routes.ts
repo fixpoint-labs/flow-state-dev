@@ -71,16 +71,13 @@ type ActionRouteContext = {
 
 // FIX-2624: `resourceSend`.
 // FIX-2942.
-/** The door's `kind` and `resolvedBy`, kept for the run; the identity is kept only while the seam left the caller as resolved. */
+/** The door's `resolvedBy`, kept for the run only while the seam left the caller as resolved. */
 function doorPrincipalFields(
-  door: ResolvedPrincipal & Partial<Pick<Principal, "kind" | "resolvedBy">>,
+  door: ResolvedPrincipal & Partial<Pick<Principal, "resolvedBy">>,
   run: { userId: string; orgId: string }
-): Partial<Pick<Principal, "kind" | "resolvedBy">> {
+): Partial<Pick<Principal, "resolvedBy">> {
   const same = door.userId === run.userId && door.orgId === run.orgId;
-  return {
-    ...(door.kind !== undefined ? { kind: door.kind } : {}),
-    ...(same && door.resolvedBy !== undefined ? { resolvedBy: door.resolvedBy } : {})
-  };
+  return same && door.resolvedBy !== undefined ? { resolvedBy: door.resolvedBy } : {};
 }
 
 /**
@@ -232,8 +229,8 @@ export async function handleExecuteAction(
     orgId: resolvedActionInput.orgId,
     tenantId: resolvedActionInput.tenantId,
     // FIX-2942: the door's principal, carried unchanged. A seam that moves the
-    // run to another user or org keeps the kind but not the resolver identity,
-    // which named the caller the door resolved.
+    // run to another user or org drops the resolver identity, which named the
+    // caller the door resolved.
     principal: {
       userId: resolvedActionInput.userId,
       orgId: resolvedActionInput.orgId,

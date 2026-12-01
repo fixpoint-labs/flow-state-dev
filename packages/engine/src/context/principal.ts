@@ -4,22 +4,17 @@
  * applies to it.
  *
  * A principal is set once, at the door: `host.resolvePrincipal` names the user
- * and organization from the caller's credentials, says the caller is a
- * person, and records which resolver answered (`resolvedBy`). A door that
- * fires for a machine (the scheduled route's gateway fallback and the system
- * principal, the webhook route's delivery principal) says so with
- * `kind: "machine"`. Dispatch, sub-flows, owner runs, wakes, schedules and
- * webhooks carry it unchanged; nothing below the door decides who a run is.
+ * and organization from the caller's credentials and records which resolver
+ * answered (`resolvedBy`). Dispatch, sub-flows, owner runs, wakes, schedules
+ * and webhooks carry it unchanged; nothing below the door decides who a run is.
  *
- * `kind` is the only machine marker. A run whose principal, or whose session,
- * is a machine's reaches no session but its own.
+ * The owner (user, organization, tenant) is the only access boundary. Nothing
+ * on a principal says whether a person or a machine stands behind it: input a
+ * stranger wrote enters through its own guarded path (the webhook fence,
+ * `fenceNamedReach`), which is where checks on a request's content belong.
  */
 import type { ResolvedPrincipal } from "@flow-state-dev/core/types";
 import { tenantMatches } from "../stores/scope-keys";
-import { CLI_SOURCE, INTERNAL_SOURCE, TASK_SOURCE } from "../execution/transport-sources";
-
-/** Who a principal names: a person, or a machine (a schedule's gateway, the system user, a delivery). */
-export type PrincipalKind = "person" | "machine";
 
 /**
  * The principal a run runs as. Built on core's {@link ResolvedPrincipal}.
@@ -32,20 +27,7 @@ export type PrincipalKind = "person" | "machine";
  */
 export interface Principal extends ResolvedPrincipal {
   readonly tenantId?: string;
-  readonly kind: PrincipalKind;
   readonly resolvedBy?: string;
-}
-
-/** The system principal's user (`ScheduleConfig.principal`): a machine wherever it appears. */
-const SYSTEM_USER_ID = "system";
-
-/**
- * The kind a principal assembled without its door's answer reads as: a
- * machine's (fail closed). `== null` covers a record or envelope written
- * before the field existed.
- */
-export function principalKindOf(kind: PrincipalKind | null | undefined): PrincipalKind {
-  return kind === "person" ? "person" : "machine";
 }
 
 /** The identity facts an owned record carries: a session, a request record, an in-flight entry. */
@@ -79,43 +61,4 @@ export function principalOwns(
  */
 export function resolvedByMatches(resolvedBy: string | undefined, target: string | undefined): boolean {
   return resolvedBy !== undefined && target !== undefined && resolvedBy === target;
-}
-
-// FIX-2942.
-/**
- * The kind a scheduled fire runs as, decided at the scheduled route where its
- * effective principal is chosen: a machine's when that is the gateway it
- * fires as (the fallback, or a schedule naming the gateway's own user and
- * org) or the system user; a person's when the schedule names a real person.
- */
-export function scheduledFireKind(effective: ResolvedPrincipal, gateway: ResolvedPrincipal): PrincipalKind {
-  if (effective.userId === SYSTEM_USER_ID) return "machine";
-  if (effective.userId === gateway.userId && effective.orgId === gateway.orgId) return "machine";
-  return "person";
-}
-
-/** Doors a person's credentials arrive on: each resolves a principal through `host.resolvePrincipal`. */
-const PERSON_SOURCES: ReadonlySet<string> = new Set(["http", "mcp", CLI_SOURCE]);
-/** Dispatches, whose session takes its dispatching parent's kind. */
-const DISPATCH_SOURCES: ReadonlySet<string> = new Set([INTERNAL_SOURCE, TASK_SOURCE]);
-
-// BP-030.
-/**
- * The kind a session written before `SessionRecord.principalKind` existed
- * reads as, from its first request record (`context/session-kind.ts`):
- *
- * - `http`, `mcp`, `cli`, and a record from before `source` (stores read it
- *   as `http`): a person's.
- * - `internal` or `task`: its parent's (`"parent"`), by the parent walk.
- * - `scheduled`, `webhook`, `notification`, a request whose user is the
- *   system user, any other value, and no readable request: a machine's.
- */
-export function firstRequestKind(
-  request: { readonly source?: string | null; readonly userId: string } | undefined
-): PrincipalKind | "parent" {
-  if (request === undefined || request.userId === SYSTEM_USER_ID) return "machine";
-  const origin = request.source ?? "http";
-  if (PERSON_SOURCES.has(origin)) return "person";
-  if (DISPATCH_SOURCES.has(origin)) return "parent";
-  return "machine";
 }

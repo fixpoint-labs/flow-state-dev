@@ -103,6 +103,7 @@ import {
   freezeLedgerAssignee,
   isDefinedTaskCollection,
   taskLedgerResources,
+  keepsBoardPerSession,
 } from "../tasks/collection/define-task-collection";
 import { resolveTaskCapDefaults } from "../tasks/collection/task-caps";
 import type { TaskWorkerRegistry } from "../tasks/workers/types";
@@ -212,6 +213,8 @@ export {
   type TaskBoardAcrossSessions,
   type TaskBoardAcrossSessionsEntry,
   type TaskBoardAcrossSessionsPage,
+  type TaskBoardAcrossSessionsWhere,
+  type TaskBoardCurrentTask,
   type TaskBoardCapabilityAccessor,
   type TaskBoardReach,
   type TaskBoardSessionReach,
@@ -766,7 +769,7 @@ export function taskBoard<
   const allDispatchers = newSession === undefined ? dispatchers : [...dispatchers, newSession];
 
   const claimOrder: ClaimOrder = resolveClaimOrder(claimOrderInput);
-  const binding = resolveCollectionBinding<TInput, TOutput, TName>(
+  const binding = resolveCollectionBinding<TInput, TOutput, TName, TCollection>(
     name,
     collectionConfig,
     caps
@@ -777,7 +780,7 @@ export function taskBoard<
     capability,
     backing,
     collectionDeclaration,
-    collectionInPartition,
+    collectionInSession,
     drainUses,
   } = binding;
 
@@ -788,9 +791,6 @@ export function taskBoard<
     name,
     boardId,
     backing,
-    ...(collectionDeclaration !== undefined
-      ? { collection: collectionDeclaration }
-      : {}),
     dispatchers: allDispatchers,
   });
 
@@ -920,7 +920,7 @@ export function taskBoard<
       name,
       boardId,
       collection: collectionFactory,
-      ...(collectionInPartition !== undefined ? { collectionInPartition } : {}),
+      ...(collectionInSession !== undefined ? { collectionInSession } : {}),
       // The board's failure policy decides the child's outcome exactly as it
       // decides the drain's, so it is threaded rather than re-chosen.
       onError,
@@ -1086,12 +1086,12 @@ export function taskBoard<
         // guard compares against the ref's. Minting from the wrong one refuses
         // every write-back the board makes, so the board never drains.
         const boardCollection = await collectionFactory(ctx);
-        // On a partitioned ledger the ticket names the partition the claim was
-        // taken in, so a dispatch can put it on the dispatch.
+        // On a board kept per session the ticket names the session whose
+        // board the claim was taken on, so a dispatch can put it on the dispatch.
         const ticket = ticketForClaim(
           boardCollection.collectionId,
           task,
-          boardCollection.partition
+          boardCollection.session
         );
         // Stamped onto the body state so both recorders can scope their
         // write-back to the claim that produced it (FIX-951, retargeted by
@@ -1346,8 +1346,7 @@ export function taskBoard<
   const handle: TaskBoardHandle<TInput, TOutput, TName, TaskBoardReach<TCollection>> = {
     drain,
     collectionId,
-    // The binding builds the reach exactly when `TaskBoardReach` proves it: a resource board on a "session" ledger.
-    capability: capability as DefinedCapability<TName, TaskBoardAccessor<TInput, TOutput, TaskBoardReach<TCollection>>>,
+    capability,
     backing,
     mode,
     ...(boardId !== undefined ? { boardId } : {}),
@@ -1449,14 +1448,14 @@ function resolveBoardCaps(
  * capability, and (durable boards only) the extra `uses` the drain sequencer
  * must install to make the resource collection resolvable.
  */
-interface CollectionBinding<TInput, TOutput, TName extends string> {
+interface CollectionBinding<TInput, TOutput, TName extends string, TReach extends boolean> {
   collectionFactory: (
     ctx: BlockContext
   ) => Promise<TaskCollectionRef<TInput, TOutput>>;
   collectionId: string;
   capability: DefinedCapability<
     TName,
-    TaskBoardCapabilityAccessor<TInput, TOutput>
+    TaskBoardAccessor<TInput, TOutput, TReach>
   >;
   // FIX-910.
   /** The once-chosen backing, surfaced on the handle. */
@@ -1469,13 +1468,13 @@ interface CollectionBinding<TInput, TOutput, TName extends string> {
    */
   collectionDeclaration?: DefinedTaskCollection;
   /**
-   * Resolve the ledger at a named partition, for a ledger declared with
-   * `partitionBy`. The claim gate reads a dispatch's row through it, at the
-   * partition the dispatch names, never the one the child's own context would.
+   * Resolve the board in a named session, for a ledger kept per session. The
+   * claim gate reads a dispatch's row through it, on the board of the session
+   * the dispatch names, never the child's own.
    */
-  collectionInPartition?: (
+  collectionInSession?: (
     ctx: BlockContext,
-    partition: string
+    session: string
   ) => Promise<TaskCollectionRef<TInput, TOutput>>;
   drainUses?: readonly DefinedCapability[];
 }
@@ -1503,11 +1502,16 @@ interface CollectionBinding<TInput, TOutput, TName extends string> {
  * is threaded into both the runtime factory and the capability, so every writer
  * that reaches this board resolves a capped collection, not just the drain.
  */
-function resolveCollectionBinding<TInput, TOutput, const TName extends string>(
+function resolveCollectionBinding<
+  TInput,
+  TOutput,
+  const TName extends string,
+  TCollection extends TaskBoardConfig<TInput, TOutput>["collection"],
+>(
   boardName: TName,
   collectionConfig: TaskBoardConfig<TInput, TOutput>["collection"],
   caps: TaskCapOptions
-): CollectionBinding<TInput, TOutput, TName> {
+): CollectionBinding<TInput, TOutput, TName, TaskBoardReach<TCollection>> {
   // 1. Caller-supplied factory. Sync-or-async, normalized via `Promise.resolve`.
   if (typeof collectionConfig === "function") {
     const userFactory = collectionConfig;
@@ -1516,7 +1520,7 @@ function resolveCollectionBinding<TInput, TOutput, const TName extends string>(
       collectionFactory: (ctx) => Promise.resolve(userFactory(ctx)),
       collectionId,
       backing: "factory",
-      capability: createTaskBoardCapability<TInput, TOutput, TName>({
+      capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
         backing: "factory",
         boardName,
         collectionId,
@@ -1543,25 +1547,24 @@ function resolveCollectionBinding<TInput, TOutput, const TName extends string>(
         collectionId,
         ledger: definedCollection,
       });
-    const partitioned = definedCollection.__taskCollection.partitionBy !== undefined;
     return {
       collectionFactory,
       collectionId,
       backing: "resource",
       collectionDeclaration: definedCollection,
-      ...(partitioned
+      ...(keepsBoardPerSession(definedCollection)
         ? {
-            collectionInPartition: (ctx: BlockContext, partition: string) =>
+            collectionInSession: (ctx: BlockContext, session: string) =>
               resolveResourceTaskCollection<TInput, TOutput>(ctx, {
                 boardName,
                 resourceKey,
                 collectionId,
                 ledger: definedCollection,
-                partition,
+                session,
               }),
           }
         : {}),
-      capability: createTaskBoardCapability<TInput, TOutput, TName>({
+      capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
         backing: "resource",
         boardName,
         collectionId,
@@ -1605,7 +1608,7 @@ function resolveCollectionBinding<TInput, TOutput, const TName extends string>(
       collectionFactory,
       collectionId,
       backing: "sequencer",
-      capability: createTaskBoardCapability<TInput, TOutput, TName>({
+      capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
         backing: "sequencer",
         boardName,
         collectionId,
@@ -1631,7 +1634,7 @@ function resolveCollectionBinding<TInput, TOutput, const TName extends string>(
     collectionFactory,
     collectionId,
     backing: "request",
-    capability: createTaskBoardCapability<TInput, TOutput, TName>({
+    capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
       backing: "request",
       boardName,
       collectionId,

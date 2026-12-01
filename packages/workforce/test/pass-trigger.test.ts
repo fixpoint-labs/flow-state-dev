@@ -2,12 +2,13 @@
  * When a trigger of the conversation's pass is sent, and when it is skipped
  * (FIX-2078). A burst of filings must not line up a pass each; a write that
  * lands after the pass read the board must still get one; a touch is skipped
- * while a pass runs; and nothing is skipped on a host whose passes run in
+ * while a pass runs, but a task's ending is not; and nothing is skipped on a host whose passes run in
  * another process, or skipped for good on a host with no wakes.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DISPATCH_SEAM } from "@flow-state-dev/core/internal";
-import { notePassEnded, notePassStarted, triggerPass } from "../src/conversation-board/board";
+import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
+import { notePassEnded, notePassStarted, triggerPass, wakeIfStartable } from "../src/conversation-board/board";
 
 let next = 0;
 
@@ -68,6 +69,16 @@ describe("the conversation's pass trigger", () => {
     expect(sent).toHaveLength(1);
     notePassEnded(ctx);
     await triggerPass(ctx, { touch: true });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("sends again for a task's ending while a pass runs: the ending was written in another request, after that pass read the board", async () => {
+    const { ctx, sent } = session();
+    const waiting = { id: "task_next", goal: "Next", assignee: "eng.tasker", status: "pending", attempts: 0, deps: [], createdAt: 1, updatedAt: 1 } as unknown as Task;
+    const board = { collectionId: "tasks", now: () => Date.now(), list: () => [waiting], get: (id: string) => (id === waiting.id ? waiting : undefined) } as unknown as TaskCollectionRef;
+    await triggerPass(ctx);
+    notePassStarted(ctx);
+    await wakeIfStartable(ctx, board);
     expect(sent).toHaveLength(2);
   });
 

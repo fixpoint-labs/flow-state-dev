@@ -57,6 +57,7 @@ import {
   workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 // A container's FSDEV_DEFAULT_MODEL / FSDEV_INTENT_* would swap the model under the resolver.
 stripIntentOverrides();
@@ -182,9 +183,7 @@ async function startApp(resolver: ModelResolver, timing: Timing) {
   let state!: FlowState;
   const rows = async (): Promise<Task[]> => {
     const runtime = await state.getRuntime();
-    const entries = await runtime.stores.resourceState.getByPrefix("user", `${OWNER}:~org:${ORG}`, "tasks/");
-    return Object.values(entries)
-      .map((entry) => entry.state as Task)
+    return (await sessionBoardRows<Task>(runtime.stores as never, OWNER, ORG))
       .filter((row) => row.assignee === DELEGATE)
       .sort((a, b) => a.createdAt - b.createdAt);
   };

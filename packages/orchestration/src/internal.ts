@@ -17,7 +17,6 @@
 export { createResourceBackedTaskCollection, type ResourceBackedOptions } from "./tasks/collection/resource-backed";
 export { createStateBackedTaskCollection, type StateBackedOptions } from "./tasks/collection/state-backed";
 export { taskLedgerResources, hasFrozenLedgerAssignee } from "./tasks/collection/define-task-collection";
-export { findTaskPartitions } from "./tasks/collection/find-task-partitions";
 export { readCommittedTask } from "./tasks/collection/read-committed";
 export { resolveTaskCapDefaults, RETRY_BUDGET_NOT_APPLICABLE } from "./tasks/collection/task-caps";
 export { CASCADE_DUE_MS, cascadeEndedAt, DEFAULT_LEASE_DURATION_MS } from "./tasks/collection/internal";
@@ -58,11 +57,11 @@ export {
 export { keepsFilerOpen } from "./tasks/helpers/filed-work";
 export { decideTake, hasEnded, type TakeRule } from "./tasks/helpers/request-states";
 export { tasksInSession } from "./tasks/helpers/session-rows";
-export { cancelAndResume, releaseUserStop } from "./tasks/helpers/user-stop";
+export { cancelAndResume, releaseUserStop, userStopClosedBy } from "./tasks/helpers/user-stop";
 export { checkWaitable, toolCallOf, type WaitableOptions, type WaitableRefusal } from "./tasks/helpers/wait-on-task";
 
 // A delegated row's ending: its delivery, its notice, and the pass a filer runs itself.
-export { TASK_SETTLED_ENTRY, filerResolver, undeliverableRecord } from "./tasks/notice/delivery";
+export { TASK_SETTLED_ENTRY, taskFiler, undeliverableRecord } from "./tasks/notice/delivery";
 export {
   owedNotices,
   owesAnyNotice,
@@ -121,5 +120,5 @@ export { buildLoadCatalogContext } from "./skills/load-tool";
 export { splitFrontmatter, parseFrontmatterYaml } from "./shared/frontmatter";
 // FIX-2725 D2: the board's own list code, for a view another package serves
 // over a board it reads (the coding board).
-export { taskListEntriesFor } from "./skills/task-tools-capability";
+export { taskListEntriesFor, taskListEntriesOfBoard } from "./skills/task-tools-capability";
 export { listedTaskSchema } from "./skills/task-listing";

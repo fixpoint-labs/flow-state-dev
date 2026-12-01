@@ -43,7 +43,7 @@ import { nextHoldDue } from "../collection/holds";
 import { requestStates } from "../helpers/request-states";
 import { isDefinedTaskCollection } from "../collection/define-task-collection";
 import { resolveResourceCollection } from "../collection/resolve-resource-collection";
-import { resolveTaskPartition } from "../collection/partition";
+
 import { getOrCreateTaskCollection } from "../collection/get-or-create";
 import {
   clearNotice,
@@ -295,7 +295,7 @@ export async function settlePassWake(
 
 // FIX-2078.
 /**
- * The boards this flow hands rows out from, at this session's partition: every
+ * The boards this flow hands rows out from, this session's own: every
  * declared task collection with a delivery. What the plain
  * `onTaskSettled` entry pays on a wake. With `only`, just that ledger.
  */
@@ -313,14 +313,7 @@ export async function delegatingBoardsOf(
     if (only !== undefined && id !== only) continue;
     const collection = resolveResourceCollection(ctx, id);
     if (collection === undefined) continue;
-    const partitionBy = config.__taskCollection.partitionBy;
-    const ref = await getOrCreateTaskCollection({
-      ctx,
-      backing: "resource",
-      collectionId: id,
-      collection,
-      ...(partitionBy !== undefined ? { partition: await resolveTaskPartition(id, partitionBy, ctx) } : {})
-    });
+    const ref = await getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: id, collection });
     found.push({ ref, delivery: config.__taskCollection.delivery });
   }
   return found;

@@ -39,8 +39,9 @@
  *   {@link HarnessUsageReport} and {@link HarnessUsageHook} — a
  *   subscription's usage windows as a vendor reports them, and the on-demand
  *   read a host registers per harness.
- * - {@link HarnessReadiness} and {@link HarnessReadinessCheck} — whether a
- *   harness can run on this machine, and the check a host registers per harness.
+ * - {@link HarnessReadiness}, {@link HarnessCredential} and
+ *   {@link HarnessReadinessCheck} — whether a harness can run on this machine
+ *   and what it signs in with, and the check a host registers per harness.
  * - {@link HarnessModelInfo} and {@link HarnessModelList} — the models a
  *   harness offers, as each package's model-list function answers.
  * - {@link HarnessRunSpend}, {@link HarnessBilling} and
@@ -534,10 +535,21 @@ export type HarnessUsageReader = (options?: { signal?: AbortSignal }) => Promise
  * `unanswered` is set when the check got no answer (it timed out, was stopped,
  * or could not start), so nothing is known either way; such a row usually has
  * no remedy, since there is nothing to fix yet.
+ *
+ * `ready: true` carries `credential`, what a run will sign in with, when the
+ * harness can tell, and for a login `account`, who is signed in (an email or
+ * a plan name) when the harness reports it. Neither is ever a key or token
+ * value. Absent means unknown, not "none".
  */
 export type HarnessReadiness =
-  | { ready: true }
+  | { ready: true; credential?: HarnessCredential; account?: string }
   | { ready: false; reason: string; remedy?: string; unanswered?: true };
+
+/**
+ * What a harness run signs in with: `login`, a person's sign-in to the
+ * vendor (a subscription or account login), or `api-key`, a key it was given.
+ */
+export type HarnessCredential = "login" | "api-key";
 
 /**
  * Check, with no run, whether a harness can run on this machine: its SDK, its
@@ -800,6 +812,16 @@ export interface HarnessFeeds {
    * sandbox's writable paths). Its real path once `cwd` has provisioned it.
    */
   readonly worktree: HarnessResolver<string>;
+  /**
+   * The git directories outside the working directory that git writes when
+   * the run commits, fetches or pushes there: a worktree checkout's own git
+   * dir, its repository's objects, the run's branch folder and one remote's
+   * tracking refs; never its config, hooks or other branches. For a sandbox
+   * that names what a run may write; empty, or absent, when there are none to
+   * add. Filled by the task runner, its talk turn, and the session runner when
+   * its workspace names them.
+   */
+  readonly gitDirs?: HarnessResolver<readonly string[]>;
   /**
    * The model this run uses, or `undefined` for the harness's own default.
    * Filled by the session runner (the session's pick); a task run leaves it

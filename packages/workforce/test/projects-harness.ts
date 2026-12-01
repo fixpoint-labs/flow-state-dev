@@ -38,6 +38,7 @@ import { createWorkerInstallation, type WorkerInstallation } from "../src/worker
 import { defineWorkerRosterFlow } from "../src/workers/roster-flow";
 import type { SessionFields } from "../src/workers/session-fields";
 import { ROSTER_FLOW } from "../src/workers/keys";
+import { storedBoardEntries } from "./board-rows";
 
 export const ORG = "acme";
 export const OTHER_ORG = "beta";
@@ -278,13 +279,11 @@ export async function bootProjectsHost(extras: HostExtras, options: { stores?: S
    * stored before rows carried one; `input`, given, replaces the row's input.
    */
   const unstamp = async (user: string, taskId: string, input?: unknown) => {
-    const scope = `${user}:~org:${ORG}`;
-    const entries = await runtime.stores.resourceState.getByPrefix("user", scope, "tasks/");
-    const found = Object.entries(entries).find(([, value]) => (value.state as { id?: unknown }).id === taskId);
-    if (found === undefined) throw new Error(`no row "${taskId}" on ${user}'s ledger`);
-    const [key, { state }] = found;
+    const found = (await storedBoardEntries(runtime.stores, user, ORG, "tasks/")).find((entry) => (entry.state as { id?: unknown }).id === taskId);
+    if (found === undefined) throw new Error(`no row "${taskId}" on ${user}'s boards`);
+    const { session, key, state } = found;
     const { [FILED_PROJECT]: _stamp, ...metadata } = ((state as { metadata?: Record<string, unknown> }).metadata ?? {}) as Record<string, unknown>;
-    await runtime.stores.resourceState.set("user", scope, key, { ...state, metadata, ...(input === undefined ? {} : { input }) } as never, "any");
+    await runtime.stores.resourceState.set("session", session, key, { ...(state as object), metadata, ...(input === undefined ? {} : { input }) } as never, "any");
   };
 
   return {

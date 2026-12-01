@@ -11,8 +11,11 @@
  *
  *   Shift Manager      over the run-lab (scripted runs): Shift Coordinator, Tasks,
  *                      two tasks' Sessions, Inbox; day and night
- *   Teammates          Chief of Staff's conversation and panel with a coding task
- *                      on the scripted harness, that task's popup, a second
+ *   Teammates          Chief of Staff's conversation and panel on the scripted
+ *                      harness: one coding task accepted (its popup's Result,
+ *                      the conversation's result line unfolded) and one waiting
+ *                      for review (its popup, the Needs you card), each run
+ *                      ending in a report with sub-headings; a second
  *                      teammate's conversation; dark (its only theme)
  *   Claude Code-style  a session's main thread, its background task's sheet, a
  *                      Projects session's thread (its feed and composer) on the
@@ -30,6 +33,8 @@
  *      `eslint-disable-next-line fsd/no-hardcoded-text-size` line sets)
  *   c  with the type file's body step at 17px, every feed body and composer
  *      computes to 17px
+ *   d  (Teammates) no heading inside drawn Markdown computes larger than the
+ *      text around it; a card's title is no Markdown, so it is exempt
  *
  * Controls:
  *   GOAL_CONTROL=drop-import          Teammates' copy drops its type-file import:
@@ -47,12 +52,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { createClient } from "@flow-state-dev/client";
-import { taskActionName } from "@flow-state-dev/orchestration/inbox";
+import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { boardOf, startLab as startClaudeCodeStyle } from "../../claude-code-style-lab/lab.mts";
 import { startTeammates } from "../../teammates-lab/lab.mts";
-import { goalTmpDir, REPO_ROOT, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { goalTmpDir, modulePatchEnv, REPO_ROOT, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { pickShift, startShiftManager } from "../../lib/shift-manager.mts";
 import { NO_MODEL } from "../../lib/task-signals.mts";
@@ -95,9 +100,14 @@ const BODY = [
   "[data-entry=assistant]",
   "[data-step=given]",
   "[data-step=said]",
+  // A coding run's report, wherever it is drawn: its prose parts (a check's line keeps its quiet meta beside it).
+  "[data-report-part=lead]",
+  "[data-report-part=changed]",
+  "[data-report-part=notes]",
+  "[data-report-part=extra]",
 ].join(", ");
 /** What a composer is, in every lab: the field a user types a turn into. */
-const COMPOSER = ["[data-look=composer-input]", 'textarea[aria-label^="Message "]', 'textarea[aria-label^="Steer"]'].join(", ");
+const COMPOSER = ["[data-look=composer-input]", 'textarea[aria-label^="Message "]', 'textarea[aria-label^="Steer"]', "textarea[data-composer]"].join(", ");
 
 // ---- the glyphs the lint lets through ----------------------------------------
 
@@ -199,6 +209,8 @@ type Read = {
   texts: number;
   bodies: Array<{ el: string; dominant: number; chars: number }>;
   composers: Array<{ el: string; size: number }>;
+  /** Each heading drawn Markdown holds, its size and the size of the text it sits in. */
+  headings: Array<{ el: string; size: number; around: number; text: string }>;
 };
 
 /** Runs in the page: every visible text's computed size, and each feed body's and composer's. */
@@ -252,7 +264,16 @@ function readType(args: { body: string; composer: string; floor: number; excepti
   const composers = Array.from(document.querySelectorAll(args.composer))
     .filter(visible)
     .map((el) => ({ el: describe(el), size: parseFloat(getComputedStyle(el).fontSize) }));
-  return { small, allowed, texts, bodies, composers };
+  // A Markdown heading's size against the Markdown block it sits in (its parent's size, which the block sets).
+  const headings = Array.from(document.querySelectorAll("[data-streamdown^=heading]"))
+    .filter(visible)
+    .map((el) => ({
+      el: `${describe(el)} in ${describe(el.closest("[data-run-report], [data-step], section, [role=dialog]") ?? el.parentElement!)}`,
+      size: parseFloat(getComputedStyle(el).fontSize),
+      around: parseFloat(getComputedStyle(el.parentElement!).fontSize),
+      text: (el.textContent ?? "").trim().slice(0, 40),
+    }));
+  return { small, allowed, texts, bodies, composers, headings };
 }
 
 /**
@@ -328,6 +349,7 @@ async function gradeLab(
     const bodies: string[] = [];
     const composers: string[] = [];
     const glyphs: number[] = [];
+    const headings: string[] = [];
     for (const variant of variants) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: variant.scheme });
       const routed = want === 17 ? await routePages(context, built.pages, built.pages17) : undefined;
@@ -360,6 +382,12 @@ async function gradeLab(
             if (c.size !== want) out.failures.push(`${want === 16 ? "a" : "c"} [${where}]: composer ${c.el} is ${c.size}px, not the body step's ${want}px`);
           }
           if (want === 16) glyphs.push(...r.allowed.map((a) => a.size));
+          if (lab === "teammates") {
+            for (const h of r.headings) {
+              headings.push(`${view.name}:${h.text}`);
+              if (h.size > h.around) out.failures.push(`d [${where}${want === 17 ? " · 17px" : ""}]: heading "${h.text}" (${h.el}) is ${h.size}px over its text's ${h.around}px`);
+            }
+          }
         }
       } finally {
         await context.close();
@@ -368,6 +396,7 @@ async function gradeLab(
     const leg = want === 16 ? "a" : "c";
     tell.over(`${leg} · ${name} feed bodies`, bodies);
     tell.over(`${leg} · ${name} composers`, composers);
+    if (lab === "teammates") tell.over(`d · ${name} Markdown headings (${pass})`, headings);
     const allowed = glyphs.length === 0 ? "" : `, ${glyphs.length} glyph(s) at ${[...new Set(glyphs)].join("/")}px let through by the lint's exceptions`;
     out.evidence.push(`${name} ${pass}: ${bodies.length} feed bodies, ${composers.length} composers read${allowed}`);
   }
@@ -430,6 +459,37 @@ async function shiftManager(browser: Browser, built: ReturnType<typeof buildLab>
   }
 }
 
+/**
+ * What the two coding tasks' runs end with: a report under the brief's headings, with a
+ * sub-heading in its lead and in What changed, so d has Markdown headings to read.
+ */
+const report = (lead: string, changed: string) =>
+  [
+    lead,
+    "",
+    "### Context",
+    "The README had grown section by section.",
+    "",
+    "## What changed",
+    changed,
+    "",
+    "### Sections",
+    "- Install comes before Usage.",
+    "",
+    "## Checks",
+    "- passed: git diff --check — clean",
+    "",
+    "## Worth knowing",
+    "- The README has no table of contents yet.",
+    "",
+    "## Next steps",
+    "Add a table of contents.",
+  ].join("\n");
+/** A coding task this goal files: its title, its report's What changed (what a view waits for), and the report. */
+const task = (title: string, lead: string, changed: string) => ({ title, changed, report: report(lead, changed) });
+const DONE = task("Tidy the README", "The README is in order.", "The README's lines now read top to bottom.");
+const WAITING = task("Order the README sections", "The sections are in order.", "The README's sections now follow the install path.");
+
 async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, out: Graded, tell: Parameters<typeof gradeLab>[6]) {
   const dir = join(SCRATCH, "teammates", "data");
   const workdir = join(dir, "workdir");
@@ -441,14 +501,39 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
   git("add", ".");
   git("commit", "-q", "-m", "Start the README");
   const user = "u_type";
-  const lab = await startTeammates(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "1000", ...NO_MODEL }, workdir, built.pages);
+  // The scripted coder ends each run with the report this goal writes before it: a scratch patch, applied as the lab loads.
+  const final = join(dir, "final-message.md");
+  const patch = modulePatchEnv([{ module: "packages/harness-manager/src/scripted-harness.ts", from: String.raw`finalMessage: "A scripted run, no model: it wrote SCRIPTED-RUN\.md\.",`, to: `finalMessage: () => process.getBuiltinModule("node:fs").readFileSync(process.env.GOAL_FINAL_FILE, "utf8"),` }], REPO_ROOT);
+  const lab = await startTeammates(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "300", ...NO_MODEL, ...patch, GOAL_FINAL_FILE: final }, workdir, built.pages);
   try {
     const fsd = createClient({ userId: user, baseUrl: lab.origin });
     const filer = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: filer.id });
     const flow = session.flowId ?? session.flowKind;
-    const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title: "Tidy the README", goal: "Put the README's lines in order.", assignee: "teammates.cursor" }, { sessionId: session.id });
-    await sent.wait({ timeoutMs: 60_000 });
+    // Two coding tasks: one accepted (its popup's Result, the conversation's result line), one left waiting for review.
+    type Task = InboxTaskInput & { run?: { sessionId: string } | null };
+    const tasks = async () => (await fsd.view(taskListViewRef(flow, "tasks"), {}, { sessionId: session.id })).value as unknown as Task[];
+    const reviewOf = (task: Task | undefined) => task?.holds?.find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
+    const file = async (title: string, report: string): Promise<Task> => {
+      writeFileSync(final, report);
+      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.cursor" }, { sessionId: session.id });
+      await sent.wait({ timeoutMs: 60_000 });
+      for (const until = Date.now() + 120_000; Date.now() < until; await sleep(500)) {
+        const held = (await tasks()).find((t) => t.title === title && reviewOf(t) !== undefined);
+        if (held !== undefined) return held;
+      }
+      throw new Error(`setup [Teammates]: "${title}" never waited for its review`);
+    };
+    const done = await file(DONE.title, DONE.report);
+    const runFlow = (await fsd.sessions.get(done.run!.sessionId)).flowId ?? null;
+    const [item] = inboxItems({ rows: [{ ...done, board: session.id, holder: { sessionId: session.id, action: taskActionName("updateTask", "tasks") } }], suspensions: [], flowOf: (s) => (s === session.id ? flow : runFlow) });
+    const hold = item?.holds.find((h) => h.ask.kind === "review");
+    if (hold === undefined) throw new Error("setup [Teammates]: the Inbox reads no review to accept");
+    await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
+    for (const until = Date.now() + 60_000; (await tasks()).find((t) => t.title === DONE.title)?.status !== "completed"; await sleep(500)) {
+      if (Date.now() > until) throw new Error(`setup [Teammates]: "${DONE.title}" never completed on its accept`);
+    }
+    await file(WAITING.title, WAITING.report);
     // A user's line in two conversations, sent from the composer. No model answers; the line stays.
     const page = await browser.newPage();
     page.setDefaultTimeout(20_000);
@@ -460,7 +545,8 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     if (second === undefined) throw new Error("setup [Teammates]: the roster lists no second teammate");
     for (const who of [filer.name, second]) {
       await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
-      const box = page.locator(`textarea[aria-label="Message ${who}"]`);
+      // Its composer is named by a label element, not an aria-label.
+      const box = page.getByLabel(`Message ${who}`, { exact: true });
       await box.fill(`A note for ${who}: read the README before the next task, and say what is out of order.`);
       await box.press("Enter");
       await page.locator("[data-entry=user]").first().waitFor({ timeout: 20_000 });
@@ -472,20 +558,42 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
       await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
       await page.locator("[data-entry=user]").first().waitFor();
     };
+    const panel = (page: Page) => page.locator(`aside[aria-label="${filer.name}'s panel"]`);
     const views: View[] = [
       {
+        // The conversation with its Needs you card on the waiting task's review.
         name: "chief-of-staff",
         open: async (page) => {
           await conversation(filer.name)(page);
-          await page.locator(`aside[aria-label="${filer.name}'s panel"]`).getByText("Tidy the README").first().waitFor();
+          await panel(page).getByText(WAITING.title).first().waitFor();
+          await page.locator('section[aria-label="Asks you"]').getByText(WAITING.changed).first().waitFor({ timeout: 30_000 });
         },
       },
       {
+        // The accepted task's result line, unfolded to its report.
+        name: "result-line",
+        open: async (page) => {
+          await conversation(filer.name)(page);
+          await page.locator("[data-line=result] button[aria-expanded=false]").first().click();
+          await page.locator("[data-line=result]").getByText(DONE.changed).first().waitFor({ timeout: 30_000 });
+        },
+      },
+      {
+        // The accepted task's popup, opened from its result line's title: its Result on top, its steps under it.
         name: "task-popup",
         open: async (page) => {
           await conversation(filer.name)(page);
-          await page.locator(`aside[aria-label="${filer.name}'s panel"]`).getByText("Tidy the README").first().click();
-          await page.locator("[role=dialog] [data-step]").first().waitFor({ timeout: 60_000 });
+          await page.locator("[data-line=result] [data-part=label] button:not([aria-expanded])").first().click();
+          await page.locator("[role=dialog]").getByText(DONE.changed).first().waitFor({ timeout: 60_000 });
+        },
+      },
+      {
+        // The waiting task's popup: the review, read at length.
+        name: "review-popup",
+        open: async (page) => {
+          await conversation(filer.name)(page);
+          await panel(page).getByText(WAITING.title).first().click();
+          await page.locator("[role=dialog]").getByText(WAITING.changed).first().waitFor({ timeout: 60_000 });
         },
       },
       { name: "second-teammate", open: conversation(second) },

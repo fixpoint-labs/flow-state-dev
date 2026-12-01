@@ -444,8 +444,14 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     const router = (await state.getRouter()) as never as { POST: Function; GET: Function };
     goalRouter = router;
     const http = actingAs(router as never, USER);
-    const rows = async (): Promise<Task[]> =>
-      Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, "tasks/")).map((value) => value.state as Task);
+    // Every task on the user's sessions' boards: each conversation keeps its own.
+    const rows = async (): Promise<Task[]> => {
+      const found: Task[] = [];
+      for (const session of (await runtime.stores.session.list({ userId: USER, orgId: ORG, parentage: "all" } as never)) as Array<{ id: string }>) {
+        for (const value of Object.values(await runtime.stores.resourceState.getByPrefix("session", session.id, "tasks/"))) found.push(value.state as Task);
+      }
+      return found;
+    };
     const byId = async (id: string) => (await rows()).find((r) => r.id === id);
     const act = (session: string, action: string, input: unknown) => http.act("desk", session, action, input);
     const until = async (check: () => Promise<boolean>, ms: number) => {
@@ -507,7 +513,10 @@ async function pendingIn(sessionId: string | undefined): Promise<Array<{ item: {
     .flatMap((hold) => (hold.source.kind === "suspension" && hold.source.sessionId === sessionId ? [{ item: { requestId: hold.source.requestId, suspensionId: hold.source.suspensionId } }] : []));
 }
 /** Answer a task's pending stop as a screen does, as `as` (the user by default). What the route said. */
-/** The stop each task was last answered at, so a second answer names the same one. */
+/**
+ * The stop each task last waited on or was answered at, so an answer after the stop
+ * resolved (a cancel's, a second answer) names the same one, wherever the stop's listing is by then.
+ */
 const answeredAt = new Map<string, { requestId: string; suspensionId: string }>();
 async function answer(run: Run, id: string, body: { action: "approve" | "reject" | "submit"; data?: unknown }, as?: Partial<typeof caller>) {
   const { sessionId, flowId } = await runOf(run, id);
@@ -537,7 +546,11 @@ const stopHoldOf = (row: { status?: string; holds?: Task["holds"] } | undefined)
   row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "suspension") : undefined;
 const waitingOnUser = async (run: Run, id: string) => stopHoldOf(await run.h.byId(id)) !== undefined;
 async function untilWaiting(run: Run, id: string, leg: string): Promise<boolean> {
-  if (await run.h.until(() => waitingOnUser(run, id), 15_000)) return true;
+  if (await run.h.until(() => waitingOnUser(run, id), 15_000)) {
+    const stop = stopHoldOf(await run.h.byId(id))?.source;
+    if (stop?.kind === "suspension") answeredAt.set(id, { requestId: stop.requestId, suspensionId: stop.suspensionId });
+    return true;
+  }
   run.failures.push(`${leg}:waiting — the task never waited on a user; it is ${show(await run.h.byId(id))}`);
   return false;
 }

@@ -6,7 +6,7 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { TASK_ID_STATE_KEY } from "../workers/keys";
-import { boardAboveOf } from "./board-above";
+import { boardSessionFromBirthState } from "./birth-state-board";
 import { FILED_PROJECT } from "./board-entries";
 import { filingProjectOf } from "./filing-session";
 import { conversationLedgerAt } from "./ledger";
@@ -27,17 +27,17 @@ function stringAt(ctx: BlockContext, key: string): string | undefined {
  * a delegate's ongoing session or a workstream's its routed tasks), so this is the
  * one running now. None in a request that holds no task.
  */
-export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task; partition: string } | undefined> {
-  const partition = boardAboveOf(ctx);
-  if (partition === undefined) return undefined;
+export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task; session: string } | undefined> {
+  const session = boardSessionFromBirthState(ctx);
+  if (session === undefined) return undefined;
   const requestId = (ctx as { request?: { identity?: { id?: string } } }).request?.identity?.id;
   if (requestId === undefined) return undefined;
-  const ref = await conversationLedgerAt(ctx, partition);
+  const ref = await conversationLedgerAt(ctx, session);
   const claimed = currentWorkerClaim(ctx);
   const row = ref
     ?.list({ status: "in_progress" })
     .find((task) => task.run?.requestId === requestId || (claimed?.collectionId === ref.collectionId && claimed.taskId === task.id));
-  return ref === undefined || row === undefined ? undefined : { ref, row, partition };
+  return ref === undefined || row === undefined ? undefined : { ref, row, session };
 }
 
 // FIX-2129; FIX-2083.
@@ -58,10 +58,10 @@ export async function pieceOwnerOf(ctx: BlockContext): Promise<string | undefine
 
 /** The row on the board above whose run link names the running request, in any status. */
 async function linkedTaskOf(ctx: BlockContext): Promise<string | undefined> {
-  const partition = boardAboveOf(ctx);
+  const session = boardSessionFromBirthState(ctx);
   const requestId = (ctx as { request?: { identity?: { id?: string } } }).request?.identity?.id;
-  if (partition === undefined || requestId === undefined) return undefined;
-  const ref = await conversationLedgerAt(ctx, partition);
+  if (session === undefined || requestId === undefined) return undefined;
+  const ref = await conversationLedgerAt(ctx, session);
   return ref?.list().find((task) => task.run?.requestId === requestId)?.id;
 }
 

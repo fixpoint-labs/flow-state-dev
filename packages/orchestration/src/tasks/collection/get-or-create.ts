@@ -26,8 +26,8 @@ import type { Task, TaskClaimIdentity } from "../schema/task";
 import { toEmittedTask, type TaskChangeEvent } from "./change-event";
 import { createStateBackedTaskCollection } from "./state-backed";
 import { createResourceBackedTaskCollection } from "./resource-backed";
-import { isDefinedTaskCollection } from "./define-task-collection";
-import { partitionedResourceCollection } from "./partition";
+import { isDefinedTaskCollection, keepsBoardPerSession } from "./define-task-collection";
+
 import { createDelivery } from "../notice/delivery";
 import type { TaskCapOptions } from "./task-caps";
 import type { FilingStamp } from "./internal";
@@ -100,12 +100,11 @@ export interface ResourceBackingSpec extends CommonOptions {
    */
   immutableAssignee?: boolean;
   /**
-   * The partition to read and write, required when `collection` was declared
-   * with `partitionBy` and refused otherwise. A board passes the value its
-   * `partitionBy` returns, or the one a dispatch names; a task entry's
-   * `taskLedgers` resolver passes the one it is handed.
+   * The session whose board `collection` is, when the caller reached another
+   * session's (`ctx.resources.at({ session })`). Absent, a session-scoped
+   * ledger's board is the running session's. Refused on any other ledger.
    */
-  partition?: string;
+  session?: string;
   // FIX-2725 D2.
   /**
    * The conversation a view reads this board for, in the running session's
@@ -175,15 +174,16 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
   // The engine returns the ledger declaration as the resource handle's config.
   const config = options.backing === "resource" ? options.collection.config : undefined;
   const ledger = isDefinedTaskCollection(config) ? config.__taskCollection : undefined;
-  const partition = options.backing === "resource" ? checkedPartition(options, ledger?.partitionBy !== undefined) : undefined;
+  const session =
+    options.backing === "resource" ? boardSessionOf(options, isDefinedTaskCollection(config) && keepsBoardPerSession(config)) : undefined;
 
   // A board notice for every committed write of a row, lifecycle change or not,
   // to the session that filed it (whose view shows the board); server-written
-  // (BP-031). No `Task.filer`: the ledger's legacy filer, else the running session.
-  const legacyFiler = ledger?.delivery?.legacyFiler;
+  // (BP-031). No `Task.filer`: the board's session, else the running session.
+
   const runningSession = (options.backing === "resource" ? options.readFor : undefined) ?? runningSessionOf(options.ctx)?.id;
   /** The session an entry's board notices go to: the one rule for the publish and for a view's read of the board. */
-  const filerOf = (task: Task): string | undefined => task.filer?.sessionId ?? legacyFiler?.(task, partition) ?? runningSession;
+  const filerOf = (task: Task): string | undefined => task.filer?.sessionId ?? session ?? runningSession;
   const onWrite = (task: Task): void => {
     const filer = filerOf(task);
     // Names the task (FIX-2625): the board's read hides no row from any reader of the session, so its id may go out.
@@ -194,13 +194,11 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
     onWrite(event.task);
     // FIX-2625: a row added to a ledger also goes out on the ledger's own scope
     // topic, so a view that never named its filer's session still hears it.
-    // FIX-2750: naming its partition, so a view of another partition skips it.
     if (event.kind === "added" && options.backing === "resource") {
       publishBoardInsert(options.ctx, {
         board: options.collectionId,
         taskId: event.task.id,
         ledger: options.collection,
-        ...(partition !== undefined ? { partition } : {}),
       });
     }
     options.ctx.emit.data(
@@ -257,16 +255,13 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
           ...(requestId !== undefined ? { ownRequest: requestId } : {}),
           hooks: createDelivery(ctx, declaredDelivery, {
             collectionId: options.collectionId,
-            ...(partition !== undefined ? { partition } : {}),
+            ...(session !== undefined ? { session } : {}),
           }),
         }
       : undefined;
   const ref = await createResourceBackedTaskCollection<TInput, TOutput>({
     collectionId: options.collectionId,
-    collection:
-      partition === undefined
-        ? options.collection
-        : partitionedResourceCollection(options.collection, options.collectionId, partition),
+    collection: options.collection,
     onChange,
     onWrite,
     getItems,
@@ -275,7 +270,7 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
     ...(createdBy !== undefined ? { createdBy } : {}),
     filing,
     immutableAssignee: options.immutableAssignee,
-    ...(partition !== undefined ? { partition } : {}),
+    ...(session !== undefined ? { session } : {}),
     ...(recordEnding !== undefined ? { recordEnding } : {}),
     ...(settings !== undefined ? { settings } : {}),
     ...(filed !== undefined ? { cascadeFiled: { owes: filed.owes, pay: (row: Task) => filed.pay(ctx, row) } } : {}),
@@ -287,12 +282,10 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
   // names (each entry's, and the running one's), and every added row's goes
   // out on the ledger's scope topic too. An org ledger's view hears no filer.
   const filers = [runningSession, ...ref.list().map(filerOf)].filter((id): id is string => id !== undefined);
-  // FIX-2750: at its partition, so a row added to another partition wakes no view of this one.
   recordBoardRead(ctx, {
     board: options.collectionId,
     sessionIds: filers,
     ledger: options.collection,
-    ...(partition !== undefined ? { partition } : {}),
   });
   return ref;
 }
@@ -313,28 +306,22 @@ function runningSessionOf(ctx: BlockContext): BlockContext["session"]["identity"
 }
 
 /**
- * The partition a resource-backed resolution reads, checked against the
- * ledger's declaration: a partitioned ledger is never read whole, and an
- * unpartitioned one is never addressed by a partition.
+ * The session whose board a resource-backed resolution reads, on a ledger
+ * kept per session: the one the caller reached, else the running session.
+ * Naming a session for any other ledger is refused: it has no board per
+ * session to read.
  */
-function checkedPartition(options: ResourceBackingSpec, partitioned: boolean): string | undefined {
-  const where = `[tasks] getOrCreateTaskCollection("${options.collectionId}")`;
-  if (partitioned && options.partition === undefined) {
-    throw new Error(
-      `${where}: this ledger keeps its tasks per partition (partitionBy), so it is resolved ` +
-        `with a partition, never read whole.`
-    );
+function boardSessionOf(options: ResourceBackingSpec & { ctx: BlockContext }, perSession: boolean): string | undefined {
+  if (!perSession) {
+    if (options.session !== undefined) {
+      throw new Error(
+        `[tasks] getOrCreateTaskCollection("${options.collectionId}"): a session was named ` +
+          `(${JSON.stringify(options.session)}), but this ledger keeps no board per session.`
+      );
+    }
+    return undefined;
   }
-  if (!partitioned && options.partition !== undefined) {
-    throw new Error(
-      `${where}: a partition was named (${JSON.stringify(options.partition)}), but this ledger ` +
-        `was not declared with partitionBy.`
-    );
-  }
-  if (options.partition !== undefined && (typeof options.partition !== "string" || options.partition.length === 0)) {
-    throw new Error(`${where}: partition must be a non-empty string`);
-  }
-  return options.partition;
+  return options.session ?? runningSessionOf(options.ctx)?.id;
 }
 
 /**

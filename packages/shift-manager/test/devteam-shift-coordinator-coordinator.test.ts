@@ -400,7 +400,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
 
 /** The lab user's stored rows under `prefix`, by key. */
 async function stored(lab: Lab, prefix: string): Promise<Record<string, unknown>> {
-  return lab.stored("user", prefix);
+  return lab.stored(prefix === "tasks/" ? "sessions" : "user", prefix);
 }
 
 /** A stored message's text. */

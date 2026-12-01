@@ -12,6 +12,7 @@ import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src/manifest";
 import { ORG, boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
+import { storedBoardEntries } from "./board-rows";
 
 const textOf = (input: unknown) => JSON.stringify(input).replaceAll("\\", "");
 
@@ -49,8 +50,7 @@ describe("an `agent` worker with no delegates works a step for itself", () => {
       await h.settled();
 
       const runtime = await h.state.getRuntime();
-      const entries = await runtime.stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, "plan/");
-      const steps = Object.values(entries).map((value) => value.state as Task);
+      const steps = (await storedBoardEntries(runtime.stores, "alice", ORG, "plan/")).map((entry) => entry.state as Task);
       expect(steps.map((row) => [row.goal, row.status, row.assignee])).toEqual([["Outline the post", "completed", "solo"]]);
       expect(JSON.stringify(steps[0]!.output)).toContain("OUTLINE-ALPHA");
       // Nothing was handed to a delegate, and every turn was this conversation's.

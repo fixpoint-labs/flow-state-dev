@@ -64,6 +64,9 @@ export function plainLine(text: string): string {
     .trim();
 }
 
+/** What a run's review asks of you, as the conversation's card heads it: the run's report follows. */
+export const REVIEW_HEADLINE = "Review the run's changes";
+
 /**
  * The first line of what its oldest hold asks you, as one plain line
  * ({@link plainLine}); `""` with no hold or an empty prompt. Under the

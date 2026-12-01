@@ -64,7 +64,7 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
 ## Decided, not asked
 
 - **Admission is ER-1's, on one principal set at the door** (owner direction, Nov 27).
-  `{ userId, orgId, tenantId, kind: "person" | "machine", resolvedBy }`, built on core's
+  `{ userId, orgId, tenantId, resolvedBy }`, built on core's
   `ResolvedPrincipal`. `host.resolvePrincipal` sets it once; dispatch, sub-flows, owner runs,
   wakes, schedules and webhooks carry it unchanged, and a run started from a stored record reads
   the principal the record stored. `RequestPrincipal`, `InstanceCaller`, `InternalPrincipal` and
@@ -82,26 +82,32 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
   rides a runner's envelope. No match by flow id. The settings are in the value, so two
   configurations of one resolver never collide, and an absent `resolvedBy` on either side never
   matches.
-- **`kind` is the one machine marker.** The scheduled route (gateway fallback, system principal)
-  and the webhook route (a delivery's service principal) set `kind: "machine"` at the door. A
-  machine owns nothing: a run whose principal or session is a machine's reaches no other session,
-  and two schedules on the gateway principal can't name each other's. A static or dynamic schedule
-  naming a real person runs as that person and reaches what the person reaches.
-- **A session records its creator's kind, sticky.** Written once at birth and kept by the store's
-  write path, so a stale whole-record write can't turn a machine's session into a person's.
-- **Existing sessions are backfilled from their first request's `source`** (BP-030), with no new
-  config. `http`, `mcp`, `cli` and pre-`source` records (read as `http`) are a person's;
-  `scheduled`, `webhook`, `notification` and a `"system"` user are a machine's, and so is any
-  source not listed (fail closed; the known set is `RequestRecord.source` in `stores/types.ts`).
-  `internal` and `task` take their parent's kind through one parent walk: `parentSessionId` counts
-  only on a record the dispatch seam wrote, never the public session-create route; the child is
-  bound to its parent's incarnation recorded at dispatch (or, from before that, the lineage it
-  inherited), not the reusable bare id; the walk stops at `MAX_LINEAGE_DEPTH` (32). A missing,
-  deleted, recreated, cyclic or over-deep chain, a top-level internal, owner-run or service-route
-  session with no parent, and any parent whose identity can't be proven read as machine, as does
-  a session with no readable request: nothing says who made it, and reading it as a person's
-  would give a webhook's or schedule's session a person's reach. Stored wake and owner-run
-  records from before carry no `resolvedBy` and so admit no own-resolver target.
+- <a name="owner-only"></a>**Reach is the owner check alone, plus the marks the doors attach**
+  (owner decision, Dec 1). Nothing on the principal or the session says whether a person or a
+  machine stands behind a run: no `kind`, no recorded session kind, no backfill, no parent walk.
+  A named reach is admitted by the owner chain (`fenceNamedReach`, then `admitNamedSession` /
+  `namedRecordAdmission`, the own-resolver check, `ownsRecord`), user, org and tenant exact.
+  The one mark today is the webhook delivery's origin (`readDeliveryOrigin`), which
+  `fenceNamedReach` reads, with its settle and subscription exceptions ([D1](#d1)). The owner's
+  principle, now tenet 8 in `docs/philosophy.md` ("Untrusted input has its own path"): "In
+  general we should be encouraging and implementing designs where what listens to comments is
+  not the same path as trusting the user. Between having a principal that we can check and
+  apply extra guards on, and a machine only action path that can also provide those guards,
+  it's there that we enforce what additional security measures we take, where we can analyse
+  the contents of the request and decide if it is unsafe or not."
+- **Schedules on the gateway principal share one owner, on purpose.** A schedule that names no
+  person, or names the gateway, runs as the gateway's one principal, so those schedules, and the
+  wakes and children in their sessions, reach each other's sessions. They are framework config
+  run by the host, not untrusted input. A schedule naming a real person runs as that person and
+  reaches what that person reaches. If a schedule carries untrusted content, its door is where
+  a mark belongs (tenet 8), not the owner check.
+- **Known gap, closed by FIX-2686.** The delivery mark follows dispatches, not data: a wake a
+  webhook-born session later fires, and a task a marked run files for a worker, run unmarked as
+  the delivery's principal (usually `defaultUserId`). Under owner-only they reach every session
+  that principal owns. The machine rule hid this; FIX-2686 (an Urgent launch blocker) carries the
+  mark through wakes and filed work.
+- **Stored records are not migrated.** A `principalKind` field on a stored session or request
+  record is ignored on read; data is reset pre-launch rather than migrated ([D3](#d3)'s stance).
 - **`mcp` and `cli` are a person's** (coordinator call, Nov 27). Their doors resolve a principal
   through `host.resolvePrincipal`, as `http` does, so the caller is whoever the credentials name.
   An agent holding a person's token acts as that person over `http` too; classing `mcp` apart
@@ -124,7 +130,7 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
   `readContent`, `readContentRaw`, `writeContent`), each returning a Promise. The own-session ref
   has no read verb, since its state is a property; the handle reads it with `readState()`, named
   after `readContent()`, the smallest clear async read. Admission, the refusal shape, the webhook
-  fence and the machine rule are the collections', on every verb. A write's notice goes on the
+  fence and the owner rule are the collections', on every verb. A write's notice goes on the
   named session's topic, and a single resource takes the collection's `wakeEntry` option, on the
   same owe-before-write path. Naming the run's own session hands out the same async handle over
   its own ref, so code naming a session it was handed meets one shape. `acrossSessions()` stays
@@ -133,7 +139,7 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
   its own, and a write is refused** (owner direction, Nov 28). The first build threw on `at` in a
   view, though nothing in this spec asked for that. The owner's reason for lifting it: there is no
   security reason to refuse, since `at` runs the same owner admission in a view as anywhere (user,
-  org and tenant, the own-resolver check, and no reach from a machine's run), and refusing made an
+  org and tenant, and the own-resolver check), and refusing made an
   arbitrary limit. The throw only kept a view from going stale, because `at` reads were never
   recorded. Now each verb on a named session's handle records its read once the session is
   admitted (`ViewDependencies.sessionResource`), heard on that session's topic and, for a
@@ -151,9 +157,9 @@ It comes down to a burst: a turn per write is fifty turns for fifty endings.
 |---|---|
 | A new owner compare on user, org and tenant | Narrower than the routes: it admits a no-org session and a session an own-resolver flow refuses (epic analysis) |
 | Reach through `ctx.sessions.get(id).resources` | A second door to sessions beside the resource accessor. The concept doc weighed it and rejected it |
-| Machine markers beside the principal: a schedule metadata stamp, a `"system"` id check, a session flag | Three ways to say one thing, each read at a different door. `kind` on the one principal replaces them (owner direction, Nov 27) |
+| Machine markers beside the principal: a schedule metadata stamp, a `"system"` id check, a session flag | Three ways to say one thing, each read at a different door. `kind` on the one principal replaced them (owner direction, Nov 27), and was itself dropped on Dec 1 (below) |
+| `kind` on the principal and a session's recorded kind, with a backfill and a parent walk: a machine owns nothing (shipped Nov 27, removed Dec 1) | A gate on the trusted path keyed on where a run started, which tenet 8 rules out. It refused legitimate work (a host-opened worker session reaching its owner's board) and needed a write-once session field, a backfill from the first request and a bounded parent walk to hold up. The owner check is the boundary; untrusted input is judged at its door, which marks the runs it starts |
 | Match an own-resolver target by the caller's flow | Gives a different answer from the HTTP list, which resolves per resolver. Nothing set the flow field |
-| Fail closed for every session from before `kind` | Every existing conversation would reach nothing. Its first request says who made it; only a session with no request fails closed |
 | A lock that only the owning session writes | The workarounds this epic deletes exist because writes were forbidden ([concept doc](../../../docs/internal/design/scopes-and-sessions.md#why-writes-arent-locked)) |
 
 ## Analysis
@@ -216,5 +222,14 @@ These are inputs, not instructions.
 - **Amendment (Nov 28): a view reads another session through `at`.** The owner lifted the
   build's refusal of `at` in a view, for reads only; the entry [above](#views) records why and how
   its reads are heard.
+
+- **Amendment (Dec 1), owner decision: owner-only reach.** The machine rule refused a run in a
+  host-opened session (Shift Manager's Lab workers, FIX-2946's task sessions) its owner's other
+  sessions. The owner removed it: the owner check is the boundary, and untrusted input is judged
+  at its own door (tenet 8, #5943). `kind`, the session's recorded kind, its backfill and the
+  parent walk went with it. An audit of every machine principal found none carrying a person's
+  identity taken from untrusted input outside the webhook guard; it did find the follow-on runs
+  the delivery mark doesn't reach, which FIX-2686 now closes. The entry [above](#owner-only)
+  records the rule, the gateway's shared owner and the gap.
 
 **Open: none.**

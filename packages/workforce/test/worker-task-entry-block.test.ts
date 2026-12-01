@@ -3,7 +3,7 @@
  * itself rather than one message, as a coding worker does.
  *
  * The block is handed the task as the board packed it, plus the claim the
- * gate verified (`claim`: the ledger and partition the row was read from).
+ * gate verified (`claim`: the ledger and the session whose board the row was read from).
  * That claim is the server's: a task that carries a `claim` of its own in its
  * input never moves it. The conversation hears each ending once, through the
  * entry's own notice, the same as a `turn` entry's.
@@ -91,7 +91,7 @@ describe("workerTaskEntry with a block", () => {
           taskId,
           goal: "look at the repo",
           input: { claim: { collectionId: "someone-elses", partition: "theirs" } },
-          claim: { collectionId: "tasks", partition: filing, incarnationId }
+          claim: { collectionId: "tasks", session: conv, incarnationId }
         }
       ]);
       expect(await host.row("alice", filing, taskId)).toMatchObject({

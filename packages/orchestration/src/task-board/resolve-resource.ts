@@ -14,7 +14,6 @@ import {
   type TaskCollectionRef,
 } from "../tasks";
 import { hasFrozenLedgerAssignee } from "../tasks/collection/define-task-collection";
-import { resolveTaskPartition } from "../tasks/collection/partition";
 
 export async function resolveResourceTaskCollection<TInput = unknown, TOutput = unknown>(
   ctx: BlockContext,
@@ -37,13 +36,6 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
      */
     ledger: DefinedTaskCollection;
     /**
-     * The partition to read, when a dispatch names one: the receiving gate
-     * reads the row where the board claimed it, never where its own context
-     * would put it. Omitted, a partitioned ledger reads the partition its
-     * `partitionBy` names for the running context.
-     */
-    partition?: string;
-    /**
      * Another session whose board to read and write (`ctx.cap.<name>.at`):
      * the ledger is resolved through `ctx.resources.at({ session })`, so the
      * engine admits that session as it admits every reach. Omitted, the
@@ -63,18 +55,12 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
         `board.drain or list board.capability in \`uses\`.`
     );
   }
-  const partitionBy = opts.ledger.__taskCollection.partitionBy;
-  const partition =
-    opts.partition ??
-    (partitionBy === undefined
-      ? undefined
-      : await resolveTaskPartition(opts.collectionId, partitionBy, ctx));
   return getOrCreateTaskCollection<TInput, TOutput>({
     ctx,
     backing: "resource",
     collectionId: opts.collectionId,
     collection,
     immutableAssignee: hasFrozenLedgerAssignee(opts.ledger),
-    ...(partition !== undefined ? { partition } : {}),
+    ...(opts.session !== undefined ? { session: opts.session } : {}),
   });
 }

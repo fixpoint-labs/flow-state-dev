@@ -24,7 +24,7 @@ import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import { runForTest } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { defineSessionBoard, filingConversationBoard, workerConfigSchema, workerTaskEntry, type WorkerManifest } from "../src";
-import { boardAboveOf } from "../src/conversation-board/board-above";
+import { boardSessionFromBirthState } from "../src/conversation-board/birth-state-board";
 import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { messageLogOf } from "../src/messages/message-log";
 import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
@@ -42,7 +42,7 @@ const WORKERS = [
 /** `reportProgress` as a task session's turn is offered it: on the board above the session. */
 const reportProgress = createReportProgress({
   resolve: async (ctx: BlockContext) => {
-    const filing = boardAboveOf(ctx);
+    const filing = boardSessionFromBirthState(ctx);
     return filing === undefined ? undefined : conversationLedgerAt(ctx, filing);
   }
 });

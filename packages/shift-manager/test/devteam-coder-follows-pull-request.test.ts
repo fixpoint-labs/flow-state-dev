@@ -218,7 +218,7 @@ async function openFollowingLab(name: string): Promise<Lab> {
 
 type Entry = Record<string, any>;
 const storedUnder = async (lab: Lab, prefix: string) =>
-  Object.values(await lab.stored("user", prefix)) as Entry[];
+  Object.values(await lab.stored(prefix === "tasks/" ? "sessions" : "user", prefix)) as Entry[];
 
 /** Route "open a PR" to the coder, and wait for its task to hold on the pull request its run opened. */
 async function coderOpensPullRequest(lab: Lab) {

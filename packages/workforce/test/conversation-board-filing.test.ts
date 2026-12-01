@@ -9,7 +9,6 @@
  * read back from the store, never from the action's own say-so.
  */
 import { describe, expect, it } from "vitest";
-import { encodeUserSegment } from "@flow-state-dev/core/types";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 import { FILED_HOP, FILED_PROJECT } from "../src/conversation-board/board-entries";
@@ -376,13 +375,13 @@ describe("each conversation's board is its own", () => {
       await list(host, "alice", two);
       expect((await host.act("alice", two, "respond", { message: "anything new?" })).error).toBeUndefined();
       await host.settled();
-      const own = `tasks/${encodeUserSegment(await host.filingOf("alice", two))}/`;
+      // Its own board is its session's: every load of it is a session-scoped read, never another scope's.
       const loads = (await host.requestsOf(two))
         .flatMap((request) => (request as unknown as { items?: Array<{ resourceLoads?: unknown[] }> }).items ?? [])
-        .flatMap((item) => (item.resourceLoads ?? []) as Array<{ storageKey: string }>)
+        .flatMap((item) => (item.resourceLoads ?? []) as Array<{ storageKey: string; scope: string }>)
         .filter((load) => load.storageKey.startsWith("tasks"));
       expect(loads.length).toBeGreaterThan(0);
-      expect(loads.filter((load) => load.storageKey !== own)).toEqual([]);
+      expect(loads.filter((load) => load.scope !== "session" || load.storageKey !== "tasks/")).toEqual([]);
     } finally {
       await host.dispose();
     }
@@ -393,11 +392,13 @@ describe("each conversation's board is its own", () => {
     try {
       const conv = await host.conversation("alice", "pm", "talk-1");
       await record(host, "alice", conv, { goal: "before" });
-      await (await host.state.getRuntime()).stores.session.delete(conv);
+      // Deleted as the session route deletes one: the record, and its session's resources with it.
+      const stores = (await host.state.getRuntime()).stores;
+      await stores.session.delete(conv);
+      await stores.resourceState.deleteAll("session", conv);
       expect(await host.conversation("alice", "pm", "talk-1")).toBe(conv);
       expect(await list(host, "alice", conv)).toEqual([]);
-      // The old row stays in the store, unread.
-      expect((await host.rows("alice")).map((row) => row.goal)).toEqual(["before"]);
+      expect(await host.rows("alice")).toEqual([]);
     } finally {
       await host.dispose();
     }

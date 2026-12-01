@@ -108,6 +108,7 @@ export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
 export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
 export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
+export { checkoutGitDirs, type CheckoutGitDirsRequest } from "./checkout-git-dirs";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
 // FIX-2997: the host's commit of a turn a contained run could not make.
@@ -119,6 +120,7 @@ export {
   MAX_COUNTED_FILES,
   MAX_DIFF_FILES,
   MAX_PATCH_CHARS,
+  headInBase,
   mergedBaseOf,
   readRunChanges,
   readRunCommits,

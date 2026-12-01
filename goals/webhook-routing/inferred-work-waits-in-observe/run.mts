@@ -29,6 +29,7 @@ import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { REPO_ROOT, goalTmpDir, runGoal, workforceTree } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const ORG = "acme";
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -271,7 +272,7 @@ const quiet = async () => {
 };
 const boardTasks = async (userId: string) => {
   const runtime = await state.getRuntime();
-  return Object.entries(await runtime.stores.resourceState.getByPrefix("user", `${userId}:~org:${ORG}`, "tasks/")).map(([key, value]) => ({ ...(value as any).state, board: key.split("/")[1] }));
+  return sessionBoardRows<any>(runtime.stores as never, userId, ORG);
 };
 
 // ---- the run ----------------------------------------------------------------
@@ -316,7 +317,7 @@ await runGoal(async (failures, tell) => {
 
   // (a) The service flow files no task.
   const runtime = await state.getRuntime();
-  const serviceTasks = Object.keys(await runtime.stores.resourceState.getByPrefix("user", `service:github:~org:${ORG}`, "tasks/"));
+  const serviceTasks = await sessionBoardRows(runtime.stores as never, "service:github", ORG);
   if (serviceTasks.length > 0) failures.push(`a: ${serviceTasks.length} board task(s) in the service principal's cell`);
 
   // (b) observe: every inferred task holds a confirm and ran no attempt; the Inbox reconciles.

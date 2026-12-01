@@ -1,16 +1,15 @@
 // FIX-2942.
 /**
- * The principal's mechanisms: who a named reach admits once `kind` and
- * `resolvedBy` are set at the door and carried unchanged. Each describe is one
- * mechanism, with the case it admits and the cases it refuses.
+ * The principal's mechanisms: who a named reach admits once `resolvedBy` is
+ * set at the door and carried unchanged. Each describe is one mechanism, with
+ * the case it admits and the cases it refuses.
  *
  * Why these matter: each is a way a run could reach a session a browser can't
- * (an own-resolver flow on another resolver's word, a schedule's machine, a
- * session that lost its machine mark to a stale write, a session from before
- * kinds), or a way the one exact owner comparison could refuse an owner it
- * must not (a retry of a request id from before orgs). Sessions are born
- * through real hosts where the case is about a run; cases about records from
- * before a field plant those records as they were stored.
+ * (an own-resolver flow on another resolver's word, a schedule's run outside
+ * its owner), or a way the one exact owner comparison could refuse an owner it
+ * must not (a schedule's own owner, a retry of a request id from before orgs).
+ * Sessions are born through real hosts where the case is about a run; cases
+ * about records from before a field plant those records as they were stored.
  *
  * Every refusal is compared with the answer for an id nobody holds. The goal
  * check `goals/sessions-reach/one-principal/` runs the same mechanisms and
@@ -25,7 +24,6 @@ import {
   createFlowRegistry,
   defaultBodyUserIdPrincipalResolver,
   disposeFlowApiRouter,
-  runAction,
   type StoreRegistry
 } from "../../src";
 import { createInboundTransportHost, createInMemoryStores } from "../../src/host";
@@ -90,7 +88,6 @@ async function principalOf(stores: StoreRegistry, requestId: string): Promise<{ 
           userId: record.userId,
           orgId: record.orgId!,
           ...(record.tenantId != null ? { tenantId: record.tenantId } : {}),
-          kind: record.principalKind ?? "machine",
           ...(record.resolvedBy != null ? { resolvedBy: record.resolvedBy } : {})
         },
         sessionId: record.sessionId!
@@ -158,12 +155,8 @@ function scheduleHost() {
   return { fire, admit, stores };
 }
 
-/** Plant a session record as a store holds it; no `principalKind` unless given. */
-async function plantSession(
-  stores: StoreRegistry,
-  id: string,
-  fields: { userId?: string; orgId?: string; parentSessionId?: string; lineageId?: string; principalKind?: "person" | "machine"; flow?: string } = {}
-) {
+/** Plant a session record as a store holds it. */
+async function plantSession(stores: StoreRegistry, id: string, fields: { userId?: string; orgId?: string; flow?: string } = {}) {
   const now = Date.now();
   await stores.session.set(
     id,
@@ -177,43 +170,29 @@ async function plantSession(
       flowId: fields.flow ?? "notes",
       userId: fields.userId ?? "alice",
       orgId: fields.orgId ?? ORG,
-      journal: [],
-      ...(fields.parentSessionId !== undefined ? { parentSessionId: fields.parentSessionId } : {}),
-      ...(fields.lineageId !== undefined ? { lineageId: fields.lineageId } : {}),
-      ...(fields.principalKind !== undefined ? { principalKind: fields.principalKind } : {})
+      journal: []
     },
     "any"
   );
 }
 
-/** Plant a request record in `sessionId`, as stored by a release before `principalKind`. */
-async function plantRequest(
-  stores: StoreRegistry,
-  id: string,
-  sessionId: string,
-  fields: { source?: string; userId?: string; orgId?: string | null; at?: number; endedAt?: number } = {}
-) {
-  const at = fields.at ?? Date.now();
+/** Plant a completed request record in `sessionId`; `orgId: null` is one stored before organizations. */
+async function plantRequest(stores: StoreRegistry, id: string, sessionId: string, fields: { orgId?: string | null } = {}) {
+  const at = Date.now();
   const record = createInitialRequestRecord(
     {
       requestId: id,
       flowKind: "notes",
       flowId: "notes",
       actionName: "run",
-      userId: fields.userId ?? "alice",
+      userId: "alice",
       sessionId,
-      ...(fields.orgId === null ? {} : { orgId: fields.orgId ?? ORG }),
-      ...(fields.source !== undefined ? { source: fields.source } : {})
+      ...(fields.orgId === null ? {} : { orgId: fields.orgId ?? ORG })
     },
     at
   );
-  // `endedAt`: when its run wrote it last (its final status); by default never written again.
-  const endedAt = fields.endedAt ?? at;
-  await stores.request.set(id, { ...record, status: "completed", finalizedAtMs: Date.now(), completedAtMs: endedAt, updatedAt: endedAt }, "absent");
+  await stores.request.set(id, { ...record, status: "completed", finalizedAtMs: at, completedAtMs: at, updatedAt: at }, "absent");
 }
-
-/** A person's run in `sessionId`: what an HTTP turn in a session from before kinds carries. */
-const personIn = (sessionId: string) => ({ principal: { userId: "alice", orgId: ORG, kind: "person" } as Principal, sessionId });
 
 // ── the rows ────────────────────────────────────────────────────────────────
 
@@ -260,112 +239,26 @@ describe("a schedule naming a person", () => {
   it("reads an own-resolver target as missing: no resolver of the target's produced its principal", async () => {
     const env = scheduleHost();
     const first = await env.fire("carol");
-    await plantSession(env.stores, "carol-vault", { userId: "u_carol", flow: "vault", principalKind: "person" });
+    await plantSession(env.stores, "carol-vault", { userId: "u_carol", flow: "vault" });
     expect(await env.admit(first, "carol-vault")).toEqual(await env.admit(first, UNKNOWN));
   });
 
-  it("is a machine when it runs as the gateway, which reaches no other gateway session", async () => {
+  it("reads the gateway's sessions as missing: the gateway is another owner", async () => {
     const env = scheduleHost();
+    const first = await env.fire("carol");
     const fallback = await env.fire("fallback");
-    const explicit = await env.fire("explicit");
-    expect(fallback.principal.kind).toBe("machine");
-    expect(explicit.principal.kind).toBe("machine");
-    expect(await env.admit(fallback, explicit.sessionId)).toEqual(await env.admit(fallback, UNKNOWN));
-    expect(await env.admit(fallback, fallback.sessionId)).toBeDefined();
+    expect(await env.admit(first, fallback.sessionId)).toEqual(await env.admit(first, UNKNOWN));
   });
 });
 
-describe("sticky kind", () => {
-  it("keeps a machine's session a machine's against a stale whole-record write carrying person, and it still reaches nothing", async () => {
+describe("a schedule on the gateway", () => {
+  it("reaches another gateway schedule's session: one shared principal is one owner", async () => {
     const env = scheduleHost();
     const fallback = await env.fire("fallback");
     const explicit = await env.fire("explicit");
-    // A writer holding a snapshot in which the session was a person's writes it back whole.
-    const stored = await env.stores.session.get(fallback.sessionId);
-    await env.stores.session.set(fallback.sessionId, { ...stored!, principalKind: "person", version: stored!.version + 1 }, "any");
-    expect((await env.stores.session.get(fallback.sessionId))?.principalKind).toBe("machine");
-    // A later run in that session, started with no principal kind of its own (a wake), runs as the session's.
-    const woke = await runAction({
-      flow: polls,
-      actionName: "wake" as never,
-      input: {},
-      userId: fallback.principal.userId,
-      orgId: fallback.principal.orgId,
-      sessionId: fallback.sessionId,
-      source: "internal",
-      metadata: {},
-      stores: env.stores,
-      runtimeConfig: {}
-    });
-    const later = await principalOf(env.stores, woke.requestId!);
-    expect(later.principal.kind).toBe("machine");
-    expect(await env.admit(later, explicit.sessionId)).toEqual(await env.admit(later, UNKNOWN));
-  });
-});
-
-describe("backfill", () => {
-  it("reads a session from before kinds as its birth request's kind", async () => {
-    const stores = createInMemoryStores();
-    const registry = createFlowRegistry();
-    registry.register(notes);
-    const admit = (caller: { principal: Principal; sessionId: string }, target: string) =>
-      admitNamedSession({ stores, registry, hostResolver: defaultBodyUserIdPrincipalResolver, ...caller }, target);
-    await plantSession(stores, "target", { principalKind: "person" });
-    // Person: an HTTP start, and one from before `source` (read as `http`).
-    await plantSession(stores, "l-http", { lineageId: "lin_http" });
-    // The birth request is written just before the session and its run ends
-    // after it; a later turn's doesn't count, however soon it comes.
-    const born = (await stores.session.get("l-http"))!.createdAt;
-    await plantRequest(stores, "r-http-2", "l-http", { source: "internal", at: born + 5 });
-    await plantRequest(stores, "r-http", "l-http", { source: "http", at: born - 5, endedAt: born + 1_000 });
-    await plantSession(stores, "l-legacy");
-    await plantRequest(stores, "r-legacy", "l-legacy");
-    expect(await admit(personIn("l-http"), "target")).toBeDefined();
-    expect(await admit(personIn("l-legacy"), "target")).toBeDefined();
-    // A dispatched child the parent can be proven for, by the lineage it inherited.
-    await plantSession(stores, "l-child", { parentSessionId: "l-http", lineageId: "lin_http" });
-    await plantRequest(stores, "r-child", "l-child", { source: "internal" });
-    expect(await admit(personIn("l-child"), "target")).toBeDefined();
-  });
-
-  it("reads one with no readable request, or whose parent is missing, recreated or past the depth bound, as a machine's", async () => {
-    const stores = createInMemoryStores();
-    const registry = createFlowRegistry();
-    registry.register(notes);
-    const admit = (caller: { principal: Principal; sessionId: string }, target: string) =>
-      admitNamedSession({ stores, registry, hostResolver: defaultBodyUserIdPrincipalResolver, ...caller }, target);
-    await plantSession(stores, "target", { principalKind: "person" });
-    const unknown = await admit(personIn("l-none"), UNKNOWN);
-    expect(unknown).toBeUndefined();
-    // No readable request.
-    await plantSession(stores, "l-none");
-    expect(await admit(personIn("l-none"), "target")).toEqual(unknown);
-    // A machine's sources, and one no list names.
-    for (const source of ["scheduled", "webhook", "notification", "a-custom-transport"]) {
-      await plantSession(stores, `l-${source}`);
-      await plantRequest(stores, `r-${source}`, `l-${source}`, { source });
-      expect(await admit(personIn(`l-${source}`), "target")).toEqual(unknown);
-    }
-    // A parent recreated under its id: a person's again, but a new incarnation with a new lineage.
-    await plantSession(stores, "p-recreated", { lineageId: "lin_new" });
-    await plantRequest(stores, "r-p-recreated", "p-recreated", { source: "http" });
-    await plantSession(stores, "l-orphan", { parentSessionId: "p-recreated", lineageId: "lin_old" });
-    await plantRequest(stores, "r-orphan", "l-orphan", { source: "internal" });
-    expect(await admit(personIn("l-orphan"), "target")).toEqual(unknown);
-    // A parent that is gone.
-    await plantSession(stores, "l-lost", { parentSessionId: "p-gone", lineageId: "lin_gone" });
-    await plantRequest(stores, "r-lost", "l-lost", { source: "task" });
-    expect(await admit(personIn("l-lost"), "target")).toEqual(unknown);
-    // A chain past the depth bound, rooted at a person's session.
-    await plantSession(stores, "deep-0", { lineageId: "lin_deep" });
-    await plantRequest(stores, "r-deep-0", "deep-0", { source: "http" });
-    for (let i = 1; i <= 33; i += 1) {
-      await plantSession(stores, `deep-${i}`, { parentSessionId: `deep-${i - 1}`, lineageId: "lin_deep" });
-      await plantRequest(stores, `r-deep-${i}`, `deep-${i}`, { source: "internal" });
-    }
-    expect(await admit(personIn("deep-33"), "target")).toEqual(unknown);
-    // The same chain within the bound is a person's.
-    expect(await admit(personIn("deep-31"), "target")).toBeDefined();
+    expect(fallback.principal.userId).toBe(GATEWAY.userId);
+    expect((await env.admit(fallback, explicit.sessionId))?.userId).toBe(GATEWAY.userId);
+    expect(await env.admit(fallback, UNKNOWN)).toBeUndefined();
   });
 });
 

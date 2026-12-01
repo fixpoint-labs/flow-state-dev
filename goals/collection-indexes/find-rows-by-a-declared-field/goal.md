@@ -1,7 +1,7 @@
 # collection-indexes › it finds rows by a declared field
 
 **Issue:** FIX-2532
-**Outcome:** A flow finds a collection's rows by a declared field and gets the same rows on every store. On SQLite and Postgres it reads an index kept in step with the rows, including rows written before the index existed. Here the collection is a task ledger kept per partition, looked up by task id across partitions (`findTaskPartitions`, which is `findBy` on the ledger's `byTaskId`).
+**Outcome:** A flow finds a collection's rows by a declared field and gets the same rows on every store. On SQLite and Postgres it reads an index kept in step with the rows, including rows written before the index existed. Here the collection is a user-scoped collection of task rows kept per partition, looked up by task id across partitions (`findBy` on its declared `byTaskId`). It was a partitioned task ledger until task boards moved to session scope.
 **Input:** `fixtures/default.json`: ledger rows and old `__ids` markers seeded straight into the store (one marker names a partition that holds no row), then tasks filed through the flow in three partitions, one id in two of them, plus ids nobody filed. Held-out: `GOAL_FIXTURE=alternate.json` (different ids, four partitions, a duplicate legacy id, partition names that need encoding) must pass too, and so must any other fixture of the same shape.
 **Signal:**
 - **(a)** after filing, every lookup returns exactly the fixture's partitions for the id, duplicates included and the ghost marker's partition excluded, and memory, SQLite and Postgres return the same sets (`a:<store>:<id>`, `a:same-everywhere`).

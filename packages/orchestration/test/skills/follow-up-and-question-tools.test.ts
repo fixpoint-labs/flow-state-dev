@@ -54,7 +54,7 @@ async function claimAsGate(ref: TaskCollectionRef, id: string, base: object, req
 async function ranAndCompleted(ref: TaskCollectionRef, id: string) {
   await ref.createTask({ id, goal: `do ${id}`, assignee: "researcher" });
   const claimed = (await ref.claim("w", { eligibility: (t) => t.id === id }))!;
-  const ticket = ticketForClaim(ref.collectionId, claimed, ref.partition);
+  const ticket = ticketForClaim(ref.collectionId, claimed, ref.session);
   await ref.linkRun(id, { sessionId: "s-root", requestId: "r-root", attempt: claimed.attempts }, { claim: ticket });
   await ref.complete(id, "done", { claim: ticket });
 }

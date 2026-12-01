@@ -512,6 +512,8 @@ export function createPostgresResourceStateStore(executor: QueryExecutor): Resou
       const range = keyPrefixRange(query.keyPrefix, values.length + 1);
       where.push(range.sql.replaceAll("resource_key", "rs.resource_key"));
       values.push(...range.values);
+      // One session of the owner's: the same join, narrowed by the primary key.
+      if (query.session !== undefined) where.push(`s.id = ${param(query.session)}`);
       if (query.key !== undefined) where.push(`rs.resource_key = ${param(query.key)}`);
       const { index, after } = query;
       let builtColumn = "";
