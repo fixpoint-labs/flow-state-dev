@@ -131,4 +131,14 @@ describe("full is the review read at length; compact is a card", () => {
     render(<RunReportView report={long} />);
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
+
+  it("compact folds What changed past five lines", async () => {
+    const lines = (n: number) => ({ ...REPORT, changed: Array.from({ length: n }, (_, i) => `- part ${i + 1}`).join("\n") });
+    const five = render(<RunReportView report={lines(5)} density="compact" />);
+    await waitFor(() => expect(five.container.textContent).toContain("part 5"));
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    five.unmount();
+    render(<RunReportView report={lines(6)} density="compact" />);
+    expect(await screen.findByRole("button", { name: "Show more" })).toBeTruthy();
+  });
 });

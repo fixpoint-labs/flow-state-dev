@@ -2,9 +2,10 @@
  * What a task waits on you for, as a card in the conversation: the whole
  * question, Markdown drawn compact, or for a run's review what you need to
  * decide on, read from the run's review stop by harness-manager's
- * `reviewDetail`, never from the hold's prompt: a headline, the run's report,
- * compact, the files it changed with their lines, the pull request the work is
- * on with its state, and the original request folded to one line. A question
+ * `reviewDetail`, never from the hold's prompt, as a receipt: a headline, the
+ * pull request the work is on with its state, the run's summary, What changed
+ * folded past five lines, and the checks as one count line. Worth knowing, the
+ * files and the original request stay in the popup's review. A question
  * takes a reply. A review's words go back as Request changes, folded until you
  * open it so an empty box never leads the card; Open review opens the task's
  * popup, where its verdict, checks and ways to land are; and when nothing is
@@ -15,7 +16,7 @@
  * from here, the popup or Inbox clears it everywhere. Answered here, it keeps
  * one line saying what you answered.
  */
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { latestReviewStop, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
@@ -26,14 +27,11 @@ import { REVIEW_HEADLINE } from "../lib/task";
 import { ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { RunChanges } from "./flow-state/run-changes";
-import { CompactReport, Fold, landHint, reviewChoices } from "./TaskReview";
+import { ReportChanged, ReportChecks, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
+import { checkCounts, CompactReport, Fold, landHint, reviewChoices } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
 const REVIEW_STOPS = ["suspension"];
-
-/** Up to this many changed files are listed open on the card; more fold behind their count. */
-const FILES_OPEN = 3;
 
 /** A button on the card. */
 const BUTTON =
@@ -109,8 +107,8 @@ export function WaitingCard({
 }
 
 /**
- * A review on the card: the headline, then from the run's latest review stop its report, compact, the
- * files it changed, the pull request the work is on and the original request, folded; then the answers
+ * A review on the card: the headline, then from the run's latest review stop its receipt
+ * ({@link ReviewAtAGlance}); then the answers
  * ({@link ReviewAnswers}). A hold whose run has no review to read shows its prompt, whole. The card
  * follows only its run's stops, not its whole feed (the popup's `useTaskWork`).
  */
@@ -152,35 +150,51 @@ function NeedsYouReview({
   );
 }
 
-/** What to look at on a review, in the order you read it: what the run did, its files, its pull request, then the original request, folded. */
+/**
+ * A review as a receipt: the pull request the work is on with its state, the run's summary, What changed
+ * (compact, folded past five lines) and the checks as one count line that opens to their lines. Worth
+ * knowing, the files and the original request are the popup's, behind Open review.
+ */
 function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
   const pr = review.pullRequest ?? review.openPullRequest ?? null;
   const state = review.pullRequest?.state ?? null;
+  const report = review.report ?? null;
   return (
     <>
-      <CompactReport report={review.report} checks={review.checks} answer={review.answer} />
-      {review.files != null || review.fileCount != null ? (
-        <RunChanges
-          files={review.files ?? null}
-          {...(review.fileCount != null ? { fileCount: review.fileCount } : {})}
-          {...(review.added != null ? { added: review.added } : {})}
-          {...(review.removed != null ? { removed: review.removed } : {})}
-          defaultOpen={review.files != null && review.files.length <= FILES_OPEN}
-          className="border-border bg-card"
-        />
-      ) : null}
       {pr === null ? null : (
         <a href={pr.url} target="_blank" rel="noreferrer" data-review-pull-request className="inline-flex w-fit items-center gap-0.5 text-sm font-medium text-brand underline-offset-2 hover:underline">
           {`PR #${pr.number}${state === null ? "" : ` · ${state}`}`}
           <ArrowUpRightIcon aria-hidden className="size-3" />
         </a>
       )}
-      {review.goal ? (
-        <Fold data-review-goal label="Original request">
-          <MarkdownText compact text={review.goal} />
-        </Fold>
-      ) : null}
+      <div data-review-receipt className="flex min-w-0 flex-col gap-3 text-base [overflow-wrap:anywhere]">
+        {report === null ? <CompactReport report={null} answer={review.answer} /> : null}
+        {report?.lead ? <ReportLead text={report.lead} /> : null}
+        {report?.changed ? <ReportChanged text={report.changed} density="compact" /> : null}
+        <ChecksCount lines={reportCheckLines(report, review.checks)} />
+      </div>
     </>
+  );
+}
+
+/** The checks as one folded line, "Checks: 1 failed · 4 passed", a failure in its colour; open, each check's line. */
+function ChecksCount({ lines }: { lines: readonly ReportCheckLine[] }) {
+  if (lines.length === 0) return null;
+  const label = (
+    <span>
+      Checks:{" "}
+      {checkCounts(lines).map(([state, part], i) => (
+        <Fragment key={state}>
+          {i === 0 ? null : " · "}
+          <span {...(state === "failed" ? { "data-checks-failed": true, className: "font-semibold text-destructive" } : {})}>{part}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+  return (
+    <Fold data-review-checks label={label}>
+      <ReportChecks lines={lines} density="compact" />
+    </Fold>
   );
 }
 

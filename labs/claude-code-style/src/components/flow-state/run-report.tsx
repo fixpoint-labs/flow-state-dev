@@ -134,7 +134,7 @@ export function ReportLead({ text }: { text: string }) {
 }
 
 /** Source lines past which a compact What changed folds behind Show more. */
-const CHANGED_LINES = 6;
+const CHANGED_LINES = 5;
 
 /** What changed. Compact, past {@link CHANGED_LINES} lines it folds, faded, behind Show more. */
 export function ReportChanged({ text, density = "full" }: { text: string; density?: RunReportDensity }) {
@@ -143,7 +143,7 @@ export function ReportChanged({ text, density = "full" }: { text: string; densit
   const folded = long && !more;
   return (
     <ReportSection label="What changed" part="changed" density={density}>
-      <div data-folded={folded || undefined} className={cn("min-w-0", folded && "max-h-36 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]")}>
+      <div data-folded={folded || undefined} className={cn("min-w-0", folded && "max-h-30 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]")}>
         <MarkdownText compact text={text} />
       </div>
       {long ? (
