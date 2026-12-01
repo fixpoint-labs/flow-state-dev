@@ -8,14 +8,17 @@ import { CheckIcon, MinusIcon } from "lucide-react";
 import { MarkdownText } from "./message-response";
 import { RunChanges, type RunChangesFile, type RunChangesPatch } from "./run-changes";
 import { RunChecks, type RunCheck } from "./run-checks";
+import { RunReportView, type RunReport } from "./run-report";
 
 /**
  * A review waiting on the user: **Accept** or **Ask for changes**. For a
  * coding run's review (harness-manager's `reviewChanges`) it shows what was
- * asked (the task's goal), the run's own summary, the commits the run made on
+ * asked (the task's goal), the run's report (`RunReportView`, compact, its
+ * Checks holding the project's checks too) or, with no report, its own summary
+ * and the project's checks (`RunChecks`), the commits the run made on
  * its branch (this round's apart from earlier ones), its pull requests, the
  * files it changed (`RunChanges`, each opening its patch through `loadPatch`
- * when the app can read one), the project's checks (`RunChecks`) and the
+ * when the app can read one) and the
  * judge's verdict with its whole reason; for any other
  * review it shows the stop's prompt, which holds the work under review.
  *
@@ -62,6 +65,8 @@ export interface ReviewDetail {
   goal?: string | null;
   /** The run's own summary of what it did and why (its final message), in Markdown. `null` or absent when it gave none. */
   answer?: string | null;
+  /** {@link answer} read as the run's report (harness-manager's `runReport`); `null` or absent when it has none. Drawn in place of the answer, with the checks in it. */
+  report?: RunReport | null;
   /** Where the work is up for review: the task's pull requests. Absent reads as none. */
   pullRequests?: Array<{ number: number; url: string }>;
   /** The pull request already open from the branch, which a `pull-request` accept puts the work on instead of opening one; `null` or absent when none is. */
@@ -287,7 +292,7 @@ export function ReviewHold({
       data-review-hold
       className="my-1.5 min-w-0 rounded-lg border border-success bg-success/10 px-3 py-2 text-sm [overflow-wrap:anywhere]"
     >
-      <div className="font-semibold">Ready for review</div>
+      <div className="text-base font-semibold">Ready for review</div>
       <LandFailure failed={failed} />
       {(review?.landAttempts?.length ?? 0) > 1 ? (
         <ol data-land-attempts className="mt-1 list-decimal pl-4 text-xs text-muted-foreground">
@@ -306,10 +311,12 @@ export function ReviewHold({
               <MarkdownText text={review.goal} className="text-muted-foreground" />
             </div>
           ) : null}
-          {review.answer ? (
-            <div className="mt-1 max-h-48 overflow-y-auto text-xs" data-review-answer>
-              <span className="font-semibold">The run's summary</span>
-              <MarkdownText text={review.answer} />
+          {review.report ? (
+            <RunReportView report={review.report} checks={review.checks ?? null} density="compact" className="mt-1.5" />
+          ) : review.answer ? (
+            <div className="mt-1 max-h-64 overflow-y-auto" data-review-answer>
+              <span className="text-xs font-semibold">The run's summary</span>
+              <MarkdownText compact text={review.answer} />
             </div>
           ) : null}
           <div className="mt-1 flex min-w-0 flex-wrap gap-x-1 text-xs">
@@ -354,7 +361,8 @@ export function ReviewHold({
             className="mt-1.5 bg-background"
           />
           {children}
-          <RunChecks checks={review.checks ?? null} className="mt-1.5" />
+          {/* One check drawing per card: with a report, its Checks hold the recorded ones. */}
+          {review.report ? null : <RunChecks checks={review.checks ?? null} className="mt-1.5" />}
           <div className="mt-1.5 text-xs" data-review-judge>
             <span className="font-semibold">{judgeLine(review)}</span>
             {review.judge && review.judge.reason !== "" ? (
