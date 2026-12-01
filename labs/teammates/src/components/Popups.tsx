@@ -35,7 +35,7 @@ import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
-import { CompactReport, Fold, ReviewBody, ReviewFooter, RunMeta, SteerCompose } from "./TaskReview";
+import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
 import { teammatesRenderers } from "./lines";
@@ -448,7 +448,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       {task && review ? (
         <>
           <ReviewLead key={hold?.id}>
-            <ReviewBody review={review} onDraft={setWords} filesOpen={changesOpen} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
+            <ReviewBody review={review} onDraft={(request) => setWords(appendRequest(words, request))} filesOpen={changesOpen} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
           </ReviewLead>
           <Fold data-run-steps label="How it got there">
             <div className="flex flex-col gap-3">{feed}</div>

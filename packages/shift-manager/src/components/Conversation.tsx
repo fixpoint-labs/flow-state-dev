@@ -259,7 +259,7 @@ export function Conversation({
         ) : (
           <FlowProvider renderers={shiftManagerRenderers}>
             <LineContext.Provider value={lineActions}>
-              <SessionScope sessionId={sessionId} flow={worker.kind} items={read.items}>
+              <SessionScope sessionId={sessionId} items={read.items}>
                 <LoadEarlierButton load={read.loadEarlier} testId={`${testId}-load-earlier`} />
                 <ol className="flex flex-col gap-2.5" data-testid={`${testId}-items`}>
                   {shown.map((line) => {

@@ -39,6 +39,7 @@ Skipped: B-09 is kept in the sitemap, and the page was already at `railway.md`.
 - After revise round 3, page sha256 04901962a47d: exit 1. Failed: node scripts/check-docs-page.mjs docs/contributing/docs-revamp/pages/build/deploy/railway.md.
 - After the loop (review): Pass 4 banned word: the 503 row reads 'the stores are opening', without 'still'. The old-site deployment link points at Choose where to deploy (../deploy.md). 562 words. Page sha256 a01068c641b2: the page check exits 0 and the brand lint has 0 findings.
 - After the loop (review): drift fix: `serve(flowState)` now refuses a network bind like `fsdev serve`, overridden by `allowUnauthenticated: true` (packages/node/src/serve.ts:192-196). The `503` health row now holds only with the check overridden: with it on, the stores open before the port listens, so connections are refused until then (packages/node/src/bind-guard.ts:67-72). 577 words. Page sha256 b436cbd98284.
+- After the Node 24 pin edit (PR #5998), page sha256 e91b69d4b8c0: exit 0. `node scripts/check-docs-page.mjs apps/docs/docs/build/deploy/railway.md` reports 778 words against the recipe budget of 800; banned words, code titles, fences, em-dashes and table rows raised no failure.
 
 ## 5 · Fact check
 
@@ -53,6 +54,7 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Reference row 10: Row 10: filesystem store rootDir (default shown `.flow-state-data`). Untrue: `rootDir` is a required option with no default. `.flow-state-data` is only the value the page's example passes. (/home/user/flow-state-dev/packages/engine/src/stores/index.ts:136-138) The row is recorded corrected.
 - Re-run after the review edit: no new claim; the 503 row's meaning is unchanged (fact sheet section 2, SERVE:178-182), and the link target is B-07 in the sitemap.
 - Re-run after the review edit: network binds await the guard, which resolves the router and opens the stores, before listening (packages/node/src/bind-guard.ts:67-72, :86); loopback and the override bind at once and answer `/healthz` 503 until init (packages/node/src/serve.ts:182-184); `fsdev serve` passes `allowUnauthenticated` through to `serve()` (packages/fsdev/src/commands/serve.ts:107-109).
+- Re-run after the Node 24 pin edit: the new claims about `.node-version`, Railpack's default Node, `RAILPACK_NODE_VERSION`, `RAILPACK_BUILD_APT_PACKAGES`, the Node 22 prebuilt and the Node 24 compile are about Railway's builder and the `better-sqlite3` release, not this repo, so they are not checkable against the code. The repo side holds: `@flow-state-dev/store-sqlite` depends on `better-sqlite3` `^11.0.0` (packages/store-sqlite/package.json:67); `fsdev serve` has `--allow-unauthenticated` (packages/fsdev/src/commands/serve.ts:45); `serve()` documents `/healthz` as 200 once ready, 503 before (packages/node/src/serve.ts:59).
 
 ## 6 · Depth pass
 
