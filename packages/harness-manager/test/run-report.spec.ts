@@ -51,17 +51,76 @@ describe("runReport", () => {
     expect(runReport("```md\n## Checks\n- passed: x\n```")).toBeNull();
   });
 
-  it("takes the prose before the first heading as What changed when that section is missing", () => {
+  // FIX-3019.
+  it("reads the prose before the report as its lead, never as What changed", () => {
+    // A lead that joined What changed drew the run's opening sentence under the wrong label.
+    expect(runReport(REPORT)!.lead).toBe("I added the day dividers.");
     const report = runReport("Renamed the flag.\n\n## Checks\n- passed: pnpm test")!;
-    expect(report.changed).toBe("Renamed the flag.");
+    expect(report.lead).toBe("Renamed the flag.");
+    expect(report.changed).toBeNull();
     expect(report.checks).toEqual([{ status: "passed", text: "pnpm test" }]);
     expect(report.notes).toEqual([]);
+    expect(runReport("## What changed\nIt.")!.lead).toBeNull();
   });
 
   it("keeps a sub-heading inside What changed, and stops a section at a heading it doesn't know", () => {
     const report = runReport("## What changed\nTwo parts.\n### Server\nA route.\n## Checks\n- passed: tests\n## Something else\n- not a check")!;
     expect(report.changed).toBe("Two parts.\n### Server\nA route.");
     expect(report.checks).toEqual([{ status: "passed", text: "tests" }]);
+  });
+
+  // FIX-3019.
+  it("keeps every other section, in order, so a card drawing the report drops nothing", () => {
+    const report = runReport(
+      [
+        "Done.",
+        "### Context",
+        "It was flaky.",
+        "## What changed",
+        "A fix.",
+        "## Checks",
+        "- passed: tests",
+        "### Unit",
+        "- passed: unit",
+        "## Worth knowing",
+        "- A note.",
+        "## Next steps",
+        "- Ship it.",
+        "### Later",
+        "- Remove the shim.",
+        "# Appendix",
+        "```md",
+        "## Checks",
+        "```",
+      ].join("\n"),
+    )!;
+    // A sub-heading stays in the lead, What changed or another section; one in Checks opens a section, since Checks holds lines only.
+    expect(report.lead).toBe("Done.\n### Context\nIt was flaky.");
+    expect(report.changed).toBe("A fix.");
+    expect(report.checks).toEqual([{ status: "passed", text: "tests" }]);
+    expect(report.notes).toEqual(["A note."]);
+    expect(report.extra).toEqual([
+      { heading: "Unit", text: "- passed: unit" },
+      { heading: "Next steps", text: "- Ship it.\n### Later\n- Remove the shim." },
+      // A heading inside a code block is the section's text.
+      { heading: "Appendix", text: "```md\n## Checks\n```" },
+    ]);
+    expect(runReport(REPORT)!.extra).toEqual([]);
+  });
+
+  // FIX-3019.
+  it("reads the report's sections in any order, and stops at a section of another name between them", () => {
+    // Checks before What changed is still the report's: a card must not lose its checks.
+    const report = runReport("Done.\n\n## Checks\n- passed: pnpm test\n\n## What changed\nRenamed.\n\n## Worth knowing\n- A note.")!;
+    expect(report).toMatchObject({ lead: "Done.", changed: "Renamed.", checks: [{ status: "passed", text: "pnpm test" }], notes: ["A note."], extra: [] });
+    // A plan's Checks, then another section, then the report: the plan's is not the report's.
+    const planned = runReport("## Checks\n- not done: plan\n\n## Approach\nSmall steps.\n\n## What changed\nRenamed.\n\n## Worth knowing\n- A note.")!;
+    expect(planned.checks).toEqual([]);
+    expect(planned.extra.map((section) => section.heading)).toEqual(["Checks", "Approach"]);
+  });
+
+  it("is still no report for an answer with other sections but none of the brief's", () => {
+    expect(runReport("## Summary\nDone.\n## Next steps\n- Ship it.")).toBeNull();
   });
 
   it("reads the headings the brief asks for, so the two can't drift apart", () => {

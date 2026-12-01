@@ -1,7 +1,8 @@
 // FIX-2725.
 /**
  * Where an accepted coding run's work went, as its output's `landed` records
- * it: a pull request opened, or a merge into the user's checkout. One reader
+ * it: a pull request opened, a merge into the user's checkout, or the base the
+ * run's commits reached while its review waited. One reader
  * and one schema, shared by the coding board view and any screen that reads a
  * task's output.
  */
@@ -20,6 +21,9 @@ export const landedWorkSchema = z.union([
     state: z.enum(["merged", "closed"]).optional(),
   }),
   z.object({ kind: z.literal("merge"), branch: z.string(), commit: z.string(), checkout: z.string(), from: z.string() }),
+  // FIX-3022.
+  /** The run's commits were on its base already: `commit` is the run's head. */
+  z.object({ kind: z.literal("in-base"), base: z.string(), commit: z.string() }),
 ]);
 
 /** Where an accepted run's work went. */
@@ -32,6 +36,7 @@ export function landedOf(value: unknown): LandedWork | undefined {
   // Only the shape's fields, never extra keys a run wrote beside them.
   const landed = parsed.data;
   if (landed.kind === "merge") return { kind: "merge", branch: landed.branch, commit: landed.commit, checkout: landed.checkout, from: landed.from };
+  if (landed.kind === "in-base") return { kind: "in-base", base: landed.base, commit: landed.commit };
   return {
     kind: "pull-request",
     url: landed.url,

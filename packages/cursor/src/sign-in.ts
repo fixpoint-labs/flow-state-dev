@@ -17,18 +17,22 @@ import { readInstalledCursorSdkVersion } from "./cursor-client";
 import { TESTED_CURSOR_SDK } from "./types";
 
 /** The sign-in `cursorSignIn` found. */
-export type CursorSignIn = { readonly status: "key" | "login" } | { readonly status: "none"; readonly reason: string };
+export type CursorSignIn =
+  | { readonly status: "key" }
+  /** A stored login, with the email it is for when the SDK reports one. */
+  | { readonly status: "login"; readonly email?: string }
+  | { readonly status: "none"; readonly reason: string };
 
 /** Cursor's sign-in over `env`. See the file header for where each answer comes from. */
 export async function cursorSignIn(env: Readonly<Record<string, string>>): Promise<CursorSignIn> {
   if ((env.CURSOR_API_KEY ?? "") !== "") return { status: "key" };
   // Loaded only here, so a host without the SDK never loads it.
   const { Cursor } = (await import("@cursor/sdk")) as unknown as {
-    Cursor: { auth: { status(): Promise<{ status: string }> } };
+    Cursor: { auth: { status(): Promise<{ status: string; email?: string }> } };
   };
   const status = await Cursor.auth.status();
   return status.status === "logged-in"
-    ? { status: "login" }
+    ? { status: "login", ...(typeof status.email === "string" && status.email !== "" ? { email: status.email } : {}) }
     : { status: "none", reason: "no CURSOR_API_KEY in the run's environment and no stored login" };
 }
 
@@ -71,5 +75,7 @@ export async function checkCursorReadiness(
       remedy: "Install @cursor/sdk",
     };
   }
-  return signIn.status === "none" ? { ready: false, reason: `Cursor has no sign-in: ${signIn.reason}`, remedy: CURSOR_SIGN_IN_REMEDY } : { ready: true };
+  if (signIn.status === "none") return { ready: false, reason: `Cursor has no sign-in: ${signIn.reason}`, remedy: CURSOR_SIGN_IN_REMEDY };
+  if (signIn.status === "key") return { ready: true, credential: "api-key" };
+  return { ready: true, credential: "login", ...(signIn.email === undefined ? {} : { account: signIn.email }) };
 }

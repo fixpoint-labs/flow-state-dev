@@ -34,6 +34,7 @@ export function codingBoardTask(patch: Partial<CodingBoardTask> = {}): CodingBoa
     pullRequests: [],
     runFlow: null,
     detail: null,
+    report: null,
     ...patch,
   };
   const seen = taskView({ ...task, board: "s1" }, task.asks);

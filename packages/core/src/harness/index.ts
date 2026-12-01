@@ -35,6 +35,7 @@ export type {
   HarnessAccess,
   HarnessActivityHook,
   HarnessBilling,
+  HarnessCredential,
   HarnessEventHook,
   Harness,
   HarnessBlock,

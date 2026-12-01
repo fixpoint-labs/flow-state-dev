@@ -9,6 +9,13 @@
  * answer, so a review card can draw a check as a check and a note as a note.
  * The brief and the reader live together so the headings can't drift apart.
  *
+ * The reader is tolerant of what a run writes around the report: prose
+ * before it is the report's `lead`, and any other section (a "Next steps")
+ * is kept in order as `extra`, so a card drawing the report drops nothing.
+ * {@link keepReport} cuts a long message so that its report survives; the
+ * cut and the reader find the report through one scanner, so they agree on
+ * which report counts.
+ *
  * A report is still Markdown a person can read whole: an app that draws the
  * answer as it is loses nothing. Browser-safe: it imports nothing.
  */
@@ -47,15 +54,32 @@ export interface RunReportCheck {
 
 /** A run's report, read from its answer. */
 export interface RunReport {
+  /**
+   * The prose before the answer's first section, in Markdown, as written;
+   * `null` when there is none. On an answer {@link keepReport} cut, it ends
+   * with the line saying the middle was left out, so a card that draws it
+   * shows the lead is not whole.
+   */
+  lead: string | null;
   /** What changed, in Markdown; `null` when the answer has no such section. */
   changed: string | null;
   /** Each check line, in order. */
   checks: RunReportCheck[];
   /** Each "worth knowing" line, in Markdown. */
   notes: string[];
+  /** Every other section the answer has, such as "Next steps", in order: its heading and its Markdown. */
+  extra: RunReportSection[];
 }
 
-const HEADING = /^#{1,4}\s+(.+?)\s*#*\s*$/;
+/** A section of a run's answer outside the report's three: its heading's words and what it says. */
+export interface RunReportSection {
+  heading: string;
+  /** Its text in Markdown; empty when the heading stood alone. */
+  text: string;
+}
+
+const HEADING = /^(#{1,4})\s+(.+?)\s*#*\s*$/;
+const FENCE = /^\s*(```|~~~)/;
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 
 type Section = keyof typeof RUN_REPORT_HEADINGS;
@@ -102,39 +126,132 @@ function checkOf(item: string): RunReportCheck {
   return { status: null, text: item };
 }
 
+/** One line of a message as the reader sees it: where it starts, the heading it is, and whether a code block is open after it. */
+interface ReportLine {
+  text: string;
+  /** Its offset in the message. */
+  at: number;
+  /** The heading it is, outside a code block; `section` is the report section it names, if any. */
+  heading: { level: number; words: string; section: Section | null } | null;
+  /** A code block is open after this line. */
+  fenced: boolean;
+}
+
+/** A message's lines, with the one code-block toggle every reader here shares. */
+function reportLines(message: string): ReportLine[] {
+  const lines: ReportLine[] = [];
+  let fence = false;
+  let at = 0;
+  for (const text of message.split("\n")) {
+    if (FENCE.test(text)) fence = !fence;
+    const heading = fence ? null : HEADING.exec(text);
+    lines.push({ text, at, heading: heading ? { level: heading[1]!.length, words: heading[2]!, section: sectionOf(heading[2]!) } : null, fenced: fence });
+    at += text.length + 1;
+  }
+  return lines;
+}
+
 /**
- * A run's answer read as its report: the sections under the brief's headings.
- * `null` when the answer has none of them, so a caller shows the answer whole.
- * Text before the first heading counts toward What changed when that section
- * is missing, so a report that only opens with prose still reads.
+ * Where the report starts among `lines`, as an offset; `-1` when there is
+ * none. The report is the brief's sections at the message's end, in any
+ * order: walking back from the end, each section once, while they stay
+ * together (only text and sub-headings between them). A repeated section, or
+ * a `#`/`##` heading of another name between two of them, ends the walk, so a
+ * section named earlier in the message (a plan's "Checks") is not the report.
+ */
+function startOf(lines: readonly ReportLine[]): number {
+  const seen = new Set<Section>();
+  let start = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const heading = lines[i]!.heading;
+    if (heading === null) continue;
+    if (heading.section === null) {
+      if (start >= 0 && heading.level <= 2) break;
+      continue;
+    }
+    if (seen.has(heading.section)) break;
+    seen.add(heading.section);
+    start = lines[i]!.at;
+  }
+  return start;
+}
+
+// FIX-3019.
+/** What joins the head of a long message to its report, where the middle was left out. */
+const OMITTED = "\n\n*(The middle of this message was left out to fit.)*\n\n";
+
+/**
+ * A message cut to `max` characters so that its report survives: whole up to
+ * `max`. A longer one keeps its report (the brief's sections at its end) whole when it
+ * fits, and as much of the head as fits before it, in whole lines and outside
+ * a code block, joined by one line saying the middle was left out. A message
+ * with no report keeps its head; a report too long on its own keeps its start.
+ * Never longer than `max`.
+ */
+export function keepReport(message: string, max: number): string {
+  if (message.length <= max) return message;
+  const lines = reportLines(message);
+  const at = startOf(lines);
+  if (at <= 0) return message.slice(0, max);
+  const report = message.slice(at);
+  const space = max - report.length - OMITTED.length;
+  if (space <= 0) return report.slice(0, max);
+  let end = 0;
+  for (const line of lines) {
+    const lineEnd = line.at + line.text.length;
+    if (lineEnd > space) break;
+    if (!line.fenced) end = lineEnd;
+  }
+  return `${message.slice(0, end).trimEnd()}${OMITTED}${report}`;
+}
+
+/**
+ * A run's answer read as its report: the sections under the brief's headings
+ * at its end (the same report {@link keepReport} keeps), the prose
+ * before everything (`lead`) and any other section (`extra`), a section the
+ * brief names that comes before the report included. `null` when the answer
+ * has none of the brief's headings, so a caller shows the answer whole. A
+ * sub-heading (`###` and deeper) stays part of the lead, What changed or
+ * another section it sits in; any other heading opens a section of its own.
  */
 export function runReport(answer: string | null | undefined): RunReport | null {
   if (answer == null) return null;
+  const lines = reportLines(answer);
+  const start = startOf(lines);
+  if (start < 0) return null;
   const sections: Partial<Record<Section, string[]>> = {};
-  const before: string[] = [];
-  let current: string[] | null = before;
-  let found = false;
-  let fence = false;
-  for (const line of answer.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    const heading = fence ? null : HEADING.exec(line);
+  const lead: string[] = [];
+  const extra: Array<{ heading: string; lines: string[] }> = [];
+  let current = lead;
+  // Whether a sub-heading stays in the open section: not in Checks or Worth knowing, which hold lines only.
+  let keepsSub = true;
+  for (const { text: line, at, heading } of lines) {
     if (heading) {
-      const section = sectionOf(heading[1]!);
+      const section = at >= start ? heading.section : null;
       if (section !== null) {
-        found = true;
         current = sections[section] = [];
+        keepsSub = section === "changed";
         continue;
       }
-      // Another heading inside What changed stays part of it; elsewhere it ends the section.
-      if (current !== sections.changed && current !== before) current = null;
+      if (!(keepsSub && heading.level >= 3)) {
+        const open = { heading: heading.words, lines: [] as string[] };
+        extra.push(open);
+        current = open.lines;
+        keepsSub = true;
+        continue;
+      }
     }
-    current?.push(line);
+    current.push(line);
   }
-  if (!found) return null;
-  const changed = (sections.changed ?? before).join("\n").trim();
+  const text = (part: readonly string[] | undefined) => {
+    const joined = (part ?? []).join("\n").trim();
+    return joined === "" ? null : joined;
+  };
   return {
-    changed: changed === "" ? null : changed,
+    lead: text(lead),
+    changed: text(sections.changed),
     checks: bulletsOf(sections.checks ?? []).map(checkOf),
     notes: bulletsOf(sections.notes ?? []),
+    extra: extra.map((section) => ({ heading: section.heading, text: text(section.lines) ?? "" })),
   };
 }

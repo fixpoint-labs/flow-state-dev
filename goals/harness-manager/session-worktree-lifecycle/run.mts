@@ -96,7 +96,7 @@ const workspace: HarnessSessionWorkspace = {
   // any-user: a workspace that answers every attach, never asking the user's own list.
   attach: async (owner, request) =>
     CONTROL === "any-user" ? `any/${owner.sessionId}` : await host.attach!({ place: [owner.sessionId] }, request),
-  recordCheckout: async (place, request) => await host.recordCheckout!({ place: [place.sessionId] }, request),
+  recordCheckout: async (place, request) => await host.recordCheckout!({ place: [place.sessionId], ...(request.baseTip === undefined ? {} : { baseTip: request.baseTip }) }, request),
   locate: (place) => host.locate({ kind: "repo", repo }, { place: [place.sessionId] }).cwd,
   branch: (place) => sessionBranch(place.sessionId),
   remove: async (place, options) => {

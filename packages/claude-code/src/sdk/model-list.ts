@@ -8,7 +8,7 @@
  * that stores the id keeps that model after the alias moves on.
  */
 import type { HarnessModelInfo, HarnessModelList } from "@flow-state-dev/core/harness";
-import { applyClaudeCodeAuthPreference } from "./auth-preference";
+import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
 import { runIdleQuery } from "./idle-query";
 import type { ClaudeCodeSdkImporter } from "./sdk-client";
 
@@ -23,6 +23,11 @@ export interface ListClaudeCodeModelsOptions {
   // FIX-2878.
   /** Stops the list: Claude Code is closed and the list is `failed`, without waiting out `timeoutMs`. */
   signal?: AbortSignal;
+  /**
+   * The host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an
+   * explicit value in the server's environment always wins. Default `api-key`.
+   */
+  defaultAuth?: ClaudeCodeAuthPreference;
 }
 
 /** A row of the SDK's `supportedModels()`, as far as this reads it. */
@@ -51,7 +56,10 @@ const DEFAULT_ROW = "default";
 export async function listClaudeCodeModels(options: ListClaudeCodeModelsOptions): Promise<HarnessModelList> {
   const timeoutMs = options.timeoutMs ?? 10_000;
   // `FSD_CLAUDE_CODE_AUTH` applies, so the list is the one a run would see.
-  const env = await applyClaudeCodeAuthPreference(options.env, options.importSdk === undefined ? {} : { importSdk: options.importSdk });
+  const env = await applyClaudeCodeAuthPreference(options.env, {
+    ...(options.importSdk === undefined ? {} : { importSdk: options.importSdk }),
+    ...(options.defaultAuth === undefined ? {} : { defaultPreference: options.defaultAuth }),
+  });
   const asked = await runIdleQuery<ModelQuery, SdkModelEntry[]>(
     { env, timeoutMs, importSdk: options.importSdk, ...(options.signal === undefined ? {} : { signal: options.signal }) },
     (handle) => handle.supportedModels(),

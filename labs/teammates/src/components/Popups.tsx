@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
-import { conversationLines, useSessionFeed, type ItemLine } from "@flow-state-dev/react";
+import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
-import type { RosterEntry, WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { followsOfTask, routinesOfView, routinesView, type RosterEntry, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import {
   useAppClient,
@@ -10,6 +11,7 @@ import {
   useRecordedFiles,
   useTaskActions,
   useTaskDetail,
+  useTasks,
   useTaskWork,
 } from "../app";
 import { harnessName } from "../lib/harness";
@@ -31,6 +33,7 @@ import { TaskActions, type TaskRerunOption } from "./flow-state/task-actions";
 import { workingStatus } from "./flow-state/working-status";
 import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
+import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
 import { Fold, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
@@ -42,11 +45,11 @@ import { knownToolVerbs } from "./flow-state/tool-grouping";
 
 /**
  * What a popup shows: a task one conversation filed, or one message a worker sent.
- * A task opened from the conversation (`opener: "conversation"`) floats centred over it;
- * otherwise (the panel's cards, an address) it docks beside the panel.
+ * A task popup docks beside the panel while the panel shows a card or row for its task
+ * (`task-anchors`), and floats centred over the conversation otherwise, whatever opened it.
  */
 export type Popup =
-  | { kind: "task"; sessionId: string; taskId: string; opener?: "conversation" }
+  | { kind: "task"; sessionId: string; taskId: string }
   | { kind: "message"; from: string; to: string; messageId: string; text: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
@@ -205,16 +208,24 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   onMissing?: () => void;
 }) {
   const actions = useTaskActions(popup.sessionId);
+  // Docked beside the panel while the panel shows this task.
+  const anchored = useTaskAnchored(popup.sessionId, popup.taskId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
-  const tasks = detail.value;
+  // While that read has failed and holds nothing, the conversation's board read draws the task, without its answer. It is the panel's own
+  // watch (same view, same input), so it shares that read and polls nothing more; a working read never enables it.
+  const board = useTasks(detail.value === undefined && detail.stale ? popup.sessionId : undefined);
+  const tasks = detail.value ?? board.value;
   const task = tasks?.find((t) => t.id === popup.taskId);
   const missing = tasks !== undefined && task === undefined;
   useEffect(() => {
     if (missing) onMissing?.();
   }, [missing, onMissing]);
   const work = useTaskWork(task);
-  const { client } = useAppClient();
+  const { client, pollIntervalMs } = useAppClient();
+  // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
+  const routines = useView(routinesView, {}, { client, pollIntervalMs, enabled: task !== undefined && waitsOnPullRequest(task) }).value;
+  const follows = useMemo(() => (routines === undefined || task === undefined ? undefined : followsOfTask(routinesOfView(routines), task.id)), [routines, task?.id]);
   // A changed file's diff, read when the review's Files list opens it; one reader per run.
   const loadPatch = useMemo(() => runPatchReader(client, task), [client, task?.id, task?.run?.sessionId, task?.runFlow]);
   // "Changes so far" open while the run works, kept here so it survives re-renders and opens the review's Files list.
@@ -234,7 +245,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const starting =
     tasks === undefined
       ? detail.stale
-        ? "This task couldn't be loaded."
+        ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
         : "Loading…"
       : harness !== undefined && coding
         ? `Starting on ${harness}…`
@@ -318,6 +329,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
     ) : null;
   const feed = (
     <>
+      {/* Whether anything checks the pull request it waits on, and when it last did; unsaid until the routines are read. */}
+      {pullRequestOpen && follows !== undefined ? (
+        <p data-step="pull-request-check" className="font-mono text-xs text-text-3">
+          <PullRequestCheckLine follows={follows} />
+        </p>
+      ) : null}
       {/* What a coding task's run changed, what it ran and how long it took, without opening a step. */}
       {task && coding ? <TaskSummary task={task} steps={steps} /> : null}
       {task && coding && work.plan !== undefined && work.plan !== null ? (
@@ -390,7 +407,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   return (
     <SessionOverlay
       variant="sheet"
-      docked={popup.opener !== "conversation"}
+      docked={anchored}
       label={line}
       title={title}
       icon={coding ? <SquareTerminalIcon className="size-[18px]" /> : undefined}

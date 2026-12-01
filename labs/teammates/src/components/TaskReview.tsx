@@ -24,7 +24,7 @@ import { RUN_REPORT_HEADINGS, runReport, type ReviewDetail, type RunReport, type
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, InfoIcon, MinusIcon, XIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { LandFailure, landLabel, orderedLands, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
+import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
 import { CommitTimeline } from "./CommitTimeline";
 import { RunChanges, type RunChangesPatch } from "./flow-state/run-changes";
 import { runCheckPassed } from "./flow-state/run-checks";
@@ -392,7 +392,8 @@ export function ReviewBody({
       {/* Files, then the commits and the original request, folded: one group, closer together than the sections above. */}
       <div className="flex flex-col gap-2 empty:hidden">
         {review.files != null || review.fileCount != null ? (
-          <Section label="Files">
+          // A round on a branch with earlier commits: the files are the whole branch's, and say so beside the round's commits.
+          <Section label={round === null ? "Files" : "Files on the branch"}>
             <RunChanges
               files={review.files ?? null}
               {...(review.fileCount != null ? { fileCount: review.fileCount } : {})}
@@ -407,7 +408,7 @@ export function ReviewBody({
         {subjects.length > 0 ? (
           <Fold
             data-review-commits
-            label={round === null ? `${review.commits ?? subjects.length} commit${(review.commits ?? subjects.length) === 1 ? "" : "s"}` : `${round.commits} commit${round.commits === 1 ? "" : "s"} this round`}
+            label={round === null ? `${review.commits ?? subjects.length} commit${(review.commits ?? subjects.length) === 1 ? "" : "s"}` : roundCount(round, review.commits)}
           >
             <CommitTimeline commits={log} />
           </Fold>

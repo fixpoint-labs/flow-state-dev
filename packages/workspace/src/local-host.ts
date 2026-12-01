@@ -116,6 +116,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
+import { pinnedDefaultBranch } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
 import {
@@ -486,8 +487,8 @@ export interface WorkspacePlace {
     /**
      * The branch `baseRef` named when the run's branch was cut: for `"HEAD"`,
      * the branch the repository had checked out then. Only when `created`, in a
-     * repository the operator listed. Hand it to `baseTip`, which answers none
-     * for `"HEAD"` (the branch checked out now may not be the one cut from).
+     * repository the operator listed. Hand it to `baseTip` as `baseBranch`,
+     * beside `baseRef`: the branch checked out now may not be the one cut from.
      */
     baseBranch?: string;
     /**
@@ -693,16 +694,19 @@ export interface WorkspaceHost {
    * branch HEAD is on and the commits past the row's `baseCommit` (`null`
    * when there is no base or git can't count), with the time, in one write.
    * The count is the run's own (`readRunCommits`): with `baseRef`, the cut
-   * moves to this host's `baseTip` for that branch first (`effectiveCut`), so
-   * a run that merged the moved-on base counts none of its commits, as its
-   * review does. Without `baseRef`, or with no tip, it counts from the cut.
+   * moves to this host's `baseTip` for that branch (`baseBranch`, when the
+   * run recorded one) first (`effectiveCut`), so a run that merged the
+   * moved-on base counts none of its commits, as its review does. A caller
+   * that has no base name but read the tip from this host's `baseTip` (a
+   * session's turn end) hands it as `baseTip`, which stands in for that
+   * read. Without either, or with no tip, it counts from the cut.
    * A directory that is gone marks the row `lost`. `by`, when attached, has
    * its own last-turn time set. Answers what it read, so a caller that reports
    * the branch or count uses this one read; `null` for a place with no row.
    * Optional, as `remove` is.
    */
   recordCheckout?(
-    target: { place: readonly string[]; baseRef?: string | null },
+    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null; baseTip?: string },
     options: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null>;
   /**
@@ -752,13 +756,17 @@ export interface WorkspaceHost {
    * Only a commit this fetch brought, by the rules a new branch's fetch
    * follows (`fetchUpstream`), into the checkout's own object store: never a
    * local branch or tracking ref, which the run shares and could point at its
-   * own work. `undefined` for a checkout not in a listed repository, a base
-   * named only as `HEAD` (or none), whose branch is whichever the repository
-   * is on when asked, a base with no pinned upstream, and a fetch that fails.
-   * Never rejects. Optional,
-   * as `remove` is.
+   * own work. `baseBranch`, when given, is the branch `baseRef` named at the
+   * cut (`ProvisionedRepo.baseBranch`), asked in its place. A base named only
+   * as `HEAD` whose branch has no upstream to fetch (a preview branch, or none
+   * recorded) is read as the pinned remote's default branch
+   * (`pinnedDefaultBranch`, asked once per repository), never the branch the
+   * repository is on when asked, which someone can switch. `undefined` for a
+   * checkout not in a listed repository, no base, a `HEAD` whose remote names
+   * no default branch, a base with no pinned upstream, and a fetch that fails.
+   * Never rejects. Optional, as `remove` is.
    */
-  baseTip?(target: Pick<LandTarget, "cwd" | "baseRef">): Promise<string | undefined>;
+  baseTip?(target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly baseBranch?: string | null }): Promise<string | undefined>;
 }
 
 /**
@@ -2608,29 +2616,49 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return (options.pullRequestRepo ?? repoOf)(target.remote);
   }
 
+  /** Each listed repository's remote default branch, once read: stable for the host's life, so asked once. */
+  const defaultBranches = new Map<string, string>();
+
   /** `WorkspaceHost.baseTip`: the fetched commit `localBase` would compare, and never the local one. */
-  async function baseTip(target: Pick<LandTarget, "cwd" | "baseRef">): Promise<string | undefined> {
+  async function baseTip(target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly baseBranch?: string | null }): Promise<string | undefined> {
     const repo = await listedRepositoryOf(target.cwd).catch(() => undefined);
     if (repo === undefined) return undefined;
     const deadline = now() + provisionTimeoutMs;
     const left = () => remainingBudget(deadline, now);
-    // A base named only as `HEAD` is whichever branch the repository is on now, which someone can switch mid-run: none.
-    const base = target.baseRef;
-    if (base == null || base === "HEAD") return undefined;
+    const named = target.baseBranch ?? target.baseRef;
+    if (named == null) return undefined;
     try {
-      const remoteBranch = await pinnedRemoteBranch(repo, base, left);
-      if (remoteBranch !== undefined) return (await fetchPinned(repo, base, remoteBranch, left))?.commit;
-      const full = await git(repo, ["rev-parse", "--symbolic-full-name", base], left());
-      // Only the branch named itself: never another spelling (`@`) of whichever one the repository is on.
-      if (!full.startsWith("refs/heads/") || (full !== base && full !== `refs/heads/${base}`)) return undefined;
-      return (await fetchUpstream(repo, base, full, left))?.commit;
+      // The branch the base named at the cut, when it has an upstream to fetch.
+      const tip = named === "HEAD" ? undefined : await branchTip(repo, named, left);
+      if (tip !== undefined || target.baseRef !== "HEAD") return tip;
+      // A base named only as `HEAD` is whichever branch the repository is on now, which someone can switch mid-run, and
+      // the branch it was on at the cut may be local-only (a preview branch): read it as the remote's default branch
+      // instead, where a pull request from the run's branch is usually opened. A read that would hide a change landing
+      // onto the cut's branch still makes keeps the cut (`effectiveCut`).
+      const pins = fetchPins.get(repo);
+      let base = defaultBranches.get(repo);
+      if (base === undefined && pins !== undefined) {
+        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left() });
+        if (base !== undefined) defaultBranches.set(repo, base);
+      }
+      return base === undefined ? undefined : await branchTip(repo, base, left);
     } catch {
       return undefined;
     }
   }
 
+  /** The fetched tip of `base`, a branch of `repo` or a remote's: its pinned upstream's, or `undefined` when it has none. */
+  async function branchTip(repo: string, base: string, left: () => number): Promise<string | undefined> {
+    const remoteBranch = await pinnedRemoteBranch(repo, base, left);
+    if (remoteBranch !== undefined) return (await fetchPinned(repo, base, remoteBranch, left))?.commit;
+    const full = await git(repo, ["rev-parse", "--symbolic-full-name", base], left());
+    // Only the branch named itself: never another spelling (`@`) of whichever one the repository is on.
+    if (!full.startsWith("refs/heads/") || (full !== base && full !== `refs/heads/${base}`)) return undefined;
+    return (await fetchUpstream(repo, base, full, left))?.commit;
+  }
+
   async function recordCheckout(
-    target: { place: readonly string[]; baseRef?: string | null },
+    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null; baseTip?: string },
     recordOptions: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null> {
     const key = worktreeKey(hostId(), target.place);
@@ -2647,10 +2675,12 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     let commits: number | null = null;
     if (row.baseCommit !== null) {
       const baseRef = target.baseRef ?? null;
-      const tip = baseRef === null ? undefined : await baseTip({ cwd: path, baseRef });
+      // A tip can only take the base's commits out of the count (`effectiveCut`), so a handed one is safe.
+      const tip =
+        target.baseTip ?? (baseRef === null ? undefined : await baseTip({ cwd: path, baseRef, baseBranch: target.baseBranch ?? null }));
       const cut = await effectiveCut(path, row.baseCommit, tip ?? null);
-      // With a cut, the reader counts from it alone; the name only says there is a base.
-      const read = await readRunCommits(path, baseRef ?? "HEAD", cut);
+      // With a cut, the reader counts from it (and the recorded cut) alone; the name only says there is a base.
+      const read = await readRunCommits(path, baseRef ?? "HEAD", cut, { cut: row.baseCommit });
       // Unknown, never 0.
       commits = read.verified ? read.count : null;
     }
