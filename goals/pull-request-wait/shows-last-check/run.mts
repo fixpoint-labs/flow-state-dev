@@ -191,11 +191,11 @@ await runGoal(async (failures, tell) => {
     const unfollowedAfter = followsOfTask(latest(), UNFOLLOWED).length;
     const line = pullRequestCheck(followsOfTask(latest(), UNFOLLOWED), at());
     tell.over("b · routines watched", latest());
-    if (unfollowedBefore !== 0 || unfollowedAfter !== 0 || line.state !== "unfollowed") failures.push(`b: a task nothing follows read ${unfollowedBefore}/${unfollowedAfter} follows, "${line.text}"`);
+    if (unfollowedBefore !== 0 || unfollowedAfter !== 0 || line.status !== "unfollowed") failures.push(`b: a task nothing follows read ${unfollowedBefore}/${unfollowedAfter} follows, "${line.text}"`);
     await host.act("alice", session, "pauseRoutine", { id: follow?.id ?? "", paused: true }, "follower");
     const paused = await watched((r) => followsOfTask(r, TASK)[0]?.paused === true);
     const pausedLine = pullRequestCheck(followsOfTask(latest(), TASK), at());
-    if (!paused || pausedLine.state !== "paused") failures.push(`b: a paused follow reads "${pausedLine.text}"`);
+    if (!paused || pausedLine.status !== "paused") failures.push(`b: a paused follow reads "${pausedLine.text}"`);
     else evidence.push(`b: unfollowed "${line.text}" before and after a message; paused "${pausedLine.text}"`);
     await host.act("alice", session, "pauseRoutine", { id: follow?.id ?? "", paused: false }, "follower");
 
@@ -206,7 +206,7 @@ await runGoal(async (failures, tell) => {
     tell.over("c · poll records", polls);
     for (const key of polls) await runtime.stores.resourceState.delete("user", cell, key, "any");
     const gone = pullRequestCheck(followsOfTask((await inProcessClient(host, "alice").view(routinesView, {})).value.routines as ViewedRoutine[], TASK), at());
-    if (gone.state !== "stopped") failures.push(`c: with its poll record gone, the follow reads "${gone.text}"`);
+    if (gone.status !== "stopped") failures.push(`c: with its poll record gone, the follow reads "${gone.text}"`);
     else evidence.push(`c: poll record gone → "${gone.text}"`);
   } finally {
     for (const stop of stops) stop();
@@ -221,7 +221,7 @@ await runGoal(async (failures, tell) => {
     const follows = followsOfTask((await inProcessClient(plain, "alice").view(routinesView, {})).value.routines as ViewedRoutine[], TASK);
     tell.over("c · follows on a host that never polls", follows);
     const line = pullRequestCheck(follows, at());
-    if (line.state !== "unscheduled") failures.push(`c: an app that never polls reads "${line.text}"`);
+    if (line.status !== "unscheduled") failures.push(`c: an app that never polls reads "${line.text}"`);
     else evidence.push(`c: never polls → "${line.text}"`);
   } finally {
     await plain.dispose();

@@ -18,5 +18,5 @@ export {
   type RoutineMaker,
   type ViewedRoutine
 } from "./listed-routine";
-export { PULL_REQUEST_CHECK_TICK_MS, followsOfTask, pullRequestCheck, type PullRequestCheck, type PullRequestCheckState } from "./pull-request-check";
+export { PULL_REQUEST_CHECK_TICK_MS, followsOfTask, pullRequestCheck, type PullRequestCheck, type PullRequestCheckStatus } from "./pull-request-check";
 export { createRoutinesCapability, declaredRoutineKey, type DeclaredRoutine, type RoutinesOptions } from "./routines";

@@ -108,7 +108,7 @@ describe("the poll stamps when it was last answered", () => {
       expect(pollTimeline.calls.length).toBe(3);
       expect((await host.pollSchedules("alice"))[0]!.input.checkedAt).toBe(good);
       // And the line goes late on its own: no answer since, and two intervals passed.
-      expect(pullRequestCheck(await followsOf(host), now).state).toBe("late");
+      expect(pullRequestCheck(await followsOf(host), now).status).toBe("late");
     } finally {
       await host.dispose();
     }
@@ -139,7 +139,7 @@ describe("a follow nothing polls", () => {
       await followFor(host);
       const follows = await followsOf(host);
       expect(follows[0]!.follow).toEqual({ taskId: TASK });
-      expect(pullRequestCheck(follows, now)).toEqual({ state: "unscheduled", text: "Not checked on a schedule" });
+      expect(pullRequestCheck(follows, now)).toEqual({ status: "unscheduled", text: "Not checked on a schedule" });
     } finally {
       await host.dispose();
     }
@@ -156,7 +156,7 @@ describe("a follow nothing polls", () => {
       for (const key of Object.keys(records)) await runtime.stores.resourceState.delete("user", `alice:~org:${ORG}`, key, "any");
       const follows = await followsOf(host);
       expect(follows[0]!.follow?.poll).toBeNull();
-      expect(pullRequestCheck(follows, now).state).toBe("stopped");
+      expect(pullRequestCheck(follows, now).status).toBe("stopped");
     } finally {
       await host.dispose();
     }
@@ -174,7 +174,7 @@ describe("a follow nothing polls", () => {
       expect((await host.pollSchedules("alice"))[0]!.input.checkedAt).toBeGreaterThan(T0);
       const follows = await followsOf(host);
       expect(follows).toHaveLength(1);
-      expect(pullRequestCheck(follows, now).state).toBe("paused");
+      expect(pullRequestCheck(follows, now).status).toBe("paused");
     } finally {
       await host.dispose();
     }
@@ -194,8 +194,8 @@ describe("the line", () => {
 
   it("says how long ago and how often, and late only past two intervals", () => {
     expect(pullRequestCheck([polled(T0)], T0 + 3 * MINUTE).text).toBe("Checked 3 min ago · every 5 min");
-    expect(pullRequestCheck([polled(T0)], T0 + 10 * MINUTE).state).toBe("checked");
-    expect(pullRequestCheck([polled(T0)], T0 + 11 * MINUTE)).toEqual({ state: "late", text: "Checked 11 min ago · every 5 min · late" });
+    expect(pullRequestCheck([polled(T0)], T0 + 10 * MINUTE).status).toBe("checked");
+    expect(pullRequestCheck([polled(T0)], T0 + 11 * MINUTE)).toEqual({ status: "late", text: "Checked 11 min ago · every 5 min · late" });
     expect(pullRequestCheck([polled(T0, 60)], T0 + 90 * MINUTE).text).toBe("Checked 1 h ago · every hour");
   });
 
@@ -208,14 +208,14 @@ describe("the line", () => {
   });
 
   it("with no follow, says nothing checks it and how to check now", () => {
-    expect(pullRequestCheck([], T0)).toEqual({ state: "unfollowed", text: "Not checked automatically: send a message to check now" });
+    expect(pullRequestCheck([], T0)).toEqual({ status: "unfollowed", text: "Not checked automatically: send a message to check now" });
   });
 
   it("with several follows, shows the one that most needs a look", () => {
     const fresh = polled(T0);
     const stale = polled(T0 - 30 * MINUTE, 5, { id: "event:s2" });
-    expect(pullRequestCheck([fresh, stale], T0).state).toBe("late");
-    expect(pullRequestCheck([polled(T0, 5, { paused: true }), fresh], T0).state).toBe("checked");
+    expect(pullRequestCheck([fresh, stale], T0).status).toBe("late");
+    expect(pullRequestCheck([polled(T0, 5, { paused: true }), fresh], T0).status).toBe("checked");
   });
 
   it("reads only the task's own follows", () => {

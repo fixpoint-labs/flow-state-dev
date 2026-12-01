@@ -10,7 +10,7 @@
  * reads *late* past two intervals with no new read. Only this line re-renders
  * on the tick.
  *
- * Draws one `<span>`, its state in `data-pull-request-check`; it publishes no
+ * Draws one `<span>`, how it stands in `data-pull-request-check`; it publishes no
  * class name of its own, and takes the host's.
  */
 import { createElement, useEffect, useState } from "react";
@@ -33,5 +33,5 @@ export function PullRequestCheckLine({ follows, clock = Date.now, className }: P
     return () => clearInterval(timer);
   }, [clock]);
   const check = pullRequestCheck(follows, now);
-  return createElement("span", { "data-pull-request-check": check.state, ...(className === undefined ? {} : { className }) }, check.text);
+  return createElement("span", { "data-pull-request-check": check.status, ...(className === undefined ? {} : { className }) }, check.text);
 }

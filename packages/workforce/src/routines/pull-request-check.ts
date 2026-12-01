@@ -13,7 +13,7 @@
 import type { ViewedRoutine } from "./listed-routine";
 
 /** How a waiting task's pull request is checked, as {@link pullRequestCheck} reads it. */
-export type PullRequestCheckState =
+export type PullRequestCheckStatus =
   /** Polled, and answered within two of its intervals. */
   | "checked"
   /** Polled, but its last answer is older than two intervals: the poller may have stopped. */
@@ -29,9 +29,9 @@ export type PullRequestCheckState =
   /** Nothing follows the task's pull request. */
   | "unfollowed";
 
-/** One line: its state, and its words. */
+/** One line: how it stands, and its words. */
 export interface PullRequestCheck {
-  readonly state: PullRequestCheckState;
+  readonly status: PullRequestCheckStatus;
   readonly text: string;
 }
 
@@ -53,19 +53,19 @@ const every = (minutes: number) => (minutes === 60 ? "every hour" : `every ${min
 
 /** One follow's line at `now`. */
 function checkOf(follow: ViewedRoutine, now: number): PullRequestCheck {
-  if (follow.paused) return { state: "paused", text: "Not checked automatically: paused. Send a message to check now" };
+  if (follow.paused) return { status: "paused", text: "Not checked automatically: paused. Send a message to check now" };
   const poll = follow.follow?.poll;
-  if (poll === undefined) return { state: "unscheduled", text: "Not checked on a schedule" };
-  if (poll === null) return { state: "stopped", text: "Not being checked: its scheduled check stopped" };
-  if (poll.checkedAt === null) return { state: "pending", text: `Not checked yet · ${every(poll.everyMinutes)}` };
+  if (poll === undefined) return { status: "unscheduled", text: "Not checked on a schedule" };
+  if (poll === null) return { status: "stopped", text: "Not being checked: its scheduled check stopped" };
+  if (poll.checkedAt === null) return { status: "pending", text: `Not checked yet · ${every(poll.everyMinutes)}` };
   // The browser's clock may run behind the server's: the age is clamped at zero.
   const age = now - Date.parse(poll.checkedAt);
   const late = age > 2 * poll.everyMinutes * 60_000;
-  return { state: late ? "late" : "checked", text: `Checked ${ago(age)} · ${every(poll.everyMinutes)}${late ? " · late" : ""}` };
+  return { status: late ? "late" : "checked", text: `Checked ${ago(age)} · ${every(poll.everyMinutes)}${late ? " · late" : ""}` };
 }
 
 /** Which line wins when a task has more than one follow: the one that most needs a look. */
-const RANK: readonly PullRequestCheckState[] = ["stopped", "late", "pending", "checked", "unscheduled", "paused", "unfollowed"];
+const RANK: readonly PullRequestCheckStatus[] = ["stopped", "late", "pending", "checked", "unscheduled", "paused", "unfollowed"];
 
 /**
  * The line for a task waiting on its pull request, from its follows
@@ -75,8 +75,8 @@ const RANK: readonly PullRequestCheckState[] = ["stopped", "late", "pending", "c
  * requests), the one that most needs a look; a live one beats a paused one.
  */
 export function pullRequestCheck(follows: readonly ViewedRoutine[], now: number): PullRequestCheck {
-  if (follows.length === 0) return { state: "unfollowed", text: "Not checked automatically: send a message to check now" };
-  return follows.map((follow) => checkOf(follow, now)).sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state))[0]!;
+  if (follows.length === 0) return { status: "unfollowed", text: "Not checked automatically: send a message to check now" };
+  return follows.map((follow) => checkOf(follow, now)).sort((a, b) => RANK.indexOf(a.status) - RANK.indexOf(b.status))[0]!;
 }
 
 /** How often a line drawn at `now` should be drawn again so its age keeps up: every 15 seconds. */

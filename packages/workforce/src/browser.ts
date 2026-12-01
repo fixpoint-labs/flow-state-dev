@@ -129,7 +129,7 @@ export {
   type ViewedRoutine
 } from "./routines/listed-routine";
 // FIX-2901: a waiting task's pull-request check line, worded once.
-export { PULL_REQUEST_CHECK_TICK_MS, followsOfTask, pullRequestCheck, type PullRequestCheck, type PullRequestCheckState } from "./routines/pull-request-check";
+export { PULL_REQUEST_CHECK_TICK_MS, followsOfTask, pullRequestCheck, type PullRequestCheck, type PullRequestCheckStatus } from "./routines/pull-request-check";
 export {
   isOpenMessage,
   WORKER_MESSAGES_PATTERN,
