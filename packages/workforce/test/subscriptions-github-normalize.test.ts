@@ -267,8 +267,9 @@ describe("normalizeGitHubEvent", () => {
     expect(close({ merged: false })?.outcome).toBe("closed");
     // The issues list a repository poll reads names a merge only as `pull_request.merged_at`.
     expect(close({ pull_request: { merged_at: "2026-11-05T11:00:00Z" } })?.outcome).toBe("merged");
-    const reopened = normalizeGitHubEvent({ eventType: "pull_request", payload: { action: "reopened", repository: REPO, sender: member, pull_request: PR }, ...at })[0];
-    expect(reopened?.outcome).toBeUndefined();
+    const opened = normalizeGitHubEvent({ eventType: "pull_request", payload: { action: "opened", repository: REPO, sender: member, pull_request: { ...PR, created_at: "2026-11-05T10:00:00Z" } }, ...at })[0];
+    expect(opened).toBeDefined();
+    expect(opened?.outcome).toBeUndefined();
   });
 
   it("normalizes anything else to nothing", () => {
