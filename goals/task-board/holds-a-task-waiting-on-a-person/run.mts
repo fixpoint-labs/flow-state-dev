@@ -444,8 +444,14 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     const router = (await state.getRouter()) as never as { POST: Function; GET: Function };
     goalRouter = router;
     const http = actingAs(router as never, USER);
-    const rows = async (): Promise<Task[]> =>
-      Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, "tasks/")).map((value) => value.state as Task);
+    // Every task on the user's sessions' boards: each conversation keeps its own.
+    const rows = async (): Promise<Task[]> => {
+      const found: Task[] = [];
+      for (const session of (await runtime.stores.session.list({ userId: USER, orgId: ORG, parentage: "all" } as never)) as Array<{ id: string }>) {
+        for (const value of Object.values(await runtime.stores.resourceState.getByPrefix("session", session.id, "tasks/"))) found.push(value.state as Task);
+      }
+      return found;
+    };
     const byId = async (id: string) => (await rows()).find((r) => r.id === id);
     const act = (session: string, action: string, input: unknown) => http.act("desk", session, action, input);
     const until = async (check: () => Promise<boolean>, ms: number) => {
