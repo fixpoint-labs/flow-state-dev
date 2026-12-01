@@ -146,7 +146,9 @@ describe("a task waiting on you is answered in the conversation", () => {
     const asked = await card();
     expect(asked.querySelector("[data-hold-headline]")?.textContent).toBe("Review the run's changes");
     await waitFor(() => expect(asked.querySelector("[data-review-receipt]")).not.toBeNull(), { timeout: 3000 });
-    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks"]);
+    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed"]);
+    // Its checks are the receipt's own fold, labelled by its summary.
+    expect(asked.querySelector("details[data-review-checks] li[data-check]")).not.toBeNull();
     expect(asked.textContent).toContain("The lead can hire a teammate.");
     // The prompt is the Inbox's: none of its joined text is drawn here.
     expect(asked.textContent).not.toContain("Asked: ");
@@ -252,6 +254,11 @@ describe("a task waiting on you is answered in the conversation", () => {
     const checks = shown.querySelector<HTMLDetailsElement>("details[data-review-checks]")!;
     expect(checks.open).toBe(false);
     expect(checks.querySelector("summary")!.textContent).toBe("Checks: 4 passed · 3 not done");
+    // Open, the fold's own summary is the one Checks heading: its lines sit under it with no second label.
+    checks.open = true;
+    expect(checks.querySelectorAll("li[data-check]")).toHaveLength(7);
+    expect(checks.querySelector("h3")).toBeNull();
+    expect(checks.querySelector("section[aria-label=Checks]")).toBeNull();
     // Worth knowing, the files and their lines, and the original request live in Open review.
     for (const gone of ["NOTE-ONE", "Worth knowing", "FILE-ONE", "files changed", "GOAL-MARK", "Original request"]) expect(text).not.toContain(gone);
     expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();

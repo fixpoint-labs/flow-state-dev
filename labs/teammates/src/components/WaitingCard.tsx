@@ -27,7 +27,7 @@ import { REVIEW_HEADLINE } from "../lib/task";
 import { ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { ReportChanged, ReportChecks, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
+import { ReportChanged, ReportCheckList, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
 import { checkCounts, CompactReport, Fold, landHint, ReviewNote, reviewChoices } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
@@ -177,7 +177,7 @@ function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
   );
 }
 
-/** The checks as one folded line, "Checks: 1 failed · 4 passed", a failure in its colour; open, each check's line. */
+/** The checks as one folded line, "Checks: 1 failed · 4 passed", a failure in its colour; open, each check's line under that one heading. */
 function ChecksCount({ lines }: { lines: readonly ReportCheckLine[] }) {
   if (lines.length === 0) return null;
   const label = (
@@ -193,7 +193,7 @@ function ChecksCount({ lines }: { lines: readonly ReportCheckLine[] }) {
   );
   return (
     <Fold data-review-checks label={label}>
-      <ReportChecks lines={lines} density="compact" />
+      <ReportCheckList lines={lines} density="compact" />
     </Fold>
   );
 }

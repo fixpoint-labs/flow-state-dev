@@ -107,7 +107,11 @@ export class Refused extends Error {
  * A hold as the board's read hands it over. A review is the run's stop, and its id is the Inbox's for a
  * suspension (`suspensionHoldId`, request `q1`): `id` names the stop, as the run's suspension item does.
  */
-export const hold = (kind: "question" | "review", prompt: string, { id = `hold-${kind}`, taskId = "t1", unanswerable = null as string | null } = {}): InboxHold =>
+export const hold = (
+  kind: "question" | "review",
+  prompt: string,
+  { id = `hold-${kind}`, taskId = "t1", unanswerable = null as string | null, openedAt = 1 } = {},
+): InboxHold =>
   ({
     id: kind === "question" ? id : suspensionHoldId("q1", id),
     source:
@@ -115,7 +119,7 @@ export const hold = (kind: "question" | "review", prompt: string, { id = `hold-$
         ? { kind: "task", flowId: "agent", sessionId: "conversation:teammates.chief-of-staff", action: "updateTask_tasks", taskId }
         : { kind: "suspension", flowId: "coder", sessionId: "run-1", requestId: "q1", suspensionId: id },
     ask: { kind, prompt },
-    openedAt: 1,
+    openedAt,
     answerable: unanswerable === null,
     unanswerable,
   }) as InboxHold;
