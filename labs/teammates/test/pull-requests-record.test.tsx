@@ -60,6 +60,27 @@ describe("a recorded pull request its follow heard merge", () => {
     await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 0/), POPUP_READ);
   });
 
+  it("keeps an open pull request through a re-read that fails, and reads it again", async () => {
+    let reads = 0;
+    const entry = { number: 7, url: "https://github.com/o/r/pull/7", title: "Fix the poll", state: "open" };
+    const run = {} as { pullRequests: (typeof entry)[] };
+    Object.defineProperty(run, "pullRequests", {
+      get: () => {
+        // Each read asks twice (the session's manifest, then its list): the second read fails.
+        reads += 1;
+        if (reads === 3 || reads === 4) throw new Error("the record couldn't be read");
+        return [reads <= 2 ? entry : { ...entry, state: "merged" }];
+      },
+    });
+    renderPanel({ board: { s1: [failed("t-a", "run-a")] }, recorded: { "run-a": run } });
+    fireEvent.click(top("Pull requests"));
+    await screen.findByRole("list", { name: "Open pull requests" }, POPUP_READ);
+    fireEvent.click(await screen.findByRole("button", { name: /^Merged or closed/ }, POPUP_READ));
+    const closed = await screen.findByRole("list", { name: "Merged or closed pull requests" }, POPUP_READ);
+    expect(within(closed).getByRole("link", { name: /#7 Fix the poll/ })).toBeTruthy();
+    expect(reads).toBeGreaterThan(4);
+  });
+
   it("stops reading a run session's record once none of its pull requests is open", async () => {
     let reads = 0;
     const entries = [{ number: 5, url: "https://github.com/o/r/pull/5", title: "Bump", state: "merged" }];

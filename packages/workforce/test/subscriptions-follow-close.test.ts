@@ -292,6 +292,28 @@ describe("a followed pull request whose task failed", () => {
     }
   });
 
+  it("takes back what a live task in the same session asks for, so that task hears its reviews", async () => {
+    const host = bootSubscriptionsHost({ keepsCloses: true });
+    try {
+      // The session now works a live task, `t-live` (as a board's hand-over names it); the follow was the failed task's.
+      const session = await host.follower("alice");
+      const runtime = await host.state.getRuntime();
+      const record = (await runtime.stores.session.get(session))!;
+      await runtime.stores.session.set(session, { ...record, state: { ...record.state, taskId: "t-live" }, version: record.version + 1 }, "any");
+      const ran = await host.act("alice", session, "respond", { message: "opened it [follow-pr:412] [run-task:t-failed]" }, "follower");
+      expect((ran as { error?: unknown }).error).toBeUndefined();
+      const [followed] = await host.subscriptionRows("alice");
+      // As the failed task's end narrows it (`endTaskSubscriptions`).
+      const { taskId: _task, ...rest } = followed!;
+      await runtime.stores.resourceState.set("user", `alice:~org:${ORG}`, `${SUBSCRIPTIONS_PATTERN.replace("*", "")}${followed!.id}`, { ...rest, kinds: [] } as never, "any");
+      expect(await host.subscribe("alice", session, { thread: PR, kinds: ["review"] })).toHaveProperty("id");
+      const [rewritten] = await host.subscriptionRows("alice");
+      expect([rewritten!.kinds, rewritten!.taskId, rewritten!.hearsClose]).toEqual([["review"], "t-live", true]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
   it("hands its merge to the session to keep, runs no turn, then ends the follow", async () => {
     const host = bootSubscriptionsHost({ keepsCloses: true });
     try {

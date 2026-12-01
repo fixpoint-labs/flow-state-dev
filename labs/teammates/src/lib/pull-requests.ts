@@ -86,13 +86,13 @@ function teammatePullRequests(tasks: readonly CodingBoardTask[], recorded: Reado
   return [...found.filter(isOpenPullRequest), ...found.filter((r) => !isOpenPullRequest(r))];
 }
 
-/** `id`'s entries, or none when its record can't be read. */
-function entriesOf(client: Parameters<typeof readSessionPullRequests>[0], id: string): Promise<[string, readonly SessionPullRequest[]]> {
+/** `id`'s entries, or `undefined` when its record can't be read. */
+function entriesOf(client: Parameters<typeof readSessionPullRequests>[0], id: string): Promise<[string, readonly SessionPullRequest[] | undefined]> {
   return readSessionPullRequests(client, id).then(
     (opened): [string, readonly SessionPullRequest[]] => [id, opened],
-    (error): [string, readonly SessionPullRequest[]] => {
+    (error): [string, undefined] => {
       console.warn(`teammates: the pull requests of run session ${id} couldn't be read`, error);
-      return [id, []];
+      return [id, undefined];
     },
   );
 }
@@ -104,7 +104,7 @@ function entriesOf(client: Parameters<typeof readSessionPullRequests>[0], id: st
  * request, on the app's poll: its follow writes the merge or close there when
  * it hears it, whatever became of the task. That re-read runs whether or not
  * the tab is visible, for as long as one stays open: it reads only our own
- * server, never GitHub. `undefined` until the first reads settle. A run session that can't be read counts as recording none.
+ * server, never GitHub. `undefined` until the first reads settle. A run session that can't be read counts as recording none until it is read, and a re-read that fails keeps the last read's.
  */
 export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): TeammatePullRequest[] | undefined {
   const { client, pollIntervalMs } = useAppClient();
@@ -118,7 +118,8 @@ export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): Team
     const ids = key.slice(0, key.indexOf("|")).split("\n").filter((id) => id !== "");
     const entries = new Map<string, readonly SessionPullRequest[]>();
     const read = async (which: readonly string[]) => {
-      for (const [id, opened] of await Promise.all(which.map((id) => entriesOf(client, id)))) entries.set(id, opened);
+      // A re-read that fails keeps what the last read found, so an open pull request stays and is asked about again.
+      for (const [id, opened] of await Promise.all(which.map((id) => entriesOf(client, id)))) if (opened !== undefined || !entries.has(id)) entries.set(id, opened ?? []);
       if (!current) return;
       setRecorded(new Map(entries));
       const open = ids.filter((id) => (entries.get(id) ?? []).some(isOpenPullRequest));

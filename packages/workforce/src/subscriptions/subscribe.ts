@@ -251,9 +251,9 @@ function nextEntry(current: SubscriptionResourceState | undefined, asked: Subscr
         screens: keptScreens,
         ...(asked.outsiders === true && current.outsiders === true ? { outsiders: true as const } : {}),
         hearsClose: true as const,
-        // A follow narrowed to its close (its task failed or was cancelled) stays narrowed: a later write on
-        // its thread can't widen it back to the reviews and comments its ended task no longer takes.
-        ...(current.kinds?.length === 0 ? { kinds: [] } : {}),
+        // A follow narrowed to its close (its task failed or was cancelled) stays narrowed when a write names
+        // no task: only a live task's own write takes back the reviews and comments, and its end narrows it again.
+        ...(current.kinds?.length === 0 && asked.taskId === undefined ? { kinds: [] } : {}),
         ...(asked.taskId === undefined && current.taskId !== undefined ? { taskId: current.taskId } : {}),
         // What its close is stays the follow's: only the server's follow write names it.
         ...(current.closes === undefined ? {} : { closes: current.closes }),
@@ -554,7 +554,8 @@ async function writeSubscription(
 
 /**
  * The thread index entry for `subscription`, as saved: there if and only if it is on. An end that
- * lands between this write and the index's is read back committed, and takes the entry out.
+ * lands between this write and the index's is read back committed, and takes the entry out; any
+ * other change that lands then is written over the entry from the committed subscription.
  */
 export async function syncIndex(ctx: BlockContext, subscription: SubscriptionResourceState): Promise<void> {
   if (!subscription.enabled) {
@@ -576,6 +577,8 @@ export async function syncIndex(ctx: BlockContext, subscription: SubscriptionRes
   const ref = await subscriptionsOf(ctx).getOptional(subscription.id);
   const now = ref === undefined ? undefined : await readCommitted(ref, (committed) => committed);
   if (now === undefined || !now.enabled || now.thread !== subscription.thread) await dropFromIndex(ctx, subscription.thread, subscription.id);
+  // A write that committed since (a task's end narrowing a follow to its close) is what the entry says.
+  else if (JSON.stringify(indexEntryOf(now)) !== JSON.stringify(indexEntryOf(subscription))) await syncIndex(ctx, now);
 }
 
 /**
