@@ -135,13 +135,13 @@ describe("ensureTeammatesWorkdir", () => {
       },
       run: async (args, opts) => {
         calls.push(opts.env);
+        assert.ok(existsSync(join(opts.env.HOME, "askpass")));
         return { code: 1, stdout: "", stderr: "failed" };
       },
     });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].SUPER_APP_GIT_TOKEN, "injected-token");
     assert.equal(calls[0].SUPER_APP_PASSWORD, undefined);
-    assert.ok(calls[0].GIT_ASKPASS);
   });
 
   it("says when git is missing from the runtime image", async () => {

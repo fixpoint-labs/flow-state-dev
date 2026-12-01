@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 export const DEFAULT_REPO = "https://github.com/fixpoint-labs/flow-state-dev.git";
-export const DEFAULT_BRANCH = "main";
+const DEFAULT_BRANCH = "main";
 
 const GIT_ENV_ALLOW = [
   "PATH",
@@ -175,8 +175,9 @@ async function withTrustedGit(env, token, fn) {
   const hooks = join(dir, "hooks");
   mkdirSync(hooks);
   writeFileSync(join(dir, "gitconfig"), "");
-  const gitEnv = trustedGitEnv(env, { home: dir, token: token || undefined, askpass: token ? join(dir, "askpass") : undefined });
-  if (token) writeFileSync(gitEnv.GIT_ASKPASS, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_TOKEN"\n', { mode: 0o700 });
+  const credentialPrompt = token ? join(dir, "askpass") : undefined;
+  const gitEnv = trustedGitEnv(env, { home: dir, token: token || undefined, askpass: credentialPrompt });
+  if (token) writeFileSync(credentialPrompt, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_TOKEN"\n', { mode: 0o700 });
   const prefix = [
     "-c", `core.hooksPath=${hooks}`,
     "-c", "core.fsmonitor=",
