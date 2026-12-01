@@ -57,7 +57,7 @@ describe("the sidebar Delegates section", () => {
 
 describe("delegateLabel", () => {
   it("capitalizes the display name", () => {
-    const row = (name: string): RosterEntry => ({
+    const entry = (name: string): RosterEntry => ({
       id: "t.x",
       flow: "agent",
       standard: true,
@@ -68,8 +68,8 @@ describe("delegateLabel", () => {
       edited: false,
       settings: {},
     });
-    expect(delegateLabel(row("researcher"))).toBe("Researcher");
-    expect(delegateLabel(row("writer"))).toBe("Writer");
-    expect(delegateLabel(row("Lead"))).toBe("Lead");
+    expect(delegateLabel(entry("researcher"))).toBe("Researcher");
+    expect(delegateLabel(entry("writer"))).toBe("Writer");
+    expect(delegateLabel(entry("Lead"))).toBe("Lead");
   });
 });
