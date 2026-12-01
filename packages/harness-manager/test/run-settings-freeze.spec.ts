@@ -20,6 +20,7 @@
  * the run record the manager wrote, through the router a client files with.
  */
 import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -644,6 +645,30 @@ describe("a plan run", () => {
     );
     const done = await app.fileAndSettle();
     expect(app.codex.runs).toHaveLength(2);
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
+  });
+
+  // A settings file read by its link text alone hides an edit to what it points at.
+  it("fails when it edited the target of a symlinked git config, naming the file", async () => {
+    let common = "";
+    const app = await boot(
+      ...leaky((run) => {
+        common = git(run.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
+        writeFileSync(join(common, "config.actual"), `${readFileSync(join(common, "config.actual"), "utf8")}[filter "x"]\n\tclean = /bin/cat\n`);
+      }),
+      undefined,
+      // Setup, run in the checkout before the baseline, moves the shared config behind a link.
+      {
+        setup: [
+          process.execPath,
+          "-e",
+          `const fs=require("fs"),p=require("path"),c=require("child_process");const g=c.execFileSync("git",["rev-parse","--path-format=absolute","--git-common-dir"],{encoding:"utf8"}).trim();if(!fs.lstatSync(p.join(g,"config")).isSymbolicLink()){fs.renameSync(p.join(g,"config"),p.join(g,"config.actual"));fs.symlinkSync("config.actual",p.join(g,"config"))}`,
+        ],
+      },
+    );
+    const done = await app.fileAndSettle();
+    expect(fs.lstatSync(join(common, "config")).isSymbolicLink()).toBe(true);
     expect(done.status, JSON.stringify(done)).not.toBe("completed");
     expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
   });

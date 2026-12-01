@@ -34,6 +34,13 @@
  *   change is named, and a run whose digest was never taken fails. The
  *   shared repository's part is taken once per run record and kept when a
  *   worktree is made again ({@link remadeWorktreeBaseline}): it outlives the tree.
+ *   Every settings path is looked at before it is opened, and opened only as
+ *   a regular file (non-blocking, checked on the open handle): a link is
+ *   digested by its text and the regular file it resolves to, and a FIFO,
+ *   socket, device or folder by its kind, never read. The git directories are
+ *   found from `.git` and `commondir` without running git, and this check runs
+ *   before every check that runs git, so a swapped settings file is named
+ *   before git could open it.
  *
  * What it does not see, stated so nobody counts on it:
  *
@@ -55,8 +62,10 @@
  * The vendor's read-only limit is what stops these.
  */
 import { createHash } from "node:crypto";
-import { lstat, readdir, readFile, readlink } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { constants } from "node:fs";
+import { lstat, mkdtemp, open, readdir, readlink, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
 import { readRunDiff } from "@flow-state-dev/workspace";
 import { checkoutGit, pathsOf, workingTreeChanged } from "@flow-state-dev/workspace/internal";
 
@@ -112,23 +121,78 @@ const HOST_WRITTEN_KEYS: readonly RegExp[] = [
   /^rerere\.(enabled|autoupdate)$/,
 ];
 
-/** One settings file's digest: a config file by its entries ({@link HOST_WRITTEN_KEYS} aside), any other by its bytes. */
+/** What a path that isn't a regular file is: recorded by its kind, never opened for reading. */
+function kindOf(stat: { isDirectory(): boolean; isFIFO(): boolean; isSocket(): boolean; isCharacterDevice(): boolean; isBlockDevice(): boolean; isSymbolicLink(): boolean }): string {
+  if (stat.isDirectory()) return "directory";
+  if (stat.isFIFO()) return "fifo";
+  if (stat.isSocket()) return "socket";
+  if (stat.isCharacterDevice()) return "character-device";
+  if (stat.isBlockDevice()) return "block-device";
+  if (stat.isSymbolicLink()) return "link";
+  return "other";
+}
+
+/** The most bytes one settings file is read up to; past it, its size stands for its content. */
+const MAX_SETTINGS_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A settings path's content, opened only as a regular file: non-blocking (a
+ * FIFO swapped in is never waited on), and checked on the open handle, so a
+ * swap between a look at the path and the open is seen. `follow` opens what a
+ * link points at; without it a link is refused at the open. Anything else
+ * answers its kind.
+ */
+async function regularContent(path: string, follow: boolean): Promise<{ bytes: Buffer; mode: number } | { kind: string }> {
+  const flags = constants.O_RDONLY | constants.O_NONBLOCK | (follow ? 0 : constants.O_NOFOLLOW);
+  const handle = await open(path, flags).catch((error: NodeJS.ErrnoException) => error.code ?? "unopenable");
+  if (typeof handle === "string") return { kind: handle === "ENOENT" ? "absent" : handle === "ELOOP" ? "link" : `unopenable:${handle}` };
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return { kind: kindOf(stat) };
+    if (stat.size > MAX_SETTINGS_BYTES) return { kind: `large:${stat.size}:${stat.mtimeMs}` };
+    return { bytes: await handle.readFile(), mode: stat.mode };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** A regular file's digest: a config file by its entries ({@link HOST_WRITTEN_KEYS} aside), read from a copy git parses; any other by its bytes and mode. */
+async function contentDigest(cwd: string, content: { bytes: Buffer; mode: number }, config: boolean): Promise<string> {
+  if (config) {
+    const scratch = await mkdtemp(join(tmpdir(), "hm-plan-config-"));
+    try {
+      const copy = join(scratch, "config");
+      await writeFile(copy, content.bytes);
+      const listed = await checkoutGit(cwd, ["config", "--file", copy, "-z", "--list"]).catch(() => undefined);
+      if (listed !== undefined) {
+        // `-z --list`: `<key>\n<value>` per entry.
+        const ours = (entry: string) => HOST_WRITTEN_KEYS.some((key) => key.test(entry.split("\n")[0]!));
+        return sha(listed.split("\0").filter((entry) => !ours(entry)).join("\0"));
+      }
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  }
+  return `${content.mode}:${sha(content.bytes)}`;
+}
+
+/**
+ * One settings path's digest, never blocking on it: a regular file by its
+ * content; a link by its text and the digest of the regular file it resolves
+ * to (else that target's kind); a FIFO, socket, device or folder by its kind.
+ */
 async function settingsFile(cwd: string, path: string, config: boolean): Promise<string> {
   const stat = await lstat(path).catch(() => undefined);
   if (stat === undefined) return "absent";
-  if (stat.isSymbolicLink()) return `link:${await readlink(path)}`;
-  if (config) {
-    const listed = await checkoutGit(cwd, ["config", "--file", path, "-z", "--list"]).catch(() => undefined);
-    if (listed !== undefined) {
-      // `-z --list`: `<key>\n<value>` per entry.
-      const ours = (entry: string) => HOST_WRITTEN_KEYS.some((key) => key.test(entry.split("\n")[0]!));
-      return sha(listed.split("\0").filter((entry) => !ours(entry)).join("\0"));
-    }
+  if (stat.isSymbolicLink()) {
+    const target = await regularContent(path, true);
+    return `link:${await readlink(path).catch(() => "")}:${"kind" in target ? target.kind : await contentDigest(cwd, target, config)}`;
   }
-  return sha(await readFile(path));
+  const content = await regularContent(path, false);
+  return "kind" in content ? content.kind : contentDigest(cwd, content, config);
 }
 
-/** Every file under `dir`, by its path from `root`: its bytes and mode, a link's target. At most {@link MAX_HOOK_FILES}. */
+/** Every file under `dir`, by its path from `root`, as {@link settingsFile} reads it. At most {@link MAX_HOOK_FILES}. */
 async function hookFiles(dir: string, root: string, into: Record<string, string>): Promise<void> {
   const names = await readdir(dir).catch(() => undefined);
   if (names === undefined) return;
@@ -141,9 +205,8 @@ async function hookFiles(dir: string, root: string, into: Record<string, string>
     }
     const stat = await lstat(path).catch(() => undefined);
     if (stat === undefined) continue;
-    if (stat.isSymbolicLink()) into[key] = `link:${await readlink(path)}`;
-    else if (stat.isDirectory()) await hookFiles(path, root, into);
-    else into[key] = `${stat.mode}:${sha(await readFile(path))}`;
+    if (stat.isDirectory()) await hookFiles(path, root, into);
+    else into[key] = await settingsFile(root, path, false);
   }
 }
 
@@ -152,9 +215,9 @@ async function hookFiles(dir: string, root: string, into: Record<string, string>
  * file (see the header), or `null` for a directory git doesn't track.
  */
 export async function gitSettingsDigest(cwd: string): Promise<Record<string, string> | null> {
-  const dir = (flag: string) => checkoutGit(cwd, ["rev-parse", "--path-format=absolute", flag]).then((out) => out.trim(), () => undefined);
-  const [own, common] = await Promise.all([dir("--git-dir"), dir("--git-common-dir")]);
-  if (own === undefined || common === undefined) return null;
+  const dirs = await gitDirsOf(cwd);
+  if (dirs === undefined) return null;
+  const { own, common } = dirs;
   const digest: Record<string, string> = {};
   for (const gitDir of [...new Set([common, own])]) {
     for (const [name, config] of [["config", true], ["config.worktree", true], ["info/exclude", false], ["info/attributes", false]] as const) {
@@ -163,6 +226,26 @@ export async function gitSettingsDigest(cwd: string): Promise<Record<string, str
     await hookFiles(join(gitDir, "hooks"), common, digest);
   }
   return digest;
+}
+
+/**
+ * The checkout's own git directory and the common one, read from `.git` and
+ * `commondir` as git finds them, without running git, which would open a
+ * settings file the run may have swapped for a FIFO. `undefined` when `cwd`
+ * holds no `.git` (a place git doesn't track).
+ */
+async function gitDirsOf(cwd: string): Promise<{ own: string; common: string } | undefined> {
+  const dotGit = join(cwd, ".git");
+  const stat = await lstat(dotGit).catch(() => undefined);
+  if (stat === undefined) return undefined;
+  if (stat.isDirectory()) return { own: dotGit, common: dotGit };
+  const pointer = await regularContent(dotGit, false);
+  const named = "kind" in pointer ? undefined : /^gitdir: (.+)$/m.exec(pointer.bytes.toString("utf8"))?.[1]?.trim();
+  if (named === undefined) return { own: dotGit, common: dotGit };
+  const own = resolve(cwd, named);
+  const commondir = await regularContent(join(own, "commondir"), false);
+  const common = "kind" in commondir ? own : resolve(own, commondir.bytes.toString("utf8").trim());
+  return { own, common };
 }
 
 /** A {@link gitSettingsDigest} key under a worktree's own git directory (`worktrees/<name>/…`), which goes with the worktree. */
@@ -215,6 +298,13 @@ export async function planRunWrote(
     // No cut to compare with: only a place git doesn't track passes.
     return (await gitSettingsDigest(cwd)) === null ? undefined : "has no recorded cut to check its worktree against";
   }
+  // The git settings first, read without git: every check after this runs git, which would read a
+  // config or exclude file the run may have swapped for a FIFO or pointed elsewhere.
+  if (settingsAtStart === null) return "started with its repository's git settings unrecorded, so what it changed there can't be told";
+  const settingsNow = await gitSettingsDigest(cwd);
+  if (settingsNow === null) return "left a checkout git can no longer read";
+  const changedSettings = differing(settingsAtStart, settingsNow);
+  if (changedSettings.length > 0) return `changed its repository's git settings (${named(changedSettings)})`;
   const diff = await readRunDiff(cwd, "HEAD", base, { uncommitted: true, exactBase: true });
   if (!diff.verified) return "its worktree couldn't be read against the commit it was cut at";
   if (diff.fileCount > 0) return `wrote ${named(diff.files.map((file) => file.path), diff.fileCount)} in its worktree`;
@@ -234,10 +324,5 @@ export async function planRunWrote(
       if (changed.length > 0) return `changed ${named(changed)}, which git ignores, in its worktree`;
     }
   }
-  if (settingsAtStart === null) return "started with its repository's git settings unrecorded, so what it changed there can't be told";
-  const settingsNow = await gitSettingsDigest(cwd);
-  if (settingsNow === null) return "left a checkout git can no longer read";
-  const changed = differing(settingsAtStart, settingsNow);
-  if (changed.length > 0) return `changed its repository's git settings (${named(changed)})`;
   return undefined;
 }

@@ -47,3 +47,20 @@ describe("the plan-run check with no baseline", () => {
     expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: base }, {}, await gitSettingsDigest(dir))).toBeUndefined();
   });
 });
+
+// A FIFO in a settings path blocks any reader that opens it: the check must name it, at once, not wait on it.
+describe("the plan-run check on a settings file swapped for a FIFO", () => {
+  it("fails, naming the file, without opening it", async () => {
+    const dir = repo();
+    const { execFileSync } = await import("node:child_process");
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+    const before = await gitSettingsDigest(dir);
+    rmSync(join(dir, ".git", "info", "exclude"), { force: true });
+    execFileSync("mkfifo", [join(dir, ".git", "info", "exclude")]);
+    const started = Date.now();
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: base }, {}, before)).toBe(
+      "changed its repository's git settings (info/exclude)",
+    );
+    expect(Date.now() - started).toBeLessThan(2_000);
+  }, 15_000);
+});
