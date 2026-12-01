@@ -21,3 +21,6 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-01 | e0ac4da7e | n/a | PASS | "a: fires 10:01, 10:06, the second unchanged; the watch heard checked 10:06:00 · every 5 through the watch alone (its poll off, nothing called it) · d: a failed fetch left checked at 10:06:00 · e: "Checked 5 min ago · every 5 min" → "Checked 11 min ago · every 5 min · late" with no new answer · b: unfollowed "Not checked automatically: send a message to check now" before and after a message; paused "Not checked automatically: paused. Send a message to check now" · c: poll record gone → "Not being checked: its scheduled check stopped" · c: never polls → "Not checked on a schedule"" |
+| 2026-12-01 | e0ac4da7e | n/a | FAIL (expected) | `GOAL_CONTROL=stamp-on-change`: (a) "the watched follow's checked time is 2026-11-30T10:01:00.047Z, not the second fire's (2026-11-30T10:06:00.000Z)"; (e) with it, the line first read "Checked 10 min ago · every 5 min · late". |
+| 2026-12-01 | e0ac4da7e | n/a | FAIL (expected) | `GOAL_CONTROL=static-age`: (e) "eleven minutes after the last answer the line reads "Checked 5 min ago · every 5 min", not late". Nothing else. |
