@@ -179,7 +179,7 @@ export function createProxy({ apps, auth, status, devtoolDir, changed = () => fa
       return;
     }
 
-    const headers = forwardedHeaders(req, auth);
+    const headers = forwardedHeaders(req, auth, { app });
     // An SPA's HTML is rewritten as text, and a response's type isn't known until it arrives, so no SPA
     // request asks for compression. The hop it saves is loopback; the browser hop was never compressed here.
     if (app.kind === "spa") delete headers["accept-encoding"];
@@ -253,7 +253,7 @@ export function createProxy({ apps, auth, status, devtoolDir, changed = () => fa
     const up = connect(target.app.port, "127.0.0.1", () => {
       const lines = [`${req.method} ${target.upstreamPath} HTTP/${req.httpVersion}`];
       // An upgrade keeps its `connection` and `upgrade` headers: they are what it asks for.
-      for (const [name, value] of Object.entries(forwardedHeaders(req, auth, { upgrade: true }))) {
+      for (const [name, value] of Object.entries(forwardedHeaders(req, auth, { upgrade: true, app: target.app }))) {
         for (const v of Array.isArray(value) ? value : [value]) lines.push(`${name}: ${v}`);
       }
       up.write(`${lines.join("\r\n")}\r\n\r\n`);
@@ -306,16 +306,20 @@ export function publicLocation(location, app) {
 
 /**
  * The request's headers for the app's server: the session cookie and hop-by-hop
- * headers out, where it was really addressed in. `x-forwarded-host` is always
- * this request's `Host`, never a value the client sent.
+ * headers out, where it was really addressed in. `Host` is the app's loopback
+ * address (`127.0.0.1:<port>`), so a server bound only on loopback (Shift
+ * Manager via `serve()`) does not refuse the public hostname with 403
+ * Forbidden. `x-forwarded-host` is always this request's `Host`, never a value
+ * the client sent.
  */
-function forwardedHeaders(req, auth, { upgrade = false } = {}) {
+function forwardedHeaders(req, auth, { upgrade = false, app } = {}) {
   const base = auth === undefined ? { ...req.headers } : auth.strip(req.headers);
   const headers = withoutHopHeaders(base, upgrade ? ["connection", "upgrade"] : []);
   const prior = headers["x-forwarded-for"];
   const ip = req.socket.remoteAddress ?? "";
   headers["x-forwarded-for"] = prior ? `${prior}, ${ip}` : ip;
   headers["x-forwarded-host"] = req.headers.host ?? "";
+  if (app !== undefined) headers.host = `127.0.0.1:${app.port}`;
   headers["x-forwarded-proto"] ??= "http";
   return headers;
 }
