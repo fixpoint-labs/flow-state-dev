@@ -53,12 +53,13 @@ export function taskOf(routine: ListedRoutine): { goal: string | null; assignee:
 /**
  * The routines, each event routine with its follow (its task and its poll),
  * for the lines of tasks waiting on a pull request. The same live read as
- * {@link useRoutines}: one per screen, however many lines watch it.
- * `undefined` until it is read, and when it can't be.
+ * {@link useRoutines}: one per screen, however many lines watch it. Read
+ * only while `enabled` (a line waits on a pull request), so a screen with none
+ * costs no read. `undefined` until it is read, and when it can't be.
  */
-export function useRoutineFollows(): ViewedRoutine[] | undefined {
+export function useRoutineFollows(enabled: boolean): ViewedRoutine[] | undefined {
   const { client } = useLab();
-  const { value } = useView(routinesView, {}, { client });
+  const { value } = useView(routinesView, {}, { client, enabled });
   return useMemo(() => (value === undefined ? undefined : toRoutines(value)), [value]);
 }
 

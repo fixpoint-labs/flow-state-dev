@@ -217,7 +217,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const work = useTaskWork(task);
   const { client, pollIntervalMs } = useAppClient();
   // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
-  const routines = useView(routinesView, {}, { client, pollIntervalMs }).value;
+  const routines = useView(routinesView, {}, { client, pollIntervalMs, enabled: task !== undefined && waitsOnPullRequest(task) }).value;
   const follows = useMemo(() => (routines === undefined || task === undefined ? undefined : followsOfTask(viewedRoutines(routines), task.id)), [routines, task?.id]);
   // A changed file's diff, read when the review's Files list opens it; one reader per run.
   const loadPatch = useMemo(() => runPatchReader(client, task), [client, task?.id, task?.run?.sessionId, task?.runFlow]);

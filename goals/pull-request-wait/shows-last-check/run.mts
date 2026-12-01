@@ -130,7 +130,6 @@ await runGoal(async (failures, tell) => {
     }
     tell.over("a · poll fires", fireTimes);
     const answers = pollTimeline.calls.length;
-    const callsBefore = watcher.viewCalls.length;
     const shown = await watched((r) => {
       const at2 = followsOfTask(r, TASK)[0]?.follow?.poll?.checkedAt;
       return at2 != null && Date.parse(at2) >= (fireTimes[1] ?? Infinity);
@@ -145,7 +144,7 @@ await runGoal(async (failures, tell) => {
     } else if (follow?.follow?.poll?.everyMinutes !== 5) {
       failures.push(`a: the watched follow's interval is ${follow?.follow?.poll?.everyMinutes}, not 5`);
     } else {
-      evidence.push(`a: fires ${fireTimes.map((t) => new Date(t).toISOString().slice(11, 16)).join(", ")}, the second unchanged; the watch heard checked ${new Date(checkedAt).toISOString().slice(11, 19)} · every 5 on its own: ${watcher.viewCalls.length - callsBefore} view call(s), each the watch's re-read on a notice (its poll off, no reload)`);
+      evidence.push(`a: fires ${fireTimes.map((t) => new Date(t).toISOString().slice(11, 16)).join(", ")}, the second unchanged; the watch heard checked ${new Date(checkedAt).toISOString().slice(11, 19)} · every 5 through the watch alone (${watcher.viewCalls.length} view call(s) in all, each the watch's own; its poll off, nothing called it)`);
     }
 
     // ---- (d) a fetch that throws leaves the time at the last good answer

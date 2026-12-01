@@ -165,8 +165,8 @@ function PullRequestOpen({ task, routines }: { task: ConversationTask; routines:
 
 /** Each task opens its session on the conversation's board. */
 function TaskList({ tasks, boardRef }: { tasks: readonly ConversationTask[]; boardRef: string }) {
-  // One read of the routines for every line; a line waiting on a pull request picks its task's follows from it.
-  const routines = useRoutineFollows();
+  // One read of the routines for every line, only while one waits on a pull request: it picks its task's follows from it.
+  const routines = useRoutineFollows(tasks.some((task) => pullRequestsWaitedOn(task) !== undefined));
   return (
     <ul className="space-y-0.5" data-testid="shift-coordinator-tasks">
       {tasks.map((task) => (
