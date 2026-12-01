@@ -182,6 +182,21 @@ describe("a teammate's panel tabs", () => {
     expect(within(screen.getByRole("list", { name: "Merged or closed pull requests" })).getAllByRole("listitem").map((li) => li.getAttribute("data-pull-request"))).toEqual(["5"]);
   });
 
+  it("keeps a PR section open or closed per teammate, across a tab switch, apart from the Tasks sections", async () => {
+    renderPanel();
+    await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
+    fireEvent.click(screen.getByRole("button", { name: /^Idle/ }));
+    fireEvent.click(top("Pull requests"));
+    await screen.findByRole("list", { name: "Open pull requests" }, POPUP_READ);
+    fireEvent.click(screen.getByRole("button", { name: /^Merged or closed/ }));
+    fireEvent.click(top("Tasks"));
+    // Opening a PR section didn't undo the Tasks section closed before it.
+    expect(screen.getByRole("button", { name: /^Idle/ }).getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(top("Pull requests"));
+    expect(screen.getByRole("button", { name: /^Merged or closed/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("list", { name: "Merged or closed pull requests" })).toBeTruthy();
+  });
+
   it("shows ten pull requests a section, and ten more on each Load more", async () => {
     const many = Array.from({ length: 25 }, (_, i) => coding(`p${i}`, { run: { sessionId: `run-p${i}`, requestId: "q", attempt: 1 }, startedAt: NOW - (i + 1) * MIN }));
     const recorded = Object.fromEntries(many.map((_, i) => [`run-p${i}`, { pullRequests: [{ number: 100 + i, url: `https://github.com/o/r/pull/${100 + i}`, title: `PR ${i}`, state: "open" }] }]));
@@ -206,12 +221,15 @@ describe("a teammate's panel tabs", () => {
           ...TASKS,
           coding("t-two", { run: { sessionId: "run-two", requestId: "q", attempt: 1 } }),
           coding("t-closed", { status: "completed", run: { sessionId: "run-closed", requestId: "q", attempt: 1 } }, NOW - 2 * MIN),
+          // An older task whose run recorded #7 too: the newer task owns it, as the PRs tab says.
+          coding("t-older", { run: { sessionId: "run-older", requestId: "q", attempt: 1 }, startedAt: NOW - 60 * MIN }),
         ],
       },
       recorded: {
         ...RECORDED,
         "run-two": { pullRequests: [{ number: 5809, url: "https://github.com/o/r/pull/5809", title: "Stop idle timers", state: "open" }, { number: 31, url: "https://evil.example/31", title: "Elsewhere", state: "open" }] },
         "run-closed": { pullRequests: [{ number: 40, url: "https://github.com/o/r/pull/40", title: "Gone", state: "closed" }] },
+        "run-older": { pullRequests: [{ number: 7, url: "https://github.com/o/r/pull/7", title: "Add a welcome line", state: "open" }] },
       },
       routines: [],
     });
@@ -230,7 +248,7 @@ describe("a teammate's panel tabs", () => {
     expect(cardOf("t-two").querySelector("[data-task-pull-requests]")?.textContent).toBe("#5809#31");
     expect(within(cardOf("t-two")).getAllByRole("link")).toHaveLength(1);
     // Merged or closed on its record: no badge.
-    for (const id of ["t-merged", "t-closed", "t-none"]) expect(cardOf(id).querySelector("[data-task-pull-requests]"), id).toBeNull();
+    for (const id of ["t-merged", "t-closed", "t-none", "t-older"]) expect(cardOf(id).querySelector("[data-task-pull-requests]"), id).toBeNull();
   });
 
   it("hides PRs while its tasks have opened none", async () => {

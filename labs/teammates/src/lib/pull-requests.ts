@@ -47,6 +47,22 @@ const ENDED = new Set(["merged", "closed"]);
 export const isOpenPullRequest = (pr: Pick<TeammatePullRequest, "state">): boolean => !ENDED.has(pr.state);
 
 /**
+ * Each task's open pull requests among `rows`, by task id, in `rows`' order.
+ * A pull request two tasks recorded is listed once, under the newer task
+ * ({@link teammatePullRequests}), so only that task's card carries its badge.
+ */
+export function openPullRequestsByTask(rows: readonly TeammatePullRequest[]): Map<string, TeammatePullRequest[]> {
+  const byTask = new Map<string, TeammatePullRequest[]>();
+  for (const pr of rows) {
+    if (!isOpenPullRequest(pr)) continue;
+    const list = byTask.get(pr.task.id);
+    if (list === undefined) byTask.set(pr.task.id, [pr]);
+    else list.push(pr);
+  }
+  return byTask;
+}
+
+/**
  * The pull requests for `tasks` (newest first) from what each run session recorded:
  * one per pull request, kept with the newest task whose run recorded it: open
  * ones first, then merged or closed ones, each group in its tasks' order.

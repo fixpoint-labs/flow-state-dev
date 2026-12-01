@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronRightIcon, ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
+import { ClockIcon, GitPullRequestIcon, ListChecksIcon, RepeatIcon, TerminalIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -15,11 +15,12 @@ import { costAmount, tokenCount, tokenTotal } from "./flow-state/spend";
 import { taskSignal } from "./flow-state/task-signals";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
-import { PullRequestsList } from "./PullRequestsList";
+import { PanelSection, panelSectionListId } from "./PanelSection";
+import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
-import { isOpenPullRequest, useTeammatePullRequests, type TeammatePullRequest } from "../lib/pull-requests";
+import { isOpenPullRequest, openPullRequestsByTask, useTeammatePullRequests } from "../lib/pull-requests";
 
 /**
  * How many cards a section shows before *Show N more*: enough to answer
@@ -178,11 +179,7 @@ export function TeammatePanel({
   // How many items in each tab wait on you: only *Tasks* holds any, what its *Waiting on You* section lists.
   const panelWaiting: Record<PanelTab, number> = { tasks: groups.waiting.length, routines: 0, "pull-requests": 0 };
   // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
-  const openPullRequests = useMemo(() => {
-    const byTask = new Map<string, TeammatePullRequest[]>();
-    for (const pr of pullRequests ?? []) if (isOpenPullRequest(pr)) byTask.set(pr.task.id, [...(byTask.get(pr.task.id) ?? []), pr]);
-    return byTask;
-  }, [pullRequests]);
+  const openPullRequests = useMemo(() => openPullRequestsByTask(pullRequests ?? []), [pullRequests]);
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
@@ -333,21 +330,16 @@ export function TeammatePanel({
               const showAll = showingAll.has(id);
               const shown = showAll ? all : all.slice(0, FIRST_SHOWN);
               return (
-                <section key={id} aria-labelledby={`tasks-section-${id}`} data-section={id} className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      id={`tasks-section-${id}`}
-                      aria-expanded={open}
-                      aria-controls={`tasks-section-${id}-list`}
-                      onClick={() => toggleSection(id)}
-                      className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-                      {label}
-                      <span className="font-mono font-normal text-text-3 tabular-nums">{all.length}</span>
-                    </button>
-                    {id === "failed" ? (
+                <PanelSection
+                  key={id}
+                  id={`tasks-section-${id}`}
+                  section={id}
+                  label={label}
+                  count={all.length}
+                  open={open}
+                  onToggle={() => toggleSection(id)}
+                  actions={
+                    id === "failed" ? (
                       <button
                         type="button"
                         aria-label={`Clear failed (${all.length})`}
@@ -357,26 +349,23 @@ export function TeammatePanel({
                       >
                         Clear
                       </button>
-                    ) : null}
-                  </div>
-                  {open ? (
-                    <>
-                      <ul id={`tasks-section-${id}-list`} aria-label={label} className="flex flex-col gap-2">
-                        {shown.map((t) => card(t, id))}
-                      </ul>
-                      {all.length > FIRST_SHOWN ? (
-                        <button
-                          type="button"
-                          aria-expanded={showAll}
-                          onClick={() => toggleShowAll(id)}
-                          className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
-                        >
-                          {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
-                        </button>
-                      ) : null}
-                    </>
-                  ) : null}
-                </section>
+                    ) : null
+                  }
+                >
+                  <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
+                    {shown.map((t) => card(t, id))}
+                  </ul>
+                {all.length > FIRST_SHOWN ? (
+                  <button
+                    type="button"
+                    aria-expanded={showAll}
+                    onClick={() => toggleShowAll(id)}
+                    className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline"
+                  >
+                    {showAll ? "Show fewer" : `Show ${all.length - FIRST_SHOWN} more`}
+                  </button>
+                ) : null}
+                </PanelSection>
               );
             })}
           </section>
@@ -413,7 +402,7 @@ export function TeammatePanel({
             </div>
           </section>
         ) : null}
-        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} sessionId={sessionId} onOpen={onOpen} /> : null}
+        {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
       </div>
     </aside>
   );
@@ -548,17 +537,3 @@ export function codingSpendLine(tasks: readonly Pick<CodingBoardTask, "spend">[]
   return [tokenCount(tokens), charged.length === 0 ? null : costAmount(cost), partial ? "partial" : null].filter(Boolean).join(" · ");
 }
 
-/** A task card's badge for one of its open pull requests: `#N`, linking to it when its link is a GitHub one. */
-function PullRequestBadge({ pr }: { pr: TeammatePullRequest }) {
-  const look = "shrink-0 rounded-full bg-muted px-1.5 font-mono text-xs leading-4 text-text-2";
-  const name = `Pull request #${pr.number}`;
-  return pr.url === null ? (
-    <span className={look} title={name}>
-      #{pr.number}
-    </span>
-  ) : (
-    <a href={pr.url} target="_blank" rel="noreferrer" aria-label={name} title={pr.title ?? name} className={cn(look, "hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring")}>
-      #{pr.number}
-    </a>
-  );
-}
