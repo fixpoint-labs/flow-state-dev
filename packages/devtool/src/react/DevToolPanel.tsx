@@ -37,7 +37,6 @@ import { ActionBar } from "./components/workspace/action-bar";
 import { LiveSwitch } from "./components/workspace/live-switch";
 import { SessionContextPanel } from "./components/detail/session-context";
 import { TokenUsageSummary } from "./components/detail/token-usage-summary";
-import { ItemDetail } from "./components/detail/item-detail";
 import { FlowStateMark } from "./components/shared/flow-state-mark";
 import { StorageSizeReadout } from "./components/shared/storage-size";
 import { shortSessionId } from "./lib/utils";
@@ -1070,7 +1069,6 @@ function PanelContent({ className }: { className?: string }) {
           <div className="flex-1 divide-y divide-fs-ink/20 [&>*]:px-4 [&>*]:py-3.5">
             <TokenUsageSummary requestGroups={requestGroups} />
             <SessionContextPanel sessionId={effectiveSessionId} refreshKey={stateRefreshKey} />
-            <ItemDetail detailInline={activeTab === "trace"} />
           </div>
         </aside>
         </SelectionProvider>
