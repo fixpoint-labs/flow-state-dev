@@ -15,9 +15,10 @@ page follows the system's light or dark setting. Yellow marks only the user need
   saying what it is doing now (*Replying to you*, *Messaging writer*, *Running coding task: …*,
   *Idle*), and how many new entries its conversation has since you last looked. The same icon
   marks the teammate in the conversation's header, on message lines and in popups; the header
-  carries the same status line. A teammate that needs you says so first, in the attention colour
-  and with a badge, and keeps its place in the list: *Needs your OK: …* while it waits for your
-  yes, *Waiting on you: …* while one of its tasks does. For two minutes after a coding task of its
+  carries the same status line. A teammate that needs you says so first, with a yellow *you* chip,
+  and keeps its place in the list: *Needs you · 2* counts its approvals and tasks waiting on you,
+  and the conversation's cards say what each asks. The header never turns yellow and never shows
+  what waits on you. For two minutes after a coding task of its
   ends, the line says *Coding task finished: …* or *Coding task failed: …*. The tab's title counts
   the teammates with something for you, *(2) Teammates*. *Notify me*, at the foot, asks the
   browser's permission and then sends a desktop notification for each new need or ended coding
@@ -53,8 +54,9 @@ page follows the system's light or dark setting. Yellow marks only the user need
   the ones *Running*, *Waiting on You* and *Idle* list), *Pull Requests* (its open ones) and *Routines*. *Tasks* shows once the teammate has a task and *Pull Requests* once it has a
   pull request; *Routines* always shows, so a new teammate's panel is one *Routines* tab. The tab
   you last picked for a teammate stays picked in this browser, and while it is hidden the panel
-  opens on the first tab shown. A tab you are not on shows a yellow dot when something in it
-  waits on you. *Pull Requests* lists the pull requests the runs of this teammate's tasks
+  opens on the first tab shown. *Pull Requests* counts in yellow the pull requests waiting on you; *Tasks*
+  stays a plain count, and its *Waiting on You* title and each card under it carry a small yellow
+  dot. *Pull Requests* lists the pull requests the runs of this teammate's tasks
   opened, so a coordinator's are those of the coding tasks it handed out: open ones first, then
   merged or closed, each with its state as its run last saw it and its task, which opens in the
   popup. A pull request links to GitHub only when its address is an `https://github.com` one;

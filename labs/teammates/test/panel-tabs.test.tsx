@@ -80,7 +80,7 @@ describe("a teammate's panel tabs", () => {
   it("draws an icon on each tab, hidden from its name, which stays the label and count", async () => {
     renderPanel();
     await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
-    for (const [name, icon] of [["Tasks 2, 1 waiting on you", "tasks"], ["Pull requests 2, 1 waiting on you", "pull-requests"], ["Routines 1", "routines"]] as const) {
+    for (const [name, icon] of [["Tasks 2", "tasks"], ["Pull requests 2, 1 waiting on you", "pull-requests"], ["Routines 1", "routines"]] as const) {
       const tab = panelTabs().getByRole("tab", { name });
       const svg = tab.querySelector(`svg[data-tab-icon="${icon}"]`);
       expect(svg, name).not.toBeNull();
@@ -107,7 +107,7 @@ describe("a teammate's panel tabs", () => {
     expect(top("Routines").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("counts on each tab what waits on you there, in the waiting-on-you pill's colour, on the tab you are on too", async () => {
+  it("counts on PRs what waits on you there, in the waiting-on-you pill's colour, on the tab you are on too; Tasks stays a plain count", async () => {
     const waits = (id: string, n: number) => coding(id, { run: { sessionId: `run-${id}`, requestId: "q", attempt: 1 }, asks: [hold("review", "Review", { taskId: id })], startedAt: NOW - n * MIN });
     renderPanel({
       board: { s1: [waits("w1", 1), waits("w2", 2), TASKS[0]!, TASKS[2]!] },
@@ -115,12 +115,10 @@ describe("a teammate's panel tabs", () => {
       routines: [],
     });
     const waiting = await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
-    // On Tasks, it counts what its *Waiting on You* section lists.
-    expect(waitingPill(top("Tasks"))?.textContent).toBe(String(within(waiting).getAllByRole("listitem").length));
-    expect(waitingPill(top("Tasks"))?.textContent).toBe("2");
-    expect(waitingPill(top("Tasks"))?.classList).toContain("bg-attention");
-    expect(waitingPill(top("Tasks"))?.classList).toContain("text-attention-foreground");
-    expect(top("Tasks").getAttribute("aria-label")).toBe("Tasks 3, 2 waiting on you");
+    // Tasks has no yellow count: its *Waiting on You* section's dot says it (FIX-3034).
+    expect(within(waiting).getAllByRole("listitem")).toHaveLength(2);
+    expect(waitingPill(top("Tasks"))).toBeNull();
+    expect(top("Tasks").getAttribute("aria-label")).toBe("Tasks 3");
     // On PRs, it counts the rows that say *waiting on you*; it shows while you are on the tab.
     await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toBe("Pull requests 2, 1 waiting on you"), POPUP_READ);
     fireEvent.click(top("Pull requests"));

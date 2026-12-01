@@ -6,7 +6,7 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useTasks } from "../app";
 import { displayName } from "../lib/roster";
 import { useNow, useStale } from "../lib/use-watch";
-import { attemptStartedAt, elapsedText, holdOf, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
+import { attemptStartedAt, elapsedText, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -20,6 +20,7 @@ import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
+import { waitsOnYou } from "../lib/status";
 
 /**
  * How many cards a section shows before *Show N more*: enough to answer
@@ -89,13 +90,12 @@ function newestFirst(tasks: readonly CodingBoardTask[]): CodingBoardTask[] {
 function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<string>, now: number, stale: boolean): Record<Section, CodingBoardTask[]> {
   const of = (status: ReturnType<typeof taskStatus>) => newestFirst(tasks.filter((t) => taskStatus(t) === status));
   const open = of("running");
-  const waits = (t: CodingBoardTask) => holdOf(t) !== undefined;
   const runs = (t: CodingBoardTask) => (stale ? t.leaseUntil != null : runsNow(t, now));
   const isCleared = (t: CodingBoardTask) => taskStatus(t) === "failed" && cleared.has(clearMark(t));
   return {
-    running: open.filter((t) => !waits(t) && runs(t)),
-    waiting: open.filter(waits),
-    idle: open.filter((t) => !waits(t) && !runs(t)),
+    running: open.filter((t) => !waitsOnYou(t) && runs(t)),
+    waiting: open.filter(waitsOnYou),
+    idle: open.filter((t) => !waitsOnYou(t) && !runs(t)),
     failed: of("failed").filter((t) => !isCleared(t)),
     done: newestFirst(tasks.filter((t) => taskStatus(t) === "done" || taskStatus(t) === "cancelled" || isCleared(t))),
   };
@@ -104,9 +104,9 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), the open one kept per
- * teammate in this browser. A tab holding something that waits on you carries a
- * yellow pill counting it, in the *waiting on you* chip's colour: *Tasks* what
- * its *Waiting on You* section lists, *PRs* the rows its chip marks. *PRs* lists what the runs of this
+ * teammate in this browser. *PRs* carries a yellow pill counting the pull requests its
+ * *waiting on you* chip marks; *Tasks* carries none, since its *Waiting on You*
+ * section and each card under it carry a yellow dot. *PRs* lists what the runs of this
  * conversation's tasks recorded opening (`PullRequestsList`).
  *
  * *Tasks*: one list of collapsible sections, *Running*, *Waiting on You*,
@@ -173,9 +173,9 @@ export function TeammatePanel({
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
-  // How many items in each tab wait on you, read from what the tab itself marks: the *Waiting on You* section, the rows whose chip says so.
+  // How many items in each tab wait on you: the pull requests whose chip says so. Tasks has no count: its *Waiting on You* section's dot says it.
   const panelWaiting: Record<PanelTab, number> = {
-    tasks: groups.waiting.length,
+    tasks: 0,
     routines: 0,
     "pull-requests": pullRequests?.filter((pr) => pr.attention).length ?? 0,
   };
@@ -232,7 +232,8 @@ export function TeammatePanel({
             <span aria-hidden data-open-mark className="absolute top-1/2 -left-2 -translate-y-1/2 border-y-[5px] border-r-[6px] border-y-transparent border-r-info" />
           ) : null}
           <span className="flex items-start justify-between gap-3">
-            <span className="line-clamp-2 text-sm leading-snug font-medium" title={line}>
+            {section === "waiting" ? <AttentionDot className="mt-1.5 -mr-1.5" /> : null}
+            <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={line}>
               {coding ? t.title : line}
             </span>
             {elapsed === undefined ? null : (
@@ -330,6 +331,7 @@ export function TeammatePanel({
                       className="flex items-center gap-1.5 rounded-sm text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+                      {id === "waiting" ? <AttentionDot /> : null}
                       {label}
                       <span className="font-mono font-normal text-text-3 tabular-nums">{all.length}</span>
                     </button>
@@ -476,10 +478,20 @@ function elapsedOf(task: CodingBoardTask, start: number | undefined, now: number
 }
 
 /**
+ * The one mark of something waiting on you in the panel: a small yellow dot on
+ * the *Waiting on You* title and on each card under it. Never a fill or a
+ * label: the section's name says it in words, and the conversation's card is
+ * where you answer.
+ */
+function AttentionDot({ className }: { className?: string }) {
+  return <span aria-hidden data-attention-dot className={cn("size-2 shrink-0 rounded-full bg-attention", className)} />;
+}
+
+/**
  * What a card says of how its task stands, beside its meta, when that adds to
  * its time: what an idle one waits on (*PR open*), how long a run has been
  * quiet, a failed or cancelled task's reason. One waiting on you says nothing
- * of it: its section, *Waiting on You*, says it. A running task whose run
+ * of it: its section, *Waiting on You*, and its dot say it. A running task whose run
  * answers says nothing more: its clock and its now line say it.
  */
 function cardWords(task: CodingBoardTask, quiet: string | undefined): { text: string; pill: string } | undefined {
