@@ -16,7 +16,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export const DEFAULT_REPO = "https://github.com/fixpoint-labs/flow-state-dev.git";
 const DEFAULT_BRANCH = "main";
@@ -43,7 +43,7 @@ const GIT_ENV_ALLOW = [
 /** The absolute path the operator named, or `undefined` when the variable is unset. */
 export function resolveWorkdir(env = process.env) {
   const value = env.TEAMMATES_WORKDIR?.trim();
-  return value === undefined || value === "" ? undefined : value;
+  return value === undefined || value === "" ? undefined : resolve(value);
 }
 
 function resolveRepo(env = process.env) {
@@ -65,7 +65,7 @@ function resolveBranch(env = process.env) {
 export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, log = () => {}, warn = () => {} } = {}) {
   const workdir = resolveWorkdir(env);
   if (workdir === undefined) return { status: "skipped", reason: "TEAMMATES_WORKDIR is not set" };
-  if (!workdir.startsWith("/")) {
+  if (!env.TEAMMATES_WORKDIR.trim().startsWith("/")) {
     const reason = `TEAMMATES_WORKDIR must be an absolute path, got ${JSON.stringify(workdir)}`;
     warn(reason);
     return { status: "error", reason, workdir };
@@ -104,21 +104,47 @@ export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, 
       return { status: "error", reason, workdir };
     }
 
-    mkdirSync(dirname(workdir), { recursive: true });
-    const incoming = mkdtempSync(`${workdir}.incoming-`);
-    try {
+    const clone = async (destination) => {
       const result = await withTrustedGit(env, token, (gitEnv, prefix) =>
-        run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, incoming], { env: gitEnv, cwd: dirname(workdir) }),
+        run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, destination], { env: gitEnv, cwd: dirname(workdir) }),
       );
       if (result.code !== 0) {
-        const reason = `git clone into ${workdir} failed: ${failureDetail(result, token)}`;
-        warn(reason);
-        return { status: "error", reason, workdir };
+        throw new Error(`git clone into ${workdir} failed: ${failureDetail(result, token)}`);
       }
-      // Rename replaces only an empty destination directory; never remove user data.
-      renameSync(incoming, workdir);
-    } finally {
-      rmSync(incoming, { recursive: true, force: true });
+    };
+    // Preserve the destination itself: it may be a mounted volume.
+    const cloneDirectly = async () => {
+      mkdirSync(workdir, { recursive: true });
+      if (readdirSync(workdir).length > 0) {
+        throw new Error(`Teammates workdir ${workdir} is no longer empty; leaving it alone`);
+      }
+      try {
+        await clone(workdir);
+      } catch (error) {
+        for (const entry of readdirSync(workdir)) {
+          rmSync(join(workdir, entry), { recursive: true, force: true });
+        }
+        throw error;
+      }
+    };
+
+    if (st !== undefined) {
+      await cloneDirectly();
+    } else {
+      mkdirSync(dirname(workdir), { recursive: true });
+      const incoming = mkdtempSync(`${workdir}.incoming-`);
+      try {
+        await clone(incoming);
+        try {
+          // Rename replaces only an empty destination directory; never remove user data.
+          renameSync(incoming, workdir);
+        } catch (error) {
+          if (error.code !== "EXDEV" && error.code !== "EBUSY") throw error;
+          await cloneDirectly();
+        }
+      } finally {
+        rmSync(incoming, { recursive: true, force: true });
+      }
     }
     log(`cloned ${repo} into ${workdir}`);
     return { status: "cloned", workdir };

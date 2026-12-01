@@ -6,7 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -39,6 +41,7 @@ describe("resolveWorkdir", () => {
   it("returns the absolute path the operator set, and nothing when the variable is missing or blank", () => {
     assert.equal(resolveWorkdir({ TEAMMATES_WORKDIR: "/fsdev/flow-state-dev" }), "/fsdev/flow-state-dev");
     assert.equal(resolveWorkdir({ TEAMMATES_WORKDIR: "  /data/repo  " }), "/data/repo");
+    assert.equal(resolveWorkdir({ TEAMMATES_WORKDIR: "/fsdev/flow-state-dev/" }), "/fsdev/flow-state-dev");
     assert.equal(resolveWorkdir({}), undefined);
     assert.equal(resolveWorkdir({ TEAMMATES_WORKDIR: "  " }), undefined);
   });
@@ -106,13 +109,14 @@ describe("ensureTeammatesWorkdir", () => {
     assert.deepEqual(logs, [`Teammates workdir ${workdir} already has a checkout; leaving it as is`]);
   });
 
-  it("stages a shallow clone before swapping it into an empty folder", async () => {
+  it("clones directly into an existing empty folder without replacing it", async () => {
     const remote = originRepo();
     const workdir = tmp();
+    const before = statSync(workdir);
     const result = await ensureTeammatesWorkdir({
       env: { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote },
       run: async (args, opts) => {
-        assert.notEqual(args.at(-1), workdir);
+        assert.equal(args.at(-1), workdir);
         assert.deepEqual(readdirSync(workdir), []);
         assert.ok(args.includes("--depth"));
         assert.ok(args.some((arg) => arg.startsWith("core.hooksPath=")));
@@ -122,7 +126,76 @@ describe("ensureTeammatesWorkdir", () => {
     });
     assert.equal(result.status, "cloned");
     assert.ok(existsSync(join(workdir, ".git")));
+    assert.equal(statSync(workdir).ino, before.ino);
   });
+
+  it("clones into a missing path with a trailing slash", async () => {
+    const remote = originRepo();
+    const parent = tmp();
+    const workdir = join(parent, "checkout");
+    const env = { TEAMMATES_WORKDIR: `${workdir}/`, SUPER_APP_TEAMMATES_REPO: remote };
+    const result = await ensureTeammatesWorkdir({ env });
+    assert.equal(result.status, "cloned");
+    assert.equal(result.workdir, workdir);
+    assert.equal(env.TEAMMATES_WORKDIR, `${workdir}/`);
+    assert.ok(existsSync(join(workdir, ".git")));
+    assert.deepEqual(readdirSync(parent), ["checkout"]);
+  });
+
+  for (const throws of [false, true]) {
+    it(`cleans a failed direct clone without removing the folder (${throws ? "throw" : "exit"})`, async () => {
+      const workdir = tmp();
+      const before = statSync(workdir);
+      const result = await ensureTeammatesWorkdir({
+        env: { TEAMMATES_WORKDIR: `${workdir}/` },
+        run: async (args) => {
+          assert.equal(args.at(-1), workdir);
+          mkdirSync(join(workdir, ".git"));
+          writeFileSync(join(workdir, ".git", "config"), "partial");
+          writeFileSync(join(workdir, "partial.txt"), "partial");
+          if (throws) throw new Error("clone interrupted");
+          return { code: 1, stdout: "", stderr: "clone interrupted" };
+        },
+      });
+      assert.equal(result.status, "error");
+      assert.match(result.reason, /clone interrupted/);
+      assert.deepEqual(readdirSync(workdir), []);
+      assert.equal(statSync(workdir).ino, before.ino);
+    });
+  }
+
+  for (const code of ["EXDEV", "EBUSY"]) {
+    it(`falls back to a direct clone when rename fails with ${code}`, async (t) => {
+      const remote = originRepo();
+      const parent = tmp();
+      const workdir = join(parent, "checkout");
+      const destinations = [];
+      const rename = t.mock.method(fs, "renameSync", () => {
+        mkdirSync(workdir);
+        throw Object.assign(new Error("mount boundary"), { code });
+      });
+      syncBuiltinESMExports();
+      try {
+        const result = await ensureTeammatesWorkdir({
+          env: { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote },
+          run: async (args, opts) => {
+            destinations.push(args.at(-1));
+            const child = spawnSync("git", args, { ...opts, encoding: "utf8" });
+            return { code: child.status ?? 1, stdout: child.stdout ?? "", stderr: child.stderr ?? "" };
+          },
+        });
+        assert.equal(result.status, "cloned");
+        assert.equal(destinations.length, 2);
+        assert.ok(destinations[0].startsWith(`${workdir}.incoming-`));
+        assert.equal(destinations[1], workdir);
+        assert.ok(existsSync(join(workdir, ".git")));
+        assert.deepEqual(readdirSync(parent), ["checkout"]);
+      } finally {
+        rename.mock.restore();
+        syncBuiltinESMExports();
+      }
+    });
+  }
 
   it("returns an error when the filesystem swap throws", async () => {
     const parent = tmp();
