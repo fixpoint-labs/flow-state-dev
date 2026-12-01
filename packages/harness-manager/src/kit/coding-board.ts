@@ -93,6 +93,15 @@ const codingTaskSchema = listedTaskSchema.extend({
    * when it has none of the report's headings.
    */
   report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
+  // FIX-3019.
+  /**
+   * Only on the task the input's `taskId` names, `null` on every other: the
+   * requests its runs were admitted under, every attempt's, once each (its
+   * spend's, and its current run's), so a screen shows only the task's own
+   * items of a run session that later tasks share. Optional so a client
+   * reading a server from before it guards with `== null`.
+   */
+  requests: z.array(z.string()).nullable().optional(),
 });
 
 const codingBoardSchema = z.array(codingTaskSchema);
@@ -198,11 +207,20 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
             detail,
             report: entry.id === input.taskId ? runReport(detail?.answer) : null,
+            requests: entry.id === input.taskId ? requestsOf(task) : null,
           };
         });
       },
     }),
   });
+}
+
+/** The requests `task`'s runs were admitted under: its spend's, deduped, then its current run's when the spend has none of it yet. */
+function requestsOf(task: Task | undefined): string[] {
+  const spent = (task?.spend as { requests?: Array<{ requestId?: unknown }> } | null | undefined)?.requests ?? [];
+  const ids = spent.flatMap((entry) => (typeof entry.requestId === "string" ? [entry.requestId] : []));
+  const current = task?.run?.requestId;
+  return [...new Set(current === undefined ? ids : [...ids, current])];
 }
 
 /** An open task's answer once it ended, cut by `getTask`'s own cut so the two never differ. */
