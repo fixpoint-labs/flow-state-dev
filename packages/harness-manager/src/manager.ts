@@ -56,12 +56,14 @@ import {
   type HarnessAccess,
   type HarnessBlock,
   type HarnessFeeds,
+  type HarnessModel,
   type HarnessRunInput,
   type HarnessRunOutcome,
   type HarnessSteer,
   type HarnessToolApprovalHook,
   type PullRequestCollection,
   type PullRequestFollower,
+  harnessModelSchema,
   harnessRunInputSchema,
   narrowestAccess,
   refuseUnacceptedAttachments,
@@ -1155,6 +1157,13 @@ const managerStateSchema = z.object({
    * reaches no phase and no prompt.
    */
   previousSessionId: z.string().nullable().default(null),
+  // FIX-2878.
+  /**
+   * The model this attempt runs: the one the host's run settings name (the
+   * task's frozen model). Read by one thing: the `model` resolver handed to
+   * the harness. `null` with none: the harness's own options pick.
+   */
+  runModel: harnessModelSchema.nullable().default(null),
   /** The task's goal, as handed to this attempt: what a judge reads the answer against. */
   goal: z.string().nullable().default(null),
   // FIX-2578.
@@ -2963,7 +2972,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // number, and its marker.
       const runKey = `${ctx.request.identity.id}:${ticket.turn}:${ticket.incarnationId ?? ""}`;
       const run = recorded?.runKey === runKey && recorded.runs != null ? recorded.runs : (recorded?.runs ?? 0) + 1;
-      await ctx.sequencer!.patchState({ previousSessionId, run });
+      await ctx.sequencer!.patchState({ previousSessionId, run, runModel: input.runSettings?.model ?? null });
 
       // **Refusal stops the attempt.** The row can be reclaimed between the
       // runner's start gate and this call, and a discarded refusal let the
@@ -3930,6 +3939,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const sessionId = sequencer?.state.previousSessionId;
       return typeof sessionId === "string" ? sessionId : null;
     },
+    // FIX-2878: the model the task's first claim froze, from manager state and never from the prompt.
+    model: (ctx) => (managerState(ctx.sequencer?.state).runModel as HarnessModel | null) ?? undefined,
     // **Fenced like every other write.** A refusal here means a replacement
     // holds the row, and recording this attempt's session onto it would hand
     // the replacement's next attempt a conversation that belongs to a run

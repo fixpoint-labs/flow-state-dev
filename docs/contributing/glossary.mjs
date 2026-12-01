@@ -804,7 +804,7 @@ export const ENTRIES = [
   },
   {
     term: "Harness",
-    means: "A coding agent a run drives as a block (Claude Code, Codex, Cursor): handed a prompt, it runs its own loop in a working folder and returns a run handle. As a value (`Harness`, from `@flow-state-dev/core/harness`) it is what fills the harness kit's `harnesses` slot: `{ id, label?, agent, readiness, pass, usage?, models? }`. A coding task's run settings name one by `id`, and so does a worker's `harness:` line, which a task carrying none runs on.",
+    means: "A coding agent a run drives as a block (Claude Code, Codex, Cursor): handed a prompt, it runs its own loop in a working folder and returns a run handle. As a value (`Harness`, from `@flow-state-dev/core/harness`) it is what fills the harness kit's `harnesses` slot: `{ id, label?, agent, readiness, pass, usage?, models?, defaultModel? }`. A coding task's run settings name one by `id`, and so does a worker's `harness:` line, which a task carrying none runs on. Its `defaultModel` is the model a task naming none freezes at its first claim.",
     decision: "Owner, 2026-11-11 (epic FIX-2618 O1, the harness shape); FIX-2627; FIX-2878 (a task's run settings name it)",
     retires: [],
   },
@@ -839,7 +839,7 @@ export const ENTRIES = [
   },
   {
     term: "Run settings",
-    means: "What a coding task's run runs with: its `harness`, `model` and `plan`. Only the server writes them on a task, at filing: a filer's are dropped. A task filed from a coding run carries that run's; any other carries the server's default.",
+    means: "What a coding task's run runs with: its `harness`, `model` and `plan`. Only the server writes them on a task, at filing: a filer's are dropped. A task filed from a coding run carries that run's; any other carries the server's default (the default harness and its `defaultModel`). A model is an id, or an id with params, and other params are another model; one the harness doesn't list is refused at the first claim, which runs the harness's default and records why.",
     decision: "Epic FIX-2876 ER-2, ER-9, ER-10; FIX-2878",
     retires: [],
   },

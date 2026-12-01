@@ -22,7 +22,7 @@
  */
 import { handler, sequencer, type DefinedCapability } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import type { HarnessBlock } from "@flow-state-dev/core/harness";
+import { harnessModelSchema, type HarnessBlock, type HarnessModel } from "@flow-state-dev/core/harness";
 import {
   isTerminalStatus,
   type Task,
@@ -184,6 +184,9 @@ const talkStateSchema = z.object({
   repository: z.string().nullable().default(null),
   branch: z.string().nullable().default(null),
   resume: z.string().nullable().default(null),
+  // FIX-2878.
+  /** The model the finished run's first claim froze; `null` for none (the harness's own options). */
+  model: harnessModelSchema.nullable().default(null),
   taskId: z.string().nullable().default(null),
   /** The hold on the checkout the talk runs in, released when it ends. */
   lockPath: z.string().nullable().default(null),
@@ -233,6 +236,8 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const resume = sequencer?.state.resume;
       return typeof resume === "string" ? resume : null;
     },
+    // FIX-2878: the run's frozen model, so a talk never runs another model on its session.
+    model: ({ sequencer }) => (sequencer?.state.model as HarnessModel | null | undefined) ?? undefined,
     onSession: () => undefined,
     // A talk is one turn the person waits on: a line while it runs is its own talk.
     onSteerable: () => undefined,
@@ -265,6 +270,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
         repository: record.repository,
         branch: record.branch,
         resume: record.sessionId,
+        model: record.frozenModel ?? null,
         taskId: row.id,
         lockPath: lease.lockPath,
         leaseToken: lease.token,

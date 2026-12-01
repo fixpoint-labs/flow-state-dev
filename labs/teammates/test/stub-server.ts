@@ -73,6 +73,7 @@ export const codingTask = (fields: Partial<CodingBoardTask> & { id: string }): C
     attempts: 0,
     asks: [],
     harness: null,
+    modelRefused: null,
     review: null,
     landed: null,
     error: null,

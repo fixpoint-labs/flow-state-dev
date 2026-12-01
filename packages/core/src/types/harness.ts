@@ -43,7 +43,8 @@
  *   {@link HarnessReadinessCheck} — whether a harness can run on this machine
  *   and what it signs in with, and the check a host registers per harness.
  * - {@link HarnessModelInfo} and {@link HarnessModelList} — the models a
- *   harness offers, as each package's model-list function answers.
+ *   harness offers, as each package's model-list function answers;
+ *   {@link HarnessModel} / {@link harnessModelSchema}, one model as a run takes it.
  * - {@link HarnessRunSpend}, {@link HarnessBilling} and
  *   {@link reportHarnessSpend} — what one run spent, reported into the
  *   running request as the run goes and when it ends.
@@ -575,6 +576,36 @@ export interface HarnessModelInfo {
   isDefault: boolean;
 }
 
+// FIX-2878.
+/**
+ * A model as a harness takes it: an id, or an id with the settings it runs at
+ * (Cursor runs one model at several variants, each a set of `params`). Two
+ * values with the same id and other params are different models.
+ */
+export type HarnessModel = string | { readonly id: string; readonly params?: Readonly<Record<string, unknown>> };
+
+/**
+ * The id of a {@link HarnessModel}, for a harness whose models take no params
+ * (a selection's params are another harness's notion); `undefined` for none.
+ */
+export function harnessModelId(model: HarnessModel | null | undefined): string | undefined {
+  if (model === null || model === undefined) return undefined;
+  return typeof model === "string" ? model : model.id;
+}
+
+/** A {@link HarnessModel} as a user reads it: its id, then its params (`grok-5 (effort high)`). */
+export function harnessModelLabel(model: HarnessModel): string {
+  if (typeof model === "string") return model;
+  const params = Object.entries(model.params ?? {});
+  return params.length === 0 ? model.id : `${model.id} (${params.map(([name, value]) => `${name} ${String(value)}`).join(", ")})`;
+}
+
+/** What a {@link HarnessModel} is checked against wherever one is stored. */
+export const harnessModelSchema: z.ZodType<HarnessModel, z.ZodTypeDef, unknown> = z.union([
+  z.string(),
+  z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() }),
+]);
+
 /**
  * What a harness's model-list function found (`listClaudeCodeModels`,
  * `listCodexModels`, `listCursorModels`). The function asks with no run and
@@ -812,6 +843,7 @@ export interface HarnessFeeds {
    * sandbox's writable paths). Its real path once `cwd` has provisioned it.
    */
   readonly worktree: HarnessResolver<string>;
+  // FIX-2878.
   /**
    * The git directories outside the working directory that git writes when
    * the run commits, fetches or pushes there: a worktree checkout's own git
@@ -823,11 +855,12 @@ export interface HarnessFeeds {
    */
   readonly gitDirs?: HarnessResolver<readonly string[]>;
   /**
-   * The model this run uses, or `undefined` for the harness's own default.
-   * Filled by the session runner (the session's pick); a task run leaves it
-   * unset.
+   * The model this run uses, or `undefined` for the harness's own options.
+   * Filled by the session runner (the session's pick) and by the task runner
+   * (the model the task's first claim froze). A harness hands it to its
+   * vendor in place of its own `model` option.
    */
-  readonly model?: HarnessResolver<string | undefined>;
+  readonly model?: HarnessResolver<HarnessModel | undefined>;
   // FIX-2900, FIX-2997.
   /**
    * How far this run reaches ({@link HarnessAccess}), or `undefined` for the
@@ -882,6 +915,14 @@ export interface Harness {
   readonly pass: readonly string[];
   /** How much of its subscription the machine has used, when the harness reports it. */
   readonly usage?: HarnessUsageReader;
+  // FIX-2878.
+  /**
+   * The model a run of it uses when it is fed none: what a task that names no
+   * model freezes at its first claim, so a later change to it never reaches a
+   * task already claimed. Absent: the harness's own options pick, and a task
+   * freezes no model.
+   */
+  readonly defaultModel?: HarnessModel;
   /** The models it offers, when it can list them. */
   readonly models?: (options?: { signal?: AbortSignal }) => Promise<HarnessModelList>;
   // FIX-2997.
@@ -905,6 +946,7 @@ export const harnessSchema: z.ZodType<Harness, z.ZodTypeDef, unknown> = z
     readiness: harnessFunction("a harness's `readiness` checks whether this machine can run it"),
     pass: z.array(z.string()).readonly(),
     usage: harnessFunction("a harness's `usage` reads its subscription usage").optional(),
+    defaultModel: harnessModelSchema.optional(),
     models: harnessFunction("a harness's `models` lists its models").optional(),
     access: z.enum(["read-only", "contained", "full"]).optional(),
   })

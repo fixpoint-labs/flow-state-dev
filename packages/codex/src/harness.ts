@@ -31,7 +31,7 @@
  * dirs and network to GitHub only. With `access`, the value's own level, every
  * run is narrowed to at most it.
  */
-import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId, narrowestAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { checkCodexReadiness } from "./account-probe";
 import { codexRunProfile } from "./access";
 import { codexAgent, type CodexAgentOptions } from "./agent";
@@ -112,16 +112,31 @@ function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Pa
 export function codexHarness(options: CodexHarnessOptions = {}): Harness {
   const { access: own, extraEnv, ...agentOptions } = options;
   const env = () => ({ ...harnessEnv({ pass: CODEX_PASS }), ...extraEnv });
+  // FIX-2878: the model a run fed none runs, when the options name one outright.
+  const ownModel = agentOptions.model;
+  const defaultModel = typeof ownModel === "string" && ownModel !== "" ? ownModel : agentOptions.thread?.model;
   return {
     id: "codex",
     label: "Codex",
     ...(own === undefined ? {} : { access: own }),
-    agent: (feeds) =>
-      codexAgent({
+    ...(defaultModel === undefined || defaultModel === "" ? {} : { defaultModel }),
+    agent: (feeds) => {
+      // FIX-2878: the fed model (a task's frozen one) runs in place of the options'; with none fed, they
+      // stand as given. The block takes one model setting, so with a feed `thread.model` moves into the
+      // resolver as its last fallback: the fed model, then `model`, then `thread.model`.
+      const fed = feeds.model;
+      const { model: threadModel, ...threadRest } = agentOptions.thread ?? {};
+      return codexAgent({
         name: "codex",
         ...agentOptions,
-        ...sandboxOf(agentOptions.thread, feeds),
+        ...sandboxOf(fed === undefined ? agentOptions.thread : threadRest, feeds),
         client: { ...agentOptions.client, env: withGitConfig(env(), LOOSE_OBJECTS) },
+        ...(fed === undefined
+          ? {}
+          : {
+              model: async (ctx) =>
+                harnessModelId(await fed(ctx)) ?? (typeof ownModel === "function" ? await ownModel(ctx) : ownModel) ?? threadModel,
+            }),
         cwd: feeds.cwd,
         resume: feeds.resume,
         onSession: feeds.onSession,
@@ -133,7 +148,8 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
           : feeds.access === undefined
             ? {}
             : { access: feeds.access }),
-      }),
+      });
+    },
     readiness: (check) => checkCodexReadiness({ env: env(), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CODEX_PASS,
     usage: (read) => readCodexUsage({ env: env(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),

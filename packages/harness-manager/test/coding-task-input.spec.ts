@@ -50,11 +50,12 @@ function team(): string {
   const dir = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-"));
   dirs.push(dir);
   const files: Record<string, string> = {
-    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n"),
+    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.reasoner\n"),
     "teams/core/workers/solo/WORKER.md": worker("Solo", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
     "teams/core/workers/explainer/WORKER.md": worker("Explainer", "flow: coder\nlock:\n  mode: answer\n"),
     "teams/core/workers/planner/WORKER.md": worker("Planner", "flow: coder\nharness: cursor\nlock:\n  harness: cursor\n"),
+    "teams/core/workers/reasoner/WORKER.md": worker("Reasoner", "flow: coder\nlock:\n  model:\n    id: grok-5\n    params:\n      effort: high\n"),
   };
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
@@ -63,7 +64,7 @@ function team(): string {
   return dir;
 }
 
-const harness = (id: string): Harness => ({ id, label: id, agent: scriptedHarness({ stepEveryMs: 1 }).slot, readiness: async () => ({ ready: true }), pass: [] });
+const harness = (id: string, extra: Partial<Harness> = {}): Harness => ({ ...extra, id, label: id, agent: scriptedHarness({ stepEveryMs: 1 }).slot, readiness: async () => ({ ready: true }), pass: [] });
 const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-coding-task-input-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
 const brief = (text: string) => (_run: PromptRunContext) => text;
 const finished = (run: CompletionRunContext) => run.stopReport === "finished";
@@ -78,10 +79,10 @@ const shiftManager = {
 
 type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
-async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead") {
+async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}) {
   const state = createFlowState({
     kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", judge: false, ...shiftManager, defaultMode }), workforce({ directory: team() })],
-    fill: { [harnesses.slots.harnesses]: [harness("codex"), harness("cursor")] },
+    fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor")] },
     stores: { default: { primary: inMemoryStores() } },
   });
   states.push(state);
@@ -221,6 +222,31 @@ describe("the run settings a coding task carries", () => {
   });
 });
 
+// FIX-2878. A Cursor model is an id with params, and other params are a different model: a lock
+// that compared ids alone would let a low-effort run onto a worker pinned to high effort.
+describe("a worker locked to a model", () => {
+  const resolved = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
+  const reasoner = { id: "core.reasoner", config: { lock: { model: { id: "grok-5", params: { effort: "high" } } } } };
+  const options = { modes: resolved, harnesses: ["codex", "cursor"], defaultHarness: "codex" };
+
+  it("refuses the same model id with other params, naming both, and takes the exact selection", () => {
+    expect(taskLockProblem(reasoner, { mode: "answer", model: { id: "grok-5", params: { effort: "low" } } }, options)).toEqual({
+      code: "model_locked",
+      text: 'worker "core.reasoner" always runs with model grok-5 (effort high); this task asked for grok-5 (effort low). File it to a worker that isn\'t locked, or ask the user.',
+    });
+    expect(taskLockProblem(reasoner, { mode: "answer", model: { id: "grok-5", params: { effort: "high" } } }, options)).toBeUndefined();
+    expect(taskLockProblem(reasoner, { mode: "answer" }, options)?.code).toBe("model_locked");
+  });
+
+  it("refuses a no-pick filing whose filled default model the lock doesn't take, at filing", async () => {
+    const low = await boot("answer", workspace, "core.lead", { defaultModel: { id: "grok-5", params: { effort: "low" } } });
+    expect(refusal(await low.file("core.reasoner"))).toMatch(/^model_locked: worker "core.reasoner" always runs with model grok-5 \(effort high\); this task asked for grok-5 \(effort low\)\./);
+    const high = await boot("answer", workspace, "core.lead", { defaultModel: { id: "grok-5", params: { effort: "high" } } });
+    const filed = await high.stored(filedId(await high.file("core.reasoner")));
+    expect(filed.input).toMatchObject({ harness: "codex", model: { id: "grok-5", params: { effort: "high" } } });
+  });
+});
+
 describe("every write that files or moves a coding task", () => {
   it("fills the sole delegate's filing, which names no worker, as it fills a named one", async () => {
     const app = await boot("answer", workspace, "core.solo");
@@ -298,6 +324,18 @@ describe("the filler", () => {
     expect(await fill(filing(session, recorded))).toEqual({ harness: "codex" });
     // Another call decides for itself.
     expect(await fill(filing(session, new Map()))).toEqual({ harness: "cursor" });
+  });
+
+  // FIX-2878. The model is a run setting too: a task filed with none would freeze whatever its
+  // harness's default is at its claim, not at filing, and a child would lose its parent's model.
+  it("writes the default harness's default model beside it outside any coding run, and the filing run's model inside one", async () => {
+    const withModel = codingTaskInput({ modes: resolved, defaultHarness: "codex", defaultModel: () => "gpt-6-luna", harnesses: ["codex", "cursor"] });
+    const fillWith = (ctx: BlockContext) =>
+      withModel.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
+    expect(await fillWith(filing({}, new Map()))).toEqual({ harness: "codex", model: "gpt-6-luna" });
+    const session = {};
+    noteRunSettings(session, { harness: "cursor", model: { id: "grok-5", params: { reasoning: "high" } } });
+    expect(await fillWith(filing(session, new Map()))).toEqual({ harness: "cursor", model: { id: "grok-5", params: { reasoning: "high" } } });
   });
 
   it("fills nothing at a claim, so a value the filler never wrote stays absent", async () => {

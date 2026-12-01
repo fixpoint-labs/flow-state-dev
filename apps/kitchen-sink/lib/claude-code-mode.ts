@@ -35,7 +35,7 @@
  * does so its controls apply to a real run.
  */
 import { mkdirSync } from "node:fs";
-import { harnessEnv } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId } from "@flow-state-dev/core/harness";
 import {
   CLAUDE_CODE_PASS,
   checkClaudeCodeReadiness,
@@ -47,7 +47,7 @@ import {
 import { goalControl } from "./goal-control";
 import { harnessTrust, type RepoLine } from "./harness-trust";
 import type { HarnessTrust } from "./harness-workspace";
-import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import type { HarnessCallbackContext, HarnessFeeds } from "@flow-state-dev/core/harness";
 import type { HarnessBlock, HarnessModelList, HarnessReadiness } from "@flow-state-dev/core/harness";
 import { kitchenSinkHarnessFlow } from "./harness-session-flow";
 import { worktreeRoot } from "./harness-worktree";
@@ -139,7 +139,8 @@ export function claudeCodeBlock(feeds: HarnessFeeds, seams: ClaudeCodeSeams = {}
     cwd: feeds.cwd,
     resume: feeds.resume,
     onSession: feeds.onSession,
-    model: feeds.model,
+    // The session's pick, an id (FIX-2878 widened the feed to a selection; a session never picks one).
+    ...(feeds.model === undefined ? {} : { model: async (ctx: HarnessCallbackContext) => harnessModelId(await feeds.model!(ctx)) }),
     // The place's level (`full`: Kitchen Sink confines no run), mapped by the Claude Code package alone.
     access: feeds.access,
     // Each event the run sends keeps a working turn from being stopped as silent.

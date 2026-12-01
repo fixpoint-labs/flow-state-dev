@@ -14,7 +14,7 @@
  * The collections a run records its work into are declared on the agent block
  * (`recordWork`), so the flow that runs it installs them.
  */
-import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
 import { claudeCodeAgent } from "./agent";
 import type { ClaudeCodeAuthPreference } from "./auth-preference";
@@ -88,9 +88,11 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
     id: plan ? "claude-code-plan" : "claude-code",
     label: plan ? "Claude Code (plan)" : "Claude Code",
     ...(own === undefined ? {} : { access: own }),
-    agent: (feeds) =>
+    agent: ({ model, ...feeds }) =>
       claudeCodeAgent({
         ...feeds,
+        // FIX-2878: the fed model's id (a task's frozen one); with none fed, Claude Code's own default.
+        ...(model === undefined ? {} : { model: async (ctx) => harnessModelId(await model(ctx)) }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
         ...(own === undefined ? {} : { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }),
         env: env(),
@@ -108,6 +110,6 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
     readiness: (check) => checkClaudeCodeReadiness({ env: env(), ...auth, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CLAUDE_CODE_PASS,
     usage: (read) => readClaudeCodeUsage({ env: env(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),
-    models: () => listClaudeCodeModels({ env: env(), ...auth }),
+    models: (list) => listClaudeCodeModels({ env: env(), ...auth, ...(list?.signal === undefined ? {} : { signal: list.signal }) }),
   };
 }

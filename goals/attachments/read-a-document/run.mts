@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { z } from "zod";
 import { createModelResolver, defineFlow, generator } from "@flow-state-dev/core";
-import { harnessEnv, type HarnessBlock, type HarnessReadiness } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId, type HarnessBlock, type HarnessReadiness } from "@flow-state-dev/core/harness";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { checkClaudeCodeReadiness, claudeCodeAgent } from "@flow-state-dev/claude-code";
 import { checkCodexReadiness, codexAgent } from "@flow-state-dev/codex";
@@ -151,7 +151,7 @@ const HARNESSES: Harness[] = [
         cwd: feeds.cwd,
         resume: feeds.resume,
         onSession: feeds.onSession,
-        model: feeds.model,
+        model: async (ctx) => harnessModelId(await feeds.model?.(ctx)),
         thread: { sandboxMode: "read-only", approvalPolicy: "never", skipGitRepoCheck: true },
       }) as never,
   },
@@ -161,7 +161,7 @@ const HARNESSES: Harness[] = [
     model: process.env.GOAL_CURSOR_MODEL ?? "composer-2.5",
     ready: () => checkCursorReadiness(env),
     agent: (feeds) =>
-      cursorAgent({ cwd: feeds.cwd, resume: feeds.resume, onSession: feeds.onSession, model: feeds.model, agent: { mode: "agent" } }) as never,
+      cursorAgent({ cwd: feeds.cwd, resume: feeds.resume, onSession: feeds.onSession, model: async (ctx) => harnessModelId(await feeds.model?.(ctx)), agent: { mode: "agent" } }) as never,
   },
 ];
 

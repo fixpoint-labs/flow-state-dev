@@ -105,4 +105,15 @@ describe("listClaudeCodeModels, scripted", () => {
     const missing = await listClaudeCodeModels({ env: {}, importSdk: async () => Promise.reject(new Error("not found")) });
     expect(missing.status).toBe("failed");
   });
+
+  // FIX-2878. A coding task's first claim waits on this list; a stopped claim must end the list, not
+  // leave Claude Code running until the list's own timeout.
+  it("stops listing, and closes Claude Code, when its signal stops", async () => {
+    const stop = new AbortController();
+    const sdk = scriptedSdk(() => new Promise(() => {}));
+    const listing = listClaudeCodeModels({ env: {}, timeoutMs: 60_000, signal: stop.signal, importSdk: sdk.importSdk });
+    setTimeout(() => stop.abort(), 10);
+    expect(await listing).toEqual({ status: "failed", reason: "The model list was stopped before Claude Code answered" });
+    expect(sdk.seen.closed).toBe(true);
+  });
 });
