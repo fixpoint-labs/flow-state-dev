@@ -43,8 +43,11 @@ const SECTIONS = [
 type Section = (typeof SECTIONS)[number]["id"];
 const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open])) as Record<Section, boolean>;
 
-/** The panel's own tabs' names, in {@link PANEL_TABS}' order. */
-const PANEL_LABELS: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull Requests", routines: "Routines" };
+/** The panel's own tabs' names as drawn, short enough to sit side by side in the narrow pane. */
+const PANEL_LABELS: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "PRs", routines: "Routines" };
+
+/** Each tab's whole name: its accessible name and tooltip, where a short label would lose meaning. */
+const PANEL_NAMES: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
 
 /** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
 const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
@@ -99,10 +102,11 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
 }
 
 /**
- * The right pane: three tabs, *Tasks*, *Routines* and *Pull Requests*, each
- * counted (the open tasks, the routines, the open pull requests), the open one kept
- * per teammate in this browser. A tab you are not on carries a dot when
- * something in it waits on you. *Pull Requests* lists what the runs of this
+ * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
+ * (the open tasks, the routines, the open pull requests), the open one kept per
+ * teammate in this browser. A tab holding something that waits on you carries a
+ * yellow pill counting it, in the *waiting on you* chip's colour: *Tasks* what
+ * its *Waiting on You* section lists, *PRs* the rows its chip marks. *PRs* lists what the runs of this
  * conversation's tasks recorded opening (`PullRequestsList`).
  *
  * *Tasks*: one list of collapsible sections, *Running*, *Waiting on You*,
@@ -169,11 +173,11 @@ export function TeammatePanel({
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
-  // Something in the tab waits on you: a running task's hold, or a pull request whose task holds one.
-  const panelAttention: Record<PanelTab, boolean> = {
-    tasks: tasks.some((t) => taskStatus(t) === "running" && holdOf(t) !== undefined),
-    routines: false,
-    "pull-requests": pullRequests?.some((pr) => pr.attention) ?? false,
+  // How many items in each tab wait on you, read from what the tab itself marks: the *Waiting on You* section, the rows whose chip says so.
+  const panelWaiting: Record<PanelTab, number> = {
+    tasks: groups.waiting.length,
+    routines: 0,
+    "pull-requests": pullRequests?.filter((pr) => pr.attention).length ?? 0,
   };
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -281,19 +285,23 @@ export function TeammatePanel({
               id={`panel-tab-${id}`}
               aria-selected={selected}
               aria-controls="panel-tabpanel"
+              aria-label={`${PANEL_NAMES[id]} ${panelCounts[id]}${panelWaiting[id] > 0 ? `, ${panelWaiting[id]} waiting on you` : ""}`}
+              title={PANEL_NAMES[id]}
               tabIndex={selected ? 0 : -1}
               onClick={() => setPanelTab(id)}
               className={cn(
-                "relative -mb-px flex items-center gap-1.5 border-b-2 pt-3.5 pb-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                "-mb-px flex items-center gap-1.5 border-b-2 pt-3.5 pb-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
                 selected ? "border-brand font-semibold text-foreground" : "border-transparent text-text-2 hover:text-foreground",
               )}
             >
               <Icon aria-hidden data-tab-icon={id} className="size-3.5 shrink-0" />
               {PANEL_LABELS[id]}{" "}
               <span className="font-mono text-xs font-normal text-text-3 tabular-nums">{panelCounts[id]}</span>
-              {/* A tab you are not on holds something waiting on you: the highlighter's dot. */}
-              {!selected && panelAttention[id] ? (
-                <span data-attention role="img" aria-label="needs you" className="absolute top-2.5 -right-2 size-1.5 rounded-full bg-attention ring-2 ring-inspector" />
+              {/* What in the tab waits on you, counted, in the *waiting on you* chip's colour; on the open tab too. */}
+              {panelWaiting[id] > 0 ? (
+                <span data-attention aria-hidden className="rounded-full bg-attention px-1.5 py-px font-mono text-xs leading-none font-semibold text-attention-foreground tabular-nums">
+                  {panelWaiting[id]}
+                </span>
               ) : null}
             </button>
           );
