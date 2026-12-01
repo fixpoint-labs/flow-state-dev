@@ -18,6 +18,7 @@ import {
   FILED_TASK_DATA_TYPE,
   RECEIVED_MESSAGE_DATA_TYPE,
   SENT_MESSAGE_DATA_TYPE,
+  steerLineMetadata,
   TASK_RESULT_DATA_TYPE,
   taskBriefMetadata,
   type FiledTaskValue,
@@ -192,5 +193,42 @@ describe("a task's brief", () => {
     expect(fold.querySelector("[data-mine]")!.textContent).toBe("Fix the flaky test.");
     // Every other message is the app's own, unfolded.
     expect([...document.querySelectorAll("[data-mine]")].map((p) => p.textContent)).toEqual(["Fix the flaky test.", "Hello"]);
+  });
+});
+
+describe("a message sent into a running task", () => {
+  const message = (id: string, text: string, extra: Record<string, unknown> = {}) =>
+    ({ ...base(id), type: "message", role: "assistant", content: [{ type: "output_text", text }], ...extra }) as unknown as MessageItem;
+  /** As `showTakenSteers` writes a filer's or the board's: the lead for the run, the marker for the screen. */
+  const steer = (id: string, from: "filer" | "board", words: string, lead: string) =>
+    message(id, `${lead}${words}`, { agentName: from, metadata: steerLineMetadata({ from, words }) });
+  const Mine = ({ item }: { item: MessageItem }) => <p data-mine>{(item.content[0] as { text: string }).text}</p>;
+  const renderers: RendererRegistry = { message: withBrief(Mine) };
+
+  // The filer's words are not the worker's: drawn as its prose, nobody sent them.
+  it("folds to one line under who sent it, opening to the words alone", () => {
+    draw([steer("s1", "filer", "Drop the margin change.\nKeep the Delegates section.", "Whatever the run reads: ")], undefined, renderers);
+    const fold = document.querySelector<HTMLElement>('[data-line="steer"]')!;
+    expect(fold.dataset.from).toBe("filer");
+    const toggle = within(fold).getByRole("button");
+    expect(toggle.textContent).toBe("From the task's filerDrop the margin change.");
+    expect(fold.querySelector("[data-mine]")).toBeNull();
+    fireEvent.click(toggle);
+    expect(fold.querySelector("[data-mine]")!.textContent).toBe("Drop the margin change.\nKeep the Delegates section.");
+    expect(document.body.textContent).not.toContain("Whatever the run reads");
+  });
+
+  // BP-030: a line stored before the marker reads by what it was written with then.
+  it("draws a line stored before the marker the same way", () => {
+    draw([message("s1", "Message from the board: Pause until the review lands.", { agentName: "board" })], undefined, renderers);
+    const fold = document.querySelector<HTMLElement>('[data-line="steer"]')!;
+    expect(within(fold).getByRole("button").textContent).toBe("From the boardPause until the review lands.");
+  });
+
+  // A worker's name is a display name: one called `board` is still the worker talking.
+  it("leaves a worker's own line as the app draws it, whatever its name", () => {
+    draw([message("w1", "Reviewed the plan.", { agentName: "board" }), message("w2", "Done.", { agentName: "ada" })], undefined, renderers);
+    expect(document.querySelector('[data-line="steer"]')).toBeNull();
+    expect([...document.querySelectorAll("[data-mine]")].map((p) => p.textContent)).toEqual(["Reviewed the plan.", "Done."]);
   });
 });

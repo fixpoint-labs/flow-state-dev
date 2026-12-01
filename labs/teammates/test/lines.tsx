@@ -7,7 +7,7 @@ import { conversationLines, type ItemLine, type LineTurn } from "@flow-state-dev
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { FlowProvider } from "@flow-state-dev/react";
 import { render } from "@testing-library/react";
-import { Line, teammatesRenderers } from "../src/components/lines";
+import { Line, teammatesRenderers, ToolCallsOf } from "../src/components/lines";
 import { LineContext, type LineContextValue } from "../src/components/flow-state/conversation-lines";
 import { TestProvider } from "./stub-server";
 import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "@flow-state-dev/workforce/browser";
@@ -66,9 +66,11 @@ export function LinesOf({ lines, screen = {} }: { lines: readonly ItemLine[]; sc
     <TestProvider>
       <FlowProvider renderers={teammatesRenderers}>
         <LineContext.Provider value={screen}>
-          {lines.map((line) => (
-            <Line key={line.id} line={line} />
-          ))}
+          <ToolCallsOf lines={lines}>
+            {lines.map((line) => (
+              <Line key={line.id} line={line} />
+            ))}
+          </ToolCallsOf>
         </LineContext.Provider>
       </FlowProvider>
     </TestProvider>

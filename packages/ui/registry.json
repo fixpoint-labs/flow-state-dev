@@ -711,7 +711,7 @@
       "name": "workforce-lines",
       "title": "Workforce Lines",
       "type": "registry:component",
-      "description": "Workforce's conversation lines, styled: a message another worker sent, one this worker sent (asked, answered, refused), a task filed, a filed task's ending, and a task's brief folded to one line over any message renderer. Names, pictures and what a click opens come from the conversation-lines context the screen sets.",
+      "description": "Workforce's conversation lines, styled: a message another worker sent, one this worker sent (asked, answered, refused), a task filed, a filed task's ending, and a task's brief or a message sent into a running task by its filer or the board folded to one line over any message renderer. Names, pictures and what a click opens come from the conversation-lines context the screen sets.",
       "dependencies": ["@flow-state-dev/core", "@flow-state-dev/react", "@flow-state-dev/workforce", "lucide-react"],
       "registryDependencies": ["conversation-lines", "collapsible", "message-response", "tokens"],
       "files": [{

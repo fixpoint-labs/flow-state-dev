@@ -79,7 +79,13 @@ export function WorkerReplyStaticBody({ text }: { text: string }) {
   );
 }
 
-/** Chevron expand/collapse with labels that match open state. */
+/** The chevron's turn once its group is open, written out whole so Tailwind sees each class. */
+const OPEN_TURN = {
+  report: "group-data-[state=open]/report:rotate-90",
+  result: "group-data-[state=open]/result:rotate-90",
+} as const;
+
+/** Chevron expand/collapse with labels that match open state: it points down while open, as the lab's other folds do. */
 export function WorkerReplyExpandTrigger({
   open,
   expandLabel,
@@ -98,11 +104,7 @@ export function WorkerReplyExpandTrigger({
     >
       <ChevronRightIcon
         aria-hidden
-        className={cn(
-          "size-3.5 transition-transform",
-          `group-data-[state=closed]/${group}:rotate-0`,
-          `group-data-[state=open]/${group}:-rotate-90`,
-        )}
+        className={cn("size-3.5 transition-transform", OPEN_TURN[group])}
       />
     </CollapsibleTrigger>
   );

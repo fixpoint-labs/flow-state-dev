@@ -251,6 +251,9 @@ function nextEntry(current: SubscriptionResourceState | undefined, asked: Subscr
         screens: keptScreens,
         ...(asked.outsiders === true && current.outsiders === true ? { outsiders: true as const } : {}),
         hearsClose: true as const,
+        // A follow narrowed to its close (its task failed or was cancelled) stays narrowed when a write names
+        // no task: only a live task's own write takes back the reviews and comments, and its end narrows it again.
+        ...(current.kinds?.length === 0 && asked.taskId === undefined ? { kinds: [] } : {}),
         ...(asked.taskId === undefined && current.taskId !== undefined ? { taskId: current.taskId } : {}),
         // What its close is stays the follow's: only the server's follow write names it.
         ...(current.closes === undefined ? {} : { closes: current.closes }),
@@ -517,7 +520,9 @@ async function writeSubscription(
   }
   // FIX-2788: a task that ended (failed or cancelled) while this write was in flight swept before
   // the subscription existed. Its mark is written before its sweep, and read here after the commit,
-  // so one of the two always sees the other: this one ends it as the sweep would have.
+  // so one of the two always sees the other: this one ends it as the sweep would have, or, for a
+  // pull-request follow, narrows it to its close.
+  let narrowed = false;
   if (moved.now.enabled && moved.now.taskId !== undefined) {
     const ended = (await subscriptionTaskEndingsOf(ctx).getOptional(taskEndingKeyOf(moved.now.taskId)))?.state;
     // A retry runs the same task again: an ending marked by an earlier attempt than the one
@@ -526,15 +531,20 @@ async function writeSubscription(
     const running = currentWorkerClaim(ctx);
     const current = running?.taskId === moved.now.taskId ? running.attempt : undefined;
     if (ended !== undefined && (ended.attempt == null || current === undefined || ended.attempt >= current)) {
-      await endSubscription(ctx, id, ended.ending === "errored" ? "task_errored" : "task_cancelled");
-      return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it ended with it.` };
+      // A follow stays, hearing only its close (FIX-2990): it still needs its cursor and its poll below.
+      if (moved.now.hearsClose === true && (await narrowToClose(ctx, id))) narrowed = true;
+      else {
+        await endSubscription(ctx, id, ended.ending === "errored" ? "task_errored" : "task_cancelled");
+        return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it ended with it.` };
+      }
     }
   }
   await subscriptionCursorsOf(ctx).getOrCreate(id);
   // The same id on a new thread (a declared routine's entry changed): the thread the write replaced
   // loses its entry, or its stale screen settings keep nominating it there.
   if (moved.prior.thread !== moved.now.thread) await dropFromIndex(ctx, moved.prior.thread, id);
-  await syncIndex(ctx, moved.now);
+  // A narrowed follow's index entry was written by the narrowing, from what it now hears.
+  if (!narrowed) await syncIndex(ctx, moved.now);
   // FIX-2536: the user's poll for the thread, when the app polls and the committed subscription is on. Tenants aren't polled in v1.
   if (write.polling !== undefined && moved.now.enabled && moved.now.tenantId === undefined) {
     await ensurePollSchedule(ctx, moved.now.provider, moved.now.thread, moved.now.everyMinutes ?? write.polling.everyMinutes);
@@ -544,7 +554,8 @@ async function writeSubscription(
 
 /**
  * The thread index entry for `subscription`, as saved: there if and only if it is on. An end that
- * lands between this write and the index's is read back committed, and takes the entry out.
+ * lands between this write and the index's is read back committed, and takes the entry out; any
+ * other change that lands then is written over the entry from the committed subscription.
  */
 export async function syncIndex(ctx: BlockContext, subscription: SubscriptionResourceState): Promise<void> {
   if (!subscription.enabled) {
@@ -566,6 +577,8 @@ export async function syncIndex(ctx: BlockContext, subscription: SubscriptionRes
   const ref = await subscriptionsOf(ctx).getOptional(subscription.id);
   const now = ref === undefined ? undefined : await readCommitted(ref, (committed) => committed);
   if (now === undefined || !now.enabled || now.thread !== subscription.thread) await dropFromIndex(ctx, subscription.thread, subscription.id);
+  // A write that committed since (a task's end narrowing a follow to its close) is what the entry says.
+  else if (JSON.stringify(indexEntryOf(now)) !== JSON.stringify(indexEntryOf(subscription))) await syncIndex(ctx, now);
 }
 
 /**
@@ -619,6 +632,29 @@ async function endSubscription(ctx: BlockContext, id: string, reason: Subscripti
   return outcome?.was;
 }
 
+// FIX-2990.
+/**
+ * Narrow live follow `id` (`hearsClose`) to its thread's close: it hears no
+ * other kind, and names no task, so nothing but the close reaches its
+ * session, and that close lands without a turn (`closesEndedTask`). Answers
+ * whether it was live to narrow.
+ */
+async function narrowToClose(ctx: BlockContext, id: string): Promise<boolean> {
+  const ref = await subscriptionsOf(ctx).getOptional(id);
+  if (ref === undefined) return false;
+  const narrowed = await retryOnConflict(() =>
+    updateStateWith<SubscriptionResourceState, SubscriptionResourceState | undefined>(ref, (current) => {
+      if (!current.enabled || current.hearsClose !== true) return { state: current, result: undefined };
+      const { taskId: _task, ...rest } = current;
+      const next = { ...rest, kinds: [] };
+      return { state: next, result: next };
+    })
+  );
+  if (narrowed === undefined) return false;
+  await syncIndex(ctx, narrowed);
+  return true;
+}
+
 /**
  * End the live and paused subscriptions a task's session made, when the task
  * failed or was cancelled (ER-7 as amended): a paused one ends too, so no
@@ -626,6 +662,10 @@ async function endSubscription(ctx: BlockContext, id: string, reason: Subscripti
  * keeps hearing its thread until the thread closes. It marks the task's
  * ending before it sweeps, so a subscribe for the task that commits after the
  * sweep ends too.
+ *
+ * A live pull-request follow (`hearsClose`) is narrowed instead of ended: it hears only its thread's close, so the session's record still
+ * learns the pull request merged or closed, through the same poll or webhook.
+ * It doesn't count as ended.
  */
 export async function endTaskSubscriptions(
   ctx: BlockContext,
@@ -643,6 +683,7 @@ export async function endTaskSubscriptions(
   // and a subscription's key names its session and thread, not its task.
   for (const ref of await subscriptionsOf(ctx).list()) {
     if (ref.state.taskId !== taskId) continue;
+    if (ref.state.enabled && ref.state.hearsClose === true && (await narrowToClose(ctx, ref.state.id))) continue;
     // Decided on the saved subscription, whatever this request's snapshot says.
     if ((await endSubscription(ctx, ref.state.id, reason)) !== undefined) ended += 1;
   }

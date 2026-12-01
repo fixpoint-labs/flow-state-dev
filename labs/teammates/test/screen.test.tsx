@@ -289,7 +289,7 @@ describe("the teammates screen", () => {
 
     // The reply lands as its own line after Lead's answer to you, and Lead's next line uses it.
     act(() => leadAnswers());
-    const reply = await within(conversation()).findByRole("region", { name: "From researcher" }, { timeout: 2000 });
+    const reply = await within(conversation()).findByRole("region", { name: "Reply from researcher" }, { timeout: 2000 });
     expect(conversation().querySelector("[data-pending]")).toBeNull();
     const answer = within(conversation()).getByText(/Noted: "Make section 2 about pricing\."/);
     expect(answer.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
