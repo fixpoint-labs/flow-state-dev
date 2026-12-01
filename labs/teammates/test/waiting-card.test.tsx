@@ -147,7 +147,9 @@ describe("a task waiting on you is answered in the conversation", () => {
     const asked = await card();
     expect(asked.querySelector("[data-hold-headline]")?.textContent).toBe("Review the run's changes");
     await waitFor(() => expect(asked.querySelector("[data-review-receipt]")).not.toBeNull(), { timeout: 3000 });
-    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks"]);
+    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed"]);
+    // Its checks are the receipt's own fold, labelled by its summary.
+    expect(asked.querySelector("details[data-review-checks] li[data-check]")).not.toBeNull();
     expect(asked.textContent).toContain("The lead can hire a teammate.");
     // The prompt is the Inbox's: none of its joined text is drawn here.
     expect(asked.textContent).not.toContain("Asked: ");

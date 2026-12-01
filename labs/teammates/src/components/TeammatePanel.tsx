@@ -6,7 +6,7 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useTasks } from "../app";
 import { displayName } from "../lib/roster";
 import { useNow, useStale } from "../lib/use-watch";
-import { attemptClockEnd, attemptStartedAt, elapsedText, holdOf, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
+import { attemptRunningMs, elapsedText, holdOf, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -204,8 +204,7 @@ export function TeammatePanel({
     const { view, run } = timeSignalOf(t);
     const signal = taskSignal(view, run, now, { stale });
     const long = isLongRunning(t, now);
-    const start = attemptStartedAt(t);
-    const elapsed = elapsedOf(t, start, now, signal);
+    const elapsed = elapsedOf(t, now, signal);
     const tokens = tokenTotal(t.spend);
     const meta = [runs.harness, runs.model, tokens].filter((x): x is string => x !== undefined);
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
@@ -467,11 +466,14 @@ export function ResetButton({ name, onReset }: { name: string; onReset: () => Pr
 }
 
 /** A card's time: an active task's clock on this attempt, stopped while it waits on you; an idle one's time since it last moved; an ended one's age, as its signal reads it. */
-function elapsedOf(task: CodingBoardTask, start: number | undefined, now: number, signal: ReturnType<typeof taskSignal>): string | undefined {
+function elapsedOf(task: CodingBoardTask, now: number, signal: ReturnType<typeof taskSignal>): string | undefined {
   if (isIdle(task)) return task.updatedAt == null ? undefined : elapsedText(now - task.updatedAt);
   // A running task no run holds (parked, owing a turn) shows how long it has been idle, never a running clock.
   if (isActive(task) && signal?.kind === "idle") return signal.text;
-  if (isActive(task)) return start === undefined ? undefined : elapsedText(attemptClockEnd(task, now) - start);
+  if (isActive(task)) {
+    const ms = attemptRunningMs(task, now);
+    return ms === undefined ? undefined : elapsedText(ms);
+  }
   return signal?.kind === "ended" ? signal.text : undefined;
 }
 

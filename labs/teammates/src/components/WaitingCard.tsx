@@ -27,7 +27,7 @@ import { REVIEW_HEADLINE } from "../lib/task";
 import { ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { CheckLineView, ReportChanged, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
+import { ReportChanged, ReportCheckList, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
 import { checkCounts, CompactReport, Fold, landHint, reviewChoices } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
@@ -193,11 +193,7 @@ function ChecksCount({ lines }: { lines: readonly ReportCheckLine[] }) {
   );
   return (
     <Fold data-review-checks label={label}>
-      <ul data-report-part="checks" className="overflow-hidden rounded-lg border border-border bg-card">
-        {lines.map((line, i) => (
-          <CheckLineView key={`${i}:${line.title}`} line={line} density="compact" />
-        ))}
-      </ul>
+      <ReportCheckList lines={lines} density="compact" />
     </Fold>
   );
 }

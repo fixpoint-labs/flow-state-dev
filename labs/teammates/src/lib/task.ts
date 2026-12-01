@@ -111,9 +111,6 @@ export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefine
 /** When this attempt's run started: its run link's start, else the task's own (a retry keeps its first start). */
 export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt">): number | undefined => task.run?.startedAt ?? task.startedAt;
 
-/** Where an active attempt's clock stops: when its open hold opened, so a task waiting on you shows how long it ran before it asked and doesn't count up; else `now`. */
-export const attemptClockEnd = (task: Pick<CodingBoardTask, "asks">, now: number): number => holdOf(task)?.openedAt ?? now;
-
 /**
  * Whether a run is on it now: it is running and holds a lease that hasn't
  * lapsed (the board's rule, `leaseLapsed`: lapsed at its deadline). A task kept
@@ -143,7 +140,7 @@ export function elapsedText(ms: number): string {
   return hours < 24 ? durationText(ms) : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-/** It is still active and this attempt started more than {@link LONG_RUNNING_MS} before `now`. Active is `taskStatus`'s "running", which folds in queued and waiting-on-you, so a review left waiting a day is tagged too; an {@link isIdle} task is not active, so a pull request left open a day is not. */
+/** It is still active and this attempt started more than {@link LONG_RUNNING_MS} before `now`. Active is `taskStatus`'s "running", which folds in queued and waiting-on-you, so a review left waiting a day is tagged too (on purpose: the tag says it has waited long, while its clock stops at the hold, `attemptRunningMs`); an {@link isIdle} task is not active, so a pull request left open a day is not. */
 export function isLongRunning(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "run" | "startedAt">, now: number): boolean {
   const start = attemptStartedAt(task);
   return isActive(task) && start !== undefined && now - start > LONG_RUNNING_MS;
@@ -172,6 +169,13 @@ export function attemptDurationMs(task: Pick<CodingBoardTask, "status" | "run" |
   const end = task.completedAt;
   if (taskStatus(task) === "running" || start === undefined || end == null || end < start) return undefined;
   return end - start;
+}
+
+/** How long this active attempt has run: from its start to `now`, stopped where its open hold opened, so a task waiting on you doesn't count up. `undefined` with no start. */
+export function attemptRunningMs(task: Pick<CodingBoardTask, "asks" | "run" | "startedAt">, now: number): number | undefined {
+  const start = attemptStartedAt(task);
+  if (start === undefined) return undefined;
+  return Math.max(0, (holdOf(task)?.openedAt ?? now) - start);
 }
 
 /**

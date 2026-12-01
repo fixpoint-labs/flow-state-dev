@@ -17,7 +17,7 @@ import {
 import { harnessName } from "../lib/harness";
 import { runPatchReader } from "../lib/run-patch";
 import { settingOf, takesTasks } from "../lib/roster";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptClockEnd, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -293,8 +293,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, stopped where it began to wait on you; the live line counts only its reply.
   const now = useNow(undefined, status === "running");
-  const started = task === undefined ? undefined : attemptStartedAt(task);
-  const totalMs = status === "running" && started !== undefined && task !== undefined ? attemptClockEnd(task, now) - started : undefined;
+  const totalMs = status === "running" && task !== undefined ? attemptRunningMs(task, now) : undefined;
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
     // What waits on you is the highlighter's pill (`styles.css` reads `data-needs-you`); everything else keeps the overlay's tones.
