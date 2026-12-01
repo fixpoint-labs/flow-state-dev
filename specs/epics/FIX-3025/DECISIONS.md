@@ -127,10 +127,11 @@ a shape change to the panel card, so it is named here and in ER-1 rather than le
 the last change this epic makes to the card; `task-panel.test.tsx`'s "no card badge" case changes
 with it.
 
-"A task waits on you" has two homes today: `needsOf` in `labs/teammates/src/lib/status.ts`
-(`taskStatus(t) === "running" && holdOf(t) !== undefined`) and `groupTasks` in
-`TeammatePanel.tsx`, which repeats the predicate inline. They agree now. FIX-3034 extracts it as
-one exported predicate in `lib/status.ts` that both call, so the dots, the section, the Tasks
+"A task waits on you" has three homes today: `needsOf` in `labs/teammates/src/lib/status.ts`
+(`taskStatus(t) === "running" && holdOf(t) !== undefined`), `groupTasks` in `TeammatePanel.tsx`,
+which repeats it inline, and `lib/pull-requests.ts`'s `attention` (`holdOf(task) !== undefined`,
+no status check). FIX-3031 removes the third with *waiting on you* on PRs. FIX-3034 extracts the
+rule as one exported predicate in `lib/status.ts` that the first two call, so the dots, the section, the Tasks
 badge, the sidebar and FIX-3031's task badges all read one rule by construction.
 
 ## Who owns what
