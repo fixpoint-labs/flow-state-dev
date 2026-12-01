@@ -383,8 +383,31 @@ describe("what reaches the app, and what comes back", () => {
     });
     const { headers } = seen.at(-1);
     assert.equal(headers["x-forwarded-host"], new URL(base).host);
+    assert.equal(headers.host, `127.0.0.1:${proxy.app.port}`);
     assert.equal(headers["keep-alive"], undefined);
     assert.equal(headers["x-drop-me"], undefined, "a header the Connection header names is hop-by-hop too");
+  });
+
+  it("rewrites Host to the app's loopback address when the browser sent a public hostname", async () => {
+    // Shift Manager binds 127.0.0.1 and serve() answers 403 Forbidden unless Host is loopback.
+    const { request } = await import("node:http");
+    await new Promise((resolve, reject) => {
+      const url = new URL(`${base}/lab/`);
+      request(
+        {
+          host: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          headers: { cookie, host: "flow-state-dev-production.up.railway.app" },
+        },
+        (res) => res.resume().on("end", resolve),
+      )
+        .on("error", reject)
+        .end();
+    });
+    const { headers } = seen.at(-1);
+    assert.equal(headers.host, `127.0.0.1:${proxy.app.port}`);
+    assert.equal(headers["x-forwarded-host"], "flow-state-dev-production.up.railway.app");
   });
 
   it("puts an app's redirect to its own loopback address back under its prefix", async () => {

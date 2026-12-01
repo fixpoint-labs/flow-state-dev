@@ -39,9 +39,16 @@ The first build takes about eight minutes: it installs 51 workspace packages, co
 
 Things that differ from a laptop:
 
-- The build has no `.git` folder, so Teammates stops at start with `TEAMMATES_WORKDIR names /app,
-  which is not a git checkout` (the other apps keep running). Point `TEAMMATES_WORKDIR` at a git
-  checkout on a volume, or leave Teammates out with `SUPER_APP_ONLY`.
+- The proxy sends each app `Host: 127.0.0.1:<port>` and puts the public hostname in
+  `X-Forwarded-Host`. Without that, Shift Manager (and the other labs) answer `403 Forbidden`:
+  they bind only on loopback and refuse a public `Host` header.
+- The build has no `.git` folder. Set `TEAMMATES_WORKDIR` to a path on the volume (for example
+  `/fsdev/flow-state-dev`). On start the super app leaves that variable as you set it, and makes
+  the path a git checkout of this repository: it clones into the folder when it is missing, and
+  fetches when it is already a checkout. A folder that already has files and is not a checkout is
+  left alone. The repository is public, so no token is needed to clone. If it is made private, set
+  `GITHUB_TOKEN` to a fine-grained token with Contents: Read on `fixpoint-labs/flow-state-dev`, or
+  a classic token with the `repo` scope.
 - Each app keeps its data under `.fsdev/` inside the checkout, which a redeploy replaces. To keep
   it, mount a volume and point each app's data variable at it (`TEAMMATES_STORE`,
   `TEAMMATES_RUNS`, `CLAUDE_CODE_STYLE_DATA`, `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
