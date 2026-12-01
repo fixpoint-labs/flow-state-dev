@@ -144,6 +144,9 @@ describe("the assistant's own message", () => {
   });
 });
 
+/** The line's unfolded body, or null while folded: Radix keeps a hidden, empty element for the trigger's `aria-controls`. */
+const shownBody = (line: Element) => line.querySelector<HTMLElement>('[data-part="body"]:not([hidden])');
+
 describe("a reply to a message this teammate sent", () => {
   // The teammate that asked sums the reply up in its own words, so the reply itself is a quiet line that unfolds.
   const REPLY = "**Short answer:** the rename is branding only.\n\n## What changed\n\nThe app's name. The SDK and env vars did not.";
@@ -158,7 +161,15 @@ describe("a reply to a message this teammate sent", () => {
     expect(line.textContent).toContain("Writer replied");
     expect(line.textContent).not.toContain("Short answer");
     expect(line.querySelector('[data-part="preview"]')).toBeNull();
-    expect(line.querySelector('[data-part="body"]')).toBeNull();
+    expect(shownBody(line)).toBeNull();
+  });
+
+  it("points its toggle at the element that unfolds", async () => {
+    const line = draw();
+    const toggle = screen.getByRole("button", { name: "Show Writer's reply" });
+    fireEvent.click(toggle);
+    const body = await waitFor(() => shownBody(line)!);
+    expect(toggle.getAttribute("aria-controls")).toBe(body.id);
   });
 
   it("unfolds to the whole reply as Markdown from anywhere on the line, and folds again", async () => {
@@ -166,9 +177,9 @@ describe("a reply to a message this teammate sent", () => {
     const toggle = screen.getByRole("button", { name: "Show Writer's reply" });
     fireEvent.click(toggle);
     await waitFor(() => expect(line.getAttribute("data-state")).toBe("open"));
-    await waitFor(() => expect(line.querySelector('[data-part="body"] h2')?.textContent).toBe("What changed"));
+    await waitFor(() => expect(shownBody(line)?.querySelector("h2")?.textContent).toBe("What changed"));
     fireEvent.click(screen.getByRole("button", { name: "Hide Writer's reply" }));
     await waitFor(() => expect(line.getAttribute("data-state")).toBe("closed"));
-    expect(line.querySelector('[data-part="body"]')).toBeNull();
+    expect(shownBody(line)).toBeNull();
   });
 });

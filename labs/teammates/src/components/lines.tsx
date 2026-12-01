@@ -47,7 +47,7 @@ import {
   workerReplyTextOf,
 } from "./worker-reply-body";
 import { cn } from "../lib/utils";
-import { Collapsible, CollapsibleTrigger } from "./ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 
 /**
  * The names and avatars the lines show: a teammate's own, and the worker
@@ -120,13 +120,23 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   );
 }
 
+/** A line's clock time in its header, or nothing for an item with no time. */
+function LineTime({ ts }: { ts: number }) {
+  const at = clockTime(ts);
+  return at === undefined ? null : (
+    <time dateTime={new Date(ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
+      {at}
+    </time>
+  );
+}
+
 /**
  * A message another teammate sent this one (`workforce:received`). A reply
  * to one this teammate sent is a quiet line (`ReplyLine`); any other is the
  * lab's report card (`ReportCard`): a header strip with the sender, a note
  * when the message asks for a reply, and its time, that folds the body
- * away; then the message. The registry's received line is the dashed one-box look; the lab
- * draws its own.
+ * away; then the message. The registry's received line is the dashed
+ * one-box look; the lab draws its own.
  */
 function ReportLine({ item }: { item: DataItem }) {
   return (item.value as Partial<ReceivedMessageValue>).inReplyTo !== undefined ? <ReplyLine item={item} /> : <ReportCard item={item} />;
@@ -138,8 +148,6 @@ function ReportCard({ item }: { item: DataItem }) {
   const value = item.value as Partial<ReceivedMessageValue>;
   const from = value.from ?? "";
   const text = workerReplyTextOf(value.text);
-  const notes = [value.noAnswer ? "no answer" : value.inReplyTo !== undefined ? "reply" : null, value.replyRequested ? "asks for a reply" : null].filter((n) => n !== null);
-  const at = clockTime(item.ts);
   const collapsed = !fitsWorkerReplyPreview(text);
   const [open, setOpen] = useState(false);
   const sender = nameOf(from);
@@ -163,13 +171,9 @@ function ReportCard({ item }: { item: DataItem }) {
     >
       {avatarOf?.(from) ?? null}
       <span className="font-semibold text-foreground">{nameOf(from)}</span>
-      {notes.length === 0 ? null : <span className="truncate rounded-full bg-muted px-2 py-px text-xs text-text-2">{notes.join(" · ")}</span>}
+      {value.replyRequested ? <span className="truncate rounded-full bg-muted px-2 py-px text-xs text-text-2">asks for a reply</span> : null}
       <span className="flex-1" />
-      {at === undefined ? null : (
-        <time dateTime={new Date(item.ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
-          {at}
-        </time>
-      )}
+      <LineTime ts={item.ts} />
       {collapsed ? (
         <WorkerReplyExpandTrigger
           open={open}
@@ -212,7 +216,6 @@ function ReplyLine({ item }: { item: DataItem }) {
   const from = value.from ?? "";
   const sender = nameOf(from);
   const text = workerReplyTextOf(value.text);
-  const at = clockTime(item.ts);
   const [open, setOpen] = useState(false);
   const opens = text.trim() !== "";
   const label = (
@@ -222,11 +225,7 @@ function ReplyLine({ item }: { item: DataItem }) {
         <span className="font-medium text-foreground">{sender}</span> {value.noAnswer ? "had no answer" : "replied"}
       </span>
       <span className="flex-1" />
-      {at === undefined ? null : (
-        <time dateTime={new Date(item.ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
-          {at}
-        </time>
-      )}
+      <LineTime ts={item.ts} />
     </>
   );
   const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
@@ -252,11 +251,9 @@ function ReplyLine({ item }: { item: DataItem }) {
         ) : (
           <div className={strip}>{label}</div>
         )}
-        {open ? (
-          <div data-part="body" className="border-t border-border px-4 py-3">
-            <MarkdownText compact text={text} />
-          </div>
-        ) : null}
+        <CollapsibleContent data-part="body" className="border-t border-border px-4 py-3">
+          <MarkdownText compact text={text} />
+        </CollapsibleContent>
       </section>
     </Collapsible>
   );
@@ -280,7 +277,6 @@ function ResultReportLine({ item }: { item: DataItem }) {
   const cancelled = value.ending === "cancelled";
   const said = `${from === "" ? "The task" : nameOf(from)} ${failed ? "couldn't finish" : cancelled ? "was cancelled" : "finished"}: ${value.title ?? ""}`;
   const taskId = value.taskId;
-  const at = clockTime(item.ts);
   const opens = taskId !== undefined && openTask !== undefined ? () => openTask(taskId) : undefined;
   const [open, setOpen] = useState(false);
   const workerName = from === "" ? "the task" : nameOf(from);
@@ -312,11 +308,7 @@ function ResultReportLine({ item }: { item: DataItem }) {
             </button>
           )}
           <span className="flex-1" />
-          {at === undefined ? null : (
-            <time dateTime={new Date(item.ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
-              {at}
-            </time>
-          )}
+          <LineTime ts={item.ts} />
           <WorkerReplyExpandTrigger open={open} expandLabel={`Show ${whose} result`} collapseLabel={`Hide ${whose} result`} group="result" />
         </div>
         {open ? (
@@ -453,13 +445,20 @@ const labelOf = (key: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** An argument's entries as labelled values, an object's own entries one level in: `settings.tools` reads "Tools". */
-function detailsOf(args: Record<string, unknown>): { label: string; value: unknown }[] {
-  return Object.entries(args).flatMap(([key, value]) =>
+/**
+ * An argument's entries as labelled values, an object's own entries one level
+ * in: `settings.tools` reads "Tools", or "Settings tools" when another entry
+ * already reads "Tools". `path` is the entry's own, for a key.
+ */
+function detailsOf(args: Record<string, unknown>): { path: string; label: string; value: unknown }[] {
+  type Entry = { path: string; outer?: string; inner: string; value: unknown };
+  const entries: Entry[] = Object.entries(args).flatMap(([key, value]): Entry[] =>
     value !== null && typeof value === "object" && !Array.isArray(value)
-      ? Object.entries(value as Record<string, unknown>).map(([inner, v]) => ({ label: labelOf(inner), value: v }))
-      : [{ label: labelOf(key), value }],
+      ? Object.entries(value as Record<string, unknown>).map(([inner, v]) => ({ path: `${key}.${inner}`, outer: key, inner, value: v }))
+      : [{ path: key, inner: key, value }],
   );
+  const taken = (inner: string) => entries.filter((e) => e.inner === inner).length > 1;
+  return entries.map(({ path, outer, inner, value }) => ({ path, label: labelOf(outer !== undefined && taken(inner) ? `${outer} ${inner}` : inner), value }));
 }
 
 /** One value: text as Markdown, a list of words comma-joined, anything else as JSON. */
@@ -518,7 +517,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
         ) : (
           <div className={strip}>{label}</div>
         )}
-        {open ? (
+        <CollapsibleContent asChild>
           <dl data-part="body" className="flex flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
             {call === undefined ? null : (
               <div>
@@ -526,8 +525,8 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
                 <dd className="font-mono text-xs">{call.toolCall.name}</dd>
               </div>
             )}
-            {details.map(({ label: name, value }) => (
-              <div key={name}>
+            {details.map(({ path, label: name, value }) => (
+              <div key={path}>
                 <dt className="text-xs text-text-3">{name}</dt>
                 <dd>
                   <DetailValue value={value} />
@@ -535,7 +534,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
               </div>
             ))}
           </dl>
-        ) : null}
+        </CollapsibleContent>
       </section>
     </Collapsible>
   );

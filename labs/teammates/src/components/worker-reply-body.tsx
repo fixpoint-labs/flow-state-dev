@@ -60,11 +60,10 @@ export function WorkerReplyCollapsibleBody({
   return (
     <CollapsibleContent forceMount className="px-4 py-3 outline-none">
       <div data-part={open ? "body" : "preview"} className={open ? undefined : workerReplyPreviewClasses(fadeFromClass)}>
-        {/* Keyed apart: `MarkdownText` re-renders only on a new text, so the same text must remount to change shape. */}
         {open ? (
-          <MarkdownText key="body" compact text={text} />
+          <MarkdownText compact text={text} />
         ) : (
-          <MarkdownText key="preview" inline className="text-base leading-relaxed" text={text} />
+          <MarkdownText inline className="text-base leading-relaxed" text={text} />
         )}
       </div>
     </CollapsibleContent>
@@ -80,7 +79,13 @@ export function WorkerReplyStaticBody({ text }: { text: string }) {
   );
 }
 
-/** Chevron expand/collapse with labels that match open state. */
+/** The chevron's turn once its group is open, written out whole so Tailwind sees each class. */
+const OPEN_TURN = {
+  report: "group-data-[state=open]/report:rotate-90",
+  result: "group-data-[state=open]/result:rotate-90",
+} as const;
+
+/** Chevron expand/collapse with labels that match open state: it points down while open, as the lab's other folds do. */
 export function WorkerReplyExpandTrigger({
   open,
   expandLabel,
@@ -99,11 +104,7 @@ export function WorkerReplyExpandTrigger({
     >
       <ChevronRightIcon
         aria-hidden
-        className={cn(
-          "size-3.5 transition-transform",
-          `group-data-[state=closed]/${group}:rotate-0`,
-          `group-data-[state=open]/${group}:-rotate-90`,
-        )}
+        className={cn("size-3.5 transition-transform", OPEN_TURN[group])}
       />
     </CollapsibleTrigger>
   );
