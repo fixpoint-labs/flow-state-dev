@@ -122,7 +122,7 @@ import {
   type WorkspaceHost,
   type WorkspacePlace,
 } from "@flow-state-dev/workspace";
-import { commitInPullRequestHead, switchedBranch } from "@flow-state-dev/workspace/internal";
+import { branchCut, commitInPullRequestHead, switchedBranch } from "@flow-state-dev/workspace/internal";
 import { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";
 import { MAX_TIMER_MS, assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops } from "./run-stops";
@@ -158,7 +158,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
-import { gitSettingsDigest, ignoredInventory, planRunWrote } from "./plan-postcheck";
+import { gitSettingsDigest, ignoredInventory, planRunWrote, remadeWorktreeBaseline } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
 import {
@@ -2623,6 +2623,21 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }
   };
 
+  // FIX-2878.
+  /**
+   * A plan run's cut when its first provision made the checkout and failed
+   * before the cut was recorded: the commit its branch was created at, from
+   * the branch's reflog. Read only while the record says no agent turn has run
+   * in the checkout, so nothing of the run's could have written that reflog;
+   * `undefined` otherwise, and the plan check then fails closed on no cut.
+   */
+  const recoveredPlanCut = async (ctx: ManagerContext, cwd: string): Promise<string | undefined> => {
+    if (harnessAccess !== "read-only") return undefined;
+    const state = managerState(ctx.sequencer?.state);
+    if ((await readRunRecord(ctx, identityOf(ctx, state).topic))?.agentTurnRan !== false) return undefined;
+    return branchCut(cwd, state.branch!).catch(() => undefined);
+  };
+
   /**
    * Hold the run's task on `question`, through the ask step (`./ask-step`):
    * the manager's one way to stop for a person. Stops the run when its turn
@@ -3026,6 +3041,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ...(requestIds !== undefined ? { requestIds } : {}),
             ...(freezing ? { frozen: input.runSettings! } : {}),
             ...(chain === undefined ? {} : { chain }),
+            // FIX-2878: a record no attempt opened before has had no agent turn in its checkout.
+            ...(recorded === undefined ? { agentTurnRan: false as const } : {}),
           },
         ),
         "the run record was opened",
@@ -3269,18 +3286,27 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
-      // FIX-2878: what a plan run's checkout ignores before it runs, setup's output included, so only its own writes are named.
-      // Once per checkout: only a checkout no earlier turn of this record ran in takes one (a tree this
-      // provision made, or the record's first run), and a checkout handed back keeps the one on its
-      // record, so a write an earlier attempt left is never the baseline. A checkout handed back to a
-      // record that has none (stored before baselines were kept) gets none: its check fails closed.
+      // FIX-2878: what a plan run's checkout ignores and its repository's git settings before it runs,
+      // setup's output included, so only its own writes are named. Taken once per record, while its
+      // `agentTurnRan` says no agent turn has run (a new record, or a first attempt that failed in
+      // setup), and kept: a checkout handed back keeps it whole, and a worktree made again refreshes
+      // only its own part (its ignored files and its own git dir), since the shared repository's
+      // config, info files and hooks outlive it. A record a turn may have run in with none (one stored
+      // before baselines were kept, `agentTurnRan` `null`) gets none: its check fails closed.
       if (harnessAccess === "read-only" && place.repo !== undefined) {
         const identity = identityOf(ctx, ctx.sequencer?.state);
-        const recorded = (await readRunRecord(ctx, identity.topic))?.planBaseline ?? null;
+        const record = await readRunRecord(ctx, identity.topic);
+        const recorded = record?.planBaseline ?? null;
         const made = place.origin !== undefined && place.origin !== "live";
-        const unrun = made || managerState(ctx.sequencer?.state).run === 1;
+        const now = async () => ({ ignored: await ignoredInventory(place.cwd), settings: await gitSettingsDigest(place.cwd) });
         const planBaseline =
-          recorded !== null && !made ? recorded : unrun ? { ignored: await ignoredInventory(place.cwd), settings: await gitSettingsDigest(place.cwd) } : null;
+          recorded !== null
+            ? made
+              ? remadeWorktreeBaseline(recorded, await now())
+              : recorded
+            : record?.agentTurnRan === false
+              ? await now()
+              : null;
         if (planBaseline !== null && planBaseline !== recorded) await fenced(writeRunRecord(ctx, identity, { planBaseline }), "the plan run's baseline was recorded");
         await ctx.sequencer!.patchState({ planBaseline });
       }
@@ -3312,7 +3338,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ? {
                 remote: place.repo.remote,
                 baseRef: place.repo.baseRef ?? null,
-                baseCommit: place.repo.baseCommit ?? null,
+                baseCommit: place.repo.baseCommit ?? (await recoveredPlanCut(ctx, place.cwd)) ?? null,
                 baseBranch: place.repo.baseBranch ?? null,
               }
             : { filesOnly: true };
@@ -3350,6 +3376,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const briefed = specSection === undefined ? withRestored : `${specSection}\n\n${withRestored}`;
       const withSteers = steers.length === 0 ? briefed : `${briefed}\n\n${renderSteers(steers, STEERS_IN_BRIEF)}`;
       const briefPrompt = news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`;
+      // FIX-2878: the last step before the harness starts. From here a turn may write in the
+      // checkout, so a later attempt never takes a fresh plan baseline over it.
+      if (harnessAccess === "read-only" && place.repo !== undefined) {
+        const identity = identityOf(ctx, ctx.sequencer?.state);
+        if ((await readRunRecord(ctx, identity.topic))?.agentTurnRan !== true) {
+          await fenced(writeRunRecord(ctx, identity, { agentTurnRan: true }), "the plan run's turn was recorded as started");
+        }
+      }
       return {
         // A contained run can't commit, and is told so before anything else.
         prompt: level === "contained" ? `${CONTAINED_LEAD}\n\n${briefPrompt}` : briefPrompt,

@@ -34,6 +34,21 @@ import { harnessStub, type HarnessStubOptions } from "../src/harness-stub";
 import { harnesses } from "../src/kit";
 import { seedRepo } from "./fixtures";
 import { askMarkerPath } from "../src/ask";
+import type { WorkspaceHost } from "@flow-state-dev/workspace";
+
+/** `host`, whose first provision makes the checkout and then fails, as a setup that runs out of time does. */
+function failingOnce(host: WorkspaceHost, fail: boolean): WorkspaceHost {
+  if (!fail) return host;
+  let failed = false;
+  return Object.assign(Object.create(host) as WorkspaceHost, {
+    provision: async (...args: Parameters<WorkspaceHost["provision"]>) => {
+      const place = await host.provision(...args);
+      if (failed) return place;
+      failed = true;
+      throw new Error("the worktree's setup ran out of time");
+    },
+  });
+}
 
 /** A setup command that writes `files` (path to content) in the checkout, as an install leaves dependencies and a `.env`. */
 const writes = (files: Record<string, string>): [string, ...string[]] => [
@@ -66,7 +81,7 @@ async function boot(
   /** The app started again over an earlier one's stores, folders and conversation, as after a redeploy. */
   restart?: { root: string; primary: ReturnType<typeof inMemoryStores>; conversation: string },
   /** What the repository ignores beside the fixture's rules, and a setup command the host runs in each checkout it makes. */
-  repository: { ignore?: string; setup?: readonly [string, ...string[]] } = {},
+  repository: { ignore?: string; setup?: readonly [string, ...string[]]; failFirstProvision?: true } = {},
 ) {
   const root = restart?.root ?? mkdtempSync(join(tmpdir(), "fsd-run-settings-"));
   const repo = join(root, "repo");
@@ -102,12 +117,15 @@ async function boot(
   const state = createFlowState({
     kits: [
       harnesses({
-        workspace: localWorkspaceHost({
-          root: join(root, "runs"),
-          remotes: { allow: ["file"] },
-          source: () => ({ kind: "repo", repo: `file://${repo}` }),
-          ...(repository.setup === undefined ? {} : { setup: { command: repository.setup } }),
-        }),
+        workspace: failingOnce(
+          localWorkspaceHost({
+            root: join(root, "runs"),
+            remotes: { allow: ["file"] },
+            source: () => ({ kind: "repo", repo: `file://${repo}` }),
+            ...(repository.setup === undefined ? {} : { setup: { command: repository.setup } }),
+          }),
+          repository.failFirstProvision === true,
+        ),
         defaultHarness: "codex",
         judge: false,
         // `kitModeOnly`: the kit's own mode, `default`, whose runs were keyed `code` before it was renamed.
@@ -591,6 +609,51 @@ describe("a plan run", () => {
     expect(app.codex.runs).toHaveLength(2);
     expect(done.status, JSON.stringify(done)).not.toBe("completed");
     expect(done.error).toMatch(/plan run has no baseline for a reused checkout/);
+  });
+
+  // No agent turn ran in a checkout whose setup failed, so nothing there is a plan run's write: a
+  // retry must take the baseline, or a plan task whose first setup failed could never pass.
+  it("takes the baseline on a retry after the first attempt failed in setup, before any turn ran, and completes", async () => {
+    const app = await boot({}, false, { codex: { access: "read-only", leaks: true } }, undefined, { failFirstProvision: true });
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(app.codex.runs).toHaveLength(1);
+  });
+
+  // The repository's config, info files and hooks outlive a worktree: a tree made again must not make
+  // a fresh settings baseline that takes in what an earlier attempt wrote to them.
+  it("fails a no-op retry in a recreated worktree when an earlier attempt wrote a filter to the shared config", async () => {
+    let app!: Awaited<ReturnType<typeof boot>>;
+    const first = (): boolean => app.codex.runs.length === 1;
+    app = await boot(
+      {
+        codex: {
+          statusOf: (): "errored" | "completed" => (first() ? "errored" : "completed"),
+          duringRun: (run) => {
+            if (!first()) return;
+            git(run.cwd, "config", "filter.x.clean", "/bin/cat");
+            // The worktree goes, so the next attempt makes it again.
+            const common = git(run.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
+            rmSync(run.cwd, { recursive: true, force: true });
+            git(common, "--git-dir", common, "worktree", "prune");
+          },
+        },
+      },
+      false,
+      { codex: { access: "read-only", leaks: true } },
+    );
+    const done = await app.fileAndSettle();
+    expect(app.codex.runs).toHaveLength(2);
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
+  });
+
+  // `branch.<name>.mergeOptions` reaches the host's own merge when it lands work: only the upstream keys the host writes are its.
+  it("fails when it set merge options on a branch, though the host's upstream keys under branch are passed over", async () => {
+    const app = await boot(...leaky((run) => void git(run.cwd, "config", "branch.main.mergeOptions", "-s ours")));
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
   });
 
   // A turn that writes and then errors would otherwise be retried as an ordinary failure, the write unnamed.

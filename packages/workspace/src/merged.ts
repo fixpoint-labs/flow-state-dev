@@ -114,6 +114,17 @@ async function reflogCut(git: Git, branch: string): Promise<string | undefined> 
   return subject.startsWith("branch: Created from") ? commit : undefined;
 }
 
+// FIX-2878.
+/**
+ * The commit `branch` was created at in `repository` (a checkout of it), from
+ * its first reflog entry, run as the host's git (`NO_HOOKS`); `undefined`
+ * when the reflog doesn't say. The reflog lives in the repository a run's
+ * checkout shares, so trust it only where no run could have written there yet.
+ */
+export async function branchCut(repository: string, branch: string, timeoutMs = BRANCH_PULL_REQUESTS_TIMEOUT_MS): Promise<string | undefined> {
+  return reflogCut(async (args) => (await run("git", [...NO_HOOKS, ...args], { cwd: repository, timeoutMs, pass: HOST_GIT_PASS })).stdout.trim(), branch);
+}
+
 /**
  * Whether `branch`'s work has merged, by the three gates in this file's
  * header. Never throws: what can't be read is unproven, with the reason.

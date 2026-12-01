@@ -21,8 +21,8 @@
  * - **The index.** A blob staged that HEAD's tree doesn't hold, though the
  *   file's bytes were put back: named.
  * - **Files git ignores** (`.env`, a build folder). An inventory taken when
- *   the attempt's checkout was provisioned, after the host's setup ran, is
- *   compared with one taken after the turn: a new ignored path, one gone, or
+ *   the checkout was made, after the host's setup ran (the manager keeps it
+ *   on the run record), is compared with one taken after the turn: a new ignored path, one gone, or
  *   an ignored file whose size or modification time changed is named. The
  *   inventory lists an ignored folder as one entry (`ls-files --directory`),
  *   so it costs one git listing and a `lstat` per top-level ignored file.
@@ -31,7 +31,9 @@
  *   {@link HOST_WRITTEN_KEYS}), `info/exclude`, `info/attributes` and every file under
  *   `hooks/`, in the checkout's own git directory and the common one. A
  *   digest taken with the inventory must match one taken after the turn; a
- *   change is named, and a run whose digest was never taken fails.
+ *   change is named, and a run whose digest was never taken fails. The
+ *   shared repository's part is taken once per run record and kept when a
+ *   worktree is made again ({@link remadeWorktreeBaseline}): it outlives the tree.
  *
  * What it does not see, stated so nobody counts on it:
  *
@@ -96,15 +98,18 @@ const sha = (data: string | Buffer) => createHash("sha256").update(data).digest(
  * The config keys the host writes to the repository a run's checkout shares,
  * while other tasks run: left out of the settings digest, so a concurrent
  * write of the host's never fails a plan run. Each names its writer; any key
- * not here, an unknown one included, is in the digest. None names a program.
+ * not here, an unknown one included, is in the digest. None names a program,
+ * and each is matched whole, as `config --list` prints it (section and name
+ * lowercased, a subsection as written): `branch.<name>.mergeoptions`, say,
+ * which the host's own merge would apply, is in the digest.
  */
-const HOST_WRITTEN_KEYS: readonly string[] = [
+const HOST_WRITTEN_KEYS: readonly RegExp[] = [
   // `branch.<name>.remote` / `.merge`: workspace's `localWorkspaceHost` sets another task's branch upstream (`branch --set-upstream-to`).
-  "branch.",
+  /^branch\..+\.(remote|merge)$/,
   // `preview.branch`: workspace's `buildPreview` lists the branches a preview build keeps.
-  "preview.",
+  /^preview\.branch$/,
   // `rerere.enabled` / `rerere.autoupdate`: workspace's `buildPreview` turns rerere on for its merges.
-  "rerere.",
+  /^rerere\.(enabled|autoupdate)$/,
 ];
 
 /** One settings file's digest: a config file by its entries ({@link HOST_WRITTEN_KEYS} aside), any other by its bytes. */
@@ -115,7 +120,8 @@ async function settingsFile(cwd: string, path: string, config: boolean): Promise
   if (config) {
     const listed = await checkoutGit(cwd, ["config", "--file", path, "-z", "--list"]).catch(() => undefined);
     if (listed !== undefined) {
-      const ours = (entry: string) => HOST_WRITTEN_KEYS.some((prefix) => entry.toLowerCase().startsWith(prefix));
+      // `-z --list`: `<key>\n<value>` per entry.
+      const ours = (entry: string) => HOST_WRITTEN_KEYS.some((key) => key.test(entry.split("\n")[0]!));
       return sha(listed.split("\0").filter((entry) => !ours(entry)).join("\0"));
     }
   }
@@ -157,6 +163,28 @@ export async function gitSettingsDigest(cwd: string): Promise<Record<string, str
     await hookFiles(join(gitDir, "hooks"), common, digest);
   }
   return digest;
+}
+
+/** A {@link gitSettingsDigest} key under a worktree's own git directory (`worktrees/<name>/…`), which goes with the worktree. */
+const WORKTREE_OWN = /^worktrees\//;
+
+/** A plan run's baseline: its checkout's {@link ignoredInventory} and its repository's {@link gitSettingsDigest}. */
+export interface PlanBaseline {
+  readonly ignored: Readonly<Record<string, string>> | null;
+  readonly settings: Readonly<Record<string, string>> | null;
+}
+
+/**
+ * The baseline for a worktree made again under a record that has one: the
+ * new tree's ignored files and its own git directory's settings, beside the
+ * recorded settings of the shared repository (its `config`, `info/` and
+ * `hooks/`), which outlive any worktree, so a write an earlier attempt made
+ * there is never taken in. A recorded digest that never was is still none.
+ */
+export function remadeWorktreeBaseline(recorded: PlanBaseline, now: PlanBaseline): PlanBaseline {
+  if (recorded.settings === null || now.settings === null) return { ignored: now.ignored, settings: recorded.settings };
+  const part = (settings: Readonly<Record<string, string>>, own: boolean) => Object.entries(settings).filter(([key]) => WORKTREE_OWN.test(key) === own);
+  return { ignored: now.ignored, settings: Object.fromEntries([...part(recorded.settings, false), ...part(now.settings, true)]) };
 }
 
 /** Names at most {@link NAMED_PATHS} of `paths`, and how many more. */
