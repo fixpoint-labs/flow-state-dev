@@ -41,6 +41,7 @@
  * A line typed in a task's session talks to that run's coding session (the
  * door), and a delivered message wakes it the same way.
  */
+import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
 import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources } from "@flow-state-dev/core";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
@@ -108,6 +109,16 @@ const CHECKS_TIMEOUT_MS = 10 * 60_000;
 export interface CoderFlowOptions {
   /** Where each run works. */
   workspace: WorkspaceHost;
+  // FIX-3022.
+  /**
+   * Check the base of each open review on its own clock: a schedule index of
+   * the app's own (one index ticks one flow; this one ticks the kit's
+   * `harnesses` flow), and how often, in minutes (default 5). Each review that
+   * waits is checked every `everyMinutes`, and closes, with its work landed on
+   * its base, once the run's commits reached the base outside it. Omitted, a
+   * review ends only on its pull requests' news or a person's answer.
+   */
+  reviewLanding?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
   /**
    * The harness a worker whose file names none runs on, and the one a coding
    * task filed from outside any coding run carries. Absent: such a worker's
@@ -409,6 +420,7 @@ export function coderWorkerFlow(
           },
           ...(options.judge === false ? {} : { judge: goalJudge({ name: `${name}-judge` }) }),
           awaitPullRequests: options.pullRequests !== false,
+          ...(options.reviewLanding === undefined ? {} : { reviewLanding: options.reviewLanding }),
           ...(follower === undefined ? {} : { onPullRequestRecorded: follower }),
           ...(options.replies === undefined ? {} : { replies: options.replies }),
           ...(options.approveTools === true ? { approveTools: true } : {}),

@@ -67,7 +67,7 @@ import {
 import { listedRoutineSchema, routineMakerSchema, type ListedRoutine, type RoutineMaker } from "./listed-routine";
 import { routineProvidersOf } from "./routines-options";
 import { routineResourcesOf, type RoutineResources } from "./routine-resources";
-import { pollingOn, type PollTick, type SubscriptionPolling } from "../subscriptions/poll";
+import { pollingOn, type SubscriptionPolling } from "../subscriptions/poll";
 
 // ---- inputs ------------------------------------------------------------------
 
@@ -159,10 +159,9 @@ export interface RoutinesOptions {
    * Polling, for providers an app has no webhook for: a schedule index of its
    * own (not `index`: one index ticks one flow, and this one ticks the service
    * flow, whose `poll` is on), and the cadence an event routine that names
-   * none polls at (one of {@link ROUTINE_CADENCES}; omitted, 5), and the app's
-   * own checks run each time a poll fires (`ticks`). Omitted, nothing polls.
+   * none polls at (one of {@link ROUTINE_CADENCES}; omitted, 5). Omitted, nothing polls.
    */
-  readonly poll?: { readonly index: ScheduleIndex; readonly everyMinutes?: number; readonly ticks?: readonly PollTick[] };
+  readonly poll?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
 }
 
 /** Why a cadence is refused, or `undefined`. */

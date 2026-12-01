@@ -67,7 +67,7 @@ import {
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
 import { withTimeout } from "@flow-state-dev/core/helpers";
-import type { BlockContext, BlockDefinition, DeclaredResourceEntry, ResourceCollectionRef, StateRef } from "@flow-state-dev/core/types";
+import type { BlockContext, BlockDefinition, DeclaredResourceEntry, JsonObject, ResourceCollectionRef, StateRef } from "@flow-state-dev/core/types";
 import {
   currentLeaseRenewal,
   renderSteers,
@@ -140,7 +140,8 @@ import {
   type PlaceStatus,
   type RunRecordWrite,
 } from "./run-record";
-import { REVIEWS_OPEN, reviewsOpenCollection, WORK_LANDED_EVENT, baseNameOf, workOnBase, type OpenReview } from "./review-landing";
+import { REVIEWS_OPEN, REVIEW_LANDING_EVERY_MINUTES, WORK_LANDED_EVENT, baseNameOf, openReviewSchedule, openReviewsCollection, workOnBase } from "./review-landing";
+import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
 import {
   failedHeldRecord,
   heldPromptSection,
@@ -673,6 +674,15 @@ export interface ManagerOptions {
    * one does, the task stays open.
    */
   awaitPullRequests?: boolean;
+  // FIX-3022.
+  /**
+   * Check the base of each open review on a clock of its own: while a review
+   * waits, a schedule in `index` fires every `everyMinutes` (default 5) and
+   * ends the review once the run's commits reached its base outside it. The
+   * flow its fires run on declares the same index (`reviewLandingSchedules`).
+   * Omitted, only a delivered `landed` event or a pull request's news ends it.
+   */
+  reviewLanding?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
   // FIX-2535 D2.
   /**
    * Act on each pull request a run records for the first time, in the
@@ -1922,6 +1932,8 @@ function createManagerCapability(options: {
   boardCollectionId: string | undefined;
   /** The fixed board's ledger declaration — the same object the board itself registers. */
   boardCollection: DefinedTaskCollection | undefined;
+  /** The index the open reviews' schedules are mirrored into, when the host checks their base. */
+  reviewLandingIndex: ScheduleIndex | undefined;
 }): DefinedCapability<
   string,
   Record<string, never>,
@@ -1935,8 +1947,8 @@ function createManagerCapability(options: {
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
-      // FIX-3022: the user's open reviews, which a poll's check of the base reads (`reviewLandingCheck`).
-      [REVIEWS_OPEN]: reviewsOpenCollection,
+      // FIX-3022: the user's open reviews, one schedule each, whose fire checks the review's base.
+      [REVIEWS_OPEN]: openReviewsCollection(options.reviewLandingIndex),
       // Where `onUsage` records the subscription windows a run reports, in the
       // run owner's row. The usage flow declares the same definition object.
       [HARNESS_USAGE]: harnessUsageCollection,
@@ -2015,6 +2027,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     reviewChanges = false,
     landAttempts = 3,
     awaitPullRequests = false,
+    reviewLanding,
     onPullRequestRecorded,
     replies,
     issueSpec,
@@ -2207,6 +2220,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     name: boardCollectionId ?? `${name}:by-claim`,
     boardCollectionId,
     boardCollection,
+    reviewLandingIndex: reviewLanding?.index,
     ...(onPullRequestRecorded?.resources !== undefined ? { followerResources: onPullRequestRecorded.resources } : {}),
     ...(replies?.resources !== undefined ? { replyResources: replies.resources } : {}),
   });
@@ -2261,13 +2275,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     return resolved;
   };
 
-  // FIX-2086.
-  /** The run's row as stored now: a steer is another request's write. */
   // FIX-3022.
   /** The user's open reviews, which this manager declares. */
   const reviewsOpen = (ctx: BlockContext) =>
-    (ctx.resources as Record<string, ResourceCollectionRef<OpenReview> | undefined> | undefined)?.[REVIEWS_OPEN];
+    (ctx.resources as Record<string, ResourceCollectionRef<JsonObject> | undefined> | undefined)?.[REVIEWS_OPEN];
 
+  // FIX-2086.
+  /** The run's row as stored now: a steer is another request's write. */
   const committedRow = async (ctx: ManagerContext): Promise<Task | undefined> => {
     const taskId = managerState(ctx.sequencer?.state).taskId;
     if (taskId === null) return undefined;
@@ -4312,8 +4326,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         landed: Landed | z.infer<typeof landedSchema> | null = null,
         landing: ManagerState["landing"] = null,
       ) => {
-        // FIX-3022: no longer open, so no poll's check reads it again.
-        await reviewsOpen(ctx)?.delete(state.topic!).catch(() => undefined);
+        // FIX-3022: no longer open, so its schedule stops.
+        if (reviewLanding !== undefined) await reviewsOpen(ctx)?.delete(state.topic!).catch(() => undefined);
         return ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed }, landing });
       };
 
@@ -4475,20 +4489,22 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       };
       const landedAtAsk =
         ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk);
-      // FIX-3022: open for a poll's check of the base, which delivers the landed event the review names; never
+      // FIX-3022: a schedule of its own checks the base, and delivers the landed event the review names; never
       // for work that was on the base before the card.
-      if (state.workspacePath != null && !landedAtAsk.inBase) {
+      if (reviewLanding !== undefined && state.workspacePath != null && !landedAtAsk.inBase) {
         const claim = ctx.sequencer?.state.claim ?? null;
         const collectionId = claim?.collectionId ?? boardCollectionId;
         const taskId = managerState(ctx.sequencer?.state).taskId;
         if (collectionId !== undefined && taskId !== null) {
-          await reviewsOpen(ctx)?.upsert(state.topic!, {
+          const review = {
+            topic: state.topic!,
             taskId,
             collectionId,
             partition: claim?.partition ?? null,
             cwd: state.workspacePath,
             baseRef: state.baseBranch ?? state.baseRef ?? null,
-          });
+          };
+          await reviewsOpen(ctx)?.create(state.topic!, openReviewSchedule(review, reviewLanding.everyMinutes ?? REVIEW_LANDING_EVERY_MINUTES), { replace: true });
         }
       }
       // Whether the work's pull request is still open: one merged or closed holds nothing more.
@@ -4592,8 +4608,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             return input;
           }
           if (ended !== null && "closed" in ended) {
-            closedSince.add(ended.closed.key);
-            withoutClosed(ended.closed.number);
+            // No longer named, so none of them ends the review again; asking again for them is no spent retry.
+            for (const pr of ended.closed) closedSince.add(pr.key);
+            const closedNamed = reviewedOn === null ? undefined : ended.closed.find((pr) => pr.key === reviewedOn.key);
+            if (closedNamed !== undefined) withoutClosed(closedNamed.number);
             continue;
           }
           // The card asked again is drawn from this read.
@@ -4710,7 +4728,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    *   the run's head;
    * - `inBase`: the base's tip, as the host fetches it (`baseTip`), holds the
    *   run's head, and didn't when the review was first asked;
-   * - `closed`: `reviewedOn` closed without merging;
+   * - `closed`: those of `prs` read closed without merging, `reviewedOn` among
+   *   them or not;
    * - otherwise each pull request as read now (`reads`, empty when unreadable),
    *   and the review is asked again.
    */
@@ -4725,7 +4744,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     | null
     | { readonly merged: PullRequestRead }
     | { readonly inBase: InBase }
-    | { readonly closed: TaskPullRequest }
+    | { readonly closed: readonly TaskPullRequest[] }
     | { readonly reads: PullRequestRead[] }
   > => {
     const read = async () => {
@@ -4763,10 +4782,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               });
         if (holds !== false) return { merged: pr };
       }
-      if (live === null) return { reads };
-      const onBase = landedAtAsk.inBase ? null : await workOnBase(host, live, state.baseBranch ?? state.baseRef);
+      const onBase = live === null || landedAtAsk.inBase ? null : await workOnBase(host, live, state.baseBranch ?? state.baseRef);
       if (onBase !== null) return { inBase: { kind: "in-base" as const, ...onBase } };
-      if (reviewedOn !== null && reads.find((pr) => pr.key === reviewedOn.key)?.state === "closed") return { closed: reviewedOn };
+      // Named pull requests read closed without merging, read with or without the checkout.
+      const closed = prs.filter((pr) => reads.find((read) => read.key === pr.key)?.state === "closed");
+      if (closed.length > 0) return { closed };
       return { reads };
     };
     return ctx.runOnce === undefined ? read() : ctx.runOnce(`review:released:${state.steerSteps ?? 0}:${round}`, read);

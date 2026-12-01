@@ -12,9 +12,6 @@
  * must not double a pinned repo on every restart (D3).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineResourceCollection } from "@flow-state-dev/core";
-import { z } from "zod";
-import type { PollTick } from "../src/subscriptions/poll";
 import { declaredRoutineKey, type DeclaredRoutine } from "../src/routines";
 import { bootSubscriptionsHost, event, github, pollTimeline, type SubscriptionsHost, type SubscriptionsHostOptions } from "./subscriptions-harness";
 
@@ -470,50 +467,4 @@ describe("a poll that fails", () => {
         warn.mockRestore();
       }
     }));
-});
-
-// FIX-3022.
-describe("an app's own check on each poll", () => {
-  /** What the tick saw: the poll's user, and whether the collection it declares reached it. */
-  const seen: Array<{ userId: string; declared: boolean }> = [];
-  const declared = defineResourceCollection({ pattern: "tick-check/**", scope: "user", stateSchema: z.object({ n: z.number() }) });
-  const tick: PollTick = {
-    name: "check",
-    resources: { tickCheck: declared },
-    run: async (ctx) => {
-      seen.push({ userId: ctx.session.identity.userId, declared: (ctx.resources as Record<string, unknown>).tickCheck !== undefined });
-    }
-  };
-  const failing: PollTick = {
-    name: "broken",
-    run: async () => {
-      throw new Error("the check broke");
-    }
-  };
-
-  it("runs each check routines.poll names once a poll fires, as the poll's user, with what the check declares", () =>
-    withPolling(
-      async (host) => {
-        seen.length = 0;
-        const one = await host.follower("alice");
-        await host.subscribe("alice", one, { thread: PR });
-        await run(host, 10);
-        const fired = host.fires.filter((f) => f.userId === "alice").length;
-        expect(fired).toBe(2);
-        expect(seen).toEqual(Array.from({ length: fired }, () => ({ userId: "alice", declared: true })));
-      },
-      { poll: { ticks: [tick] } }
-    ));
-
-  it("still delivers what a poll fetched when a check throws", () =>
-    withPolling(
-      async (host) => {
-        const one = await host.follower("alice");
-        await host.subscribe("alice", one, { thread: PR });
-        pollTimeline.events.push(reviewAt(T0 + 30_000));
-        await run(host, 5);
-        expect(await host.heard(one)).toHaveLength(1);
-      },
-      { poll: { ticks: [failing] } }
-    ));
 });

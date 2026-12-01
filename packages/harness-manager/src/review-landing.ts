@@ -6,21 +6,23 @@
  *
  * - **What ends it.** The review's stop names a `landed` event keyed by the
  *   run's topic ({@link WORK_LANDED_EVENT}) among what ends it. Delivered, the
- *   review reads the base itself and settles as accepted, landed `in-base`,
+ *   review reads the base itself and closes with the work landed `in-base`,
  *   or is asked again when the work isn't there.
- * - **Who delivers it.** {@link reviewLandingCheck}, a check run each time one
- *   of the user's polls fires (Workforce's `routines.poll.ticks`). It reads
- *   only the reviews open now ({@link REVIEWS_OPEN}, written when a review is
- *   asked and removed when it ends), and ends a review only when the base's
- *   tip, as the host fetches it, holds the run's head.
+ * - **Who delivers it.** Each open review is a schedule of its own: an entry in
+ *   the user's {@link REVIEWS_OPEN} schedule collection ({@link openReviewsCollection}),
+ *   written when the review is asked and removed when it ends, firing every few
+ *   minutes on the app's schedule index. Its fire ({@link reviewLandingSchedules})
+ *   checks that one review: it ends the review only when the base's tip, as the
+ *   host fetches it, holds the run's head, and forgets one whose task no longer
+ *   waits on it.
  */
 import { existsSync } from "node:fs";
-import { defineResourceCollection } from "@flow-state-dev/core";
-import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import { isSuspensionHold, readCommittedTask, releaseUserStop } from "@flow-state-dev/orchestration/internal";
-import { openHolds, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
+import { handler } from "@flow-state-dev/core";
+import type { BlockContext, JsonObject, ResourceCollectionRef, SchedulesConfig } from "@flow-state-dev/core/types";
+import { readCommittedTask, releaseUserStop, userStopClosedBy } from "@flow-state-dev/orchestration/internal";
+import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
+import { createResourceCollectionScheduleResolver, defineScheduleCollection, type ScheduleIndex } from "@flow-state-dev/scheduled/collection";
 import { headInBase, type WorkspaceHost } from "@flow-state-dev/workspace";
-import type { PollTick } from "@flow-state-dev/workforce";
 import { z } from "zod";
 
 /** The event that ends an open review when the run's commits reached its base outside it, keyed by the run's topic. */
@@ -29,8 +31,16 @@ export const WORK_LANDED_EVENT = "landed";
 /** The accessor the open reviews are declared under. */
 export const REVIEWS_OPEN = "reviews-open" as const;
 
-/** One open review, keyed by its run's topic: where its task is, and where its run's checkout and base are. */
-export const openReviewSchema = z.object({
+/** The schedule kind an open review fires as. */
+const REVIEW_LANDING_KIND = "review-landing";
+
+/** How often an open review's base is checked when the app names no interval, in minutes. */
+export const REVIEW_LANDING_EVERY_MINUTES = 5;
+
+/** One open review, as its schedule's `input`: where its task is, and where its run's checkout and base are. */
+const openReviewInputSchema = z.object({
+  /** The run's topic: the schedule's key, and the `landed` event's. */
+  topic: z.string().min(1),
   taskId: z.string(),
   /** The board the task is on, and its partition there. */
   collectionId: z.string(),
@@ -41,17 +51,41 @@ export const openReviewSchema = z.object({
   baseRef: z.string().nullable().default(null),
 });
 
-export type OpenReview = z.infer<typeof openReviewSchema>;
+/** One open review, as the manager writes it. */
+export type OpenReview = z.input<typeof openReviewInputSchema>;
 
-/** The user's open reviews: user-scoped, as the run record is, so any of the user's polls reads them. */
-export const reviewsOpenCollection = defineResourceCollection({
-  pattern: `${REVIEWS_OPEN}/**`,
-  scope: "user",
-  prefetchMode: "lazy",
-  stateSchema: openReviewSchema,
-});
+/** The open reviews' collection on one index, or none: one per index, so every flow that declares it declares the same one. */
+const collections = new WeakMap<ScheduleIndex, ReturnType<typeof defineScheduleCollection>>();
+let unindexed: ReturnType<typeof defineScheduleCollection> | undefined;
 
-/** How the user reads a base: its branch, never `refs/heads/…`; `the base` when there is none. */
+/**
+ * The user's open reviews, one schedule each, mirrored into `index` (none: a
+ * collection nothing fires). Never isolated, as the schedule's fire reads it
+ * from the user's shared cell.
+ */
+export function openReviewsCollection(index: ScheduleIndex | undefined): ReturnType<typeof defineScheduleCollection> {
+  if (index === undefined) return (unindexed ??= defineScheduleCollection({ pattern: `${REVIEWS_OPEN}/**`, flowIsolation: false }));
+  let collection = collections.get(index);
+  if (collection === undefined) {
+    collection = defineScheduleCollection({ pattern: `${REVIEWS_OPEN}/**`, index, flowIsolation: false });
+    collections.set(index, collection);
+  }
+  return collection;
+}
+
+/** An open review's schedule: it fires every `everyMinutes`, one fire at a time, with the review as its input. */
+export function openReviewSchedule(review: OpenReview, everyMinutes: number) {
+  return {
+    cron: everyMinutes >= 60 ? "0 * * * *" : `*/${everyMinutes} * * * *`,
+    kind: REVIEW_LANDING_KIND,
+    onOverlap: "skip" as const,
+    enabled: true,
+    description: `Checks every ${everyMinutes} minutes whether the work an open review waits on reached its base.`,
+    input: review,
+  };
+}
+
+/** How users read a base: its branch, never `refs/heads/…`; `the base` when there is none. */
 export function baseNameOf(baseRef: string | null | undefined): string {
   return baseRef == null || baseRef === "HEAD" ? "the base" : baseRef.replace(/^refs\/heads\//, "");
 }
@@ -59,7 +93,8 @@ export function baseNameOf(baseRef: string | null | undefined): string {
 /**
  * Where the run's work is on its base: the base's name and the run's head, when
  * the base's tip as `host` fetches it (`baseTip`) holds that head; `null` when
- * it doesn't, the checkout is gone, or the host can't fetch a base.
+ * it doesn't, the checkout is gone, or the host can't fetch a base. A fetch
+ * that fails is logged, so a check that never ends a review says why.
  */
 export async function workOnBase(
   host: Pick<WorkspaceHost, "baseTip">,
@@ -67,62 +102,71 @@ export async function workOnBase(
   baseRef: string | null,
 ): Promise<{ readonly base: string; readonly commit: string } | null> {
   if (host.baseTip === undefined || !existsSync(cwd)) return null;
-  const tip = await host.baseTip({ cwd, baseRef }).catch(() => undefined);
+  const tip = await host.baseTip({ cwd, baseRef }).catch((error: unknown) => {
+    console.warn(`[harness-manager] the base ${baseNameOf(baseRef)} couldn't be fetched in ${cwd}: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  });
   const commit = tip === undefined ? null : await headInBase(cwd, tip);
   return commit === null ? null : { base: baseNameOf(baseRef), commit };
 }
 
-/** What {@link reviewLandingCheck} is built with. */
-export interface ReviewLandingCheckOptions {
+/** What {@link reviewLandingSchedules} is built with. */
+export interface ReviewLandingOptions {
+  /** The open reviews, as {@link openReviewsCollection} gives them on the app's index. */
+  readonly collection: ReturnType<typeof defineScheduleCollection>;
+  /** The index they are mirrored into, which the engine's tick claims due ones from. */
+  readonly index: ScheduleIndex;
   /** The host the runs work on, which fetches a base's tip. */
   readonly workspace: Pick<WorkspaceHost, "baseTip">;
   /** The board a task is on, at the running user's scope, as the manager reads it from a claim. */
   readonly ledgers: (ledgerId: string, ctx: BlockContext, partition: string | undefined) => Promise<TaskCollectionRef | undefined>;
-  /** The collections `ledgers` reads, declared beside the open reviews. */
+  /** The collections `ledgers` reads. */
   readonly resources?: Readonly<Record<string, unknown>>;
 }
 
 /**
- * A poll's check that ends each of the user's open reviews whose run's work is
- * already on its base. A review whose task no longer waits on it is forgotten
- * without reading its checkout; one whose work isn't on the base is left open.
+ * The `schedules` (and the `resources`) of the flow an open review's schedule
+ * fires on. Each fire checks one review, as its user: one whose task no longer
+ * waits on it is forgotten without reading its checkout; one whose work isn't
+ * on the base is left for the next fire, as is one whose stop stayed busy.
  */
-export function reviewLandingCheck(options: ReviewLandingCheckOptions): PollTick {
-  return {
-    name: "review-landing",
-    resources: { ...options.resources, [REVIEWS_OPEN]: reviewsOpenCollection },
-    run: async (ctx) => {
-      const open = (ctx.resources as Record<string, ResourceCollectionRef<OpenReview> | undefined>)[REVIEWS_OPEN];
-      if (open === undefined) return;
-      const prefix = `${REVIEWS_OPEN}/`;
-      for (const entry of await open.list()) {
-        const topic = entry.path.startsWith(prefix) ? entry.path.slice(prefix.length) : entry.path;
-        // Each review on its own: one that can't be read never keeps the rest from their check.
-        try {
-          const parsed = openReviewSchema.safeParse(entry.state);
-          if (!parsed.success) {
-            await open.delete(topic).catch(() => undefined);
-            continue;
-          }
-          const review = parsed.data;
-          const event = { event: WORK_LANDED_EVENT, key: topic };
-          const board = await options.ledgers(review.collectionId, ctx, review.partition ?? undefined);
-          const task = board === undefined ? undefined : await readCommittedTask(board, review.taskId);
-          const waits =
-            task !== undefined &&
-            openHolds(task)
-              .filter(isSuspensionHold)
-              .some((hold) => (hold.source.closedBy ?? []).some((by) => by.event === event.event && by.key === event.key));
-          if (!waits) {
-            await open.delete(topic).catch(() => undefined);
-            continue;
-          }
-          if ((await workOnBase(options.workspace, review.cwd, review.baseRef)) === null) continue;
-          await releaseUserStop(ctx, task!, event);
-        } catch (error) {
-          console.warn(`[harness-manager] review-landing: review "${topic}" skipped: ${error instanceof Error ? error.message : String(error)}`);
-        }
+export function reviewLandingSchedules(options: ReviewLandingOptions): {
+  readonly schedules: SchedulesConfig;
+  readonly resources: Readonly<Record<string, unknown>>;
+} {
+  const resources = { ...options.resources, [REVIEWS_OPEN]: options.collection };
+  const check = handler({
+    name: REVIEW_LANDING_KIND,
+    inputSchema: z.unknown(),
+    outputSchema: z.object({ ended: z.boolean() }),
+    resources: resources as unknown as Record<string, never>,
+    execute: async (input, ctx) => {
+      const open = (ctx.resources as unknown as Record<string, ResourceCollectionRef<JsonObject> | undefined>)[REVIEWS_OPEN];
+      const parsed = openReviewInputSchema.safeParse(input);
+      if (!parsed.success) {
+        // An entry that names no review fires for nothing: forgotten when it names its key.
+        const topic = (input as { topic?: unknown } | null)?.topic;
+        if (typeof topic === "string") await open?.delete(topic).catch(() => undefined);
+        return { ended: false };
       }
+      const review = parsed.data;
+      const event = { event: WORK_LANDED_EVENT, key: review.topic };
+      const board = await options.ledgers(review.collectionId, ctx, review.partition ?? undefined);
+      const task = board === undefined ? undefined : await readCommittedTask(board, review.taskId);
+      if (task === undefined || userStopClosedBy(task, event) === undefined) {
+        await open?.delete(review.topic).catch(() => undefined);
+        return { ended: false };
+      }
+      if ((await workOnBase(options.workspace, review.cwd, review.baseRef)) === null) return { ended: false };
+      // `busy` leaves the entry, so the next fire tries again.
+      return { ended: (await releaseUserStop(ctx, task, event)) === "released" };
     },
+  });
+  return {
+    schedules: {
+      resolve: createResourceCollectionScheduleResolver({ collection: options.collection, blocks: { [REVIEW_LANDING_KIND]: check } }),
+      index: options.index,
+    },
+    resources,
   };
 }

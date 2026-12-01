@@ -20,9 +20,6 @@
  *   installation (an app's projects and workstreams flow, say). Each entry is
  *   a builder handed the installation; the kit serves what it returns beside
  *   its worker flows. Workforce ships none of its own.
- * - `pollTicks` (a list): checks run each time a user's poll fires, added to
- *   `routines.poll.ticks` when the app polls (`routines.poll`), as the harness
- *   kit adds its check of the work an open review waits on.
  *
  * The kit adds three capabilities of workforce's own to those flows, over its
  * installation: consulting another conversation (`consultSessions`), the
@@ -47,7 +44,6 @@ import type { ResourceModules } from "../resource-modules";
 import { resourcesFromDocs } from "../resources-from-docs";
 import { splitResourceModules } from "../split-resource-modules";
 import { createRoutinesCapability, type RoutinesOptions } from "../routines/routines";
-import type { PollTick } from "../subscriptions/poll";
 import { githubServiceFlow, type GitHubServiceFlowOptions } from "../service-flows/github/service-flow";
 import { internalServiceFlow, type InternalServiceFlow, type InternalServiceFlowOptions } from "../service-flows/internal-events/service-flow";
 import type { HireChecks } from "../workers/hire-blocks";
@@ -176,12 +172,6 @@ const flowsBuilderSchema = z.custom<WorkforceFlowsBuilder>((value) => typeof val
   message: "a `flows` entry is a function that builds flows on the installation",
 });
 
-/** A `pollTicks` entry: a check run each time a user's poll fires. */
-const pollTickSchema = z.custom<PollTick>(
-  (value) => typeof value === "object" && value !== null && typeof (value as { run?: unknown }).run === "function",
-  { message: "a `pollTicks` entry is a check: `{ name, resources?, run(ctx) }`" },
-);
-
 /** A `uses` entry: a capability, or a function choosing them per turn. */
 const usesEntrySchema = z.custom<UsesEntry>(
   (value) => typeof value === "function" || (typeof value === "object" && value !== null),
@@ -201,7 +191,6 @@ export const workforce = defineKit({
     workerFlows: slot.keyed(workerFlowEntrySchema),
     uses: slot.list(usesEntrySchema),
     flows: slot.keyed(flowsBuilderSchema),
-    pollTicks: slot.list(pollTickSchema),
   },
   directory: { path: "workforce", read: (folder) => readWorkforceFolder(folder) },
   install: ({ config, folder, slots }) => ({
@@ -222,7 +211,6 @@ function installWorkforce(
     readonly workerFlows: Readonly<Record<string, WorkerFlowEntry>>;
     readonly uses: readonly UsesEntry[];
     readonly flows: Readonly<Record<string, WorkforceFlowsBuilder>>;
-    readonly pollTicks: readonly PollTick[];
   },
 ): FlowInstance[] {
   const generated = config.generated ?? {};
@@ -297,12 +285,8 @@ function installWorkforce(
   // Built before the hire: its provider joins routines, and the worker flows the hire builds reach its publish.
   const internal = config.internalEvents === undefined ? undefined : internalServiceFlow({ ...config.internalEvents, installation });
   if (internal !== undefined) internalEvents.set(installation, internal);
-  const withInternal =
-    internal === undefined ? config.routines : { ...config.routines, providers: [...(config.routines?.providers ?? []), internal.provider] };
-  // FIX-3022: the slot's checks ride on the app's polling, only when it polls.
-  const poll = withInternal?.poll;
   const routines =
-    poll === undefined || slots.pollTicks.length === 0 ? withInternal : { ...withInternal, poll: { ...poll, ticks: [...(poll.ticks ?? []), ...slots.pollTicks] } };
+    internal === undefined ? config.routines : { ...config.routines, providers: [...(config.routines?.providers ?? []), internal.provider] };
   const copies = hireWorkforce(installation, {
     ...(config.taskChainLimit === undefined ? {} : { taskChainLimit: config.taskChainLimit }),
     ...(config.messages === undefined ? {} : { messages: config.messages }),

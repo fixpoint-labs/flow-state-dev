@@ -34,21 +34,6 @@ import { indexKeyOf } from "./rows";
 import { routinePollIndexOf, routinePollMinutesOf, routinePollingOn } from "../routines/routines-options";
 
 
-// FIX-3022.
-/**
- * An app's own check, run once each time one of a user's polls fires, after
- * the poll settles, as that user (`routines.poll.ticks`). It runs in the
- * service flow, so the collections it reads are declared on it (`resources`).
- * A check that throws is logged; the poll it rode on is unaffected.
- */
-export interface PollTick {
-  /** Names the check in a log line. */
-  readonly name: string;
-  /** The collections `run` reads, declared on the service flow's poll. */
-  readonly resources?: Readonly<Record<string, unknown>>;
-  run(ctx: BlockContext): Promise<void>;
-}
-
 /** Polls a fire may still owe a delivery before it gives that event up (D2). */
 export const POLL_GIVE_UP_AFTER = 3;
 

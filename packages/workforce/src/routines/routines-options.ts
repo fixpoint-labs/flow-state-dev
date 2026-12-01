@@ -7,7 +7,6 @@
  */
 import type { ScheduleIndex, ScheduleIndexEntry } from "@flow-state-dev/scheduled/collection";
 import type { SubscriptionProvider } from "../subscriptions/subscribe";
-import type { PollTick } from "../subscriptions/poll";
 
 /** The options the capability reads: the schedule index and the providers. */
 export interface RoutinesReach {
@@ -15,7 +14,7 @@ export interface RoutinesReach {
   readonly providers?: readonly SubscriptionProvider[];
   // FIX-2536.
   /** Polling, when the app polls: its own schedule index (one index ticks one flow) and the default cadence. */
-  readonly poll?: { readonly index: ScheduleIndex; readonly everyMinutes?: number; readonly ticks?: readonly PollTick[] };
+  readonly poll?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
   /** The ids of the app's declared routines: a poll ends a declared event routine whose entry left config. */
   readonly declared?: readonly { readonly id: string }[];
 }
@@ -73,11 +72,6 @@ export function routinePollIndexOf(installation: object): ScheduleIndex {
 /** `installation`'s default polling cadence, in minutes: `routines.poll.everyMinutes`, else 5. */
 export function routinePollMinutesOf(installation: object): number {
   return given.get(installation)?.poll?.everyMinutes ?? 5;
-}
-
-/** The checks `installation`'s `hireWorkforce` was given to run on each poll (`routines.poll.ticks`); none before it runs. */
-export function routinePollTicksOf(installation: object): readonly PollTick[] {
-  return given.get(installation)?.poll?.ticks ?? [];
 }
 
 /** The providers `installation`'s `hireWorkforce` was given; none before it runs. */

@@ -10,4 +10,3 @@
 export { LIST_ROUTINES_ACTION, ROUTINE_CADENCES, ROUTINE_VERBS } from "./keys";
 export { listedRoutineSchema, routineMakerSchema, type ListedRoutine, type RoutineMaker } from "./listed-routine";
 export { createRoutinesCapability, declaredRoutineKey, type DeclaredRoutine, type RoutinesOptions } from "./routines";
-export type { PollTick } from "../subscriptions/poll";
