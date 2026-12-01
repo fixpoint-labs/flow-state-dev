@@ -115,8 +115,9 @@ const CHECKOUT_READS: Record<string, ReadonlySet<string>> = {
   // `--quiet HEAD`, never the two-argument form that writes HEAD.
   "symbolic-ref": new Set(["--quiet"]),
   // One config file's entries (`--file <path> -z --list`), read without its includes: the
-  // plan-run check's digest of a repository's git settings. Never a form that writes.
-  config: new Set(["--file", "-z", "--list"]),
+  // plan-run check's digest of a repository's git settings; or `--type=bool --get core.filemode`,
+  // whether git keeps an executable bit. Never a form that writes.
+  config: new Set(["--file", "-z", "--list", "--type=bool", "--get"]),
   "rev-list": new Set(["--count", "--not"]),
   log: new Set(["--max-count=", "--format=", "--not", "--no-merges", "--no-renames", "--name-only", "-z"]),
   diff: new Set(["--name-only", "--numstat", "--no-renames", "--no-color", "-z"]),
@@ -168,7 +169,12 @@ function shapeAllowed(command: string, rest: readonly string[]): boolean {
     case "symbolic-ref":
       return dashes === -1 && before.join(" ") === "--quiet HEAD";
     case "config":
-      return dashes === -1 && before.length === 4 && before[0] === "--file" && !before[1]!.startsWith("-") && before[2] === "-z" && before[3] === "--list";
+      return (
+        dashes === -1 &&
+        ((before.length === 4 && before[0] === "--file" && !before[1]!.startsWith("-") && before[2] === "-z" && before[3] === "--list") ||
+          // Whether git keeps an executable bit: the working-tree read's one config question.
+          before.join(" ") === "--type=bool --get core.filemode")
+      );
     default:
       return dashes === -1;
   }

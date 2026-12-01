@@ -200,4 +200,59 @@ describe("the plan-run check on what a write changes besides bytes", () => {
       "changed .env, which git ignores, in its worktree",
     );
   });
+
+  // Where git keeps no executable bit (`core.fileMode` false: WSL, vfat, some shares), every file can look
+  // executable: reading that as a change would fail every run there.
+  it("reads no executable bit as a change in a checkout whose git keeps none", async () => {
+    const { workingTreeChanged } = await import("@flow-state-dev/workspace/internal");
+    const { chmodSync } = await import("node:fs");
+    const { execFileSync } = await import("node:child_process");
+    const dir = repo();
+    execFileSync("git", ["config", "core.fileMode", "false"], { cwd: dir });
+    const settings = await gitSettingsDigest(dir);
+    for (const file of ["tracked.txt", ".gitignore"]) chmodSync(join(dir, file), 0o755);
+    expect(await workingTreeChanged(dir)).toBe(false);
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, {}, settings)).toBeUndefined();
+  });
+});
+
+describe("the ignored inventory's limits", () => {
+  const head = async (dir: string) => (await import("node:child_process")).execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+  /** A repository that ignores `*.bin` and `*.env`, with those files written as `files` gives them (a size, sparse). */
+  const ignoring = async (files: Record<string, number>) => {
+    const { appendFileSync, truncateSync } = await import("node:fs");
+    const { execFileSync } = await import("node:child_process");
+    const dir = repo();
+    appendFileSync(join(dir, ".gitignore"), "*.bin\n*.env\n");
+    execFileSync("git", ["commit", "-qam", "ignore"], { cwd: dir });
+    for (const [name, size] of Object.entries(files)) {
+      writeFileSync(join(dir, name), "");
+      truncateSync(join(dir, name), size);
+    }
+    return dir;
+  };
+
+  // A file too large to hash is still the setup's, not the run's: only a change to it fails.
+  it("passes over an unchanged ignored file too large to hash, and fails when its size changes", async () => {
+    const { truncateSync } = await import("node:fs");
+    const dir = await ignoring({ "build.bin": 300 * 1024 * 1024 });
+    const settings = await gitSettingsDigest(dir);
+    const ignored = await ignoredInventory(dir);
+    const check = async () => planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, ignored, settings);
+    expect(await check()).toBeUndefined();
+    truncateSync(join(dir, "build.bin"), 301 * 1024 * 1024);
+    expect(await check()).toBe("changed build.bin, which git ignores, in its worktree");
+  });
+
+  // Past the inventory's hashing budget, a file is known by its size and time: a change to them still fails.
+  it("fails when a file past the hashing budget changes size, naming it", async () => {
+    const dir = await ignoring({ "a.bin": 70 * 1024 * 1024, "b.env": 8 });
+    const settings = await gitSettingsDigest(dir);
+    const ignored = await ignoredInventory(dir);
+    expect(ignored!["b.env"]).toMatch(/^size:8:/);
+    writeFileSync(join(dir, "b.env"), "TOKEN=12\n");
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, ignored, settings)).toBe(
+      "changed b.env, which git ignores, in its worktree",
+    );
+  });
 });

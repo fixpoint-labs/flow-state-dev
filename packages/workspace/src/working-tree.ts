@@ -90,10 +90,20 @@ interface Blob {
  * its owner's executable bit, as git records it. On Windows, where git keeps
  * no executable bit (`core.fileMode` off), `undefined`: the mode isn't read there.
  */
-function diskMode(stat: BigIntStats): string | undefined {
+function diskMode(stat: BigIntStats, fileMode: boolean): string | undefined {
   if (stat.isSymbolicLink()) return "120000";
-  if (process.platform === "win32") return undefined;
+  if (!fileMode || process.platform === "win32") return undefined;
   return (stat.mode & 0o100n) !== 0n ? "100755" : "100644";
+}
+
+/**
+ * Whether git keeps an executable bit in this checkout (`core.fileMode`, true
+ * unless set false: on WSL's DrvFs, vfat and NTFS mounts and some shares every
+ * file reads as executable). Read once per working-tree read, as git reads it.
+ */
+async function fileModeOf(cwd: string): Promise<boolean> {
+  const set = await checkoutGit(cwd, ["config", "--type=bool", "--get", "core.filemode"]).then((out) => out.trim(), () => "");
+  return set !== "false";
 }
 
 /**
@@ -161,6 +171,8 @@ class WorkingTree {
   constructor(
     readonly root: string,
     private readonly format: "sha1" | "sha256",
+    /** Whether the checkout's git keeps an executable bit ({@link fileModeOf}): without one, only a link against a file is a mode change. */
+    private readonly fileMode = true,
   ) {
     const key = `${format}\0${root}`;
     let ids = seen.get(key);
@@ -213,7 +225,9 @@ class WorkingTree {
     const found = await this.stat(path);
     if (found === null || blob === null) return (found === null) !== (blob === null);
     // A mode is a change: a file made executable, or a file swapped for a link.
-    const mode = diskMode(found.stat);
+    // A link where a file was, or a file where a link was, is a change whatever git keeps.
+    if (found.stat.isSymbolicLink() !== (blob.mode === "120000")) return true;
+    const mode = diskMode(found.stat, this.fileMode);
     if (mode !== undefined && mode !== blob.mode) return true;
     // A link's lstat size is its name's length, as its blob's is.
     if (blob.size !== null && BigInt(blob.size) !== found.stat.size) return true;
@@ -308,13 +322,13 @@ async function formatOf(cwd: string): Promise<"sha1" | "sha256"> {
 }
 
 async function snapshot(cwd: string): Promise<Snapshot> {
-  const format = await formatOf(cwd);
+  const [format, fileMode] = await Promise.all([formatOf(cwd), fileModeOf(cwd)]);
   const [head, index, untracked] = await Promise.all([
     treeOf(cwd, "HEAD"),
     checkoutGit(cwd, ["ls-files", "-s", "-z"]).then((out) => blobsOf(out, 1, null)),
     checkoutGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]).then(pathsOf),
   ]);
-  return { tree: new WorkingTree(cwd, format), head, index, untracked };
+  return { tree: new WorkingTree(cwd, format, fileMode), head, index, untracked };
 }
 
 /**
