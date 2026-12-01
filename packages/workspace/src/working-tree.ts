@@ -81,6 +81,19 @@ class Budget {
 interface Blob {
   id: string;
   size: number | null;
+  /** Its git mode as listed (`100644`, `100755`, `120000`): an executable bit is a change too. */
+  mode: string;
+}
+
+/**
+ * The git mode the file at a path has on disk: a link's, else a file's, by
+ * its owner's executable bit, as git records it. On Windows, where git keeps
+ * no executable bit (`core.fileMode` off), `undefined`: the mode isn't read there.
+ */
+function diskMode(stat: BigIntStats): string | undefined {
+  if (stat.isSymbolicLink()) return "120000";
+  if (process.platform === "win32") return undefined;
+  return (stat.mode & 0o100n) !== 0n ? "100755" : "100644";
 }
 
 /**
@@ -94,7 +107,7 @@ function blobsOf(out: string, idField: number, sizeField: number | null): Map<st
     const fields = record.slice(0, tab).split(" ").filter((field) => field !== "");
     if (fields[0] === "160000") continue;
     const size = sizeField === null ? Number.NaN : Number.parseInt(fields[sizeField] ?? "", 10);
-    blobs.set(record.slice(tab + 1), { id: fields[idField]!, size: Number.isNaN(size) ? null : size });
+    blobs.set(record.slice(tab + 1), { id: fields[idField]!, size: Number.isNaN(size) ? null : size, mode: fields[0]! });
   }
   return blobs;
 }
@@ -199,6 +212,9 @@ class WorkingTree {
   async differs(path: string, blob: Blob | null): Promise<boolean> {
     const found = await this.stat(path);
     if (found === null || blob === null) return (found === null) !== (blob === null);
+    // A mode is a change: a file made executable, or a file swapped for a link.
+    const mode = diskMode(found.stat);
+    if (mode !== undefined && mode !== blob.mode) return true;
     // A link's lstat size is its name's length, as its blob's is.
     if (blob.size !== null && BigInt(blob.size) !== found.stat.size) return true;
     const id = await this.idOf(found.full, found.stat, path);
@@ -331,7 +347,8 @@ export async function workingTreeChanged(cwd: string): Promise<boolean> {
   if (at.untracked.length > 0) return true;
   for (const path of new Set([...at.head.keys(), ...at.index.keys()])) {
     const head = at.head.get(path) ?? null;
-    if ((at.index.get(path)?.id ?? null) !== (head?.id ?? null)) return true;
+    const staged = at.index.get(path) ?? null;
+    if ((staged?.id ?? null) !== (head?.id ?? null) || (staged !== null && head !== null && staged.mode !== head.mode)) return true;
     if (await at.tree.differs(path, head)) return true;
   }
   return false;

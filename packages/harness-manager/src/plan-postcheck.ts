@@ -21,8 +21,9 @@
  *
  * - **Files git sees.** Any file that differs from the commit the run's
  *   branch was cut at (the run record's, never read off the checkout),
- *   committed or not, untracked included: named. A run with no recorded cut,
- *   in a directory git tracks, fails.
+ *   committed or not, untracked included, by content and by mode (a file made
+ *   executable is a change): named. A run with no recorded cut, in a
+ *   directory git tracks, fails.
  * - **Refs the checkout owns.** Its HEAD, which must still name the run's
  *   branch, and that branch, which must still be at the commit it was cut at:
  *   a commit, a reset or a switch to a branch of the run's own is named.
@@ -30,10 +31,13 @@
  *   file's bytes were put back: named.
  * - **Files git ignores** (`.env`, a build folder). An inventory taken when
  *   the checkout was made, after the host's setup ran (the manager keeps it
- *   on the run record), is compared with one taken after the turn: a new ignored path, one gone, or
- *   an ignored file whose size or modification time changed is named. The
- *   inventory lists an ignored folder as one entry (`ls-files --directory`),
- *   so it costs one git listing and a `lstat` per top-level ignored file.
+ *   on the run record), is compared with one taken after the turn: a new
+ *   ignored path, one gone, or a top-level ignored file whose content or mode
+ *   changed is named (its bytes are hashed, through the same bounded
+ *   regular-file read as a settings file; one past the hash cap fails the
+ *   check closed). The inventory lists an ignored folder as one entry
+ *   (`ls-files --directory`) and never reads inside it, so it costs one git
+ *   listing and a read of each top-level ignored file.
  * - **The repository's git settings**: `config` and `config.worktree` (every
  *   entry but the keys the host itself writes there while other tasks run,
  *   {@link HOST_WRITTEN_KEYS}), `info/exclude`, `info/attributes` and every file under
@@ -52,9 +56,10 @@
  *
  * What it does not see, stated so nobody counts on it:
  *
- * - **A write inside an ignored folder that was there before the run**
- *   (`node_modules/pkg/added.js`): the folder is one entry, and its content
- *   is not read.
+ * - **Any write inside an ignored folder that was there before the run**
+ *   (`node_modules/pkg/added.js`, a changed file in `dist/`): the folder is
+ *   one entry, and nothing inside it is read, so a write there that leaves
+ *   the folder's own entry as it was is not caught.
  * - **Anything under the checkout's `.fsdev/`**, where the manager itself
  *   writes the run's question and replies.
  * - **An ignored inventory past {@link MAX_IGNORED_ENTRIES}**: its ignored
@@ -91,22 +96,21 @@ const MANAGER_FOLDER = ".fsdev/";
 
 /**
  * The checkout's ignored paths, each with what is compared later: `dir` for a
- * folder (one entry for all it holds), else the file's size and modification
- * time. `null` when there are more than {@link MAX_IGNORED_ENTRIES}.
+ * folder (one entry for all it holds; what is inside it is not read), else
+ * the file's content and mode, read as {@link settingsFile} reads a settings
+ * file: a link by its text and target, a special file by its kind, a large
+ * file hashed as it streams, one past the hash cap `too-large` (the check
+ * then fails closed). `null` when there are more than {@link MAX_IGNORED_ENTRIES}.
  */
 export async function ignoredInventory(cwd: string): Promise<Record<string, string> | null> {
   const listed = pathsOf(await checkoutGit(cwd, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"])).filter(
     (path) => !path.startsWith(MANAGER_FOLDER),
   );
   if (listed.length > MAX_IGNORED_ENTRIES) return null;
-  const entries = await Promise.all(
-    listed.map(async (path): Promise<[string, string]> => {
-      if (path.endsWith("/")) return [path, "dir"];
-      const stat = await lstat(join(cwd, path), { bigint: true }).catch(() => undefined);
-      return [path, stat === undefined ? "gone" : `${stat.size}:${stat.mtimeNs}`];
-    }),
-  );
-  return Object.fromEntries(entries);
+  // One at a time: each file is opened and read, and a checkout may list thousands.
+  const entries: Record<string, string> = {};
+  for (const path of listed) entries[path] = path.endsWith("/") ? "dir" : await settingsFile(join(cwd, path), false);
+  return entries;
 }
 
 const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -368,6 +372,9 @@ export async function planRunWrote(
       if (added.length > 0) return `wrote ${named(added)}, which git ignores, in its worktree`;
       const changed = Object.keys(ignoredAtStart).filter((path) => now[path] !== ignoredAtStart[path]);
       if (changed.length > 0) return `changed ${named(changed)}, which git ignores, in its worktree`;
+      // An ignored file too large to hash can't be told unchanged: closed, not passed.
+      const unhashed = Object.keys(now).filter((path) => now[path]!.includes("too-large:"));
+      if (unhashed.length > 0) return `has ignored files too large to check (${named(unhashed)})`;
     }
   }
   return undefined;

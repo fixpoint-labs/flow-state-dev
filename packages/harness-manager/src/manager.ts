@@ -1168,6 +1168,15 @@ const managerStateSchema = z.object({
    * the harness. `null` with none: the harness's own options pick.
    */
   runModel: harnessModelSchema.nullable().default(null),
+  // FIX-2878; BP-030.
+  /**
+   * The plan setting the task's first claim froze, as the claim hands it on
+   * (`runSettings.plan`), so every turn knows whether it is a plan run without
+   * a store read. `null` when no claim handed one (a fixed board, a record
+   * frozen before plan was resolved, state from before it was kept): the run
+   * record is read instead.
+   */
+  runPlan: z.boolean().nullable().default(null),
   /** The task's goal, as handed to this attempt: what a judge reads the answer against. */
   goal: z.string().nullable().default(null),
   // FIX-2578.
@@ -2999,7 +3008,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // number, and its marker.
       const runKey = `${ctx.request.identity.id}:${ticket.turn}:${ticket.incarnationId ?? ""}`;
       const run = recorded?.runKey === runKey && recorded.runs != null ? recorded.runs : (recorded?.runs ?? 0) + 1;
-      await ctx.sequencer!.patchState({ previousSessionId, run, runModel: input.runSettings?.model ?? null });
+      await ctx.sequencer!.patchState({ previousSessionId, run, runModel: input.runSettings?.model ?? null, runPlan: input.runSettings?.plan ?? null });
 
       // **Refusal stops the attempt.** The row can be reclaimed between the
       // runner's start gate and this call, and a discarded refusal let the
@@ -5210,6 +5219,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   const isPlanRun = async (ctx: ManagerContext): Promise<boolean> => {
     if (harnessAccess === "read-only") return true;
     const state = managerState(ctx.sequencer?.state);
+    if (state.runPlan != null) return state.runPlan;
+    // No plan setting on the run's state: the record's. A read that fails fails the turn, never passes it as no plan run.
     return state.topic != null && (await readRunRecord(ctx, state.topic))?.frozenPlan === true;
   };
 

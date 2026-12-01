@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { gitSettingsDigest, planRunWrote, remadeWorktreeBaseline } from "../src/plan-postcheck";
+import { gitSettingsDigest, ignoredInventory, planRunWrote, remadeWorktreeBaseline } from "../src/plan-postcheck";
 import { seedRepo } from "./fixtures";
 
 const dirs: string[] = [];
@@ -154,5 +154,50 @@ describe("a baseline for a checkout made again", () => {
     const remade = remadeWorktreeBaseline(recorded, { ignored: {}, settings: await gitSettingsDigest(again) });
     const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: again, encoding: "utf8" }).trim();
     expect(await planRunWrote({ workspacePath: again, branch: "main", baseCommit: base }, {}, remade.settings)).toBeUndefined();
+  });
+});
+
+describe("the plan-run check on what a write changes besides bytes", () => {
+  const head = async (dir: string) => (await import("node:child_process")).execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+
+  // An executable bit is a write: a file made runnable can run where it couldn't.
+  it("fails when a tracked file was made executable, naming it", async () => {
+    const dir = repo();
+    const { chmodSync } = await import("node:fs");
+    const before = await gitSettingsDigest(dir);
+    chmodSync(join(dir, "tracked.txt"), 0o755);
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, {}, before)).toMatch(/^wrote tracked\.txt in its worktree/);
+  });
+
+  // The run-end read that decides whether a run changed anything sees a mode change too, in the worktree and the index.
+  it("reads an executable bit as a change in the working tree, made in the worktree or staged", async () => {
+    const { workingTreeChanged } = await import("@flow-state-dev/workspace/internal");
+    const { chmodSync } = await import("node:fs");
+    const { execFileSync } = await import("node:child_process");
+    const dir = repo();
+    expect(await workingTreeChanged(dir)).toBe(false);
+    chmodSync(join(dir, "tracked.txt"), 0o755);
+    expect(await workingTreeChanged(dir)).toBe(true);
+    chmodSync(join(dir, "tracked.txt"), 0o644);
+    execFileSync("git", ["update-index", "--chmod=+x", "tracked.txt"], { cwd: dir });
+    expect(await workingTreeChanged(dir)).toBe(true);
+  });
+
+  // A size and a modification time are the run's to set; an ignored file's bytes say what changed.
+  it("fails when an ignored file was rewritten at the same size with its modification time put back, naming it", async () => {
+    const dir = repo();
+    const { appendFileSync, utimesSync } = await import("node:fs");
+    const { execFileSync } = await import("node:child_process");
+    appendFileSync(join(dir, ".gitignore"), ".env\n");
+    execFileSync("git", ["commit", "-qam", "ignore .env"], { cwd: dir });
+    writeFileSync(join(dir, ".env"), "TOKEN=1\n");
+    utimesSync(join(dir, ".env"), 1_700_000_000, 1_700_000_000);
+    const settings = await gitSettingsDigest(dir);
+    const ignored = await ignoredInventory(dir);
+    writeFileSync(join(dir, ".env"), "TOKEN=2\n");
+    utimesSync(join(dir, ".env"), 1_700_000_000, 1_700_000_000);
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, ignored, settings)).toBe(
+      "changed .env, which git ignores, in its worktree",
+    );
   });
 });

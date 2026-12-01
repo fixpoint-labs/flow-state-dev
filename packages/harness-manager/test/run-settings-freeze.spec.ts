@@ -24,7 +24,20 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+/** Run-record reads made from the plan-run question (`isPlanRun`), counted by the call's stack. */
+const recordReads = vi.hoisted(() => ({ forPlanCheck: 0 }));
+vi.mock("../src/run-record", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/run-record")>();
+  return {
+    ...real,
+    readRunRecord: (...args: Parameters<typeof real.readRunRecord>) => {
+      if ((new Error().stack ?? "").includes("isPlanRun")) recordReads.forPlanCheck += 1;
+      return real.readRunRecord(...args);
+    },
+  };
+});
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
@@ -690,6 +703,16 @@ describe("a plan run", () => {
     const talked = await app.say(done.run!.sessionId!, "And the deleted rows?");
     expect(app.codex.runs).toHaveLength(2);
     expect(talked.error).toMatch(/plan run wrote .*notes\.md/);
+  });
+
+  // Every turn asks whether its run is a plan run; on a full-access run the answer is on the run's state, not in the store.
+  it("reads no run record to tell whether a full-access run is a plan run, on any of its turns", async () => {
+    const app = await boot();
+    recordReads.forPlanCheck = 0;
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(app.codex.runs).toHaveLength(1);
+    expect(recordReads.forPlanCheck).toBe(0);
   });
 
   // A run frozen as a plan run stays one: a redeploy that turns its harness to full access gets no talk turn there.
