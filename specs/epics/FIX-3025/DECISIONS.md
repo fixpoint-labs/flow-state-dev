@@ -8,8 +8,8 @@
 Is Teammates ready for someone who isn't us?
 ├─ What does "ships" mean? ─────────────── D1 clone and run, proven by a closure run
 ├─ Who may change the roster from a chat? ─ D2 any chat teammate, and only with your yes
-├─ Can a run act as the operator? ──────── D3 not after FIX-2882, which blocks the alpha
-└─ Does a PR's state stay current? ─────── D4 the server follows it until it ends
+├─ Can a run act as the operator? ──────── D3 not after FIX-2882, built on existing auth
+└─ Does a stale PR state block the alpha? ─ D4 no, it moves to FIX-2955
 ```
 
 ## D1 · Alpha means a fresh clone against your own repository, proven by a closure run
@@ -33,45 +33,54 @@ hire, naming the worker's id, flow and tools. Coding workers don't get the tools
 **What would change my mind:** hiring is frequent enough that a click per hire hurts more than
 the injection risk.
 
-## D3 · FIX-2882 blocks the alpha, and its fix is one shared host piece
+## D3 · FIX-2882 blocks the alpha, and its fix deepens the auth we already have
 
-**Instead of** shipping with every HTTP caller treated as the operator, or patching Teammates
-alone. **Because** this is the one gap a public user hits without doing anything unusual: the
-default harness is Cursor with its sandbox off, so a coding run can call the app on loopback
-and approve its own review. Shift Manager has the same hole with a constant bearer in source.
-**Locks in** FIX-2882 writing an issue spec before any code, both hosts consuming one piece, and
-BP-031 as the bar. The issue spec picks the mechanism. It must also state the limit: a run that
-can read the user's files can lift whatever the browser holds, and the `access` setting, not this
-credential, is the fence against that. **What would change my mind:** the alpha is explicitly
-single-user with trusted repositories only, and you accept the README saying so.
+**Instead of** shipping with every HTTP caller treated as the operator, or writing a Teammates
+helper next to the framework's auth. **Because** this is the one gap a public user hits without
+doing anything unusual: the default harness is Cursor with its sandbox off, so a coding run can
+call the app on loopback and approve its own review. The framework states the same wrong premise:
+`packages/node/src/bind-guard.ts` exempts loopback binds as "reachable only from the same host".
+**Locks in** FIX-2882 writing an issue spec before any code. Its starting point is a per-start
+operator `PrincipalResolver` in `@flow-state-dev/node`, built from the engine's
+`transports/auth/` pieces (`createBearerSecretPrincipalResolver`, `constant-time`,
+`pickPrincipalResolver`), with the bind guard's premise fixed in the same change. Teammates is the
+only host wired in this epic. Shift Manager, the Claude Code-style lab and Kitchen Sink each adopt
+it in a follow-up issue. BP-031 is the bar. The issue spec picks the exchange and must state the
+limit: a run that can read the user's files can lift whatever the browser holds, and the `access`
+setting, not this credential, is the fence against that. **What would change my mind:** the alpha
+is explicitly single-user with trusted repositories only, and you accept the README saying so.
 
-## D4 · FIX-2990 is rebuilt as a server-side follow, not a page pull
+## D4 · FIX-2990 leaves this epic for the PR feedback loop (FIX-2955)
 
-**Instead of** #5872's approach: the open Pull Requests tab asks the server to re-read GitHub
-on a timer. You closed #5872 on Nov 30 with no comment. **Because** a PR follow already
-outlives a task that *completes* (`subscriptions-task-ending.test.ts`), but ends when the task
-*fails or is cancelled*. #5801's task failed. So the fix is narrow: a failed or cancelled task
-stops hearing its PR's comments, but its PR's merge or close still reaches the recorded
-state. That fixes every surface that reads the record, with no per-viewer GitHub calls and no
-page change. **Locks in** a reproduce-first test (task fails with its PR open, PR merges, record
-says merged) and reads of `github.com` or the operator's `GH_HOST` only (the host check #5872's
-security review asked for). **What would change my
-mind:** you closed #5872 to move this to the PR feedback loop epic (FIX-2955). Then FIX-2990
-leaves this set and the closure run drops step G.
+**Instead of** rebuilding it here, either as #5872's page pull (you closed it on Nov 30) or as a
+follow that outlives its task. **Because** the follow is `workforce`'s `followPullRequest`
+(`service-flows/github/follow-pull-request.ts`), and it is heard for reviews, comments and checks
+as well as merge and close. It already outlives a task that completes, and ends when the task fails
+or is cancelled, which is #5801's case. Keeping it alive past a failed task would wake an ended
+task's session on every review comment and CI run. That is FIX-2955's job, not a display fix. A
+close-and-merge-only follow would be a new subscription mode for one tab. The goal needs a task to
+reach a merged PR, and the closure run checks that on GitHub. **Locks in** FIX-2990 moving under
+FIX-2955, and a known alpha limit: the Pull Requests tab can say open for a failed task's merged
+PR. **What would change my mind:** an alpha user relying on that tab and being misled by it.
 
 ## Decided, not asked
 
 ### D5 · #5928 stays one PR
 
 Three changes, one reviewed PR. Splitting it would re-run two security reviews for no gain. Its
-child rebases on `main`, fixes the red Typecheck, Test and Fallow checks, and keeps the BP-030
+child merges `main` into it, fixes the red Typecheck, Test and Fallow checks, and keeps the BP-030
 case (a copy saved before the fix still gains what the file added).
 
 ### D6 · Review loose ends are one bug issue, reproduce-first
 
 #5991 (ready), the second *Checks* heading in the receipt's open fold, and #5809. Each starts
 from a failing test, and none changes a surface's shape (ER-1). #5809 is closed as superseded if
-its test already passes on `main`. How each is built is the issue's call.
+its test already passes on `main`.
+
+The heading is the one call with reach. `ReportChecks` draws its own "Checks" label, and the
+receipt already sits in a fold labelled "Checks:". The registry starts exporting `CheckLineView`
+(module-private today), and the receipt draws its lines inside its own fold. The registry file and its four app copies are
+synced together, so no copy drifts. That is an export, not a new option.
 
 ### D7 · No new review shape
 
@@ -96,7 +105,7 @@ screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earne
 | Seam | Between | Rule |
 |---|---|---|
 | `labs/teammates/host.mts` principal | FIX-2882, FIX-3007 | FIX-2882 owns `resolvePrincipal`; FIX-3007 doesn't touch it |
-| harness-manager PR follow | FIX-2990, FIX-2955 (other epic) | FIX-2990 only extends the follow's lifetime; answering PR comments stays FIX-2955's |
+| `run-report.tsx` in the registry and four apps | review loose ends, every app | The export lands in all five copies in one PR |
 | `WaitingCard` / `TaskReview` | review loose ends, any later issue | ER-1; the loose-ends issue changes behaviour, not layout |
 | Workspace child environment | FIX-2687 (epic FIX-2689), the closure run | The closure run records whether secrets reach the run and doesn't fail on it; FIX-2687 owns the fix |
 
@@ -107,6 +116,6 @@ screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earne
 | Feed review card | FIX-3027 (#5990) then FIX-3029 (#5993), same day | #5990 put the whole review in the feed; #5993 cut it to a receipt. Settled by ER-1 |
 | One run report | FIX-3019 (#5964 spec, #5972, #5976, #5984), FIX-3028 (#5988) | FIX-3019 promised one view; Teammates shrank 5 lines. FIX-3028 moved the reader into harness-manager (−63 across labs). Settled by ER-2 |
 | Review footer | FIX-3023 (#5980) | *Close task now* is passed to the popup's callback but `inboxAnswerOf` drops `close`, so the server never sees it. #5991 fixes it (D6) |
-| Landing and PR state | FIX-2986, FIX-3008, FIX-3021, FIX-3022 | Four fixes in three days, each correct, all on the waiting task. The ended task's PR is the gap left (D4) |
+| Landing and PR state | FIX-2986, FIX-3008, FIX-3021, FIX-3022 | Four fixes in three days, each correct, all on the waiting task. A failed task's PR is the gap left; #5872 was closed and FIX-2990 moves to FIX-2955 (D4) |
 | Task status and time | FIX-2984, FIX-2989, FIX-2999, FIX-3000 | #5809 (Nov 27) predates them and now conflicts (D6) |
 | Harnesses | FIX-3001 (#5916), FIX-3002 (#5910) | Merged Dec 1; Linear still says Backlog (ER-6) |

@@ -1,4 +1,4 @@
-<svg viewBox="0 0 900 380" role="img" aria-label="What is in the box. Already done: twenty-four children including the review surfaces and both harness fixes. Left: FIX-2882 operator credential, FIX-3007 grants and hiring (#5928), FIX-2990 PR follow until it ends, and a review loose-ends issue (#5991, the second Checks heading, #5809). All four feed the closure run: fresh clone, own repository, three harnesses." xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 900 380" role="img" aria-label="What is in the box. Already done: twenty-four children including the review surfaces and both harness fixes. Left: FIX-2882 operator credential, FIX-3007 grants and hiring (#5928), and a review loose-ends issue (#5991, the second Checks heading, #5809). FIX-2990 moves to FIX-2955. All three feed the closure run: fresh clone, own repository, three harnesses." xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7; --gone:#A9544F; }
     @media (prefers-color-scheme: dark) {
@@ -19,11 +19,11 @@
   <text class="t" x="38" y="172">FIX-2882</text><text class="s" x="38" y="194">Operator credential</text><text class="s" x="38" y="212">per host start;</text><text class="s" x="38" y="230">issue spec first</text>
   <rect class="new" x="240" y="146" width="200" height="96" rx="8"/>
   <text class="t" x="254" y="172">FIX-3007 · #5928</text><text class="s" x="254" y="194">Copies read file grants;</text><text class="s" x="254" y="212">hire waits for your yes;</text><text class="s" x="254" y="230">chat teammates can hire</text>
-  <rect class="new" x="456" y="146" width="200" height="96" rx="8"/>
-  <text class="t" x="470" y="172">FIX-2990</text><text class="s" x="470" y="194">Server follows a PR</text><text class="s" x="470" y="212">until it merges or</text><text class="s" x="470" y="230">closes</text>
+  <rect class="box" x="456" y="146" width="200" height="96" rx="8"/>
+  <text class="t" x="470" y="172">FIX-2990 → FIX-2955</text><text class="s" x="470" y="194">Stale PR state after a</text><text class="s" x="470" y="212">failed task: out of</text><text class="s" x="470" y="230">this epic</text>
   <rect class="new" x="672" y="146" width="204" height="96" rx="8"/>
   <text class="t" x="686" y="172">Review loose ends</text><text class="s" x="686" y="194">#5991 Close task now;</text><text class="s" x="686" y="212">one Checks heading;</text><text class="s" x="686" y="230">#5809 settled</text>
-  <path class="ln" d="M124 242 V292 H776 V242 M340 242 V292 M556 242 V292 M450 292 V312"/>
+  <path class="ln" d="M124 242 V292 H776 V242 M340 242 V292 M450 292 V312"/>
   <rect class="box" x="250" y="312" width="400" height="52" rx="8"/>
   <text class="t" x="268" y="336">Closure run</text><text class="s" x="268" y="354">fresh clone · own repository · Claude Code, Codex, Cursor</text>
 </svg>
