@@ -1,15 +1,15 @@
 // FIX-2942; BP-031.
 /**
- * A schedule that fires as the gateway owns nothing but its own session, and
- * so does every later run in that session.
+ * A scheduled fire reaches what its owner reaches: the owner (user, org,
+ * tenant) is the boundary, whatever fired the run.
  *
- * Why these matter: the scheduler's bearer principal is one machine user that
- * every gateway schedule shares, so an owner compare alone lets one schedule's
- * turn name another's session. The fence was a stamp on the fire's metadata,
- * which a wake or an internal run in the same session replaces. These fire
- * real schedules through the dispatch endpoint, then judge a named reach from
- * the sessions they were born in, before and after another run in them, and
- * check a schedule naming a person still reaches that person.
+ * Why these matter: a schedule that falls back to the gateway runs as the
+ * gateway's one user, so every such schedule, and every later run or child
+ * in their sessions, shares one owner and reaches the others' sessions. A
+ * schedule naming a person runs as that person and reaches that person's
+ * sessions, never the gateway's. These fire real schedules through the
+ * dispatch endpoint, then judge a named reach from the sessions they were
+ * born in.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -65,7 +65,7 @@ const polls = defineFlow({
     static: {
       // Falls back to the gateway.
       fallback: schedule({}),
-      // Names the gateway's own user and org: the same machine, spelled out.
+      // Names the gateway's own user and org: the same owner, spelled out.
       explicit: schedule({ principal: { ...GATEWAY } }),
       // Name a person: these run as carol.
       carol: schedule({ principal: { userId: "u_carol", orgId: ORG } }),
@@ -126,11 +126,10 @@ async function fire(env: ReturnType<typeof build>, scheduleId: string) {
 }
 
 /** The run a request record stored: its session, and the principal its door set. */
-function runOf(record: { sessionId?: string; userId: string; orgId?: string; principalKind?: Principal["kind"]; resolvedBy?: string }) {
+function runOf(record: { sessionId?: string; userId: string; orgId?: string; resolvedBy?: string }) {
   const principal: Principal = {
     userId: record.userId,
     orgId: record.orgId!,
-    kind: record.principalKind ?? "machine",
     ...(record.resolvedBy !== undefined ? { resolvedBy: record.resolvedBy } : {})
   };
   return { sessionId: record.sessionId!, userId: record.userId, orgId: record.orgId!, principal };
@@ -145,20 +144,20 @@ function reach(env: ReturnType<typeof build>, from: ReturnType<typeof runOf>, ta
 }
 
 describe("a gateway schedule's session", () => {
-  it("is refused another gateway schedule's session, both ways, as an unknown id", async () => {
+  // The owner accepted this: schedules on the shared gateway principal are one
+  // owner, so they reach each other's sessions, both ways.
+  it("reaches another gateway schedule's session, both ways: they share one owner", async () => {
     const env = build();
     const fallback = await fire(env, "fallback");
     const explicit = await fire(env, "explicit");
-    // Both run as the same machine user: only the fence keeps them apart.
     expect(explicit.userId).toBe(fallback.userId);
     expect(await reach(env, fallback, "nobody-holds-this")).toBeUndefined();
-    expect(await reach(env, fallback, explicit.sessionId)).toBeUndefined();
-    expect(await reach(env, explicit, fallback.sessionId)).toBeUndefined();
-    // Its own session it still holds.
+    expect((await reach(env, fallback, explicit.sessionId))?.userId).toBe(GATEWAY.userId);
+    expect((await reach(env, explicit, fallback.sessionId))?.userId).toBe(GATEWAY.userId);
     expect(await reach(env, fallback, fallback.sessionId)).toBeDefined();
   });
 
-  it("stays refused from a later internal run in the same session, which carries no schedule metadata", async () => {
+  it("is judged the same from a later internal run in the same session", async () => {
     const env = build();
     const fallback = await fire(env, "fallback");
     const explicit = await fire(env, "explicit");
@@ -175,11 +174,11 @@ describe("a gateway schedule's session", () => {
       runtimeConfig: {}
     });
     const later = runOf(await settled(env.stores, woke.requestId!));
-    expect(later.principal.kind).toBe("machine");
-    expect(await reach(env, later, explicit.sessionId)).toBeUndefined();
+    expect(later.userId).toBe(GATEWAY.userId);
+    expect((await reach(env, later, explicit.sessionId))?.userId).toBe(GATEWAY.userId);
   });
 
-  it("makes the child session it dispatches into a machine's too, refused the other schedule's session", async () => {
+  it("runs the child it dispatches as the gateway, which reaches the gateway's other sessions", async () => {
     const env = build();
     spawned.length = 0;
     const fallback = await fire(env, "fallback");
@@ -188,25 +187,23 @@ describe("a gateway schedule's session", () => {
     expect(spawned).toHaveLength(1);
     const childRun = await settled(env.stores, spawned[0]!);
     const childSession = runOf(childRun);
-    // Born a machine's, and run as one: the dispatch carried the fire's principal.
-    expect((await env.stores.session.get(childSession.sessionId))?.principalKind).toBe("machine");
-    expect(childSession.principal.kind).toBe("machine");
-    // The child runs as the machine, under the dispatch's source and metadata: no schedule stamp at all.
+    // The dispatch carried the fire's principal: the child runs as the gateway.
     expect(childSession.userId).toBe(GATEWAY.userId);
     expect(childRun.source).not.toBe("scheduled");
     expect(childSession.sessionId).not.toBe(fallback.sessionId);
-    expect(await reach(env, childSession, fallback.sessionId)).toBeUndefined();
+    expect((await reach(env, childSession, fallback.sessionId))?.userId).toBe(GATEWAY.userId);
   });
 
-  it("is a person's when the schedule names a person, and reaches that person's other sessions", async () => {
+  it("runs as the person a schedule names, which reaches that person's other sessions and never the gateway's", async () => {
     const env = build();
     const first = await fire(env, "carol");
     const second = await fire(env, "carol-two");
     expect(first.userId).toBe("u_carol");
     expect(first.sessionId).not.toBe(second.sessionId);
     expect((await reach(env, first, second.sessionId))?.userId).toBe("u_carol");
-    // ...and never the gateway's.
+    // ...and never the gateway's, which reads as an unknown id.
     const fallback = await fire(env, "fallback");
     expect(await reach(env, first, fallback.sessionId)).toBeUndefined();
+    expect(await reach(env, fallback, first.sessionId)).toBeUndefined();
   });
 });

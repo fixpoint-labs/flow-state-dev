@@ -25,7 +25,6 @@ import { isTerminalStartRefusal } from "../execution/terminal-refusal";
 import { resolveSessionStorageKey } from "../stores/scope-keys";
 import type { SessionStore, WakeRecord, WakeStore } from "../stores/types";
 import { dispatchInternalAs } from "./dispatch-internal";
-import { resolveSessionKind, type BirthWindow } from "../context/session-kind";
 import type { InboundTransportHost } from "../transports/types";
 
 type Listener = (dueAt: number) => void;
@@ -56,9 +55,7 @@ export function noteWakeOwed(store: WakeStore, dueAt: number): void {
  * dispatch seam starts a dispatched request. Resolves once the host accepted
  * it; rejects when the host refused or failed to. `onStarted` receives the
  * run's completion, the wake's clear on a refusal included, and a way to abort
- * it, so a host that closes its stores can wait for both, for a while. `window`
- * is the host's queued grace, which bounds where a session from before kinds
- * finds its birth request.
+ * it, so a host that closes its stores can wait for both, for a while.
  *
  * A run refused at its start for good ({@link isTerminalStartRefusal}) clears
  * the wake it fired, at the version the fire read, and says so once: its
@@ -72,23 +69,18 @@ export function noteWakeOwed(store: WakeStore, dueAt: number): void {
 export async function fireWakeThrough(
   host: Pick<InboundTransportHost, "dispatch" | "stores" | "logger">,
   wake: WakeRecord,
-  onStarted?: (run: { finished: Promise<unknown>; abort(): void }) => void,
-  window: BirthWindow = {}
+  onStarted?: (run: { finished: Promise<unknown>; abort(): void }) => void
 ): Promise<void> {
   const controller = new AbortController();
   // Decided as the fire starts, the moment the refused run reads its board:
   // a run that read it inside the fence may have missed a debt landing late,
   // however long it takes to end.
   const firedInsideFence = Date.now() < wake.landBy;
-  // FIX-2942: a wake stores no principal kind of its own; it runs as its
-  // session's owner, with the kind that session was born with (a machine's
-  // when the session is gone), and the resolver identity its row is kept
-  // under: its writers', since a wake is kept per resolver. Only that
-  // resolver's writers owe the row, so the turn holds it for the whole turn,
-  // and reads and settles that row (`createRequestWakes`). A wake stored
-  // before the field names none, and admits no own-resolver session.
-  const session = await host.stores.session.get(resolveSessionStorageKey(wake.sessionId, wake.tenantId));
-  const kind = session === undefined ? "machine" : await resolveSessionKind(host.stores, session, window);
+  // FIX-2942: a wake runs as its session's owner, with the resolver identity
+  // its row is kept under: its writers', since a wake is kept per resolver.
+  // Only that resolver's writers owe the row, so the turn holds it for the
+  // whole turn, and reads and settles that row (`createRequestWakes`). A wake
+  // stored before the field names none, and admits no own-resolver session.
   const handle = dispatchInternalAs(host, {
     flowKind: wake.flowKind,
     entry: wake.entry,
@@ -98,7 +90,6 @@ export async function fireWakeThrough(
       userId: wake.userId,
       orgId: wake.orgId,
       ...(wake.tenantId !== undefined ? { tenantId: wake.tenantId } : {}),
-      kind,
       ...(wake.resolvedBy !== undefined ? { resolvedBy: wake.resolvedBy } : {})
     },
     metadata: { wake: { entry: wake.entry, dueAt: wake.dueAt } },
