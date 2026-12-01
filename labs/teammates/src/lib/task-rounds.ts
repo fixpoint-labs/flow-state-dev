@@ -14,10 +14,14 @@
  * that unfolds to it; the latest round's is left out when the popup shows it
  * on top: the review waiting on you, or an ended task's result when the
  * message is that answer (a worker's output can differ from its last message).
+ *
+ * Beside the rounds: whether a run session's history is read yet (`historyRead`),
+ * and the call a run is in now (`inFlightOf`).
  */
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { latestReviewStop, reviewRounds, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { conversationLines, type RendererRegistry } from "@flow-state-dev/react";
+import { toolInFlight } from "../components/flow-state/working-status";
 import { plainLine, waitsFor } from "./task";
 
 const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";
@@ -96,4 +100,24 @@ export function taskFeed(own: readonly OutputItem[], top: "result" | "review" | 
 export function topOf(task: CodingBoardTask | undefined, running: boolean): "result" | "review" | null {
   if (task === undefined) return null;
   return !running && task.detail?.answer != null ? "result" : waitsFor(task) === "review" ? "review" : null;
+}
+
+/**
+ * Whether a run session's history is read, as `useSessionFeed` holds it: its items landed, or the feed gave up
+ * (`stopped`), so what was read is all there is. Until then "no review in it" isn't known: a screen draws the
+ * review's place, never the hold's prompt.
+ */
+export function historyRead(feed: { items: readonly unknown[] | undefined; state: string } | undefined): boolean {
+  return feed?.items !== undefined || feed?.state === "stopped";
+}
+
+/**
+ * The call a run is in now: the request's own stream, which sends a call as it
+ * starts, and the session feed, whose finished copy of a call wins. The feed's
+ * own candidates are the run request's only: a reused session keeps the call a
+ * crashed earlier request left half-done for good.
+ */
+export function inFlightOf(streamed: readonly OutputItem[], fed: readonly OutputItem[], requestId: string | null) {
+  const finished = new Set(fed.filter((item) => item.status !== "in_progress").map((item) => item.id));
+  return toolInFlight(streamed.filter((item) => !finished.has(item.id))) ?? toolInFlight(fed.filter((item) => item.requestId === requestId));
 }

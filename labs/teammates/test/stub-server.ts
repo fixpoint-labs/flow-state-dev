@@ -56,6 +56,10 @@ export interface StubData {
   routines?: unknown[];
   /** Answers a POST the screen made: a throw fails it as the board's refusal does. Absent: done. */
   answer?: (posted: Posted) => unknown;
+  /** Holds the open task's read (the one naming a `taskId`) until it resolves, as a slow host does. */
+  detailWait?: () => Promise<void>;
+  /** Holds a session's history read until it resolves, as a slow host does. Each read is kept in `historyReads`. */
+  historyWait?: (sessionId: string) => Promise<void>;
 }
 
 /** One POST the screen made: its path and parsed body. */
@@ -136,6 +140,7 @@ export function stubServer(data: StubData = {}) {
   const boardReads: { sessionId: string; taskId?: string }[] = [];
   const refreshes: string[] = [];
   const planReads: string[] = [];
+  const historyReads: { sessionId: string; itemTypes: string | null }[] = [];
   // Every open stream of each session: a popup and a card can follow the same run session, as on a real host.
   const streams = new Map<string, Set<(frame: string) => void>>();
   let requests = 0;
@@ -148,6 +153,7 @@ export function stubServer(data: StubData = {}) {
       if (path.endsWith("/views/codingBoard")) {
         const input = body.input as { sessionId: string; taskId?: string };
         boardReads.push(input);
+        if (input.taskId !== undefined) await data.detailWait?.();
         if (data.boardFails || (data.detailFails && input.taskId !== undefined)) return new Response(JSON.stringify({ error: "The board can't be read." }), { status: 500, headers: { "content-type": "application/json" } });
         const tasks = (board[input.sessionId] ?? []).map((task) => {
           const named = task.id === input.taskId;
@@ -211,6 +217,8 @@ export function stubServer(data: StubData = {}) {
     }
     if (path.endsWith("/state")) {
       const sessionId = path.split("/").at(-2)!;
+      historyReads.push({ sessionId, itemTypes: parsed.searchParams.get("item_types") });
+      await data.historyWait?.(sessionId);
       const items = data.items?.[sessionId] ?? [];
       const offset = Number(parsed.searchParams.get("offset") ?? 0);
       const limit = Number(parsed.searchParams.get("limit") ?? 200);
@@ -252,6 +260,8 @@ export function stubServer(data: StubData = {}) {
     posts,
     board,
     boardReads,
+    /** Each session history read: the session it named, and the item types it kept (`null`: every type). */
+    historyReads,
     /** Each recorded work view read, by the run request it named. */
     planReads,
     /** Each run session whose pull requests were read again from GitHub, in order. */
