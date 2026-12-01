@@ -331,7 +331,7 @@ describe("effectiveCut", () => {
     for (const tip of [unrelated, "0".repeat(40), "not a commit", null]) expect(await effectiveCut(dir, cut, tip)).toBe(cut);
   });
 
-  // FIX-3022. A security review's case: the person's main is one commit ahead of the origin the host fetches, and
+  // FIX-3022. A security review's case: the user's main is one commit ahead of the origin the host fetches, and
   // that commit changed auth.txt. The run writes auth.txt back to origin's bytes and edits README. A merge onto
   // main at the cut still changes auth.txt, so the review, the judge and a file's patch must list it.
   it("keeps the cut, listing a file the run wrote back to the stale tip's bytes, when the local base is ahead of the tip", async () => {

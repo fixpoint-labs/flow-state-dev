@@ -115,7 +115,7 @@ export async function payOwedUserResume(ctx: BlockContext, row: Task): Promise<b
 
 // FIX-3022.
 /**
- * The stop `task`'s run is parked on for a person that names `event` among the
+ * The stop `task`'s run is parked on for the user that names `event` among the
  * events that end it (`source.closedBy`), or `undefined` when no open one does:
  * what {@link releaseUserStop} ends, for a caller that checks before reading more.
  */

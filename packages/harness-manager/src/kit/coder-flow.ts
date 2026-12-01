@@ -120,7 +120,7 @@ export interface CoderFlowOptions {
    * `harnesses` flow), and how often, in minutes (default 5). Each review that
    * waits is checked every `everyMinutes`, and closes, with its work landed on
    * its base, once the run's commits reached the base outside it. Omitted, a
-   * review ends only on its pull requests' news or a person's answer.
+   * review ends only on its pull requests' news or the user's answer.
    */
   reviewLanding?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
   /**
