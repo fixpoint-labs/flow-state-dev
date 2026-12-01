@@ -346,7 +346,9 @@ export const runRecordStateSchema = z.object({
   // FIX-2878 D1, D2; BP-030.
   /**
    * The run settings the task's first claim froze: the harness, the model
-   * (`null` for the harness's default), the plan setting (`null` for none),
+   * (`null` for the harness's default), the plan setting (always `true` on a
+   * plan harness; `null` on a record frozen before plan was resolved, read as
+   * its harness implies),
    * the review mode and the task's mode. Written once, by the attempt that
    * finds them unset, and kept across attempts: every later attempt, steer,
    * message and door talk reads them, so a change to a worker's file or an

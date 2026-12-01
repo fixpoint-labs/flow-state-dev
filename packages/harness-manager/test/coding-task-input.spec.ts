@@ -50,12 +50,13 @@ function team(): string {
   const dir = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-"));
   dirs.push(dir);
   const files: Record<string, string> = {
-    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.reasoner\n"),
+    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n  - core.reasoner\n  - core.drafter\n"),
     "teams/core/workers/solo/WORKER.md": worker("Solo", "delegates:\n  - core.coder\n"),
     "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
     "teams/core/workers/explainer/WORKER.md": worker("Explainer", "flow: coder\nlock:\n  mode: answer\n"),
     "teams/core/workers/planner/WORKER.md": worker("Planner", "flow: coder\nharness: cursor\nlock:\n  harness: cursor\n"),
     "teams/core/workers/reasoner/WORKER.md": worker("Reasoner", "flow: coder\nlock:\n  model:\n    id: grok-5\n    params:\n      effort: high\n"),
+    "teams/core/workers/drafter/WORKER.md": worker("Drafter", "flow: coder\nlock:\n  plan: true\n"),
   };
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
@@ -208,9 +209,9 @@ describe("the run settings a coding task carries", () => {
   it("drops a filer's harness, model and plan, and writes the server's", async () => {
     const app = await boot();
     const filed = await app.stored(filedId(await app.file("core.coder", { harness: "cursor", model: "gpt-6-luna", plan: true })));
-    expect(filed.input).toMatchObject({ harness: "codex" });
+    // The filer asked for plan; the server writes the one codex implies.
+    expect(filed.input).toMatchObject({ harness: "codex", plan: false });
     expect(filed.input).not.toHaveProperty("model");
-    expect(filed.input).not.toHaveProperty("plan");
   });
 
   it("refuses a filing a worker's harness lock doesn't take, naming both, and never swaps it to fit", async () => {
@@ -219,6 +220,27 @@ describe("the run settings a coding task carries", () => {
       'harness_locked: worker "core.planner" always runs with harness cursor; this task asked for codex. ' +
         "File it to a worker that isn't locked, or ask the user. Nothing was filed.",
     );
+  });
+});
+
+// FIX-2878. Plan is a run setting like the harness: the server writes the one the harness implies,
+// so a filer can't switch plan mode off, and a worker that must only plan says so with its lock.
+describe("the plan setting a coding task carries", () => {
+  it("is the one the filled harness implies: true on a read-only harness, false on another, whatever the filer sends", async () => {
+    const plans = await boot("answer", workspace, "core.lead", { access: "read-only" });
+    expect((await plans.stored(filedId(await plans.file("core.coder", { plan: false })))).input).toMatchObject({ harness: "codex", plan: true });
+    const edits = await boot();
+    expect((await edits.stored(filedId(await edits.file("core.coder", { plan: true })))).input).toMatchObject({ harness: "codex", plan: false });
+  });
+
+  it("is refused at filing by a worker locked to plan when the filled harness isn't a plan harness, naming both", async () => {
+    const edits = await boot();
+    expect(refusal(await edits.file("core.drafter"))).toBe(
+      'plan_locked: worker "core.drafter" always runs with plan true; this task asked for false. ' +
+        "File it to a worker that isn't locked, or ask the user. Nothing was filed.",
+    );
+    const plans = await boot("answer", workspace, "core.lead", { access: "read-only" });
+    expect((await plans.stored(filedId(await plans.file("core.drafter")))).input).toMatchObject({ plan: true });
   });
 });
 
@@ -319,9 +341,9 @@ describe("the filler", () => {
   it("decides once per call: a replay stores what the first attempt filled, though the request's run changed since", async () => {
     const session = {};
     const recorded = new Map<string, unknown>();
-    expect(await fill(filing(session, recorded))).toEqual({ harness: "codex" });
+    expect(await fill(filing(session, recorded))).toEqual({ harness: "codex", plan: false });
     noteRunSettings(session, { harness: "cursor" });
-    expect(await fill(filing(session, recorded))).toEqual({ harness: "codex" });
+    expect(await fill(filing(session, recorded))).toEqual({ harness: "codex", plan: false });
     // Another call decides for itself.
     expect(await fill(filing(session, new Map()))).toEqual({ harness: "cursor" });
   });
@@ -332,10 +354,21 @@ describe("the filler", () => {
     const withModel = codingTaskInput({ modes: resolved, defaultHarness: "codex", defaultModel: () => "gpt-6-luna", harnesses: ["codex", "cursor"] });
     const fillWith = (ctx: BlockContext) =>
       withModel.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
-    expect(await fillWith(filing({}, new Map()))).toEqual({ harness: "codex", model: "gpt-6-luna" });
+    expect(await fillWith(filing({}, new Map()))).toEqual({ harness: "codex", model: "gpt-6-luna", plan: false });
     const session = {};
     noteRunSettings(session, { harness: "cursor", model: { id: "grok-5", params: { reasoning: "high" } } });
     expect(await fillWith(filing(session, new Map()))).toEqual({ harness: "cursor", model: { id: "grok-5", params: { reasoning: "high" } } });
+  });
+
+  // FIX-2878. A child of a plan run is a plan run: the plan setting is inherited with the harness.
+  it("writes the filing coding run's plan setting, and the one the default harness implies outside a run", async () => {
+    const planning = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], readOnly: (id) => id === "codex" });
+    const fillWith = (ctx: BlockContext) =>
+      planning.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
+    expect(await fillWith(filing({}, new Map()))).toEqual({ harness: "codex", plan: true });
+    const session = {};
+    noteRunSettings(session, { harness: "codex", plan: true });
+    expect(await fillWith(filing(session, new Map()))).toEqual({ harness: "codex", plan: true });
   });
 
   it("fills nothing at a claim, so a value the filler never wrote stays absent", async () => {

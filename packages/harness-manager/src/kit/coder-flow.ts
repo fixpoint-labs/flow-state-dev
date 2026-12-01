@@ -84,8 +84,9 @@ import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } 
 import { frozenRunSettingsOf, readModeRunRecord, RUNS, runChainOf, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runBoardSegment, runIssueSegment, sameSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
-import { codingTaskInput, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, trustedCodingInput, workerLockSchema } from "./coding-task-input";
+import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
+import { planPostchecked } from "./plan-postcheck";
 import type { ReviewReplyPoster } from "../replies";
 
 import { CODER_FLOW } from "../coder-flow-name";
@@ -438,6 +439,8 @@ export function coderWorkerFlow(
     throw new Error(`${CODER_FLOW}: the default harness "${options.defaultHarness}" is not one of ${ids.join(", ")}.`);
   }
   const resolved = codingModes(options);
+  // FIX-2878: which harnesses are plan harnesses, read off each value (its own level), never its id.
+  const readOnly = (id: string) => isPlanHarness(harnesses[id]);
   const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
   return workerFlow(
     (installation: WorkerInstallation) => {
@@ -449,6 +452,7 @@ export function coderWorkerFlow(
           ? {}
           : { defaultHarness: options.defaultHarness, defaultModel: () => harnesses[options.defaultHarness!]!.defaultModel }),
         harnesses: ids,
+        readOnly,
         ...(options.project === true ? { project: true } : {}),
         owned,
       });
@@ -489,7 +493,8 @@ export function coderWorkerFlow(
           name,
           ledgers: conversationLedgers,
           tenant: undefined,
-          mode: mode.spec,
+          // FIX-2878: a plan harness's runs are plan runs, checked after for what they wrote.
+          mode: isPlanHarness(harness) ? planPostchecked(mode.spec) : mode.spec,
           workspace,
           ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
           ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
@@ -554,7 +559,8 @@ export function coderWorkerFlow(
       /**
        * The run settings a task runs with when its run record froze none: its own (the filler's),
        * then its worker's `harness:`, then the kit's default. The model is the task's own, then that
-       * harness's `defaultModel` (`null` when it declares none). The review mode is the worker's, with
+       * harness's `defaultModel` (`null` when it declares none). The plan setting is always on for a
+       * plan harness, whatever the task's says, else the task's own (`taskPlan`). The review mode is the worker's, with
        * the kit's `review` a floor: a worker can turn it on, never off, so a worker anyone can hire
        * never settles a change no user saw.
        */
@@ -566,7 +572,7 @@ export function coderWorkerFlow(
         return {
           harness,
           model: (input.model as FrozenRunSettings["model"] | undefined) ?? harnesses[harness]?.defaultModel ?? null,
-          plan: (input.plan as boolean | undefined) ?? null,
+          plan: taskPlan(input, harness, readOnly),
           review: options.review === true || worker.config.review === true,
           mode: modeOfTask(input, resolved),
         };
@@ -633,7 +639,11 @@ export function coderWorkerFlow(
               const missing = await refusal(chosen.id);
               if (missing !== undefined) throw new Error(missing);
             }
-            noteRunSettings((ctx as { session: object }).session, { harness: chosen.id, ...(settings.model === null ? {} : { model: settings.model }) });
+            noteRunSettings((ctx as { session: object }).session, {
+              harness: chosen.id,
+              ...(settings.model === null ? {} : { model: settings.model }),
+              ...(settings.plan === null ? {} : { plan: settings.plan }),
+            });
             return pick(chosen);
           },
         });
@@ -676,8 +686,19 @@ export function coderWorkerFlow(
             // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
             const problem = modeProblem(runs, resolved);
             if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
+            // A plan run runs only on a plan harness: `plan` never loosens one that would write (FIX-2878).
+            if (runSettings.plan === true && harnesses[runSettings.harness] !== undefined && !readOnly(runSettings.harness)) {
+              throw new Error(
+                `plan_unsupported: this task runs as a plan run, and harness "${runSettings.harness}" isn't a plan harness, so its run could write. ` +
+                  `File it to a worker on a plan harness, or ask the user. Nothing ran.`,
+              );
+            }
             // And the worker's lock, read as this claim resolves the worker, against the settings the run takes.
-            const locked = taskLockProblem(worker, { ...runs, harness: runSettings.harness, model: runSettings.model ?? undefined }, { modes: resolved, harnesses: ids, owned, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) });
+            const locked = taskLockProblem(
+              worker,
+              { ...runs, harness: runSettings.harness, model: runSettings.model ?? undefined, plan: runSettings.plan === true },
+              { modes: resolved, harnesses: ids, owned, readOnly, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) },
+            );
             if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
             return { ...task, input: runs, runSettings };
           },

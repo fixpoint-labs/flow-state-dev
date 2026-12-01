@@ -9,7 +9,9 @@
  * into `.claude/settings.json` that would run by itself on the next one.
  * `acceptEdits` is its permission mode; with
  * `plan: true` the value is `claude-code-plan`, in `plan` mode, for workers
- * that only plan.
+ * that only plan, and its own level is `read-only` (`Harness.access`): every
+ * run of it is fed `read-only`, and a host reads the level to know its runs
+ * are plan runs.
  *
  * The collections a run records its work into are declared on the agent block
  * (`recordWork`), so the flow that runs it installs them.
@@ -28,8 +30,9 @@ const DEFAULT_ALLOWED_TOOLS = ["Read", "Write", "Edit", "Bash"] as const;
 export interface ClaudeCodeHarnessOptions {
   /**
    * Plan only: the value is `claude-code-plan` ("Claude Code (plan)"), whose
-   * runs work in `plan` permission mode. Fill both values for an app that has
-   * workers of each kind.
+   * runs work in `plan` permission mode and are fed `read-only`: its own level
+   * is `read-only`, whatever `access` says. Fill both values for an app that
+   * has workers of each kind.
    */
   plan?: boolean;
   /**
@@ -64,6 +67,7 @@ export interface ClaudeCodeHarnessOptions {
   /**
    * The value's own level: every run is narrowed to at most it, whatever its
    * place sets (`narrowestAccess`); it never widens one. Absent: no narrowing.
+   * Ignored with `plan`, whose level is always `read-only`.
    */
   access?: HarnessAccess;
 }
@@ -83,7 +87,9 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
   const env = () => ({ ...harnessEnv({ pass: CLAUDE_CODE_PASS }), ...options.extraEnv });
   // Every Claude Code process the value starts (run, readiness, models) signs in under one preference.
   const auth = options.defaultAuth === undefined ? {} : { defaultAuth: options.defaultAuth };
-  const own = options.access;
+  // FIX-2878, FIX-2900: the plan value is read-only on its own level, the mark a host reads to know
+  // its runs are plan runs, and no level asked of it widens that.
+  const own = plan ? "read-only" : options.access;
   return {
     id: plan ? "claude-code-plan" : "claude-code",
     label: plan ? "Claude Code (plan)" : "Claude Code",

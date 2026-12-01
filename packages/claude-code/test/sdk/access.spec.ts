@@ -186,6 +186,13 @@ describe("a Claude Code harness value", () => {
     expect(claudeCodeHarness({ access: "contained" }).access).toBe("contained");
     expect(claudeCodeHarness().access).toBeUndefined();
   });
+
+  // FIX-2878, FIX-2900 "one vocabulary": the plan harness is read-only on its own value, the neutral
+  // mark a host reads to know its runs are plan runs, so no host checks the `claude-code-plan` id. A
+  // wider level asked of it can't widen it: a plan worker never writes.
+  it.each([undefined, "contained", "full", "read-only"] as const)("on the plan value is read-only, asked %s", (asked) => {
+    expect(claudeCodeHarness({ plan: true, ...(asked === undefined ? {} : { access: asked }) }).access).toBe("read-only");
+  });
 });
 
 const FAKE_CLI = resolve(import.meta.dirname, "fake-claude-argv.mjs");
