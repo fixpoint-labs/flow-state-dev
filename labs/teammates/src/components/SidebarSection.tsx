@@ -38,7 +38,7 @@ export function SidebarSection({
   const region = panelId ?? `sidebar-section-${sectionId}`;
   const heading = `sidebar-section-${sectionId}`;
   return (
-    <section aria-labelledby={bare ? undefined : heading} data-testid={testId} data-sidebar-section={sectionId} className={bare ? undefined : "px-2 pb-2"}>
+    <section aria-labelledby={bare ? undefined : heading} data-testid={testId} data-sidebar-section={sectionId} className={bare ? undefined : "mt-3 px-2 pb-2"}>
       {bare ? null : (
         <button
           type="button"

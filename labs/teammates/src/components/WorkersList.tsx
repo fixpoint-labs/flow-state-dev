@@ -173,13 +173,13 @@ export function WorkersList({
         </div>
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
           {/* The same two lists in both widths, so each entry keeps its place; the rail drops only the section's header. */}
+          {/* Every entry stays mounted, on the rail and in a folded section, so the tab's title and the notifications keep counting. */}
+          {list(teamName, team)}
           {delegates.length === 0 ? null : (
             <SidebarSection sectionId="delegates" title="Delegates" testId="sidebar-delegates" panelId="sidebar-delegates-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
               {list("Delegates", delegates)}
             </SidebarSection>
           )}
-          {/* Every entry stays mounted, on the rail and in a folded section, so the tab's title and the notifications keep counting. */}
-          {list(teamName, team)}
         </div>
         <div className={cn("flex flex-col gap-3 border-t border-border py-3 text-xs text-text-2", collapsed ? "items-center px-2" : "px-4")}>
           <button
