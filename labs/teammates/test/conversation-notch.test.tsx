@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
+import { NOTCH_GAP_ABOVE_LINE } from "../src/components/Conversation";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
 
 afterEach(() => {
@@ -91,6 +92,13 @@ describe("the conversation's notch", () => {
     fireEvent.click(toggle());
     fireEvent.click(within(notch()).getByRole("button", { name: "Edit teammate" }));
     expect(await screen.findByRole("form", { name: "Edit Lead" })).toBeTruthy();
+  });
+
+  it("rests your risen line below the notch", async () => {
+    await drawLead();
+    const scroller = screen.getByRole("main", { name: "Conversation" }).querySelector("[data-scroller]");
+    expect(scroller?.className).toMatch(/\bpt-16\b/);
+    expect(NOTCH_GAP_ABOVE_LINE).toBe(64);
   });
 });
 

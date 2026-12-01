@@ -31,7 +31,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 const AT_END_SLACK = 32;
 
 /** The gap, in pixels, a risen line keeps between its top and the feed's top edge. */
-const GAP_ABOVE_LINE = 16;
+const DEFAULT_GAP_ABOVE_LINE = 16;
 
 /** The attribute {@link JumpToLatest.mine} puts on the person's lines. */
 const MINE = "data-sent-line";
@@ -56,6 +56,12 @@ export type JumpToLatestOptions = {
    * rises, or keeps its rise.
    */
   resetKey?: string | null;
+  /**
+   * How far below the feed's top edge a risen user line rests, in pixels.
+   * Larger when a header floats over the feed, such as Teammates'
+   * conversation notch.
+   */
+  gapAboveLine?: number;
 };
 
 /** What {@link JumpToLatest.mine} returns: spread it on the element that is the person's line. */
@@ -103,6 +109,7 @@ type Feed = { claim: () => void; jump: () => void; reset: (toEnd: boolean) => vo
 export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest {
   const [node, setNode] = useState<HTMLElement | null>(null);
   const startAtEnd = options.startAtEnd ?? true;
+  const gapAboveLine = options.gapAboveLine ?? DEFAULT_GAP_ABOVE_LINE;
   const [atEnd, setAtEnd] = useState(true);
   // Until the feed first has something to scroll, and for the frame after, it is still opening:
   // what it reads lands at the end instantly. Only a feed that opens at the end opens.
@@ -184,7 +191,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       if (anchor === undefined) return;
       const line = marked().find((el) => el.getAttribute(MINE) === anchor);
       if (line === undefined) return;
-      const needed = Math.max(0, topOf(line) - GAP_ABOVE_LINE + node.clientHeight - contentHeight());
+      const needed = Math.max(0, topOf(line) - gapAboveLine + node.clientHeight - contentHeight());
       if (Math.abs(needed - space) < 0.5) return;
       if (padding === undefined) {
         padding = { inline: node.style.paddingBottom, px: Number.parseFloat(getComputedStyle(node).paddingBottom) || 0 };
@@ -218,7 +225,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       anchor = line.getAttribute(MINE)!;
       showAll();
       fitSpace();
-      glide(topOf(line) - GAP_ABOVE_LINE, "smooth");
+      glide(topOf(line) - gapAboveLine, "smooth");
       setAtEnd(near());
     };
 
@@ -335,7 +342,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       mutations.disconnect();
       sizes?.disconnect();
     };
-  }, [node]);
+  }, [node, gapAboveLine]);
 
   // A different thing shown opens at the end again; the same thing in a new element leaves the reader be.
   const shownKey = useRef(options.resetKey);

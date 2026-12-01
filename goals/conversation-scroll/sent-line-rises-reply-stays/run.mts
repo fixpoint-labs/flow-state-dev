@@ -53,6 +53,9 @@ const SCRATCH = goalTmpDir("sent-line-rises");
 const say = (s: string) => console.error(`[sent-line-rises] ${s}`);
 /** How far below the feed's top a risen line may sit. */
 const NEAR_TOP = 48;
+/** Teammates' notch needs a larger gap (`Conversation.tsx`'s `gapAboveLine`). */
+const NEAR_TOP_TEAMMATES = 72;
+const NEAR_TOP_FOR = (surfaceId: string) => (surfaceId.startsWith("teammates/") ? NEAR_TOP_TEAMMATES : NEAR_TOP);
 /** The commit before FIX-2456's registry change: what `main-registry` installs the registry items from. */
 const REGISTRY_BEFORE = "f459e5fce";
 /**
@@ -281,7 +284,7 @@ async function landed(page: Page, surface: Surface, text: string): Promise<Read>
   return await must(page, surface.feed, text);
 }
 
-const nearTop = (r: Read) => r.lineTop !== null && r.lineTop >= -0.5 && r.lineTop <= NEAR_TOP;
+const nearTop = (r: Read, limit = NEAR_TOP) => r.lineTop !== null && r.lineTop >= -0.5 && r.lineTop <= limit;
 const where = (r: Read) => (r.lineTop === null ? "the line is not in the feed" : `the line's top is ${r.lineTop.toFixed(0)}px below the feed's top (view ${r.view}px)`);
 
 // ---- one surface -------------------------------------------------------------------
@@ -308,6 +311,7 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       if ((await read(page, surface.feed)) !== null) throw new Error(`${surface.id}: the feed is drawn before the first send`);
     }
     const stamp = Date.now().toString(36);
+    const topSlack = NEAR_TOP_FOR(surface.id);
 
     if (surface.first) {
       // f: the first line, into a conversation that doesn't exist until the send opens it; a reply of a few screens.
@@ -319,7 +323,7 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       const below = last.height - last.top - last.view > 40;
       grade(
         surface.empty === undefined ? "f" : "f.empty",
-        nearTop(r) && drift <= 1 && last.arrow && below,
+        nearTop(r, topSlack) && drift <= 1 && last.arrow && below,
         `landed: ${where(r)}; scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`,
       );
       return out;
@@ -333,7 +337,7 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       const r1 = await landed(page, surface, short);
       for (let i = 0; i < 100 && (await busy(page)); i++) await page.waitForTimeout(50);
       const r1done = await must(page, surface.feed, short);
-      grade("a.short", nearTop(r1) && nearTop(r1done), `landed: ${where(r1)}; reply done: ${where(r1done)}`);
+      grade("a.short", nearTop(r1, topSlack) && nearTop(r1done, topSlack), `landed: ${where(r1)}; reply done: ${where(r1done)}`);
 
       // a.long and b: from far up, a reply of a few screens.
       await page.evaluate((feed) => document.querySelector<HTMLElement>(feed)!.scrollTo({ top: 0, behavior: "instant" }), surface.feed);
@@ -342,7 +346,7 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       const long = `goal line ${stamp} long`;
       await send(page, surface, long);
       const r2 = await landed(page, surface, long);
-      grade("a.long", nearTop(r2), where(r2));
+      grade("a.long", nearTop(r2, topSlack), where(r2));
       const { drift, last } = await driftUntilDone(page, surface.feed, r2.top);
       const below = last.height - last.top - last.view > 40;
       grade("b", drift <= 1 && last.arrow && below, `scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`);
