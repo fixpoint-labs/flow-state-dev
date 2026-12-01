@@ -12,8 +12,9 @@ import { DEFAULT_ORG_ID, defineFlow, generator, handler, sequencer, utility } fr
 import type { GeneratorModel, LLMMessage } from "@flow-state-dev/core/types";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { runAction } from "../src";
+import { continueRequest, createFlowRegistry, runAction } from "../src";
 import { createInMemoryStores } from "../src/host";
+import { createCheckpointDurabilityProvider } from "../src/durability/checkpoint-durability-provider";
 import type { StoreRegistry } from "../src/stores/types";
 
 type ModelCall = { messages: LLMMessage[] };
@@ -38,13 +39,14 @@ function textOf(content: unknown): string {
 }
 
 /** Folds each turn's user words into the summary: "u1 u2 …". */
-function foldingSummarize(options: { failTimes?: number } = {}) {
+function foldingSummarize(options: { failTimes?: number; onCall?: () => void } = {}) {
   let failuresLeft = options.failTimes ?? 0;
   return handler({
     name: "earlier-turns",
     inputSchema: z.object({ summary: z.string().nullable(), turns: z.array(z.any()) }),
     outputSchema: z.object({ summary: z.string() }),
     execute: ({ summary, turns }) => {
+      options.onCall?.();
       if (failuresLeft > 0) {
         failuresLeft -= 1;
         throw new Error("summary model unavailable");
@@ -603,6 +605,111 @@ describe("historySummary on the engine", () => {
     await talk(stores, flow, calls, 1, 9);
 
     expect(lastInput(calls).system).toContain("<earlier-conversation>\nu1 u2 u3 u4 ux u5\n</earlier-conversation>");
+  });
+
+  describe("a turn that waits and resumes after other turns filled the window", () => {
+    // A turn waits on a call (a task, say) and gives its session back. Other
+    // requests land meanwhile, each one a turn of the window, and none of them
+    // folds: a task's notices run no answer. The waiting turn resumes under its
+    // own id; its fold step already finished on the first run, so the resume
+    // injects that output instead of folding again, and the answer reads the
+    // window as it is now.
+    async function waitThenResume(notices: number) {
+      const stores = createInMemoryStores();
+      const durability = createCheckpointDurabilityProvider({
+        checkpoints: stores.checkpoints,
+        suspensions: stores.suspensions,
+        leases: stores.leases
+      });
+      let summaries = 0;
+      const earlier = utility.historySummary({ summarize: foldingSummarize({ onCall: () => (summaries += 1) }) });
+      const waitOnTask = handler({
+        name: "wait_on_task",
+        inputSchema: z.object({}).passthrough(),
+        outputSchema: z.unknown(),
+        execute: async (_input, ctx) => ctx.suspend!({ reason: "task", message: "Waiting on a task" })
+      });
+      const answers: Array<{ messages: unknown[] }> = [];
+      const model: GeneratorModel = {
+        modelId: "step-model",
+        async generate() {
+          throw new Error("step model only");
+        },
+        async generateStep(options) {
+          answers.push({ messages: options.messages as unknown[] });
+          return answers.length === 1
+            ? { toolCalls: [{ toolCallId: "c1", toolName: "wait_on_task", args: {} }], finishReason: "tool-calls" }
+            : { text: "the task is done", finishReason: "stop" };
+        }
+      } as GeneratorModel;
+      const answer = generator({ name: "answer", model, prompt: "You answer.", history: true, tools: [waitOnTask], uses: [earlier.capability] });
+      const flow = defineFlow({
+        kind: "summary-wait",
+        session: { historyWindow: { turns: 4 } },
+        actions: {
+          run: { block: sequencer({ name: "chat", durable: true, inputSchema: z.string() }).tap(earlier.fold).step(answer), userMessage: (input: string) => input },
+          notice: { block: handler({ name: "notice", inputSchema: z.string(), execute: () => ({}) }), userMessage: (input: string) => input }
+        }
+      })({ id: "summary-wait" });
+      const send = async (actionName: "run" | "notice", input: string, requestId: string) => {
+        const result = await runAction({
+          orgId: DEFAULT_ORG_ID,
+          flow,
+          actionName,
+          input,
+          requestId,
+          userId: "u",
+          sessionId: "s",
+          stores,
+          runtimeConfig: { durabilityProvider: durability }
+        });
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        return result;
+      };
+
+      await send("run", "check on the task and wait", "req_001");
+      expect((await stores.request.get("req_001"))?.status).toBe("suspended");
+      for (let n = 1; n <= notices; n++) await send("notice", `task note ${n}`, `req_n${String(n).padStart(2, "0")}`);
+
+      const [suspension] = await durability.listSuspended({ status: "pending" });
+      await durability.suspend({ ...suspension!, status: "approved", resolvedAt: Date.now() });
+      const registry = createFlowRegistry();
+      registry.register(flow as never);
+      const continued = await continueRequest({
+        requestId: "req_001",
+        stores,
+        flowRegistry: registry,
+        resumeContext: { suspensionId: suspension!.suspensionId, action: "approve", resumedBy: "task" },
+        runtimeConfig: { durabilityProvider: durability }
+      });
+      const finished = await continued.finished;
+      const state = (await stores.resourceState.get("session", "s", "historySummary"))?.state;
+      return { finished, summaries, answers, state, send, stores };
+    }
+
+    it("answers with no summary call when the window has not filled while it waited", async () => {
+      const { finished, summaries, answers } = await waitThenResume(2);
+
+      expect(finished.error).toBeUndefined();
+      expect(finished.output).toBe("the task is done");
+      expect(answers).toHaveLength(2);
+      expect(summaries).toBe(0);
+    });
+
+    it("answers instead of failing once turns left the window while it waited, and says turns were lost", async () => {
+      const { finished, answers, send, stores } = await waitThenResume(5);
+
+      // On a resume the fold step is not run again, and the turns that left
+      // the window are gone from it: no fold can reach them now. The turn
+      // answers; the next fold records that the summary has a hole.
+      expect(finished.error).toBeUndefined();
+      expect(finished.output).toBe("the task is done");
+      expect(answers).toHaveLength(2);
+
+      await send("run", "and now?", "req_002");
+      const state = (await stores.resourceState.get("session", "s", "historySummary"))?.state;
+      expect(state).toMatchObject({ gap: true, complete: false });
+    });
   });
 
   it("refuses to run quietly without its fold step once a turn has left the window", async () => {
