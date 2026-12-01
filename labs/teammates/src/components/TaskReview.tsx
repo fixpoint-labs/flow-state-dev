@@ -30,7 +30,7 @@ import { MarkdownText } from "./flow-state/message-response";
 import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
 import { CommitTimeline } from "./CommitTimeline";
 import { RunChanges, type RunChangesPatch } from "./flow-state/run-changes";
-import { ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "./flow-state/run-report";
+import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "./flow-state/run-report";
 
 /** How sure the judge is, in a word. */
 const confidenceWord = (confidence: number) => (confidence >= 0.85 ? "high" : confidence >= 0.6 ? "medium" : "low");
@@ -368,7 +368,7 @@ export function landHint(
  */
 export function reviewChoices(review: ReviewDetail | undefined) {
   const ordered = orderedLands(review?.lands ?? [], review?.landFailed ?? null);
-  const openLines = review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks).filter((line) => line.state === "failed" || line.state === "not done");
+  const openLines = review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks).filter(isOpenCheck);
   // Each open check's request, a failure first, for the note's chips.
   const suggestions = [...openLines].sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed")).map(checkRequest);
   return { ordered, primary: ordered[0] ?? null, doneLeads: ordered.length === 0, open: openLines.length, suggestions };

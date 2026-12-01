@@ -102,6 +102,9 @@ export function reportCheckLines(report: Pick<RunReport, "checks"> | null, check
   return [...recorded, ...reported];
 }
 
+/** Whether a check line is still open, failed or not done: the lines a review asks to fix or run. */
+export const isOpenCheck = (line: Pick<ReportCheckLine, "state">) => line.state === "failed" || line.state === "not done";
+
 /** An inline Markdown line that wraps, where `inline` alone keeps it to one truncated line. */
 const WRAP = "block overflow-visible whitespace-normal";
 
@@ -173,7 +176,7 @@ function CheckLineView({ line, density, onRequestFix }: { line: ReportCheckLine;
   const [open, setOpen] = useState(density === "full" && bad);
   const Icon = good ? CheckIcon : bad ? XIcon : MinusIcon;
   const output = line.tail?.trim() ? line.tail : null;
-  const next = density === "full" && onRequestFix !== undefined ? (bad ? "Request fix" : gap ? "Request check" : null) : null;
+  const next = density === "full" && onRequestFix !== undefined ? (isOpenCheck(line) ? (bad ? "Request fix" : "Request check") : null) : null;
   return (
     <li data-check={line.state} data-recorded={line.recorded || undefined} className="flex flex-col border-b border-border last:border-b-0">
       <div className={cn("flex items-start", density === "full" ? "gap-3 px-4 py-3" : "gap-2 px-3 py-1.5")}>
