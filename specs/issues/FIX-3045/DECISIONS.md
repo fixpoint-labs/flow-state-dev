@@ -26,7 +26,7 @@ Solid edges are what you're signing. Dashed edges lost or moved out, and the lab
 | | |
 |---|---|
 | **Instead of** | The coding agent takes screenshots and attaches them to its report |
-| **Because** | The miss this issue answers is a run describing its intent instead of its result. Pictures the agent chooses and frames repeat that miss. A command the project owns runs the same screens at the base and the head, so the pair shows the change whether the agent noticed it or not. It is not tamper-proof: the command is the repository's own script, which the agent can edit (the same limit `commandCheck` states), so the review says when the run changed the command's files. The base is never rendered by moving the agent's checkout: a cut-off restore would leave the review reading the wrong commits |
+| **Because** | The miss this issue answers is a run describing its intent instead of its result. Pictures the agent chooses and frames repeat that miss. A command the project owns runs the same screens at the base and the head, so the pair shows the change whether the agent noticed it or not. It is not tamper-proof: the command is the repository's own script, which the agent can edit (the same limit `commandCheck` states). The pictures are evidence for a person, not a grader the agent can't reach; a reviewer sees the command's files in the diff like any other. The base is never rendered by moving the agent's checkout: a cut-off restore would leave the review reading the wrong commits |
 | **Locks in** | A contract each project's command meets: it prepares its own tree, then writes PNGs into `FSD_SCREENSHOTS_DIR`, one per screen, the same names at base and head. Every capture pays for a base build (install from a warm store, plus the app's build). A project sees nothing until someone writes that command, and the names `screenshots` and `FSD_SCREENSHOTS_DIR` become public |
 
 ![D1: who takes the screenshots. Chosen: the project's own command, at base and head. Instead of: the agent. Decides it: an independent view of the result. Price: each project writes a command. Locks in a command contract; flips if projects can't write one](figures/d1-who-captures.svg)
@@ -75,8 +75,6 @@ It comes down to the click: a folded line hides the miss the same way the card d
   the check are never moved. The capture has its own time budget inside the done check's, so a
   slow build ends the capture with "No screenshots: timed out", never the attempt; the drain budget
   covers two builds. A run at start is never photographed: that would cost every run, UI or not.
-- **The review says when the run edited the capture.** A run whose diff touches the command's own
-  files gets a line saying so beside the pair.
 - **The folder is outside the checkout**, under the user's private temp root as Codex's turn
   images are, and goes when the capture ends. Nothing can be committed by accident.
 - **Pairs match by file name.** Byte-identical pairs are "unchanged"; the command freezes clocks
@@ -123,8 +121,8 @@ It comes down to the click: a folded line hides the miss the same way the card d
    from `checks` (a list of commands with paths); noted for the implementer.
 7. **Concerns** — **folded:** moving the agent's checkout to the base risked a cut-off restore
    (`manager.ts` done-check deadline); "before" now uses a scratch worktree. **Folded:** "taken by
-   the system" overstated independence, since the agent can edit the command; the review now says
-   when it did. **Fixed:** changed paths come from the run's diff, not `runChangedFiles`; the debt
+   the system" overstated independence, since the agent can edit the command; the spec now states
+   the weaker guarantee, as `commandCheck` does. **Fixed:** changed paths come from the run's diff, not `runChangedFiles`; the debt
    lists every added piece. **Recorded:** storage growth.
 
 ## How it got here
