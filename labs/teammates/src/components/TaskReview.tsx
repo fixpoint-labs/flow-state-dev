@@ -3,10 +3,9 @@
  * the judge's verdict on top, then the run's report (the registry's
  * `RunReportView`, full: what changed, each check, what is worth knowing
  * beyond the change and any other section the run wrote), the files and the
- * original request; and, at the popup's foot, the review note
- * ({@link ReviewNote}: one action, **Done** while the box is empty and
- * **Request changes** once it has words) beside each way to land the server
- * offers (**Open pull request**, **Merge locally**). A branch with a pull
+ * original request; and, at the popup's foot, the note ({@link ReviewNote}:
+ * **Done** while empty, **Request changes** once it has words) beside each way
+ * to land the server offers (**Open pull request**, **Merge locally**). A branch with a pull
  * request already open from it offers **Push to PR #N** and a **View PR #N**
  * link instead: its work goes there, never onto a second one. When that pull
  * request already holds the work (the run pushed it), or has commits the
@@ -21,8 +20,7 @@
  *
  * A failed or not-done check, and each note, offers a next step: a check's
  * puts a request in the compose box, for Request changes; a note's asks the
- * worker that filed the task to follow up. Nothing is sent from the body. The
- * foot offers the same checks' requests as chips; the box never starts filled.
+ * worker that filed the task to follow up. Nothing is sent from the body.
  */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewDetail } from "@flow-state-dev/harness-manager/browser";
@@ -366,53 +364,35 @@ export function reviewChoices(review: ReviewDetail | undefined) {
   const ordered = orderedLands(review?.lands ?? [], review?.landFailed ?? null);
   const openLines = review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks).filter((line) => line.state === "failed" || line.state === "not done");
   // Each open check's request, a failure first, for the note's chips.
-  const suggestions = [...openLines.filter((line) => line.state === "failed"), ...openLines.filter((line) => line.state !== "failed")].map(checkRequest);
+  const suggestions = [...openLines].sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed")).map(checkRequest);
   return { ordered, primary: ordered[0] ?? null, doneLeads: ordered.length === 0, open: openLines.length, suggestions };
 }
 
 /**
- * The review's note, the one foot both the popup and the conversation's card draw: the box, a chip for each
- * failed or not-done check's request, and one action. While the box is empty (or only spaces) the action is
- * **Done**; once it has words it is **Request changes**, and Done is gone until the box is cleared. A chip
- * puts its request in the box (after what is there), as typing would; the box never starts filled. With no
- * `done` (the card, while where the work lands is the popup's choice), an empty box has no action.
- * Cmd/Ctrl+Enter sends the words. `before` and `after` are the foot's other buttons, beside the action.
+ * The note at a review's foot, popup and card alike: the box, a chip per open check's request (a click adds it
+ * to the box; the box never starts filled), and one action: `done` while the box is empty, `send` once it has
+ * words (Cmd/Ctrl+Enter too). `before` and `after` are the foot's other buttons, beside the action.
  */
-export function ReviewNote({
-  words,
-  setWords,
-  suggestions,
-  pending,
-  done,
-  revise,
-  lead,
-  classes,
-  label,
-  placeholder,
-  before,
-  after,
-}: {
+export function ReviewNote({ words, setWords, suggestions, pending, error, done, send: action, actionClass, label, placeholder, before, after }: {
   words: string;
   setWords: (words: string) => void;
   suggestions: readonly string[];
   pending: boolean;
-  /** Done's words and what it does; `null` when this foot offers no Done. */
+  error: string | null;
+  /** The action on an empty box; `null` for none. */
   done: { label: string; title?: string; accept: () => void } | null;
-  revise: (words: string) => void;
-  /** Whether the action is the foot's main button. */
-  lead: boolean;
-  /** The foot's own button classes, so the action matches the buttons beside it. */
-  classes: { button: string; primary: string };
+  /** The action on a box with words. */
+  send: { label: string; words: (words: string) => void };
+  actionClass: string;
   label: string;
-  placeholder: string;
+  placeholder?: string;
   before?: ReactNode;
   after?: ReactNode;
 }) {
   const note = words.trim();
   const send = () => {
-    if (note !== "") revise(note);
+    if (note !== "") action.words(note);
   };
-  const add = (request: string) => setWords(words.trim() === "" ? request : `${words.trimEnd()}\n${request}`);
   return (
     <div data-review-note className="flex flex-col gap-2">
       <textarea
@@ -427,7 +407,7 @@ export function ReviewNote({
             send();
           }
         }}
-        placeholder={placeholder}
+        {...(placeholder ? { placeholder } : {})}
         className="w-full resize-none rounded-xl border border-border-strong bg-card px-3.5 py-3 text-sm placeholder:text-text-3 focus-visible:border-ring focus-visible:outline-none"
       />
       {suggestions.length === 0 ? null : (
@@ -439,7 +419,7 @@ export function ReviewNote({
               data-suggestion
               disabled={pending}
               title={request}
-              onClick={() => add(request)}
+              onClick={() => setWords(note === "" ? request : `${words.trimEnd()}\n${request}`)}
               className="max-w-full truncate rounded-full border border-border-strong px-2.5 py-0.5 text-xs text-text-2 hover:bg-accent hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
             >
               {request}
@@ -451,28 +431,26 @@ export function ReviewNote({
         <span className="flex-1" />
         {before}
         {note !== "" ? (
-          <button type="button" data-revise disabled={pending} onClick={send} className={lead ? classes.primary : classes.button}>
-            Request changes
+          <button type="button" data-send disabled={pending} onClick={send} className={actionClass}>
+            {action.label}
           </button>
         ) : done === null ? null : (
-          <button type="button" data-done disabled={pending} {...(done.title ? { title: done.title } : {})} onClick={done.accept} className={lead ? classes.primary : classes.button}>
+          <button type="button" data-done disabled={pending} {...(done.title ? { title: done.title } : {})} onClick={done.accept} className={actionClass}>
             {done.label}
           </button>
         )}
         {after}
       </div>
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }
 
 /**
- * The review's foot, pinned below the popup's scrolling body: the review note
- * ({@link ReviewNote}) and the ways to land, every one in view. The note's one
- * action is **Done** (accepts without landing; leads when there is no way to
- * land) while the box is empty and **Request changes** (sends the words back
- * to the run) once it has words. Each way to land the server offers (`lands`)
- * is an accept naming it, carrying the words as its note (the coding session
- * reads it if landing fails). Where the server says Done waits on the work's open pull
+ * The review's foot, pinned below the popup's scrolling body: the note
+ * ({@link ReviewNote}: **Done** accepts without landing, **Request changes**
+ * sends the words back) and the ways to land, each an accept carrying the
+ * words as its note (the coding session reads it if landing fails). Where the server says Done waits on the work's open pull
  * request (`awaitsPullRequests`), **Close task now** completes it at once. A failed
  * landing shows why, and its way comes first, as **Retry**. A hold whose
  * review can't be read (not a coding run's, or not read yet) gets the same
@@ -582,9 +560,9 @@ export function ReviewFooter({
         suggestions={suggestions}
         pending={pending}
         done={{ label: done, accept: () => accept() }}
-        revise={(note) => void send({ verdict: "revise", words: note })}
-        lead={primary === null}
-        classes={{ button: secondary, primary: primaryClass }}
+        error={error}
+        send={{ label: "Request changes", words: (note) => void send({ verdict: "revise", words: note }) }}
+        actionClass={primary === null ? primaryClass : secondary}
         label="Note for the run"
         placeholder={primary === null ? "What should change? Sent with Request changes" : "What should change, or a note the run reads if landing fails"}
         before={others.map((land) => (
@@ -626,11 +604,6 @@ export function ReviewFooter({
           </>
         )}
       </p>
-      {error === null ? null : (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
     </section>
   );
 }

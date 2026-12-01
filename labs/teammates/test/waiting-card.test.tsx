@@ -108,6 +108,8 @@ describe("a task waiting on you is answered in the conversation", () => {
     await waitFor(() => expect(lead()).toBeTruthy());
     await waitFor(() => expect(panelWaits()).toBe(true));
 
+    // The reply box is the review's note: an empty box offers nothing to send.
+    expect(within(asked).queryByRole("button", { name: "Send reply" })).toBeNull();
     fireEvent.change(within(asked).getByLabelText("Your reply"), { target: { value: "Wait for my OK." } });
     await act(async () => fireEvent.click(within(asked).getByRole("button", { name: "Send reply" })));
     // The answer went to the board's hold, as Inbox sends it.
