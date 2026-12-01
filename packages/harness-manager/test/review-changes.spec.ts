@@ -1565,6 +1565,32 @@ process.stdout.write(out);
     }
   }, 60_000);
 
+  // FIX-3023: Done on a task whose work has a pull request keeps the task open until that pull request merges or
+  // closes; "Close task now" is the user saying they don't want to wait. Without `close` the accept waits (control).
+  for (const close of [false, true]) {
+    it(close ? "completes at once on an accept that closes the task, the pull request left as it is" : "control: an accept that lands nothing waits on the task's pull request", async () => {
+      const h = host({ script: ["commits"], remote: true, awaitPullRequests: true });
+      try {
+        await h.start();
+        await h.until(h.waiting, "the review");
+        await h.answer(close ? { verdict: "accepted", close: true } : { verdict: "accepted" });
+        const settled = await h.until(
+          (t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"),
+          "the task completed, or waiting on its pull request",
+        );
+        if (close) {
+          expect(settled.status).toBe("completed");
+          expect(settled.output).toMatchObject({ review: "accepted", landed: null });
+        } else {
+          expect(settled.status).not.toBe("completed");
+          expect(openHolds(settled).filter((hold) => hold.ask.kind === "external").map((hold) => hold.ask.prompt).join(" ")).toContain("#42");
+        }
+      } finally {
+        await h.dispose();
+      }
+    }, 60_000);
+  }
+
   // FIX-2973: the run's own branch is gone and its checkout is on another branch. #42 open from that branch is
   // pushed to only when it is this task's; otherwise it may be someone else's, and the accept is refused, saying why.
   it("puts a run's work moved to another branch onto the pull request open from it only when that pull request is this task's", async () => {

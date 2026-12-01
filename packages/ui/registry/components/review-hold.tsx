@@ -86,8 +86,8 @@ export interface ReviewDetail {
 /** A way an accept lands the work: push and open a pull request, or merge into your checkout. */
 export type ReviewLand = "pull-request" | "merge";
 
-/** The two answers a review takes; an accept may name how the work lands. */
-export type ReviewAnswer = { verdict: "accepted"; land?: ReviewLand; words?: string } | { verdict: "revise"; words: string };
+/** The two answers a review takes; an accept may name how the work lands, or, landing nothing, `close` the task now rather than wait on its pull requests. */
+export type ReviewAnswer = { verdict: "accepted"; land?: ReviewLand; words?: string; close?: true } | { verdict: "revise"; words: string };
 
 /** Each way to land, as its button says it. */
 export const LAND_LABEL: Record<ReviewLand, string> = { "pull-request": "Open a PR", merge: "Merge locally" };

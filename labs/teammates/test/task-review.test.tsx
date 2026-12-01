@@ -8,7 +8,7 @@
  * Red states this guards: a *done* verdict that hides a not-done check under
  * "Done" (the reason the headline reads the checks); a check's next step that
  * sends on its own rather than filling the compose box; a landing that drops
- * the note; Open pull request's menu that lands anyway when asked not to.
+ * the note; a Done hidden in a menu, or missing in a state of the review.
  */
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReviewDetail } from "@flow-state-dev/harness-manager/browser";
@@ -126,40 +126,15 @@ function Footer({ detail, answer }: { detail: ReviewDetail; answer: (a: ReviewAn
 }
 
 describe("the review's foot", () => {
-  it("closes the accept menu on outside click or Escape without accepting", () => {
+  it("lands the work with the note as its words", async () => {
     const answer = vi.fn(async () => {});
     render(<Footer detail={review()} answer={answer} />);
-    const foot = screen.getByRole("region", { name: "Your review" });
-    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
-    expect(within(foot).getByRole("menu")).toBeTruthy();
-    fireEvent.pointerDown(within(foot).getByLabelText("Note for the run"));
-    expect(within(foot).queryByRole("menu")).toBeNull();
-    expect(answer).not.toHaveBeenCalled();
-
-    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
-    const more = within(foot).getByRole("button", { name: "More ways to accept" });
-    fireEvent.keyDown(within(foot).getByRole("menu"), { key: "Escape" });
-    expect(within(foot).queryByRole("menu")).toBeNull();
-    expect(answer).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(more);
-  });
-
-  it("lands the work with the note as its words, and its menu accepts without landing", async () => {
-    const answer = vi.fn(async () => {});
-    const { unmount } = render(<Footer detail={review()} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
     expect(within(foot).getByRole("button", { name: "Request changes" }).hasAttribute("disabled")).toBe(true);
     fireEvent.change(within(foot).getByLabelText("Note for the run"), { target: { value: "Squash first." } });
     fireEvent.click(within(foot).getByRole("button", { name: "Open pull request" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", land: "pull-request", words: "Squash first." });
-    unmount();
-
-    render(<Footer detail={review()} answer={answer} />);
-    fireEvent.click(screen.getByRole("button", { name: "More ways to accept" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Accept without landing/ }));
-    await screen.findByRole("status");
-    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
   });
 
   it("sends Request changes with the box's words", async () => {
@@ -214,17 +189,17 @@ describe("the review's foot", () => {
 
   // The run pushed its branch to #5809 itself, and the foot still offered "Push to PR #5809" and "Merge locally":
   // a push that would do nothing, with nothing saying the work was already there.
-  it("offers no push when the work is already on the open pull request: says so, links it, and settles with Accept", async () => {
+  it("offers no push when the work is already on the open pull request: says so, links it, and settles with Done", async () => {
     const answer = vi.fn(async () => {});
     const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
     render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed" })} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
     expect(within(foot).queryByRole("button", { name: /Push to PR/ })).toBeNull();
     expect(within(foot).queryByRole("button", { name: /Merge locally/ })).toBeNull();
-    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("already on PR #5809");
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809");
     expect(within(foot).getByRole("link", { name: "View PR #5809" }).getAttribute("href")).toBe(pr.url);
     expect(within(foot).getByRole("button", { name: "Request changes" })).toBeTruthy();
-    fireEvent.click(within(foot).getByRole("button", { name: "Accept" }));
+    fireEvent.click(within(foot).getByRole("button", { name: "Done" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
   });
@@ -238,8 +213,65 @@ describe("the review's foot", () => {
   });
 
   it("says what the primary button does, and what is still open", () => {
-    expect(landHint("pull-request", { branch: "a/b" }, 1)).toBe("Opens a PR from …/b, with the goal, commits, checks and the judge's verdict as its description. 1 check is still open.");
-    expect(landHint(null, { branch: null }, 0)).toBe("Completes the task; the branch stays as it is.");
+    expect(landHint("pull-request", { branch: "a/b", commits: 1 }, 1)).toBe("Opens a PR from …/b, with the goal, commits, checks and the judge's verdict as its description. 1 check is still open.");
+    expect(landHint(null, { branch: null, commits: 1 }, 0)).toBe("Done completes the task; the branch stays as it is.");
+  });
+});
+
+// FIX-3023: Jake marked tasks done through "Accept without landing", hidden in the main button's menu, and the
+// foot offered landing actions that didn't fit the task's state. Done is now in view in every state, with no menu.
+describe("the review's foot, state by state", () => {
+  const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
+  const buttonsOf = (foot: HTMLElement) => within(foot).getAllByRole("button").map((b) => b.textContent);
+
+  it("PR open and it already holds the work: Done leads, no landing, and no menu", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed", pullRequest: { ...pr, state: "open" } })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).getByRole("button", { name: "Done" }).className).toContain("bg-primary");
+    expect(within(foot).queryByRole("button", { name: /Open pull request|Merge locally|Push/ })).toBeNull();
+    expect(within(foot).queryByRole("button", { name: "More ways to accept" })).toBeNull();
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809");
+    fireEvent.click(within(foot).getByRole("button", { name: "Done" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
+  });
+
+  it("no PR, the branch has commits: Open pull request leads; Merge locally and Done (keep branch) beside it", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review()} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Merge locally", "Done (keep branch)", "Open pull request"]);
+    expect(within(foot).getByRole("button", { name: "Open pull request" }).className).toContain("bg-primary");
+    expect(within(foot).queryByRole("button", { name: "Close task now" })).toBeNull();
+    fireEvent.click(within(foot).getByRole("button", { name: "Done (keep branch)" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
+  });
+
+  it("PR open, the branch ahead of it: Push to PR #N leads, Done beside it, and Close task now doesn't wait on the PR", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review({ lands: ["pull-request"], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead" })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done", "Push to PR #5809", "Close task now"]);
+    expect(within(foot).getByRole("link", { name: "View PR #5809" })).toBeTruthy();
+    fireEvent.click(within(foot).getByRole("button", { name: "Close task now" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", close: true });
+  });
+
+  it("PR merged: says so, Done, and nothing to land or wait on", () => {
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], pullRequest: { ...pr, state: "merged" } })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("PR #5809 merged.");
+  });
+
+  it("no changes: says so, and Done", () => {
+    render(<Footer detail={review({ lands: [], commits: 0 })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("No changes.");
   });
 });
 

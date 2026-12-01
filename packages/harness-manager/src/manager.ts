@@ -1058,10 +1058,17 @@ type ManagerOutput = z.infer<typeof managerOutputSchema>;
  * `pull-request` pushes the run's branch and opens a pull request; `merge`
  * merges it into the base branch of the person's checkout. Offered only on a
  * host that can land (`WorkspaceHost.land`), as the review's `data.lands`.
+ * An accept that lands nothing may `close` the task at once: it completes
+ * now rather than waiting on its pull requests to merge or close.
  */
 export const harnessReviewAnswerSchema = z.discriminatedUnion("verdict", [
   // FIX-2658: the person's note on an accept, for a landing that fails.
-  z.object({ verdict: z.literal("accepted"), land: z.enum(["pull-request", "merge"]).optional(), words: z.string().optional() }),
+  z.object({
+    verdict: z.literal("accepted"),
+    land: z.enum(["pull-request", "merge"]).optional(),
+    words: z.string().optional(),
+    close: z.literal(true).optional(),
+  }),
   // A word, not just space: a revision with none is refused when it is given.
   z.object({ verdict: z.literal("revise"), words: z.string().regex(/\S/) }),
 ]);
@@ -1204,6 +1211,8 @@ const managerStateSchema = z.object({
        * `landed` set) the work went onto a pull request already open, unasked.
        */
       reviewed: z.enum(["accepted", "deadline", "revise", "cancelled"]).nullable().default(null),
+      /** The user's accept closed the task at once: it settles without waiting on its pull requests. */
+      closed: z.boolean().default(false),
       // FIX-2543.
       /** Where an accept that named a way to land sent the work. `null` otherwise. */
       landed: landedSchema.nullable().default(null),
@@ -3456,7 +3465,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // The cut this settle read against, on every settle, so a file's patch read later reads as the review's files and the judge's did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
-        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, checks } });
+        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks } });
         return judgeInput;
       };
       // A run of kept files alone has no branch, so nothing on one to review: a verified none.
@@ -4248,7 +4257,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       }
       const review = decision.reviewed === "accepted" || decision.reviewed === "deadline" ? decision.reviewed : null;
       const output: ManagerOutput = { ...decision.output, judged: read !== null, review, landed: decision.landed ?? null };
-      if (prs.length > 0) return settleOnPullRequests(ctx, prs, output);
+      // A user who closed the task on accept doesn't wait on its pull requests: they stay as they are.
+      if (prs.length > 0 && decision.closed !== true) return settleOnPullRequests(ctx, prs, output);
       await fenced(
         writeRunRecord(ctx, identity, { outcome: "succeeded", reason: null }),
         "the run record was completed",
@@ -4325,7 +4335,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         outcome: "accepted" | "deadline" | "revise" | "cancelled" | null,
         landed: Landed | null = null,
         landing: ManagerState["landing"] = null,
-      ) => ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed }, landing });
+        closed = false,
+      ) => ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed, closed }, landing });
 
       // The ways this host can land this run, as the host says (`landWays`): none where landing
       // can't work, and then the review offers the plain accept. Asked once, so a replay offers the same.
@@ -4551,7 +4562,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         attempts = [];
         }
         if (answer.verdict === "accepted" && answer.land === undefined) {
-          await reviewed("accepted");
+          await reviewed("accepted", null, null, answer.close === true);
           return input;
         }
         if (answer.verdict === "accepted") {

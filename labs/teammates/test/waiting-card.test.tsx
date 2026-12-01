@@ -4,7 +4,7 @@
  * conversation. A task the teammate filed that asks you a question, or waits
  * for your review, draws a card in the conversation, at the point it asked, with
  * the whole question and a way to answer it: a reply box, which on a review
- * sends your words back as changes, beside Open review for the popup's Accept. The header carries no banner for it: the rail and the
+ * sends your words back as changes, beside Open review for the popup's Done. The header carries no banner for it: the rail and the
  * task panel say it waits on you, and the card is where you act.
  *
  * The card reads the hold the board's task holds (the coding board view's
@@ -133,12 +133,12 @@ describe("a task waiting on you is answered in the conversation", () => {
   });
 
   // Accepting picks where the work lands, which the popup's review lays out: the card leads there.
-  it("opens the task's review from Open review, where Accept is", async () => {
+  it("opens the task's review from Open review, where Done is", async () => {
     leadWith("review");
     const asked = await card();
     fireEvent.click(within(asked).getByRole("button", { name: "Open review" }));
     const popup = await screen.findByRole("dialog", { name: "Coding task: Let the lead hire a teammate" }, { timeout: 3000 });
-    expect(await within(popup).findByRole("button", { name: "Accept" }, { timeout: 3000 })).toBeTruthy();
+    expect(await within(popup).findByRole("button", { name: "Done" }, { timeout: 3000 })).toBeTruthy();
   });
 });
 
