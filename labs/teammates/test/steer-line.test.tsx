@@ -12,7 +12,7 @@
  */
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { showTakenSteers } from "@flow-state-dev/orchestration/internal";
+import { steerLineLead, steerLineMetadata } from "@flow-state-dev/orchestration/steer-line";
 import { Steps } from "../src/components/Steps";
 import { linesOf, message } from "./lines";
 import { TestProvider } from "./stub-server";
@@ -21,12 +21,12 @@ afterEach(cleanup);
 
 const CORRECTION = "Correction: drop the scroll-to-top margin change from this task. Keep this task's scope to the Delegates section only.";
 
-/** A steer as `showTakenSteers` writes it: the line it emits, as a stored message item. */
+/**
+ * A steer as `showTakenSteers` writes it, by the same public pair it writes with: the lead for the run,
+ * the marker for the screen. Orchestration's own test proves the emit uses exactly these.
+ */
 async function steer(id: string, from: "filer" | "board", words: string): Promise<object> {
-  let written: object | undefined;
-  const emit = { message: (text: string, options?: object) => (written = { ...message(id, "r1", "assistant", text), ...options }) };
-  await showTakenSteers({ emit } as never, [{ id, message: words, from }]);
-  return written!;
+  return { ...message(id, "r1", "assistant", `${steerLineLead(from)}${words}`), agentName: from, metadata: steerLineMetadata({ from, words }) };
 }
 
 /** The task dialog's transcript for `items`. */
