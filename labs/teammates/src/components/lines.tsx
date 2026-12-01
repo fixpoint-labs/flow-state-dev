@@ -10,8 +10,8 @@
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
  * conversation (a popup) the lines draw with no action.
  */
-import { CheckIcon, ChevronRightIcon, MinusIcon, XIcon } from "lucide-react";
-import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
+import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
+import { createContext, memo, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { DataItem, FileContent, MessageItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -29,25 +29,25 @@ import {
 // The provider and not the app's index: the read model draws its lines with this registry.
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
+import { landedLabel, safePullRequestUrl, useTeammatePullRequests } from "../lib/pull-requests";
 import { settingOf, takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
 import { Avatar } from "./Avatar";
 import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "./flow-state/conversation-lines";
 import { MessageFiles } from "./flow-state/message";
 import { MarkdownText } from "./flow-state/message-response";
-import { withBrief, workforceLineRenderers } from "./flow-state/workforce-lines";
+import { FoldTrigger, withBrief, workforceLineRenderers } from "./flow-state/workforce-lines";
 import { TaskCard } from "./TaskCard";
 import { CompactReport } from "./TaskReview";
 import {
   WorkerReplyCollapsibleBody,
-  WorkerReplyExpandTrigger,
   WorkerReplyStaticBody,
   WORKER_REPLY_PREVIEW_FADE,
   fitsWorkerReplyPreview,
   workerReplyTextOf,
 } from "./worker-reply-body";
 import { cn } from "../lib/utils";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 
 /**
  * The names and avatars the lines show: a teammate's own, and the worker
@@ -161,27 +161,28 @@ function ReportCard({ item }: { item: DataItem }) {
     className: "group/report relative w-full overflow-hidden rounded-lg border border-border bg-card shadow-(--shadow-card)",
   };
 
-  const header = (
-    <div
-      className={cn(
-        "flex items-center gap-2 px-4 py-2.5 text-sm",
-        collapsed ? "border-b border-border group-data-[state=closed]/report:border-b-0" : "border-b border-border",
-      )}
-      data-part="label"
-    >
+  const label = (
+    <>
       {avatarOf?.(from) ?? null}
       <span className="font-semibold text-foreground">{nameOf(from)}</span>
       {value.replyRequested ? <span className="truncate rounded-full bg-muted px-2 py-px text-xs text-text-2">asks for a reply</span> : null}
       <span className="flex-1" />
       <LineTime ts={item.ts} />
-      {collapsed ? (
-        <WorkerReplyExpandTrigger
-          open={open}
-          expandLabel={`Show full message from ${sender}`}
-          collapseLabel={`Collapse message from ${sender}`}
-          group="report"
-        />
-      ) : null}
+    </>
+  );
+  const strip = "flex w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left text-sm";
+  // A long message's whole header is its fold's trigger: nothing in it is a control of its own.
+  const header = collapsed ? (
+    <FoldTrigger
+      aria-label={open ? `Collapse message from ${sender}` : `Show full message from ${sender}`}
+      className={cn(strip, "group-data-[state=closed]/report:border-b-0 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}
+      data-part="label"
+    >
+      {label}
+    </FoldTrigger>
+  ) : (
+    <div className={strip} data-part="label">
+      {label}
     </div>
   );
 
@@ -241,13 +242,9 @@ function ReplyLine({ item }: { item: DataItem }) {
         className="w-full overflow-hidden rounded-lg border border-dashed border-border"
       >
         {opens ? (
-          <CollapsibleTrigger
-            aria-label={open ? `Hide ${sender}'s reply` : `Show ${sender}'s reply`}
-            className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}
-          >
+          <FoldTrigger aria-label={open ? `Hide ${sender}'s reply` : `Show ${sender}'s reply`} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
             {label}
-            <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform", open && "rotate-90")} />
-          </CollapsibleTrigger>
+          </FoldTrigger>
         ) : (
           <div className={strip}>{label}</div>
         )}
@@ -259,11 +256,71 @@ function ReplyLine({ item }: { item: DataItem }) {
   );
 }
 
+/** The finished-task card's chevron, alone at its header's end: padded so the control is more than its glyph. */
+const CHEVRON = "shrink-0 rounded-sm p-1 text-text-3 hover:bg-surface-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+/**
+ * A header that holds controls of its own as its fold's toggle: a click
+ * anywhere on it opens or folds the card, except on a control inside it (the
+ * title that opens the task, a pull request's link, the chevron, which
+ * toggles by itself).
+ */
+function toggleOnHeader(setOpen: (update: (open: boolean) => boolean) => void) {
+  return (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as Element).closest("a, button, input, [role=button]") !== null) return;
+    setOpen((open) => !open);
+  };
+}
+
+/**
+ * The conversation's pull requests' states by link, from its tasks' run
+ * session records (kept true by each run's follow), so a finished task's card
+ * names a merge it didn't wait for. Empty outside {@link PullRequestStatesProvider}:
+ * a card then names the state its task's landing was stamped with.
+ */
+const PullRequestStates = createContext<ReadonlyMap<string, string>>(new Map());
+
+/** One read of `tasks`' run session records for every finished-task card under it, not one per card. */
+export function PullRequestStatesProvider({ tasks, children }: { tasks: readonly CodingBoardTask[] | undefined; children: ReactNode }) {
+  const pullRequests = useTeammatePullRequests(tasks ?? NO_TASKS);
+  const states = useMemo(() => new Map((pullRequests ?? []).flatMap((pr) => (pr.url === null ? [] : [[pr.url, pr.state] as const]))), [pullRequests]);
+  return <PullRequestStates.Provider value={states}>{children}</PullRequestStates.Provider>;
+}
+
+/**
+ * Where a finished coding task's work went, as its task card says it: its
+ * pull request as `PR #N · state`, a link, its state the run's record's when
+ * the conversation read it ({@link PullRequestStates}), else the landing's;
+ * *merged into …* or *landed on …*; *no PR* when nothing landed. Nothing for
+ * a plain worker's task, or before the board is read.
+ */
+function TaskLanded({ taskId }: { taskId: string | undefined }) {
+  const { sessionId } = useFlowContext();
+  const { client, pollIntervalMs } = useAppClient();
+  const states = useContext(PullRequestStates);
+  // The board's list (`TaskLine`'s read, so one watch serves both), folded or not.
+  const task = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined }).value?.find((t) => t.id === taskId);
+  if (task === undefined || task.harness == null) return null;
+  const landed = task.landed;
+  if (landed == null) return <span className="shrink-0 text-xs text-text-3" data-task-landed="none">no PR</span>;
+  if (landed.kind !== "pull-request") return <span className="shrink-0 text-xs text-text-2" data-task-landed={landed.kind}>{landedLabel(landed)}</span>;
+  const url = landed.url === undefined ? null : safePullRequestUrl(landed.url);
+  const label = landedLabel(landed, (url === null ? undefined : states.get(url)) ?? landed.state);
+  return url === null ? (
+    <span className="shrink-0 text-sm font-medium text-text-2" data-task-landed="pull-request">{label}</span>
+  ) : (
+    <a href={url} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-medium text-brand underline-offset-2 hover:underline" data-task-landed="pull-request">
+      {label}
+    </a>
+  );
+}
+
 /**
  * A filed task's ending (`workforce:result`), as the lab's card: one line
- * with the worker, how it ended and when. Its title opens the task's popup;
- * its chevron unfolds the worker's reply under it, and folds it again. The
- * reply is read for that task only once unfolded. The item's own text is the
+ * with the worker, how it ended, where a coding task's work went and when.
+ * Its title opens the task's popup; the rest of the line unfolds the
+ * worker's reply under it, and folds it again. The reply is read for that
+ * task only once unfolded. The item's own text is the
  * board's ending message ("Task "…" (task_…) completed"), which is for the
  * model and repeats the title, so the line never draws it.
  */
@@ -298,7 +355,7 @@ function ResultReportLine({ item }: { item: DataItem }) {
         data-status={failed ? "failed" : cancelled ? "cancelled" : "done"}
         className="group/result relative w-full overflow-hidden rounded-lg border border-dashed border-success/60 bg-success/5 shadow-(--shadow-card)"
       >
-        <div className="flex items-center gap-2 px-4 py-2.5 text-sm group-data-[state=open]/result:border-b group-data-[state=open]/result:border-border" data-part="label">
+        <div className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm group-data-[state=open]/result:border-b group-data-[state=open]/result:border-border" data-part="label" onClick={toggleOnHeader(setOpen)}>
           {from === "" ? null : avatarOf?.(from) ?? null}
           {opens === undefined ? (
             <span className={cn("min-w-0 truncate font-semibold", failed && "text-destructive")}>{said}</span>
@@ -307,9 +364,10 @@ function ResultReportLine({ item }: { item: DataItem }) {
               {said}
             </button>
           )}
+          <TaskLanded taskId={taskId} />
           <span className="flex-1" />
           <LineTime ts={item.ts} />
-          <WorkerReplyExpandTrigger open={open} expandLabel={`Show ${whose} result`} collapseLabel={`Hide ${whose} result`} group="result" />
+          <FoldTrigger aria-label={open ? `Hide ${whose} result` : `Show ${whose} result`} className={CHEVRON} />
         </div>
         {open ? (
           <div data-part="body" className="px-4 py-3">
@@ -507,13 +565,9 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
         className="w-full overflow-hidden rounded-lg border border-dashed border-border"
       >
         {opens ? (
-          <CollapsibleTrigger
-            aria-label={open ? `Hide what you ${answer.verb}` : `Show what you ${answer.verb}`}
-            className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}
-          >
+          <FoldTrigger aria-label={open ? `Hide what you ${answer.verb}` : `Show what you ${answer.verb}`} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
             {label}
-            <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform", open && "rotate-90")} />
-          </CollapsibleTrigger>
+          </FoldTrigger>
         ) : (
           <div className={strip}>{label}</div>
         )}
