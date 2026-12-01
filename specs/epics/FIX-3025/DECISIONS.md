@@ -66,7 +66,9 @@ task's session on every review comment and CI run. That is FIX-2955's job, not a
 close-and-merge-only follow would be a new subscription mode for one tab. The goal needs a task to
 reach a merged PR, and the closure run checks that on GitHub. **Locks in** FIX-2990 moving under
 FIX-2955, and a known alpha limit: the Pull Requests tab can say open for a failed task's merged
-PR. **What would change my mind:** an alpha user relying on that tab and being misled by it.
+PR. Whoever builds it there keeps a failed or cancelled task deaf to comments, and reads PR
+state only from `github.com` or the server's exact `GH_HOST` (#5872's security review). **What
+would change my mind:** an alpha user relying on that tab and being misled by it.
 
 ## Decided, not asked
 
