@@ -692,6 +692,19 @@ describe("a plan run", () => {
     expect(talked.error).toMatch(/plan run wrote .*notes\.md/);
   });
 
+  // A run frozen as a plan run stays one: a redeploy that turns its harness to full access gets no talk turn there.
+  it("refuses a talk turn on a finished plan task whose harness is no longer read-only, by name", async () => {
+    const before = await boot({}, false, { codex: { access: "read-only" } });
+    const done = await before.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    await before.state.dispose();
+    // The app is redeployed with the same harness id at full access.
+    const app = await boot({}, false, {}, before.again);
+    const talked = await app.say(done.run!.sessionId!, "And the deleted rows?");
+    expect(talked.error).toMatch(/plan_unsupported: /);
+    expect(app.codex.runs).toHaveLength(0);
+  });
+
   // A harness that throws ends its step with an error, not a handle: the write must be named on that path too.
   it("names what a turn wrote before its harness threw, beside the harness's own error", async () => {
     const app = await boot(

@@ -201,7 +201,17 @@ function host(options: {
   };
   /** Whether the run's folder has the marker a call writes. */
   const ran = (name: string) => stub.runs.length > 0 && existsSync(join(stub.runs[0]!.cwd, name));
-  return { act, row, until, approval, waiting, answer, start, ran, stub, handed, dispose: () => state.dispose() };
+  /** Mark the run's record as frozen on a plan run, as a plan harness's first claim writes it. */
+  const freezePlan = async () => {
+    const stores = (await runtime()).stores;
+    const userKey = `${ALICE}:~org:${ORG_ID}`;
+    const records = await stores.resourceState.getByPrefix("user", userKey, "runs/");
+    for (const [key, entry] of Object.entries(records) as Array<[string, { state: Record<string, unknown> }]>) {
+      await stores.resourceState.set("user", userKey, key, { ...entry.state, frozenPlan: true }, "any");
+    }
+    expect(Object.keys(records).length).toBeGreaterThan(0);
+  };
+  return { act, row, until, approval, waiting, answer, start, ran, stub, handed, freezePlan, dispose: () => state.dispose() };
 }
 
 const decisions = (h: ReturnType<typeof host>) => h.stub.toolCalls.map((call) => `${call.run}:${call.decision}`);
@@ -218,6 +228,27 @@ describe("a plan run that writes and then asks to use a tool", () => {
       expect(h.waiting(ended), JSON.stringify(ended)).toBe(false);
       expect(ended.feedback ?? ended.error).toMatch(/plan run wrote .*notes\.md/);
       expect(h.ran("marker")).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+});
+
+// FIX-2878. A run frozen as a plan run keeps that setting for its life; a deployment that turns its
+// harness to full access must not let an approval's resume run a full-access turn for it.
+describe("a run frozen as a plan run whose harness is no longer read-only", () => {
+  it("refuses the turn an approval resumes, by name, and the call never runs", async () => {
+    const h = host({ calls: [marker("marker")] });
+    try {
+      await h.start();
+      await h.until(h.waiting, "the approval");
+      // The run's record froze plan, as a plan harness's first claim does; this host's harness is now full access.
+      await h.freezePlan();
+      expect((await h.answer("approve")).status).toBe(202);
+      const ended = await h.until((t) => !h.waiting(t) && t.status !== "in_progress", "the resumed turn to be refused");
+      expect(ended.feedback ?? ended.error).toMatch(/plan_unsupported: /);
+      expect(h.ran("marker")).toBe(false);
+      expect(h.stub.runs).toHaveLength(1);
     } finally {
       await h.dispose();
     }

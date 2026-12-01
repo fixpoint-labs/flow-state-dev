@@ -203,6 +203,8 @@ const talkStateSchema = z.object({
   // FIX-2878: a plan harness's talk is checked against what its run recorded.
   baseCommit: z.string().nullable().default(null),
   planBaseline: runRecordStateSchema.shape.planBaseline,
+  /** The run's record froze `plan: true`: a plan run, whatever its harness's level is now. */
+  frozenPlan: z.boolean().default(false),
 });
 
 // FIX-2160.
@@ -267,7 +269,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
    * own error, kept beside the violation.
    */
   const talkWrote = async (state: z.infer<typeof talkStateSchema> | undefined, harnessSaid: string | undefined): Promise<Error | undefined> => {
-    if (options.harnessAccess !== "read-only" || state?.cwd == null || state.branch == null) return undefined;
+    if ((options.harnessAccess !== "read-only" && state?.frozenPlan !== true) || state?.cwd == null || state.branch == null) return undefined;
     const wrote =
       state.planBaseline == null
         ? "has no baseline for its checkout, so what earlier turns wrote there can't be told apart"
@@ -291,6 +293,13 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       if (!isTerminalStatus(row.status)) throw new SessionDoorRefused("task-running");
       const record = await readSessionRunRecord(ctx, board, row);
       if (record?.sessionId == null || record.workspacePath == null) throw new SessionDoorRefused("cannot-continue");
+      // FIX-2878: a run frozen as a plan run gets no talk on a harness that is no longer a plan harness, as its claim would refuse it.
+      if (record.frozenPlan === true && options.harnessAccess !== "read-only") {
+        throw new Error(
+          `plan_unsupported: this task ran as a plan run, and its harness isn't a plan harness any more, so a talk turn could write. ` +
+            `File a new task for a plan harness, or ask the user. Nothing ran.`,
+        );
+      }
       // The checkout is held for the talk, as for any run, so a follow-up
       // claimed meanwhile waits rather than resume the same session beside it.
       const lease = await acquireCheckout(record.workspacePath, `talk:${row.id}:${ctx.request.identity.id}`, ownership, Date.now, ctx.signal);
@@ -302,6 +311,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
         model: record.frozenModel ?? null,
         baseCommit: record.baseCommit ?? null,
         planBaseline: record.planBaseline ?? null,
+        frozenPlan: record.frozenPlan === true,
         taskId: row.id,
         lockPath: lease.lockPath,
         leaseToken: lease.token,

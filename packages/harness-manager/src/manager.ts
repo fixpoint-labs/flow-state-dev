@@ -5201,9 +5201,43 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (!watch.stopped) steerWatches.delete(requestId);
   };
 
+  // FIX-2878.
+  /**
+   * Whether this run is a plan run: its harness is a plan harness (its own
+   * level is `read-only`), or its record froze `plan: true`, which a later
+   * deploy of the same harness id at full access doesn't undo.
+   */
+  const isPlanRun = async (ctx: ManagerContext): Promise<boolean> => {
+    if (harnessAccess === "read-only") return true;
+    const state = managerState(ctx.sequencer?.state);
+    return state.topic != null && (await readRunRecord(ctx, state.topic))?.frozenPlan === true;
+  };
+
+  /**
+   * **Before every harness turn**, the first, a steer's and an approval's
+   * resume alike: a run frozen as a plan run never runs a turn on a harness
+   * that is no longer a plan harness. Refused by name, as the claim refuses
+   * `plan: true` on one (`plan_unsupported`).
+   */
+  const planHarnessGuard = handler({
+    name: `${name}-plan-guard`,
+    inputSchema: z.unknown(),
+    outputSchema: z.void(),
+    sequencerStateSchema: managerStateSchema,
+    uses: [managerCapability],
+    execute: async (_input, ctx) => {
+      if (harnessAccess === "read-only" || !(await isPlanRun(ctx))) return;
+      throw new HarnessAttemptFailed(
+        `plan_unsupported: this task runs as a plan run, and harness "${harnessLabel ?? "of this run"}" isn't a plan harness any more, so its run could write. ` +
+          `File it again for a plan harness, or ask the user. Nothing ran.`,
+      );
+    },
+  });
+
   // The harness step, with what a steer's stop does to it: a step stopped for
   // a steer ends with a marker, not an error, so the request goes on.
   const harnessStep = sequencer({ name: `${name}-harness-step`, inputSchema: z.object({ prompt: z.string() }).passthrough() })
+    .tap(planHarnessGuard)
     .step(harnessBlock, {
       // The cancellable-under-a-deadline obligation, met by a primitive core
       // already has: this composes into the block's own signal, which the SDK
@@ -5247,7 +5281,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             // stop's own words. Not the harness's error, whose cause is the
             // abort: such a run was stopped by no one, and must not read as a stop.
             const fired = harnessStops.takeFired(ctx.request.identity.id);
-            if (watch?.stopped !== true) {
+            // The guard's refusal ran no turn: nothing of the run's to check.
+            const refusedBeforeTurn = error instanceof HarnessAttemptFailed && error.message.startsWith("plan_unsupported:");
+            if (watch?.stopped !== true && !refusedBeforeTurn) {
               // FIX-2878: a plan turn that wrote and then threw is named, its own error kept beside it.
               const reported = fired?.message ?? (error instanceof Error ? error.message : String(error));
               const failed = await planWriteFailure(ctx as ManagerContext, reported);
@@ -5434,7 +5470,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * returned ({@link planTurnCheck}) and before a turn that threw rethrows.
    */
   const planWriteFailure = async (ctx: ManagerContext, harnessSaid: string | undefined): Promise<HarnessAttemptFailed | undefined> => {
-    if (harnessAccess !== "read-only") return undefined;
+    if (!(await isPlanRun(ctx))) return undefined;
     const state = managerState(ctx.sequencer?.state);
     if (state.filesOnly === true || state.branch == null) return undefined;
     const wrote =
