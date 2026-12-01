@@ -146,7 +146,8 @@ describe("a finished coding task's result", () => {
 describe("a finished task's popup shows its result once, first", () => {
   // The run's last message is the answer the board stored: the Result on top shows it, so the steps leave it out.
   // Which message is left out is read by position in the task's own items, never by matching its text.
-  const PLAN = "## Plan: keeping PR state from going stale\n\nPoll the pull requests every minute.";
+  // Long enough that a cut copy is still read as this answer: a short answer must equal the message.
+  const PLAN = "## Plan: keeping PR state from going stale\n\nPoll the pull requests every minute, and mark a pull request stale after an hour.";
   const ran = (finalText: string) => [
     { id: "m1", type: "message", role: "assistant", status: "completed", requestId: "q_run", content: [{ type: "output_text", text: "Looking at the PR tab first." }] },
     { id: "m2", type: "message", role: "assistant", status: "completed", requestId: "q_run", content: [{ type: "output_text", text: finalText }] },
@@ -167,7 +168,7 @@ describe("a finished task's popup shows its result once, first", () => {
     const popup = openRun(PLAN);
     const step = await within(popup).findByText("Looking at the PR tab first.");
     const result = await within(popup).findByRole("region", { name: "Result" });
-    expect(count(popup, "Poll the pull requests every minute.")).toBe(1);
+    expect(count(popup, "Poll the pull requests every minute,")).toBe(1);
     expect(result.compareDocumentPosition(step) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

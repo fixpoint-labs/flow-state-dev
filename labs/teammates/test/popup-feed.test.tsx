@@ -131,6 +131,9 @@ describe("a task's rounds", () => {
     const own = [said("y1", "q_d", "Done, see the summary.")] as unknown as OutputItem[];
     expect(taskRounds(own, "result", "## Summary\nThree pull requests are ready.").items.map((i) => i.id)).toEqual(["y1"]);
     expect(taskRounds(own, "result", "Done, see the summary.").items).toEqual([]);
+    // A short answer that only starts the message is not the message: the rest would vanish.
+    const longer = [said("y2", "q_d", "Done. I couldn't run the migration tests, so they still need a run.")] as unknown as OutputItem[];
+    expect(taskRounds(longer, "result", "Done.").items.map((i) => i.id)).toEqual(["y2"]);
   });
 });
 
