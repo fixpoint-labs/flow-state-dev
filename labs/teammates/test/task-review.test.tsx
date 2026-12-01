@@ -14,7 +14,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { runReport, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CompactReport, landHint, ReviewBody, ReviewFooter, verdictOf } from "../src/components/TaskReview";
+import { CompactReport, landHint, ReviewBody, ReviewFooter, reviewChoices, verdictOf } from "../src/components/TaskReview";
 import type { ReviewAnswer } from "../src/components/flow-state/review-hold";
 
 afterEach(cleanup);
@@ -318,6 +318,32 @@ describe("the review's foot, state by state", () => {
     const foot = screen.getByRole("region", { name: "Your review" });
     expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
     expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("No changes.");
+  });
+});
+
+// FIX-3027. The popup's foot and the conversation's card read this one rule, so they can't disagree on whether Done leads.
+describe("what a review offers", () => {
+  it("leads with Done only when there is no way to land", () => {
+    expect(reviewChoices(review({ lands: [] }))).toMatchObject({ ordered: [], primary: null, doneLeads: true });
+    expect(reviewChoices(undefined)).toMatchObject({ primary: null, doneLeads: true, open: 0 });
+  });
+
+  it("keeps the push in front when the work is on a pull request an earlier accept landed on, even with nothing new on it", () => {
+    // The server offers the push for a task's own pull request whatever its tip; the card used to read the tip alone and show Done.
+    const pr = { number: 5809, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5809" };
+    const choices = reviewChoices(review({ lands: ["pull-request"], openPullRequest: pr, openPullRequestTip: "pushed" }));
+    expect(choices).toMatchObject({ primary: "pull-request", doneLeads: false });
+  });
+
+  it("puts a failed landing first, as Retry, even when nothing else is offered", () => {
+    const choices = reviewChoices(review({ lands: ["merge"], landFailed: { land: "pull-request", message: "push rejected" } }));
+    expect(choices.ordered).toEqual(["pull-request", "merge"]);
+    expect(reviewChoices(review({ lands: [], landFailed: { land: "merge", message: "conflict" } }))).toMatchObject({ primary: "merge", doneLeads: false });
+  });
+
+  it("counts the checks still failed or not done", () => {
+    // ANSWER has one not-done check; the harness's pnpm test passed.
+    expect(reviewChoices(review()).open).toBe(1);
   });
 });
 
