@@ -265,6 +265,9 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     fireEvent.change(box, { target: { value: "Keep the old wording." } });
     fireEvent.click(within(popup).getByRole("button", { name: "Request check" }));
     expect(box.value).toBe("Keep the old wording.\nDo this check: visual check (not opened in a browser)");
+    // Asked once is enough: a second click adds nothing.
+    fireEvent.click(within(popup).getByRole("button", { name: "Request check" }));
+    expect(box.value).toBe("Keep the old wording.\nDo this check: visual check (not opened in a browser)");
     // The chip for that check has done its job: it is gone.
     expect(within(review).queryByRole("group", { name: "Suggested changes" })).toBeNull();
   });

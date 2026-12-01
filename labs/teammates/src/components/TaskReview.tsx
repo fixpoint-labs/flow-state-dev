@@ -146,8 +146,8 @@ const checkRequest = (line: ReportCheckLine) => {
   return line.state === "failed" ? `Fix the failing check: ${words}` : `Do this check: ${words}`;
 };
 
-/** A request added to the compose box: on its own line under what is there, or alone in an empty box. Chips and the body's Request fix both add this way. */
-export const appendRequest = (words: string, request: string) => (words.trim() === "" ? request : `${words.trimEnd()}\n${request}`);
+/** A request added to the compose box, once: on its own line under what is there, or alone in an empty box. Chips and the body's Request fix both add this way. */
+export const appendRequest = (words: string, request: string) => (words.includes(request) ? words : words.trim() === "" ? request : `${words.trimEnd()}\n${request}`);
 
 /**
  * A run's report in a card, compact: the registry's `RunReportView` over the `report` harness-manager read
