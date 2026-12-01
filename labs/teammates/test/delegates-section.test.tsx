@@ -51,7 +51,7 @@ describe("the sidebar Delegates section", () => {
     renderApp();
     await waitFor(() => expect(section()).toBeTruthy());
     fireEvent.click(toggle());
-    expect(window.localStorage.getItem("teammates.delegatesOpen")).toBe("collapsed");
+    expect(JSON.parse(window.localStorage.getItem("teammates.sidebarSections") ?? "{}")).toEqual({ delegates: false });
     cleanup();
     renderApp();
     await waitFor(() => expect(section()).toBeTruthy());

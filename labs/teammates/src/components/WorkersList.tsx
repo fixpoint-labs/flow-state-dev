@@ -17,7 +17,7 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "./flow-state/connection-banner";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
-import { DelegatesSection } from "./DelegatesSection";
+import { SidebarSections } from "./SidebarSections";
 import { drawsLine } from "./lines";
 
 /** The lines that count toward unread: every line the lab draws but your own. */
@@ -37,7 +37,8 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * teammates with something for you, and *Notify me*, in the foot, adds a
  * desktop notification while the tab is in the background.
  *
- * `collapsed` draws it as a rail: each teammate's icon with its badges, the
+ * Collapsible sections (`SidebarSections`) sit above the roster while the
+ * sidebar is open. `collapsed` draws it as a rail: each teammate's icon with its badges, the
  * hire button, and the toggle that opens it again. The rows stay mounted, so
  * the tab's title and the notifications keep counting. With `overlay` it
  * opens over the conversation instead of taking its width.
@@ -167,7 +168,7 @@ export function WorkersList({
           )}
         </div>
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
-          {collapsed ? null : <DelegatesSection delegates={delegates} />}
+          {collapsed ? null : <SidebarSections delegates={delegates} />}
           {/* One list in both widths, so each teammate's entry keeps its place; folded, they stay mounted and the tab's title and the notifications keep counting. */}
           {list}
         </div>
