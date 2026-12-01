@@ -1,49 +1,41 @@
-// FIX-2286; FIX-2623.
+// FIX-2286; FIX-2623; FIX-2946.
 /**
- * The tasks a coordinator conversation filed, through the conversation's own
- * task-list view: its board, and nobody else's. Each conversation keeps its
- * own board, so the view runs on the conversation's session. A view stores
- * nothing, so a panel watching it stores no request per look. Its answer is
- * the board's rows, keyed and typed by the view, and it names the topics a
- * change to them publishes on, so a panel names none.
+ * The tasks a coordinator conversation filed: its board, and nobody else's,
+ * through workforce's conversation board view. The view runs at user scope
+ * and names the conversation in its input, so the board is read across the
+ * user's sessions, narrowed to that one in the store's query, never on the
+ * conversation's own session and with no need of the flow it runs on. A view
+ * stores nothing, so a panel watching it stores no request per look. Its
+ * answer is the board's rows, keyed and typed by the view, and it names the
+ * topics a change to them publishes on, so a panel names none.
  */
-import { useMemo } from "react";
-import type { Client, ViewRef, ViewValueOf } from "@flow-state-dev/client";
+import type { Client, ViewValueOf } from "@flow-state-dev/client";
 import { useView } from "@flow-state-dev/react";
 import { pullRequestWait, readSessionPullRequests } from "@flow-state-dev/harness-manager/browser";
-import { taskListViewRef, type TaskListView } from "@flow-state-dev/orchestration/inbox";
+import { conversationBoardViewRef } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
-
-/** A conversation's board, by the id every conversation's board goes by (`<sessionId>.tasks`). */
-const CONVERSATION_BOARD_COLLECTION = "tasks";
 
 /**
  * The name of the conversation board's `listTasks` action, by the task tools'
- * naming rule (the board's id is `tasks`). The board's view has the same name.
+ * naming rule (the board's id is `tasks`).
  * A Lab test acts on the board by this constant, so a rename can't slip past.
  */
 export const LIST_TASKS_ACTION = "listTasks_tasks";
 
-/** The conversation board's task list on flow `flow`, as a view: watch it on the conversation's session. */
-function conversationBoardView(flow: string): ViewRef<TaskListView> {
-  return taskListViewRef(flow, CONVERSATION_BOARD_COLLECTION);
-}
-
-/** One task, as the conversation board's view answers it. */
-export type ConversationTask = ViewValueOf<ViewRef<TaskListView>>[number];
+/** One task, as the conversation board view answers it. */
+export type ConversationTask = ViewValueOf<typeof conversationBoardViewRef>[number];
 
 /**
- * Watch the tasks of the coordinator conversation `sessionId` on `flow`, or
- * nothing while either is `null`. The view's answer names its topics, so a
- * task filed, moved or settled in any session, on any process, reaches it.
+ * Watch the tasks of the coordinator conversation `sessionId`, or nothing
+ * while it is `null`. The view's answer names its topics, so a task filed,
+ * moved or settled in any session, on any process, reaches it.
  * Where push can miss a change, the view's own timer reads it again. Every
  * panel watching one conversation shares one read.
  */
-export function useConversationTasks(flow: string | null, sessionId: string | null): { tasks: ConversationTask[] | undefined; stale: boolean } {
+export function useConversationTasks(sessionId: string | null): { tasks: ConversationTask[] | undefined; stale: boolean } {
   const { client } = useLab();
-  // A hook always takes a ref. With no flow, `enabled` is false and this placeholder is never read.
-  const ref = useMemo(() => conversationBoardView(flow ?? "-"), [flow]);
-  const { value, stale } = useView(ref, {}, { client, enabled: flow !== null && sessionId !== null, ...(sessionId !== null ? { sessionId } : {}) });
+  // With no conversation, `enabled` is false and this placeholder input is never read.
+  const { value, stale } = useView(conversationBoardViewRef, { sessionId: sessionId ?? "-" }, { client, enabled: sessionId !== null });
   return { tasks: value, stale };
 }
 

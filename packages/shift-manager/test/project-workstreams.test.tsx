@@ -471,14 +471,14 @@ describe("a project view (V8: BR-12, BR-18)", () => {
     ]);
     expect(rowReads).toEqual([]);
 
-    // The Board: one lane per workstream of hers, each read from its own session; Bob's is never read.
+    // The Board: one lane per workstream of hers, each read naming its own session; Bob's is never read.
     const boardFrom = seen.length;
     act(() => fireEvent.click(screen.getByRole("tab", { name: /board/i })));
     const lanes = await screen.findAllByTestId("project-lane");
     expect(lanes.map((lane) => lane.getAttribute("data-session-id"))).toEqual([own.sessionId]);
-    await eventually(async () => (seen.slice(boardFrom).some((r) => r.path.includes("/views/listTasks_tasks")) ? true : undefined), "a task view call");
-    const taskReads = seen.slice(boardFrom).filter((r) => r.path.includes("/views/listTasks_tasks"));
-    expect(taskReads.every((r) => r.path.includes(own.sessionId!))).toBe(true);
+    await eventually(async () => (seen.slice(boardFrom).some((r) => r.path.includes("/views/conversationBoard")) ? true : undefined), "a task view call");
+    const taskReads = seen.slice(boardFrom).filter((r) => r.path.includes("/views/conversationBoard"));
+    expect(taskReads.every((r) => r.body.includes(own.sessionId!))).toBe(true);
     // The board's view, never the action: a poll stores no request (FIX-2286, FIX-2623).
     expect(seen.some((r) => r.path.includes("/actions/listTasks_tasks"))).toBe(false);
     expect(seen.some((r) => r.path.includes(his.sessionId!) || r.body.includes(his.sessionId!))).toBe(false);

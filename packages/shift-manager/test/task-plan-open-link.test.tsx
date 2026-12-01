@@ -5,10 +5,16 @@
  * Jump to went there, a row in the conversation did not.
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { SessionScope, TaskBoardMeta } from "../src/components/TaskBoardMeta";
 import { SessionItemsProvider } from "../src/components/flow-state/session-items-context";
+
+// The Lab's client, whose board read never answers: a card draws the feed's record of its task.
+vi.mock("../src/lib/lab-data", () => {
+  const lab = { client: { userId: "alice", view: () => new Promise(() => {}), subscribe: () => ({ close: () => {} }) } };
+  return { useLab: () => lab };
+});
 
 afterEach(cleanup);
 

@@ -32,24 +32,13 @@ const BoardContext = createContext<Board>({});
  * session's, not one read from the item: every conversation's board shares
  * one `collectionId`, which names no board.
  */
-export function SessionScope({
-  sessionId,
-  flow,
-  items,
-  children,
-}: {
-  sessionId: string;
-  /** The flow the session runs on, which answers its `listTasks`. Absent, the cards draw the feed's record. */
-  flow?: string | null;
-  items: OutputItem[];
-  children: ReactNode;
-}) {
+export function SessionScope({ sessionId, items, children }: { sessionId: string; items: OutputItem[]; children: ReactNode }) {
   const boardRef = conversationBoardRef(sessionId);
   const filed = useMemo(() => items.some(isConversationTaskChange), [items]);
   const scoped = <SessionItemsProvider value={items}>{children}</SessionItemsProvider>;
-  if (flow == null || !filed) return <BoardContext.Provider value={{ boardRef }}>{scoped}</BoardContext.Provider>;
+  if (!filed) return <BoardContext.Provider value={{ boardRef }}>{scoped}</BoardContext.Provider>;
   return (
-    <LiveBoard flow={flow} sessionId={sessionId} boardRef={boardRef}>
+    <LiveBoard sessionId={sessionId} boardRef={boardRef}>
       {scoped}
     </LiveBoard>
   );
@@ -64,14 +53,14 @@ function isConversationTaskChange(item: OutputItem): boolean {
 }
 
 /**
- * Watches the conversation's task-list view (`useConversationTasks`): current
+ * Watches the conversation board view (`useConversationTasks`): current
  * on each board change, with the view's own timer where push can miss one. A
  * failed read leaves the last answer, or the feed's record. The Inbox view
  * hears the same moves on its own (`inbox.ts`), so what it counts agrees with
  * the card.
  */
-function LiveBoard({ flow, sessionId, boardRef, children }: { flow: string; sessionId: string; boardRef: string; children: ReactNode }) {
-  const { tasks } = useConversationTasks(flow, sessionId);
+function LiveBoard({ sessionId, boardRef, children }: { sessionId: string; boardRef: string; children: ReactNode }) {
+  const { tasks } = useConversationTasks(sessionId);
   const read = useMemo(() => (tasks === undefined ? undefined : new Map(tasks.map((task) => [task.id, task]))), [tasks]);
   const board = useMemo(() => ({ boardRef, read }), [boardRef, read]);
   return <BoardContext.Provider value={board}>{children}</BoardContext.Provider>;
