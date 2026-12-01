@@ -78,13 +78,19 @@ describe("a message the worker sent", () => {
 
 describe("a message another worker sent", () => {
   it("lands under the sender's name, marked as a reply", () => {
-    drawLines(linesOf([received("c", "q1", { id: "msg_2", from: WRITER, text: "Nov 12", inReplyTo: "msg_1", budget: 3 })]), { nameOf: () => "writer" });
+    drawLines(linesOf([received("c", "q1", { id: "msg_2", from: WRITER, text: "Nov 12", budget: 3 })]), { nameOf: () => "writer" });
     const line = screen.getByRole("region", { name: "From writer" });
-    // Its header names the sender and says it is a reply.
+    // Its header names the sender; the message is under it.
     const header = line.querySelector("[data-part=label]")!;
     expect(header.textContent).toContain("writer");
-    expect(header.textContent).toContain("reply");
     expect(line.textContent).toContain("Nov 12");
+  });
+
+  it("a reply to one this worker sent is a quiet line saying who replied, the reply folded away", () => {
+    drawLines(linesOf([received("c", "q1", { id: "msg_2", from: WRITER, text: "Nov 12", inReplyTo: "msg_1", budget: 3 })]), { nameOf: () => "writer" });
+    const line = screen.getByRole("region", { name: "Reply from writer" });
+    expect(line.textContent).toContain("writer replied");
+    expect(line.textContent).not.toContain("Nov 12");
   });
 });
 

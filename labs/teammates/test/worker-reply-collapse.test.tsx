@@ -47,6 +47,16 @@ describe("another worker's reply", () => {
     expect(line.getAttribute("data-state")).toBe("closed");
   });
 
+  it("expands into the full Markdown, not the one-line preview's inline text", async () => {
+    const text = `${LONG}\n\n## Next steps\n\nShip it.`;
+    drawLines(linesOf([received("c", "q1", { id: "msg_3", from: WRITER, text })]), { nameOf: () => "Writer" });
+    const line = screen.getByRole("region", { name: "From Writer" });
+    fireEvent.click(await screen.findByRole("button", { name: "Show full message from Writer" }));
+    await waitFor(() => expect(line.getAttribute("data-state")).toBe("open"));
+    // The preview draws inline and unwraps a heading to its text: a heading in the body is the full Markdown.
+    await waitFor(() => expect(line.querySelector('[data-part="body"] h2')?.textContent).toBe("Next steps"));
+  });
+
   it("shows short replies fully with no expand control", async () => {
     drawLines(linesOf([received("c", "q1", { id: "msg_2", from: WRITER, text: "Nov 12" })]), { nameOf: () => "writer" });
     const line = screen.getByRole("region", { name: "From writer" });
@@ -131,5 +141,45 @@ describe("the assistant's own message", () => {
     expect(entry.textContent).toContain("Second finding");
     expect(screen.queryByRole("button", { name: /Show full/ })).toBeNull();
     expect(document.querySelector('[data-line="received"]')).toBeNull();
+  });
+});
+
+/** The line's unfolded body, or null while folded: Radix keeps a hidden, empty element for the trigger's `aria-controls`. */
+const shownBody = (line: Element) => line.querySelector<HTMLElement>('[data-part="body"]:not([hidden])');
+
+describe("a reply to a message this teammate sent", () => {
+  // The teammate that asked sums the reply up in its own words, so the reply itself is a quiet line that unfolds.
+  const REPLY = "**Short answer:** the rename is branding only.\n\n## What changed\n\nThe app's name. The SDK and env vars did not.";
+  const draw = () => {
+    drawLines(linesOf([received("c", "q1", { id: "a:msg_9", from: WRITER, text: REPLY, inReplyTo: "msg_9" })]), { nameOf: () => "Writer" });
+    return screen.getByRole("region", { name: "Reply from Writer" });
+  };
+
+  it("is one quiet line while folded: who replied and when, none of the reply's text", () => {
+    const line = draw();
+    expect(line.getAttribute("data-state")).toBe("closed");
+    expect(line.textContent).toContain("Writer replied");
+    expect(line.textContent).not.toContain("Short answer");
+    expect(line.querySelector('[data-part="preview"]')).toBeNull();
+    expect(shownBody(line)).toBeNull();
+  });
+
+  it("points its toggle at the element that unfolds", async () => {
+    const line = draw();
+    const toggle = screen.getByRole("button", { name: "Show Writer's reply" });
+    fireEvent.click(toggle);
+    const body = await waitFor(() => shownBody(line)!);
+    expect(toggle.getAttribute("aria-controls")).toBe(body.id);
+  });
+
+  it("unfolds to the whole reply as Markdown from anywhere on the line, and folds again", async () => {
+    const line = draw();
+    const toggle = screen.getByRole("button", { name: "Show Writer's reply" });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(line.getAttribute("data-state")).toBe("open"));
+    await waitFor(() => expect(shownBody(line)?.querySelector("h2")?.textContent).toBe("What changed"));
+    fireEvent.click(screen.getByRole("button", { name: "Hide Writer's reply" }));
+    await waitFor(() => expect(line.getAttribute("data-state")).toBe("closed"));
+    expect(shownBody(line)).toBeNull();
   });
 });
