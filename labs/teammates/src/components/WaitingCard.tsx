@@ -18,12 +18,12 @@
 import { useState, type ReactNode } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
+import { latestReviewStop, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useSessionFeed } from "@flow-state-dev/react";
 import { useAppClient, useTaskActions } from "../app";
 import { REVIEW_HEADLINE } from "../lib/task";
-import { latestReview, ownItems } from "../lib/task-rounds";
+import { ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { RunChanges } from "./flow-state/run-changes";
@@ -134,7 +134,7 @@ function NeedsYouReview({
   const { client } = useAppClient();
   const stops = useSessionFeed(task.run?.sessionId ?? null, { client, itemTypes: REVIEW_STOPS });
   const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
-  const review = latestReview(ownItems((stops?.items ?? []) as readonly OutputItem[], requests));
+  const review = latestReviewStop(ownItems((stops?.items ?? []) as readonly OutputItem[], requests))?.review ?? undefined;
   return (
     <>
       <div data-hold-ask className="flex flex-col gap-2">
