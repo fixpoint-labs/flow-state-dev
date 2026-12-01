@@ -2,13 +2,14 @@
  * A coding task's review, as its popup draws it while the run waits on you:
  * the judge's verdict on top, then what changed, each check, what is worth
  * knowing beyond the change, the files and the original request; and, at the
- * popup's foot, one compose box with **Request changes**, **Merge locally**
- * and **Open pull request** (its menu accepts without landing). A branch
- * with a pull request already open from it offers **Push to PR #N** and a
- * **View PR #N** link instead: its work goes there, never onto a second one.
- * When that pull request already holds the work (the run pushed it), or has
- * commits the branch lacks, the review offers no way to land: the foot says
- * so, links it, and **Accept** completes the task.
+ * popup's foot, one compose box with **Request changes**, each way to land
+ * the server offers (**Open pull request**, **Merge locally**) and **Done**,
+ * always in view. A branch with a pull request already open from it offers
+ * **Push to PR #N** and a **View PR #N** link instead: its work goes there,
+ * never onto a second one. When that pull request already holds the work (the
+ * run pushed it), or has commits the branch lacks, the review offers no way to
+ * land: the foot says so, links it, and **Done** leads. Done on a task with a
+ * pull request waits for it to merge; **Close task now** completes it at once.
  *
  * What changed, the run's own checks and its notes come from the run's
  * report, read with harness-manager's `runReport`; an answer without the
@@ -21,7 +22,7 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RUN_REPORT_HEADINGS, runReport, type ReviewDetail, type RunReport, type RunReportCheckStatus } from "@flow-state-dev/harness-manager/browser";
-import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, InfoIcon, MinusIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckIcon, ChevronRightIcon, InfoIcon, MinusIcon, XIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
@@ -505,34 +506,52 @@ const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullReques
       : landLabel(land, review?.openPullRequest);
 
 /** What the primary button does, in a line under the buttons. Exported for its test. */
-export function landHint(land: ReviewLand | null, review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip">, open: number): string {
+export function landHint(
+  land: ReviewLand | null,
+  review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip" | "pullRequest" | "commits" | "awaitsPullRequests" | "pullRequests">,
+  open: number,
+): string {
   const branch = review.branch === null ? "the run's branch" : shortBranch(review.branch);
   const onto = review.openPullRequest ?? null;
+  const on = review.pullRequest ?? null;
   // The server offers no push onto a pull request that already holds the work, or has commits the branch lacks.
   const tip = land === null && onto !== null ? (review.openPullRequestTip ?? null) : null;
+  // What Done does beside a pull request: the server says whether it waits on it.
+  const doneThen = review.awaitsPullRequests === true ? "Done keeps the task open until it merges." : "Done completes the task.";
+  // The task's own pull request, when none is the branch's: the server waits on every one the task has.
+  const taskPr = on ?? (review.awaitsPullRequests === true ? (review.pullRequests?.at(-1) ?? null) : null);
   const said =
-    tip === "pushed"
-      ? `The work is already on PR #${onto!.number}; nothing is left to push. Accept completes the task, and the PR is where it lands.`
-      : tip === "diverged"
-        ? `PR #${onto!.number} has commits ${branch} doesn't, so nothing is pushed to it. Request changes to reconcile them, or Accept to complete the task without landing.`
-        : land === "pull-request"
-      ? onto !== null
-        ? `Pushes ${branch} to PR #${onto.number}, already open from it; no second PR is opened.`
-        : `Opens a PR from ${branch}, with the goal, commits, checks and the judge's verdict as its description.`
-      : land === "merge"
-        ? `Merges ${branch} into your checkout.`
-        : "Completes the task; the branch stays as it is.";
+    land === null && on?.state === "merged"
+      ? `PR #${on.number} merged. Done completes the task.`
+      : land === null && review.commits === 0
+        ? "No changes. Done completes the task."
+        : tip === "pushed"
+          ? `Work is on PR #${onto!.number}; nothing is left to push. ${doneThen}`
+          : tip === "diverged"
+            ? `PR #${onto!.number} has commits ${branch} doesn't, so nothing is pushed to it. Request changes to reconcile them, or Done to leave the work where it is.`
+            : land === "pull-request"
+              ? onto !== null
+                ? `Pushes ${branch} to PR #${onto.number}, already open from it; no second PR is opened.`
+                : `Opens a PR from ${branch}, with the goal, commits, checks and the judge's verdict as its description.`
+              : land === "merge"
+                ? `Merges ${branch} into your checkout.`
+                : taskPr !== null && on?.state !== "closed"
+                  ? `Work is on PR #${taskPr.number}. ${doneThen}`
+                  : "Done completes the task; the branch stays as it is.";
   return open === 0 ? said : `${said} ${open} check${open === 1 ? " is" : "s are"} still open.`;
 }
 
 /**
- * The review's foot: the compose box and the answers. **Request changes**
- * sends the box's words back to the run; each way to land is an accept naming
- * it, carrying the words as its note (the coding session reads it if landing
- * fails); the primary button's menu accepts without landing. A failed landing
- * shows why, and its way comes first, as **Retry**. A hold whose review
- * can't be read (not a coding run's, or not read yet) gets the same foot with
- * its prompt above the box: Accept and Request changes, no ways to land.
+ * The review's foot, pinned below the popup's scrolling body: the compose box
+ * and the answers, every one in view. **Request changes** sends the box's
+ * words back to the run; each way to land the server offers (`lands`) is an
+ * accept naming it, carrying the words as its note (the coding session reads
+ * it if landing fails); **Done** accepts without landing, and leads when there
+ * is no way to land. Where the server says Done waits on the work's open pull
+ * request (`awaitsPullRequests`), **Close task now** completes it at once. A failed
+ * landing shows why, and its way comes first, as **Retry**. A hold whose
+ * review can't be read (not a coding run's, or not read yet) gets the same
+ * foot with its prompt above the box: Done and Request changes, no ways to land.
  */
 export function ReviewFooter({
   review,
@@ -555,17 +574,6 @@ export function ReviewFooter({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [menu, setMenu] = useState(false);
-  const acceptMenuRoot = useRef<HTMLDivElement>(null);
-  const acceptMenuButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const away = (event: PointerEvent) => {
-      if (!acceptMenuRoot.current?.contains(event.target as Node)) setMenu(false);
-    };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
-  }, [menu]);
   const [sent, setSent] = useState<string | null | undefined>(undefined);
   // A new hold on the board starts a fresh foot, but not while a verdict is still landing.
   const seenHold = useRef(holdId);
@@ -598,7 +606,6 @@ export function ReviewFooter({
   const send = async (reply: ReviewAnswer) => {
     if (pending) return;
     setPending(true);
-    setMenu(false);
     setError(null);
     try {
       await answer(reply);
@@ -615,6 +622,7 @@ export function ReviewFooter({
     if (note !== "") void send({ verdict: "revise", words: note });
   };
   const accept = (land?: ReviewLand) => void send({ verdict: "accepted", ...(land ? { land } : {}), ...(land && note !== "" ? { words: note } : {}) });
+  const close = () => void send({ verdict: "accepted", close: true });
   const ordered = orderedLands(review?.lands ?? [], failed);
   const primary = ordered[0] ?? null;
   const others = ordered.slice(1);
@@ -624,6 +632,13 @@ export function ReviewFooter({
   // The pull request the work is already on, with its state as read; else the one open from the branch.
   const on = review?.pullRequest ?? null;
   const linked = on ?? onto;
+  // Done waits on the task's pull requests until they merge or close; Close task now doesn't.
+  // Done waits on the PR only where the server says it does, and never on one that merged or closed.
+  // With no PR from the branch, it is the task's own (one the run opened on a branch it switched to, or an earlier run's).
+  const waitsOn = review?.awaitsPullRequests === true && on?.state !== "merged" && on?.state !== "closed" ? (linked ?? review?.pullRequests?.at(-1) ?? null) : null;
+  const done = linked === null && waitsOn === null && (review?.commits ?? 0) > 0 && ordered.length > 0 ? "Done (keep branch)" : "Done";
+  const primaryClass =
+    "h-9 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
   // A disabled secondary keeps its border, so it still reads as a button; only its words dim.
   const secondary = "h-9 rounded-md border border-border-strong px-3.5 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-ring";
   return (
@@ -668,55 +683,17 @@ export function ReviewFooter({
             {label(land)}
           </button>
         ))}
-        <div
-          ref={acceptMenuRoot}
-          className="relative flex"
-          onKeyDown={(event) => {
-            if (!menu) return;
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setMenu(false);
-              acceptMenuButton.current?.focus();
-            }
-          }}
-        >
-          <button
-            type="button"
-            data-land={primary ?? undefined}
-            disabled={pending}
-            onClick={() => accept(primary ?? undefined)}
-            className={cn("h-9 bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", primary === null ? "rounded-md" : "rounded-l-md")}
-          >
-            {primary === null ? "Accept" : label(primary)}
+        <button type="button" data-done disabled={pending} onClick={() => accept()} className={primary === null ? primaryClass : secondary}>
+          {done}
+        </button>
+        {primary === null ? null : (
+          <button type="button" data-land={primary} disabled={pending} onClick={() => accept(primary)} className={primaryClass}>
+            {label(primary)}
           </button>
-          {primary === null ? null : (
-            <>
-              <button
-                ref={acceptMenuButton}
-                type="button"
-                aria-label="More ways to accept"
-                aria-haspopup="menu"
-                aria-expanded={menu}
-                disabled={pending}
-                onClick={() => setMenu(!menu)}
-                className="flex h-9 w-8 items-center justify-center rounded-r-md border-l border-primary-foreground/25 bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <ChevronDownIcon aria-hidden className="size-3.5" />
-              </button>
-              {menu ? (
-                <div role="menu" className="absolute right-0 bottom-full z-10 mb-1.5 min-w-60 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
-                  <button type="button" role="menuitem" autoFocus onClick={() => accept()} className="flex w-full flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left text-sm font-medium hover:bg-accent">
-                    Accept without landing
-                    <span className="text-xs font-normal text-text-2">Completes the task; the branch stays as it is.</span>
-                  </button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </div>
+        )}
       </div>
       <p className="text-xs leading-relaxed text-text-3" data-land-hint>
-        {landHint(primary, review ?? { branch: null }, open)}
+        {landHint(primary, review ?? { branch: null, commits: null }, open)}
         {linked === null ? null : (
           <>
             {" "}
@@ -724,6 +701,20 @@ export function ReviewFooter({
               {on === null ? `View PR #${linked.number}` : `PR #${on.number}${on.state === null ? "" : ` · ${on.state}`}`}
               <ArrowUpRightIcon aria-hidden className="size-3" />
             </a>
+          </>
+        )}
+        {waitsOn === null ? null : (
+          <>
+            {" "}
+            <button
+              type="button"
+              disabled={pending}
+              onClick={close}
+              title={`Completes the task now, without waiting on PR #${waitsOn.number}. The PR stays as it is.`}
+              className="font-medium text-text-2 underline underline-offset-2 hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              Close task now
+            </button>
           </>
         )}
       </p>

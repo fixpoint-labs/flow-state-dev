@@ -17,6 +17,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
+import { ABANDON_CONFIRM } from "../src/components/Popups";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, stubServer, TestProvider, type Posted, POPUP_READ } from "./stub-server";
 
@@ -99,10 +100,11 @@ describe("a coding task's popup has its buttons", () => {
     expect(within(popup).queryByRole("group", { name: "Quick replies" })).toBeNull();
   });
 
-  it("while it runs: Cancel, and the Steer compose at the popup's foot; once cancelled: Retry and a Re-run on each other harness, never its own", async () => {
+  it("while it runs: Abandon task… in the header's menu, and the Steer compose at the popup's foot; once cancelled: Retry and a Re-run on each other harness, never its own", async () => {
     const server = onBoard([coding("t1", "cursor")]);
     const popup = await openTask(server);
-    await waitFor(() => expect(buttons(popup)).toEqual(["Cancel"]), { timeout: 2000 });
+    await within(popup).findByRole("button", { name: "More for this task" }, { timeout: 2000 });
+    expect(buttons(popup)).toEqual([]);
 
     // Steer: a compose at the foot, below the feed, not in the row at the top.
     const steer = within(popup).getByRole("region", { name: "Steer" });
@@ -114,11 +116,31 @@ describe("a coding task's popup has its buttons", () => {
     expect(server.posts.map(actionOf)).toContainEqual({ action: "updateTask_tasks", input: { id: "t1", message: "Keep the old wording." } });
     expect(server.posts.every((posted) => posted.path.startsWith(`/api/flows/agent/${encodeURIComponent(BOARD)}/actions/`))).toBe(true);
 
-    // Cancel asks once, then the row reads cancelled, and the buttons follow it.
-    fireEvent.click(within(popup).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(within(popup).getByRole("button", { name: "Yes" }));
+    // Esc closes the menu and its confirm, never the popup under them.
+    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
+    fireEvent.click(within(popup).getByRole("menuitem", { name: "Abandon task…" }));
+    fireEvent.keyDown(within(popup).getByRole("button", { name: "Keep it" }), { key: "Escape" });
+    expect(within(popup).queryByRole("dialog", { name: "Abandon task?" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: TASK })).toBe(popup);
+    expect(document.activeElement).toBe(within(popup).getByRole("button", { name: "More for this task" }));
+    // A press outside closes it; a blur alone (Safari doesn't focus a clicked button) doesn't.
+    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
+    fireEvent.blur(within(popup).getByRole("menuitem", { name: "Abandon task…" }), { relatedTarget: null });
+    expect(within(popup).getByRole("menu", { name: "Task" })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(within(popup).queryByRole("menu", { name: "Task" })).toBeNull();
+
+    // Abandon asks once, saying what it keeps and what goes with it; then the task reads cancelled, and the buttons follow it.
+    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
+    fireEvent.click(within(popup).getByRole("menuitem", { name: "Abandon task…" }));
+    expect(within(popup).getByRole("dialog", { name: "Abandon task?" }).querySelector("[data-abandon-confirm]")?.textContent).toContain(ABANDON_CONFIRM);
+    expect(ABANDON_CONFIRM).toMatch(/branch and any PR stay as they are.*Tasks waiting on it are cancelled too/);
+    fireEvent.click(within(popup).getByRole("button", { name: "Abandon task" }));
     await waitFor(() => expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("cancelled"));
     expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]);
+    // Retry and Re-run sit in the pinned foot, not the scrolling body; an ended task has no menu.
+    expect(popup.querySelector('[data-testid="task-action-row"]')!.closest("footer")).not.toBeNull();
+    expect(within(popup).queryByRole("button", { name: "More for this task" })).toBeNull();
     // An ended task can't be steered: the compose is gone.
     expect(within(popup).queryByRole("region", { name: "Steer" })).toBeNull();
   });
@@ -128,7 +150,7 @@ describe("a coding task's popup has its buttons", () => {
     window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}&task=t2`);
     render(<TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}><App /></TestProvider>);
     const popup = await screen.findByRole("dialog", { name: "Coding task: Bump the version" }, POPUP_READ);
-    await waitFor(() => expect(buttons(popup)).toEqual(["Cancel"]), { timeout: 2000 });
+    await within(popup).findByLabelText("Steer this task", undefined, { timeout: 2000 });
     fireEvent.change(within(popup).getByLabelText("Steer this task"), { target: { value: "Meant for Codex." } });
 
     // The conversation's other task opens in the same popup, which keeps no draft of the first.
