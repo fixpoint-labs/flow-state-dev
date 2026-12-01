@@ -10,9 +10,9 @@
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
  * conversation (a popup) the lines draw with no action.
  */
-import { ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, MinusIcon, XIcon } from "lucide-react";
 import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
-import type { DataItem, FileContent, MessageItem, SuspensionItem } from "@flow-state-dev/core/items";
+import type { DataItem, FileContent, MessageItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { ItemsRenderer, useFlowContext, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
@@ -399,7 +399,146 @@ function TaskLine({ item }: { item: DataItem }) {
  */
 function CurrentApprovalLine({ item, line }: { item: SuspensionItem; line?: ItemLine }) {
   const approval = suspendForUserKindOf(item) === "approval";
+  const resolution = line?.kind === "suspension" ? line.resolution : undefined;
+  if (approval && resolution !== undefined) return <AnsweredApprovalLine item={item} resolution={resolution} />;
   return <ApprovalLine item={approval && item.reason !== "user_approval" ? { ...item, reason: "user_approval" } : item} {...(line === undefined ? {} : { line })} />;
+}
+
+/**
+ * The conversation's tool calls, for a line that names one: an answered
+ * approval reads the call it held from here. The conversation provides its
+ * lines' calls; without it a line finds none.
+ */
+const ToolCallsContext = createContext<readonly ToolOutputItem[]>([]);
+
+/** Provides `lines`' tool calls to the lines drawn under it. */
+export function ToolCallsOf({ lines, children }: { lines: readonly ItemLine[]; children: ReactNode }) {
+  const calls = useMemo(
+    () => lines.flatMap((line) => (line.kind === "steps" ? line.items.filter((item): item is ToolOutputItem => item.type === "tool_output") : [])),
+    [lines],
+  );
+  return <ToolCallsContext.Provider value={calls}>{children}</ToolCallsContext.Provider>;
+}
+
+/**
+ * The call a stop holds, named in its block instance id as the engine writes
+ * it (`tool[<name>][<step>:<callId>]`, escaped): the last record of that
+ * call, the one that ran once answered.
+ */
+function heldCall(item: SuspensionItem, calls: readonly ToolOutputItem[]): ToolOutputItem | undefined {
+  const match = [...(item.blockInstanceId ?? "").matchAll(/tool\[[^\]]*\]\[([^\]]*)\]/g)].at(-1);
+  if (match === undefined) return undefined;
+  let held: string;
+  try {
+    held = decodeURIComponent(match[1]!);
+  } catch {
+    return undefined;
+  }
+  return [...calls].reverse().find((c) => held === c.toolCall.callId || held.endsWith(`:${c.toolCall.callId}`));
+}
+
+/** A call's arguments, or none when they don't parse. */
+function argumentsOf(call: ToolOutputItem): Record<string, unknown> {
+  try {
+    const args = JSON.parse(call.toolCall.arguments || "{}") as unknown;
+    return args !== null && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** `instructions` → "Instructions", `allowedTools` → "Allowed tools". */
+const labelOf = (key: string) => {
+  const words = key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** An argument's entries as labelled values, an object's own entries one level in: `settings.tools` reads "Tools". */
+function detailsOf(args: Record<string, unknown>): { label: string; value: unknown }[] {
+  return Object.entries(args).flatMap(([key, value]) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? Object.entries(value as Record<string, unknown>).map(([inner, v]) => ({ label: labelOf(inner), value: v }))
+      : [{ label: labelOf(key), value }],
+  );
+}
+
+/** One value: text as Markdown, a list of words comma-joined, anything else as JSON. */
+function DetailValue({ value }: { value: unknown }) {
+  if (typeof value === "string") return <MarkdownText compact text={value} />;
+  if (Array.isArray(value) && value.every((v) => typeof v === "string")) return <span className="font-mono text-xs">{value.join(", ")}</span>;
+  if (typeof value === "number" || typeof value === "boolean") return <span>{String(value)}</span>;
+  return <pre className="overflow-x-auto font-mono text-xs whitespace-pre-wrap">{JSON.stringify(value, null, 2)}</pre>;
+}
+
+const ANSWERED: Partial<Record<string, { said: string; verb: string; Icon: typeof CheckIcon; tone: string }>> = {
+  approved: { said: "You approved", verb: "approved", Icon: CheckIcon, tone: "text-success" },
+  rejected: { said: "You rejected", verb: "rejected", Icon: XIcon, tone: "text-destructive" },
+};
+
+/**
+ * An approval you answered, as one quiet line: how you answered and what
+ * was asked. It unfolds to what the answer let through: the call it held
+ * (its tool, then each argument) when the conversation has it, else the
+ * stop's own details.
+ */
+function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; resolution: string }) {
+  const { who } = useLineContext();
+  const calls = useContext(ToolCallsContext);
+  const [open, setOpen] = useState(false);
+  const answer = ANSWERED[resolution] ?? { said: "Answered", verb: "answered", Icon: MinusIcon, tone: "text-text-3" };
+  const call = heldCall(item, calls);
+  const { approveOptions: _options, ...data } = (item.data ?? {}) as Record<string, unknown>;
+  const details = call !== undefined ? detailsOf(argumentsOf(call)) : detailsOf(data);
+  const opens = call !== undefined || details.length > 0;
+  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
+  const label = (
+    <>
+      <answer.Icon aria-hidden className={cn("size-3.5 shrink-0", answer.tone)} />
+      <span className="shrink-0 font-medium text-foreground">{answer.said}</span>
+      {item.message ? <span className="min-w-0 truncate text-text-3">{item.message}</span> : null}
+      <span className="flex-1" />
+    </>
+  );
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section
+        aria-label={`${who ?? "The agent"} asks`}
+        data-line="approval"
+        data-resolution={resolution}
+        className="w-full overflow-hidden rounded-lg border border-dashed border-border"
+      >
+        {opens ? (
+          <CollapsibleTrigger
+            aria-label={open ? `Hide what you ${answer.verb}` : `Show what you ${answer.verb}`}
+            className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}
+          >
+            {label}
+            <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform", open && "rotate-90")} />
+          </CollapsibleTrigger>
+        ) : (
+          <div className={strip}>{label}</div>
+        )}
+        {open ? (
+          <dl data-part="body" className="flex flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
+            {call === undefined ? null : (
+              <div>
+                <dt className="text-xs text-text-3">Tool</dt>
+                <dd className="font-mono text-xs">{call.toolCall.name}</dd>
+              </div>
+            )}
+            {details.map(({ label: name, value }) => (
+              <div key={name}>
+                <dt className="text-xs text-text-3">{name}</dt>
+                <dd>
+                  <DetailValue value={value} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </section>
+    </Collapsible>
+  );
 }
 
 /**
