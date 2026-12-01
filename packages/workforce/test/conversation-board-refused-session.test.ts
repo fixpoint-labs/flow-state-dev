@@ -80,11 +80,13 @@ describe("a refused session's board debts", () => {
   });
 
   it("keep the wake when they can't all be settled, so the next refused turn tries again", async () => {
-    // A session with no lineage id has no board partition to read: the scan
-    // fails before anything is settled.
+    // A board that can't be read: the scan fails before anything is settled.
     const settles: unknown[] = [];
     const ctx = {
       session: { identity: { id: "s1" }, state: {} },
+      get resources(): never {
+        throw new Error("the store is down");
+      },
       emit: { message: () => {} },
       requestHost: {
         wakes: {
@@ -96,12 +98,12 @@ describe("a refused session's board debts", () => {
         }
       }
     } as unknown as BlockContext;
-    expect(await settleRefusedSession(ctx, "its worker was fired")).toMatch(/no lineageId/);
+    expect(await settleRefusedSession(ctx, "its worker was fired")).toMatch(/the store is down/);
     expect(settles).toEqual([]);
   });
 
   /**
-   * A fired worker's task session (a session with a board above) whose own
+   * A fired worker's task session (a session that works a conversation's task) whose own
    * board owes an errored notice, and one refused turn of it. What the
    * session's board then holds for the piece, and the turn's error.
    */
@@ -134,7 +136,7 @@ describe("a refused session's board debts", () => {
     const turn = await host.act("alice", taskSession, "respond", { message: "still there?" }, "tasker");
     await host.settled();
     const metadata = (await host.row("alice", ownFiling, piece.id))?.metadata ?? {};
-    return { metadata, ownFiling, pieceId: piece.id, error: messageOf(turn.error) };
+    return { metadata, taskSession, pieceId: piece.id, error: messageOf(turn.error) };
   }
 
   it("keep the wake to when the next debt falls due, as the payers answer it", async () => {
@@ -190,14 +192,15 @@ describe("a refused session's board debts", () => {
     expect(settled).toEqual([1]);
   });
 
-  it("report a task that failed for good once, under the board it is on, from a session with a board above", async () => {
+  it("report a task that failed for good once, under the board it is on, from a session that works a conversation's task", async () => {
     const taken: Array<Record<string, unknown>> = [];
     const host = bootBoardHost({ plainFlows: { [ERROR_REPORTER_INTAKE_FLOW]: recordingIntake(taken) } });
     try {
-      const { metadata, ownFiling, pieceId } = await refusedTurnOwingAFailure(host, taken);
+      const { metadata, taskSession, pieceId } = await refusedTurnOwingAFailure(host, taken);
       expect(metadata["noticeUndeliverable:1:errored"]).toMatchObject({ detail: "its worker was fired" });
       const reports = taken.filter((occurrence) => occurrence.taskId === pieceId);
-      expect(reports.map((occurrence) => occurrence.partition)).toEqual([ownFiling]);
+      // The board it is on is the task session's own.
+      expect(reports.map((occurrence) => occurrence.session)).toEqual([taskSession]);
     } finally {
       await host.dispose();
     }
