@@ -41,13 +41,13 @@ export function useTasks(sessionId: string | undefined): { value: CodingBoardTas
 
 /**
  * The open popup's read: every task of the conversation, as {@link useTasks}
- * reads them, with the one `taskId` names carrying its answer (`detail`). Only
- * the popup calls it; a card reads {@link useTasks}.
+ * reads them, with the one `taskId` names carrying its answer (`detail`), and why its last read failed (`failure`).
+ * Only the popup calls it; a card reads {@link useTasks}.
  */
-export function useTaskDetail(sessionId: string, taskId: string): { value: CodingBoardTask[] | undefined; stale: boolean } {
+export function useTaskDetail(sessionId: string, taskId: string): { value: CodingBoardTask[] | undefined; stale: boolean; failure: string | undefined } {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(codingBoardViewRef(), { sessionId, taskId }, { client, pollIntervalMs });
-  return { value: read.value, stale: read.stale };
+  return { value: read.value, stale: read.stale, failure: read.failure?.message };
 }
 
 /**

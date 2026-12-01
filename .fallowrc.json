@@ -175,6 +175,9 @@
     "labs/claude-code-style/src/components/flow-state/run-checks.tsx",
     "labs/teammates/src/components/flow-state/run-checks.tsx",
     "packages/shift-manager/src/components/flow-state/run-checks.tsx",
+    // Kitchen Sink's byte copy of the registry's run report: its review-hold copy draws
+    // RunReportView; the parts and `reportCheckLines` are for apps that compose their own card.
+    "apps/kitchen-sink/components/flow-state/run-report.tsx",
     // The labs' byte copies of the registry's harness readiness: they draw the chips;
     // `readinessChipText` is for apps that word a harness's state on their own.
     "labs/claude-code-style/src/components/flow-state/harness-readiness.tsx",
