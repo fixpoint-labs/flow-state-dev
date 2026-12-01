@@ -158,7 +158,7 @@ describe("a task waiting on you is answered in the conversation", () => {
   // owner couldn't tell what to look at, and Done was only in the popup.
   it("leads a review with what the run did and what to look at: files, checks, the pull request; the brief folded, Done on the card, Request changes folded", async () => {
     const brief = `Stop timers ticking on idle tasks. In labs/teammates/src/components/Steps.tsx line 212 the elapsed timer ${"keeps counting while nothing runs, ".repeat(12)}so fix it.`;
-    const prompt = `The work is already on PR #5809, so nothing is left to push.\n\nAsked: ${brief}\n\n2 commits on teammates/t1--hire`;
+    const prompt = "The work is already on PR #5809, so nothing is left to push.\n\n" + "Asked: " + brief + "\n\n2 commits on teammates/t1--hire";
     const answer = "Stopped the timers on idle tasks.\n\n## What changed\nAn idle task's timer stops.\n\n## Checks\n- passed: pnpm test — 40 tests passed";
     const pr = { number: 5809, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5809" };
     const data = {
@@ -207,7 +207,7 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(within(shown).queryByRole("textbox")).toBeNull();
     await act(async () => fireEvent.click(within(shown).getByRole("button", { name: "Done" })));
     expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "accepted" });
-    await waitFor(() => expect(within(conversation()).getByRole("region", { name: "Asks you" }).textContent).toContain("You answered: Done"));
+    await waitFor(() => expect(shown.textContent).toContain("You answered: Done"));
   });
 
   // A run with work still to land: where it lands is the popup's choice, so the card offers no Done.
