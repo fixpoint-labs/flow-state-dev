@@ -508,7 +508,7 @@ const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullReques
 /** What the primary button does, in a line under the buttons. Exported for its test. */
 export function landHint(
   land: ReviewLand | null,
-  review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip" | "pullRequest" | "commits" | "awaitsPullRequests">,
+  review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip" | "pullRequest" | "commits" | "awaitsPullRequests" | "pullRequests">,
   open: number,
 ): string {
   const branch = review.branch === null ? "the run's branch" : shortBranch(review.branch);
@@ -518,6 +518,8 @@ export function landHint(
   const tip = land === null && onto !== null ? (review.openPullRequestTip ?? null) : null;
   // What Done does beside a pull request: the server says whether it waits on it.
   const doneThen = review.awaitsPullRequests === true ? "Done keeps the task open until it merges." : "Done completes the task.";
+  // The task's own pull request, when none is the branch's: the server waits on every one the task has.
+  const taskPr = on ?? (review.awaitsPullRequests === true ? (review.pullRequests?.[0] ?? null) : null);
   const said =
     land === null && on?.state === "merged"
       ? `PR #${on.number} merged. Done completes the task.`
@@ -533,8 +535,8 @@ export function landHint(
                 : `Opens a PR from ${branch}, with the goal, commits, checks and the judge's verdict as its description.`
               : land === "merge"
                 ? `Merges ${branch} into your checkout.`
-                : on !== null && on.state !== "closed"
-                  ? `Work is on PR #${on.number}. ${doneThen}`
+                : taskPr !== null && on?.state !== "closed"
+                  ? `Work is on PR #${taskPr.number}. ${doneThen}`
                   : "Done completes the task; the branch stays as it is.";
   return open === 0 ? said : `${said} ${open} check${open === 1 ? " is" : "s are"} still open.`;
 }
@@ -632,8 +634,9 @@ export function ReviewFooter({
   const linked = on ?? onto;
   // Done waits on the task's pull requests until they merge or close; Close task now doesn't.
   // Done waits on the PR only where the server says it does, and never on one that merged or closed.
-  const waitsOn = review?.awaitsPullRequests === true && on?.state !== "merged" && on?.state !== "closed" ? linked : null;
-  const done = linked === null && (review?.commits ?? 0) > 0 && ordered.length > 0 ? "Done (keep branch)" : "Done";
+  // With no PR from the branch, it is the task's own (one the run opened on a branch it switched to, or an earlier run's).
+  const waitsOn = review?.awaitsPullRequests === true && on?.state !== "merged" && on?.state !== "closed" ? (linked ?? review?.pullRequests?.[0] ?? null) : null;
+  const done = linked === null && waitsOn === null && (review?.commits ?? 0) > 0 && ordered.length > 0 ? "Done (keep branch)" : "Done";
   const primaryClass =
     "h-9 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
   // A disabled secondary keeps its border, so it still reads as a button; only its words dim.

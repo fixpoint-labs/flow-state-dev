@@ -269,6 +269,18 @@ describe("the review's foot, state by state", () => {
     expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809; nothing is left to push. Done completes the task.");
   });
 
+  // The run opened its PR on a branch it switched to, or an earlier run did: no PR is the branch's, but the task
+  // waits on its own, so Done says so and Close task now is offered.
+  it("a task PR that isn't the branch's: Done waits on it, and Close task now is offered", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review({ lands: ["pull-request", "merge"], pullRequests: [pr], openPullRequest: null, pullRequest: null, awaitsPullRequests: true })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Merge locally", "Done", "Open pull request", "Close task now"]);
+    fireEvent.click(within(foot).getByRole("button", { name: "Close task now" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", close: true });
+  });
+
   it("PR merged: says so, Done, and nothing to land or wait on", () => {
     render(<Footer detail={review({ lands: [], pullRequests: [pr], pullRequest: { ...pr, state: "merged" } })} answer={vi.fn(async () => {})} />);
     const foot = screen.getByRole("region", { name: "Your review" });
