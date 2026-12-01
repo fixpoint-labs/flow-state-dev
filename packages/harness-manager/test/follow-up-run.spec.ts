@@ -105,9 +105,10 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   const created = await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const conversation = created.body.session.id as string;
+  // Run records are the user's, across sessions; the tasks are the conversation's board.
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
   const stored = async (taskId: string) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     return Object.values(entries).map((entry) => entry.state as Record<string, any>).find((task) => task.id === taskId)!;
   };
   /** File a task in the conversation, and answer its stored task once it has ended. */
@@ -129,9 +130,9 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   };
   /** The stored task `taskId`, rewritten. */
   const rewriteTask = async (taskId: string, change: (task: Record<string, any>) => Record<string, unknown>) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as { id?: string }).id === taskId)!;
-    await stores.resourceState.set("user", userKey, key, change(entry.state as Record<string, any>) as never, "any");
+    await stores.resourceState.set("session", conversation, key, change(entry.state as Record<string, any>) as never, "any");
   };
   /** Wait for the stored task `taskId` to end. */
   const settled = async (taskId: string) => {
@@ -156,9 +157,9 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   };
   /** Delete the stored task `taskId`, as a user deleting it does. */
   const deleteTask = async (taskId: string) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key] = Object.entries(entries).find(([, e]) => (e.state as { id?: string }).id === taskId)!;
-    await stores.resourceState.delete("user", userKey, key, "any");
+    await stores.resourceState.delete("session", conversation, key, "any");
   };
   /** Release a held task, then run a pass over the board with a task of its own, and wait for `taskId` to end. */
   const release = async (taskId: string) => {

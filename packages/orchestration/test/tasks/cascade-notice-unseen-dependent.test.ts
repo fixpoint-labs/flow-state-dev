@@ -143,7 +143,6 @@ describe("a touch that fails part way", () => {
       { id: "t_post", status: "pending", deps: [research.id], filer } as unknown as Task
     ];
     const ref = {
-      partition: undefined,
       list: () => rows,
       // Cancels the dependent, then the rest of the touch fails.
       payOwedCascades: async () => {

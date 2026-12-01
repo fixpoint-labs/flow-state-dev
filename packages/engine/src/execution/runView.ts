@@ -47,7 +47,6 @@ import { executeBlock } from "./executeBlock";
 import { requestEndRegistryOf } from "./request-end-hooks";
 import { drainRequestSideChainPool } from "./runAction";
 import type { SessionAdmission, SuspensionAdmission } from "../context/request-sessions";
-import type { PrincipalKind } from "../context/principal";
 import type { FlowRegistry } from "../registry/flow-registry";
 
 /** What {@link runView} needs: the flow, the view, the caller, and the session for a session view. */
@@ -83,13 +82,12 @@ export type RunViewOptions = {
   /** Another registered flow by its address: what a session read needs to cut a session's state to its flow's readonly fields. */
   resolveFlow?: (address: string) => FlowInstance | undefined;
   /**
-   * The caller as the view route's door resolved them: a person or a
-   * machine, and which resolver produced them. With `flows`, what admits each
-   * session a read across the caller's sessions joins, as a block's named
-   * reach admits it (`namedRecordAdmission`). Absent (a direct call), the
-   * caller is a machine's, which reaches no session.
+   * Which resolver produced the caller, as the view route's door resolved
+   * them. With `flows`, what admits each session a read across the caller's
+   * sessions joins, as a block's named reach admits it
+   * (`namedRecordAdmission`). Absent (a direct call), the caller reaches no
+   * session whose flow has a resolver of its own.
    */
-  principalKind?: PrincipalKind;
   resolvedBy?: string;
   /** The host's flow registry, for that admission. Absent, a read across sessions refuses. */
   flows?: Pick<FlowRegistry, "get" | "list">;
@@ -304,7 +302,6 @@ type ReadOnlyRun = {
   admitSession?: SessionAdmission;
   admitSuspension?: SuspensionAdmission;
   resolveFlow?: (address: string) => FlowInstance | undefined;
-  principalKind?: PrincipalKind;
   resolvedBy?: string;
   flows?: Pick<FlowRegistry, "get" | "list">;
 };
@@ -348,7 +345,6 @@ async function runReadOnly(run: ReadOnlyRun): Promise<ViewAnswer> {
     logger: run.runtimeConfig?.logger,
     tracingLevel: run.runtimeConfig?.tracingLevel,
     durabilityEnabled: false,
-    ...(run.principalKind !== undefined ? { principalKind: run.principalKind } : {}),
     ...(run.resolvedBy !== undefined ? { resolvedBy: run.resolvedBy } : {}),
     // The host's resolver, which a read across sessions names in a resolver
     // identity, and its sealing secret, which seals that read's cursor.
@@ -433,7 +429,6 @@ export async function runView(options: RunViewOptions): Promise<ViewAnswer> {
     ...(options.admitSession !== undefined ? { admitSession: options.admitSession } : {}),
     ...(options.admitSuspension !== undefined ? { admitSuspension: options.admitSuspension } : {}),
     ...(options.resolveFlow !== undefined ? { resolveFlow: options.resolveFlow } : {}),
-    ...(options.principalKind !== undefined ? { principalKind: options.principalKind } : {}),
     ...(options.resolvedBy !== undefined ? { resolvedBy: options.resolvedBy } : {}),
     ...(options.flows !== undefined ? { flows: options.flows } : {})
   });

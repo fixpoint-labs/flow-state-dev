@@ -39,39 +39,30 @@ describe("the board's list, run as a session view", () => {
       const answer = await runView({ flow: coordinator, viewName: LIST, input: {}, userId: "alice", orgId: ORG, sessionId: conv, stores: runtime.stores });
       expect(answer.output as unknown[]).toHaveLength(1);
 
-      // FIX-2621's four, and nothing the run didn't reach: the task ledger and
-      // the plan ledger (user-scope cells, reached through the board's
-      // resolver), the roster, and the session's own state.
-      // FIX-2625 D3: each ledger read through its task collection is also a
-      // board read, heard on the board's notices in place of the ledger's: on
-      // its filers' sessions, and its inserts on the user topic.
+      // Nothing the run didn't reach: the task board and the plan board (the
+      // conversation's own, reached through the board's resolver), the roster,
+      // and the session's own state. Each board read through its task
+      // collection is also a board read, heard on the board's notices in place
+      // of the ledger's, on the conversation's own topic.
       expect(named(answer.reads)).toEqual([
         "session:board:plan",
         "session:board:tasks",
+        "session:plan",
         "session:state",
-        "user:board:plan",
-        "user:board:tasks",
-        "user:plan",
-        "user:tasks",
+        "session:tasks",
         "user:workforceWorkers"
       ]);
-      // FIX-2750: both ledgers are read at the conversation's own partition,
-      // and each board hearing lists it, so another conversation's filing on
-      // the user topic wakes no read of this board.
-      const partitions = [
-        ...new Set(answer.reads.flatMap((read) => (typeof read.what !== "string" && "board" in read.what && read.what.partition !== undefined ? [read.what.partition] : [])))
-      ];
-      expect(partitions).toHaveLength(1);
-      expect(partitions[0]!.startsWith(conv)).toBe(true);
-      expect(answer.hears).toEqual([
-        // The session's state only: a reply streaming in the conversation re-reads no board.
-        { topic: { scope: "session", id: conv }, kinds: ["state"] },
-        { topic: { scope: "session", id: conv, resource: "plan" }, kinds: ["board"], partitions },
-        { topic: { scope: "session", id: conv, resource: "tasks" }, kinds: ["board"], partitions },
-        { topic: { scope: "user" }, kinds: ["resource"], paths: ["workforce/workers"] },
-        { topic: { scope: "user", resource: "plan" }, kinds: ["board"], partitions },
-        { topic: { scope: "user", resource: "tasks" }, kinds: ["board"], partitions }
-      ]);
+      // No board is heard on the user topic: another conversation's filing wakes no read of this board.
+      expect(answer.hears?.filter((hearing) => hearing.topic.scope === "user" && hearing.kinds.includes("board"))).toEqual([]);
+      expect(answer.hears).toEqual(
+        expect.arrayContaining([
+          // The session's state only: a reply streaming in the conversation re-reads no board.
+          { topic: { scope: "session", id: conv }, kinds: ["state"] },
+          { topic: { scope: "session", id: conv, resource: "plan" }, kinds: ["board"] },
+          { topic: { scope: "session", id: conv, resource: "tasks" }, kinds: ["board"] },
+          { topic: { scope: "user" }, kinds: ["resource"], paths: ["workforce/workers"] }
+        ])
+      );
     } finally {
       await host.dispose();
     }

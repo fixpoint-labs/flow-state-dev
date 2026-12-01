@@ -209,6 +209,23 @@ export function createAcrossSessionsConformanceTests(options: CreateAcrossSessio
       });
     });
 
+    it("reads one session's rows for a session filter, alone or with a key, and none of another owner's session", async () => {
+      await withStore(async (store) => {
+        for (const s of ["k1", "k2"]) {
+          await session(store, s);
+          await row(store, s, "notes/task-1");
+          await row(store, s, "notes/task-2");
+        }
+        await session(store, "bobs", { userId: "bob" });
+        await row(store, "bobs", "notes/task-1");
+        expect(keysOf(await list(store, query({ session: "k2" })))).toEqual(["k2 notes/task-1", "k2 notes/task-2"]);
+        expect(keysOf(await list(store, query({ session: "k2", key: "notes/task-2" })))).toEqual(["k2 notes/task-2"]);
+        // The owner join still holds: naming another owner's session answers nothing.
+        expect(keysOf(await list(store, query({ session: "bobs" })))).toEqual([]);
+        expect(keysOf(await list(store, query({ session: "gone" })))).toEqual([]);
+      });
+    });
+
     it("reads an index filter from a built index, and every row where it isn't built", async () => {
       await withStore(async (store) => {
         const indexes = store.resourceState.indexes;

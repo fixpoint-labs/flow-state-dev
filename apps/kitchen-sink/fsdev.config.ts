@@ -40,7 +40,6 @@ import { availableHarnessFlows } from "@/lib/harness-gate";
 import { claudeCodeSessionFlow } from "@/lib/claude-code-mode";
 import { codexSessionFlow } from "@/lib/codex-mode";
 import { cursorSessionFlow } from "@/lib/cursor-mode";
-import { afterStoredWorkUpgrade } from "@/lib/stored-work-upgrade";
 import { bullmqJobQueue } from "@flow-state-dev/bullmq";
 
 const gatewayApiKey = process.env.AI_GATEWAY_API_KEY;
@@ -255,10 +254,7 @@ console.error(
   `[flowstate] profile=${activeProfile} store=${activeStore} durable=${durable} interruptedScan=${!databaseUrl}`,
 );
 
-// The workforce's stored-work upgrade runs before the first router (`lib/stored-work-upgrade.ts`).
-// Every caller gets this handle; only the HMR slot below keeps the raw one, to dispose it.
-const upgradedFlowstate = afterStoredWorkUpgrade(flowstate);
-export default upgradedFlowstate;
+export default flowstate;
 
 // `next dev` re-evaluates this module on every HMR edit, building a fresh
 // FlowState (and, under dispatch mode, a fresh BullMQ worker) each time.
@@ -280,10 +276,7 @@ hmr.__fsdFlowstate = flowstate;
 // worker consumes the queue from boot rather than from the first web request.
 // dispose() drains the worker and closes the queue before the stores.
 if (bullmq && bullmqDispatch) {
-  // Through the upgraded handle, so the stored-work upgrades run before the
-  // router and its sweep. A failed upgrade fails the start: the host refuses
-  // to serve records it can't resume.
-  upgradedFlowstate.ready().then(
+  flowstate.ready().then(
     () => {
       console.log("[flowstate] BullMQ worker adapter active (all actions route through queue)");
     },

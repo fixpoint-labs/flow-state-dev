@@ -158,7 +158,7 @@ function toolOutputs(tool: "createTask", store: string, sessionId: string | null
 const refusedWith = (answer: unknown, code: string) => answer != null && (answer as { ok?: unknown }).ok !== true && JSON.stringify(answer).includes(code);
 
 /** The rows on `sessionId`'s own board. */
-const onBoardOf = (rows: StoredTask[], sessionId: string) => rows.filter((r) => r.partition.startsWith(`${sessionId}~`));
+const onBoardOf = (rows: StoredTask[], sessionId: string) => rows.filter((r) => r.board === sessionId);
 
 /** The completed notice lines a conversation holds for `taskId`, under its worker's name. */
 const completedLines = (store: string, conv: string, taskId: string, worker: string) =>
@@ -182,7 +182,7 @@ function gradeA(o: any, store: string): LegResult {
   const topId = (filed.find((x) => x?.ok === true)?.taskId as string | undefined) ?? null;
   const top = rows.find((x) => x.id === topId);
 
-  if (refusalOf(A.hired.alice) !== undefined || top === undefined || top.assignee !== "crew.planner" || !top.partition.startsWith(`${A.conv}~`)) {
+  if (refusalOf(A.hired.alice) !== undefined || top === undefined || top.assignee !== "crew.planner" || top.board !== A.conv) {
     r.failures.push(`a:filed — wanted Alice's worker's own createTask to store a task for crew.planner on her conversation's board; hired ${show(A.hired.alice.output ?? A.hired.alice.error)}, the turn ${A.turn.status}, its createTask answered ${show(filed)}, row ${show(top)}`);
   }
   const plannerSessions = all.filter((s) => topId !== null && s.state.taskId === topId);
@@ -202,7 +202,7 @@ function gradeA(o: any, store: string): LegResult {
     planner?.parentSessionId !== A.conv ||
     pieceSessions.some((found) => found.length !== 1 || found[0]!.parentSessionId !== planner?.id || found[0]!.userId !== alice) ||
     top === undefined ||
-    !top.partition.startsWith(`${A.conv}~`)
+    top.board !== A.conv
   ) {
     r.failures.push(
       `a:four-sessions — wanted four sessions, all Alice's: her conversation, the task's session under it, and one per piece under that, each row on its own session's board; the chain ${show(chain.map((s) => [s.state.workerId, s.userId === alice ? "alice" : s.userId, parentOf(s)]))}`,
@@ -242,7 +242,7 @@ function gradeA(o: any, store: string): LegResult {
     !refusedWith(bobTried[0], "unknown_assignee") ||
     bobRows.some((x) => x.assignee === "crew.planner") ||
     bobOwn?.status !== "completed" ||
-    !bobOwn.partition.startsWith(`${A.bobConv}~`) ||
+    bobOwn.board !== A.bobConv ||
     bobOwnSessions.length !== 1 ||
     bobOwnSessions[0]!.userId !== bob ||
     herRowsNamingIt.length > 0 ||
@@ -267,7 +267,7 @@ function gradeB(o: any, store: string): LegResult {
   const filed = toolOutputs("createTask", store, B.conv, B.turn.requestId);
   const id = (filed.find((x) => x?.ok === true)?.taskId as string | undefined) ?? null;
   const row = rows.find((x) => x.id === id);
-  if (conv?.flowKind !== "foreman" || conv.state.workerId !== "shop.foreman" || row === undefined || row.assignee !== "crew.one" || !row.partition.startsWith(`${B.conv}~`)) {
+  if (conv?.flowKind !== "foreman" || conv.state.workerId !== "shop.foreman" || row === undefined || row.assignee !== "crew.one" || row.board !== B.conv) {
     r.failures.push(`b:filed — wanted shop.foreman, on its own flow, to store a task for crew.one on its session's board by its own createTask; session ${show(conv && [conv.flowKind, conv.state.workerId])}, the turn ${B.turn.status} ${B.turn.error ?? ""}, its createTask answered ${show(filed)}, row ${show(row)}`);
   }
   const ran = all.filter((s) => id !== null && s.state.taskId === id);
@@ -364,7 +364,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
   const tools = items(store, E.conv, "tool_output");
   const calls = tools.filter((i) => i.requestId === E.turn.requestId && i.toolCall?.name === "createTask");
   const ids = calls.map(toolOutput).filter((x) => x?.ok === true).map((x) => x.taskId as string);
-  const filed = rows.filter((x) => ids.includes(x.id) && (x.assignee === "crew.one" || x.assignee === "crew.two") && x.partition.startsWith(`${E.conv}~`));
+  const filed = rows.filter((x) => ids.includes(x.id) && (x.assignee === "crew.one" || x.assignee === "crew.two") && x.board === E.conv);
   if (filed.length === 0) {
     r.failures.push(`e:filed — wanted real.lead's turn to file at least one piece for crew.one or crew.two with createTask; the turn ${E.turn.status} ${E.turn.error ?? ""}, its createTask answered ${show(calls.map(toolOutput))}; tools it called ${show(tools.filter((i) => i.requestId === E.turn.requestId).map((i) => i.toolCall?.name))}`);
     return r;

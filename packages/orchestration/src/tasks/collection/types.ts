@@ -560,15 +560,15 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   collectionId: string;
 
   /**
-   * The partition this ref reads and writes, on a ledger declared with
-   * `partitionBy`; absent on every other ledger.
+   * The session whose board this ref reads and writes, on a session-scoped
+   * ledger: the running session's own, or the one `ctx.cap.<name>.at` named.
+   * Absent on every other ledger.
    *
-   * A ref over a partitioned ledger reaches only its partition's rows, for
-   * every operation. Exposed so a claim made through the ref can name the
-   * partition it was made in: a board's dispatch puts it on the dispatch, and
-   * the receiving gate reads the row there.
+   * Exposed so a claim made through the ref can name the board it was made
+   * on: a board's dispatch puts it on the dispatch, and the receiving gate
+   * reads the row there.
    */
-  readonly partition?: string;
+  readonly session?: string;
 
   // FIX-1005.
   /**

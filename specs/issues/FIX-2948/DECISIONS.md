@@ -51,7 +51,7 @@ It comes down to the encoded prefix: a range over the segment keeps the partitio
 - **Records already keyed by subject stay**: subscription task endings, polls and the org thread
   index (the index row also names the session, so a delivery can reach the copy), message chains,
   the coding run record, worker usage. Each was read in the code; none is keyed by a session id.
-- **One mover.** FIX-2946's pass moves these rows too, so the set has one mover and one follow-up.
+- **No mover.** These rows are reset with the boards (no mover, hosts reset, [FIX-2946 D2](../FIX-2946/DECISIONS.md#d2)); nothing rebuilds them at start.
 - **`endTaskSubscriptions` reads one copy**: the task session's.
 
 ## Considered and dropped
@@ -66,7 +66,7 @@ It comes down to the encoded prefix: a range over the segment keeps the partitio
 2026-11-26 · watermark 2026-11-25 · **Right approach.** Run over the whole set in the epic agent's
 own context.
 
-1. **Reuse:** FIX-2942's reach, FIX-2532's indexes, FIX-2946's mover.
+1. **Reuse:** FIX-2942's reach, FIX-2532's indexes.
 2. **Prior art:** none needed; the inventory is this codebase's.
 3. **Other shapes:** closing with a note; ruled out by the inventory.
 4. **New factors:** none since the watermark.

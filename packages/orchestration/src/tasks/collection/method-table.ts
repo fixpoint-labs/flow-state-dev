@@ -194,8 +194,8 @@ export interface TaskStorage {
 /** Options for {@link createTaskMethodTable}: the storage, and what the ref stamps and reports. */
 export interface TaskMethodTableOptions {
   readonly collectionId: string;
-  /** The partition the storage is narrowed to, reported as the ref's `partition`. */
-  readonly partition?: string;
+  /** The session whose board the storage is, reported as the ref's `session`. */
+  readonly session?: string;
   /** The one clock this collection stamps and judges leases against. */
   readonly now: () => number;
   readonly storage: TaskStorage;
@@ -485,7 +485,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
 
   const ref: TaskCollectionRef<TInput, TOutput> = {
     collectionId,
-    ...(options.partition !== undefined ? { partition: options.partition } : {}),
+    ...(options.session !== undefined ? { session: options.session } : {}),
     now,
     // `null` means no limit is in force: a storage that counts retries
     // without capping them reports it too (FIX-948).

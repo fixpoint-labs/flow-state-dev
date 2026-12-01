@@ -35,18 +35,16 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import {
   clearNotice,
-  filerResolver,
   NOTICE_DUE_MS,
   noticeKey,
   owedNotices,
   payBoardDebts,
+  taskFiler,
   undeliverableRecord
 } from "@flow-state-dev/orchestration/internal";
 import { DISPATCH_ENTRY } from "./board-entries";
-import { conversationDelivery } from "./delivery";
-import { filingSessionIdOf } from "./filing-session";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "./ledger";
-import { PLAN_LEDGER_ID, planLedgerAt } from "./plan";
+import { planLedgerAt } from "./plan";
 import { owedReports, sendLegacyReports, sendTaskReport } from "./report-owed";
 import { noteSeen } from "./task-settled";
 
@@ -119,27 +117,25 @@ export async function settleRefusedSession(
  * end is no debt here (`leases: false`): this session can't reclaim a row.
  */
 async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: PayRefusedSessionMessages | undefined): Promise<number | undefined> {
-  const partition = await filingSessionIdOf(ctx.session);
+  const session = ctx.session.identity.id;
   let next: number | undefined;
   const owe = (at: number | undefined): void => {
     if (at !== undefined) next = next === undefined ? at : Math.min(next, at);
   };
-  const ledger = await conversationLedgerAt(ctx, partition);
+  const ledger = await conversationLedgerAt(ctx);
   if (ledger !== undefined) {
-    // The board's own filer rule, so a task filed before `Task.filer` names the
-    // dependents its ending cancelled as the delivery and the pass name them.
-    const filerOf = filerResolver(conversationDelivery(CONVERSATION_LEDGER_ID), partition);
-    await settleOwedNotices(ctx, ledger, partition, detail, filerOf);
+    // The board's own filer rule, as the delivery and the pass name a task's filer.
+    const filerOf = taskFiler;
+    await settleOwedNotices(ctx, ledger, session, detail, filerOf);
     owe((await payBoardDebts(ctx, ledger, { filerOf, resend: false, leases: false })).nextDue);
     // Reports stored before FIX-2078 (BP-030), once each; one the intake
     // didn't take goes again.
-    await sendLegacyReports(ctx, ledger, ledger.list(), { boardId: CONVERSATION_LEDGER_ID, partition }, "conversation-board-refused-session");
+    await sendLegacyReports(ctx, ledger, ledger.list(), { boardId: CONVERSATION_LEDGER_ID, session }, "conversation-board-refused-session");
     if (ledger.list().some((task) => owedReports(task).length > 0)) owe(Date.now() + NOTICE_DUE_MS);
   }
-  const plan = await planLedgerAt(ctx, partition);
+  const plan = await planLedgerAt(ctx);
   if (plan !== undefined) {
-    const filerOf = filerResolver(conversationDelivery(PLAN_LEDGER_ID), plan.partition);
-    owe((await payBoardDebts(ctx, plan, { filerOf, resend: false, leases: false })).nextDue);
+    owe((await payBoardDebts(ctx, plan, { filerOf: taskFiler, resend: false, leases: false })).nextDue);
   }
   if (payMessages !== undefined) owe(await payMessages(ctx));
   return next;
@@ -148,7 +144,7 @@ async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: Pay
 async function settleOwedNotices(
   ctx: BlockContext,
   ledger: TaskCollectionRef,
-  partition: string,
+  session: string,
   detail: string,
   filerOf: (task: Task) => string | undefined
 ): Promise<void> {
@@ -164,7 +160,7 @@ async function settleOwedNotices(
           ctx,
           task,
           { attempt: notice.attempt, error: notice.error ?? "" },
-          { boardId: CONVERSATION_LEDGER_ID, partition },
+          { boardId: CONVERSATION_LEDGER_ID, session },
           "conversation-board-refused-session"
         );
         if (outcome === "not-taken") throw new Error(`the Error Reporter didn't take task "${task.id}"'s failure`);

@@ -19,10 +19,6 @@ import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 
 let ledger: TaskCollectionRef | undefined;
 
-vi.mock("@flow-state-dev/orchestration/internal", async (original) => ({
-  ...(await original<typeof import("@flow-state-dev/orchestration/internal")>()),
-  findTaskPartitions: async () => ["alice"]
-}));
 vi.mock("../src/conversation-board/ledger", async (original) => ({
   ...(await original<typeof import("../src/conversation-board/ledger")>()),
   conversationLedgerAt: async () => ledger
@@ -58,7 +54,7 @@ async function board(waiting: boolean) {
   return ref;
 }
 
-const ctx = { session: { identity: { id: "s_task" }, state: { taskId: "t1" } }, resources: {} };
+const ctx = { session: { identity: { id: "s_task" }, state: { taskId: "t1", filingSessionId: "alice-conversation~0123456789abcdef" } }, resources: {} };
 const message = { id: "msg_1", from: "github.reviewer", text: "Requested changes: rename foo" };
 
 describe("a message to a task waiting on its pull request", () => {

@@ -179,7 +179,7 @@ function deskFlow(): FlowInstance {
         const desk = await board(ctx);
         for (let i = 0; i < TASKS - 1; i += 1) await desk.createTask({ id: taskId(i), goal: `task ${i}` });
         const root = (await desk.claim("w", { eligibility: (t) => t.id === taskId(0) }))!;
-        await desk.complete(root.id, { done: true }, { claim: ticketForClaim(BOARD, root, desk.partition) });
+        await desk.complete(root.id, { done: true }, { claim: ticketForClaim(BOARD, root) });
         await desk.createTask({ id: "f000", goal: "follow up task 0", followUpOf: taskId(0) });
         for (let i = 0; i < ENTRIES; i += 1) await ctx.resources.projects.create(entryKey(i).slice("projects/".length), { name: `project ${i}` });
       }),
@@ -194,7 +194,7 @@ function deskFlow(): FlowInstance {
       finish: act("finish", z.object({ id: z.string() }), async ({ id }, ctx) => {
         const desk = await board(ctx);
         const claimed = (await desk.claim("w", { eligibility: (t) => t.id === id }))!;
-        await desk.complete(id, { done: id }, { claim: ticketForClaim(BOARD, claimed, desk.partition) });
+        await desk.complete(id, { done: id }, { claim: ticketForClaim(BOARD, claimed) });
       }),
       cancel: act("cancel", z.object({ id: z.string() }), async ({ id }, ctx) => {
         await (await board(ctx)).cancel(id);

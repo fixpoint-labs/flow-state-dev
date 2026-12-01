@@ -91,11 +91,9 @@ import {
   MAX_LINEAGE_DEPTH,
   matchesOrgFilter,
   resolveLineageId,
-  resolveSessionStorageKey,
-  sessionIncarnation
+  resolveSessionStorageKey
 } from "../stores/scope-keys";
-import type { Principal, PrincipalKind } from "./principal";
-import { resolveSessionKind } from "./session-kind";
+import type { Principal } from "./principal";
 import { deriveDispatchRunSessionId, evaluateAdoption, readonlyStateMismatch } from "./dispatch-run";
 import { ownsRecord } from "./record-owner";
 import { isWriteSessionId } from "../resources/write-session-id";
@@ -162,9 +160,8 @@ export type RequestHostInputs = {
   serviceRoute?: ServiceRouteOperation;
   // FIX-2942.
   /**
-   * The running request's principal, as its door set it. A session the
-   * request dispatches into is born with its kind, or a machine's when the
-   * running request's own session is a machine's.
+   * The running request's principal, as its door set it. Every request this
+   * one dispatches carries its `resolvedBy` unchanged.
    */
   principal?: Principal;
   // FIX-2942 D1.
@@ -414,16 +411,9 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
     sessionId: string,
     targetFlow: FlowInstance,
     state: Readonly<Record<string, unknown>> | undefined,
-    build: (ts: number, parent: SessionRecord | undefined) => SessionRecordSeed
+    build: (ts: number) => SessionRecordSeed
   ): Promise<{ outcome: SessionBirthOutcome } | { refused: Refused }> => {
     const ts = nowMs();
-    // FIX-2942: the sending session, read once: its kind joins the run's in
-    // the child's, and a child records its incarnation.
-    const parent = await stores.session.get(resolveSessionStorageKey(identity.sessionId, identity.tenantId));
-    const principalKind: PrincipalKind =
-      inputs.principal?.kind === "person" && parent !== undefined && (await resolveSessionKind(stores, parent, { queuedGraceMs: inputs.effectiveRuntimeConfig?.queuedGraceMs })) === "person"
-        ? "person"
-        : "machine";
     try {
       return {
         outcome: await birthSession(
@@ -439,10 +429,9 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
             },
             ...(state !== undefined ? { state: { ...state } } : {}),
             fromCaller: false,
-            via: "dispatch",
-            principalKind
+            via: "dispatch"
           },
-          () => build(ts, parent)
+          () => build(ts)
         )
       };
     } catch (error) {
@@ -512,11 +501,9 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
     };
 
     // A child's id is derived, so a retry reuses it and create-if-absent is that race.
-    const attempt = await birthDispatchSession(storageKey, childId, targetFlow, initialState, (ts, parent) => ({
+    const attempt = await birthDispatchSession(storageKey, childId, targetFlow, initialState, (ts) => ({
       ...dispatchSeed(storageKey, targetFlow, ts),
       parentSessionId: identity.sessionId,
-      // FIX-2942: bound to this incarnation of the parent, not its reusable id.
-      ...(parent !== undefined ? { parentIncarnation: sessionIncarnation(parent) } : {}),
       // Inherited verbatim for a same-flow child. Not a hash, not a
       // re-derivation — the same value, so parent and child address one bucket
       // by construction (FIX-1068). A cross-flow child roots its own; see above.
@@ -765,7 +752,6 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
       ...(identity.tenantId !== undefined ? { tenantId: identity.tenantId } : {}),
       orgId: session.orgId,
       // FIX-2942: the sending request's principal, carried unchanged.
-      ...(inputs.principal !== undefined ? { principalKind: inputs.principal.kind } : {}),
       ...(inputs.principal?.resolvedBy !== undefined ? { resolvedBy: inputs.principal.resolvedBy } : {}),
       // Server-assembled provenance for the request record: the address, the
       // sending block and session, the key (when a child was derived), the

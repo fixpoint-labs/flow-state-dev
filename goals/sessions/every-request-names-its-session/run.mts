@@ -235,8 +235,8 @@ await runGoal(async (failures, tell) => {
     flowKind: "desk",
     entry: "sweep",
     input: {},
-    // An internal start from server code with no door: a machine's.
-    as: { userId: ALICE, orgId: ORG, kind: "machine" },
+    // An internal start from server code with no door.
+    as: { userId: ALICE, orgId: ORG },
     sessionId: internalSession,
     metadata: {}
   });

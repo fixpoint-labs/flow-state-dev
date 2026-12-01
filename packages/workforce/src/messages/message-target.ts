@@ -3,9 +3,9 @@
  * Where a message addressed to a task or a session lands, checked
  * before anything is written.
  *
- * `{ task: id }` lands in the session that works the task: the conversation
- * ledger finds the row by id (its `byTaskId` index), and the row's run link names the
- * session. `{ session: id }` lands in that conversation of the user's. Both are
+ * `{ task: id }` lands in the session that works the task: a read across the
+ * user's sessions finds the board that holds the row, by the row's key, and
+ * the row's run link names the session. `{ session: id }` lands in that conversation of the user's. Both are
  * then checked the same way, on the session's own record as the engine reads
  * it for this user (`requestHost.sessions.read`): the user, their organization
  * and tenant, the worker it runs and that worker's flow now. A task's session
@@ -23,8 +23,8 @@ import {
   isTerminalStatus,
   type TaskCollectionRef
 } from "@flow-state-dev/orchestration/tasks";
-import { findTaskPartitions, tasksInSession } from "@flow-state-dev/orchestration/internal";
-import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "../conversation-board/ledger";
+import { tasksInSession } from "@flow-state-dev/orchestration/internal";
+import { CONVERSATION_LEDGER_ID, conversationLedgerAt, sessionsHoldingTask } from "../conversation-board/ledger";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { messageHearingOf } from "./received-mark";
@@ -126,10 +126,10 @@ export async function taskSessionOf(
   ctx: BlockContext,
   taskId: string
 ): Promise<{ readonly sessionId: string; readonly ledger: TaskCollectionRef } | undefined> {
-  // Only partitions whose ledger, as this request reads it, holds the row count.
+  // Only boards that, as this request reads them, hold the row count.
   const held: TaskCollectionRef[] = [];
-  for (const partition of await findTaskPartitions(ctx, CONVERSATION_LEDGER_ID, taskId)) {
-    const ledger = await conversationLedgerAt(ctx, partition);
+  for (const session of await sessionsHoldingTask(ctx, CONVERSATION_LEDGER_ID, taskId)) {
+    const ledger = await conversationLedgerAt(ctx, session);
     if (ledger?.get(taskId) !== undefined) held.push(ledger);
   }
   if (held.length !== 1) return undefined;

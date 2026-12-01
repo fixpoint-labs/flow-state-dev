@@ -118,7 +118,7 @@ describe("the coder addressing a pull request's review feedback", () => {
     expect((await act(lab, "coordinator", conversation, "respond", { message: ASK })).error).toBeUndefined();
 
     const task = await eventually(async () => {
-      const entry = (Object.values(await lab.stored("user", "tasks/")) as any[]).find((r) => r.assignee === CODER);
+      const entry = (Object.values(await lab.stored("sessions", "tasks/")) as any[]).find((r) => r.assignee === CODER);
       return ["completed", "failed", "errored", "cancelled"].includes(entry?.status) ? entry : undefined;
     }, "the coder's task to end");
     expect(task.status, JSON.stringify(task.lastError ?? task.error ?? null)).toBe("completed");

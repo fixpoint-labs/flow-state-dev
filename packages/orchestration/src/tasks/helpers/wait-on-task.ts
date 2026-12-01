@@ -528,14 +528,14 @@ async function ownTaskEnded(ctx: BlockContext, drain: boolean): Promise<boolean>
   if (drain) return false;
   const ticket = (ctx.sequencer?.state as { currentClaim?: TaskClaimTicket } | undefined)?.currentClaim ?? currentWorkerClaim(ctx);
   if (ticket === undefined) return false;
-  const collection = claimBoardOf(ctx, ticket.collectionId);
+  const collection = claimBoardOf(ctx, ticket.collectionId, ticket.session);
   if (collection === undefined) return false;
   const ref = await getOrCreateTaskCollection({
     ctx,
     backing: "resource",
     collectionId: ticket.collectionId,
     collection,
-    ...(ticket.partition !== undefined ? { partition: ticket.partition } : {})
+    ...(ticket.session !== undefined ? { session: ticket.session } : {})
   });
   await ref.refresh?.(ticket.taskId);
   const row = ref.get(ticket.taskId);
@@ -547,8 +547,10 @@ async function ownTaskEnded(ctx: BlockContext, drain: boolean): Promise<boolean>
  * on a key it doesn't hold, and a claim on a board this request can't read
  * has no ending for it to act on.
  */
-function claimBoardOf(ctx: BlockContext, collectionId: string) {
+function claimBoardOf(ctx: BlockContext, collectionId: string, session: string | undefined) {
   try {
+    // A claim on another session's board is read there, as the gate read it.
+    if (session !== undefined) return resolveResourceCollection({ resources: ctx.resources.at({ session }) as BlockContext["resources"] }, collectionId);
     return resolveResourceCollection(ctx, collectionId);
   } catch {
     return undefined;

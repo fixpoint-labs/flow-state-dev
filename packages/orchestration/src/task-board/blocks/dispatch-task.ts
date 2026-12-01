@@ -201,9 +201,9 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       ...(claim.incarnationId !== undefined
         ? { incarnationId: claim.incarnationId }
         : {}),
-      // The partition the claim was taken in, on a partitioned ledger: the
-      // child's gate reads the row there, never where its own context would.
-      ...(claim.partition !== undefined ? { partition: claim.partition } : {}),
+      // The session whose board the claim was taken on, on a session-scoped
+      // ledger: the child's gate reads the row there, never on its own.
+      ...(claim.session !== undefined ? { session: claim.session } : {}),
       payload: snapshot,
     };
 

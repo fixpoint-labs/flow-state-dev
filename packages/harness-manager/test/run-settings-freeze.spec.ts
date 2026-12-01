@@ -119,7 +119,7 @@ async function boot(
   };
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
   const task = async (taskId: string) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     return Object.values(entries).map((entry) => entry.state as Stored).find((stored) => stored.id === taskId)!;
   };
   /** The task's run records, by key. */
@@ -158,10 +158,10 @@ async function boot(
   };
   /** Release a held task with its stored input changed, as a row its filler wrote other values on; the next filing's pass claims it. */
   const releaseWith = async (taskId: string, input: (stored: Record<string, unknown>) => Record<string, unknown>) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === taskId)!;
     const state = entry.state as Stored;
-    await stores.resourceState.set("user", userKey, key, { ...state, status: "pending", input: input(state.input ?? {}) } as never, "any");
+    await stores.resourceState.set("session", conversation, key, { ...state, status: "pending", input: input(state.input ?? {}) } as never, "any");
   };
   /** Wait for a task to end. */
   const ended = async (taskId: string) => {
@@ -181,7 +181,7 @@ async function boot(
     const done = await settle(sent.body.request.id);
     return { error: done?.result?.error === undefined ? undefined : JSON.stringify(done.result.error), status: done?.status };
   };
-  return { codex, cursor, fileAndSettle, fileHeld, releaseWith, ended, codingBoard, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, stores, again: { root, primary, conversation }, state };
+  return { codex, cursor, fileAndSettle, fileHeld, releaseWith, ended, codingBoard, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, conversation, stores, again: { root, primary, conversation }, state };
 }
 
 describe("a coding task's run settings", () => {
@@ -227,10 +227,10 @@ describe("a coding task's run settings", () => {
     expect(before.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna"]);
     const [[, record]] = await before.records(done.id);
     expect(record!.state).toMatchObject({ frozenModel: "gpt-6-luna", frozenModelRefusal: null });
-    const entries = await before.stores.resourceState.getByPrefix("user", before.userKey, "tasks/");
+    const entries = await before.stores.resourceState.getByPrefix("session", before.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await before.stores.resourceState.set("user", before.userKey, key, { ...rest, status: "pending" } as never, "any");
+    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, status: "pending" } as never, "any");
     // The vendor's default moves on.
     await before.state.dispose();
     const app = await boot({}, false, { codex: listing("gpt-7") }, before.again);
@@ -244,11 +244,11 @@ describe("a coding task's run settings", () => {
     const done = await before.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("completed");
     // The task is to run again, and its stored model is gone: only the freeze holds it.
-    const entries = await before.stores.resourceState.getByPrefix("user", before.userKey, "tasks/");
+    const entries = await before.stores.resourceState.getByPrefix("session", before.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
     const { model: _model, ...input } = (rest.input ?? {}) as Record<string, unknown>;
-    await before.stores.resourceState.set("user", before.userKey, key, { ...rest, input, status: "pending" } as never, "any");
+    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, input, status: "pending" } as never, "any");
     // The app is redeployed with another default model.
     await before.state.dispose();
     const app = await boot({}, false, { codex: { defaultModel: "gpt-7" } }, before.again);
@@ -343,10 +343,10 @@ describe("a coding task's run settings", () => {
         statusOf: () => (first() ? "errored" : "completed"),
         duringRun: async () => {
           if (!first()) return;
-          const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+          const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
           const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).status === "in_progress")!;
           const state = entry.state as Stored;
-          await app.stores.resourceState.set("user", app.userKey, key, { ...state, input: { ...state.input, harness: "cursor" } } as never, "any");
+          await app.stores.resourceState.set("session", app.conversation, key, { ...state, input: { ...state.input, harness: "cursor" } } as never, "any");
         },
       },
     });
@@ -402,10 +402,10 @@ describe("a coding task's run settings", () => {
     // Its record names its own incarnation and session; make its settings tell, should they be taken.
     await app.rewriteRecord(gone.id, (record) => ({ ...record, frozenHarness: "cursor" }));
     // The task is deleted, and another filed under the same id: a new incarnation, never claimed.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === gone.id)!;
     const { run: _run, output: _output, completedAt: _completedAt, startedAt: _startedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
     // Another filing runs the board's pass, which starts the task filed again too.
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(gone.id);
@@ -428,10 +428,10 @@ describe("a coding task's run settings", () => {
     // A task stored before incarnation ids: its first claim froze settings on a record naming no incarnation.
     await app.rewriteRecord(gone.id, (record) => ({ ...record, incarnationId: null, frozenHarness: "cursor" }));
     // The task is deleted, and another filed under the same id, which does carry an incarnation.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === gone.id)!;
     const { run: _run, output: _output, completedAt: _completedAt, startedAt: _startedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending", attempts: 0, incarnationId: "a-later-incarnation" } as never, "any");
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(gone.id);
     for (let n = 0; n < 500 && !FINISHED.includes(again.status); n++) {
@@ -457,10 +457,10 @@ describe("a coding task's run settings", () => {
     expect(app.codex.runs).toHaveLength(2);
     expect(app.codex.runs[1]!.resume).toBe(session);
     // A retry of the task runs in the mode `code` became, on its session.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...rest, status: "pending" } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending" } as never, "any");
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(done.id);
     for (let n = 0; n < 500 && !FINISHED.includes(again.status); n++) {
@@ -476,10 +476,10 @@ describe("a coding task's run settings", () => {
     const done = await app.fileAndSettle();
     // The mode the task would read as now differs from the one its first claim froze (`answer`),
     // as when an app's default mode changes after the freeze.
-    const entries = await app.stores.resourceState.getByPrefix("user", app.userKey, "tasks/");
+    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const state = entry.state as Stored;
-    await app.stores.resourceState.set("user", app.userKey, key, { ...state, input: { ...state.input, mode: "implement", issue: "FIX-9" } } as never, "any");
+    await app.stores.resourceState.set("session", app.conversation, key, { ...state, input: { ...state.input, mode: "implement", issue: "FIX-9" } } as never, "any");
     expect((await app.say(done.run!.sessionId!, "And the deleted rows?")).error).toBeUndefined();
     expect(app.codex.runs).toHaveLength(2);
     expect(app.codex.runs[1]!.resume).toBe(app.codex.runs[0]!.session);

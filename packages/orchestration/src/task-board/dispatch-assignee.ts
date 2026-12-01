@@ -44,7 +44,7 @@
 import { type DispatchHandle } from "@flow-state-dev/core";
 import { getBaseCapability } from "@flow-state-dev/core/capability";
 import type { BlockDefinition, DispatchAddress, TaskDispatchInput } from "@flow-state-dev/core/types";
-import type { DefinedTaskCollection, TaskWorker } from "../tasks";
+import type { TaskWorker } from "../tasks";
 import type { TaskWorkerInput, TaskWorkerRegistry } from "../tasks/workers/types";
 import type { TaskBoardBacking } from "./index";
 
@@ -276,11 +276,9 @@ export function assertDispatchBoardSupported(options: {
   name: string;
   boardId: string | undefined;
   backing: TaskBoardBacking;
-  /** The durable collection's own declaration, when the backing has one. */
-  collection?: DefinedTaskCollection;
   dispatchers: readonly DispatchingAssignee[];
 }): void {
-  const { name, boardId, backing, collection, dispatchers } = options;
+  const { name, boardId, backing, dispatchers } = options;
   if (dispatchers.length === 0) return;
 
   const declared = dispatchers.map((assignee) => assignee.label).join(", ");
@@ -324,24 +322,6 @@ export function assertDispatchBoardSupported(options: {
     );
   }
 
-  // The child runs in its OWN session, and a session-scoped collection
-  // resolves against the running session — so the child would address an
-  // empty ledger rather than the one that claimed the row. Nothing about that
-  // failure announces itself: the gate reads the missing row as a stale claim
-  // and returns, the row stays `in_progress`, the next drain reclaims and
-  // redispatches it, and the board loops until the abandonment cap errors it
-  // out. `sharedToLineage` is the declaration that makes a session-scoped
-  // ledger reachable from the child — it resolves to the lineage root, which
-  // parent and child share.
-  if (collection?.scope === "session" && collection.sharedToLineage !== true) {
-    throw new Error(
-      `[task-board] "${name}" dispatches assignees (${declared}) on a session-scoped ` +
-        `collection — a child session would resolve an empty ledger and never find the task ` +
-        `it was dispatched for. Add \`sharedToLineage: true\` so the ledger resolves to the ` +
-        `lineage root and the child addresses the same tasks the board claimed, or declare ` +
-        `the collection \`scope: "user"\` or \`scope: "org"\`.`
-    );
-  }
 }
 
 /**

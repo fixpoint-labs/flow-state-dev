@@ -42,9 +42,9 @@ const openReviewInputSchema = z.object({
   /** The run's topic: the schedule's key, and the `landed` event's. */
   topic: z.string().min(1),
   taskId: z.string(),
-  /** The board the task is on, and its partition there. */
+  /** The board the task is on, and the session that holds it. */
   collectionId: z.string(),
-  partition: z.string().nullable().default(null),
+  session: z.string().nullable().default(null),
   /** The run's checkout. */
   cwd: z.string(),
   /** The base the run's branch was cut from, as the host names it. */
@@ -118,8 +118,8 @@ export interface ReviewLandingOptions {
   readonly index: ScheduleIndex;
   /** The host the runs work on, which fetches a base's tip. */
   readonly workspace: Pick<WorkspaceHost, "baseTip">;
-  /** The board a task is on, at the running user's scope, as the manager reads it from a claim. */
-  readonly ledgers: (ledgerId: string, ctx: BlockContext, partition: string | undefined) => Promise<TaskCollectionRef | undefined>;
+  /** The board a task is on, in the session that holds it, as the manager reads it from a claim. */
+  readonly ledgers: (ledgerId: string, ctx: BlockContext, session: string | undefined) => Promise<TaskCollectionRef | undefined>;
   /** The collections `ledgers` reads. */
   readonly resources?: Readonly<Record<string, unknown>>;
 }
@@ -151,7 +151,7 @@ export function reviewLandingSchedules(options: ReviewLandingOptions): {
       }
       const review = parsed.data;
       const event = { event: WORK_LANDED_EVENT, key: review.topic };
-      const board = await options.ledgers(review.collectionId, ctx, review.partition ?? undefined);
+      const board = await options.ledgers(review.collectionId, ctx, review.session ?? undefined);
       const task = board === undefined ? undefined : await readCommittedTask(board, review.taskId);
       if (task === undefined || userStopClosedBy(task, event) === undefined) {
         await open?.delete(review.topic).catch(() => undefined);

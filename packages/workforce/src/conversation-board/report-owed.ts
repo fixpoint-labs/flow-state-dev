@@ -54,13 +54,13 @@ export type ReportOutcome = "taken" | "no-reporter" | "not-taken";
  * occurrence it takes and dedupes. A Lab with no reporter refuses
  * `flow-not-found`: nobody will ever take it. Never throws.
  *
- * @param board The ledger's id and the partition the row is on.
+ * @param board The ledger's id and the session whose board the row is on.
  */
 export async function sendTaskReport(
   ctx: BlockContext,
   row: Task,
   failure: { readonly attempt: number; readonly error: string },
-  board: { readonly boardId: string; readonly partition: string },
+  board: { readonly boardId: string; readonly session: string },
   from: string
 ): Promise<ReportOutcome> {
   const userId = ctx.session.identity.userId;
@@ -77,7 +77,7 @@ export async function sendTaskReport(
           at: row.completedAt ?? row.updatedAt ?? Date.now(),
           taskId: row.id,
           boardId: board.boardId,
-          partition: board.partition,
+          session: board.session,
           attempt: failure.attempt,
           error: failure.error,
           userId,
@@ -108,7 +108,7 @@ export async function sendLegacyReports(
   ctx: BlockContext,
   ref: TaskCollectionRef,
   rows: readonly Task[],
-  board: { readonly boardId: string; readonly partition: string },
+  board: { readonly boardId: string; readonly session: string },
   from: string
 ): Promise<number> {
   let taken = 0;

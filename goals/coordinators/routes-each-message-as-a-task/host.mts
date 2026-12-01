@@ -61,7 +61,7 @@ import { mockEvaluationModel } from "@flow-state-dev/testing";
 import * as workforce from "@flow-state-dev/workforce";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { z } from "zod";
-import { boardRowPrefix, isRoutedTask } from "../../lib/routed-tasks.mts";
+import { isRoutedTask } from "../../lib/routed-tasks.mts";
 
 const ORG = "goal-org";
 const ALICE = "u_alice";
@@ -389,7 +389,7 @@ async function quiet(): Promise<void> {
 /** The routed tasks on conversation `sessionId`'s board now, read from the store: a read only, as Alice. */
 async function rowsNow(sessionId: string): Promise<Array<Record<string, any>>> {
   const runtime = await state.getRuntime();
-  const rows = Object.values(await runtime.stores.resourceState.getByPrefix("user", `${ALICE}:~org:${ORG}`, boardRowPrefix(sessionId))) as Array<{ state: Record<string, any> }>;
+  const rows = Object.values(await runtime.stores.resourceState.getByPrefix("session", sessionId, "tasks/")) as Array<{ state: Record<string, any> }>;
   return rows.map((row) => row.state).filter(isRoutedTask);
 }
 
@@ -669,8 +669,7 @@ try {
   await legacy.act("respond", { message: "warm up" });
   await quiet();
   const runtime = await state.getRuntime();
-  const scope = `${ALICE}:~org:${ORG}`;
-  const entries = (await runtime.stores.resourceState.getByPrefix("user", scope, boardRowPrefix(legacy.id))) as Record<string, { state: Record<string, any> }>;
+  const entries = (await runtime.stores.resourceState.getByPrefix("session", legacy.id, "tasks/")) as Record<string, { state: Record<string, any> }>;
   const warm = Object.entries(entries).find(([, value]) => typeof value.state?.sealed?.messageRequestId === "string");
   let seeded: { id: string; ok: boolean } | undefined;
   if (warm !== undefined) {
@@ -704,7 +703,7 @@ try {
     // The fields a post row never had.
     for (const field of ["session", "resultTo", "targetSessionId", "run", "output", "startedAt", "completedAt", "leaseUntil", "claimedBy", "metadata"]) delete row[field];
     const legacyKey = key.replace(encodeURIComponent(stored.id), encodeURIComponent(legacyId));
-    seeded = { id: legacyId, ok: (await runtime.stores.resourceState.set("user", scope, legacyKey, row, "any")).ok === true };
+    seeded = { id: legacyId, ok: (await runtime.stores.resourceState.set("session", legacy.id, legacyKey, row, "any")).ok === true };
   }
   // The next message touches the board, which starts the stored row.
   await legacy.act("respond", { message: "next" });

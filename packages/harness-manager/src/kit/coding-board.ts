@@ -9,13 +9,12 @@
  * pull requests it waits on.
  *
  * It runs at user scope, so it reaches a conversation on any flow, an app's
- * own agent flow included: the conversation ledger is user-scoped, and the
- * session reads are the request host's, which answer only the caller's own
- * sessions. The input names the conversation; it selects among what the
- * caller may read and never admits. The board is read through the
- * conversation ledger at the conversation's partition, the conversation named
- * where a running session would be (`readFor`), so its board notices are
- * heard, on an empty board too.
+ * own agent flow included: the conversation's board is read across the user's
+ * sessions, narrowed to that one in the store's query, and the session reads
+ * are the request host's, which answer only the caller's own sessions. The
+ * input names the conversation; it selects among what the caller may read and
+ * never admits. The read is heard on the owner's change topic, so a task
+ * filed later is heard, on an empty board too.
  *
  * No action runs here. A task's harness is what its run reported, else what
  * its run froze (a follow-up's chain's), else what the server filled on it,
@@ -30,13 +29,12 @@
 import { defineView, handler } from "@flow-state-dev/core";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import { inboxItems, taskView, type InboxHold, type TaskViewStatus } from "@flow-state-dev/orchestration/inbox";
-import { listedTaskSchema, readable, taskListEntriesFor } from "@flow-state-dev/orchestration/internal";
+import { listedTaskSchema, readable, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
-  conversationLedgerAt,
+  boardTasksIn,
   conversationLedgerResources,
-  filingSessionIdOf,
   readRosterEntries,
   rosterResources,
 } from "@flow-state-dev/workforce/internal";
@@ -138,10 +136,11 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         // Not the caller's, or gone: the read is heard on the caller's own user
         // topic, where a session made again under this id publishes.
         if (conversation === undefined) return [];
-        const partition = await filingSessionIdOf({ identity: { id: input.sessionId }, lineageId: conversation.lineageId });
-        const ledger = await conversationLedgerAt(ctx, partition, { readFor: input.sessionId });
-        const listed = taskListEntriesFor(BOARD, ledger, {}, ctx.view);
-        const full = new Map((ledger?.list() ?? []).map((task: Task) => [task.id, task]));
+        // That conversation's board alone, read across the user's sessions and
+        // heard on the owner's change topic, so a task filed later is heard too.
+        const filed = await boardTasksIn(ctx, BOARD, input.sessionId);
+        const listed = taskListEntriesOfBoard(filed);
+        const full = new Map(filed.map((task: Task) => [task.id, task]));
         // Where an answer goes: the conversation's flow, and each run session's, read by identity alone.
         const flows = new Map<string, string | null>([[input.sessionId, conversation.flowId ?? conversation.flowKind]]);
         const runSessions = [...new Set([...full.values()].flatMap((task) => (task.run?.sessionId === undefined ? [] : [task.run.sessionId])))].filter((id) => !flows.has(id));
@@ -169,8 +168,8 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           const stamped = isCheckedCodingTask(task);
           const worker = roster.find((entry) => entry.id === task.assignee && !entry.standard) ?? roster.find((entry) => entry.id === task.assignee);
           // A coding task, stamped or stored before the stamp, read as its claim reads it.
-          if (ledger !== undefined && (stamped || worker?.flow === CODER_FLOW)) {
-            const board = { collectionId: ledger.collectionId, partition: ledger.partition, lookup: (id: string) => full.get(id) };
+          if (stamped || worker?.flow === CODER_FLOW) {
+            const board = { collectionId: BOARD, session: input.sessionId, lookup: (id: string) => full.get(id) };
             // A row its claim refuses runs on nothing frozen; the board falls back as for any other.
             const frozen = await claimedCodingTask(ctx, modes, board, task, (task.input ?? {}) as Record<string, unknown>, stamped).then(
               (read) => read.frozen,

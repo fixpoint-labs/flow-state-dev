@@ -33,8 +33,7 @@ import {
 import type { WorkerManifest } from "../src/manifest";
 import { ROSTER_FLOW } from "../src/workers/keys";
 import { askMidway, currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
-import { findTaskPartitions } from "@flow-state-dev/orchestration/internal";
-import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "../src/conversation-board/ledger";
+import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import { workerMessagesResources } from "../src/messages";
 import { bootProjectsHost, countingStores, OTHER_ORG, refusal } from "./projects-harness";
@@ -152,8 +151,8 @@ async function boot(
             // `[ask]` asks one question midway, once: the lead's model calling holdTaskForUser.
             const claim = input.message.includes("[ask]") ? currentWorkerClaim(ctx as never) : undefined;
             if (claim !== undefined) {
-              const [partition] = await findTaskPartitions(ctx as never, CONVERSATION_LEDGER_ID, claim.taskId);
-              const board = (await conversationLedgerAt(ctx as never, partition!))!;
+              // The claim names the session whose board holds its task.
+              const board = (await conversationLedgerAt(ctx as never, claim.session))!;
               if (board.get(claim.taskId)?.askedInTurn === undefined) {
                 const asked = await askMidway(ctx as never, board, [{ prompt: "Which payment provider?" }]);
                 if (!asked.ok) throw new Error(`the question could not hold the task: ${asked.reason}`);

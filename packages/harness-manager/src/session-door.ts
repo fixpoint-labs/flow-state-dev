@@ -164,7 +164,7 @@ export function sessionTask(tasks: TaskCollectionRef, sessionId: string): Task |
 export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoorBoard, task: Task): Promise<RunRecordState | undefined> {
   const identity = await board.runOf(task);
   if (identity === undefined) return undefined;
-  const epic = runBoardSegment(board.tasks.collectionId, board.tasks.partition);
+  const epic = runBoardSegment(board.tasks.collectionId, board.tasks.session);
   const lookup = (id: string) => board.tasks.get(id);
   const root = followUpRootId(task, lookup);
   const ofThisChain = (recorded: string) => followUpRootId({ id: recorded, followUpOf: lookup(recorded)?.followUpOf }, lookup) === root;

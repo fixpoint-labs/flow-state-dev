@@ -10,16 +10,16 @@
  * holding a running row, `suspendForUser` on a host that can stop a request for
  * the user. This module answers the one thing orchestration can't: where the
  * held row lives. A task session works only the conversation that filed its
- * task, so the row is read on the conversation ledger at the partition the
- * session was born for, its readonly `filingSessionId`; orchestration finds the
+ * task, so the row is read on the board of the conversation the session was
+ * born for (its readonly `filingSessionId`); orchestration finds the
  * row there that this turn's own request holds.
  */
 import { defineCapability } from "@flow-state-dev/core";
 import { createHoldTaskForUser, createSuspendForUserTool } from "@flow-state-dev/orchestration";
-import { conversationLedgerResources, ledgerAboveOf } from "./ledger";
+import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
 
-// The board this session's task is on: server-set state (`./board-above`).
-const resolve = ledgerAboveOf;
+// The board this session's task is on: server-set state (`./birth-state-board`).
+const resolve = ledgerFromBirthState;
 
 const ask = createHoldTaskForUser({ resolve });
 const wait = createSuspendForUserTool({ resolve });

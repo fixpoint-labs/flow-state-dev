@@ -101,7 +101,7 @@ import {
   FlowInstanceBindingMismatchError
 } from "../context/binding-errors";
 import { assertRequestOwner, claimRequestRecord } from "../context/request-principal";
-import { principalOwns, type PrincipalKind } from "../context/principal";
+import { principalOwns } from "../context/principal";
 import { createInitialRequestRecord } from "../context/initial-request-record";
 import { foreignRecordRefusal, ownsRecord } from "../context/record-owner";
 import { isTerminalRequestStatus } from "../stores/subscribe-helpers";
@@ -1415,7 +1415,6 @@ async function runActionAttempt<
             tenantId: options.tenantId,
             orgId: options.orgId,
             source,
-            ...(options.principalKind !== undefined ? { principalKind: options.principalKind } : {}),
             ...(options.resolvedBy !== undefined ? { resolvedBy: options.resolvedBy } : {}),
             metadata: options.metadata,
             input: options.input,
@@ -2184,7 +2183,6 @@ async function runActionAttempt<
       orgId: options.orgId,
       tenantId: options.tenantId,
       source,
-      ...(options.principalKind !== undefined ? { principalKind: options.principalKind } : {}),
       ...(options.resolvedBy !== undefined ? { resolvedBy: options.resolvedBy } : {}),
       metadata: options.metadata,
       resumeContext,

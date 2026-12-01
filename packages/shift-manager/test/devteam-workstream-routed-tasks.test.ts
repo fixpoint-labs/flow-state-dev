@@ -22,8 +22,9 @@
  * Routed to the EM, a custom flow, it shows the EM's model the conversation's
  * recent lines just before the message, as the built-in agent's turn does.
  *
- * Failed while its conversation is gone, its final failure goes to the Error
- * Reporter from the workstream's session.
+ * Failed while its conversation is gone, the run ends cleanly: the board went
+ * with its conversation, so nothing is written back to it and nothing is left
+ * running in the workstream.
  *
  * The models are scripted by block, as in `devteam-em-workstream.test.ts`.
  * The coder's harness is a stub that holds its run until the test lets it go.
@@ -33,9 +34,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
-import type { HarnessBlock } from "@flow-state-dev/core/harness";
-import { handler } from "@flow-state-dev/core";
-import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import { runAction } from "./helpers/run-action";
 import type { Client } from "@flow-state-dev/client";
@@ -194,18 +192,6 @@ function gate() {
   return { open, wait: () => opened };
 }
 
-/** The Error Reporter's harness: it never drafts, and stops when its run is cancelled. */
-const reportHarness = (): HarnessBlock =>
-  handler({
-    name: "workstream-routed-report-harness",
-    inputSchema: harnessRunInputSchema,
-    outputSchema: harnessRunHandleSchema,
-    execute: async (_input, ctx) => {
-      await new Promise<void>((resolve) => ctx.signal.addEventListener("abort", () => resolve(), { once: true }));
-      throw new Error("cancelled");
-    },
-  }) as unknown as HarnessBlock;
-
 let lab: Lab | undefined;
 let served: ServedLab | undefined;
 let root: string | undefined;
@@ -227,7 +213,7 @@ afterEach(async () => {
  * coordinator's message handed on to it. The coder's run holds until
  * `coderRuns` opens.
  */
-async function handOn(lead: Lead, coderRuns: ReturnType<typeof gate>, options: { reporter?: boolean } = {}) {
+async function handOn(lead: Lead, coderRuns: ReturnType<typeof gate>) {
   const remote = createBareRemote("em-workstream-steer", { seed: { "README.md": "storefront\n" } });
   const stub = harnessStub({
     finalMessage: "Done.",
@@ -248,7 +234,6 @@ async function handOn(lead: Lead, coderRuns: ReturnType<typeof gate>, options: {
     inventory: true,
     projects: [{ id: STOREFRONT.id, title: "Storefront", repository: remote.url, members: [LAB_USERS.member.userId] }],
     workstreams: [{ as: "member", input: { project: STOREFRONT, id: "feature", title: "Feature", lead: EM } }],
-    ...(options.reporter === true ? { errorReporter: { harness: reportHarness, cwd: root } } : {}),
   });
   served = await serveLab(lab.state);
   const client: Client = connect({ userId: ALICE.userId, baseUrl: served.baseUrl, bearerToken: ALICE.bearer });
@@ -261,7 +246,7 @@ async function handOn(lead: Lead, coderRuns: ReturnType<typeof gate>, options: {
     .sessionId!;
   const pc = (await createWorkforceClient(client).ensureWorkerSession({ worker: "project-coordinator", projectId: STOREFRONT })).id;
   await runAction(client, "coordinator", pc, "respond", { message: FIRST_ASK });
-  const rows = async () => Object.values(await lab!.stored("user", "tasks/")) as StoredTask[];
+  const rows = async () => Object.values(await lab!.stored("sessions", "tasks/")) as StoredTask[];
   const routedRow = async (body?: string) =>
     (await rows()).find((r) => r.sealed?.messageRequestId !== undefined && (body === undefined || r.sealed.body === body));
   const coderRow = async () => (await rows()).find((r) => r.sealed?.messageRequestId === undefined);
@@ -387,7 +372,10 @@ describe("a routed task to a workstream from another conversation's board", () =
 });
 
 describe("a routed task in a workstream's session that fails once its conversation is gone", () => {
-  it("is said in the workstream's session, and its final failure goes to the Error Reporter", async () => {
+  // A deleted conversation deletes its board: the task goes with it, so its
+  // failure has no task to record on. What must hold is that the run ends and
+  // writes nothing back into the session that is gone.
+  it("ends its run in the workstream, and writes nothing to the deleted conversation's board", async () => {
     const atCall = gate();
     const fail = gate();
     const coderRuns = gate();
@@ -403,28 +391,23 @@ describe("a routed task in a workstream's session that fails once its conversati
         throw new Error("the EM's model is down");
       },
     };
-    const host = await handOn({ id: EM, em }, coderRuns, { reporter: true });
+    const host = await handOn({ id: EM, em }, coderRuns);
     await atCall.wait();
-    const routed = (await host.routedRow(FIRST_ASK))!;
+    expect(await host.routedRow(FIRST_ASK)).toBeDefined();
     const runtime = await lab!.state.getRuntime();
-    await runtime.stores.session.delete(host.pc);
+    // Deleted as the app deletes a conversation: its board goes with it.
+    await host.client.sessions.delete(host.pc);
+    expect(Object.keys(await runtime.stores.resourceState.getByPrefix("session", host.pc, "tasks/"))).toEqual([]);
     fail.open();
 
+    // The workstream's turn ends: no request there is left running.
     await eventually(async () => {
-      const task = await host.routedRow(FIRST_ASK);
-      return task?.status === "errored" || task?.status === "failed" ? task : undefined;
-    }, "the routed task failed", 30_000);
-    const intake = await eventually(async () => {
-      const requests = await runtime.stores.request.list({ withItems: false } as never);
-      const taken = requests.filter((request) => request.actionName === "intake" && JSON.stringify(request).includes(routed.id));
-      return taken.length > 0 ? taken : undefined;
-    }, "the failure at the Error Reporter's intake", 30_000);
-    expect(intake).toHaveLength(1);
-    const said = (await runtime.stores.request.list({ sessionId: host.workstream, withItems: true }))
-      .flatMap((request) => ((request as { items?: Array<Record<string, unknown>> }).items ?? []))
-      .filter((item) => item.type === "message")
-      .map((item) => JSON.stringify(item));
-    expect(said.some((text) => text.includes("couldn't be told it errored"))).toBe(true);
+      const requests = await runtime.stores.request.list({ sessionId: host.workstream, withItems: false });
+      return requests.length > 0 && requests.every((request) => request.status !== "in_progress") ? true : undefined;
+    }, "the workstream's run ended", 30_000);
+    // Nothing was written back to the deleted conversation's board, and the task went with it.
+    expect(Object.keys(await runtime.stores.resourceState.getByPrefix("session", host.pc, "tasks/"))).toEqual([]);
+    expect(await host.routedRow(FIRST_ASK)).toBeUndefined();
   }, 120_000);
 });
 

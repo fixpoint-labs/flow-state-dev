@@ -270,11 +270,20 @@ export const taskDispatchInputSchema = z.object({
    */
   incarnationId: z.string().optional(),
   /**
-   * The partition the claim was taken in, when the board's ledger keeps one
-   * set of rows per partition. The gate reads the row there, at the running
-   * user's scope; absent for every other ledger.
+   * The session whose board the claim was taken on, when the board's ledger
+   * is session-scoped. The gate reads the row on that session's board
+   * (`ctx.resources.at`), never its own; absent for every other ledger.
    */
-  partition: z.string().min(1).optional(),
+  session: z.string().min(1).optional(),
+  // BP-030: a dispatch an older release sent names the partition its ledger
+  // kept the row in. Those ledgers are gone, so such a dispatch is refused by
+  // name rather than read as one with no board session.
+  partition: z
+    .undefined({
+      invalid_type_error:
+        "This task dispatch names a partition, from a release whose boards were kept per partition. Boards are now kept per session; the row it names is not read. Reset that data and file the task again."
+    })
+    .optional(),
   /** The materialized worker input, packed at claim time. */
   payload: z.unknown()
 });

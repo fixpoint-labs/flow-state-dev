@@ -99,7 +99,6 @@ import { createRequestSideChainPool } from "../execution/request-side-chain-pool
 import { createRequestHost } from "./create-request-host";
 import { readDispatchStamp } from "../execution/dispatch-metadata";
 import type { Principal } from "./principal";
-import { resolveSessionKindRecord } from "./session-kind";
 import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { ownTaskOf, waitedByOf } from "../durability/wait-chain";
 import { createNamedSessionAt, isReachableCollection, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
@@ -841,11 +840,10 @@ export async function createExecutionContext<
   // Asked before the read: a run that stops ending after this has already
   // recorded what it handed on, so the read below sees it (FIX-2145).
   const interruptedEndingLive = isInterruptedEndingHeld(stores.request, requestId);
-  const [storedSession, loadedRequest] = await Promise.all([
+  const [loadedSession, loadedRequest] = await Promise.all([
     noSession ? undefined : stores.session.get(sessionKey),
     stores.request.get(requestId)
   ]);
-  let loadedSession = storedSession;
   if (
     loadedSession !== undefined &&
     tenantMatches(loadedSession.tenantId, options.tenantId) &&
@@ -877,22 +875,9 @@ export async function createExecutionContext<
     assertRequestOwner(loadedRequest, { userId, orgId: options.orgId, tenantId: options.tenantId }, requestId);
   }
 
-  // FIX-2942: who this run is, as its door set it and carried unchanged: the
-  // options' principal, else the request record's (a continuation, a queued
-  // job), else its session's own kind (a wake or an owner run, started from
-  // a stored record with no principal kind of its own). A run that has none
-  // and creates its session is a machine's. Backfilling a session from before
-  // kinds writes the kind and moves its version on, so the run builds on the
-  // record as written, not the copy read above.
-  let runKind = options.principalKind ?? loadedRequest?.principalKind ?? undefined;
-  if (runKind === undefined && loadedSession !== undefined) {
-    const resolved = await resolveSessionKindRecord(stores, loadedSession, {
-      queuedGraceMs: options.effectiveRuntimeConfig?.queuedGraceMs
-    });
-    runKind = resolved.kind;
-    loadedSession = resolved.session;
-  }
-  runKind ??= "machine";
+  // FIX-2942: which resolver produced this run's principal, as its door set
+  // it and carried unchanged: the options', else the request record's (a
+  // continuation, a queued job).
   const runResolvedBy = options.resolvedBy ?? loadedRequest?.resolvedBy ?? undefined;
 
   // The same filter as the session's reads; see `sessionRequestScope`.
@@ -1057,8 +1042,7 @@ export async function createExecutionContext<
         },
         state: options.sessionState,
         fromCaller: true,
-        via: "action",
-        principalKind: runKind
+        via: "action"
       },
       () => ({
       id: sessionKey,
@@ -1274,7 +1258,6 @@ export async function createExecutionContext<
             userId,
             orgId: resolvedOrgId,
             ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
-            kind: runKind,
             ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {})
           } satisfies Principal,
           deliveryOrigin: readDeliveryOrigin(options.source, options.metadata),
@@ -1812,7 +1795,6 @@ export async function createExecutionContext<
         tenantId: options.tenantId,
         orgId: orgRecord?.orgId,
         source: options.source,
-        principalKind: runKind,
         ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {}),
         metadata: options.metadata,
         input: options.input,
@@ -3621,7 +3603,6 @@ export async function createExecutionContext<
     resolvedOrgId,
     sessionId,
     noSession,
-    runKind,
     runResolvedBy,
     sessionResourceConfigs: declaredSessionConfigs,
     accessorScope: declaredAccessorScope,
@@ -3654,7 +3635,7 @@ export async function createExecutionContext<
     if (flows === undefined) {
       throw new FlowStateConfigError("`ctx.resources.acrossSessions()` needs the host's flow registry, to admit each session as the routes do.");
     }
-    const reach = namedReach({ options, userId, resolvedOrgId, sessionId, runKind, runResolvedBy });
+    const reach = namedReach({ options, userId, resolvedOrgId, sessionId, runResolvedBy });
     acrossSessionsHandles = createAcrossSessions({
       configs: acrossSessionConfigs,
       store: stores.resourceState,

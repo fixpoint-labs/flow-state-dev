@@ -19,7 +19,7 @@ import { createInboundTransportHost, createInMemoryBus, createInMemoryStores, ty
 import { dispatchInternalAs } from "../../src/durability/dispatch-internal";
 import { fireWakeThrough } from "../../src/durability/request-wakes";
 import { principalResolverIdentity } from "../../src/transports/auth/pickPrincipalResolver";
-import { birthSession } from "../../src/context/session-birth";
+import { birthSession, ensureSessionRecord } from "../../src/context/session-birth";
 import type { StoreRegistry } from "../../src/stores/types";
 
 const ORG = "acme";
@@ -162,7 +162,7 @@ async function boot() {
     requestHost: { flows: registry, wakes: { maxDebtAgeMs: 86_400_000 } },
     hostResolver: defaultBodyUserIdPrincipalResolver
   };
-  const as = (userId: string, orgId = ORG) => ({ userId, orgId, principalKind: "person" as const, source: "http" });
+  const as = (userId: string, orgId = ORG) => ({ userId, orgId, source: "http" });
   const seedIn = async (flow: typeof flowA | typeof flowB | typeof vault | typeof pinFlowA, sessionId: string, text: string, who = as("alice")) => {
     const result = await runAction({ flow, actionName: "seed", input: { text }, sessionId, stores, runtimeConfig, ...who });
     expect(result.error).toBeUndefined();
@@ -204,7 +204,7 @@ async function boot() {
       flowKind: "alpha",
       entry: "reach",
       input: {},
-      as: { userId: "alice", orgId: ORG, kind: "person" },
+      as: { userId: "alice", orgId: ORG },
       sessionId: "a",
       metadata: {},
       origin: "webhook"
@@ -300,6 +300,28 @@ describe("ctx.resources.at({ session })", () => {
     });
     expect(onB).toHaveLength(3);
     expect(onA).toHaveLength(0);
+  });
+
+  // A host opens a worker's session for its owner (Shift Manager's Lab
+  // workers, a board's task sessions); no person's request made it. The owner
+  // is the boundary, so a run there reaches its owner's other sessions and
+  // nobody else's.
+  it("a run in a session the host opened reaches its owner's other session, and no one else's", async () => {
+    const env = await boot();
+    await env.seedIn(flowB, "b", "theirs");
+    await env.seedIn(flowB, "bob-s", "bob's", env.as("bob"));
+    const now = Date.now();
+    await ensureSessionRecord(
+      env.stores,
+      "hosted",
+      { flow: flowA, sessionId: "hosted", principal: { userId: "alice", orgId: ORG }, fromCaller: false, via: "action" },
+      () => ({ id: "hosted", flowKind: "alpha", flowId: "alpha", userId: "alice", orgId: ORG, version: 0, createdAt: now, updatedAt: now, journal: [] })
+    );
+    const list = (s: string) => async (ctx: any) => texts(await ctx.resources.at({ session: s }).notes.list());
+    expect(await env.reachFrom(list("b"), {}, flowA, "hosted")).toEqual({ ok: ["theirs"] });
+    const unknown = JSON.stringify(await env.reachFrom(list("an-id-nobody-holds"), {}, flowA, "hosted"));
+    expect(unknown).toContain("SessionNotFoundError");
+    expect(JSON.stringify(await env.reachFrom(list("bob-s"), {}, flowA, "hosted"))).toBe(unknown);
   });
 
   // A webhook turn reads text a stranger wrote: if it could name a session,
@@ -574,7 +596,7 @@ describe("ctx.resources.at({ session })", () => {
         await birthSession(
           env.stores,
           "b",
-          { flow: flowB, sessionId: "b", principal: { userId: "alice", orgId: ORG }, fromCaller: false, via: "dispatch", principalKind: "person" },
+          { flow: flowB, sessionId: "b", principal: { userId: "alice", orgId: ORG }, fromCaller: false, via: "dispatch" },
           () => ({ ...before, version: 0, journal: [] })
         );
         await env.stores.resourceState.set("session", "b", "prefs", { theme: "reborn", seen: 0, tags: [] } as never, "any");
@@ -824,7 +846,7 @@ describe("ctx.resources.at({ session })", () => {
       const { born } = await birthSession(
         env.stores,
         "b",
-        { flow: vault, sessionId: "b", principal: { userId: "alice", orgId: ORG }, fromCaller: false, via: "dispatch", principalKind: "person" },
+        { flow: vault, sessionId: "b", principal: { userId: "alice", orgId: ORG }, fromCaller: false, via: "dispatch" },
         () => ({ ...before, flowKind: "vault", flowId: "vault", version: 0, journal: [] })
       );
       expect(born).toBe(true);

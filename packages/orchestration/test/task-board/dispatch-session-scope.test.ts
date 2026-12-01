@@ -46,16 +46,14 @@ function boardFor(collection: ReturnType<typeof defineTaskCollection>) {
 }
 
 describe("FIX-1068: session-scoped dispatching boards", () => {
-  it("still refuses a session-scoped ledger that does not reach the child session", () => {
-    // The loop is real for this one: the child would resolve its own empty
-    // ledger and never find the row.
-    const unshared = defineTaskCollection({
+  it("permits a session-scoped ledger kept per session: the claim names the session whose board the child reads", () => {
+    const perSession = defineTaskCollection({
       id: "briefs",
       scope: "session",
       stateSchema: z.object({ request: z.string() })
     });
 
-    expect(() => boardFor(unshared)).toThrow(/session-scoped/);
+    expect(() => boardFor(perSession)).not.toThrow();
   });
 
   it("permits a session-scoped ledger that resolves to the lineage root", () => {

@@ -112,7 +112,7 @@ export async function runningTaskOf(
   const ledger = await resolve(ctx);
   if (ledger === undefined) return undefined;
   const stamped = currentWorkerClaim(ctx);
-  if (stamped !== undefined && stamped.collectionId === ledger.collectionId && stamped.partition === ledger.partition) {
+  if (stamped !== undefined && stamped.collectionId === ledger.collectionId && stamped.session === ledger.session) {
     const row = ledger.get(stamped.taskId);
     return row === undefined ? undefined : { claim: stamped, ledger, row };
   }
@@ -122,7 +122,7 @@ export async function runningTaskOf(
   const row = ledger
     .list({ status: "in_progress" })
     .find((task) => task.run?.sessionId === sessionId && task.run.requestId === requestId && task.run.attempt === task.attempts);
-  return row === undefined ? undefined : { claim: ticketForClaim(ledger.collectionId, row, ledger.partition), ledger, row };
+  return row === undefined ? undefined : { claim: ticketForClaim(ledger.collectionId, row, ledger.session), ledger, row };
 }
 
 /**

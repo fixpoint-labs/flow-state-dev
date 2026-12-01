@@ -85,7 +85,7 @@ export async function adoptLapsedLease(
     task.id,
     board.now() + span,
     {
-      claim: ticketForClaim(board.collectionId, task, board.partition),
+      claim: ticketForClaim(board.collectionId, task, board.session),
       adoptLapsedLease: true,
     }
   );

@@ -56,6 +56,7 @@ import {
   workerTaskEntry,
   type WorkerInstallation,
   messageReceivedEntry,
+  sessionIdOfFiling,
   workerMessagesResources,
 } from "@flow-state-dev/workforce";
 import { appendFileSync } from "node:fs";
@@ -130,19 +131,21 @@ export function defineWorkerFlow(options: WorkerFlowOptions) {
   // nothing (no `delegates:`), so the flow carries none of the factory's actions.
   const { resources: ledgerResources } = defineSessionBoard({ installation, flowKind: WORKER_FLOW });
 
-  /** The conversation's ledger at the partition this task session was opened for. */
+  /** The board of the conversation this task session was opened for, reached by naming its session. */
   const ledgerOf = async (ctx: BlockContext): Promise<TaskCollectionRef> => {
     const filing = (ctx.session.state as Record<string, unknown>)[FILING_SESSION_STATE_KEY];
-    const collection = resolveResourceCollection(ctx, LEDGER_KEY);
-    if (typeof filing !== "string" || collection === undefined) {
+    if (typeof filing !== "string") {
       throw new Error(`this session was not opened by a conversation's board (filing: ${String(filing)})`);
     }
+    const session = sessionIdOfFiling(filing);
+    const collection = resolveResourceCollection({ resources: ctx.resources.at({ session }) as BlockContext["resources"] }, LEDGER_KEY);
+    if (collection === undefined) throw new Error("this flow doesn't declare the conversation's board");
     return getOrCreateTaskCollection({
       ctx,
       backing: "resource",
       collectionId: LEDGER_KEY,
       collection,
-      partition: filing,
+      session,
       immutableAssignee: true,
     });
   };

@@ -518,8 +518,8 @@ describe("assignee immutability is a property of the shared ledger", () => {
     });
   });
 
-  it("does not freeze when a dispatch is refused for its session-scoped ledger", async () => {
-    // The second refusal that fires on a durable board, so the deferral cannot
+  it("does not freeze when a dispatch is refused for a uniform worker", async () => {
+    // A second refusal that fires on a durable board, so the deferral cannot
     // be satisfied by special-casing the missing-boardId check alone.
     const ledger = defineTaskCollection({ id: "shared-ledger-f", scope: "session" });
 
@@ -529,9 +529,9 @@ describe("assignee immutability is a property of the shared ledger", () => {
         boardId: "invalid-dispatch-f",
         mode: "delegation",
         collection: ledger,
-        workers: { implement: assignee("owner-impl-f") },
+        workers: assignee("owner-impl-f"),
       })
-    ).toThrow(/session-scoped collection/);
+    ).toThrow(/uniform worker cannot dispatch/);
 
     const survivor = taskBoard({
       name: "survivor-f",

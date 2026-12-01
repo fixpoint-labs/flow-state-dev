@@ -135,7 +135,7 @@ async function run(labReview: boolean, workerReview: boolean | undefined) {
   expect((await act(lab, sessionId, "addDelegate", { worker: WORKER })).error).toBeUndefined();
   expect((await act(lab, sessionId, "respond", { message: MESSAGE })).error).toBeUndefined();
   const task = await eventually(async () => {
-    const filed = (Object.values(await lab.stored("user", "tasks/")) as Array<Record<string, any>>).find((stored) => stored.filer?.sessionId === sessionId);
+    const filed = (Object.values(await lab.stored("sessions", "tasks/")) as Array<Record<string, any>>).find((stored) => stored.filer?.sessionId === sessionId);
     return filed !== undefined && (reviewOf(filed) !== undefined || ["completed", "errored", "cancelled", "failed"].includes(filed.status)) ? filed : undefined;
   }, "the task to wait on a review or end", 30_000);
   return { task, runs: stub.runs.length };

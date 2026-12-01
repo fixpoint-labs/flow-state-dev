@@ -38,21 +38,6 @@ export type RoutedDelivery = {
   rowStatus: string;
 };
 
-/** A storage-key segment, as the framework writes one: `[a-z0-9-]` kept, every other byte `%XX`. */
-function keySegment(value: string): string {
-  let out = "";
-  for (const char of value) {
-    if (/[a-z0-9-]/.test(char)) out += char;
-    else for (const byte of new TextEncoder().encode(char)) out += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
-  }
-  return out;
-}
-
-/** The key prefix of conversation `sessionId`'s rows on its board. */
-export function boardRowPrefix(sessionId: string): string {
-  return `tasks/${keySegment(`${sessionId}~`)}`;
-}
-
 /**
  * Whether a board row is a routed task: one whose sealed brief names the
  * message it carries and the delegate it went to.
@@ -85,16 +70,18 @@ export function toRoutedDeliveries(rows: ReadonlyArray<Record<string, any>>): Ro
 
 /**
  * Every routed task on conversation `sessionId`'s board, oldest first, from
- * the rows `userId` owns in `file`.
+ * the rows `userId` owns in `file`: a board is its own session's.
  */
 export function routedDeliveries(file: string, userId: string, sessionId: string): RoutedDelivery[] {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout = 5000");
-    // `LIKE` treats `%` and `_` as wildcards; the key's own `%XX` escapes match themselves either way.
     const rows = db
-      .prepare("SELECT state FROM resource_state WHERE scope_type = 'user' AND scope_id LIKE ? AND resource_key LIKE ? AND lifecycle = 'live'")
-      .all(`${userId}:%`, `${boardRowPrefix(sessionId)}%`) as Array<{ state: string }>;
+      .prepare(
+        "SELECT r.state FROM resource_state r JOIN sessions s ON r.scope_id = CASE WHEN s.tenant_id IS NULL OR s.tenant_id = '' THEN s.id ELSE s.tenant_id || ':' || s.id END " +
+          "WHERE r.scope_type = 'session' AND s.id = ? AND s.user_id = ? AND r.resource_key LIKE 'tasks/%' AND r.lifecycle = 'live'",
+      )
+      .all(sessionId, userId) as Array<{ state: string }>;
     return toRoutedDeliveries(rows.map((row) => JSON.parse(row.state) as Record<string, any>));
   } finally {
     db.close();

@@ -351,14 +351,13 @@ function createPrincipalResolution(options: {
       );
     }
 
-    // FIX-2942: the door names a person, and which resolver answered, with
-    // the settings it applied. A door that fires for a machine says so itself.
+    // FIX-2942: the door names which resolver answered, with the settings it
+    // applied.
     const resolvedBy = principalResolverIdentity(registry, context.envelope.flowKind, resolvePrincipal);
     return {
       principal: {
         userId,
         orgId: resolveOrgIdentity(context, isDevelopmentDefault, orgId),
-        kind: "person",
         ...(resolvedBy !== undefined ? { resolvedBy } : {})
       },
       isDevelopmentDefault
@@ -754,7 +753,6 @@ export function createInboundTransportHost(
       orgId: envelope.orgId ?? envelope.principal.orgId,
       tenantId: envelope.tenantId,
       // FIX-2942: the door's principal, carried unchanged to the run.
-      ...(envelope.principal.kind != null ? { principalKind: envelope.principal.kind } : {}),
       ...(envelope.principal.resolvedBy != null ? { resolvedBy: envelope.principal.resolvedBy } : {}),
       source: envelope.source,
       // An adapter's envelope cannot carry a delivery origin: only one the
