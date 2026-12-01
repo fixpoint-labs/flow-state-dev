@@ -33,13 +33,15 @@
  *   is not the worker's own words, so it folds to one line under who sent it,
  *   *From the task's filer*, with its first line beside it, opening to the
  *   message as the app draws it.
+ * - {@link FoldTrigger}: those folds' trigger, a chevron that turns with its
+ *   collapsible, for any app's own folding card to share.
  *
  * Names, pictures and what a click opens come from the screen's line context
  * (`conversation-lines`): `nameOf`, `avatarOf`, `openMessage`, `openTask`,
  * `sentStatusOf`. Outside a provider a line shows ids and opens nothing.
  */
 
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import type { DataItem, MessageItem } from "@flow-state-dev/core/items";
 import type { ItemLine } from "@flow-state-dev/react";
 import {
@@ -231,14 +233,26 @@ export function isTaskBrief(item: { type: string; metadata?: Readonly<Record<str
 
 type MessageRenderer = ComponentType<{ item: MessageItem; line?: ItemLine }>;
 
+/**
+ * A collapsible's trigger: `children`, then a chevron that points right while
+ * closed and down while open. The chevron turns on the trigger's own
+ * `data-state`, through a class written out whole so Tailwind generates it, so
+ * any collapsible header can use this trigger without naming its group.
+ */
+export function FoldTrigger({ className, children, ...props }: ComponentProps<typeof CollapsibleTrigger>) {
+  return (
+    <CollapsibleTrigger className={cn("group/fold-trigger", className)} {...props}>
+      {children}
+      <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 transition-transform group-data-[state=open]/fold-trigger:rotate-90" />
+    </CollapsibleTrigger>
+  );
+}
+
 /** One folded line over `Message`'s drawing of `item`: what the fold says, then the message once opened. */
 function Fold({ kind, item, line, Message, children, ...data }: { kind: string; item: MessageItem; line?: ItemLine; Message: MessageRenderer; children: ReactNode } & Record<`data-${string}`, string>) {
   return (
     <Collapsible className="group/fold not-prose w-full" data-line={kind} {...data}>
-      <CollapsibleTrigger className="inline-flex max-w-full items-center gap-1 text-left text-sm text-muted-foreground hover:text-foreground">
-        {children}
-        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-data-[state=open]/fold:rotate-90" />
-      </CollapsibleTrigger>
+      <FoldTrigger className="inline-flex max-w-full items-center gap-1 text-left text-sm text-muted-foreground hover:text-foreground">{children}</FoldTrigger>
       <CollapsibleContent className="mt-1.5 ml-1 border-l pl-3 text-muted-foreground outline-none" data-part="body">
         <Message item={item} {...(line === undefined ? {} : { line })} />
       </CollapsibleContent>

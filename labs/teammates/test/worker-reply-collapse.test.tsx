@@ -3,13 +3,14 @@
  * Worker-originated conversation lines collapse by default when long; the
  * assistant's own messages stay fully visible.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LineContext } from "../src/components/flow-state/conversation-lines";
 import { Line, teammatesRenderers } from "../src/components/lines";
 import { drawLines, linesOf, message, received, result } from "./lines";
-import { codingTask, stubServer, TestProvider } from "./stub-server";
+import { codingTask, stubServer, TestProvider, type StubData } from "./stub-server";
+import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 
 afterEach(cleanup);
 
@@ -57,6 +58,21 @@ describe("another worker's reply", () => {
     await waitFor(() => expect(line.querySelector('[data-part="body"] h2')?.textContent).toBe("Next steps"));
   });
 
+  it("folds and unfolds from anywhere on its header, the chevron turning with it", async () => {
+    drawLines(linesOf([received("c", "q1", { id: "msg_1", from: WRITER, text: LONG })]), { nameOf: () => "Writer" });
+    const line = screen.getByRole("region", { name: "From Writer" });
+    const toggle = await screen.findByRole("button", { name: "Show full message from Writer" });
+    fireEvent.click(line.querySelector('[data-part="label"]')!);
+    await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("true"));
+    expect(line.getAttribute("data-state")).toBe("open");
+    // The chevron turns on its trigger's own state, through a class written out whole (Tailwind generates no built one).
+    expect(toggle.querySelector("svg")!.getAttribute("class")).toContain("group-data-[state=open]/fold-trigger:rotate-90");
+    expect(toggle.getAttribute("data-state")).toBe("open");
+    fireEvent.click(line.querySelector('[data-part="label"]')!);
+    await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
+    expect(toggle.getAttribute("data-state")).toBe("closed");
+  });
+
   it("shows short replies fully with no expand control", async () => {
     drawLines(linesOf([received("c", "q1", { id: "msg_2", from: WRITER, text: "Nov 12" })]), { nameOf: () => "writer" });
     const line = screen.getByRole("region", { name: "From writer" });
@@ -70,8 +86,11 @@ describe("a finished task's line", () => {
   // What the board said of the ending: the line's `text`, never the worker's reply.
   const ENDING = 'Task "Plan the PR tab" (task_a77ed7ba463f48a38320) completed.';
   const REPLY = "## Plan\n\nPoll the pull requests every minute, and mark a stale row.";
-  const draw = (reply = REPLY, harness: string | null = null) => {
-    const server = stubServer({ board: { wks_cos: [codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", harness, detail: { answer: reply, answerCut: false } })] } });
+  const draw = (reply = REPLY, harness: string | null = null, extra: { task?: Partial<CodingBoardTask>; recorded?: StubData["recorded"] } = {}) => {
+    const server = stubServer({
+      board: { wks_cos: [codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", harness, detail: { answer: reply, answerCut: false }, ...extra.task })] },
+      ...(extra.recorded === undefined ? {} : { recorded: extra.recorded }),
+    });
     const opened: string[] = [];
     render(
       <TestProvider client={server.client}>
@@ -124,6 +143,42 @@ describe("a finished task's line", () => {
 
   it("control: a coding task's same answer is drawn as its run's report", async () => {
     expect((await unfold("claude-code")).querySelector("[data-check]")).not.toBeNull();
+  });
+
+  it("unfolds from a click on its header, not only its chevron", async () => {
+    const { line } = draw();
+    const toggle = screen.getByRole("button", { name: "Show Writer's result" });
+    fireEvent.click(line.querySelector('[data-part="label"]')!);
+    await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("true"));
+    expect(toggle.getAttribute("data-state")).toBe("open");
+    fireEvent.click(line.querySelector('[data-part="label"]')!);
+    await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
+  });
+
+  // A finished coding task's run recorded its pull request: the card names it while still folded, from that record.
+  const run = { sessionId: "run-y", requestId: "q-y", attempt: 1 };
+  const PR = { number: 5999, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5999", title: "Delegates section", state: "merged" };
+
+  it("names a coding task's pull request and its state while folded, as a link that doesn't unfold it", async () => {
+    const { line } = draw(REPLY, "claude-code", { task: { run }, recorded: { "run-y": { pullRequests: [PR] } } });
+    const link = await waitFor(() => within(line).getByRole("link", { name: "PR #5999 · merged" }));
+    expect(link.getAttribute("href")).toBe(PR.url);
+    expect(line.getAttribute("data-state")).toBe("closed");
+    fireEvent.click(link);
+    expect(line.getAttribute("data-state")).toBe("closed");
+  });
+
+  it("says no PR on a coding task whose run recorded none", async () => {
+    const { line } = draw(REPLY, "claude-code", { task: { run }, recorded: { "run-y": { pullRequests: [] } } });
+    await waitFor(() => expect(line.querySelector("[data-task-pull-request]")?.textContent).toBe("no PR"));
+    expect(line.getAttribute("data-state")).toBe("closed");
+  });
+
+  it("control: a plain teammate's task names no pull request at all", async () => {
+    const { line } = draw(REPLY, null, { task: { run }, recorded: { "run-y": { pullRequests: [PR] } } });
+    await waitFor(() => expect(line.textContent).toContain("Plan the PR tab"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(line.querySelector("[data-task-pull-request]")).toBeNull();
   });
 
   it("opens the task from its title, apart from the expand toggle", () => {

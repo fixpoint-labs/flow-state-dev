@@ -3,13 +3,12 @@
 /**
  * Worker-originated text in the conversation: two-line preview when long,
  * collapsed by default; short text is fully visible with no control. A
- * finished task's line uses only the expand trigger: its fold holds the
- * task's reply, not a preview.
+ * folding card's whole header toggles it ({@link toggleOnHeader}).
  */
-import { ChevronRightIcon } from "lucide-react";
+import type { MouseEvent } from "react";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+import { CollapsibleContent } from "./ui/collapsible";
 
 /** Plain-text length above which a single-line reply gets a collapse control. */
 export const WORKER_REPLY_PREVIEW_MAX_CHARS = 120;
@@ -79,33 +78,14 @@ export function WorkerReplyStaticBody({ text }: { text: string }) {
   );
 }
 
-/** The chevron's turn once its group is open, written out whole so Tailwind sees each class. */
-const OPEN_TURN = {
-  report: "group-data-[state=open]/report:rotate-90",
-  result: "group-data-[state=open]/result:rotate-90",
-} as const;
-
-/** Chevron expand/collapse with labels that match open state: it points down while open, as the lab's other folds do. */
-export function WorkerReplyExpandTrigger({
-  open,
-  expandLabel,
-  collapseLabel,
-  group,
-}: {
-  open: boolean;
-  expandLabel: string;
-  collapseLabel: string;
-  group: "report" | "result";
-}) {
-  return (
-    <CollapsibleTrigger
-      aria-label={open ? collapseLabel : expandLabel}
-      className="shrink-0 rounded-sm p-1 text-text-3 hover:bg-surface-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <ChevronRightIcon
-        aria-hidden
-        className={cn("size-3.5 transition-transform", OPEN_TURN[group])}
-      />
-    </CollapsibleTrigger>
-  );
+/**
+ * A folding card's header as its toggle: a click anywhere on it opens or folds
+ * the card, except on a link or a button inside it (the title that opens the
+ * task, a pull request's link, the chevron, which toggles by itself).
+ */
+export function toggleOnHeader(open: boolean, setOpen: (open: boolean) => void) {
+  return (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as Element).closest("a, button") !== null) return;
+    setOpen(!open);
+  };
 }
