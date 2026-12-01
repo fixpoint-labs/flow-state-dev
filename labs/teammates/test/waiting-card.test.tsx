@@ -102,9 +102,8 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(asked.textContent).toContain("Should the hire take tasks at once, or wait for your OK?");
     expect(asked.textContent).not.toContain("**");
     expect(within(asked).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["yes: it starts now", "no: it waits"]);
-    // The header has no banner for it; the rail and the panel still say it waits on you.
-    const pill = conversation().querySelector<HTMLElement>("[data-header-status]");
-    expect(pill === null || pill.hidden).toBe(true);
+    // The header has no banner for it, only what the worker does (FIX-3034); the rail and the panel still say it waits on you.
+    expect(conversation().querySelector("header")?.textContent).not.toMatch(/hire take tasks|waiting on you|needs you/i);
     await waitFor(() => expect(lead()).toBeTruthy());
     await waitFor(() => expect(panelWaits()).toBe(true));
 

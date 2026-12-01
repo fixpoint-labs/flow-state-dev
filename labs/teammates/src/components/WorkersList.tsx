@@ -326,6 +326,8 @@ function WorkerItem({
   const loaded = sessionId === undefined || (view !== undefined && taskList !== undefined);
   const inputs = { activity, lines: view?.lines ?? [], talk, tasks, now };
   const status = statusOf(worker.id, inputs, nameOf, isCoding);
+  // What waits on you, counted beside the *you* chip: never what it asks, which the conversation's cards say and a row would cut short.
+  const line = status.needsYou ? `Needs you · ${status.needs}` : status.text;
   // Reported up for the tab's title and the notifications; the same object while its content holds, so it reports only on change.
   const attention = useStable(teammateAttention(displayName(worker), loaded, unread, needsOf(inputs), freshEndings(tasks, now, isCoding)));
   useEffect(() => onReport(worker.id, attention), [onReport, worker.id, attention]);
@@ -335,7 +337,7 @@ function WorkerItem({
       aria-current={selected ? "true" : undefined}
       data-worker={displayName(worker)}
       // On the rail the name and status are read out as the row's text; the tooltip shows them to everyone else.
-      title={compact ? `${displayName(worker)} · ${status.text}` : undefined}
+      title={compact ? `${displayName(worker)} · ${line}` : undefined}
       onClick={onSelect}
       className={cn(
         "relative flex w-full items-center rounded-lg border border-transparent focus-visible:outline-2 focus-visible:outline-ring",
@@ -356,7 +358,7 @@ function WorkerItem({
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           {status.needsYou ? <YouPill /> : null}
           <span className={cn("truncate", statusClass(status), stale && STALE_CLASS)} data-status>
-            {status.text}
+            {line}
           </span>
         </span>
       </span>

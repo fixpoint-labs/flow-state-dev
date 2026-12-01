@@ -7,9 +7,9 @@
  * to the rest: the whole status, the description, the settings line, the
  * harness list, and the teammate's actions (Edit, and ⋯ for one you hired).
  * Escape or a click outside closes it. What would make a coding task fail
- * here stays on it, open or closed. What waits on you never shows here, open
- * or closed, and never turns it yellow: the conversation's cards, the
- * sidebar's chip and the task panel's dots say it.
+ * here stays on it, open or closed. It never says what waits on you, and
+ * never turns yellow: the conversation's cards, the sidebar's chip and the
+ * task panel's dots say it.
  */
 import { ChevronDownIcon } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
@@ -129,9 +129,7 @@ export function ConversationNotch({
   const ready = harnesses?.filter((r) => r.ready).length;
   const entry = context?.harness === undefined ? undefined : harnesses?.find((r) => r.harness === context.harness);
   const harnessDot = harnesses === undefined ? "unknown" : entry !== undefined && harnessState(entry) === "not-ready" ? "not-ready" : ready === harnesses.length ? "ready" : "unknown";
-  // What waits on you is a card in the conversation, never words here: the sidebar's chip and the task panel's dots say it waits.
-  const line = status.needsYou ? "" : status.text;
-  const hidden = line === "";
+  const hidden = status.text === "";
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-4">
@@ -176,10 +174,10 @@ export function ConversationNotch({
               className={cn("inline-flex min-w-0 shrink items-center gap-1.5 text-xs font-medium", failed ? cn("rounded-full bg-(--redbg) px-1.5", status.tone) : PILL[state], stale && STALE_CLASS)}
               data-header-status
               data-state={state}
-              title={line}
+              title={status.text}
             >
               <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-current" : DOT[state])} />
-              <span className={cn("truncate", !expanded && "max-w-56")}>{line}</span>
+              <span className={cn("truncate", !expanded && "max-w-56")}>{status.text}</span>
             </span>
             {onRecheck === undefined ? null : (
               <span
@@ -202,9 +200,9 @@ export function ConversationNotch({
               layout="position"
               className="flex min-w-0 flex-col gap-3 border-t border-border px-4 pt-3 pb-3"
             >
-              {hidden ? null : (
+              {status.text === "" ? null : (
                 <p className={cn("text-sm", failed ? status.tone : "text-foreground", stale && STALE_CLASS)} data-notch-status>
-                  {line}
+                  {status.text}
                 </p>
               )}
               {description ? <p className="text-sm text-text-2">{description}</p> : null}

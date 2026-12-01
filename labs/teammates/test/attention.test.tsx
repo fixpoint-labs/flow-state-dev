@@ -34,7 +34,7 @@ const status = (over: Partial<StatusInputs>) => statusOf("writer", inputs(over),
 
 describe("the status line puts what needs you first", () => {
   it("an approval you haven't answered, even while the teammate is answering", () => {
-    expect(status({ lines: [approval()], activity: { running: true, lastActiveAt: NOW } as StatusInputs["activity"] })).toEqual({ text: "Needs you · 1", tone: "text-muted-foreground", needsYou: true, state: "running" });
+    expect(status({ lines: [approval()], activity: { running: true, lastActiveAt: NOW } as StatusInputs["activity"] })).toEqual({ text: "Replying to you", tone: "text-muted-foreground", needsYou: true, needs: 1, state: "running" });
     // Answered, it needs nothing.
     expect(status({ lines: [approval("approved")] }).needsYou).toBe(false);
   });
@@ -42,14 +42,14 @@ describe("the status line puts what needs you first", () => {
   it("an approval a store kept from core 0.2.0, under its old reason, still needs your OK", () => {
     // A store written before the reason was renamed holds the stop under its old name; it is the same yes.
     const stored = linesOf([approvalItem("ap", "q", "s", "Publish the draft?", "human_approval")])[0]!; // retired-name-refusal: a stop core 0.2.0 stored
-    expect(status({ lines: [stored] })).toMatchObject({ text: "Needs you · 1", needsYou: true });
+    expect(status({ lines: [stored] })).toMatchObject({ needs: 1, needsYou: true });
   });
 
   it("a task that waits on you, above the same task running", () => {
     const asks = task("t1", { asks: [openHold("question", "Which branch?")] });
-    // Counted, never its question: the conversation's card says what it asks (FIX-3034).
-    expect(status({ tasks: [asks] })).toEqual({ text: "Needs you · 1", tone: "text-muted-foreground", needsYou: true, state: "idle" });
-    expect(status({ tasks: [asks], lines: [approval()] }).text).toBe("Needs you · 2");
+    // Counted apart from the line, never its question: the line keeps saying what it does (FIX-3034).
+    expect(status({ tasks: [asks] })).toEqual({ text: "Idle", tone: "text-muted-foreground", needsYou: true, needs: 1, state: "idle" });
+    expect(status({ tasks: [asks], lines: [approval()] }).needs).toBe(2);
     expect(status({ tasks: [task("t1", { leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Task t1");
     // The bot follows the line: blue-eyed while a run works; it is never yellow, the sidebar's chip is.
     expect(status({ tasks: [task("t1", { leaseUntil: NOW + 60_000 })] }).state).toBe("running");
@@ -97,8 +97,8 @@ describe("the status line puts what needs you first", () => {
 
   it("a coding task that just ended, for two minutes, a failure in red", () => {
     const failed = task("t2", { status: "errored", completedAt: NOW - 30_000 });
-    expect(status({ tasks: [failed] })).toEqual({ text: "Coding task failed: Task t2", tone: "text-destructive", needsYou: false, state: "idle" });
-    expect(status({ tasks: [task("t3", { status: "completed", completedAt: NOW - 1_000 })] })).toEqual({ text: "Coding task finished: Task t3", tone: "text-success-text", needsYou: false, state: "done" });
+    expect(status({ tasks: [failed] })).toEqual({ text: "Coding task failed: Task t2", tone: "text-destructive", needsYou: false, needs: 0, state: "idle" });
+    expect(status({ tasks: [task("t3", { status: "completed", completedAt: NOW - 1_000 })] })).toEqual({ text: "Coding task finished: Task t3", tone: "text-success-text", needsYou: false, needs: 0, state: "done" });
     expect(status({ tasks: [task("t3", { status: "completed", completedAt: NOW - ENDING_SHOWN_MS })] }).text).toBe("Idle");
     // A teammate's job isn't a coding task, and a withdrawn task doesn't flash.
     expect(status({ tasks: [task("t4", { assignee: "researcher", status: "completed", completedAt: NOW })] }).text).toBe("Idle");

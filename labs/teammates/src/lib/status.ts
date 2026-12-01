@@ -1,9 +1,6 @@
 /**
  * The line under a teammate's name: what it is doing right now, from real
- * state only. First, how many things it needs from you (an approval it asked
- * for and you haven't answered, or a task of its that waits on you), counted,
- * never what they ask: the conversation's cards say that. Then it is
- * answering in its conversation (a running request), a coding task it
+ * state only: it is answering in its conversation (a running request), a coding task it
  * started is running (its task holds a live lease), a coding task of
  * its waits on its pull request, a coding task of its just ended (for
  * two minutes after), it sent a message and waits for the reply (the message
@@ -60,8 +57,8 @@ const openApproval = (line: ItemLine): line is Extract<ItemLine, { kind: "suspen
 
 /**
  * Whether a task waits on you: open, with a hold it asked you to answer. The
- * one rule for it: the status line, the panel's *Waiting on You* section and
- * its dots, and the notifications all read it.
+ * one rule for it: `needsOf` (the sidebar's count and the notifications) and
+ * the panel's *Waiting on You* section and its dots read it.
  */
 export const waitsOnYou = (t: Pick<CodingBoardTask, "status" | "asks">): boolean => taskStatus(t) === "running" && holdOf(t) !== undefined;
 
@@ -77,8 +74,9 @@ export function needsOf({ lines, tasks }: Pick<StatusInputs, "lines" | "tasks">)
   return [
     ...lines.flatMap((line): Need[] => (openApproval(line) ? [{ key: `approval:${line.item.suspensionId}`, text: (line.item as SuspensionItem).message, kind: "approval" }] : [])),
     ...tasks.flatMap((t): Need[] => {
-      const hold = holdOf(t);
-      return waitsOnYou(t) && hold !== undefined ? [{ key: `waiting:${t.id}:${hold.id}`, text: hold.ask.prompt, kind: "task", task: t }] : [];
+      if (!waitsOnYou(t)) return [];
+      const hold = holdOf(t)!;
+      return [{ key: `waiting:${t.id}:${hold.id}`, text: hold.ask.prompt, kind: "task", task: t }];
     }),
   ];
 }
@@ -98,20 +96,23 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
 }
 
 /**
- * The status line, in plain words, and its tone: "Needs you · 2" (how many
- * things wait on you, never their text, which would only be cut short here),
- * "Replying to you", "Replying to researcher",
+ * The status line, with how many things wait on you (`needs`, from
+ * {@link needsOf}; `needsYou` is `needs > 0`) counted apart, so the line keeps
+ * saying what it does and never what they ask. The line, in plain words, and its tone: "Replying to you", "Replying to researcher",
  * "Running coding task: X", "Running 3 tasks · X" (X the newest; only while a
  * run holds its lease), "Waiting on its pull request: X", "Coding task
  * finished: X", "Coding task
  * failed: X", "Messaging writer", or "Idle".
  */
-export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
+export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status & { needs: number } {
+  const needs = needsOf(inputs).length;
+  return { ...activityLine(worker, inputs, nameOf, isCoding), needs, needsYou: needs > 0 };
+}
+
+/** What {@link statusOf} says it is doing, whatever waits on you. */
+function activityLine(worker: string, inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
   const { activity, lines, talk, tasks, now } = inputs;
   const plain = (text: string, state: BotStatus): Status => ({ text, tone: PLAIN, needsYou: false, state });
-  const needs = needsOf(inputs).length;
-  // The bot keeps its own look: the yellow mark is the sidebar's *you* chip, never the avatar.
-  if (needs > 0) return { ...plain(`Needs you · ${needs}`, activity?.running ? "running" : "idle"), needsYou: true };
   if (activity?.running) {
     // What it is answering: the last line it was given, yours or another worker's.
     const given = [...lines].reverse().find((line) => line.kind === "user" || (line.kind === "data" && line.item.dataType === RECEIVED_MESSAGE_DATA_TYPE));
@@ -282,8 +283,8 @@ export function useActivity(worker: string): StatusInputs["activity"] {
   return activityOf(sessions, turns);
 }
 
-/** A teammate's status line, live, with its tone and whether it asks you to act. Its age holds while `stale`. */
-export function useStatus(worker: string, sessionId: string | undefined, nameOf: (id: string) => string, isCoding: (id: string) => boolean, stale = false): Status {
+/** A teammate's status line, live, with its tone and how many things wait on you. Its age holds while `stale`. */
+export function useStatus(worker: string, sessionId: string | undefined, nameOf: (id: string) => string, isCoding: (id: string) => boolean, stale = false): Status & { needs: number } {
   const now = useNow(undefined, !stale);
   const activity = useActivity(worker);
   const talk = useTalk(worker) ?? [];
