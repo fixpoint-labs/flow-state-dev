@@ -10,7 +10,7 @@
  * stopped in, and its review ({@link reviewDetail}). Pure, and browser-safe:
  * the items come from the caller's session feed.
  */
-import type { OutputItem, SuspensionItem } from "@flow-state-dev/core/items";
+import { isSuspensionItem, type OutputItem, type SuspensionItem } from "@flow-state-dev/core/items";
 import { suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
 import { reviewDetail, type ReviewDetail } from "./review-detail";
 
@@ -26,13 +26,15 @@ export interface ReviewStop {
   review: ReviewDetail | null;
 }
 
-/** One round of a run: its items, its stop among them last, or `null` while the round has not stopped. */
+/** One round of a run. */
 export interface ReviewRound {
+  /** Its items in order, its stop among them. Items folded in after Accept (a landing) follow the stop, so the stop is not always last. */
   items: OutputItem[];
+  /** Its stop, or `null` while the round has not stopped. */
   stop: ReviewStop | null;
 }
 
-const isStop = (item: OutputItem): item is SuspensionItem => item.type === "suspension" && (item as SuspensionItem).kind === "review";
+const isStop = (item: OutputItem): item is SuspensionItem => isSuspensionItem(item) && item.kind === "review";
 const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";
 
 function stopOf(item: SuspensionItem): ReviewStop {

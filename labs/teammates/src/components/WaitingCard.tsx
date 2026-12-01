@@ -102,13 +102,13 @@ function NeedsYouReview({ task, prompt }: { task: CodingBoardTask; prompt: strin
   const { client } = useAppClient();
   const stops = useSessionFeed(task.run?.sessionId ?? null, { client, itemTypes: REVIEW_STOPS });
   const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
-  const review = latestReviewStop(ownItems((stops?.items ?? []) as readonly OutputItem[], requests))?.review;
+  const review = latestReviewStop(ownItems((stops?.items ?? []) as readonly OutputItem[], requests))?.review ?? undefined;
   return (
     <div data-hold-ask className="flex flex-col gap-2">
       <p data-hold-headline className="text-base font-medium text-foreground">
         {REVIEW_HEADLINE}
       </p>
-      {review == null ? <MarkdownText compact text={prompt} /> : <CompactReport report={review.report} checks={review.checks} answer={review.answer} />}
+      {review === undefined ? <MarkdownText compact text={prompt} /> : <CompactReport report={review.report} checks={review.checks} answer={review.answer} />}
     </div>
   );
 }
