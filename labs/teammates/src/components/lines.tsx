@@ -10,6 +10,7 @@
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
  * conversation (a popup) the lines draw with no action.
  */
+import { ChevronRightIcon } from "lucide-react";
 import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
 import type { DataItem, FileContent, MessageItem, SuspensionItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
@@ -46,7 +47,7 @@ import {
   workerReplyTextOf,
 } from "./worker-reply-body";
 import { cn } from "../lib/utils";
-import { Collapsible } from "./ui/collapsible";
+import { Collapsible, CollapsibleTrigger } from "./ui/collapsible";
 
 /**
  * The names and avatars the lines show: a teammate's own, and the worker
@@ -120,12 +121,19 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
 }
 
 /**
- * A message another teammate sent this one (`workforce:received`), as the
- * lab's report card: a header strip with the sender, what kind of message it
- * is and when, that folds the body away; then the message. The registry's
- * received line is the dashed one-box look; the lab draws its own.
+ * A message another teammate sent this one (`workforce:received`). A reply
+ * to one this teammate sent is a quiet line (`ReplyLine`); any other is the
+ * lab's report card (`ReportCard`): a header strip with the sender, a note
+ * when the message asks for a reply, and its time, that folds the body
+ * away; then the message. The registry's received line is the dashed one-box look; the lab
+ * draws its own.
  */
 function ReportLine({ item }: { item: DataItem }) {
+  return (item.value as Partial<ReceivedMessageValue>).inReplyTo !== undefined ? <ReplyLine item={item} /> : <ReportCard item={item} />;
+}
+
+/** A message a teammate sent unprompted: the report card, its body folded when long. */
+function ReportCard({ item }: { item: DataItem }) {
   const { nameOf = (id: string) => id, avatarOf } = useLineContext();
   const value = item.value as Partial<ReceivedMessageValue>;
   const from = value.from ?? "";
@@ -187,6 +195,68 @@ function ReportLine({ item }: { item: DataItem }) {
       <section {...sectionProps}>
         {header}
         <WorkerReplyCollapsibleBody text={text} open={open} fadeFromClass={WORKER_REPLY_PREVIEW_FADE.received} />
+      </section>
+    </Collapsible>
+  );
+}
+
+/**
+ * A reply to a message this teammate sent (`workforce:received` with
+ * `inReplyTo`), as one quiet line: who replied and when. The teammate that
+ * asked sums the reply up in its own words, so the line carries none of it;
+ * the whole line unfolds it, as Markdown, for a reader who wants it.
+ */
+function ReplyLine({ item }: { item: DataItem }) {
+  const { nameOf = (id: string) => id, avatarOf } = useLineContext();
+  const value = item.value as Partial<ReceivedMessageValue>;
+  const from = value.from ?? "";
+  const sender = nameOf(from);
+  const text = workerReplyTextOf(value.text);
+  const at = clockTime(item.ts);
+  const [open, setOpen] = useState(false);
+  const opens = text.trim() !== "";
+  const label = (
+    <>
+      {avatarOf?.(from) ?? null}
+      <span className="min-w-0 truncate">
+        <span className="font-medium text-foreground">{sender}</span> {value.noAnswer ? "had no answer" : "replied"}
+      </span>
+      <span className="flex-1" />
+      {at === undefined ? null : (
+        <time dateTime={new Date(item.ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
+          {at}
+        </time>
+      )}
+    </>
+  );
+  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section
+        aria-label={`Reply from ${sender}`}
+        data-line="received"
+        data-from={from}
+        data-message-id={value.id ?? ""}
+        data-reply="true"
+        className="w-full overflow-hidden rounded-lg border border-dashed border-border"
+      >
+        {opens ? (
+          <CollapsibleTrigger
+            aria-label={open ? `Hide ${sender}'s reply` : `Show ${sender}'s reply`}
+            className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}
+          >
+            {label}
+            <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform", open && "rotate-90")} />
+          </CollapsibleTrigger>
+        ) : (
+          <div className={strip}>{label}</div>
+        )}
+        {open ? (
+          <div data-part="body" className="border-t border-border px-4 py-3">
+            <MarkdownText compact text={text} />
+          </div>
+        ) : null}
       </section>
     </Collapsible>
   );

@@ -60,10 +60,11 @@ export function WorkerReplyCollapsibleBody({
   return (
     <CollapsibleContent forceMount className="px-4 py-3 outline-none">
       <div data-part={open ? "body" : "preview"} className={open ? undefined : workerReplyPreviewClasses(fadeFromClass)}>
+        {/* Keyed apart: `MarkdownText` re-renders only on a new text, so the same text must remount to change shape. */}
         {open ? (
-          <MarkdownText compact text={text} />
+          <MarkdownText key="body" compact text={text} />
         ) : (
-          <MarkdownText inline className="text-base leading-relaxed" text={text} />
+          <MarkdownText key="preview" inline className="text-base leading-relaxed" text={text} />
         )}
       </div>
     </CollapsibleContent>
