@@ -121,8 +121,8 @@ export function isPlanHarness(harness: Pick<Harness, "access"> | undefined): boo
  * asking for plan on a harness that isn't one keeps `true` here, and its
  * claim refuses it by name.
  */
-export function taskPlan(input: TaskInputRecord, harness: string | undefined, readOnly: ((harness: string) => boolean) | undefined): boolean {
-  return (harness !== undefined && readOnly?.(harness) === true) || input.plan === true;
+export function taskPlan(input: TaskInputRecord, harness: string | undefined, isPlanHarness: ((harness: string) => boolean) | undefined): boolean {
+  return (harness !== undefined && isPlanHarness?.(harness) === true) || input.plan === true;
 }
 
 /** The `lock:` a coding worker's file may carry, checked when it is hired. */
@@ -342,7 +342,7 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
 export function taskLockProblem(
   worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> },
   input: TaskInputRecord,
-  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "owned" | "readOnly">,
+  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "owned" | "isPlanHarness">,
 ): { code: string; text: string } | undefined {
   const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
   // A worker of the user's own is locked to the harness it names, its row's lock or not: a coder
@@ -352,7 +352,7 @@ export function taskLockProblem(
   return lockProblem(worker.id, lockOf(locked, schema), {
     harness,
     model: input.model as HarnessModel | undefined,
-    plan: taskPlan(input, harness, options.readOnly),
+    plan: taskPlan(input, harness, options.isPlanHarness),
     mode: modeIn(input, options.modes),
   });
 }
@@ -402,7 +402,7 @@ export interface CodingTaskInputOptions {
    * ({@link isPlanHarness}): the plan setting a filing outside any coding run
    * carries beside it, and the one the lock compares. Absent: none is.
    */
-  readonly readOnly?: (harness: string) => boolean;
+  readonly isPlanHarness?: (harness: string) => boolean;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
   /**
@@ -420,7 +420,7 @@ export interface CodingTaskInputOptions {
  */
 async function filledSettings(
   ctx: BlockContext,
-  { defaultHarness, defaultModel, readOnly }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "readOnly">,
+  { defaultHarness, defaultModel, isPlanHarness }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "isPlanHarness">,
 ): Promise<RunSettings> {
   const decide = async (): Promise<RunSettings> => {
     const run = runSettingsOf(ctx.session as object);
@@ -428,7 +428,7 @@ async function filledSettings(
     if (defaultHarness === undefined) return {};
     const model = defaultModel?.();
     // The plan setting the default harness implies: a filer can't turn plan mode on or off.
-    const plan = readOnly?.(defaultHarness) === true;
+    const plan = isPlanHarness?.(defaultHarness) === true;
     return model === undefined ? { harness: defaultHarness, plan } : { harness: defaultHarness, model, plan };
   };
   const call = toolCallOf(ctx);

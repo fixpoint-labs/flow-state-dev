@@ -362,7 +362,7 @@ describe("the filler", () => {
 
   // FIX-2878. A child of a plan run is a plan run: the plan setting is inherited with the harness.
   it("writes the filing coding run's plan setting, and the one the default harness implies outside a run", async () => {
-    const planning = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], readOnly: (id) => id === "codex" });
+    const planning = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], isPlanHarness: (id) => id === "codex" });
     const fillWith = (ctx: BlockContext) =>
       planning.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
     expect(await fillWith(filing({}, new Map()))).toEqual({ harness: "codex", plan: true });

@@ -20,7 +20,7 @@
  * the run record the manager wrote, through the router a client files with.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,6 +33,14 @@ import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { harnessStub, type HarnessStubOptions } from "../src/harness-stub";
 import { harnesses } from "../src/kit";
 import { seedRepo } from "./fixtures";
+import { askMarkerPath } from "../src/ask";
+
+/** A setup command that writes `files` (path to content) in the checkout, as an install leaves dependencies and a `.env`. */
+const writes = (files: Record<string, string>): [string, ...string[]] => [
+  process.execPath,
+  "-e",
+  `const fs=require("fs"),p=require("path");for(const [f,c] of Object.entries(${JSON.stringify(files)})){fs.mkdirSync(p.dirname(f),{recursive:true});fs.writeFileSync(f,c)}`,
+];
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -57,6 +65,8 @@ async function boot(
   models: { codex?: Partial<Harness> & { leaks?: true } } = {},
   /** The app started again over an earlier one's stores, folders and conversation, as after a redeploy. */
   restart?: { root: string; primary: ReturnType<typeof inMemoryStores>; conversation: string },
+  /** What the repository ignores beside the fixture's rules, and a setup command the host runs in each checkout it makes. */
+  repository: { ignore?: string; setup?: readonly [string, ...string[]] } = {},
 ) {
   const root = restart?.root ?? mkdtempSync(join(tmpdir(), "fsd-run-settings-"));
   const repo = join(root, "repo");
@@ -65,6 +75,10 @@ async function boot(
     dirs.push(root);
     mkdirSync(repo);
     seedRepo(repo);
+    if (repository.ignore !== undefined) {
+      writeFileSync(join(repo, ".gitignore"), `${readFileSync(join(repo, ".gitignore"), "utf8")}${repository.ignore}`);
+      execFileSync("git", ["commit", "-q", "-am", "ignore"], { cwd: repo, stdio: "pipe" });
+    }
     for (const [file, body] of Object.entries({
       "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
       "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
@@ -88,7 +102,12 @@ async function boot(
   const state = createFlowState({
     kits: [
       harnesses({
-        workspace: localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }),
+        workspace: localWorkspaceHost({
+          root: join(root, "runs"),
+          remotes: { allow: ["file"] },
+          source: () => ({ kind: "repo", repo: `file://${repo}` }),
+          ...(repository.setup === undefined ? {} : { setup: { command: repository.setup } }),
+        }),
         defaultHarness: "codex",
         judge: false,
         // `kitModeOnly`: the kit's own mode, `default`, whose runs were keyed `code` before it was renamed.
@@ -554,6 +573,59 @@ describe("a plan run", () => {
     const done = await app.fileAndSettle();
     expect(done.status, JSON.stringify(done)).not.toBe("completed");
     expect(done.error).toMatch(/plan run switched its checkout to refs\/heads\/my-plan/);
+  });
+
+  // A question holds the task with the run's work in place: a write held behind a question would
+  // reach the user as a plan's answer, so the write is caught before any question is read.
+  it("fails when it wrote a file and then asked a question, naming the file, and is never held", async () => {
+    const app = await boot(
+      ...leaky((run) => {
+        writeFileSync(join(run.cwd, "notes.md"), "a plan\n");
+        for (const attempt of [1, 2]) for (const n of [1, 2, 3]) {
+          mkdirSync(join(askMarkerPath(run.cwd, attempt, n), ".."), { recursive: true });
+          writeFileSync(askMarkerPath(run.cwd, attempt, n), "Which export do you mean?\n");
+        }
+      }),
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("errored");
+    expect(done.error).toMatch(/plan run wrote .*notes\.md/);
+  });
+
+  // A write git ignores (`.env`, a build folder) is still a write; what setup left before the run is not the run's.
+  it("fails when it wrote a file git ignores, naming it", async () => {
+    const app = await boot(...leaky((run) => writeFileSync(join(run.cwd, ".env"), "TOKEN=1\n")), undefined, { ignore: ".env\n" });
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    // The retry finds the first attempt's `.env` in its checkout and writes it again: changed, by then.
+    expect(done.error).toMatch(/plan run (wrote|changed) \.env, which git ignores/);
+  });
+
+  it("fails when it changed an ignored file that was there before it, naming it", async () => {
+    const app = await boot(
+      ...leaky(async (run) => {
+        await new Promise((r) => setTimeout(r, 20));
+        writeFileSync(join(run.cwd, ".env"), "TOKEN=2, longer\n");
+      }),
+      undefined,
+      { ignore: ".env\n", setup: writes({ ".env": "TOKEN=1\n" }) },
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run changed .*\.env/);
+  });
+
+  it("passes over ignored files and folders setup made before it, and, unseen, a write deep inside such a folder", async () => {
+    const app = await boot(
+      ...leaky((run) => writeFileSync(join(run.cwd, "node_modules", "pkg", "added.js"), "// the documented blind spot\n")),
+      undefined,
+      {
+        ignore: "node_modules/\n.env\n",
+        setup: writes({ "node_modules/pkg/index.js": "module.exports = 1;\n", ".env": "TOKEN=1\n" }),
+      },
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
   });
 
   it("passes while another task makes a branch, and a fetch and a gc run, in the repository it shares", async () => {

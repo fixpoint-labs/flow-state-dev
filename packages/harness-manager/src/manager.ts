@@ -157,6 +157,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { ignoredInventory, planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
 import {
@@ -795,7 +796,9 @@ export interface ManagerOptions {
    * The harness value's own level (`Harness.access`): every run is narrowed to
    * at most it, whatever its place sets. Composed with the place's level and
    * the turn's ask through `narrowestAccess`; it never widens a place.
-   * Absent: no narrowing.
+   * Absent: no narrowing. `read-only` makes it a plan harness: each completed
+   * turn is checked for what it wrote in its checkout, before a question is
+   * read, and one that wrote fails its attempt by name (`./plan-postcheck`).
    */
   harnessAccess?: HarnessAccess;
   /**
@@ -1300,6 +1303,14 @@ const managerStateSchema = z.object({
    * recorded before it was kept.
    */
   roundStart: z.string().nullable().default(null),
+  // FIX-2878; BP-030.
+  /**
+   * On a plan harness's run (`harnessAccess` `read-only`), the checkout's
+   * ignored paths when this attempt provisioned it (`ignoredInventory`), which
+   * the plan-run check compares after the turn. `null` on any other run, past
+   * the inventory's cap, and on state from before it was kept.
+   */
+  ignoredAtStart: z.record(z.string(), z.string()).nullable().default(null),
   /** The run was first provisioned as kept files alone, read off its run record with them. */
   filesOnly: z.boolean().nullable().default(null),
   /**
@@ -3257,6 +3268,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
+      // FIX-2878: what a plan run's checkout ignores before it runs, setup's output included, so only its own writes are named.
+      if (harnessAccess === "read-only" && place.repo !== undefined) await ctx.sequencer!.patchState({ ignoredAtStart: await ignoredInventory(place.cwd) });
       // Where the checkout's git lives, for a later talk turn's git dirs.
       // Written once: a retry or a later round finds it already recorded.
       if (place.repo !== undefined) {
@@ -3551,6 +3564,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // while the place is still in hand: a save lets the place go.
       const held = await holdWork(ctx);
       const saved = await saveKeptFiles(ctx);
+
+      // FIX-2878: **a plan run that wrote fails here, before any question or check** — a
+      // question would hold the task with the write in place. A plan harness is one whose own
+      // level is `read-only`; the vendor holds its runs, and this names what got past it.
+      if (succeeded && harnessAccess === "read-only" && state.filesOnly !== true) {
+        const wrote = await planRunWrote({ workspacePath: state.workspacePath, branch: state.branch!, baseCommit: state.baseCommit }, state.ignoredAtStart ?? null);
+        if (wrote !== undefined) throw new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.`);
+      }
 
       // **The ask, before any arm.** Reading THIS run's marker path — never
       // a fixed one: the checkout survives a retry and an answered question's

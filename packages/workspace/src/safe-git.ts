@@ -117,12 +117,16 @@ const CHECKOUT_READS: Record<string, ReadonlySet<string>> = {
   log: new Set(["--max-count=", "--format=", "--not", "--no-merges", "--no-renames", "--name-only", "-z"]),
   diff: new Set(["--name-only", "--numstat", "--no-renames", "--no-color", "-z"]),
   "ls-tree": new Set(["-r", "-l", "-z", "--full-tree"]),
-  "ls-files": new Set(["-s", "-z", "--others", "--exclude-standard"]),
+  "ls-files": new Set(["-s", "-z", "--others", "--exclude-standard", "--ignored", "--directory"]),
   "cat-file": new Set(["--batch"]),
 };
 
-/** `ls-files` lists the index (`-s -z`) or the untracked paths (`--others --exclude-standard -z`), and nothing else. */
-const LS_FILES_SHAPES = ["-s -z", "--others --exclude-standard -z"];
+/**
+ * `ls-files` lists the index (`-s -z`), the untracked paths (`--others --exclude-standard -z`),
+ * or the ignored ones, a wholly ignored folder as one entry (harness-manager's plan-run check),
+ * and nothing else.
+ */
+const LS_FILES_SHAPES = ["-s -z", "--others --exclude-standard -z", "--others --ignored --exclude-standard --directory -z"];
 
 /** Thrown for a read this module doesn't run in a checkout: a command or argument shape not in {@link CHECKOUT_READS}. */
 class UnsafeCheckoutRead extends Error {
