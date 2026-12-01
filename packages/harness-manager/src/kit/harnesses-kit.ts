@@ -23,7 +23,7 @@
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
-import { CONVERSATION_LEDGER_ID, conversationLedgerAt, conversationLedgerResources } from "@flow-state-dev/workforce/internal";
+import { codingBoardAt, codingBoardResources } from "./coding-boards";
 import { openReviewsCollection, reviewLandingSchedules } from "../review-landing";
 import { codingBoardView } from "./coding-board";
 import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
@@ -177,16 +177,15 @@ export const harnesses = defineKit({
               readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
               [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
             },
-            // FIX-3022: each open review's schedule fires here, as its user. The coding tasks are on the conversation's board.
+            // FIX-3022: each open review's schedule fires here, as its user.
             ...(config.reviewLanding === undefined
               ? {}
               : reviewLandingSchedules({
                   collection: openReviewsCollection(config.reviewLanding.index),
                   index: config.reviewLanding.index,
                   workspace: config.workspace,
-                  ledgers: async (ledgerId, ctx, partition) =>
-                    ledgerId !== CONVERSATION_LEDGER_ID || partition === undefined ? undefined : conversationLedgerAt(ctx, partition),
-                  resources: conversationLedgerResources,
+                  ledgers: codingBoardAt,
+                  resources: codingBoardResources,
                 })),
           } as Parameters<typeof defineFlow>[0])({ id: HARNESSES_FLOW }),
         ],
