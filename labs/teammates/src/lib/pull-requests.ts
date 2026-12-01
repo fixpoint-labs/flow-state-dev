@@ -3,11 +3,20 @@
  * filed recorded opening. So a coordinator's are the pull requests of the
  * coding tasks it handed out, and a coding worker's are those of the tasks its
  * own conversation filed. Read through harness-manager's
- * `readSessionPullRequests`, one read per run session, never GitHub itself:
- * each row is the run session's own record, its state as last seen there.
+ * `readSessionPullRequests`, one read per run session: each entry is the run
+ * session's own record. While the page is visible, a run session whose record
+ * still holds an open pull request has it read again from GitHub
+ * (`refreshSessionPullRequests`), at once and then every
+ * {@link REFRESH_EVERY_MS}, so one merged or closed after its task ended stops
+ * reading open, and one recorded from a bare link gains its title.
  */
 import { useEffect, useMemo, useState } from "react";
-import { readSessionPullRequests, type CodingBoardTask, type SessionPullRequest } from "@flow-state-dev/harness-manager/browser";
+import {
+  readSessionPullRequests,
+  refreshSessionPullRequests,
+  type CodingBoardTask,
+  type SessionPullRequest,
+} from "@flow-state-dev/harness-manager/browser";
 import { useAppClient } from "../app";
 import { holdOf } from "./task";
 
@@ -73,33 +82,79 @@ function teammatePullRequests(tasks: readonly CodingBoardTask[], recorded: Reado
 }
 
 /**
+ * How often a run session with an open pull request is read again from GitHub
+ * while the page is visible. Each read asks GitHub once per open pull request
+ * through the host's `gh`, so it is far slower than the screen's own polls.
+ */
+export const REFRESH_EVERY_MS = 60_000;
+
+/** Whether the page is on screen now: a hidden tab asks GitHub nothing. */
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onChange = () => setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, []);
+  return visible;
+}
+
+/** `read` (a run session's entries, or a read's error) as that session's entries: an error counts as none. */
+function rowsOf(id: string, read: Promise<SessionPullRequest[]>): Promise<[string, readonly SessionPullRequest[]]> {
+  return read.then(
+    (opened): [string, readonly SessionPullRequest[]] => [id, opened],
+    (error): [string, readonly SessionPullRequest[]] => {
+      console.warn(`teammates: the pull requests of run session ${id} couldn't be read`, error);
+      return [id, []];
+    },
+  );
+}
+
+const hasOpen = (entries: readonly SessionPullRequest[]): boolean => entries.some((pr) => !ENDED.has(pr.state ?? "open"));
+
+// FIX-2990.
+/**
  * {@link teammatePullRequests} for `tasks`, read again when a task's run or
  * status changes. `undefined` until the first reads settle. A run session that
  * can't be read counts as recording none.
+ *
+ * While the page is visible, each run session whose record holds a pull
+ * request not yet merged or closed is read again from GitHub, at once and then
+ * every {@link REFRESH_EVERY_MS}, until each has ended. It only rewrites the
+ * record's state and title: it never wakes the task.
  */
 export function useTeammatePullRequests(tasks: readonly CodingBoardTask[]): TeammatePullRequest[] | undefined {
   const { client } = useAppClient();
+  const visible = usePageVisible();
   const sessions = [...new Set(tasks.flatMap((t) => (t.run?.sessionId === undefined ? [] : [t.run.sessionId])))];
   // What a re-read keys on: each run session, and every task's status (a merge ends a wait, a new run opens one).
   const key = `${sessions.join("\n")}|${tasks.map((t) => `${t.id}:${t.status}`).join(",")}`;
   const [recorded, setRecorded] = useState<ReadonlyMap<string, readonly SessionPullRequest[]>>();
   useEffect(() => {
     let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const ids = key.slice(0, key.indexOf("|")).split("\n").filter((id) => id !== "");
-    void Promise.all(
-      ids.map((id) =>
-        readSessionPullRequests(client, id).then(
-          (opened): [string, readonly SessionPullRequest[]] => [id, opened],
-          (error): [string, readonly SessionPullRequest[]] => {
-            console.warn(`teammates: the pull requests of run session ${id} couldn't be read`, error);
-            return [id, []];
-          },
-        ),
-      ),
-    ).then((read) => current && setRecorded(new Map(read)));
+    const entries = new Map<string, readonly SessionPullRequest[]>();
+    const take = (read: ReadonlyArray<[string, readonly SessionPullRequest[]]>) => {
+      for (const [id, opened] of read) entries.set(id, opened);
+      if (current) setRecorded(new Map(entries));
+    };
+    // GitHub is asked only about run sessions still holding an open pull request, and only while the page shows.
+    const refresh = async () => {
+      const open = ids.filter((id) => hasOpen(entries.get(id) ?? []));
+      if (!current || !visible || open.length === 0) return;
+      take(await Promise.all(open.map((id) => rowsOf(id, refreshSessionPullRequests(client, id)))));
+      if (current && ids.some((id) => hasOpen(entries.get(id) ?? []))) timer = setTimeout(() => void refresh(), REFRESH_EVERY_MS);
+    };
+    void Promise.all(ids.map((id) => rowsOf(id, readSessionPullRequests(client, id)))).then((read) => {
+      take(read);
+      return refresh();
+    });
     return () => {
       current = false;
+      if (timer !== undefined) clearTimeout(timer);
     };
-  }, [client, key]);
+  }, [client, key, visible]);
   return useMemo(() => (recorded === undefined ? undefined : teammatePullRequests(tasks, recorded)), [tasks, recorded]);
 }
