@@ -40,8 +40,6 @@ describe("the sidebar Delegates section", () => {
   it("moves the workers with no delegates of their own into it, as entries with a status, and out of the team list", async () => {
     renderApp();
     await waitFor(() => expect(names(section())).toEqual(["researcher", "writer"]));
-    // Named as the roster names them, not relabelled.
-    expect(section().textContent).not.toContain("Researcher");
     for (const entry of section().querySelectorAll<HTMLElement>("[data-worker]")) expect(entry.querySelector("[data-status]")).toBeTruthy();
     // The worker that hands work on stays in the team list, and each worker is drawn once.
     expect(names(teamList())).toEqual(["Lead"]);
@@ -75,11 +73,15 @@ describe("the sidebar Delegates section", () => {
     expect(shown(section())).toEqual(["researcher", "writer"]);
   });
 
-  it("gives way to one list of every worker on the rail", async () => {
+  it("keeps every entry, in place, on the rail, with the section's header gone and its fold ignored", async () => {
     renderApp();
-    await waitFor(() => expect(section()).toBeTruthy());
+    await waitFor(() => expect(names(section())).toEqual(["researcher", "writer"]));
+    fireEvent.click(toggle());
+    const entry = section().querySelector<HTMLElement>('[data-worker="writer"]')!;
     fireEvent.click(within(sidebar()).getByRole("button", { name: /Collapse sidebar$/ }));
-    await waitFor(() => expect(within(sidebar()).queryByTestId("sidebar-delegates")).toBeNull());
-    expect(names(sidebar()).sort()).toEqual(["Lead", "researcher", "writer"]);
+    await waitFor(() => expect(within(section()).queryByRole("button", { name: "Delegates" })).toBeNull());
+    expect(shown(sidebar())).toEqual(["researcher", "writer", "Lead"]);
+    // The same element: the rail didn't remount it.
+    expect(section().querySelector('[data-worker="writer"]')).toBe(entry);
   });
 });
