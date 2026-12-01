@@ -42,7 +42,7 @@ return value.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/sessions-reach/name-a-session/` · no model · run by the implementer at completion, in-process and behind a runner · verdict in the implementation PR |
-| **Signal** | Same owner: a read, a write and a list on B's copy return B's data; B's change bus carries one notice per write; twenty writes in one burst start one turn of B's entry. Each refusal case (another user, another org, another tenant, a no-org session, an own-resolver refusal, two schedules on the gateway principal, a custom-resolver target whose resolver did not produce the run's principal) answers exactly as an unknown id does, on read, write and list. An owner run fired by a service webhook, whose input names another session: read, list, `acrossSessions()`, a plain write and a named action other than settle are each refused alike; the settle on its claimed task's session passes |
+| **Signal** | Same owner: a read, a write and a list on B's copy return B's data; B's change bus carries one notice per write; twenty writes in one burst start one turn of B's entry. Each refusal case (another user, another org, another tenant, a no-org session, an own-resolver refusal, a custom-resolver target whose resolver did not produce the run's principal) answers exactly as an unknown id does, on read, write and list. An owner run fired by a service webhook, whose input names another session: read, list, `acrossSessions()`, a plain write and a named action other than settle are each refused alike; the settle on its claimed task's session passes |
 | **Input** | Two sessions of one owner on two flows that both declare a `notes` collection. Any other per-session definition must pass too |
 | **Anti-game** | Assert on what the block reads back and on B's bus, never on the admission function. Compare each refusal byte for byte with an unknown id's answer |
 | **Control that must fail** | `GOAL_CONTROL=owner-user-only` must FAIL *other-org reads as missing*. `GOAL_CONTROL=turn-per-write` must FAIL *one turn per burst*. `GOAL_CONTROL=webhook-source-only` must FAIL *the owner run is refused*. Today's `main` fails the same-owner row |
@@ -54,9 +54,10 @@ anti-game rule:
 |---|---|
 | **Own-resolver admit:** a run whose principal the target's own resolver produced (`resolvedBy` matches) reads and writes its copy | `GOAL_CONTROL=own-resolver-closed` (every own-resolver target refused) |
 | **Absent `resolvedBy`:** a principal with none, or a target resolver with none, reads as missing, as does a principal from the same resolver under other host settings | `GOAL_CONTROL=resolved-by-loose` (absent on both sides compares equal) |
-| **A schedule naming a person** reaches that person's host-rule targets, and reads an own-resolver target as missing | `GOAL_CONTROL=schedule-as-machine` fails the first half; `GOAL_CONTROL=schedule-person-unscoped` (its person matches own-resolver targets too) fails the second |
-| **Sticky kind:** a stale whole-record write carrying `person` onto a machine's session leaves it a machine's, and it still reaches nothing | `GOAL_CONTROL=kind-not-sticky` |
-| **Backfill:** a pre-`kind` session reads as its first request's kind; one with no readable request, or whose parent is missing, recreated or past the depth bound, reads as a machine's | `GOAL_CONTROL=backfill-as-person` (no readable request reads as person) and `GOAL_CONTROL=parent-by-bare-id` (inherits from a recreated parent) |
+| **A schedule naming a person** reaches that person's host-rule targets, reads an own-resolver target as missing, and reads the gateway's sessions as missing | `GOAL_CONTROL=schedule-person-unscoped` (its person matches own-resolver targets too) fails the second; `GOAL_CONTROL=owner-user-loose` (the owner comparison skips the user) fails the third |
+| **The gateway is one owner:** schedules on the gateway principal reach each other's sessions | `GOAL_CONTROL=reach-own-session-only` (a run reaches no session but its own) |
+| **A host-opened session** reaches its owner's other sessions and reads another person's as missing | `GOAL_CONTROL=reach-own-session-only` fails the first; `GOAL_CONTROL=owner-user-loose` the second |
+| **The webhook guard holds:** a run a delivery fired, in the person's own session, is refused another of their sessions, naming the rule; the same run without the delivery's origin reaches it | `GOAL_CONTROL=webhook-unfenced` (`fenceNamedReach` lets it through) |
 | **Pre-org request retry:** an owner retrying a request id whose record predates orgs is refused `migration-required` at the claim, with the record left as stored; anyone else is refused as another principal's ([D3](DECISIONS.md#d3)) | `GOAL_CONTROL=claim-owns-pre-org` (the claim lets the owner take over their own pre-org record) |
 
 ## What changes
@@ -111,9 +112,9 @@ says when to use `ctx.sessions` instead. The resource guides follow at release.
 
 ```mermaid
 flowchart LR
-  D["the door · host.resolvePrincipal"] -->|"set once"| P["principal · userId, orgId, tenantId, kind, resolvedBy"]
+  D["the door · host.resolvePrincipal"] -->|"set once"| P["principal · userId, orgId, tenantId, resolvedBy"]
   P -->|"carried unchanged"| B["block in session A"]
-  B --> K["kind is person · and A's recorded kind is person"]
+  B --> K["fenceNamedReach · a door's mark (a webhook delivery's origin) holds the run to A"]
   K --> T["tenant matches · isOrgAttributed"]
   T --> L["admitListedSession"]
   L --> V["own resolver: resolvedBy matches · else the one owner comparison"]
@@ -124,7 +125,7 @@ flowchart LR
 The same functions the HTTP routes use, fed the run's principal instead of HTTP credentials. A
 miss at any step is a missing session.
 
-**One principal.** `{ userId, orgId, tenantId, kind: "person" | "machine", resolvedBy }`, built
+**One principal.** `{ userId, orgId, tenantId, resolvedBy }`, built
 on core's `ResolvedPrincipal`. `resolvedBy` names the resolver that produced it, with the host
 settings applied to its answer (`requireUser`, `defaultUserId`): the same key the HTTP list
 resolves once per. It is a value, not a function reference, so it rides a runner's envelope.
@@ -136,14 +137,14 @@ runs, wakes, schedules and webhooks carry it unchanged. A run started from a sto
 wake, an owner run, a task) reads the principal the record stored. `RequestPrincipal`,
 `InstanceCaller`, `InternalPrincipal` and the schedule's principal shape all become this type.
 
-**Who is a machine.** The scheduled route sets `kind: "machine"` when the fire runs as the gateway
-fallback or the system principal. The webhook route sets it for a delivery's service principal.
-A static or dynamic schedule that names a real person runs as that person (`kind: "person"`),
-and reaches what that person reaches. A session records its creating principal's kind once, at
-birth. The store's write path keeps it sticky, so a stale whole-record write can't turn a
-machine's session into a person's. A run whose principal or session is a machine's reaches no
-other session. `kind` is the only machine marker: no metadata stamp, no `"system"` id check and
-no separate session flag.
+**The owner is the boundary; doors attach marks** ([owner-only](DECISIONS.md#owner-only), Dec
+1). No kind of principal or session reaches more or less than its owner: a run in a session a
+host opened, a schedule's fire and a person's turn are judged by the same chain. What restricts
+a run below its owner is a mark the door that let its input in attaches, carried to every run
+it starts: today the webhook delivery's origin, which `fenceNamedReach` reads (D1). This is
+tenet 8 in `docs/philosophy.md`. Schedules on the gateway principal share one owner, on purpose,
+and reach each other's sessions; a schedule naming a real person runs as that person. The
+delivery mark does not yet follow a wake or a filed task; FIX-2686 closes that gap.
 
 **One owner comparison.** User, org and tenant, exact, in one function every door calls: the
 session and request routes, the view host rule, the own-resolver verdict and a block's named
@@ -160,39 +161,9 @@ resolver's identity equals the principal's `resolvedBy`, then the owner comparis
 principal. A run whose principal another resolver produced reads it as missing. A schedule's
 named person was resolved by no resolver of the target's, so it reaches host-rule targets only.
 
-**Existing sessions are backfilled, not refused.** A session written before `kind` existed is
-classified from its first request record's `source`, read in place (BP-030), with no new config:
-
-| First request | Kind |
-|---|---|
-| `http`, `mcp`, `cli`, or a record from before `source` (stores read it as `http`) | person |
-| `scheduled`, `webhook`, `notification`, or any request whose `userId` is `"system"` | machine |
-| `internal` or `task` | the parent's kind, by the parent walk below |
-| any other `source` | machine (fail closed) |
-
-The known set is `RequestRecord.source` in `engine/src/stores/types.ts`, with the dispatch
-sources in `engine/src/execution/transport-sources.ts`. `source` is an open string, so a custom
-transport lands on the last row.
-
-**The parent walk.** An `internal` or `task` session inherits a person's kind only from a parent
-it can prove is the one that dispatched it:
-
-- `parentSessionId` counts only on a record the dispatch seam wrote. The public session-create
-  route never writes it, and a record whose parent the seam would not adopt does not count.
-- The child is bound to its parent's incarnation, recorded on the child at dispatch, not to the
-  bare parent id, which can be deleted and taken again. A child from before that field proves its
-  parent by the lineage it inherited at spawn: a recreated parent mints a new lineage, so it
-  doesn't match.
-- The walk follows the chain the same way, to the depth bound the request host's lineage walk
-  already uses (`MAX_LINEAGE_DEPTH`, 32).
-- A missing, deleted, recreated, cyclic or over-deep chain reads as machine. So does a top-level
-  `internal`, owner-run or service-route session with no parent, and any parent whose identity
-  can't be proven.
-
-A session with no readable request record also reads as a machine's. That session has never run, or its records are gone, so nothing says who made it, and a guess of
-"person" would hand a webhook's or a schedule's session a person's reach. A wake or owner-run
-record stored before this carries no `resolvedBy`, so a run started from it admits no
-own-resolver target.
+A wake or owner-run record stored before `resolvedBy` carries none, so a run started from it
+admits no own-resolver target. A `principalKind` field on a stored record, from the Nov 27
+build, is ignored on read.
 
 ## What stays as it is
 
@@ -208,9 +179,8 @@ own-resolver target.
 |---|---|
 | The routes' admission: `admitListedSession`, `ownResolverVerdict` (`engine/src/routes/instance-caller.ts`), `isOrgAttributed` (`engine/src/context/org-attribution.ts`), `ownsRecord` with `ownerPin` (`engine/src/context/record-owner.ts`) | **Extends** to a block's caller ([ER-1](../../epics/FIX-2941/DECISIONS.md#who-owns-what)). No new owner check |
 | `principalOwnsRequest` (`engine/src/context/request-principal.ts`), and the user and org compares in `ownResolverVerdict` and the view host rule (`engine/src/routes/view-routes.ts`) | **Folds** into the one owner comparison |
-| Five principal shapes: `RequestPrincipal`, `InstanceCaller` (`engine/src/routes/instance-caller.ts`), `InternalPrincipal` (`engine/src/durability/dispatch-internal.ts`), the schedule's principal, and core's `ResolvedPrincipal` (`core/src/types/auth.ts`) | **Folds** into one principal built on `ResolvedPrincipal`, with `kind` and `resolvedBy` |
+| Five principal shapes: `RequestPrincipal`, `InstanceCaller` (`engine/src/routes/instance-caller.ts`), `InternalPrincipal` (`engine/src/durability/dispatch-internal.ts`), the schedule's principal, and core's `ResolvedPrincipal` (`core/src/types/auth.ts`) | **Folds** into one principal built on `ResolvedPrincipal`, with `resolvedBy` |
 | The HTTP list's resolve-once-per-resolver key (`createInstanceCallerResolver`) | **Builds on.** That key is `resolvedBy` |
-| `RequestRecord.source`, `SessionRecord.parentSessionId` and `lineageId` (`engine/src/stores/types.ts`), and the bounded parent walk (`MAX_LINEAGE_DEPTH` in `engine/src/context/create-request-host.ts`) | **Builds on** to backfill an existing session's kind, proving each parent by its lineage |
 | The request host's session reads (`engine/src/context/request-sessions.ts`): another session's flow and readable state, `undefined` on a miss | **Leaves alone**, and copies its miss shape |
 | The resource resolver in `engine/src/context/createExecutionContext.ts`: own key, or the lineage root | **Extends** with a named session. The lineage branch stays until FIX-2947 deletes it |
 | The change bus's one publish per write (`engine/src/bus/scope-changes.ts`) and the task notice | **Builds on.** A write into B publishes on B's topics, as a local write does ([ER-2](../../epics/FIX-2941/DECISIONS.md#who-owns-what)) |
@@ -225,16 +195,16 @@ own-resolver target.
 | `ctx.resources.at({ session })` | The sessions handle; the parent-row read | Extends the resource accessor. The handle reaches no resources, and a second handle beside it would be a second door to sessions |
 | Another session's single resource, as an async handle (`NamedSessionResourceRef`), and `wakeEntry` on a single resource | The own-session `ResourceRef`; a collection's `wakeEntry` | Wraps the named session's own `ResourceRef`, built by the same registry code, so each verb is the own-session one awaited after the admission. `wakeEntry` is the collection's option, on the same owe-before-write path |
 | Block-side admission | The routes' admission functions | The same functions, fed the run's resolved principal |
-| `kind` and `resolvedBy` on the principal; a session's recorded kind | Three machine markers (a schedule metadata stamp, a `"system"` id check, a session flag), and matching an own-resolver target by flow | Two fields on the one principal, set at the door. The session keeps its creator's kind, sticky at the store |
+| `resolvedBy` on the principal | Three machine markers (a schedule metadata stamp, a `"system"` id check, a session flag), and matching an own-resolver target by flow | One field on the one principal, set at the door. No machine marker: the owner check is the boundary, and a door's mark (the delivery origin) restricts the runs it starts |
 | A delivery origin on internal dispatches | The dispatch source; request metadata | Rides the envelope beside the source, server-set. Metadata is caller-shaped, so it can't carry it (BP-031) |
 
 | The debt | |
 |---|---|
 | **Removes** | Four principal shapes onto one, and four owner compares onto one. Beyond that, it is what lets FIX-2946, FIX-2947 and FIX-2948 remove their workarounds |
-| **Adds** | One accessor method, whose single resources are an async handle beside the own-session ref. Two fields on the principal, and two on the session record (its kind, and on a dispatched child its parent's incarnation), with a backfill read for sessions from before them. Two ways to name another session, `ctx.sessions` and `ctx.resources.at`, for two jobs (not a resource, a resource), which the docs line says. The webhook refusal, and the delivery origin it reads, are a stop-gap that FIX-2686 widens to every untrusted turn |
+| **Adds** | One accessor method, whose single resources are an async handle beside the own-session ref. One field on the principal. Two ways to name another session, `ctx.sessions` and `ctx.resources.at`, for two jobs (not a resource, a resource), which the docs line says. The webhook refusal, and the delivery origin it reads, are a stop-gap that FIX-2686 widens to every untrusted turn |
 | **Leaves** | Tenants inside per-user data, and FIX-2065 |
 
-**Net: down here, and down across the set.** One method and two principal fields are added; four
+**Net: down here, and down across the set.** One method and one principal field are added; four
 principal shapes and four owner compares go. The set removes the workarounds it replaces.
 
 ## Sign off
