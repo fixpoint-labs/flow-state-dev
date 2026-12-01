@@ -528,7 +528,8 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     }
   });
 
-  it("retries a run the judge says missed the goal with its reason, and ends errored with that reason on the line", async () => {
+  it("closes a run the judge confidently says missed the goal on its first attempt: the judge is advice, never a retry", async () => {
+    // The judge reads too little (no tool steps, checks or patch) to fail finished work, so its not-done is shown, not acted on.
     const stub = harnessStub({ finalMessage: "Storefront is a project." });
     const notDone = { choice: "not-done", why: "off-target", confidence: 0.9 };
     const { lab } = await openCoderLab(
@@ -536,11 +537,10 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
       stub,
     );
     const { id, task, taskId } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "errored", attempts: 2 });
-    expect(stub.runs[1]!.prompt).toContain("The answer does not address what the goal asks.");
-    const failed = (await coderLines(lab, id, taskId)).filter((m) => m.text.includes("failed for good"));
-    expect(failed).toHaveLength(1);
-    expect(failed[0]!.text).toContain("The answer does not address what the goal asks.");
+    expect(task).toMatchObject({ status: "completed", attempts: 1 });
+    expect(stub.runs).toHaveLength(1);
+    expect((await storedTask(lab, taskId))?.output?.judged).toBe(true);
+    expect((await coderLines(lab, id, taskId)).some((m) => m.text.includes("failed for good"))).toBe(false);
   });
 
   it("closes as done on a miss under the floor, and on the phase's check alone when the judge fails", async () => {
@@ -567,26 +567,16 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     expect((await storedTask(lab, taskId))?.output?.judged).toBe(false);
   });
 
-  it("holds the task on the judge's question, and the user's answer continues the same session on the same attempt", async () => {
-    const reply = `the checkout flow ${globalThis.crypto.randomUUID().slice(0, 6)}`;
+  it("closes a run the judge confidently asks about, holding no question: the judge's ask is advice", async () => {
     const stub = readsMarker();
     const { lab } = await openCoderLab(
       scriptedCoder([fileForCoder("look at the flow", { project: STOREFRONT })], [{ choice: "ask", confidence: 0.9 }]),
       stub,
     );
-    const id = await conversation(lab);
-    expect((await act(lab, id, "respond", { message: "the coder should look at the flow" })).error).toBeUndefined();
-    const { taskId, question } = await heldOnQuestion(lab, id);
-    await quiet(lab);
+    const { task, taskId } = await fileAndSettle(lab);
+    expect(task).toMatchObject({ status: "completed", attempts: 1 });
     expect(stub.runs).toHaveLength(1);
-
-    expect((await act(lab, id, UPDATE_TASK, { id: taskId, answers: question.id, message: reply })).output).toMatchObject({ ok: true });
-    const done = await until(async () => storedTask(lab, taskId), (task) => task?.status === "completed", "the answered task");
-    await quiet(lab);
-    expect(done).toMatchObject({ attempts: 1 });
-    expect(stub.runs).toHaveLength(2);
-    expect(stub.runs[1]!.prompt).toContain(reply);
-    expect(stub.runs[1]!.resume).toBe("sess_stub_1");
+    expect((await storedTask(lab, taskId))?.output?.judged).toBe(true);
   });
 
   it("holds the task on the run's own question, tells the conversation, and the answer continues the same session on the same attempt", async () => {
