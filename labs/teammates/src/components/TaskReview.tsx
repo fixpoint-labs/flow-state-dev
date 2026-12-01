@@ -30,7 +30,7 @@ import { MarkdownText } from "./flow-state/message-response";
 import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
 import { CommitTimeline } from "./CommitTimeline";
 import { RunChanges, type RunChangesPatch } from "./flow-state/run-changes";
-import { ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "./flow-state/run-report";
+import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "./flow-state/run-report";
 
 /** How sure the judge is, in a word. */
 const confidenceWord = (confidence: number) => (confidence >= 0.85 ? "high" : confidence >= 0.6 ? "medium" : "low");
@@ -77,7 +77,7 @@ function checksSentence(lines: readonly Pick<ReportCheckLine, "state">[]): strin
  */
 export function verdictOf(review: Pick<ReviewDetail, "judge">, lines: readonly Pick<ReportCheckLine, "state">[]): Verdict {
   const failed = lines.filter((line) => line.state === "failed").length;
-  const open = lines.filter((line) => line.state === "not done").length;
+  const notDone = lines.filter((line) => line.state === "not done").length;
   const checks = checksSentence(lines);
   const judge = review.judge;
   if (judge === null) return { headline: "No judge read this run", body: checks || "Read what changed and its checks below.", confidence: null, tone: "muted" };
@@ -86,7 +86,7 @@ export function verdictOf(review: Pick<ReviewDetail, "judge">, lines: readonly P
   const body = checks === "" ? sure : `${sure} ${checks}`;
   if (judge.verdict === "done") {
     if (failed > 0) return { headline: `Done, but ${failed} check${failed === 1 ? "" : "s"} failed`, body, confidence: judge.confidence, tone: "warning" };
-    if (open > 0) return { headline: "Done, but not everything was checked", body, confidence: judge.confidence, tone: "warning" };
+    if (notDone > 0) return { headline: "Done, but not everything was checked", body, confidence: judge.confidence, tone: "warning" };
     return { headline: "Done", body, confidence: judge.confidence, tone: "success" };
   }
   if (judge.verdict === "not-done") return { headline: "Not done", body, confidence: judge.confidence, tone: "destructive" };
@@ -404,7 +404,7 @@ export function landHint(
  */
 export function reviewChoices(review: ReviewDetail | undefined) {
   const ordered = orderedLands(review?.lands ?? [], review?.landFailed ?? null);
-  const openLines = review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks).filter((line) => line.state === "failed" || line.state === "not done");
+  const openLines = review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks).filter(isOpenCheck);
   // Each open check's request, a failure first, for the note's chips.
   const suggestions = [...openLines].sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed")).map(checkRequest);
   return { ordered, primary: ordered[0] ?? null, doneLeads: ordered.length === 0, open: openLines.length, suggestions };
