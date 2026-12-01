@@ -35,6 +35,7 @@ function Feed({
   mine = [],
   status,
   composer,
+  gapAboveLine,
 }: {
   lines: number;
   /** The lines, by index, that are the person's own: marked with {@link JumpToLatest.mine}. */
@@ -48,8 +49,9 @@ function Feed({
   resetKey?: string | null;
   /** A new value replaces the scrolling element itself, with the same content. */
   elementKey?: string;
+  gapAboveLine?: number;
 }) {
-  feed = useJumpToLatest({ startAtEnd, resetKey });
+  feed = useJumpToLatest({ startAtEnd, resetKey, gapAboveLine });
   const ref = feed.ref;
   return createElement(
     "div",
@@ -315,6 +317,16 @@ describe("sending a line", () => {
     await settle();
     // Its gap above it, as in a feed that overflows: the space is sized from where the content ends, not from the view.
     expect(lineTop(1)).toBe(16);
+  });
+
+  it("uses gapAboveLine when a header floats over the feed", async () => {
+    const gap = 64;
+    const { rerender } = await opened(20, { gapAboveLine: gap });
+    scrollTo(0);
+    act(() => feed.sent());
+    rerender(feedElement({ lines: 21, mine: [20], gapAboveLine: gap }));
+    await settle();
+    expect(lineTop(20)).toBe(gap);
   });
 
   it("brings up the new line, not one of the person's drawn before a feed that opens at its start mounted", async () => {

@@ -109,6 +109,11 @@
     text-decoration-color: color-mix(in srgb, var(--brand) 45%, transparent);
     text-underline-offset: 2px;
   }
+
+  /* A line scrolled to the feed's top stays below the floating notch (`Conversation.tsx`'s `pt-16`). */
+  [data-scroller] [data-sent-line] {
+    scroll-margin-top: 4rem;
+  }
 }
 
 /*

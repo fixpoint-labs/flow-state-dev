@@ -34,6 +34,9 @@ import { taskStatus, workerOf } from "../lib/task";
 const HEADER_BUTTON =
   "h-7 shrink-0 rounded-md border border-transparent px-2.5 text-sm font-medium text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
+/** Gap above a risen user line, matching the feed's `pt-16` and the floating `ConversationNotch`. */
+const NOTCH_GAP_ABOVE_LINE = 64;
+
 /** The ids of the messages the worker's sent lines sent. */
 const sentIds = (lines: readonly ItemLine[]) =>
   lines.flatMap((line) => (line.kind === "data" && line.item.dataType === SENT_MESSAGE_DATA_TYPE && typeof (line.item.value as Partial<SentMessageValue>)?.messageId === "string" ? [(line.item.value as SentMessageValue).messageId!] : []));
@@ -164,7 +167,7 @@ export function Conversation({
   const now = useNow(1_000, step !== undefined && !step.needsYou);
   // The bubble's loader, drawn once when the turn starts and kept until it ends, however often the bubble comes and goes.
   const loader = useLoaderPerReply(running);
-  const feed = useJumpToLatest({ resetKey: sessionId });
+  const feed = useJumpToLatest({ resetKey: sessionId, gapAboveLine: NOTCH_GAP_ABOVE_LINE });
   const stopping = view?.stopping ?? false;
   // Why the server refused the last Stop, shown beside the button until the next one.
   const [stopRefused, setStopRefused] = useState<string>();

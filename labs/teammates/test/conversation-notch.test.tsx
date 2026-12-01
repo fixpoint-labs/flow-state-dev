@@ -92,6 +92,14 @@ describe("the conversation's notch", () => {
     fireEvent.click(within(notch()).getByRole("button", { name: "Edit teammate" }));
     expect(await screen.findByRole("form", { name: "Edit Lead" })).toBeTruthy();
   });
+
+  it("clears the notch when your line is scrolled to the top of the feed", async () => {
+    const css = readFileSync(join(__dirname, "../src/styles.css"), "utf8");
+    expect(css).toMatch(/\[data-scroller\]\s+\[data-sent-line\][^{]*\{[^}]*scroll-margin-top:\s*4rem/);
+    await drawLead();
+    const scroller = screen.getByRole("main", { name: "Conversation" }).querySelector("[data-scroller]");
+    expect(scroller?.className).toMatch(/\bpt-16\b/);
+  });
 });
 
 describe("the notch avatar's working ring", () => {
