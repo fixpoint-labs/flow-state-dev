@@ -55,8 +55,8 @@ function safePullRequestUrl(url: string): string | null {
 /** A state that ended the pull request. */
 const ENDED = new Set(["merged", "closed"]);
 
-/** Whether `pr` is still open (a draft included). */
-export const isOpenPullRequest = (pr: Pick<TeammatePullRequest, "state">): boolean => !ENDED.has(pr.state);
+/** Whether `pr` is still open (a draft included); a record entry that names no state is. */
+export const isOpenPullRequest = (pr: { readonly state: string | null }): boolean => !ENDED.has(pr.state ?? "open");
 
 /**
  * The pull requests for `tasks` (newest first) from what each run session recorded:
@@ -111,7 +111,7 @@ function entriesOf(id: string, read: Promise<SessionPullRequest[]>): Promise<[st
   );
 }
 
-const hasOpen = (entries: readonly SessionPullRequest[]): boolean => entries.some((pr) => !ENDED.has(pr.state ?? "open"));
+const hasOpen = (entries: readonly SessionPullRequest[]): boolean => entries.some(isOpenPullRequest);
 
 // FIX-2990.
 /**
