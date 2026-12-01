@@ -19,7 +19,7 @@ export function DelegatesSection({ delegates }: { delegates: readonly RosterEntr
   const [open, toggle] = useDelegatesOpen();
   if (delegates.length === 0) return null;
   return (
-    <section aria-labelledby="sidebar-delegates-heading" data-testid="sidebar-delegates" className="px-4 pb-2">
+    <section aria-labelledby="sidebar-delegates-heading" data-testid="sidebar-delegates" className="px-2 pb-2">
       <button
         type="button"
         id="sidebar-delegates-heading"

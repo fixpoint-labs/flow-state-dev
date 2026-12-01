@@ -198,10 +198,10 @@ export function App() {
   const coders = useMemo(() => workers.filter(takesTasks), [workers]);
   const sidebarDelegates = useMemo(() => {
     if (context === undefined) return [];
-    const lead = workers.find((w) => context.delegates[w.id] !== undefined);
+    const lead = teammates.find((w) => context.delegates[w.id] !== undefined);
     if (lead === undefined) return [];
-    return delegatesOf(lead, workers, context).filter((w) => !takesTasks(w));
-  }, [workers, context]);
+    return delegatesOf(lead, teammates, context);
+  }, [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
   const selectWorker = useCallback((id: string) => {

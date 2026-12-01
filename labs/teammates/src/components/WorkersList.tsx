@@ -166,8 +166,8 @@ export function WorkersList({
             </button>
           )}
         </div>
-        {collapsed ? null : <DelegatesSection delegates={delegates} />}
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
+          {collapsed ? null : <DelegatesSection delegates={delegates} />}
           {/* One list in both widths, so each teammate's entry keeps its place; folded, they stay mounted and the tab's title and the notifications keep counting. */}
           {list}
         </div>

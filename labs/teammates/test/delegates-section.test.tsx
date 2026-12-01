@@ -47,6 +47,17 @@ describe("the sidebar Delegates section", () => {
     expect(within(section()).getByText("Researcher")).toBeTruthy();
   });
 
+  it("keeps collapsed across a remount", async () => {
+    renderApp();
+    await waitFor(() => expect(section()).toBeTruthy());
+    fireEvent.click(toggle());
+    expect(window.localStorage.getItem("teammates.delegatesOpen")).toBe("collapsed");
+    cleanup();
+    renderApp();
+    await waitFor(() => expect(section()).toBeTruthy());
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("stays hidden on the rail", async () => {
     renderApp();
     await waitFor(() => expect(section()).toBeTruthy());
