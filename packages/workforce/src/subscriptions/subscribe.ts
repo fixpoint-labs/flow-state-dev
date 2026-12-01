@@ -251,6 +251,9 @@ function nextEntry(current: SubscriptionResourceState | undefined, asked: Subscr
         screens: keptScreens,
         ...(asked.outsiders === true && current.outsiders === true ? { outsiders: true as const } : {}),
         hearsClose: true as const,
+        // A follow narrowed to its close (its task failed or was cancelled) stays narrowed: a later write on
+        // its thread can't widen it back to the reviews and comments its ended task no longer takes.
+        ...(current.kinds?.length === 0 ? { kinds: [] } : {}),
         ...(asked.taskId === undefined && current.taskId !== undefined ? { taskId: current.taskId } : {}),
         // What its close is stays the follow's: only the server's follow write names it.
         ...(current.closes === undefined ? {} : { closes: current.closes }),

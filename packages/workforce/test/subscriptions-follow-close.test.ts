@@ -272,6 +272,26 @@ describe("a followed pull request whose task failed", () => {
     }
   });
 
+  // The run named the task, the session's state doesn't: a routine the session writes afterwards names none.
+  it("stays narrowed when its session writes a routine on the same pull request afterwards", async () => {
+    const host = bootSubscriptionsHost({ keepsCloses: true });
+    try {
+      const session = await host.follower("alice");
+      const ran = await host.act("alice", session, "respond", { message: "opened it [follow-pr:412] [run-task:t-failed]" }, "follower");
+      expect((ran as { error?: unknown }).error).toBeUndefined();
+      const [followed] = await host.subscriptionRows("alice");
+      // As the task's failure narrows it (`endTaskSubscriptions`).
+      const { taskId: _task, ...rest } = followed!;
+      const runtime = await host.state.getRuntime();
+      await runtime.stores.resourceState.set("user", `alice:~org:${ORG}`, `${SUBSCRIPTIONS_PATTERN.replace("*", "")}${followed!.id}`, { ...rest, kinds: [] } as never, "any");
+      expect(await host.subscribe("alice", session, { thread: PR, kinds: ["review"] })).toHaveProperty("id");
+      const [rewritten] = await host.subscriptionRows("alice");
+      expect([rewritten!.enabled, rewritten!.kinds, rewritten!.hearsClose]).toEqual([true, [], true]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
   it("hands its merge to the session to keep, runs no turn, then ends the follow", async () => {
     const host = bootSubscriptionsHost({ keepsCloses: true });
     try {
