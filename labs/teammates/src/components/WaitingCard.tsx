@@ -13,12 +13,12 @@
  */
 import { useState, type ReactNode } from "react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { latestReviewStop, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useSessionFeed } from "@flow-state-dev/react";
 import { useAppClient, useTaskActions } from "../app";
 import { REVIEW_HEADLINE } from "../lib/task";
-import { latestReview, ownItems } from "../lib/task-rounds";
+import { ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { CompactReport } from "./TaskReview";
@@ -102,13 +102,13 @@ function NeedsYouReview({ task, prompt }: { task: CodingBoardTask; prompt: strin
   const { client } = useAppClient();
   const stops = useSessionFeed(task.run?.sessionId ?? null, { client, itemTypes: REVIEW_STOPS });
   const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
-  const review = latestReview(ownItems((stops?.items ?? []) as readonly OutputItem[], requests));
+  const review = latestReviewStop(ownItems((stops?.items ?? []) as readonly OutputItem[], requests))?.review;
   return (
     <div data-hold-ask className="flex flex-col gap-2">
       <p data-hold-headline className="text-base font-medium text-foreground">
         {REVIEW_HEADLINE}
       </p>
-      {review === undefined ? <MarkdownText compact text={prompt} /> : <CompactReport report={review.report} checks={review.checks} answer={review.answer} />}
+      {review == null ? <MarkdownText compact text={prompt} /> : <CompactReport report={review.report} checks={review.checks} answer={review.answer} />}
     </div>
   );
 }
