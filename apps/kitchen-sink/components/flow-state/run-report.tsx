@@ -66,7 +66,7 @@ export interface RunReport {
   extra: RunReportSection[];
 }
 
-/** How much room the report takes: `full` for a review read at length, `compact` for a card. */
+/** How much space the report takes: `full` for a review read at length, `compact` for a card. */
 export type RunReportDensity = "full" | "compact";
 
 /** How a check line ended, as the report draws it. `skipped` is a recorded check that didn't run; `reported` a run's line that didn't say. */
