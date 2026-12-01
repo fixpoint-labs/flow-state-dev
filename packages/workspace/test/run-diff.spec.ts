@@ -93,7 +93,73 @@ describe("readRunDiff", () => {
     await expect(readRunFilePatch(dir, "main", base, "z.txt")).rejects.toBeInstanceOf(RunFileNotChanged);
   });
 
-  it("ignores a tip that doesn't descend from the cut, and reads against the cut as before", async () => {
+  it("reads only the run's own files for a run cut from a preview checkout that merged the base in since", async () => {
+    // The cut is a merge only the preview branch has, so it is never in the
+    // base's history. The pull request diffs from where the run and the base
+    // last met; the review and the judge read that diff, not every file the
+    // base's merge brought in.
+    const { dir } = repo();
+    git(dir, "checkout", "-q", "-b", "feature", "main");
+    commitFiles(dir, "a teammate's feature", { "f.txt": "feature\n" });
+    git(dir, "checkout", "-q", "-b", "preview", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Merge feature into preview", "feature");
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-B", "run");
+    commitFiles(dir, "the run's change", { "b.txt": "run\n" });
+    git(dir, "checkout", "-q", "main");
+    git(dir, "merge", "-q", "--no-ff", "-m", "Merge feature into main", "feature");
+    commitFiles(dir, "someone else's", { "z.txt": "theirs\n" });
+    const tip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "run");
+    git(dir, "merge", "-q", "--no-edit", "main");
+    expect((await readRunDiff(dir, "HEAD", cut)).files.map((file) => file.path)).toEqual(["b.txt", "z.txt"]);
+    const diff = await readRunDiff(dir, "HEAD", await effectiveCut(dir, cut, tip));
+    expect(diff.files.map((file) => file.path)).toEqual(git(dir, "diff", "--name-only", `${tip}...HEAD`).trim().split("\n"));
+    expect(diff.files.map((file) => file.path)).toEqual(["b.txt"]);
+  });
+
+  it("reads a preview-cut run that never merged the base against its cut: only its own files", async () => {
+    const { dir } = repo();
+    git(dir, "checkout", "-q", "-b", "preview", "main");
+    commitFiles(dir, "work only the preview has", { "p.txt": "preview\n" });
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-B", "run");
+    commitFiles(dir, "the run's change", { "b.txt": "run\n" });
+    git(dir, "checkout", "-q", "main");
+    commitFiles(dir, "someone else's", { "z.txt": "theirs\n" });
+    const tip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "run");
+    expect((await readRunDiff(dir, "HEAD", await effectiveCut(dir, cut, tip))).files.map((file) => file.path)).toEqual(["b.txt"]);
+  });
+
+  it("keeps the cut when reading from the tip would hide a revert of a commit only the cut's branch had", async () => {
+    // A base branch ahead of what the tip holds (a local commit, or a preview's
+    // fix): a run that merges the tip in and writes the tip's bytes back over that
+    // change would drop the file from its review and its judge's diff, while a
+    // merge onto the cut's branch still applies it. Over-report, never hide.
+    const { dir } = repo();
+    git(dir, "checkout", "-q", "main");
+    commitFiles(dir, "the guard", { "auth.txt": "strict\n" });
+    const upstream = git(dir, "rev-parse", "HEAD~1").trim();
+    git(dir, "checkout", "-q", "-B", "run");
+    const cut = git(dir, "rev-parse", "HEAD").trim();
+    // The tip: the base's upstream, moved on without the guard.
+    git(dir, "checkout", "-q", "-b", "tipline", upstream);
+    commitFiles(dir, "someone else's", { "z.txt": "theirs\n" });
+    const tip = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "run");
+    git(dir, "merge", "-q", "--no-edit", "tipline");
+    // The tip's bytes back over the guard, beside an innocent change.
+    git(dir, "rm", "-q", "auth.txt");
+    commitFiles(dir, "tidy", { "b.txt": "innocent\n" });
+    expect((await readRunDiff(dir, "HEAD", tip)).files.map((file) => file.path)).toEqual(["b.txt"]);
+
+    const base = await effectiveCut(dir, cut, tip);
+    expect(base).toBe(cut);
+    expect((await readRunDiff(dir, "HEAD", base)).files.map((file) => file.path)).toContain("auth.txt");
+  });
+
+  it("ignores a tip with no history in common with the run, and reads against the cut as before", async () => {
     // A tip from a rewritten base (or anything else not past the cut) is no
     // evidence of what the run didn't make: the read over-reports, never hides.
     const { dir, cut } = repo();

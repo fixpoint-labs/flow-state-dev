@@ -236,6 +236,14 @@ export const runRecordStateSchema = z.object({
    * row asks the source.
    */
   remote: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The repository on this machine the checkout is a worktree of (the
+   * place's `repo.clone`), written each time the checkout is provisioned. A
+   * talk turn reads it to find the checkout's git dirs from the host's side.
+   * `null` on a row written before this field existed, or for a files-only run.
+   */
+  repository: z.string().nullable().default(null),
   /** The branch {@link remote}'s run branch was cut from, recorded with it. */
   baseRef: z.string().nullable().default(null),
   // BP-030.
@@ -257,8 +265,8 @@ export const runRecordStateSchema = z.object({
   // BP-030.
   /**
    * The cut the run's last settle read it against (`effectiveCut`): the base
-   * branch's tip then, when it had {@link baseCommit} in its history, else the
-   * cut. Written on every settle, beside the decision, so a file's patch read
+   * branch's tip then, when the base came into the run's branch after
+   * {@link baseCommit}, else the cut. Written on every settle, beside the decision, so a file's patch read
    * later reads as the review's files and the judge's did. A read re-guards
    * it against {@link baseCommit} (`effectiveCut` again), so a value left from
    * an earlier attempt can only ever be the cut or a commit past it. `null` on

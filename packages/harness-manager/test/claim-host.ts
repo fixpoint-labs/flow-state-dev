@@ -213,6 +213,8 @@ export interface HostOptions {
   baseTip?: () => Promise<string | undefined>;
   /** Name no base, so each run is cut from whichever branch the repository has checked out (`HEAD`), as a host over a person's own checkout does. */
   checkedOutBase?: boolean;
+  /** Check out a local-only `preview` branch, one commit past `main`, before any run is cut: with `checkedOutBase`, runs are cut from it. */
+  previewBranch?: boolean;
   /** Wrap the workspace host the manager is given, to stand in for one of its methods (a landing, say). */
   workspace?: (host: WorkspaceHost) => WorkspaceHost;
   /** Wrap the ledger the claim gate admits and checks the task on, to force an interleave at one of its writes. */
@@ -233,6 +235,14 @@ export function claimHost(options: HostOptions) {
       git("remote", "set-url", "origin", join(dir, "origin.git"));
       git("fetch", "-q", "origin");
       git("branch", "-q", "--set-upstream-to=origin/main", "main");
+    }
+    if (options.previewBranch === true) {
+      // A local-only branch with work of its own, checked out when runs are cut, as a preview checkout is.
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=me@example.test", "-c", "user.name=Me", ...args], { cwd: sourceRepo, stdio: "pipe" });
+      git("checkout", "-q", "-b", "preview");
+      writeFileSync(join(sourceRepo, "preview-only.txt"), "work only the preview has\n");
+      git("add", "preview-only.txt");
+      git("commit", "-q", "-m", "work only the preview has");
     }
   }
 

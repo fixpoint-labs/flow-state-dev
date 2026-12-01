@@ -74,11 +74,37 @@ const INLINE_ELEMENTS = ["strong", "em", "del", "code", "a"];
 const NO_IMAGES = ["img"];
 
 /**
+ * Compact prose: text at the body size (`text-base`), paragraphs in the body colour, bullets a step
+ * quieter, bold words bright, tight spacing, and every heading at the body size, semibold. Inline code
+ * is a small chip that wraps anywhere rather than push a card wide.
+ */
+const COMPACT = cn(
+  "text-base leading-relaxed text-muted-foreground [&_[data-streamdown=strong]]:text-foreground",
+  "[&_p]:my-1.5 [&_p]:text-base [&_p]:leading-relaxed [&_p]:text-foreground",
+  "[&_ol]:my-1.5 [&_ol]:pl-5 [&_ul]:my-1.5 [&_ul]:list-outside [&_ul]:pl-5 [&_li]:my-0.5 [&_li]:pl-0.5",
+  "[&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1 [&_:is(h1,h2,h3,h4,h5,h6)]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(h1,h2,h3,h4,h5,h6)]:text-foreground",
+  "[&_code]:px-1 [&_code]:py-0 [&_code]:text-xs [&_code]:[overflow-wrap:anywhere] [&_pre]:text-xs"
+);
+
+/**
  * Text an agent or a tool wrote, as Markdown, with any HTML in it shown as
  * text, and no image loaded. `inline` keeps it to one truncated line: inline Markdown only, and a
- * list item or heading is unwrapped to its text rather than drawn as a block.
+ * list item or heading is unwrapped to its text rather than drawn as a block. `compact` draws a
+ * block as a card's prose rather than a document: no heading larger than the text around it. What a
+ * run, a worker or a tool writes is drawn compact; a chat message keeps its document headings
+ * ({@link MessageResponse}).
  */
-export function MarkdownText({ text, className, inline = false }: { text: string; className?: string; inline?: boolean }) {
+export function MarkdownText({
+  text,
+  className,
+  inline = false,
+  compact = false,
+}: {
+  text: string;
+  className?: string;
+  inline?: boolean;
+  compact?: boolean;
+}) {
   return inline ? (
     <MessageResponse
       className={cn("truncate whitespace-nowrap [&_p]:inline", className)}
@@ -89,7 +115,12 @@ export function MarkdownText({ text, className, inline = false }: { text: string
       {text}
     </MessageResponse>
   ) : (
-    <MessageResponse className={className} rehypePlugins={textOnlyHtml()} disallowedElements={NO_IMAGES} unwrapDisallowed>
+    <MessageResponse
+      className={compact ? cn(COMPACT, className) : className}
+      rehypePlugins={textOnlyHtml()}
+      disallowedElements={NO_IMAGES}
+      unwrapDisallowed
+    >
       {text}
     </MessageResponse>
   );

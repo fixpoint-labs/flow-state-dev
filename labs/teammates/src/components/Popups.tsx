@@ -1,21 +1,23 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
-import { conversationLines, useSessionFeed, type ItemLine } from "@flow-state-dev/react";
+import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
+import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
-import type { RosterEntry, WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
-import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { followsOfTask, routinesOfView, routinesView, type RosterEntry, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
+import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
+import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import {
   useAppClient,
   usePullRequestLinks,
   useRecordedFiles,
   useTaskActions,
   useTaskDetail,
+  useTasks,
   useTaskWork,
 } from "../app";
 import { harnessName } from "../lib/harness";
 import { runPatchReader } from "../lib/run-patch";
 import { settingOf, takesTasks } from "../lib/roster";
-import { plainLine, waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -27,26 +29,27 @@ import { MarkdownText } from "./flow-state/message-response";
 import { LandedOutcome, type ReviewAnswer } from "./flow-state/review-hold";
 import { Spend } from "./flow-state/spend";
 import { StreamingIndicator } from "./flow-state/streaming-indicator";
-import { TaskActions, type TaskRerunOption } from "./flow-state/task-actions";
+import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "./flow-state/task-actions";
 import { workingStatus } from "./flow-state/working-status";
 import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
+import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
-import { Fold, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
+import { CompactReport, Fold, ReviewBody, ReviewFooter, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
-import { teammatesRenderers, textOf } from "./lines";
+import { teammatesRenderers } from "./lines";
 import { stepOf } from "./flow-state/conversation-lines";
 import { durationText, tokenTotal } from "./flow-state/spend";
 import { knownToolVerbs } from "./flow-state/tool-grouping";
 
 /**
  * What a popup shows: a task one conversation filed, or one message a worker sent.
- * A task opened from the conversation (`opener: "conversation"`) floats centred over it;
- * otherwise (the panel's cards, an address) it docks beside the panel.
+ * A task popup docks beside the panel while the panel shows a card or row for its task
+ * (`task-anchors`), and floats centred over the conversation otherwise, whatever opened it.
  */
 export type Popup =
-  | { kind: "task"; sessionId: string; taskId: string; opener?: "conversation" }
+  | { kind: "task"; sessionId: string; taskId: string }
   | { kind: "message"; from: string; to: string; messageId: string; text: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
@@ -68,21 +71,6 @@ function rerunTargets(task: Pick<CodingBoardTask, "assignee">, coders: readonly 
     const harness = settingOf(w, "harness");
     return takesTasks(w) && harness !== undefined && harness !== ownHarness ? [{ id: w.id, harness }] : [];
   });
-}
-
-/**
- * A run's lines without its last message when that message says what `answer`
- * says (whitespace aside): the popup's Result box shows the answer, labelled,
- * with its cut notice and Copy, so the feed doesn't draw it a second time. A
- * last message that says anything else stays, as does every line with no
- * answer to show.
- */
-function withoutEchoedAnswer(lines: readonly ItemLine[], answer: string | undefined): readonly ItemLine[] {
-  if (answer === undefined || answer.trim() === "") return lines;
-  const at = lines.map((line) => line.kind).lastIndexOf("assistant");
-  const last = lines[at];
-  if (last?.kind !== "assistant" || last.streaming === true) return lines;
-  return plainLine(textOf(last.item)) === plainLine(answer) ? lines.filter((_, i) => i !== at) : lines;
 }
 
 /** The line a task waiting on its pull request offers, while nothing tells it of a merge. */
@@ -162,7 +150,7 @@ export interface FollowUp {
 const followUpText = (task: CodingBoardTask) => `Follow up on "${task.title}": `;
 
 /** The open popup, live: it reads what it shows by itself, so it stays current while the work goes on. */
-export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing }: {
+export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing, onOpen }: {
   popup: Popup;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
@@ -174,10 +162,12 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, o
   onClose: () => void;
   /** A task popup's conversation holds no such task, once its tasks are read: a link to a task that is gone. */
   onMissing?: () => void;
+  /** Open another popup in this one's place: an earlier task of the same run, from its line. */
+  onOpen?: (next: Popup) => void;
 }) {
   return popup.kind === "task" ? (
     // Keyed by conversation: a switch never judges the task against the last conversation's rows.
-    <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={onClose} onMissing={onMissing} />
+    <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} coders={coders} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
   ) : (
     <MessagePopup popup={popup} nameOf={nameOf} lookOf={lookOf} onClose={onClose} />
   );
@@ -185,16 +175,17 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, coders, followUp, o
 
 /**
  * A task's run session and its result (or, done with none written, a line
- * saying so), with its action row: Cancel while it is open, Release while
- * held, Retry and a Re-run per other harness once it failed or was
- * cancelled. The board decides each; the row shows its words.
+ * saying so). Every action on it stays out of the scrolling body: the
+ * header's menu holds **Abandon task…** while it is open, and the pinned foot
+ * holds the rest, Release while held, Retry and a Re-run per other harness
+ * once it failed or was cancelled. The board decides each; the buttons show its words.
  *
  * Its foot holds one compose box: while the task is open it steers it; while
  * a coding run waits for your review it is the review's note, beside Request
- * changes and the ways to land the work (`ReviewFooter`), and the review
+ * changes, the ways to land the work and Done (`ReviewFooter`), and the review
  * itself leads the body (`ReviewBody`), the run's steps folded under it.
  */
-function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing }: {
+function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose, onMissing, onOpen }: {
   popup: Extract<Popup, { kind: "task" }>;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
@@ -203,24 +194,37 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   followUp?: FollowUp;
   onClose: () => void;
   onMissing?: () => void;
+  onOpen?: (next: Popup) => void;
 }) {
   const actions = useTaskActions(popup.sessionId);
+  // Docked beside the panel while the panel shows this task.
+  const anchored = useTaskAnchored(popup.sessionId, popup.taskId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
-  const tasks = detail.value;
+  // While that read has failed and holds nothing, the conversation's board read draws the task, without its answer. It is the panel's own
+  // watch (same view, same input), so it shares that read and polls nothing more; a working read never enables it.
+  const board = useTasks(detail.value === undefined && detail.stale ? popup.sessionId : undefined);
+  const tasks = detail.value ?? board.value;
   const task = tasks?.find((t) => t.id === popup.taskId);
   const missing = tasks !== undefined && task === undefined;
   useEffect(() => {
     if (missing) onMissing?.();
   }, [missing, onMissing]);
   const work = useTaskWork(task);
-  const { client } = useAppClient();
+  const { client, pollIntervalMs } = useAppClient();
+  // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
+  const routines = useView(routinesView, {}, { client, pollIntervalMs, enabled: task !== undefined && waitsOnPullRequest(task) }).value;
+  const follows = useMemo(() => (routines === undefined || task === undefined ? undefined : followsOfTask(routinesOfView(routines), task.id)), [routines, task?.id]);
   // A changed file's diff, read when the review's Files list opens it; one reader per run.
   const loadPatch = useMemo(() => runPatchReader(client, task), [client, task?.id, task?.run?.sessionId, task?.runFlow]);
   // "Changes so far" open while the run works, kept here so it survives re-renders and opens the review's Files list.
   const [changesOpen, setChangesOpen] = useState(false);
-  // The run's last message is usually the answer itself: the Result box below shows it, so the feed doesn't twice.
-  const steps = useMemo(() => withoutEchoedAnswer(work.lines, task?.detail?.answer ?? undefined), [work.lines, task?.detail?.answer]);
+  // The task's own steps; the report shown on top, and each earlier round's, are left for their place (`useTaskWork`).
+  const steps = work.lines;
+  // The tasks before this one that ran in the same run session (a follow-up's), each one line opening its own popup.
+  // The board lists a conversation's tasks oldest first (`useTasks`), so the ones before it in the list came first.
+  const at = task === undefined ? -1 : (tasks?.indexOf(task) ?? -1);
+  const earlier = at <= 0 || task?.run?.sessionId === undefined ? [] : tasks!.slice(0, at).filter((t) => t.run?.sessionId === task.run!.sessionId);
   const to = task === undefined ? "" : workerOf(task);
   const coding = task !== undefined && isCoding(to);
   const line = task ? taskLine({ title: task.title, to }, coding, nameOf) : "Task";
@@ -234,7 +238,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const starting =
     tasks === undefined
       ? detail.stale
-        ? "This task couldn't be loaded."
+        ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
         : "Loading…"
       : harness !== undefined && coding
         ? `Starting on ${harness}…`
@@ -250,6 +254,19 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const run = `${task?.id}:${task?.run?.sessionId}`;
   const decided = (answer: ReviewAnswer) => setGiven((all) => [...all, { id: `decision-${all.length}`, run, after: steps.length, text: decisionLine(answer) }]);
   const decisions = placeDecisions(given.filter((d) => d.run === run), steps.length);
+  // What sits between the steps: each verdict given here, and each earlier round's line, in order.
+  const marks = [
+    ...work.rounds.map((round) => ({ key: `round-${round.n}`, after: Math.min(round.after, steps.length), node: <RoundLine n={round.n} review={round.review} /> })),
+    ...decisions.map((d) => ({
+      key: d.id,
+      after: d.after,
+      node: (
+        <p data-step="decision" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+          {d.text}
+        </p>
+      ),
+    })),
+  ].sort((a, b) => a.after - b.after);
   const waiting = task === undefined ? undefined : waitsFor(task);
   const status = task === undefined ? undefined : taskStatus(task);
   // What waits on you is held below the feed, which opens on the latest step, so it can't scroll out of view.
@@ -269,6 +286,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const setWords = (text: string) => setDrafts((all) => ({ ...all, [popup.taskId]: text }));
   // A coding run's review leads the body; one it can't read leaves the foot with the hold's prompt.
   const review = task && waiting === "review" ? work.review : undefined;
+  // The checks the harness ran on this run: its last review stop's, only when that stop is the current run's, so a retry
+  // never shows the last attempt's: the request it stopped in is the run's.
+  const recordedChecks = task?.run?.requestId !== undefined && work.reviewRequest === task.run.requestId ? (work.review?.checks ?? null) : null;
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, including waits; the live line counts only its reply.
@@ -286,7 +306,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
           ? { label: "PR open", tone: "success", icon: <GitPullRequestArrowIcon aria-hidden /> }
           : { label: status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
-  const footer =
+  // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
+  const answering =
     task && waiting === "review" ? (
       <ReviewFooter
         key={task.id}
@@ -316,8 +338,46 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
         quickReplies={pullRequestOpen ? PULL_REQUEST_REPLIES : undefined}
       />
     ) : null;
+  const footer = taskButtons === null && answering === null ? null : (
+    <div className="flex flex-col gap-2">
+      {taskButtons}
+      {answering}
+    </div>
+  );
   const feed = (
     <>
+      {/* The result comes first, once: the steps below hold how it got there. */}
+      {task && (answer || task.landed) ? (
+        // The left edge takes the task's colour from the lab's one reader of it; the words keep the body colour.
+        // The region is already named Result, so its visible heading is hidden from the accessibility tree.
+        <section
+          aria-label="Result"
+          data-step="result"
+          data-tone={taskPresentation(task).word}
+          className={cn("flex flex-col gap-3 rounded-lg border border-l-2 border-border border-l-current bg-card px-4 py-4 shadow-(--shadow-card)", taskPresentation(task).tone)}
+        >
+          <h3 aria-hidden className="font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">
+            Result
+          </h3>
+          <div data-result-answer className="flex flex-col gap-3 text-foreground">
+            {/* Only a coding task's answer is a run's report; a teammate's with the same headings is its own Markdown. */}
+            <CompactReport report={coding ? task.report : null} checks={coding ? recordedChecks : null} answer={answer} />
+            {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
+            {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
+          </div>
+        </section>
+      ) : task && status === "done" ? (
+        // Done with nothing written is not a plain success: say so, where the result would be.
+        <section aria-label="No result" data-step="no-result" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          {coding ? "The coding task" : nameOf(to)} finished without writing a result. Its steps below show what it did.
+        </section>
+      ) : null}
+      {/* Whether anything checks the pull request it waits on, and when it last did; unsaid until the routines are read. */}
+      {pullRequestOpen && follows !== undefined ? (
+        <p data-step="pull-request-check" className="font-mono text-xs text-text-3">
+          <PullRequestCheckLine follows={follows} />
+        </p>
+      ) : null}
       {/* What a coding task's run changed, what it ran and how long it took, without opening a step. */}
       {task && coding ? <TaskSummary task={task} steps={steps} /> : null}
       {task && coding && work.plan !== undefined && work.plan !== null ? (
@@ -336,6 +396,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
           <ErrorBody message={task.error} />
         </section>
       ) : null}
+      {earlier.map((t) => (
+        <EarlierTaskLine key={t.id} title={t.title} {...(onOpen ? { open: () => onOpen({ kind: "task", sessionId: popup.sessionId, taskId: t.id }) } : {})} />
+      ))}
       {steps.length === 0 ? <Steps lines={steps} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} empty={starting} /> : null}
       {/* What a coding run started on, from its task, once it has reported a line. */}
       {coding && harness !== undefined && steps.length > 0 ? (
@@ -343,44 +406,15 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
           Started on {harness}
         </div>
       ) : null}
-      {[...decisions, undefined].map((decision, i) => {
-        const shown = steps.slice(decisions[i - 1]?.after ?? 0, decision?.after);
+      {[...marks, undefined].map((mark, i) => {
+        const shown = steps.slice(marks[i - 1]?.after ?? 0, mark?.after);
         return (
-          <Fragment key={decision?.id ?? "latest"}>
+          <Fragment key={mark?.key ?? "latest"}>
             {shown.length === 0 ? null : <Steps lines={shown} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} empty="" />}
-            {decision === undefined ? null : (
-              <p data-step="decision" className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">
-                {decision.text}
-              </p>
-            )}
+            {mark?.node ?? null}
           </Fragment>
         );
       })}
-      {/* The run's result is its last entry. */}
-      {task && (answer || task.landed) ? (
-        // The left edge takes the task's colour from the lab's one reader of it; the words keep the body colour.
-        // The region is already named Result, so its visible heading is hidden from the accessibility tree.
-        <section
-          aria-label="Result"
-          data-step="result"
-          data-tone={taskPresentation(task).word}
-          className={cn("flex flex-col gap-3 rounded-lg border border-l-2 border-border border-l-current bg-card px-4 py-4 shadow-(--shadow-card)", taskPresentation(task).tone)}
-        >
-          <h3 aria-hidden className="font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">
-            Result
-          </h3>
-          <div data-result-answer className="flex flex-col gap-3 text-foreground">
-            {answer ? <RunAnswer answer={answer} report={coding} /> : null}
-            {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
-            {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
-          </div>
-        </section>
-      ) : task && status === "done" ? (
-        // Done with nothing written is not a plain success: say so, where the result would be.
-        <section aria-label="No result" data-step="no-result" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
-          {coding ? "The coding task" : nameOf(to)} finished without writing a result. Its steps below show what it did.
-        </section>
-      ) : null}
       {/* The live line ends the feed while it runs: until its first step, the line above says it is starting; a task waiting on you isn't working. */}
       {task && status === "running" && holdOf(task) === undefined && !pullRequestOpen && task.run?.sessionId !== undefined && steps.length > 0 ? (
         <StreamingIndicator message={workingStatus({ ...work.working, note: task.statusNote })} since={work.replyStartedAt} />
@@ -390,7 +424,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   return (
     <SessionOverlay
       variant="sheet"
-      docked={popup.opener !== "conversation"}
+      docked={anchored}
       label={line}
       title={title}
       icon={coding ? <SquareTerminalIcon className="size-[18px]" /> : undefined}
@@ -408,10 +442,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       status={badge.label}
       statusTone={badge.tone}
       {...(badge.icon ? { statusIcon: badge.icon } : {})}
+      {...(task !== undefined && OPEN.has(task.status) ? { actions: <TaskMenu key={task.id} id={task.id} cancel={actions.cancel} /> } : {})}
       onClose={onClose}
       footer={footer}
     >
-      {task === undefined ? null : <TaskActions key={task.id} id={task.id} status={task.status} actions={actions} rerun={rerun} />}
       {task && review ? (
         <>
           <ReviewLead key={hold?.id}>
@@ -436,6 +470,117 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
 /** The board statuses a task can still be steered in. */
 const OPEN = new Set(["pending", "held", "in_progress"]);
 
+/** What Abandon task… asks before it cancels: what it stops, what it keeps, and what goes with it. */
+export const ABANDON_CONFIRM =
+  "Stops the run and closes the task as abandoned. The branch and any PR stay as they are. Tasks waiting on it are cancelled too.";
+
+/**
+ * The header's menu (…) on an open task: **Abandon task…**, which asks once
+ * ({@link ABANDON_CONFIRM}) before the board's cancel. A refusal shows in the
+ * menu, in the board's words; once the task is cancelled the menu is gone.
+ * The open menu sits in a dialog, so the popup leaves Esc to it: Esc closes
+ * the menu (or its confirm) and focus goes back to the … button.
+ */
+function TaskMenu({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"] }) {
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const shut = () => {
+    setOpen(false);
+    setConfirming(false);
+  };
+  // A press outside closes it.
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) shut();
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const abandon = async () => {
+    if (busy) return;
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await cancel(id);
+      shut();
+    } catch (error) {
+      setRefusal(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div
+      ref={root}
+      className="relative"
+      // A Tab away closes it. Only a move to somewhere else counts: a click doesn't focus a button in Safari, so a
+      // blur with nowhere to go is left to the outside-pointerdown check, or it would close before the click lands.
+      onBlur={(event) => open && event.relatedTarget !== null && !root.current?.contains(event.relatedTarget as Node) && shut()}
+    >
+      <button
+        ref={more}
+        type="button"
+        aria-label="More for this task"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => (open ? shut() : (setRefusal(null), setOpen(true)))}
+        className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <EllipsisIcon aria-hidden className="size-4" />
+      </button>
+      {open ? (
+        <div
+          role="dialog"
+          aria-label={confirming ? "Abandon task?" : "Task"}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            shut();
+            more.current?.focus();
+          }}
+          className="absolute top-full right-0 z-20 mt-1 w-72 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)"
+        >
+          {confirming ? (
+            <div data-abandon-confirm className="flex flex-col gap-2 px-2.5 py-2 text-sm">
+              <p>{ABANDON_CONFIRM}</p>
+              <div className="flex justify-end gap-2">
+                <button type="button" autoFocus disabled={busy} onClick={shut} className="h-8 rounded-md border border-border-strong px-3 text-sm font-medium hover:bg-accent disabled:opacity-50">
+                  Keep it
+                </button>
+                <button type="button" disabled={busy} onClick={() => void abandon()} className="h-8 rounded-md border border-danger px-3 text-sm font-semibold text-danger hover:bg-accent disabled:opacity-50">
+                  {busy ? "Abandoning…" : "Abandon task"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div role="menu" aria-label="Task">
+              <button
+                type="button"
+                role="menuitem"
+                autoFocus
+                onClick={() => setConfirming(true)}
+                className="flex w-full rounded-md px-2.5 py-1.5 text-left text-sm text-danger hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                Abandon task…
+              </button>
+            </div>
+          )}
+          {refusal === null ? null : (
+            <p role="alert" data-testid="task-menu-refusal" className="px-2.5 pb-2 text-xs text-destructive">
+              {refusal}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** The review, brought into view once as it arrives: the feed under it opens on its latest step. */
 function ReviewLead({ children }: { children: ReactNode }) {
   const lead = useRef<HTMLDivElement>(null);
@@ -444,6 +589,44 @@ function ReviewLead({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(frame);
   }, []);
   return <div ref={lead}>{children}</div>;
+}
+
+/** A line's look: one line in a card, the same as a fold's. */
+const LINE = "flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-base text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+/** An earlier round of the run, one line that unfolds in place to that round's report, compact, read from its review stop. */
+function RoundLine({ n, review }: { n: number; review: ReviewDetail }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label={`Round ${n} report`} data-round={n} className="rounded-lg border border-border bg-card">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={LINE}>
+        <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+        Round {n} report
+      </button>
+      {open ? (
+        <div className="border-t border-border px-3.5 py-3">
+          <CompactReport report={review.report} checks={review.checks} answer={review.answer} />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** An earlier task of the same run, one line that opens that task's own popup, so its steps are never drawn twice. */
+function EarlierTaskLine({ title, open }: { title: string; open?: () => void }) {
+  const words = `Earlier in this run: ${title}`;
+  return (
+    <div data-earlier-task className="rounded-lg border border-border bg-card">
+      {open === undefined ? (
+        <p className={LINE}>{words}</p>
+      ) : (
+        <button type="button" onClick={open} className={LINE}>
+          <ArrowUpRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate">{words}</span>
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** How many file chips show before the rest fold into "+N more". */
@@ -554,12 +737,16 @@ function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task:
   };
   return (
     // A normal card: the highlighter is only its small pill.
-    <section aria-label="Waiting on you" data-step="question" className="rounded-lg border border-border bg-card px-3.5 py-3 text-sm shadow-(--shadow-card)">
+    <section aria-label="Waiting on you" data-step="question" className="rounded-lg border border-border bg-card px-3.5 py-3 text-base shadow-(--shadow-card)">
       <div className="flex items-center gap-2 font-semibold">
         <span className="rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground">Needs you</span>
         Waiting on you
       </div>
-      {hold?.ask.prompt ? <MarkdownText className="mt-0.5" text={hold.ask.prompt} /> : null}
+      {hold?.ask.prompt ? (
+        <div className="mt-0.5">
+          <MarkdownText compact text={hold.ask.prompt} />
+        </div>
+      ) : null}
       {unanswerable !== null ? (
         <p className="mt-1.5 text-xs text-muted-foreground">{unanswerable}</p>
       ) : (

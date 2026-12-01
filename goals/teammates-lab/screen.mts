@@ -4,9 +4,11 @@
  * conversation the goal watches (`ConversationFollower`, as the page mounts
  * one per teammate), and the conversation's calls, rendered by react-dom over
  * happy-dom. Each view a follower reads is what every screen on that
- * conversation draws.
+ * conversation draws. `drawInLab` draws one of the lab's own surfaces (a
+ * popup, a card, a line) under the same provider, on the page's body, so a
+ * goal reads and clicks what it drew.
  */
-import { createElement, Fragment, useState } from "react";
+import { createElement, Fragment, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
 import type { Client, SessionConnectionStatus } from "@flow-state-dev/client";
@@ -22,14 +24,64 @@ export interface TeammatesScreen {
   close(): void;
 }
 
-/** The lab's provider over `client` (and `connection`, for a line's files), drawn, once it has drawn. */
-export async function teammatesScreen(client: Client, connection?: AppConnection): Promise<TeammatesScreen> {
+/** A page to draw on, once per process: happy-dom's window, driven from outside React. */
+function ensurePage(): void {
   if (typeof globalThis.document === "undefined") {
     const happy = new Window();
     Object.assign(globalThis, { window: happy, document: happy.document });
+    // What a drawn surface reaches for beyond the document: its observers, frames and element classes.
+    for (const name of PAGE_GLOBALS) {
+      if (!(name in globalThis)) Object.assign(globalThis, { [name]: (happy as unknown as Record<string, unknown>)[name] });
+    }
   }
   // Driven from outside React, as the host's answers arrive: no act() to wrap them in.
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+}
+
+/** The window's names a surface uses as globals, taken from happy-dom where Node has none. */
+const PAGE_GLOBALS = [
+  "MutationObserver",
+  "ResizeObserver",
+  "IntersectionObserver",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "getComputedStyle",
+  "matchMedia",
+  "Node",
+  "Element",
+  "HTMLElement",
+  "HTMLButtonElement",
+  "HTMLInputElement",
+  "HTMLTextAreaElement",
+  "SVGElement",
+  "MouseEvent",
+  "KeyboardEvent",
+  "FocusEvent",
+  "DOMRect",
+] as const;
+
+/**
+ * `node` drawn under the lab's provider over `client`, in its own element on
+ * the page's body (where a click reaches React).
+ */
+export function drawInLab(client: Client, node: ReactNode): { root: HTMLElement; close(): void } {
+  ensurePage();
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host as unknown as Element);
+  root.render(createElement(AppProvider, { client }, node));
+  return {
+    root: host as unknown as HTMLElement,
+    close: () => {
+      root.unmount();
+      host.remove();
+    },
+  };
+}
+
+/** The lab's provider over `client` (and `connection`, for a line's files), drawn, once it has drawn. */
+export async function teammatesScreen(client: Client, connection?: AppConnection): Promise<TeammatesScreen> {
+  ensurePage();
   let held: { app: ReturnType<typeof useAppClient>; calls: ReturnType<typeof useConversationCalls> } | undefined;
   let follow: (ids: string[]) => void = () => {};
   const followed: string[] = [];

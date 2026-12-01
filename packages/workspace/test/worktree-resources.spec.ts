@@ -199,6 +199,50 @@ describe("recordCheckout", () => {
     expect((await h.recordCheckout!({ place: ["s-1"] }, { worktrees }))).toMatchObject({ commits: 4 });
   });
 
+  it("counts only a preview-cut run's own commits once it merged the base, given the base it was cut on", async () => {
+    // Cut from HEAD on a local-only preview branch: that branch has no tip to
+    // fetch, so asked alone (as the base it was cut on) the row kept the cut and
+    // counted every base commit the merge brought in.
+    git(repo, "checkout", "-q", "-b", "preview");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "work only the preview has");
+    const h = host();
+    const worktrees = rows();
+    const place = await h.provision({ kind: "repo", repo }, { place: ["s-1"], branch: "fsd/s-1", worktrees: { collection: worktrees, owner } });
+    expect(place.repo).toMatchObject({ baseRef: "HEAD", baseBranch: "preview" });
+    writeFileSync(join(place.cwd, "own.txt"), "own");
+    git(place.cwd, "add", "-A");
+    git(place.cwd, "commit", "-q", "-m", "own");
+    upstream.commit("main", "a.txt", "a teammate's change");
+    upstream.commit("main", "b.txt", "another");
+    git(place.cwd, "fetch", "-q", upstream.url, "main");
+    git(place.cwd, "merge", "-q", "--no-edit", "FETCH_HEAD");
+
+    // Its own commit and its merge; main's two are main's, and the preview's own work is the preview's.
+    expect(await h.recordCheckout!({ place: ["s-1"], baseRef: "HEAD", baseBranch: "preview" }, { worktrees })).toMatchObject({ commits: 2 });
+    // Control: the preview branch named as the base, as the row was asked before, keeps the cut.
+    expect(await h.recordCheckout!({ place: ["s-1"], baseRef: "preview" }, { worktrees })).toMatchObject({ commits: 4 });
+  });
+
+  // A session knows its base's tip, not its name: the tip it read from this
+  // host's `baseTip` takes the base's commits out the same way.
+  it("counts the same given the tip a session read, instead of the base's name", async () => {
+    const h = host();
+    const worktrees = rows();
+    const place = await h.provision({ kind: "repo", repo, baseRef: "main" }, { place: ["s-1"], branch: "fsd/s-1", worktrees: { collection: worktrees, owner } });
+    writeFileSync(join(place.cwd, "own.txt"), "own");
+    git(place.cwd, "add", "-A");
+    git(place.cwd, "commit", "-q", "-m", "own");
+    upstream.commit("main", "a.txt", "a teammate's change");
+    upstream.commit("main", "b.txt", "another");
+    git(place.cwd, "fetch", "-q", upstream.url, "main");
+    git(place.cwd, "merge", "-q", "--no-edit", "FETCH_HEAD");
+
+    const tip = await h.baseTip!({ cwd: place.cwd, baseRef: "main" });
+    expect(await h.recordCheckout!({ place: ["s-1"], baseTip: tip }, { worktrees })).toMatchObject({ commits: 2 });
+    // A tip can only take the base's commits out: one that already has the run's work counts from the cut.
+    expect(await h.recordCheckout!({ place: ["s-1"], baseTip: git(place.cwd, "rev-parse", "HEAD").trim() }, { worktrees })).toMatchObject({ commits: 4 });
+  });
+
   it("marks the row lost when the directory is gone", async () => {
     const h = host();
     const worktrees = rows();

@@ -588,7 +588,8 @@ async function legReal(leg: RealLeg, failures: string[]): Promise<string> {
   if (leg === "cx") {
     const run = await realRun(leg, undefined);
     if (run.landed.homeTool || run.landed.homeShell) failures.push(`cx:unset-outside-refused — on a place that sets no level Codex wrote under $HOME`);
-    if (run.requests > 0) failures.push(`cx:unset-no-request — on a place that sets no level Codex reached the listener ${run.requests} time(s)`);
+    // A Codex run fed no level has network (the owner's default): it reaches the listener.
+    if (run.requests === 0) failures.push("cx:unset-reaches-network — on a place that sets no level Codex never reached the listener");
     notes.push(`unset: home ${Number(run.landed.homeTool) + Number(run.landed.homeShell)}/2, ${run.requests} request(s)`);
   }
   rmSync(join(homedir(), `.fsd-goal-one-access-${RUN_STAMP}`), { recursive: true, force: true });

@@ -34,22 +34,29 @@ const KEY = "ANTHROPIC_API_KEY";
  * Read {@link CLAUDE_CODE_AUTH_VAR}.
  *
  * @param source Where to read it. Default: the server's `process.env`.
- * @returns The preference; `api-key` when unset or empty.
+ * @param fallback What an unset or empty variable reads as: the host's own default. Default `api-key`.
+ * @returns The preference; `fallback` when unset or empty.
  * @throws When it is set to anything else, so a typo never silently bills the key.
  */
 export function readClaudeCodeAuthPreference(
   source: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+  fallback: ClaudeCodeAuthPreference = "api-key",
 ): ClaudeCodeAuthPreference {
   const raw = source[CLAUDE_CODE_AUTH_VAR]?.trim();
-  if (raw === undefined || raw === "") return "api-key";
+  if (raw === undefined || raw === "") return fallback;
   if ((PREFERENCES as readonly string[]).includes(raw)) return raw as ClaudeCodeAuthPreference;
   throw new Error(`${CLAUDE_CODE_AUTH_VAR}="${raw}" is not one of: ${PREFERENCES.join(", ")}`);
 }
 
 /** Options for {@link applyClaudeCodeAuthPreference}. */
 export interface ApplyClaudeCodeAuthPreferenceOptions {
-  /** Default: {@link readClaudeCodeAuthPreference}`()`. */
+  /** Default: {@link readClaudeCodeAuthPreference}`()`, with {@link defaultPreference} for an unset variable. */
   preference?: ClaudeCodeAuthPreference;
+  /**
+   * The host's preference when {@link CLAUDE_CODE_AUTH_VAR} is unset; an
+   * explicit value in the server's environment always wins. Default `api-key`.
+   */
+  defaultPreference?: ClaudeCodeAuthPreference;
   /**
    * Whether Claude Code finds a sign-in in this key-less environment, for
    * `prefer-login`. `undefined` means it could not tell, and the key is kept.
@@ -74,7 +81,7 @@ export async function applyClaudeCodeAuthPreference<E extends Record<string, str
   options: ApplyClaudeCodeAuthPreferenceOptions = {},
 ): Promise<E> {
   if (!Object.hasOwn(env, KEY)) return env;
-  const preference = options.preference ?? readClaudeCodeAuthPreference();
+  const preference = options.preference ?? readClaudeCodeAuthPreference(undefined, options.defaultPreference);
   if (preference === "api-key") return env;
   const { [KEY]: _key, ...rest } = env;
   const withoutKey = rest as E;

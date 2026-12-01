@@ -14,6 +14,7 @@ import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError } from "../src/local-host";
+import { switchedBranch } from "../src/land";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
 
 const PR_URL = "https://github.com/acme/widgets/pull/42";
@@ -604,6 +605,41 @@ describe("a merge never runs a program the run could have planted in the shared 
   });
 });
 
+describe("a run's objects that don't hash to their names", () => {
+  // A run may write the shared object store, so it can swap one of its
+  // objects' files for another object's: a file that still reads as an object,
+  // but one whose content isn't what its name says.
+  async function runWithSwappedObject() {
+    const run = await runWithCommit();
+    const blob = git(run.place.cwd, "rev-parse", "HEAD:change.txt");
+    writeFileSync(join(root, "planted.txt"), "not the run's change\n");
+    const other = git(run.place.cwd, "hash-object", "-w", join(root, "planted.txt"));
+    const objects = join(git(run.place.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"), "objects");
+    const file = join(objects, blob.slice(0, 2), blob.slice(2));
+    chmodSync(file, 0o644);
+    writeFileSync(file, readFileSync(join(objects, other.slice(0, 2), other.slice(2))));
+    return run;
+  }
+
+  it("refuses to merge, and leaves the base as it was", async () => {
+    const { h, place } = await runWithSwappedObject();
+    const before = git(repo, "rev-parse", "main");
+
+    await expect(h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "merge" })).rejects.toMatchObject({ reason: "corrupt-object" });
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
+
+  it("refuses to push, and opens no pull request", async () => {
+    const { h, place } = await runWithSwappedObject();
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({ reason: "corrupt-object" });
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(ghCalls().some((call) => call.startsWith("pr create"))).toBe(false);
+  });
+});
+
 describe("a merge that runs out of the landing's time", () => {
   it("still puts the checkout back, with its own time to do it, so Retry can run", async () => {
     const { h, place } = await runWithCommit();
@@ -614,12 +650,12 @@ describe("a merge that runs out of the landing's time", () => {
     const before = git(repo, "rev-parse", "main");
     // The person's own slow signer, in their global config: trusted, so the hardening leaves it on.
     const bin = tempDir("land-gpg");
-    writeFileSync(join(bin, "slow-gpg"), "#!/bin/sh\nsleep 3\nexit 1\n");
+    writeFileSync(join(bin, "slow-gpg"), "#!/bin/sh\nsleep 8\nexit 1\n");
     chmodSync(join(bin, "slow-gpg"), 0o755);
     writeFileSync(join(bin, "gitconfig"), `[commit]\n\tgpgSign = true\n[gpg]\n\tformat = openpgp\n\tprogram = ${join(bin, "slow-gpg")}\n`);
     vi.stubEnv("GIT_CONFIG_GLOBAL", join(bin, "gitconfig"));
 
-    const landing = h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "merge", timeoutMs: 1000 });
+    const landing = h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "merge", timeoutMs: 3000 });
 
     // It failed on the landing's deadline, not on anything else, and was still undone.
     await expect(landing).rejects.toMatchObject({ reason: "merge-failed", message: expect.stringContaining("ran out of the landing's time") });
@@ -627,7 +663,7 @@ describe("a merge that runs out of the landing's time", () => {
     expect(existsSync(join(repo, ".git", "MERGE_HEAD"))).toBe(false);
     expect(git(repo, "rev-parse", "main")).toBe(before);
     expect(git(repo, "status", "--porcelain", "--untracked-files=no")).toBe("");
-  }, 20_000);
+  }, 40_000);
 });
 
 describe("a run whose base is a remote-tracking ref", () => {
@@ -1139,6 +1175,29 @@ describe("landing a run that committed on a branch of its own beside the task's"
     return { h, place, target, commit: git(place.cwd, "rev-parse", "HEAD") };
   }
 
+  // What lands is the task's branch moved up to HEAD, so the object check reads from HEAD: the
+  // swapped object is one only HEAD's commit reaches, never the task's branch as it stands.
+  it.each([
+    ["a pull request", { kind: "pull-request", title: "t", body: "b", gh } as const],
+    ["a local merge", { kind: "merge" } as const],
+  ])("refuses %s, moving and pushing nothing, when what it would catch up to reaches an object that doesn't hash to its name", async (_, request) => {
+    const { h, place, target } = await runOnItsOwnBranch();
+    const blob = git(place.cwd, "rev-parse", "HEAD:change.txt");
+    writeFileSync(join(root, "planted.txt"), "not the run's change\n");
+    const other = git(place.cwd, "hash-object", "-w", join(root, "planted.txt"));
+    const objects = join(git(place.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"), "objects");
+    const file = join(objects, blob.slice(0, 2), blob.slice(2));
+    chmodSync(file, 0o644);
+    writeFileSync(file, readFileSync(join(objects, other.slice(0, 2), other.slice(2))));
+    const before = { task: git(repo, "rev-parse", "refs/heads/fsd/run-1"), main: git(repo, "rev-parse", "main") };
+
+    await expect(h.land!(target, request)).rejects.toMatchObject({ reason: "corrupt-object" });
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(before.task);
+    expect(git(repo, "rev-parse", "main")).toBe(before.main);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(ghCalls().some((call) => call.startsWith("pr create"))).toBe(false);
+  });
+
   it("moves the task's branch up to the commits and opens the pull request from it", async () => {
     const { h, target, commit } = await runOnItsOwnBranch();
 
@@ -1299,6 +1358,43 @@ describe("landing a run that committed on a branch of its own beside the task's"
     expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(taskTip);
     expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
     expect(ghCalls()).toEqual([]);
+  });
+
+  // The run opened its pull request from the branch it switched to: a landing pushes the task's branch, so it is
+  // never offered as the one to push to, and the review shows the work is already on it.
+  it("finds the pull request open from the branch the checkout switched to, as one a landing can't reach", async () => {
+    const { h, target, commit } = await runOnItsOwnBranch();
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\ncase "$*" in *"--head teammates/its-own-name "*) echo '[{"number":5946,"url":"https://github.com/acme/widgets/pull/5946","headRefOid":"${commit}"}]';; *) echo '[]';; esac\n`,
+    );
+    vi.stubEnv("PATH", `${join(gh, "..")}:${process.env.PATH ?? ""}`);
+
+    expect(await h.existingPullRequest!(target)).toEqual({
+      url: "https://github.com/acme/widgets/pull/5946",
+      number: 5946,
+      branch: "teammates/its-own-name",
+      tip: "pushed",
+      unreachable: true,
+    });
+    expect(ghCalls().map((call) => call.split(" --head ")[1]?.split(" ")[0])).toEqual(["fsd/run-1", "teammates/its-own-name"]);
+    // Asking moves nothing.
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).not.toBe(commit);
+  });
+
+  it("names the branch the checkout switched to only when a landing would catch the task's branch up to it", async () => {
+    const { place, target } = await runOnItsOwnBranch();
+    expect(await switchedBranch(target)).toBe("teammates/its-own-name");
+
+    // Diverged: the task's branch has a commit the switched branch lacks, so a landing refuses it.
+    git(place.cwd, "checkout", "-q", "fsd/run-1");
+    expect(await switchedBranch(target)).toBeNull();
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "Only on the task's branch");
+    git(place.cwd, "checkout", "-q", "teammates/its-own-name");
+    expect(await switchedBranch(target)).toBeNull();
+
+    git(place.cwd, "checkout", "-q", "--detach");
+    expect(await switchedBranch(target)).toBeNull();
   });
 
   it("refuses a run that made no commits, before pushing anything", async () => {

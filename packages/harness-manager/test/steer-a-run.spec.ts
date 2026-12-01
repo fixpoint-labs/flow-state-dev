@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { heard } from "./heard";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { z } from "zod";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
@@ -90,6 +90,8 @@ interface SeenStep {
   /** The checkout the step ran in, and whether its lock was held while it ran. */
   cwd: string;
   locked: boolean;
+  /** The git dirs the step was fed, for a sandboxed harness. */
+  gitDirs: readonly string[] | null;
 }
 
 function stubHarness(
@@ -117,6 +119,7 @@ function stubHarness(
           request: (ctx as { request: { identity: { id: string } } }).request.identity.id,
           cwd,
           locked: existsSync(`${cwd}.lock`),
+          gitDirs: (await feeds.gitDirs?.(ctx as never)) ?? null,
         });
         if (step === "throws") throw new Error("the harness failed");
         if (step !== "no-session-later") await feeds.onSession(session, ctx as never);
@@ -867,6 +870,11 @@ describe("a line typed in a coding run's session", () => {
       // The talk held the checkout while it ran, and let it go when it ended.
       expect(h.seen[1]).toMatchObject({ cwd: h.seen[0]!.cwd, locked: true });
       expect(existsSync(`${h.seen[1]!.cwd}.lock`)).toBe(false);
+      // The talk is fed the same git dirs as the run, from what the run recorded,
+      // so a sandboxed harness can still commit and push in the checkout.
+      expect(h.seen[0]!.gitDirs!.length).toBeGreaterThan(1);
+      expect(h.seen[0]!.gitDirs![0]).toContain(`${sep}worktrees${sep}`);
+      expect(h.seen[1]!.gitDirs).toEqual(h.seen[0]!.gitDirs);
     } finally {
       await h.dispose();
     }

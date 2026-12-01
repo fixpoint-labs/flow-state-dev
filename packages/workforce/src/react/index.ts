@@ -30,4 +30,6 @@ export {
   type PanelRowSource,
   type PanelItemSource,
   type PanelLiveSource,
+  PullRequestCheckLine,
+  type PullRequestCheckLineProps,
 } from "./components";

@@ -11,8 +11,11 @@
  * round's commits and the files the run changed. This reads
  * that data as {@link ReviewDetail}, the shape the registry's `review-hold`
  * card takes as plain props, so an app never spells this package's field
- * names itself. Browser-safe: it imports nothing.
+ * names itself. The run's summary is read as its report too (`runReport`),
+ * so no card parses the answer. Browser-safe: it imports only
+ * `./run-report`, which imports nothing.
  */
+import { runReport, type RunReport } from "./run-report";
 
 /** A coding run's review: what it committed, and what the judge said. `null` where the record had nothing readable. */
 export interface ReviewDetail {
@@ -59,6 +62,13 @@ export interface ReviewDetail {
   goal?: string | null;
   /** The run's own summary of what it did and why: its final message. */
   answer?: string | null;
+  // FIX-3019.
+  /**
+   * {@link answer} read as the run's report (`runReport`), on every read, so a
+   * review stored before this field draws one too. `null` when there is no
+   * answer or it has none of the report's headings.
+   */
+  report?: RunReport | null;
   /** The task's pull requests, oldest first: where a person looks at the work. */
   pullRequests?: ReviewPullRequest[];
   // FIX-2920.
@@ -86,6 +96,13 @@ export interface ReviewDetail {
    * Optional, as `lands` is.
    */
   pullRequest?: ReviewWorkPullRequest | null;
+  // FIX-3023.
+  /**
+   * Whether an accept that lands nothing waits on the task's pull requests until they merge
+   * or close (the manager's `awaitPullRequests`); an accept with `close` then completes it at
+   * once. `false` on a review recorded before this field. Optional, as `lands` is.
+   */
+  awaitsPullRequests?: boolean;
   /**
    * This round's commits, when the branch had commits before it: how many
    * and their subjects, newest first. `null` when the round is the whole
@@ -256,12 +273,14 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
     checks: checksOf(data.checks),
     goal: typeof data.goal === "string" ? data.goal : null,
     answer: typeof data.answer === "string" ? data.answer : null,
+    report: typeof data.answer === "string" ? runReport(data.answer) : null,
     pullRequests: Array.isArray(data.pullRequests)
       ? data.pullRequests.map(pullRequestOf).filter((pr): pr is ReviewPullRequest => pr !== null)
       : [],
     openPullRequest: pullRequestOf(data.openPullRequest),
     openPullRequestTip: isTip(data.openPullRequestTip) ? data.openPullRequestTip : null,
     pullRequest: workPullRequestOf(data.pullRequest),
+    awaitsPullRequests: data.awaitsPullRequests === true,
     round: roundOf(data.round),
     files: Array.isArray(data.files) ? data.files.map(fileOf).filter((file): file is ReviewFile => file !== null) : null,
     fileCount: isCount(data.fileCount) ? data.fileCount : null,

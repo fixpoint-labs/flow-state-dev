@@ -22,12 +22,14 @@
  * in the input, the row it names also carries its answer (`detail`), cut as
  * `getTask` cuts output: the read an open task's popup makes. No other row,
  * and no read without one, carries an answer, so the board stays bounded.
+ * That task's answer is also read as the run's report (`report`, by
+ * `runReport`), so a card draws it without parsing.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import { inboxItems, taskView, type InboxHold, type TaskViewStatus } from "@flow-state-dev/orchestration/inbox";
 import { listedTaskSchema, readable, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
-import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
+import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
   boardTasksIn,
@@ -43,6 +45,7 @@ import { RUNS, runRecordCollection } from "../run-record";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait } from "../pull-request-wait";
+import { runReport, type RunReport } from "../run-report";
 
 /** The conversation board's ledger id and its `updateTask` action, where a task's own questions are answered. */
 const BOARD = "tasks";
@@ -81,6 +84,22 @@ const codingTaskSchema = listedTaskSchema.extend({
    * `getTask` cuts output, with `answerCut` set when it was.
    */
   detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
+  // FIX-3019.
+  /**
+   * `detail`'s answer read as the run's report (`runReport`), on every read, so
+   * a task stored before this field gets one too. `null` without an answer, or
+   * when it has none of the report's headings.
+   */
+  report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
+  // FIX-3019.
+  /**
+   * Only on the task the input's `taskId` names, `null` on every other: the
+   * requests its runs were admitted under, every attempt's, once each (its
+   * spend's, and its current run's), so a screen shows only the task's own
+   * items of a run session that later tasks share. Optional so a client
+   * reading a server from before it guards with `== null`.
+   */
+  requests: z.array(z.string()).nullable().optional(),
 });
 
 const codingBoardSchema = z.array(codingTaskSchema);
@@ -173,6 +192,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           const held = asks.get(entry.id) ?? [];
           // One `taskView` of the row with its asks gives both its title and its state: neither rule is copied here.
           const seen = taskView({ ...entry, board: input.sessionId }, held);
+          const detail = entry.id === input.taskId ? detailOf(task) : null;
           return {
             ...entry,
             title: seen.title,
@@ -184,12 +204,23 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             error: (entry.status === "errored" || entry.status === "cancelled") && typeof task?.error === "string" ? task.error : null,
             pullRequests: wait === null ? [] : wait.pullRequests.map((pullRequest) => pullRequest.number),
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
-            detail: entry.id === input.taskId ? detailOf(task) : null,
+            detail,
+            report: entry.id === input.taskId ? runReport(detail?.answer) : null,
+            requests: entry.id === input.taskId ? requestsOf(task) : null,
           };
         });
       },
     }),
   });
+}
+
+/** The requests `task`'s runs were admitted under: its spend's, deduped, then its current run's when the spend has none of it yet. */
+function requestsOf(task: Task | undefined): string[] {
+  // A spend that doesn't parse names no requests: the current run's still does.
+  const spent = taskSpendSchema.safeParse(task?.spend ?? {});
+  const ids = spent.success ? spent.data.requests.map((entry) => entry.requestId) : [];
+  const current = task?.run?.requestId;
+  return [...new Set(current === undefined ? ids : [...ids, current])];
 }
 
 /** An open task's answer once it ended, cut by `getTask`'s own cut so the two never differ. */
