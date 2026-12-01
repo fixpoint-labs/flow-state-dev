@@ -18,7 +18,6 @@ import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { lookOf as lookOfRow } from "../lib/looks";
-import { delegatesOf } from "../lib/first-run";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 
 /**
@@ -196,11 +195,11 @@ export function App() {
   }, [workers]);
   const teammates = workers.filter((w) => !takesTasks(w));
   const coders = useMemo(() => workers.filter(takesTasks), [workers]);
+  // Teammates with no delegates of their own, drawn under Delegates; only beside a teammate that has some.
   const sidebarDelegates = useMemo(() => {
-    if (context === undefined) return [];
-    const lead = teammates.find((w) => context.delegates[w.id] !== undefined);
-    if (lead === undefined) return [];
-    return delegatesOf(lead, teammates, context);
+    const declared = context?.delegates;
+    if (declared === undefined || !teammates.some((w) => declared[w.id] !== undefined)) return [];
+    return teammates.filter((w) => declared[w.id] === undefined);
   }, [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.

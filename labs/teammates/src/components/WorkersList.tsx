@@ -17,7 +17,7 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "./flow-state/connection-banner";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
-import { SidebarSections } from "./SidebarSections";
+import { SidebarSection } from "./SidebarSection";
 import { drawsLine } from "./lines";
 
 /** The lines that count toward unread: every line the lab draws but your own. */
@@ -37,8 +37,9 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * teammates with something for you, and *Notify me*, in the foot, adds a
  * desktop notification while the tab is in the background.
  *
- * Collapsible sections (`SidebarSections`) sit above the roster while the
- * sidebar is open. `collapsed` draws it as a rail: each teammate's icon with its badges, the
+ * While the sidebar is open, the teammates with no delegates of their own
+ * move out of the team list into a Delegates section you can fold away, drawn
+ * as the same entries. `collapsed` draws it as a rail: each teammate's icon with its badges, the
  * hire button, and the toggle that opens it again. The rows stay mounted, so
  * the tab's title and the notifications keep counting. With `overlay` it
  * opens over the conversation instead of taking its width.
@@ -77,7 +78,7 @@ export function WorkersList({
   onHiring: (open: boolean) => void;
   /** The working folder's name (and full path for its tooltip), shown under the app's name. */
   workspace?: { name: string; path: string };
-  /** Teammates the lead hands work to, drawn under the working folder when the sidebar is open. */
+  /** The teammates with no delegates of their own: drawn under Delegates, not in the team list, while the sidebar is open. */
   delegates?: readonly RosterEntry[];
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
@@ -104,9 +105,10 @@ export function WorkersList({
   const waiting = Object.values(current).some((a) => a.alerts.some((alert) => !alert.key.startsWith("ended:")));
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
-  const list = (
-    <ul aria-label={teamName} className="flex flex-col gap-0.5">
-      {workers.map((w) => (
+  const team = collapsed ? workers : workers.filter((w) => !delegates.some((d) => d.id === w.id));
+  const list = (label: string, entries: readonly RosterEntry[]) => (
+    <ul aria-label={label} className="flex flex-col gap-0.5">
+      {entries.map((w) => (
         <li key={w.id}>
           <WorkerItem
             worker={w}
@@ -168,9 +170,13 @@ export function WorkersList({
           )}
         </div>
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
-          {collapsed ? null : <SidebarSections delegates={delegates} />}
-          {/* One list in both widths, so each teammate's entry keeps its place; folded, they stay mounted and the tab's title and the notifications keep counting. */}
-          {list}
+          {collapsed || delegates.length === 0 ? null : (
+            <SidebarSection sectionId="delegates" title="Delegates" testId="sidebar-delegates" panelId="sidebar-delegates-list">
+              {list("Delegates", delegates)}
+            </SidebarSection>
+          )}
+          {/* Every entry stays mounted, on the rail and in a folded section, so the tab's title and the notifications keep counting. */}
+          {list(teamName, team)}
         </div>
         <div className={cn("flex flex-col gap-3 border-t border-border py-3 text-xs text-text-2", collapsed ? "items-center px-2" : "px-4")}>
           <button

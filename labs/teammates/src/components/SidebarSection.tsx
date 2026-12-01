@@ -8,7 +8,7 @@ const HEADING =
 
 /**
  * One collapsible block in the open sidebar: a titled header and content you
- * show only while it is expanded. Sections beside the teammate list share
+ * show only while it is expanded (folded, it stays mounted). Sections beside the teammate list share
  * this shell; each keeps its own open state in the browser.
  */
 export function SidebarSection({
@@ -43,11 +43,10 @@ export function SidebarSection({
         <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
         {title}
       </button>
-      {open ? (
-        <div id={region} className="mt-1">
-          {children}
-        </div>
-      ) : null}
+      {/* Folded, the content stays mounted and hidden, so what it draws keeps reporting. */}
+      <div id={region} hidden={!open} className="mt-1">
+        {children}
+      </div>
     </section>
   );
 }

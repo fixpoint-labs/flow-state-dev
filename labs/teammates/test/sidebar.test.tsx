@@ -157,10 +157,11 @@ describe("the sidebar", () => {
     expect(backdrop()).toBeNull();
 
     toggle();
-    const other = teammates().find((t) => t.getAttribute("aria-current") !== "true")!;
-    fireEvent.click(other);
+    const other = teammates().find((t) => t.getAttribute("aria-current") !== "true")!.dataset.worker!;
+    fireEvent.click(teammate(other));
     expect(collapsed()).toBe(true);
-    await waitFor(() => expect(other.getAttribute("aria-current")).toBe("true"));
+    // Read again: a delegate's entry moves from the Delegates section to the rail's one list.
+    await waitFor(() => expect(teammate(other).getAttribute("aria-current")).toBe("true"));
   });
 
   it("badges the rail: a teammate's unread lines, and one that needs you", async () => {
