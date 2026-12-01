@@ -17,12 +17,9 @@ import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/task
 
 let ledger: TaskCollectionRef | undefined;
 
-vi.mock("@flow-state-dev/orchestration/internal", async (original) => ({
-  ...(await original<typeof import("@flow-state-dev/orchestration/internal")>()),
-  findTaskPartitions: async () => ["alice"]
-}));
 vi.mock("../src/conversation-board/ledger", async (original) => ({
   ...(await original<typeof import("../src/conversation-board/ledger")>()),
+  sessionsHoldingTask: async () => ["s_conversation"],
   conversationLedgerAt: async () => ledger
 }));
 

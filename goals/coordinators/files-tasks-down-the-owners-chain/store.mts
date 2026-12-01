@@ -9,9 +9,9 @@
  */
 import { DatabaseSync } from "node:sqlite";
 
-/** A task row as the ledger stored it, with the partition its key names. */
+/** A task row as the ledger stored it, with the session whose board holds it. */
 export type StoredTask = {
-  partition: string;
+  session: string;
   id: string;
   goal: string;
   status: string;
@@ -61,25 +61,28 @@ function open<T>(file: string, read: (db: DatabaseSync) => T): T {
   }
 }
 
-/** Every task row in `userId`'s cell in `org`, on the conversation ledger (`tasks/<partition>/<id>`). */
+/** A session's board rows: each conversation's board is its own session's (`tasks/<id>` in session scope). */
+const BOARD_ROWS = `SELECT s.id AS session, s.user_id AS user_id, s.org_id AS org_id, r.state AS state
+  FROM resource_state r JOIN sessions s
+    ON r.scope_id = CASE WHEN s.tenant_id IS NULL OR s.tenant_id = '' THEN s.id ELSE s.tenant_id || ':' || s.id END
+  WHERE r.scope_type = 'session' AND r.resource_key LIKE 'tasks/%'`;
+
+type BoardRow = { session: string; user_id: string; org_id: string | null; state: string };
+
+/** Every task row on the boards of `userId`'s sessions in `org`. */
 export function taskRows(file: string, userId: string, org: string): StoredTask[] {
   return open(file, (db) =>
-    (db.prepare("SELECT resource_key, state FROM resource_state WHERE scope_type = 'user' AND scope_id = ? AND resource_key LIKE 'tasks/%'").all(`${userId}:~org:${org}`) as Array<{ resource_key: string; state: string }>).map(
-      (row) => {
-        const [, segment] = row.resource_key.split("/");
-        return { ...(JSON.parse(row.state) as StoredTask), partition: decodeURIComponent(segment ?? "") };
-      },
-    ),
+    (db.prepare(`${BOARD_ROWS} AND s.user_id = ? AND s.org_id = ?`).all(userId, org) as BoardRow[]).map((row) => ({
+      ...(JSON.parse(row.state) as StoredTask),
+      session: row.session,
+    })),
   );
 }
 
-/** Every task row in the store, whoever's cell it sits in, with that cell's scope id. */
-export function allTaskRows(file: string): Array<StoredTask & { scopeId: string }> {
+/** Every task row on any session's board, with the session's owner. */
+export function allTaskRows(file: string): Array<StoredTask & { userId: string }> {
   return open(file, (db) =>
-    (db.prepare("SELECT scope_id, resource_key, state FROM resource_state WHERE resource_key LIKE 'tasks/%'").all() as Array<{ scope_id: string; resource_key: string; state: string }>).map((row) => {
-      const [, segment] = row.resource_key.split("/");
-      return { ...(JSON.parse(row.state) as StoredTask), partition: decodeURIComponent(segment ?? ""), scopeId: row.scope_id };
-    }),
+    (db.prepare(BOARD_ROWS).all() as BoardRow[]).map((row) => ({ ...(JSON.parse(row.state) as StoredTask), session: row.session, userId: row.user_id })),
   );
 }
 

@@ -77,9 +77,16 @@ capability, not an engine-level `ctx.task`: orchestration can't add fields to th
 context, and the engine doesn't know what a task is. It is a function because every member of a
 capability's accessor is one.
 
+*Amended after approval:* this ships in three PRs. PR 1 adds the reach (D1: `.at({ session })`
+and `.acrossSessions()`, typed by backing). PR 2 moves the boards to session scope and takes the
+partition code out: the session filter (D3), `task()`, the screens' reads, no mover (D2). PR 3
+adds the goal check below and moves Shift Manager's board screen, after FIX-2777.
+
 **Docs:** the task-board guide's *where a board lives* changes to "a copy per session, reached by
 naming the session", in this PR's changeset. Its PR retires *partition*, *board above* and
-`partitionBy` in `docs/contributing/glossary.mjs`.
+`partitionBy` in `docs/contributing/glossary.mjs`. *Amended in PR 2:* it retires the board's
+partition names (`boardAboveOf`, `findTaskPartitions` and the rest) under *A session's board*;
+the bare word and `partitionBy` stay while the skills library uses them, until FIX-2948.
 
 ## What stays as it is
 

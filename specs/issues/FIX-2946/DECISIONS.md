@@ -46,7 +46,7 @@ start with a start check after it, is withdrawn.*
 |---|---|
 | **Instead of** | A one-time mover run at start, before the first request, with a start check that refuses to serve while a partitioned row remains · reading old partitions on every board read |
 | **Because** | The owner's words: "No migration required, we can just refuse. I'm fine to reset data where necessary. I'm trying to prevent migration bloat that isn't necessary yet until we fully launch and have users." Nothing is launched, so no user's data is at stake, and a mover is code that only serves data a reset removes |
-| **Locks in** | The partition code goes, as the epic's D2 needs. A ledger declared with `partitionBy`, and a task dispatch that names a partition, are refused by name (BP-030), never read as something else. The upgrade backfill that read partitioned rows (`backfillBoardWakes`) goes with them. FIX-2947's and FIX-2948's stored rows follow the same rule: nothing moves them. FIX-2950 (remove the mover) has nothing left to remove |
+| **Locks in** | The partition code goes, as the epic's D2 needs. A ledger declared with `partitionBy`, and a task dispatch that names a partition, are refused by name (BP-030), never read as something else. The upgrade backfill that read partitioned rows (`backfillBoardWakes`) goes with them. FIX-2947's and FIX-2948's stored rows follow the same rule: nothing moves them. FIX-2950 (remove the mover) is cancelled: there is no mover to remove |
 
 **What would change my mind:** a launched deployment with users' boards. Then a mover comes back,
 as the approved D2 described it.
@@ -75,6 +75,16 @@ as the approved D2 described it.
   cascade, delivery, progress) reads the session's birth state through
   `boardSessionFromBirthState`, which FIX-2947 deletes together with the state it reads:
   stamping every unclaimed turn here would build half of FIX-2947 inside this issue.
+- **The claim gate and the settle reach the parent task's board through
+  `ctx.cap.<name>.at({ session: ctx.cap.<name>.task().session })`**, admitted by owner
+  (FIX-2942's owner-only reach). *Amended after approval:* a task session that runs as a machine
+  (a routed task, a dispatch, a Lab worker) reaches its conversation's board the same way a
+  person's does; nothing here widens who may reach a session.
+- **A deleted conversation deletes its board.** Its tasks go with it, so a task still running for
+  it elsewhere (a routed task in a workstream) ends its run with nothing to record its result on:
+  no write lands on the deleted session, and nothing is left running. Before, one user's ledger
+  outlived the conversation and recorded the failure; nothing reads that record once the
+  conversation is gone.
 - **The task tools take no `board` argument.** Searched the workers and kits for a turn that files
   on two boards: none. Filing writes the session's own copy; working and settling reach the task's
   board. A second board in one turn gets its argument when a real case appears (the epic's default).

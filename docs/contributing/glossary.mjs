@@ -420,6 +420,22 @@ export const ENTRIES = [
     decision: "FIX-2245",
     retires: [],
   },
+  {
+    term: "A session's board",
+    means:
+      "The tasks one session holds on a session-scoped task board: `ctx.cap.<name>` is this session's, `ctx.cap.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.cap.<name>.task()` names the board a claimed task sits on.",
+    decision: "Owner, 2026-11-28 (FIX-2946)",
+    // A board is kept per session, never per partition of one user's ledger. `partitionBy` itself stays
+    // until the skills library's goes (FIX-2948).
+    retires: [
+      {
+        id: "board-partition-names",
+        check: "sweep",
+        files: CODE_OR_PUBLISHED,
+        pattern: /\b(boardAboveOf|findTaskPartitions|TaskPartitionContext|TaskPartitionFn|filerResolver|legacyFiler|filingPartitionOf)\b/,
+      },
+    ],
+  },
 
   // Tasks and holds ---------------------------------------------------------------------------
   {
@@ -1090,6 +1106,19 @@ const EXEMPTIONS = [
     releaseNote: true,
     rules: ["buildItemRenderStream", "ItemRenderSegment", "BuildItemRenderStreamOptions"],
     why: "FIX-2848: the release note that tells consumers which renamed React exports to replace",
+  },
+  {
+    path: /^\.changeset\/boards-kept-per-session\.md$/,
+    releaseNote: true,
+    rules: ["board-partition-names"],
+    why: "FIX-2946: the release note that tells consumers which partition exports are gone",
+  },
+  {
+    // Reviews of the published Task collections page name the partition exports it described; the
+    // page itself is rewritten at release.
+    path: /^docs\/contributing\/docs-revamp\/pages\/reference\/task-collections\.(facts|record)\.md$/,
+    rules: ["board-partition-names"],
+    why: "FIX-2946: the Task collections page's fact sheet and record, written while the page named partitions",
   },
   {
     path: /^\.changeset\/user-suspension-reasons\.md$/,
