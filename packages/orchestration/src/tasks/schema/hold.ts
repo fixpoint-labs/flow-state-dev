@@ -22,6 +22,10 @@
  *   delivered message), and never by the Inbox, which lists only `"user"`
  *   holds.
  *
+ * A suspension hold may name events that end it too (`source.closedBy`): a
+ * delivery of one ends the parked stop unanswered, and the run reads what
+ * ended it.
+ *
  * Permanent: stored holds don't expire.
  *
  * Server-written only, through the collection's one hold write
@@ -43,10 +47,8 @@ const holdActorSchema = z.enum(["user", "system"]);
  * `event` naming one thing an `external` wait waits on, by its `key`. Either
  * way the hold closes when a steer carries its id.
  */
-const releaserSchema = z.union([
-  z.object({ by: z.literal("answer") }),
-  z.object({ by: z.literal("event"), event: z.string(), key: z.string() }),
-]);
+const eventReleaserSchema = z.object({ by: z.literal("event"), event: z.string(), key: z.string() });
+const releaserSchema = z.union([z.object({ by: z.literal("answer") }), eventReleaserSchema]);
 
 const holdBase = {
   /** Unique on its task. A suspension hold's is its suspension's id; an own hold's is minted when it opens. */
@@ -66,7 +68,20 @@ export const suspensionHoldSchema = z.object({
    * answer goes through is the one that owns the session the row's run link
    * names, read there.
    */
-  source: z.object({ kind: z.literal("suspension"), requestId: z.string(), suspensionId: z.string() }),
+  source: z.object({
+    kind: z.literal("suspension"),
+    requestId: z.string(),
+    suspensionId: z.string(),
+    // FIX-3008; BP-030.
+    /**
+     * The events outside the board that end the stop unanswered, as its call
+     * named them (`suspendForUser`'s `closedBy`): a review of work on a pull
+     * request names that pull request. A delivery of one ends the stop without
+     * cancelling the task ({@link releaseUserStop}). **Absent** on a stop that
+     * names none, and on every stop mirrored before it.
+     */
+    closedBy: z.array(eventReleaserSchema).optional(),
+  }),
   ask: z.object({
     kind: z.enum(["approval", "review", "input"]),
     prompt: z.string(),

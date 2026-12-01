@@ -1,0 +1,19 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/**",
+        "$TURBO_ROOT$/labs/**",
+        "$TURBO_ROOT$/apps/kitchen-sink/**",
+        "$TURBO_ROOT$/examples/**",
+        "$TURBO_ROOT$/scripts/**",
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/**/dist/**",
+        "!$TURBO_ROOT$/**/.next/**"
+      ]
+    }
+  }
+}

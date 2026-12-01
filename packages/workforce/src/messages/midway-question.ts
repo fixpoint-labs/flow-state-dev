@@ -27,6 +27,7 @@ import { FILING_WORKER_STATE_KEY } from "../workers/keys";
 import { MAX_MESSAGE_CHARS } from "./log-row";
 import type { MessageTarget } from "./message-target";
 import { sendMessage } from "./send-message";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /** The block a question's dispatch names as its sender. */
 const MIDWAY_QUESTION_SENDER = "midway-question";
@@ -56,7 +57,7 @@ function clip(text: string, max: number): string {
  * that the user answers it.
  */
 export function midwayQuestionText(row: Task, hold: OwnHold): string {
-  const title = clip(row.title ?? row.goal, TASK_LABEL_CHARS);
+  const title = clip(taskTitle(row), TASK_LABEL_CHARS);
   const how = isRouted(row)
     ? "The user answers it from their Inbox; it isn't yours to answer."
     : `Answer it with updateTask({ id: "${row.id}", answers: "${hold.id}", ${hold.ask.kind === "confirm" ? "done: true or false, " : ""}message }), or leave it to the user, who sees it in their Inbox.`;

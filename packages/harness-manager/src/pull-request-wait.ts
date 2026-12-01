@@ -14,12 +14,9 @@
  *
  * Browser-safe: no Node built-in on this module's graph (`./browser`).
  */
-import { OBSERVED_PULL_REQUESTS, pullRequestKey } from "@flow-state-dev/core/harness";
+import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey } from "@flow-state-dev/core/harness";
 import { isExternalHold } from "@flow-state-dev/orchestration/tasks";
 import type { RecordedWorkClient } from "./recorded-work";
-
-/** The event an external wait on a pull request names on each releaser. */
-export const PULL_REQUEST_EVENT = "pull-request";
 
 /** The parts of a task {@link pullRequestWait} reads. */
 export interface PullRequestWaitInput {

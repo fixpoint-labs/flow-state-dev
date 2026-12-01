@@ -7,7 +7,7 @@
  */
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { encodeSegment, scopeFolder, tenantSegment, segmentDigest } from "../src/segments";
+import { encodeSegment, scopeFolder, tenantSegment, segmentDigest, workspacesRoot } from "../src/segments";
 import type { ScopePrincipal } from "../src/scope-identity";
 
 const ROOT = "/srv/app";
@@ -34,6 +34,15 @@ describe("scopeFolder keeps every existing bash folder where it was", () => {
     expect(scopeFolder(ROOT, "user", { requestId: "r", sessionId: "s1" })).toBe(
       path.join(ROOT, ".fsdev/workspaces/user/enc-none/enc-s1-e8bc163c82ee"),
     );
+  });
+
+  // A package that keeps its own records beside the scope folders (the bash
+  // run ledger) builds them on this root, so the two can never drift apart.
+  it("puts every scope folder under the one workspaces root", () => {
+    expect(workspacesRoot(ROOT)).toBe(path.join(ROOT, ".fsdev/workspaces"));
+    for (const scope of ["request", "session", "user", "org"] as const) {
+      expect(path.relative(workspacesRoot(ROOT), scopeFolder(ROOT, scope, principal)).startsWith("..")).toBe(false);
+    }
   });
 
   it("no id leaves the workspaces root", () => {

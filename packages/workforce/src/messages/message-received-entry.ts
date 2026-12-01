@@ -64,7 +64,7 @@ import { carriesPass, markDelivered, storedEmitters, takeMessage } from "./deliv
 import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, SEND_MESSAGE_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
 import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, workerMessagesResources } from "./message-log";
-import { answerExternalWait, queueBehindUser } from "./queue";
+import { answerExternalWait, queueBehindUser, releaseStopOnClose } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
 import { sendQuestionToFiler } from "./midway-question";
 import { wakeHeldWait } from "./wait-for-reply";
@@ -209,7 +209,9 @@ export function messageReceivedEntry(options: {
       // News for a task waiting on something outside the board (FIX-2578): it answers that
       // wait, as the sender's words, and the task's owed turn reads it. Only the item an app
       // draws lands here: no turn of this session runs on it.
-      if (await answerExternalWait(ctx, row)) {
+      // FIX-3008: the close of a pull request a task's review stop names ends that stop, and the
+      // run reads the pull request; queued behind the stop instead, it would wait for the user forever.
+      if ((await answerExternalWait(ctx, row)) || (await releaseStopOnClose(ctx, row))) {
         const emit = storedEmitters(ctx);
         await emit.data(
           RECEIVED_MESSAGE_DATA_TYPE,

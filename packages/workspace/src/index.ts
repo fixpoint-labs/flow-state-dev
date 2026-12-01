@@ -52,7 +52,7 @@ export {
 } from "./scope-identity";
 export type { ScopeName, ScopePrincipal } from "./scope-identity";
 export { encodeSegment, readableSegment,
-  segmentDigest, scopeFolder, tenantSegment } from "./segments";
+  segmentDigest, scopeFolder, tenantSegment, workspacesRoot } from "./segments";
 export { localWorkspaceHost, WorkspaceRefusedError } from "./local-host";
 export { localRepoWorkspaceHost } from "./local-repo-host";
 export type { LocalRepoWorkspaceHostOptions } from "./local-repo-host";
@@ -61,7 +61,7 @@ export type { HeldWork, HeldWorkMismatchField, HeldWorkStore, RecordedHold, Skip
 export type { IgnoredDirectory, MovedBack, OffBranch } from "./worktree";
 export type { PlaceSetup, WorkspaceSetup } from "./setup";
 export { isStrictlyInside } from "./worktree";
-export { CHECKOUT_CLEANUP_TIMEOUT_MS, GIT_TIMEOUT_MS, run, runToEnd } from "./exec";
+export { CHECKOUT_CLEANUP_TIMEOUT_MS, GIT_TIMEOUT_MS, run, runBytes, runToEnd } from "./exec";
 export type { RunToEndResult } from "./exec";
 export {
   CHECK_OUTPUT_TAIL_CHARS,
@@ -117,6 +117,7 @@ export {
   effectiveCut,
   headCommit,
   MAX_COMMIT_SUBJECTS,
+  MAX_COUNTED_FILES,
   MAX_DIFF_FILES,
   MAX_PATCH_CHARS,
   mergedBaseOf,
@@ -124,12 +125,14 @@ export {
   readRunCommits,
   readRunDiff,
   readRunFilePatch,
+  RunFileNotChanged,
   runChangesSchema,
+  runCommitEntrySchema,
   runDiffSchema,
   runFilePatchSchema,
   turnDiffStart,
 } from "./run-commits";
-export type { RunChanges, RunCommits, RunDiff, RunDiffFile, RunDiffOptions, RunFilePatch } from "./run-commits";
+export type { RunChanges, RunCommitEntry, RunCommits, RunDiff, RunDiffFile, RunDiffOptions, RunFilePatch } from "./run-commits";
 export { buildPreview, previewStatus } from "./preview";
 export type { PreviewBoot, PreviewLeftOut, PreviewLeftOutReason, PreviewOptions, PreviewReport, PreviewStatus } from "./preview";
 export type {

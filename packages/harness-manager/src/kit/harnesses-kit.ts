@@ -35,7 +35,7 @@ import {
   harnessReadinessView,
   type HarnessReadinessRead,
 } from "../readiness";
-import { CODER_FLOW, coderWorkerFlow, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
+import { CODER_FLOW, coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
 import { assertBranchPrefix } from "../workspace";
 
 export { HARNESSES_FLOW };
@@ -155,7 +155,7 @@ export const harnesses = defineKit({
             description: "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it, so it has no sessions.",
             views: {
               readiness: harnessReadinessView(readiness),
-              [CODING_BOARD_VIEW]: codingBoardView(installation, config.defaultHarness),
+              [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
             },
           })({ id: HARNESSES_FLOW }),
         ],

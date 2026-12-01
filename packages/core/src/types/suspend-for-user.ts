@@ -30,7 +30,7 @@
  * A question the work can go on without is not this: it holds its task.
  */
 import type { ZodTypeAny } from "zod";
-import { SuspensionRejectedError, SuspensionTimeoutError, type SuspendOptions } from "../errors/suspension-error";
+import { SuspensionRejectedError, SuspensionTimeoutError, type SuspendOptions, type SuspensionReleaser } from "../errors/suspension-error";
 import type { SuspendForUserKind } from "./suspension";
 import { requestHostOf } from "./request-host";
 
@@ -57,6 +57,15 @@ export interface SuspendForUserOptions<K extends SuspendForUserKind = SuspendFor
   readonly data?: Record<string, unknown>;
   /** A component a screen renders the stop with. */
   readonly render?: { component: string; props?: Record<string, unknown> };
+  // FIX-3008.
+  /**
+   * Events outside the request that end the stop unanswered, each one thing
+   * (`event`) by its `key`: a review of work on a pull request names that
+   * pull request, so its merge or close reaches the stop. Ended this way, the
+   * call returns `{ cancelled: true }` with the task still running, and the
+   * block reads what ended it.
+   */
+  readonly closedBy?: readonly SuspensionReleaser[];
 }
 
 /** The task was cancelled while the stop waited: nobody answered. */
@@ -100,6 +109,7 @@ function suspendOptionsOf(options: SuspendForUserOptions, deadline: number | und
     ...(options.resumeSchema !== undefined ? { resumeSchema: options.resumeSchema } : {}),
     ...(options.render !== undefined ? { render: options.render } : {}),
     ...(deadline !== undefined ? { timeoutMs: deadline } : {}),
+    ...(options.closedBy !== undefined && options.closedBy.length > 0 ? { closedBy: options.closedBy } : {}),
     allow: approval ? ["approve", "reject"] : ["submit"]
   };
 }

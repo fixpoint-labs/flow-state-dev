@@ -37,6 +37,7 @@ import {
   type LockBounds,
   type LockLease,
   type ScopePrincipal,
+  workspacesRoot,
 } from "@flow-state-dev/workspace";
 
 /**
@@ -75,7 +76,7 @@ const held = new Map<string, Promise<HeldFolder>>();
 const sweeps = new Map<string, Promise<string[]>>();
 
 function ledgerDirectory(root: string): string {
-  return path.join(root, ".fsdev", "workspaces", "run-ledger");
+  return path.join(workspacesRoot(root), "run-ledger");
 }
 
 /**
