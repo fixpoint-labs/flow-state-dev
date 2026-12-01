@@ -545,8 +545,8 @@ export function coderWorkerFlow(
           {
             manager: byMode(id, harness, false),
             reviewed: byMode(id, harness, true),
-            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, board, onSteered: startOwedSteerTurn }),
-            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, board }),
+            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, board, onSteered: startOwedSteerTurn, ...(harness.access === undefined ? {} : { harnessAccess: harness.access }) }),
+            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, board, ...(harness.access === undefined ? {} : { harnessAccess: harness.access }) }),
           },
         ]),
       );

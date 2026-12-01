@@ -3,13 +3,17 @@
  * The check after a plan run: a run on a plan harness (a harness value whose
  * own level is `read-only`) is fed `read-only`, and its vendor holds it there.
  * This is detection behind that limit, for a vendor whose limit failed. The
- * manager runs it after every harness turn of such a run, before a held tool
+ * manager runs it after every harness turn of such a run, one that threw
+ * included, and after a talk turn on its kept checkout, before a held tool
  * call can suspend it for an approval, before a steer loops into another turn
  * that could undo a write, and before it reads a question or any done check:
  * a plan run that wrote fails its attempt, naming what it wrote, and is never
  * held with the write in place. The git directories it reads are bound to the
  * ones the baseline recorded (path, device and inode), so a checkout repointed
- * at a clean copy is named, not read as clean.
+ * at a clean copy is named, not read as clean. A checkout made again takes
+ * the new directories' identity (a clone made again elsewhere is the same
+ * repository) and keeps the recorded shared settings. A config over 4 MB, or
+ * more hooks than the check reads, can't be vouched for: the check fails closed.
  *
  * It reads the run's own checkout and its repository's git settings,
  * deterministically. A baseline it needs and doesn't have is a failure, never
@@ -178,7 +182,8 @@ async function regularContent(path: string, follow: boolean): Promise<{ bytes: B
 
 /** A regular file's digest: a config file by its entries ({@link HOST_WRITTEN_KEYS} aside), read from a copy git parses; any other by its bytes and mode. */
 async function contentDigest(content: { bytes: Buffer; mode: number } | Hashed, config: boolean): Promise<string> {
-  if ("hashed" in content) return `${content.mode}:${content.hashed}`;
+  // A config this large is no repository's own; hashed whole, the host's exempt keys would read as a change: closed.
+  if ("hashed" in content) return config ? "too-large:config" : `${content.mode}:${content.hashed}`;
   if (config) {
     const scratch = await mkdtemp(join(tmpdir(), "hm-plan-config-"));
     try {
@@ -222,7 +227,8 @@ async function hookFiles(dir: string, root: string, into: Record<string, string>
     const path = join(dir, name);
     const key = relative(root, path);
     if (Object.keys(into).length >= MAX_HOOK_FILES) {
-      into[`${relative(root, dir)}/…`] = "more";
+      // The rest go unread, so the check can't vouch for them: closed, not a constant that would pass a change.
+      into[`${relative(root, dir)}/…`] = "too-large:hooks";
       return;
     }
     const stat = await lstat(path).catch(() => undefined);
@@ -297,7 +303,10 @@ export interface PlanBaseline {
  */
 export function remadeWorktreeBaseline(recorded: PlanBaseline, now: PlanBaseline): PlanBaseline {
   if (recorded.settings === null || now.settings === null) return { ignored: now.ignored, settings: recorded.settings };
-  const part = (settings: Readonly<Record<string, string>>, own: boolean) => Object.entries(settings).filter(([key]) => WORKTREE_OWN.test(key) === own);
+  // The new tree's own entries and both directories' identities are the remade checkout's (a clone made again, or on
+  // another host, is the same repository at another path or inode); the shared config, info files and hooks stay recorded.
+  const fresh = (key: string) => WORKTREE_OWN.test(key) || key === COMMON_DIR_KEY;
+  const part = (settings: Readonly<Record<string, string>>, own: boolean) => Object.entries(settings).filter(([key]) => fresh(key) === own);
   return { ignored: now.ignored, settings: Object.fromEntries([...part(recorded.settings, false), ...part(now.settings, true)]) };
 }
 

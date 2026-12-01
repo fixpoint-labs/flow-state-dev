@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { gitSettingsDigest, planRunWrote } from "../src/plan-postcheck";
+import { gitSettingsDigest, planRunWrote, remadeWorktreeBaseline } from "../src/plan-postcheck";
 import { seedRepo } from "./fixtures";
 
 const dirs: string[] = [];
@@ -114,5 +114,45 @@ describe("the plan-run check on what a run could forge", () => {
     execFileSync("git", ["config", "filter.x.clean", "/bin/cat"], { cwd: dir });
     writeFileSync(join(tree, ".git"), `gitdir: ${join(copy, "worktrees", tree.split("/").at(-1)!)}\n`);
     expect(await planRunWrote({ workspacePath: tree, branch: "plan", baseCommit: base }, {}, before)).toMatch(/repointed its checkout at another git directory/);
+  });
+});
+
+describe("the plan-run check on what it can't vouch for", () => {
+  const head = async (dir: string) => (await import("node:child_process")).execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+
+  // A config over 4 MB is hashed whole, so the host's own exempt keys would read as the run's: closed, not passed.
+  it("fails closed on a config over 4 MB, naming it", async () => {
+    const dir = repo();
+    const { appendFileSync } = await import("node:fs");
+    appendFileSync(join(dir, ".git", "config"), `[x]\n\tpad = ${"a".repeat(5 * 1024 * 1024)}\n`);
+    const before = await gitSettingsDigest(dir);
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, {}, before)).toMatch(/too large to check \(config\)/);
+  });
+
+  // Hooks past the inventory's cap are unread: a constant for them would pass a change among them.
+  it("fails closed on more hooks than it reads, naming the folder", async () => {
+    const dir = repo();
+    for (let n = 0; n < 1_001; n++) writeFileSync(join(dir, ".git", "hooks", `h${String(n).padStart(4, "0")}`), "#!/bin/sh\n");
+    const before = await gitSettingsDigest(dir);
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, {}, before)).toMatch(/too large to check \(hooks/);
+  });
+});
+
+describe("a baseline for a checkout made again", () => {
+  // A shared clone deleted and cloned again is the same repository under a new inode: not a repoint.
+  it("takes the new git directory's identity, so a fresh clone of the same repository passes", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const source = repo();
+    const clone = `${source}-clone`;
+    dirs.push(clone);
+    execFileSync("git", ["clone", "-q", source, clone]);
+    const recorded = { ignored: {}, settings: await gitSettingsDigest(clone) };
+    // The same repository cloned again where another host keeps its clones: another path and inode.
+    const again = `${source}-again`;
+    dirs.push(again);
+    execFileSync("git", ["clone", "-q", source, again]);
+    const remade = remadeWorktreeBaseline(recorded, { ignored: {}, settings: await gitSettingsDigest(again) });
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: again, encoding: "utf8" }).trim();
+    expect(await planRunWrote({ workspacePath: again, branch: "main", baseCommit: base }, {}, remade.settings)).toBeUndefined();
   });
 });

@@ -681,6 +681,31 @@ describe("a plan run", () => {
     expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
   });
 
+  // A line into a finished plan task resumes its harness on the kept checkout: that turn is a plan turn too.
+  it("names what a talk turn on a finished plan task wrote, as the talk's error", async () => {
+    let app!: Awaited<ReturnType<typeof boot>>;
+    app = await boot(...leaky((run) => (app.codex.runs.length > 1 ? writeFileSync(join(run.cwd, "notes.md"), "a plan\n") : undefined)));
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    const talked = await app.say(done.run!.sessionId!, "And the deleted rows?");
+    expect(app.codex.runs).toHaveLength(2);
+    expect(talked.error).toMatch(/plan run wrote .*notes\.md/);
+  });
+
+  // A harness that throws ends its step with an error, not a handle: the write must be named on that path too.
+  it("names what a turn wrote before its harness threw, beside the harness's own error", async () => {
+    const app = await boot(
+      ...leaky((run) => {
+        writeFileSync(join(run.cwd, "notes.md"), "a plan\n");
+        throw new Error("the vendor's process crashed");
+      }),
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run wrote .*notes\.md/);
+    expect(done.error).toMatch(/the vendor's process crashed/);
+  });
+
   // A turn that writes and then errors would otherwise be retried as an ordinary failure, the write unnamed.
   it("names what an errored turn wrote, beside the harness's own error", async () => {
     const app = await boot({ codex: { status: "errored", outcome: "failed", finalMessage: "the vendor gave up", duringRun: (run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n") } }, false, {
