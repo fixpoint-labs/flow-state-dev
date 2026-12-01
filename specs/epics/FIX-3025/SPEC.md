@@ -62,7 +62,11 @@ flowchart LR
 6. **A message sent into a running task names its sender**
    ([FIX-3033](https://linear.app/fixpoint-labs/issue/FIX-3033)): a filer's or the board's message
    in the task dialog is a collapsed line with who sent it and a one-line preview. Your ask, filed Dec 1.
-7. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
+7. **One quiet needs-you signal** ([FIX-3034](https://linear.app/fixpoint-labs/issue/FIX-3034)): no
+   yellow notch and no wait text when it opens; a yellow dot on the *Waiting on You* title and its
+   task cards; the sidebar keeps its mark with a readable line. The conversation's card is unchanged.
+   Your ask, filed Dec 1.
+8. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
    outsider.
 
 **Docs:** the Teammates README is a lab README, changed in the same PRs. No `apps/docs` page.
@@ -76,8 +80,9 @@ flowchart LR
 | [FIX-3033](https://linear.app/fixpoint-labs/issue/FIX-3033) | A filer's or the board's message in a task dialog is a collapsed line naming the sender | Backlog | None: the issue fixes the shape ([D8](DECISIONS.md#d8)) |
 | [FIX-3031](https://linear.app/fixpoint-labs/issue/FIX-3031) | Pull Requests tab simplified; open-PR badges on tasks | Backlog | None: the issue fixes the shape |
 | [FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990) | Recorded PRs' state and title read again from GitHub and written back | Rebuild from #5872 | None: D4 settles the approach |
-| `FIX-XXX · review loose ends` | #5991, the double heading, #5809 | To file | None (bug) |
-| `FIX-XXX · alpha closure run` | The goal check above, three harnesses, fresh clone | To file | None |
+| [FIX-3034](https://linear.app/fixpoint-labs/issue/FIX-3034) | One quiet needs-you signal: notch stays neutral, dots on the waiting section and its cards | Backlog | None: the issue fixes the shape |
+| [FIX-3035](https://linear.app/fixpoint-labs/issue/FIX-3035) | Review loose ends: #5991, the double heading, #5809 | Backlog | None (bug) |
+| [FIX-3036](https://linear.app/fixpoint-labs/issue/FIX-3036) | Alpha closure run: the goal check above, three harnesses, fresh clone | Backlog | None |
 
 Done and not reopened: FIX-2893, 2976–2978, 2983–2986, 2988, 2989, 2999, 3000, 3004, 3008,
 3018–3023, 3027, 3029. FIX-3007 merged as [#5928](https://github.com/fixpoint-labs/flow-state-dev/pull/5928) on Dec 1, which settled D2. Also done on `main` though Linear says Backlog: FIX-3001
@@ -88,11 +93,13 @@ Done and not reopened: FIX-2893, 2976–2978, 2983–2986, 2988, 2989, 2999, 300
 
 ```mermaid
 flowchart TD
-  X2882[FIX-2882 operator credential] --> CL[FIX-XXX closure run]
+  X2882[FIX-2882 operator credential] --> CL[FIX-3036 closure run]
   X3032[FIX-3032 one review action] --> CL
   X3033[FIX-3033 sender line] --> CL
+  X3034[FIX-3034 one needs-you signal] --> CL
+  X3031 -.->|Tasks badge: FIX-3034 decides| X3034
   LE -.->|Close task now wired first| X3032
-  LE[FIX-XXX review loose ends] --> CL
+  LE[FIX-3035 review loose ends] --> CL
   X3031[FIX-3031 PRs tab and badges] --> CL
   X2990[FIX-2990 PR re-read] --> CL
   X2990 -.->|badges are true once it lands| X3031
@@ -101,7 +108,7 @@ flowchart TD
   classDef input stroke-dasharray: 5 5
 ```
 
-The six children build in parallel, with one order: the loose ends merge before FIX-3032, which keeps *Close task now* beside its control. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all six.
+The seven children build in parallel, with one order: the loose ends merge before FIX-3032, which keeps *Close task now* beside its control. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all seven.
 
 ## What stays as it is
 
@@ -154,4 +161,4 @@ outside user hits the operator hole or a README that only works here.
 
 **Open: none.** Engineering calls are in [DECISIONS.md](DECISIONS.md).
 
-Epic · 6 issues + closure · Teammates · Goal: the first public Teammates
+Epic · 7 issues + closure · Teammates · Goal: the first public Teammates

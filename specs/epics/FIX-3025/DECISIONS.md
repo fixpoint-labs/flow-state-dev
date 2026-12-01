@@ -136,6 +136,7 @@ in a new epic. Each is held to one shape:
 | Seam | Between | Rule |
 |---|---|---|
 | `pull-requests.ts` / `useTeammatePullRequests` | FIX-3031, FIX-2990 | FIX-3031 owns how the tab and badges draw; FIX-2990 owns the record they read. Whichever merges second merges the other |
+| `TeammatePanel` Tasks tab badge, `WorkersList`, `ConversationNotch` | FIX-3034, FIX-3031 | FIX-3034 owns the needs-you signal, including the Tasks tab's badge (it supersedes FIX-3031's "leave the Tasks badge" clause). FIX-3031 owns the PRs tab. Whichever merges second updates the other's tests. Both read `needsOf` / `statusOf`; no second rule for "needs you" |
 | `run-report.tsx` in the registry and four apps | review loose ends, every app | The export lands in all five copies in one PR |
 | `WaitingCard` / `TaskReview` | review loose ends, FIX-3032 | ER-1. The loose ends merge first and change behaviour, not layout. FIX-3032 then replaces both feet's Done / Request changes pair with one shared control, and leaves *Close task now*, the landing actions and *Abandon task…* where FIX-3023 put them |
 | The lab's line renderers (`lines.tsx`, `flow-state/workforce-lines.tsx`) | FIX-3033, the conversation | FIX-3033 draws a filer's or the board's message through the conversation's collapsed line; anything else the renderers draw is unchanged |
