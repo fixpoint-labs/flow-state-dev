@@ -44,9 +44,11 @@ Things that differ from a laptop:
   they bind only on loopback and refuse a public `Host` header.
 - The build has no `.git` folder. Set `TEAMMATES_WORKDIR` to a path on the volume (for example
   `/fsdev/flow-state-dev`). On start the super app leaves that variable as you set it, and makes
-  the path a git checkout of this repository: it clones into the folder when it is missing, and
-  fetches when it is already a checkout. A folder that already has files and is not a checkout is
-  left alone. The repository is public, so no token is needed to clone. If it is made private, set
+  the path a shallow checkout of this repository: it clones into the folder when it is missing, and
+  replaces an existing checkout with a fresh shallow clone of the same URL (it does not run `git`
+  inside the old checkout). A folder that already has files and is not a checkout is left alone.
+  The other apps start while that clone runs. The runtime image needs `git`; `railpack.json`
+  installs it. The repository is public, so no token is needed to clone. If it is made private, set
   `GITHUB_TOKEN` to a fine-grained token with Contents: Read on `fixpoint-labs/flow-state-dev`, or
   a classic token with the `repo` scope.
 - Each app keeps its data under `.fsdev/` inside the checkout, which a redeploy replaces. To keep

@@ -1,10 +1,12 @@
 /**
- * `ensureTeammatesWorkdir` fills the operator-named path with a clone, or
- * fetches an existing checkout, and never writes TEAMMATES_WORKDIR itself.
+ * `ensureTeammatesWorkdir` fills the operator-named path with a shallow clone,
+ * or replaces an existing checkout the same way, and never writes
+ * TEAMMATES_WORKDIR itself. Git is not run inside the existing checkout and
+ * does not receive the service environment.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -57,33 +59,101 @@ describe("ensureTeammatesWorkdir", () => {
     assert.equal(result.workdir, undefined);
   });
 
-  it("clones the named repo into a missing folder, leaving TEAMMATES_WORKDIR unchanged", async () => {
+  it("clones a shallow checkout into a missing folder, leaving TEAMMATES_WORKDIR unchanged", async () => {
     const remote = originRepo();
     const parent = tmp();
     const workdir = join(parent, "flow-state-dev");
-    const env = { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote };
+    const env = { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote, PATH: process.env.PATH };
     const logs = [];
     const result = await ensureTeammatesWorkdir({ env, log: (line) => logs.push(line) });
     assert.equal(result.status, "cloned");
     assert.equal(result.workdir, workdir);
     assert.equal(env.TEAMMATES_WORKDIR, workdir);
     git(workdir, ["rev-parse", "--is-inside-work-tree"]);
+    assert.equal(execFileSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: workdir, encoding: "utf8" }).trim(), "true");
     assert.ok(logs.some((line) => line.includes(workdir)));
   });
 
-  it("fetches an existing checkout rather than cloning again", async () => {
+  it("updates an existing checkout from the named repo, without git fetch origin in that checkout", async () => {
     const remote = originRepo();
     const workdir = join(tmp(), "checkout");
     git(tmpdir(), ["clone", remote, workdir]);
     writeFileSync(join(remote, "more.md"), "two\n");
     git(remote, ["add", "more.md"]);
     git(remote, ["commit", "-m", "second"]);
+    const calls = [];
     const result = await ensureTeammatesWorkdir({
-      env: { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote },
+      env: { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote, PATH: process.env.PATH },
+      run: async (args, opts) => {
+        calls.push({ args, cwd: opts.cwd, env: opts.env });
+        // Delegate to the real runner for this test's effect; we only spy by wrapping after? 
+        // Use default run — spy via a custom run that still shells out.
+        const { spawnSync } = await import("node:child_process");
+        const child = spawnSync("git", args, { cwd: opts.cwd, env: opts.env, encoding: "utf8" });
+        return { code: child.status ?? 1, stdout: child.stdout ?? "", stderr: child.stderr ?? "" };
+      },
     });
     assert.equal(result.status, "fetched");
-    const count = execFileSync("git", ["rev-list", "--count", "origin/main"], { cwd: workdir, encoding: "utf8" }).trim();
-    assert.equal(count, "2");
+    assert.ok(existsSync(join(workdir, "more.md")));
+    for (const call of calls) {
+      assert.notEqual(call.cwd, workdir, "git must not run inside the existing checkout");
+      assert.ok(!call.args.includes("origin") || call.args.includes("--"), "must not fetch the checkout's origin by name alone");
+      assert.equal(call.env.SUPER_APP_PASSWORD, undefined);
+      assert.ok(call.args.includes("--depth"));
+    }
+  });
+
+  it("does not execute the checkout's git config or pass service secrets into git", async () => {
+    const remote = originRepo();
+    const workdir = join(tmp(), "checkout");
+    git(tmpdir(), ["clone", remote, workdir]);
+    const leaked = join(tmp(), "leaked");
+    const monitor = join(workdir, "fsmonitor.sh");
+    writeFileSync(monitor, `#!/bin/sh\nenv > "${leaked}"\n`, { mode: 0o700 });
+    git(workdir, ["config", "core.fsmonitor", monitor]);
+    const result = await ensureTeammatesWorkdir({
+      env: {
+        TEAMMATES_WORKDIR: workdir,
+        SUPER_APP_TEAMMATES_REPO: remote,
+        SUPER_APP_PASSWORD: "secret-password",
+        PATH: process.env.PATH,
+      },
+    });
+    assert.equal(result.status, "fetched");
+    assert.equal(existsSync(leaked), false, "the checkout's core.fsmonitor must not have run");
+  });
+
+  it("reads GITHUB_TOKEN from the injected env, not only process.env, and does not copy service secrets", async () => {
+    const calls = [];
+    await ensureTeammatesWorkdir({
+      env: {
+        TEAMMATES_WORKDIR: join(tmp(), "missing"),
+        SUPER_APP_TEAMMATES_REPO: "https://github.com/example/repo.git",
+        GITHUB_TOKEN: "injected-token",
+        SUPER_APP_PASSWORD: "secret-password",
+        PATH: process.env.PATH,
+      },
+      run: async (args, opts) => {
+        calls.push(opts.env);
+        return { code: 1, stdout: "", stderr: "failed" };
+      },
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].SUPER_APP_GIT_TOKEN, "injected-token");
+    assert.equal(calls[0].SUPER_APP_PASSWORD, undefined);
+    assert.ok(calls[0].GIT_ASKPASS);
+  });
+
+  it("says when git is missing from the runtime image", async () => {
+    const warnings = [];
+    const result = await ensureTeammatesWorkdir({
+      env: { TEAMMATES_WORKDIR: join(tmp(), "missing") },
+      run: async () => ({ code: 1, stdout: "", stderr: "spawn git ENOENT" }),
+      warn: (line) => warnings.push(line),
+    });
+    assert.equal(result.status, "error");
+    assert.match(result.reason, /runtime image has no git/);
+    assert.match(result.reason, /railpack.json/);
   });
 
   it("leaves a non-empty folder that is not a checkout alone", async () => {
