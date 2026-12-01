@@ -304,6 +304,17 @@ describe.each(BACKINGS)("filing settings (%s)", (_name, makeBacking) => {
       expect(tasks.get("plain-f1")?.targetSessionId).toBeUndefined();
     });
 
+    it("writes on a follow-up the incarnation of the root it follows, replacing a caller's, so a root filed again under its id is another", async () => {
+      const { seed } = await makeBacking();
+      const base = { attempts: 1, createdAt: 1_000, updatedAt: 1_000, revision: 2 } as const;
+      const tasks = await seed({ ...base, id: "root", goal: "root", status: "completed", assignee: "writer", incarnationId: "inc-root", run: { sessionId: "dsx_s" } } as Task);
+      await tasks.createTask({ id: "root-f1", goal: "shorter", assignee: "writer", followUpOf: "root", followUpOfIncarnationId: "inc-forged" });
+      expect(tasks.get("root-f1")?.followUpOfIncarnationId).toBe("inc-root");
+      // A task that follows up nothing carries none, whatever it was given.
+      await tasks.createTask({ id: "plain", goal: "plain", assignee: "writer", followUpOfIncarnationId: "inc-forged" });
+      expect(tasks.get("plain")?.followUpOfIncarnationId).toBeUndefined();
+    });
+
     it("delivers a follow-up's result where its root's went: a conversation result, with one attempt (FIX-2122)", async () => {
       // A routed root's answer lands in the conversation as the delegate's
       // reply. Its follow-up's must too, not as a notice about a task.
