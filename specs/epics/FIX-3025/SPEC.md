@@ -41,7 +41,7 @@ flowchart LR
 
 ## What's in the box
 
-![The box: five children and a closure run](figures/end-state.svg)
+![The box: seven children and a closure run](figures/end-state.svg)
 
 1. **Operator credential** ([FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882)). The one
    real remaining piece: a per-start operator resolver in `@flow-state-dev/node`, built on the
