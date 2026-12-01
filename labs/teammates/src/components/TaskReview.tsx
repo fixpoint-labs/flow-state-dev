@@ -344,6 +344,17 @@ export function landHint(
 }
 
 /**
+ * What a review offers, the one rule the popup's foot and the conversation's card both follow: the ways
+ * to land in order (a failed one first, as Retry), the one that leads, whether Done leads (no way to
+ * land), and how many checks are still failed or not done.
+ */
+export function reviewChoices(review: ReviewDetail | undefined) {
+  const ordered = orderedLands(review?.lands ?? [], review?.landFailed ?? null);
+  const open = review === undefined ? 0 : reportCheckLines(review.report ?? null, review.checks).filter((line) => line.state === "failed" || line.state === "not done").length;
+  return { ordered, primary: ordered[0] ?? null, doneLeads: ordered.length === 0, open };
+}
+
+/**
  * The review's foot, pinned below the popup's scrolling body: the compose box
  * and the answers, every one in view. **Request changes** sends the box's
  * words back to the run; each way to land the server offers (`lands`) is an
@@ -423,10 +434,8 @@ export function ReviewFooter({
   };
   const accept = (land?: ReviewLand) => void send({ verdict: "accepted", ...(land ? { land } : {}), ...(land && note !== "" ? { words: note } : {}) });
   const close = () => void send({ verdict: "accepted", close: true });
-  const ordered = orderedLands(review?.lands ?? [], failed);
-  const primary = ordered[0] ?? null;
+  const { ordered, primary, open } = reviewChoices(review);
   const others = ordered.slice(1);
-  const open = (review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks)).filter((line) => line.state === "failed" || line.state === "not done").length;
   const label = (land: ReviewLand) => (failed?.land === land ? `Retry: ${landButton(land, review)}` : landButton(land, review));
   const onto = review?.openPullRequest ?? null;
   // The pull request the work is already on, with its state as read; else the one open from the branch.
