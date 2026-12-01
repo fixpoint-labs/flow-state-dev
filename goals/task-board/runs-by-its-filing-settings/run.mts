@@ -39,7 +39,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
-import { encodeUserSegment, type BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { Task, TaskInit } from "@flow-state-dev/orchestration/tasks";
@@ -71,6 +71,7 @@ import {
 } from "../../lib/index.mts";
 import { PATCHES } from "./controls.mts";
 import { sleep } from "../../lib/time.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const USER = "u_filing_settings";
 const ORG = "org_filing_settings";
@@ -258,12 +259,8 @@ function buildHost(filename: string) {
   const connect = async () => {
     const runtime = await state.getRuntime();
     const http = actingAs((await state.getRouter()) as never, USER);
-    /** Every stored row of the user's conversation ledgers, read from the store, with its partition. */
-    const rows = async (): Promise<Array<Task & { partition: string }>> =>
-      Object.entries(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, "tasks/")).map(([key, value]) => ({
-        ...(value.state as Task),
-        partition: key.split("/")[1]!
-      }));
+    /** Every stored row of the user's conversation boards, read from the store, with the session whose board holds it. */
+    const rows = async (): Promise<Array<Task & { board: string }>> => sessionBoardRows<Task>(runtime.stores as never, USER, ORG);
     const named = async (goal: string) => (await rows()).filter((r) => r.goal === goal);
     const byId = async (id: string) => (await rows()).find((r) => r.id === id);
     const act = (session: string, action: string, input: unknown) => http.act("desk", session, action, input);
@@ -272,8 +269,8 @@ function buildHost(filename: string) {
       for (const deadline = Date.now() + ms; Date.now() < deadline; await sleep(25)) if (await check()) return true;
       return check();
     };
-    const writeRow = async (partition: string, row: Record<string, unknown>) => {
-      await runtime.stores.resourceState.set("user", `${USER}:~org:${ORG}`, `tasks/${encodeUserSegment(partition)}/${String(row.id)}`, row as never, "any" as never);
+    const writeRow = async (session: string, row: Record<string, unknown>) => {
+      await runtime.stores.resourceState.set("session", session, `tasks/${String(row.id)}`, row as never, "any" as never);
     };
     return { runtime, http, rows, named, byId, act, script, until, writeRow, idle: () => untilIdle(runtime.stores) };
   };
@@ -515,15 +512,16 @@ await runGoal(async (failures, tell) => {
 
     // ---- e. retired rows in the store at upgrade -----------------------------------------
     await leg("e", async () => {
-      const partition = (await h.act(conversation, "listDelegates", {})).filingSessionId as string;
+      // The conversation's own board: a board is its session's.
+      const board = conversation;
       const now = Date.now();
       const base = { attempts: 0, maxAttempts: 2, assignee: "eng.doer", createdAt: now, updatedAt: now, revision: 1 };
       const blocked = `blocked-${RUN_STAMP}`;
       const recorded = `recorded-${RUN_STAMP}`;
-      await h.writeRow(partition, { ...base, id: blocked, goal: word("stored blocked"), status: "blocked", error: "waiting on legal" });
-      await h.writeRow(partition, { ...base, id: recorded, goal: word("stored recorded"), status: "pending", undispatched: true });
+      await h.writeRow(board, { ...base, id: blocked, goal: word("stored blocked"), status: "blocked", error: "waiting on legal" });
+      await h.writeRow(board, { ...base, id: recorded, goal: word("stored recorded"), status: "pending", undispatched: true });
       // On since FIX-2083: a post row reads as a routed task, its status as stored.
-      await h.writeRow(partition, { ...base, id: `post-${RUN_STAMP}`, goal: word("stored post"), status: "completed", sealed: { kind: "post" } });
+      await h.writeRow(board, { ...base, id: `post-${RUN_STAMP}`, goal: word("stored post"), status: "completed", sealed: { kind: "post" } });
       // A stored `parked` row (a split, or a row parked for a person's turn) is
       // not written here: FIX-2131 retired the status with stores reset, so no
       // store holds one to read.

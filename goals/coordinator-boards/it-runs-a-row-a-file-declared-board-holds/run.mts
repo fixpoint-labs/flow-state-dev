@@ -9,8 +9,8 @@
  * What the tree contributes, and the code does not: who files (the worker
  * whose file names `delegates:`), whom it files for, and which flow each runs
  * on. No file declares a board, and none names where the work is kept: the
- * board is the filer's own conversation's, at a partition the server mints,
- * which is why leg 0 greps the whole tree for it and fails if it is there.
+ * board is the filer's own conversation's, kept in that conversation's session,
+ * which is why leg 0 greps the whole tree for its id and fails if it is there.
  *
  * Legs:
  *   0  the tree declares no board, and never names where the work is kept
@@ -18,8 +18,8 @@
  *   b  the filer's conversation lists its delegate as taking a task
  *   c  the filer files one task through its own conversation's action
  *   d  the conversation's board hands it to the delegate, whose run really ran
- *   e  the task is completed in the filer's own store, at its conversation's
- *      partition, read straight out of storage, and nowhere at org scope
+ *   e  the task is completed on the filer's own conversation's board, read
+ *      straight out of storage, and nowhere at org scope
  *
  * Controls (GOAL_CONTROL=...), each perturbing THIS FILE, never the tree:
  *   no-delegates  the kit reads a copy of the tree whose filer's file has
@@ -36,7 +36,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
-import { encodeUserSegment } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
@@ -49,6 +48,7 @@ import {
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { goalTmpDir, actingAs, hearsMessages, readTree, runGoal, silentLogger, untilIdle, workforceTree } from "../../lib/index.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_mailbox_boards";
@@ -174,7 +174,6 @@ await runGoal(async (failures) => {
 
     // ---- b. the conversation lists its delegate as taking a task ------------
     const listed = await act(filerKind, conversation, "listDelegates", {});
-    const partition = listed?.filingSessionId as string | undefined;
     const entry = ((listed?.delegates ?? []) as Array<{ worker: string; takes: string }>).find((d) => d.worker === delegate.id);
     if (entry === undefined || (entry.takes !== "tasks" && entry.takes !== "both")) {
       failures.push(`b: the conversation lists ${delegate.id} as ${entry === undefined ? "absent" : `taking ${entry.takes}`}, not as taking a task`);
@@ -195,27 +194,23 @@ await runGoal(async (failures) => {
     // ---- e. the task itself, read out of storage ----------------------------
     // Read from the store rather than from the board's report, which would say
     // "completed" whatever it actually wrote.
-    const userScope = `${USER_ID}:~org:${ORG_ID}`;
-    const stored = Object.entries(await runtime.stores.resourceState.getByPrefix("user", userScope, "tasks/"));
-    const rows = stored.map(([key, value]) => ({ key, row: value.state as Task }));
+    const rows = (await sessionBoardRows<Task>(runtime.stores as never, USER_ID, ORG_ID)).map((row) => ({ board: row.board, row }));
     if (rows.length !== 1) failures.push(`e: expected exactly one task in ${USER_ID}'s store, found ${rows.length}`);
     const only = rows[0];
     if (only !== undefined) {
       if (only.row.status !== "completed") failures.push(`e: the task is ${only.row.status}, not completed`);
       if (only.row.goal !== goal) failures.push(`e: the task's goal is ${JSON.stringify(only.row.goal)}`);
       if (only.row.assignee !== delegate.id) failures.push(`e: the task names ${only.row.assignee}, not ${delegate.id}`);
-      if (partition === undefined || only.key !== `tasks/${encodeUserSegment(partition)}/${only.row.id}`) {
-        failures.push(`e: the task is kept at ${only.key}, not at the conversation's partition ${partition}`);
+      if (only.board !== conversation) {
+        failures.push(`e: the task is kept on session ${only.board}'s board, not the conversation's (${conversation})`);
       }
     }
     const atOrg = await runtime.stores.resourceState.getByPrefix("org", ORG_ID, "");
     if (Object.keys(atOrg).some((key) => key.includes(only?.row.id ?? "\u0000"))) failures.push("e: the task is also kept at org scope");
 
     // ---- 0, again: no file names where the work is kept ----------------------
-    if (partition !== undefined) {
-      for (const path of treeFiles(TREE)) {
-        if (readFileSync(path, "utf8").includes(partition)) failures.push(`0: ${path} names the conversation's partition "${partition}"`);
-      }
+    for (const path of treeFiles(TREE)) {
+      if (readFileSync(path, "utf8").includes(conversation)) failures.push(`0: ${path} names the conversation's session "${conversation}"`);
     }
 
     return {
@@ -225,7 +220,7 @@ await runGoal(async (failures) => {
         `delegate, and no file declares a board. Its conversation listed ${delegate.id} as taking ${entry?.takes}, ` +
         `dispatched one task through its own createTask_tasks, and the board handed it to ${delegate.id}'s task entry, ` +
         `which ran it: proved by ${OUTBOX}, a side effect the board could not have produced by reporting. The task ` +
-        `reads ${only?.row.status} out of ${USER_ID}'s own store at ${only?.key}, the conversation's partition, ` +
+        `reads ${only?.row.status} out of ${USER_ID}'s own store on session ${only?.board}'s board, the conversation's, ` +
         `which no file names, and nothing of it is at org scope.`
     };
   } finally {

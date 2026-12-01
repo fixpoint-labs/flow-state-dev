@@ -47,12 +47,16 @@ function open<T>(file: string, read: (db: DatabaseSync) => T): T {
   }
 }
 
-/** Every task row, with its partition (the conversation it was filed in) and the scope that holds it. */
+/**
+ * Every task row, with the scope that holds it and `partition`: the session whose board holds it
+ * (each conversation keeps its own board; the field keeps the name the legs grade by).
+ */
 export function taskRows(file: string): StoredTask[] {
   return open(file, (db) =>
-    (db.prepare("SELECT scope_id, resource_key, state FROM resource_state WHERE resource_key LIKE 'tasks/%'").all() as Array<{ scope_id: string; resource_key: string; state: string }>).map((row) => {
+    (db.prepare("SELECT scope_type, scope_id, resource_key, state FROM resource_state WHERE resource_key LIKE 'tasks/%'").all() as Array<{ scope_type: string; scope_id: string; resource_key: string; state: string }>).map((row) => {
       const [, segment] = row.resource_key.split("/");
-      return { ...(JSON.parse(row.state) as StoredTask), partition: decodeURIComponent(segment ?? ""), scopeId: row.scope_id };
+      const partition = row.scope_type === "session" ? row.scope_id.slice(row.scope_id.lastIndexOf(":") + 1) : decodeURIComponent(segment ?? "");
+      return { ...(JSON.parse(row.state) as StoredTask), partition, scopeId: row.scope_id };
     }),
   );
 }

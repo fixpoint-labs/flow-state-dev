@@ -70,6 +70,7 @@ import {
   untilIdle,
   type ModulePatch
 } from "../../lib/index.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_task_run_link";
@@ -251,11 +252,8 @@ await runGoal(async (failures) => {
     const runtime = await state.getRuntime();
     const router = (await state.getRouter()) as any;
     const { call, act, open } = actingAs(router, USER_ID);
-    /** Every stored row of the user's conversation ledger, read from the store, not through the board. */
-    const storedRows = async (): Promise<Task[]> =>
-      Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER_ID}:~org:${ORG_ID}`, "tasks/")).map(
-        (value) => value.state as Task
-      );
+    /** Every stored row of the user's conversation boards, read from the store, not through the board. */
+    const storedRows = async (): Promise<Task[]> => sessionBoardRows<Task>(runtime.stores as never, USER_ID, ORG_ID);
 
     // ---- the conversation with the filer -----------------------------------
     let conversation: string;

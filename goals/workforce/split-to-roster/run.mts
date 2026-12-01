@@ -40,6 +40,7 @@ import {
   type ModulePatch
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_split_to_roster";
@@ -263,7 +264,7 @@ function startHost(db: string) {
 // ---- reading the store ------------------------------------------------------------
 
 type Host = ReturnType<typeof startHost>;
-type Row = Task & { partition: string };
+type Row = Task & { board: string };
 
 async function storeOf(host: Host) {
   const runtime = await host.getRuntime();
@@ -271,10 +272,7 @@ async function storeOf(host: Host) {
   return {
     /** Every row of the person's conversation ledger, read from the store. */
     rows: async (): Promise<Row[]> =>
-      Object.entries(await stores.resourceState.getByPrefix("user", `${USER_ID}:~org:${ORG_ID}`, "tasks/")).map(([key, value]: [string, any]) => ({
-        ...(value.state as Task),
-        partition: key.split("/")[1]!
-      })),
+      sessionBoardRows<Task>(stores, USER_ID, ORG_ID),
     session: async (id: string) => stores.session.get(id),
     requests: async (sessionId: string): Promise<any[]> =>
       ((await stores.request.list({ sessionId, withItems: true })) as any[]).sort((a, b) => a.createdAt - b.createdAt),

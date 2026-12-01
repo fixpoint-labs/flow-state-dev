@@ -77,6 +77,7 @@ import {
   workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 
 const USER = "u_holds_questions";
 const ORG = "org_holds_questions";
@@ -409,7 +410,7 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
       return createClient({ userId: who.user ?? USER, fetcher });
     };
     const rows = async (): Promise<Task[]> =>
-      Object.values(await runtime.stores.resourceState.getByPrefix("user", `${USER}:~org:${ORG}`, "tasks/")).map((value) => value.state as Task);
+      sessionBoardRows<Task>(runtime.stores as never, USER, ORG);
     const byId = async (id: string) => (await rows()).find((r) => r.id === id);
     const until = async (check: () => Promise<boolean>, ms: number) => {
       for (const deadline = Date.now() + ms; Date.now() < deadline; await sleep(50)) if (await check()) return true;

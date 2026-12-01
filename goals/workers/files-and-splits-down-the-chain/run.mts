@@ -182,7 +182,7 @@ function gradeA(o: any, store: string): LegResult {
   const topId = (filed.find((x) => x?.ok === true)?.taskId as string | undefined) ?? null;
   const top = rows.find((x) => x.id === topId);
 
-  if (refusalOf(A.hired.alice) !== undefined || top === undefined || top.assignee !== "crew.planner" || !top.board === A.conv) {
+  if (refusalOf(A.hired.alice) !== undefined || top === undefined || top.assignee !== "crew.planner" || top.board !== A.conv) {
     r.failures.push(`a:filed — wanted Alice's worker's own createTask to store a task for crew.planner on her conversation's board; hired ${show(A.hired.alice.output ?? A.hired.alice.error)}, the turn ${A.turn.status}, its createTask answered ${show(filed)}, row ${show(top)}`);
   }
   const plannerSessions = all.filter((s) => topId !== null && s.state.taskId === topId);
@@ -202,7 +202,7 @@ function gradeA(o: any, store: string): LegResult {
     planner?.parentSessionId !== A.conv ||
     pieceSessions.some((found) => found.length !== 1 || found[0]!.parentSessionId !== planner?.id || found[0]!.userId !== alice) ||
     top === undefined ||
-    !top.board === A.conv
+    top.board !== A.conv
   ) {
     r.failures.push(
       `a:four-sessions — wanted four sessions, all Alice's: her conversation, the task's session under it, and one per piece under that, each row on its own session's board; the chain ${show(chain.map((s) => [s.state.workerId, s.userId === alice ? "alice" : s.userId, parentOf(s)]))}`,
@@ -242,7 +242,7 @@ function gradeA(o: any, store: string): LegResult {
     !refusedWith(bobTried[0], "unknown_assignee") ||
     bobRows.some((x) => x.assignee === "crew.planner") ||
     bobOwn?.status !== "completed" ||
-    !bobOwn.board === A.bobConv ||
+    bobOwn.board !== A.bobConv ||
     bobOwnSessions.length !== 1 ||
     bobOwnSessions[0]!.userId !== bob ||
     herRowsNamingIt.length > 0 ||
@@ -267,7 +267,7 @@ function gradeB(o: any, store: string): LegResult {
   const filed = toolOutputs("createTask", store, B.conv, B.turn.requestId);
   const id = (filed.find((x) => x?.ok === true)?.taskId as string | undefined) ?? null;
   const row = rows.find((x) => x.id === id);
-  if (conv?.flowKind !== "foreman" || conv.state.workerId !== "shop.foreman" || row === undefined || row.assignee !== "crew.one" || !row.board === B.conv) {
+  if (conv?.flowKind !== "foreman" || conv.state.workerId !== "shop.foreman" || row === undefined || row.assignee !== "crew.one" || row.board !== B.conv) {
     r.failures.push(`b:filed — wanted shop.foreman, on its own flow, to store a task for crew.one on its session's board by its own createTask; session ${show(conv && [conv.flowKind, conv.state.workerId])}, the turn ${B.turn.status} ${B.turn.error ?? ""}, its createTask answered ${show(filed)}, row ${show(row)}`);
   }
   const ran = all.filter((s) => id !== null && s.state.taskId === id);
