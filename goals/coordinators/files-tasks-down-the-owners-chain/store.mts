@@ -9,9 +9,9 @@
  */
 import { DatabaseSync } from "node:sqlite";
 
-/** A task row as the ledger stored it, with the session whose board holds it. */
+/** A task row as the ledger stored it, with the session whose board holds it (`board`; a task's own `session` is its filing setting). */
 export type StoredTask = {
-  session: string;
+  board: string;
   id: string;
   goal: string;
   status: string;
@@ -74,7 +74,7 @@ export function taskRows(file: string, userId: string, org: string): StoredTask[
   return open(file, (db) =>
     (db.prepare(`${BOARD_ROWS} AND s.user_id = ? AND s.org_id = ?`).all(userId, org) as BoardRow[]).map((row) => ({
       ...(JSON.parse(row.state) as StoredTask),
-      session: row.session,
+      board: row.session,
     })),
   );
 }
@@ -82,7 +82,7 @@ export function taskRows(file: string, userId: string, org: string): StoredTask[
 /** Every task row on any session's board, with the session's owner. */
 export function allTaskRows(file: string): Array<StoredTask & { userId: string }> {
   return open(file, (db) =>
-    (db.prepare(BOARD_ROWS).all() as BoardRow[]).map((row) => ({ ...(JSON.parse(row.state) as StoredTask), session: row.session, userId: row.user_id })),
+    (db.prepare(BOARD_ROWS).all() as BoardRow[]).map((row) => ({ ...(JSON.parse(row.state) as StoredTask), board: row.session, userId: row.user_id })),
   );
 }
 

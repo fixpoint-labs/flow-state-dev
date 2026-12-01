@@ -207,15 +207,22 @@ export async function boardEntriesAcrossSessions(
   return entries;
 }
 
-/** Every row of session `session`'s board of ledger `ledgerId`, as a user view reads one conversation's board. */
+/**
+ * Every row of session `session`'s board of ledger `ledgerId`, as a user view reads one conversation's board.
+ * Read across sessions, not through `ledgerIn`: its callers are views, which `ctx.resources.at` refuses, and a
+ * view hears this read on the owner's change topic.
+ */
 export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session: string): Promise<Task[]> {
   return (await boardEntriesAcrossSessions(ctx, ledgerId, { session })).map((entry) => entry.value as unknown as Task);
 }
 
+// By design it walks the owner's sessions: no index maps a task id to its board
+// (specs/issues/FIX-2946/DECISIONS.md, "The task-id lookup filters at the store by the row's key").
 /**
  * The sessions whose board of ledger `ledgerId` holds task `taskId`: filtered
- * by the row's key, which the store answers by its key. Stops at the second:
- * a caller that needs one refuses an id held twice.
+ * by the row's key, which the store answers by its key, across the owner's
+ * sessions. Stops after the first page that holds two: a caller that needs one
+ * refuses an id held twice. A caller that knows its board reads that board.
  */
 export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, taskId: string): Promise<string[]> {
   if (taskId.length === 0) return [];

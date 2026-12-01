@@ -161,7 +161,7 @@ function gradeA(o: any, store: string): LegResult {
   const reqs = requests(store);
   const row = rows.find((t) => t.id === A.taskId);
 
-  if (A.taskId === null || row === undefined || row.assignee !== "desk.alpha" || row.session !== A.conv || boardOf(A.filingSessionId) !== row.session) {
+  if (A.taskId === null || row === undefined || row.assignee !== "desk.alpha" || row.board !== A.conv || boardOf(A.filingSessionId) !== row.board) {
     r.failures.push(
       `a:filed — wanted the coordinator's own createTask to store a task for desk.alpha on this conversation's board (filing ${show(A.filingSessionId)}); its turn ${A.filing.status}, tools ${show(A.filed)}, row ${show(row)}`,
     );
@@ -178,7 +178,7 @@ function gradeA(o: any, store: string): LegResult {
     t!.parentSessionId !== A.conv ||
     t!.flowKind !== "agent" ||
     t!.state.workerId !== "desk.alpha" ||
-    boardOf(t!.state.filingSessionId) !== row?.session
+    boardOf(t!.state.filingSessionId) !== row?.board
   ) {
     r.failures.push(`a:task-session — wanted one new session for the task: Alice's, a child of the conversation, on agent, born naming desk.alpha and the conversation; found ${show(ts)}`);
   }
@@ -210,7 +210,7 @@ function gradeA(o: any, store: string): LegResult {
   const subSessions = all.filter((s) => s.state.taskId === S.taskId && S.taskId !== null);
   const sub = subSessions[0];
   const subTool = sub === undefined ? [] : items(store, sub.id, "tool_output").filter((i) => i.toolCall?.name === "createTask").map(toolOutput);
-  const pieces = allTaskRows(store).filter((x) => sub !== undefined && x.session === sub.id);
+  const pieces = allTaskRows(store).filter((x) => sub !== undefined && x.board === sub.id);
   const toolPiece = pieces.find((x) => x.goal === `a piece of: Plan the ${S.word} rollout`);
   const pieceRun = toolPiece === undefined ? undefined : all.find((s) => s.state.taskId === toolPiece.id);
   // The output is the worker's answer, never a list of its pieces.
@@ -321,7 +321,7 @@ function gradeD(o: any, store: string): LegResult {
   const bobsTaskId = okTaskId(D.bobsOwn);
   const bobsTask = bobRows.find((x) => x.id === bobsTaskId);
   const bobsSessions = all.filter((s) => bobsTaskId !== null && s.state.taskId === bobsTaskId);
-  if (bobsTask?.status !== "completed" || bobsTask.session !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
+  if (bobsTask?.status !== "completed" || bobsTask.board !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
     r.failures.push(`d:bobs-own-runs — wanted Bob's own filing to run in a session of his, a child of his conversation; filed ${show(D.bobsOwn.output ?? D.bobsOwn.status)}, row ${show(bobsTask)}, sessions ${show(bobsSessions)}`);
   }
   const aliceConvs = new Set([o.a?.conv, o.c?.c1, o.c?.c2, D.dA].filter((x): x is string => typeof x === "string"));
@@ -358,7 +358,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
   const filedIds = firstFiled.filter((x) => x?.ok === true).map((x) => x.taskId as string);
   const task = rows.find((x) => filedIds.includes(x.id) && x.assignee === E.broken);
   const T = task?.id ?? "(none)";
-  if (task === undefined || task.session !== E.conv) {
+  if (task === undefined || task.board !== E.conv) {
     r.failures.push(`e:filed — wanted the Shift Coordinator's first turn to file a task for ${E.broken} with createTask; the turn ${E.turn.status}, its createTask calls answered ${show(firstFiled)}; tools it called: ${show(tools.filter((i) => i.requestId === E.turn.requestId).map((i) => i.toolCall?.name))}`);
     return r;
   }
@@ -384,7 +384,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
   }
   const woke = heard[0]?.requestId;
   const refiled = tools.filter((i) => i.requestId === woke && i.toolCall?.name === "createTask").map(toolOutput);
-  const again = rows.filter((x) => refiled.some((y) => y?.ok === true && y.taskId === x.id) && x.session === task.session && x.goal.includes(E.goalWord));
+  const again = rows.filter((x) => refiled.some((y) => y?.ok === true && y.taskId === x.id) && x.board === task.board && x.goal.includes(E.goalWord));
   if (woke === undefined || again.length === 0) {
     r.failures.push(`e:refiled — wanted the turn the notice woke to file the task again with createTask; its createTask calls answered ${show(refiled)}; tools it called ${show(tools.filter((i) => i.requestId === woke).map((i) => i.toolCall?.name))}`);
   }

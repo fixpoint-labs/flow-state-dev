@@ -21,8 +21,6 @@ let ledger: TaskCollectionRef | undefined;
 
 vi.mock("../src/conversation-board/ledger", async (original) => ({
   ...(await original<typeof import("../src/conversation-board/ledger")>()),
-  // The one conversation whose board holds the task, as the read across sessions finds it.
-  sessionsHoldingTask: async () => ["alice-conversation"],
   conversationLedgerAt: async () => ledger
 }));
 
@@ -56,7 +54,7 @@ async function board(waiting: boolean) {
   return ref;
 }
 
-const ctx = { session: { identity: { id: "s_task" }, state: { taskId: "t1" } }, resources: {} };
+const ctx = { session: { identity: { id: "s_task" }, state: { taskId: "t1", filingSessionId: "alice-conversation~0123456789abcdef" } }, resources: {} };
 const message = { id: "msg_1", from: "github.reviewer", text: "Requested changes: rename foo" };
 
 describe("a message to a task waiting on its pull request", () => {

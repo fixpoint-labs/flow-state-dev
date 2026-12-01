@@ -21,8 +21,6 @@ const ledger = {
 
 vi.mock("../src/conversation-board/ledger", async (original) => ({
   ...(await original<typeof import("../src/conversation-board/ledger")>()),
-  // The one conversation whose board holds the task, as the read across sessions finds it.
-  sessionsHoldingTask: async () => ["alice-conversation"],
   conversationLedgerAt: async () => ledger
 }));
 
@@ -53,7 +51,7 @@ function harness(options: { userStop?: string; depth?: number; sweeper?: boolean
     }
   };
   const ctx = {
-    session: { identity: { id: "s_task" }, state: { taskId: "t1" } },
+    session: { identity: { id: "s_task" }, state: { taskId: "t1", filingSessionId: "alice-conversation~0123456789abcdef" } },
     request: { identity: { id: "r_msg" } },
     requestHost: {
       resumeWait: async () => ({ ok: true }),

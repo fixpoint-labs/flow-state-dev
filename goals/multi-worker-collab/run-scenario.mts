@@ -348,7 +348,7 @@ export class Scenario {
   /** Every row the lab user's conversations filed, read off the server's store. */
   rows(): BoardRow[] {
     if (!existsSync(this.storeFile)) return [];
-    return allTaskRows(this.storeFile).filter((row) => row.scopeId.startsWith(`${LAB_USER_ID}:`) || row.scopeId === LAB_USER_ID) as BoardRow[];
+    return allTaskRows(this.storeFile).filter((row) => row.userId === LAB_USER_ID) as BoardRow[];
   }
 
   /** Wait until the board holds a row matching `predicate`, or give up. */
