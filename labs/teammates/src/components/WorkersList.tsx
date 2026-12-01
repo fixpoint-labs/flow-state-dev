@@ -56,7 +56,6 @@ export function WorkersList({
   onHire,
   hiring,
   onHiring,
-  workspace,
   groups,
   choices,
   defaults,
@@ -77,8 +76,6 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The working folder's name (and full path for its tooltip), shown under the app's name. */
-  workspace?: { name: string; path: string };
   /** The teammates split for the sidebar: `delegates` in the Delegates section, `team` in the team list. Without it, everyone is in the team list. */
   groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
   /** What a new teammate's model is picked from. */
@@ -148,11 +145,9 @@ export function WorkersList({
               <TeammatesLogo className="text-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-foreground">Teammates</span>
-                {workspace ? (
-                  <span className="block truncate font-mono text-xs text-text-3" title={workspace.path}>
-                    {workspace.name}
-                  </span>
-                ) : null}
+                <span className="block truncate text-xs text-text-3">
+                  <span className="font-light">powered by</span> <span className="font-semibold text-text-2">Flow State</span>
+                </span>
               </span>
               <ThemeSwitch />
             </>
