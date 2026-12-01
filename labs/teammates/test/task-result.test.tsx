@@ -88,8 +88,19 @@ describe("a task's popup before its own read answers", () => {
       </TestProvider>,
     );
     const popup = screen.getByRole("dialog");
-    await within(popup).findByText("This task couldn't be loaded.");
+    await within(popup).findByText("This task couldn't be loaded: The board can't be read.");
     expect(popup.textContent).not.toContain("Not started yet.");
+  });
+  it("shows the task from the conversation's board read when only its own read fails", async () => {
+    const server = stubServer({ board: { wks_cos: [started] }, detailFails: true });
+    render(
+      <TestProvider client={server.client}>
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} coders={[]} onClose={() => {}} />
+      </TestProvider>,
+    );
+    const popup = screen.getByRole("dialog");
+    await within(popup).findByText("Starting…");
+    expect(popup.textContent).not.toContain("couldn't be loaded");
   });
 });
 

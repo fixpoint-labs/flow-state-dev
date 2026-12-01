@@ -5,11 +5,13 @@
  * isn't a github.com address), gives its state as its run
  * last saw it, and names its task, which opens in the task popup.
  */
+import { Fragment } from "react";
 import { GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon } from "lucide-react";
 import { isOpenPullRequest, type TeammatePullRequest } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import type { Popup } from "./Popups";
+import { TaskAnchor } from "./task-anchors";
 
 /** Each state's icon and colour; an unknown state draws as open. */
 const STATES: Record<string, { icon: typeof GitMergeIcon; tone: string }> = {
@@ -31,7 +33,10 @@ export function PullRequestsList({ rows, sessionId, onOpen }: { rows: readonly T
         <h3 className="text-xs font-medium text-text-3">{heading}</h3>
         <ul aria-label={label} className="flex flex-col gap-2">
           {list.map((pr) => (
-            <PullRequestRow key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
+            <Fragment key={`${pr.repository ?? ""}#${pr.number}`}>
+              <TaskAnchor sessionId={sessionId} taskId={pr.task.id} />
+              <PullRequestRow pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
+            </Fragment>
           ))}
         </ul>
       </div>

@@ -16,6 +16,7 @@ import { taskSignal } from "./flow-state/task-signals";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { PullRequestsList } from "./PullRequestsList";
+import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
@@ -222,6 +223,7 @@ export function TeammatePanel({
             stale && STALE_CLASS,
           )}
         >
+          <TaskAnchor sessionId={sessionId} taskId={t.id} />
           {t.id === openTask ? (
             <span aria-hidden data-open-mark className="absolute top-1/2 -left-2 -translate-y-1/2 border-y-[5px] border-r-[6px] border-y-transparent border-r-info" />
           ) : null}
