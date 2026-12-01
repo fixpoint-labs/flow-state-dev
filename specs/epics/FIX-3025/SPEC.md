@@ -8,7 +8,7 @@
 |---|---|---|
 | **finds Teammates in the public repository and wants to try it on its own code** | Clones it, runs `pnpm --filter @flow-state-dev/teammates dev`, and gets a lab whose README points the work at *this* repository. Nothing says which settings an outsider must set, and nobody has run that path end to end | Follows one Run it path that is proven by a closure run from a fresh clone against another repository, with each of the three harnesses |
 | **runs a coding harness in Teammates** | The run shares the machine with the app. Every HTTP caller is the operator (`resolvePrincipal` returns the configured user), so a run can approve its own work or speak as the operator over loopback ([FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882)) | Operator-only actions need a credential issued per host start that the run doesn't hold. The same call from inside a run is refused |
-| **reviews a coding task's work** | Reviews it through three surfaces that were reshaped by nine issues in four days. *Close task now* is drawn but never reaches the server ([#5991](https://github.com/fixpoint-labs/flow-state-dev/pull/5991)). A pull request merged after its task ended still reads open ([FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990)) | Every button on the review does what it says. Nothing about the review surfaces is reshaped again in this epic. The stale tab state moves to the PR feedback loop epic ([D4](DECISIONS.md#d4)) |
+| **reviews a coding task's work** | Reviews it through three surfaces that were reshaped by nine issues in four days. *Close task now* is drawn but never reaches the server ([#5991](https://github.com/fixpoint-labs/flow-state-dev/pull/5991)). A pull request merged after its task ended still reads open ([FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990)) | Every button on the review does what it says. Nothing about the review surfaces is reshaped again in this epic. A recorded PR's state and title are read again from GitHub, so neither the Pull Requests tab nor a task's PR badge calls a merged PR open ([D4](DECISIONS.md#d4)) |
 
 **Why now.** The epic was opened on Nov 30 over work already in flight. Linear shows 22 of its 27
 children done, and two more are merged on `main`. What is left is small, but the last four days show a pattern worth
@@ -36,12 +36,12 @@ flowchart LR
   C --> D[Run calls an operator route on loopback without the credential: refused]
   C --> E[Feed receipt: PR link, summary, check counts]
   E --> F[Done or Close task now, and it lands]
-  F --> G[PR merges: checked on GitHub]
+  F --> G[PR merges: the Pull Requests tab and the task's badge say so]
 ```
 
 ## What's in the box
 
-![The box: three children and a closure run](figures/end-state.svg)
+![The box: five children and a closure run](figures/end-state.svg)
 
 1. **Operator credential** ([FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882)). The one
    real remaining piece: a per-start operator resolver in `@flow-state-dev/node`, built on the
@@ -54,7 +54,13 @@ flowchart LR
    *Checks* heading in the receipt's open fold, and settle
    [#5809](https://github.com/fixpoint-labs/flow-state-dev/pull/5809) (clocks that tick on idle
    tasks), which conflicts with `main` and is probably superseded by FIX-2999 / FIX-3000.
-4. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
+4. **A simpler Pull Requests tab** ([FIX-3031](https://linear.app/fixpoint-labs/issue/FIX-3031)):
+   no *waiting on you* on PRs, merged and closed folded, 10 at a time, and a `#NNNN` badge on each
+   task with an open PR. Your ask, filed Dec 1.
+5. **PR state and title read again from GitHub**
+   ([FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990)), so that tab and those badges are
+   true ([D4](DECISIONS.md#d4)).
+6. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
    outsider.
 
 **Docs:** the Teammates README is a lab README, changed in the same PRs. No `apps/docs` page.
@@ -65,6 +71,8 @@ flowchart LR
 |---|---|---|---|
 | [FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882) | Operator-only routes need a per-start credential a run doesn't hold | Backlog | Issue spec first |
 | [FIX-3007](https://linear.app/fixpoint-labs/issue/FIX-3007) | Copies of standard workers read the file's grants; hire waits for approval; chat teammates can hire | [#5928](https://github.com/fixpoint-labs/flow-state-dev/pull/5928), CI red | None: D2 settles the product call |
+| [FIX-3031](https://linear.app/fixpoint-labs/issue/FIX-3031) | Pull Requests tab simplified; open-PR badges on tasks | Backlog | None: the issue fixes the shape |
+| [FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990) | Recorded PRs' state and title read again from GitHub and written back | Rebuild from #5872 | None: D4 settles the approach |
 | `FIX-XXX · review loose ends` | #5991, the double heading, #5809 | To file | None (bug) |
 | `FIX-XXX · alpha closure run` | The goal check above, three harnesses, fresh clone | To file | None |
 
@@ -80,12 +88,15 @@ flowchart TD
   X2882[FIX-2882 operator credential] --> CL[FIX-XXX closure run]
   X3007[FIX-3007 #5928] --> CL
   LE[FIX-XXX review loose ends] --> CL
+  X3031[FIX-3031 PRs tab and badges] --> CL
+  X2990[FIX-2990 PR re-read] --> CL
+  X2990 -.->|badges are true once it lands| X3031
   X2687[FIX-2687 env secrets, epic FIX-2689]:::input -.-> CL
   X2440[FIX-2440 access setting, merged]:::input -.-> X2882
   classDef input stroke-dasharray: 5 5
 ```
 
-The three children are independent and run in parallel. The closure run waits for all three.
+The five children build in parallel. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all five.
 
 ## What stays as it is
 
@@ -95,7 +106,7 @@ The three children are independent and run in parallel. The closure run waits fo
 - **Shift Manager, the Claude Code-style lab, Kitchen Sink.** Each adopts FIX-2882's resolver in
   its own follow-up issue, outside this epic.
 - **Out of this alpha:** the PR feedback loop
-  ([FIX-2955](https://linear.app/fixpoint-labs/issue/FIX-2955)), which takes FIX-2990 ([D4](DECISIONS.md#d4)), several teams in the sidebar
+  ([FIX-2955](https://linear.app/fixpoint-labs/issue/FIX-2955)), which keeps comment delivery and in-app PR actions ([D4](DECISIONS.md#d4)), several teams in the sidebar
   ([FIX-2917](https://linear.app/fixpoint-labs/issue/FIX-2917)), the service-woken tool fence
   ([FIX-2686](https://linear.app/fixpoint-labs/issue/FIX-2686)), and npm publishing.
 
@@ -111,10 +122,10 @@ The three children are independent and run in parallel. The closure run waits fo
 | The debt | |
 |---|---|
 | **Removes** | The dead *Close task now* path, the second heading, #5809's conflicting branch, the "every caller is the operator" principal, and the "loopback is trusted" premise |
-| **Adds** | One mechanism: the per-start operator resolver and its credential exchange (picked by FIX-2882's spec), with tests. A guess, before its spec: a few hundred lines |
+| **Adds** | Two mechanisms. The per-start operator resolver and its credential exchange (picked by FIX-2882's spec), a guess of a few hundred lines. A re-read of recorded PRs from GitHub (FIX-2990); #5872 was +684 with tests |
 | **Leaves** | Registry copies of `run-report`, `run-checks` and `review-hold` in five apps (by design of the registry); the Linear drift on FIX-3001 and FIX-3002, which you can close in two clicks |
 
-**Net: up by one mechanism**, which replaces a trust assumption rather than sitting beside it. Two UI paths that lied stop lying.
+**Net: up by two mechanisms.** One replaces a trust assumption rather than sitting beside it; the other makes a record that goes stale tell the truth. Three UI paths that lied stop lying.
 
 ## Sign off
 
@@ -130,10 +141,11 @@ outside user hits the operator hole or a README that only works here.
    A run without the credential can't act as you. A sandbox-off run that can read your files
    (Cursor, the default) still can. If wrong: an outside user runs Cursor on an untrusted
    repository, believes they are protected, and isn't.
-4. **[D4](DECISIONS.md#d4) · FIX-2990 moves to the PR feedback loop epic.** Until then, the Pull
-   Requests tab can say open for a failed task's merged PR. If wrong: an alpha user trusts that
-   tab and it misleads them.
+4. **[D4](DECISIONS.md#d4) · FIX-2990 stays in this epic as a re-read of PR state and title,
+   rebuilt from your closed #5872.** FIX-3031's task badges make a stale record visible on every
+   task, and you saw #5872 itself listed as open. It reads; it never wakes a task. If wrong: you
+   closed #5872 for a reason this spec doesn't know, and the rebuild repeats it.
 
 **Open: none.** Engineering calls are in [DECISIONS.md](DECISIONS.md).
 
-Epic · 3 issues + closure · Teammates · Goal: the first public Teammates
+Epic · 5 issues + closure · Teammates · Goal: the first public Teammates
