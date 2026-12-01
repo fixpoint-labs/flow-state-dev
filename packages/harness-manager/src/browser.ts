@@ -35,9 +35,11 @@ export { shellWord, workPlace, type WorkPlace, type WorkPlaceCommands, type Work
 export {
   pullRequestWait,
   readSessionPullRequests,
+  refreshSessionPullRequests,
   type PullRequestRecordResourceState,
   type PullRequestWait,
   type PullRequestWaitInput,
+  type RefreshPullRequestsClient,
   type SessionPullRequest,
   type WaitedPullRequest,
 } from "./pull-request-wait";
