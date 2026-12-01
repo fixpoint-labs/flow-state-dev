@@ -57,7 +57,7 @@ function verdictOf(posted: Posted): Record<string, any> | undefined {
  * told to, the run asks {@link QUESTION} first; then it waits for review (or, without `review`,
  * completes); Ask for changes runs it once more; with `lands`, a merge conflicts and a PR lands.
  */
-function playRun({ asks = false, review = true, lands = false } = {}) {
+function playRun({ asks = false, review = true, lands = false, says = 'The typo is on line 1: "Relay keps".' } = {}) {
   let stops = 0;
   let commits = 0;
   // What the run said last: its round's answer, which its review stop carries.
@@ -84,7 +84,7 @@ function playRun({ asks = false, review = true, lands = false } = {}) {
   const carryOn = (): void => void setTimeout(() => (!server.streaming("run-1") ? carryOn() : review ? stopForReview() : complete()), 50);
   const server = stubServer({
     board: { [BOARD]: [codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo in the README's first line", status: "in_progress", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, ...(asks ? { asks: [hold("question", QUESTION)] } : {}) })] },
-    items: { "run-1": [said("s1", 'The typo is on line 1: "Relay keps".')] },
+    items: { "run-1": [said("s1", says)] },
     answer: (posted) => {
       // A question's answer: the board's updateTask on the conversation, naming the hold.
       if (posted.path.endsWith("/actions/updateTask_tasks") && (posted.body.input as { answers?: string }).answers?.startsWith("hold-question")) {
@@ -253,6 +253,20 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     expect(round.textContent).not.toContain("The typo is on line 1");
     fireEvent.click(within(round).getByRole("button", { name: "Round 1 report" }));
     expect(round.textContent).toContain('The typo is on line 1: "Relay keps".');
+  });
+
+  // FIX-3032: the foot's chips added a check's request under what was typed, but the body's Request check replaced the
+  // box, wiping the note. Both add the same way now.
+  it("adds the body's Request check under what you typed, as the foot's chips do: nothing in the box is lost", async () => {
+    const popup = await playRun({ says: "Fixed line 1.\n\n## Checks\n- not done: visual check — not opened in a browser" }).popup;
+    const review = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    const box = within(review).getByLabelText("Note for the run") as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+    fireEvent.change(box, { target: { value: "Keep the old wording." } });
+    fireEvent.click(within(popup).getByRole("button", { name: "Request check" }));
+    expect(box.value).toBe("Keep the old wording.\nDo this check: visual check (not opened in a browser)");
+    // The chip for that check has done its job: it is gone.
+    expect(within(review).queryByRole("group", { name: "Suggested changes" })).toBeNull();
   });
 
   // FIX-3023: Cancel sat at the top of the scrolling body and scrolled out of view, and Done hid in a menu. Every
