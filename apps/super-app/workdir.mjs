@@ -23,7 +23,7 @@ export function resolveWorkdir(env = process.env) {
   return value === undefined || value === "" ? undefined : value;
 }
 
-export function resolveRepo(env = process.env) {
+function resolveRepo(env = process.env) {
   return env.SUPER_APP_TEAMMATES_REPO?.trim() || DEFAULT_REPO;
 }
 
@@ -100,9 +100,9 @@ async function withAuth(token, fn) {
   if (!token) return fn(gitEnv);
   const dir = mkdtempSync(join(tmpdir(), "super-app-git-"));
   const askpass = join(dir, "askpass");
-  writeFileSync(askpass, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_ASKPASS"\n', { mode: 0o700 });
+  writeFileSync(askpass, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_TOKEN"\n', { mode: 0o700 });
   try {
-    return await fn({ ...gitEnv, GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0", SUPER_APP_GIT_ASKPASS: token });
+    return await fn({ ...gitEnv, GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0", SUPER_APP_GIT_TOKEN: token }); // retired-name-refusal: GIT_ASKPASS is git's own variable name
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
