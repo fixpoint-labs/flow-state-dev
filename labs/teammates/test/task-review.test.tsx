@@ -141,7 +141,6 @@ describe("the review's foot", () => {
     const answer = vi.fn(async () => {});
     render(<Footer detail={review()} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
-    expect(within(foot).getByRole("button", { name: "Request changes" }).hasAttribute("disabled")).toBe(true);
     fireEvent.change(within(foot).getByLabelText("Note for the run"), { target: { value: "Squash first." } });
     fireEvent.click(within(foot).getByRole("button", { name: "Open pull request" }));
     await screen.findByRole("status");
@@ -209,7 +208,6 @@ describe("the review's foot", () => {
     expect(within(foot).queryByRole("button", { name: /Merge locally/ })).toBeNull();
     expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809");
     expect(within(foot).getByRole("link", { name: "View PR #5809" }).getAttribute("href")).toBe(pr.url);
-    expect(within(foot).getByRole("button", { name: "Request changes" })).toBeTruthy();
     fireEvent.click(within(foot).getByRole("button", { name: "Done" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
@@ -229,11 +227,61 @@ describe("the review's foot", () => {
   });
 });
 
+// FIX-3032: the foot drew Request changes and Done side by side, both live once the box held words, and a check's
+// request was put in the box for you, which a one-action foot would read as Request changes before you typed.
+describe("the review's foot offers one action", () => {
+  const note = () => screen.getByLabelText("Note for the run") as HTMLTextAreaElement;
+  const has = (name: string) => screen.queryByRole("button", { name }) !== null;
+
+  it.each<[string, Partial<ReviewDetail>, string]>([
+    ["no way to land", { lands: [] }, "Done"],
+    ["ways to land beside it", {}, "Done (keep branch)"],
+  ])("Done while the box is empty, Request changes once it has words, Done again once cleared: %s", async (_, over, done) => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review(over)} answer={answer} />);
+    expect(note().value).toBe("");
+    expect([has(done), has("Request changes")]).toEqual([true, false]);
+    // Spaces are not a note.
+    fireEvent.change(note(), { target: { value: "   " } });
+    expect([has(done), has("Request changes")]).toEqual([true, false]);
+    fireEvent.change(note(), { target: { value: "Open it in a browser." } });
+    expect([has(done), has("Request changes")]).toEqual([false, true]);
+    fireEvent.change(note(), { target: { value: "" } });
+    expect([has(done), has("Request changes")]).toEqual([true, false]);
+    fireEvent.change(note(), { target: { value: "Open it in a browser." } });
+    fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "revise", words: "Open it in a browser." });
+  });
+
+  it("offers an open check's request as a chip, failure first; the box starts empty and a chip fills it, flipping Done to Request changes", () => {
+    const answer = ANSWER.replace("- passed: `pnpm typecheck` — no errors", "- failed: `pnpm lint` — 2 errors");
+    render(<Footer detail={review({ lands: [], answer, report: runReport(answer) })} answer={vi.fn(async () => {})} />);
+    expect(note().value).toBe("");
+    expect(has("Done")).toBe(true);
+    const chips = within(screen.getByRole("group", { name: "Suggested changes" })).getAllByRole("button");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Fix the failing check: pnpm lint (2 errors)", "Do this check: visual check (neither app was opened in a browser)"]);
+    fireEvent.click(chips[1]!);
+    expect(note().value).toBe("Do this check: visual check (neither app was opened in a browser)");
+    expect([has("Done"), has("Request changes")]).toEqual([false, true]);
+    // A second chip adds its request under the first.
+    fireEvent.click(chips[0]!);
+    expect(note().value).toBe("Do this check: visual check (neither app was opened in a browser)\nFix the failing check: pnpm lint (2 errors)");
+  });
+
+  it("control: no open check, no chips", () => {
+    const answer = "## What changed\nA.\n\n## Checks\n- passed: pnpm test";
+    render(<Footer detail={review({ lands: [], answer, report: runReport(answer) })} answer={vi.fn(async () => {})} />);
+    expect(screen.queryByRole("group", { name: "Suggested changes" })).toBeNull();
+  });
+});
+
 // FIX-3023: Jake marked tasks done through "Accept without landing", hidden in the main button's menu, and the
 // foot offered landing actions that didn't fit the task's state. Done is now in view in every state, with no menu.
 describe("the review's foot, state by state", () => {
   const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
-  const buttonsOf = (foot: HTMLElement) => within(foot).getAllByRole("button").map((b) => b.textContent);
+  // The foot's answers, not the suggestion chips above them.
+  const buttonsOf = (foot: HTMLElement) => within(foot).getAllByRole("button").filter((b) => !b.hasAttribute("data-suggestion")).map((b) => b.textContent);
 
   it("PR open and it already holds the work: Done leads, no landing, and no menu", async () => {
     const answer = vi.fn(async () => {});
@@ -252,7 +300,7 @@ describe("the review's foot, state by state", () => {
     const answer = vi.fn(async () => {});
     render(<Footer detail={review()} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
-    expect(buttonsOf(foot)).toEqual(["Request changes", "Merge locally", "Done (keep branch)", "Open pull request"]);
+    expect(buttonsOf(foot)).toEqual(["Merge locally", "Done (keep branch)", "Open pull request"]);
     expect(within(foot).getByRole("button", { name: "Open pull request" }).className).toContain("bg-primary");
     expect(within(foot).queryByRole("button", { name: "Close task now" })).toBeNull();
     fireEvent.click(within(foot).getByRole("button", { name: "Done (keep branch)" }));
@@ -264,7 +312,7 @@ describe("the review's foot, state by state", () => {
     const answer = vi.fn(async () => {});
     render(<Footer detail={review({ lands: ["pull-request"], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead", awaitsPullRequests: true })} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
-    expect(buttonsOf(foot)).toEqual(["Request changes", "Done", "Push to PR #5809", "Close task now"]);
+    expect(buttonsOf(foot)).toEqual(["Done", "Push to PR #5809", "Close task now"]);
     expect(within(foot).getByRole("link", { name: "View PR #5809" })).toBeTruthy();
     fireEvent.click(within(foot).getByRole("button", { name: "Close task now" }));
     await screen.findByRole("status");
@@ -276,7 +324,7 @@ describe("the review's foot, state by state", () => {
   it("a host whose run doesn't wait on its PR: Done completes the task, and no Close task now", () => {
     render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed", awaitsPullRequests: false })} answer={vi.fn(async () => {})} />);
     const foot = screen.getByRole("region", { name: "Your review" });
-    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(buttonsOf(foot)).toEqual(["Done"]);
     expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809; nothing is left to push. Done completes the task.");
   });
 
@@ -286,7 +334,7 @@ describe("the review's foot, state by state", () => {
     const answer = vi.fn(async () => {});
     render(<Footer detail={review({ lands: ["pull-request", "merge"], pullRequests: [pr], openPullRequest: null, pullRequest: null, awaitsPullRequests: true })} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
-    expect(buttonsOf(foot)).toEqual(["Request changes", "Merge locally", "Done", "Open pull request", "Close task now"]);
+    expect(buttonsOf(foot)).toEqual(["Merge locally", "Done", "Open pull request", "Close task now"]);
     fireEvent.click(within(foot).getByRole("button", { name: "Close task now" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", close: true });
@@ -309,14 +357,14 @@ describe("the review's foot, state by state", () => {
   it("PR merged: says so, Done, and nothing to land or wait on", () => {
     render(<Footer detail={review({ lands: [], pullRequests: [pr], pullRequest: { ...pr, state: "merged" } })} answer={vi.fn(async () => {})} />);
     const foot = screen.getByRole("region", { name: "Your review" });
-    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(buttonsOf(foot)).toEqual(["Done"]);
     expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("PR #5809 merged.");
   });
 
   it("no changes: says so, and Done", () => {
     render(<Footer detail={review({ lands: [], commits: 0 })} answer={vi.fn(async () => {})} />);
     const foot = screen.getByRole("region", { name: "Your review" });
-    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(buttonsOf(foot)).toEqual(["Done"]);
     expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("No changes.");
   });
 });
