@@ -5,7 +5,7 @@ import { SENT_MESSAGE_DATA_TYPE, type RosterEntry, type SentMessageValue, type W
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
-import type { BotStatus, Look } from "../lib/looks";
+import type { Look } from "../lib/looks";
 import { displayName, settingOf, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
@@ -13,9 +13,8 @@ import { useNow } from "../lib/use-watch";
 import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
 import { cn } from "../lib/utils";
 import { AnsweringLoader, useLoaderPerReply } from "./AnsweringLoader";
-import { BotFigure } from "./Avatar";
+import { ConversationNotch } from "./ConversationNotch";
 import { Composer } from "./Composer";
-import { ContextStrip } from "./ContextStrip";
 import { Divider } from "./Divider";
 import { EditForm, TeammateDialog } from "./TeammateForms";
 import { ResetButton } from "./TeammatePanel";
@@ -35,20 +34,6 @@ import { taskStatus, workerOf } from "../lib/task";
 const HEADER_BUTTON =
   "h-7 shrink-0 rounded-md border border-transparent px-2.5 text-sm font-medium text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/**
- * The header pill follows the bot: blue while it works, the highlighter when
- * it needs you (a pill, never a panel), green once done, a dashed ring while
- * it waits on someone else, quiet when idle.
- */
-const PILL: Record<BotStatus, string> = {
-  running: "bg-(--bluebg) text-brand",
-  needs: "bg-attention text-attention-foreground",
-  done: "bg-success-soft text-success-text",
-  queued: "border border-dashed border-border-strong text-text-2",
-  idle: "bg-muted text-text-2",
-};
-const DOT: Record<BotStatus, string> = { running: "bg-brand", needs: "bg-attention-foreground", done: "bg-success", queued: "border border-dashed border-current", idle: "bg-presence-idle" };
-
 /** The ids of the messages the worker's sent lines sent. */
 const sentIds = (lines: readonly ItemLine[]) =>
   lines.flatMap((line) => (line.kind === "data" && line.item.dataType === SENT_MESSAGE_DATA_TYPE && typeof (line.item.value as Partial<SentMessageValue>)?.messageId === "string" ? [(line.item.value as SentMessageValue).messageId!] : []));
@@ -57,11 +42,12 @@ const sentIds = (lines: readonly ItemLine[]) =>
  * The center: the worker's one conversation. A divider marks where the turns
  * the worker reads word for word begin. A message another worker sent that
  * waits for the current answer shows as a pending line until it lands. The
- * header carries the teammate's status pill and description, and *Edit
- * teammate*, which opens the rename-and-instructions form in a row under it
- * (with *Reset to default* on a file's teammate you edited). A teammate the user
- * hired also gets *Fire*, which asks first in a row under the header, with Keep
- * focused, so a stray Enter keeps the teammate.
+ * header is a notch over the top of the conversation (`ConversationNotch`):
+ * the teammate and its status, opening to its description, settings, harness
+ * list and *Edit teammate*, which opens the rename-and-instructions form (with
+ * *Reset to default* on a file's teammate you edited). A teammate the user
+ * hired also gets *Fire* in the notch's ⋯ menu, which asks first in a row above
+ * the conversation, with Keep focused, so a stray Enter keeps the teammate.
  *
  * New content settles in place: the list follows it only while you are at
  * the end, and offers *Jump to latest* when you have scrolled up. A task card
@@ -132,6 +118,8 @@ export function Conversation({
   // The header's ⋯ menu, and its button, where focus goes back to after Keep.
   const [menu, setMenu] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
+  // The notch's own button, where focus goes when ⋯ closed with the notch.
+  const notchToggle = useRef<HTMLButtonElement>(null);
   const delegates = delegatesOf(worker, workers, context);
   // A starter line picked from the empty conversation: the composer takes it as its text, and nothing is sent.
   const [seed, setSeed] = useState<{ text: string; at: number }>();
@@ -139,7 +127,8 @@ export function Conversation({
   // Keep (or Esc) closes the fire confirmation and puts focus back on the header's ⋯, where Fire was picked.
   const keepWorker = () => {
     setPanel(undefined);
-    moreButton.current?.focus();
+    // A click on Keep can close the notch, taking ⋯ with it: then the notch's button takes focus.
+    (moreButton.current?.isConnected ? moreButton.current : notchToggle.current)?.focus();
   };
   useEffect(() => {
     if (panel === "fire") keep.current?.focus();
@@ -198,7 +187,7 @@ export function Conversation({
       ...names,
       sentStatusOf: (messageId) => (answered.includes(messageId) ? answerIn(talk, messageId) : undefined),
       openMessage: (sent) => onOpen({ kind: "message", from: worker.id, ...sent }),
-      openTask: (taskId) => onOpen({ kind: "task", sessionId, taskId, opener: "conversation" }),
+      openTask: (taskId) => onOpen({ kind: "task", sessionId, taskId }),
       // Retry only the newest turn, and not while one runs: the engine runs a failed request again as a new one.
       ...(running ? {} : { retry: (requestId: string) => calls.retry(sessionId, requestId) }),
       stillRunning: (lineId) => (lineId === runningLine ? backgroundRunning : undefined),
@@ -228,7 +217,7 @@ export function Conversation({
       who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
       answered={answers[w.key]?.line}
       onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
-      onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id, opener: "conversation" })}
+      onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
     />
   );
   // The first drawn line of each day, and its day's label.
@@ -239,82 +228,6 @@ export function Conversation({
   const failed = shown === "idle" && status.tone !== PLAIN;
   return (
     <main aria-label="Conversation" className="flex h-full min-h-0 min-w-0 flex-col">
-      <header className="flex items-start gap-4 border-b border-border px-6 pt-4 pb-3">
-        <BotFigure look={lookOf(worker.id)} state={shown} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate text-lg leading-7 font-semibold">{displayName(worker)}</h1>
-            {/* Drawn while empty too (before the first read), hidden: what reads the line finds it from the start. */}
-            {(
-              <span
-                // What waits on you is a card in the conversation, never a banner here: the rail and the task panel say it waits.
-                hidden={status.text === "" || status.needsYou}
-                className={cn("inline-flex min-w-0 shrink items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium", failed ? cn("bg-(--redbg)", status.tone) : PILL[shown], stale && STALE_CLASS)}
-                data-header-status
-                data-state={shown}
-                title={status.text}
-              >
-                <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-current" : DOT[shown])} />
-                <span className="truncate">{status.text}</span>
-              </span>
-            )}
-            <span aria-hidden className="flex-1" />
-            <button type="button" onClick={() => setPanel("edit")} aria-haspopup="dialog" aria-label="Edit teammate" title="Edit teammate" className={HEADER_BUTTON}>
-              Edit
-            </button>
-            {worker.standard ? null : (
-              <div
-                className="relative"
-                onKeyDown={(event) => event.key === "Escape" && menu && (event.stopPropagation(), setMenu(false), moreButton.current?.focus())}
-                // A click outside or a Tab away closes it: focus leaving the button and its menu.
-                onBlur={(event) => menu && !event.currentTarget.contains(event.relatedTarget as Node | null) && setMenu(false)}
-              >
-                <button
-                  ref={moreButton}
-                  type="button"
-                  aria-label={`More for ${displayName(worker)}`}
-                  aria-haspopup="menu"
-                  aria-expanded={menu}
-                  onClick={() => setMenu((open) => !open)}
-                  className={cn(HEADER_BUTTON, "grid w-8 place-items-center px-0")}
-                >
-                  <EllipsisIcon aria-hidden className="size-4" />
-                </button>
-                {menu ? (
-                  <div role="menu" className="absolute top-full right-0 z-20 mt-1 min-w-40 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      autoFocus
-                      onClick={() => {
-                        setMenu(false);
-                        setPanel("fire");
-                      }}
-                      className="flex w-full rounded-md px-2.5 py-1.5 text-left text-sm text-danger hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      Fire {displayName(worker)}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </div>
-          {worker.description ? (
-            <p className="truncate text-sm text-text-2" title={worker.description}>
-              {worker.description}
-            </p>
-          ) : null}
-          {onRecheck === undefined ? null : (
-            <ContextStrip
-              context={context}
-              harnesses={harnesses}
-              onRecheck={onRecheck}
-              model={model}
-              harness={context?.harness}
-            />
-          )}
-        </div>
-      </header>
       <TeammateDialog
         open={panel === "edit"}
         onOpenChange={(open) => setPanel(open ? "edit" : undefined)}
@@ -368,10 +281,69 @@ export function Conversation({
           </button>
         </div>
       ) : null}
+      {/* Its own stacking layer: the notch rises over the conversation only, and a popup or dialog drawn over the conversation covers it. */}
+      <div className="relative isolate flex min-h-0 flex-1 flex-col">
+        <ConversationNotch
+          name={displayName(worker)}
+          look={lookOf(worker.id)}
+          state={shown}
+          status={status}
+          failed={failed}
+          stale={stale}
+          description={worker.description}
+          context={context}
+          harnesses={harnesses}
+          onRecheck={onRecheck}
+          model={model}
+          toggleRef={notchToggle}
+          actions={
+            <>
+                <button type="button" onClick={() => setPanel("edit")} aria-haspopup="dialog" aria-label="Edit teammate" title="Edit teammate" className={HEADER_BUTTON}>
+                  Edit
+                </button>
+                {worker.standard ? null : (
+                  <div
+                    className="relative"
+                    onKeyDown={(event) => event.key === "Escape" && menu && (event.stopPropagation(), setMenu(false), moreButton.current?.focus())}
+                    // A click outside or a Tab away closes it: focus leaving the button and its menu.
+                    onBlur={(event) => menu && !event.currentTarget.contains(event.relatedTarget as Node | null) && setMenu(false)}
+                  >
+                    <button
+                      ref={moreButton}
+                      type="button"
+                      aria-label={`More for ${displayName(worker)}`}
+                      aria-haspopup="menu"
+                      aria-expanded={menu}
+                      onClick={() => setMenu((open) => !open)}
+                      className={cn(HEADER_BUTTON, "grid w-8 place-items-center px-0")}
+                    >
+                      <EllipsisIcon aria-hidden className="size-4" />
+                    </button>
+                    {menu ? (
+                      <div role="menu" className="absolute right-0 bottom-full z-20 mb-1 min-w-40 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          autoFocus
+                          onClick={() => {
+                            setMenu(false);
+                            setPanel("fire");
+                          }}
+                          className="flex w-full rounded-md px-2.5 py-1.5 text-left text-sm text-danger hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          Fire {displayName(worker)}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+            </>
+          }
+        />
       {/* The session names the conversation's board, which a filed task's card reads. */}
       <FlowProvider flowKind={flow} sessionId={sessionId} renderers={teammatesRenderers}>
         <LineContext.Provider value={screenOfLines}>
-        <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-4 pb-10">
+        <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-16 pb-10">
           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3">
             <LoadEarlier load={view?.loadEarlier} />
             {drawn.length === 0 ? (
@@ -431,6 +403,7 @@ export function Conversation({
         </div>
         </LineContext.Provider>
       </FlowProvider>
+      </div>
       <Composer
         sessionId={sessionId}
         workerName={displayName(worker)}

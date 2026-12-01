@@ -13,7 +13,7 @@ import { useDebug } from "../../context/debug-context";
 import { useTraceLookup } from "../../context/trace-context";
 import { isInternalBlockValue } from "../shared/block-value-view";
 import { EmptyState } from "../shared/empty-state";
-import { BlockNodeDetail } from "../detail/item-detail";
+import { BlockNodeDetail, ItemDetailContent } from "../detail/item-detail";
 import { cn, errorSummary } from "../../lib/utils";
 
 type TraceViewProps = {
@@ -579,25 +579,41 @@ function TraceNodeView({
     const item = node.item;
     const isSelected = selectedItemId === item.id;
     const preview = getItemPreview(item);
+    // Same toggle as a block row: the detail opens directly beneath, one at a time.
+    const toggleDetail = () => (isSelected ? clearSelection() : selectItem(item.id, item));
+    const handleRowKeyDown = (event: React.KeyboardEvent) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggleDetail();
+    };
+    const detailId = `trace-detail-${node.id}`;
 
     return (
-      <button
-        className={cn(
-          ROW_GRID,
-          "min-h-6 w-full text-left hover:bg-fs-ink/5",
-          isSelected && "bg-fs-blue/8 shadow-[inset_2px_0_0_var(--fs-blue)]",
-        )}
-        onClick={() => selectItem(item.id, item)}
-      >
-        <span className="flex min-w-0 items-center gap-1.5 self-stretch">
-          <IndentGuides depth={depth} />
-          <Minus className="h-2.5 w-3.5 shrink-0 text-fs-ink5" />
-          <span className="font-fs-mono text-[11px] text-fs-ink3 truncate flex-1">{preview}</span>
-          <span className="font-fs-mono text-[10px] text-fs-ink4 shrink-0">{item.type}</span>
-        </span>
-        <span />
-        <span />
-      </button>
+      <div>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={isSelected}
+          aria-controls={detailId}
+          className={cn(
+            ROW_GRID,
+            "min-h-6 w-full cursor-pointer text-left hover:bg-fs-ink/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fs-blue/40",
+            isSelected && "bg-fs-blue/8 shadow-[inset_2px_0_0_var(--fs-blue)]",
+          )}
+          onClick={toggleDetail}
+          onKeyDown={handleRowKeyDown}
+        >
+          <span className="flex min-w-0 items-center gap-1.5 self-stretch">
+            <IndentGuides depth={depth} />
+            <Minus className="h-2.5 w-3.5 shrink-0 text-fs-ink5" />
+            <span className="font-fs-mono text-[11px] text-fs-ink3 truncate flex-1">{preview}</span>
+            <span className="font-fs-mono text-[10px] text-fs-ink4 shrink-0">{item.type}</span>
+          </span>
+          <span />
+          <span />
+        </div>
+        {isSelected && <InlineItemDetail id={detailId} item={item} depth={depth} />}
+      </div>
     );
   }
 
@@ -642,16 +658,32 @@ function TraceDividerView({ item, depth }: { item: DevtoolItem; depth: number })
  * than pushing the rest of the tree a screen away.
  */
 function InlineBlockDetail({ id, node, depth }: { id: string; node: TraceNode; depth: number }) {
+  // Aligns with the block name column, like the in/out preview.
   return (
-    <div
-      id={id}
-      className="pb-2.5 pr-[18px] pt-1 select-text"
-      // Aligns with the block name column, like the in/out preview.
-      style={{ paddingLeft: `${depth * 16 + 76}px` }}
-    >
-      <div className="max-h-[28rem] overflow-auto">
-        <BlockNodeDetail node={node} />
-      </div>
+    <InlineTraceDetail id={id} paddingLeft={depth * 16 + 76}>
+      <BlockNodeDetail node={node} />
+    </InlineTraceDetail>
+  );
+}
+
+/**
+ * An item's full detail, opened under its row like a block's. Renders the live
+ * item from the tree, so a row still streaming keeps updating.
+ */
+function InlineItemDetail({ id, item, depth }: { id: string; item: DevtoolItem; depth: number }) {
+  // Aligns with the item's preview text: row padding + indent + glyph and gap.
+  return (
+    <InlineTraceDetail id={id} paddingLeft={depth * 16 + 30}>
+      <ItemDetailContent item={item} stateSnapshots={null} />
+    </InlineTraceDetail>
+  );
+}
+
+/** The shell both inline details share: indented, bounded height, selectable text. */
+function InlineTraceDetail({ id, paddingLeft, children }: { id: string; paddingLeft: number; children: React.ReactNode }) {
+  return (
+    <div id={id} className="pb-2.5 pr-[18px] pt-1 select-text" style={{ paddingLeft: `${paddingLeft}px` }}>
+      <div className="max-h-[28rem] overflow-auto">{children}</div>
     </div>
   );
 }

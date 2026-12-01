@@ -80,7 +80,7 @@ const sections = (panel: HTMLElement) =>
 describe("a teammate's tasks in its panel", () => {
   it("totals the open ones in the heading, and sections them Running, Waiting on You, Idle, Failed, Done, each counted, Failed and Done closed", async () => {
     const panel = await renderPanel();
-    expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
+    expect(within(panel).getByRole("tab", { name: "Tasks 3, 1 waiting on you" })).toBeTruthy();
     // One list of sections, no second tab bar to flip through. Done counts completed and cancelled alike.
     expect(within(panel).queryByRole("tablist", { name: "Task status" })).toBeNull();
     expect(sections(panel)).toEqual([

@@ -97,7 +97,7 @@ It comes down to a renamed generator tool: `.as()` adds nothing; a rename throug
 |---|---|
 | Keep the wrapper sequencers (do nothing) | The product owner asked for them gone. Each copies its block's schemas and adds a trace row with no behavior |
 | A `name` / `description` override on the generator's `tools` entry (`tools: [{ block, name }]`) | Works for a generator only; the catalog is a map of blocks and would need its own spelling. Two places to learn instead of one method |
-| A standalone helper, `rename(block, { name })` | The same rebuild with a worse home. Every other rebuild is a method on the block; this one should be too (tenet 8, match the codebase) |
+| A standalone helper, `rename(block, { name })` | The same rebuild with a worse home. Every other rebuild is a method on the block; this one should be too (tenet 1, match the codebase) |
 | Each builder owns its rebuild (re-run the factory with the authored config and the new name) | Also correct by construction, but it repeats capability resolution and construction checks per copy and changes four builders instead of one run path. Reading the running definition gets the same result at one point |
 | Read the name from `ctx._blockIdentity` | Wrong when a block runs without its own scope: the block inside `.asTool()` would read the wrapper's name |
 | Keep the source block's name on the trace row as an extra field | Not asked for; D1's *what would change my mind* names when it would be |
