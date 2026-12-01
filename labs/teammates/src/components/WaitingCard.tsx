@@ -1,19 +1,24 @@
 /**
  * What a task waits on you for, as a card in the conversation: the whole
- * question, Markdown drawn compact, or for a run's review a headline and the
- * run's report, compact (read from the run's review stop by harness-manager's
- * `reviewDetail`, never from the hold's prompt), and a way to answer it there. A question takes a
- * reply. A coding run's review takes your words back as Request changes, and
- * Open review opens the task's popup, where its verdict, checks and ways to
- * land are, to accept it. The card reads the hold the board's task holds (the
- * coding board view's `asks`, the one Inbox reads) and answers through the
- * Inbox client (`useTaskActions`), so an answer from here, the popup or Inbox
- * clears it everywhere. Answered here, it keeps one line saying what you
- * answered.
+ * question, Markdown drawn compact, or for a run's review what you need to
+ * decide on, read from the run's review stop by harness-manager's
+ * `reviewDetail`, never from the hold's prompt: a headline, the run's report,
+ * compact, the files it changed with their lines, the pull request the work is
+ * on with its state, and the original request folded to one line. A question
+ * takes a reply. A review's words go back as Request changes, folded until you
+ * open it so an empty box never leads the card; Open review opens the task's
+ * popup, where its verdict, checks and ways to land are; and when nothing is
+ * left to land (the pull request already holds the work, or the host offers no
+ * way), Done accepts it from here, as the popup's Done does. The card reads the
+ * hold the board's task holds (the coding board view's `asks`, the one Inbox
+ * reads) and answers through the Inbox client (`useTaskActions`), so an answer
+ * from here, the popup or Inbox clears it everywhere. Answered here, it keeps
+ * one line saying what you answered.
  */
 import { useState, type ReactNode } from "react";
+import { ArrowUpRightIcon } from "lucide-react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useSessionFeed } from "@flow-state-dev/react";
 import { useAppClient, useTaskActions } from "../app";
@@ -21,10 +26,15 @@ import { REVIEW_HEADLINE } from "../lib/task";
 import { latestReview, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { CompactReport } from "./TaskReview";
+import { reportCheckLines } from "./flow-state/run-report";
+import { RunChanges } from "./flow-state/run-changes";
+import { CompactReport, Fold, landHint } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
 const REVIEW_STOPS = ["suspension"];
+
+/** Up to this many changed files are listed open on the card; more fold behind their count. */
+const FILES_OPEN = 3;
 
 /** A button on the card. */
 const BUTTON =
@@ -74,18 +84,24 @@ export function WaitingCard({
               {title}
             </span>
           </div>
-          {kind === "review" ? <NeedsYouReview task={task} prompt={hold.ask.prompt} /> : <MarkdownText compact text={hold.ask.prompt} />}
-          {hold.unanswerable !== null ? (
-            <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
-          ) : kind === "question" || kind === "review" ? (
-            <Reply task={task} holdId={hold.id} sessionId={sessionId} review={kind === "review"} onAnswered={onAnswered} onOpen={onOpen} />
+          {kind === "review" ? (
+            <NeedsYouReview task={task} prompt={hold.ask.prompt} holdId={hold.id} unanswerable={hold.unanswerable} sessionId={sessionId} onAnswered={onAnswered} onOpen={onOpen} />
           ) : (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="flex-1">Teammates can't answer this kind of wait yet.</span>
-              <button type="button" onClick={onOpen} className={BUTTON}>
-                Open task
-              </button>
-            </div>
+            <>
+              <MarkdownText compact text={hold.ask.prompt} />
+              {hold.unanswerable !== null ? (
+                <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
+              ) : kind === "question" ? (
+                <Reply task={task} holdId={hold.id} sessionId={sessionId} review={false} onAnswered={onAnswered} />
+              ) : (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="flex-1">Teammates can't answer this kind of wait yet.</span>
+                  <button type="button" onClick={onOpen} className={BUTTON}>
+                    Open task
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}
@@ -94,31 +110,154 @@ export function WaitingCard({
 }
 
 /**
- * A review's ask: the headline, then the run's report, compact, from the run's latest review stop. A hold
- * whose run has no review to read shows its prompt, whole. The card follows only its run's stops, not
- * its whole feed (the popup's `useTaskWork`).
+ * A review on the card: the headline, then from the run's latest review stop its report, compact, the
+ * files it changed, the pull request the work is on and the original request, folded; then the answers
+ * ({@link ReviewAnswers}). A hold whose run has no review to read shows its prompt, whole. The card
+ * follows only its run's stops, not its whole feed (the popup's `useTaskWork`).
  */
-function NeedsYouReview({ task, prompt }: { task: CodingBoardTask; prompt: string }) {
+function NeedsYouReview({
+  task,
+  prompt,
+  holdId,
+  unanswerable,
+  sessionId,
+  onAnswered,
+  onOpen,
+}: {
+  task: CodingBoardTask;
+  prompt: string;
+  holdId: string;
+  unanswerable: string | null;
+  sessionId: string;
+  onAnswered: (line: string) => void;
+  onOpen: () => void;
+}) {
   const { client } = useAppClient();
   const stops = useSessionFeed(task.run?.sessionId ?? null, { client, itemTypes: REVIEW_STOPS });
   const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
   const review = latestReview(ownItems((stops?.items ?? []) as readonly OutputItem[], requests));
   return (
-    <div data-hold-ask className="flex flex-col gap-2">
-      <p data-hold-headline className="text-base font-medium text-foreground">
-        {REVIEW_HEADLINE}
-      </p>
-      {review === undefined ? <MarkdownText compact text={prompt} /> : <CompactReport report={review.report} checks={review.checks} answer={review.answer} />}
+    <>
+      <div data-hold-ask className="flex flex-col gap-2">
+        <p data-hold-headline className="text-base font-medium text-foreground">
+          {REVIEW_HEADLINE}
+        </p>
+        {review === undefined ? <MarkdownText compact text={prompt} /> : <ReviewAtAGlance review={review} />}
+      </div>
+      {unanswerable !== null ? (
+        <p className="text-xs text-muted-foreground">{unanswerable}</p>
+      ) : (
+        <ReviewAnswers task={task} review={review} holdId={holdId} sessionId={sessionId} onAnswered={onAnswered} onOpen={onOpen} />
+      )}
+    </>
+  );
+}
+
+/** What to look at on a review, in the order you read it: what the run did, its files, its pull request, then the original request, folded. */
+function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
+  const pr = review.pullRequest ?? review.openPullRequest ?? null;
+  const state = review.pullRequest?.state ?? null;
+  return (
+    <>
+      <CompactReport report={review.report} checks={review.checks} answer={review.answer} />
+      {review.files != null || review.fileCount != null ? (
+        <RunChanges
+          files={review.files ?? null}
+          {...(review.fileCount != null ? { fileCount: review.fileCount } : {})}
+          {...(review.added != null ? { added: review.added } : {})}
+          {...(review.removed != null ? { removed: review.removed } : {})}
+          defaultOpen={(review.files?.length ?? 0) <= FILES_OPEN}
+          className="border-border bg-card"
+        />
+      ) : null}
+      {pr === null ? null : (
+        <a href={pr.url} target="_blank" rel="noreferrer" data-review-pull-request className="inline-flex w-fit items-center gap-0.5 text-sm font-medium text-brand underline-offset-2 hover:underline">
+          {`PR #${pr.number}${state === null ? "" : ` · ${state}`}`}
+          <ArrowUpRightIcon aria-hidden className="size-3" />
+        </a>
+      )}
+      {review.goal ? (
+        <Fold data-review-goal label="Original request">
+          <MarkdownText compact text={review.goal} />
+        </Fold>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A review's answers on the card. **Open review** leads to the popup. **Done** accepts from here when
+ * nothing is left to land: the pull request already holds the work, or the host offers no way to land
+ * (the popup's foot then leads with Done too); otherwise where the work lands is the popup's choice.
+ * **Request changes…** opens the box whose words go back to the run.
+ */
+function ReviewAnswers({
+  task,
+  review,
+  holdId,
+  sessionId,
+  onAnswered,
+  onOpen,
+}: {
+  task: CodingBoardTask;
+  review: ReviewDetail | undefined;
+  holdId: string;
+  sessionId: string;
+  onAnswered: (line: string) => void;
+  onOpen: () => void;
+}) {
+  const actions = useTaskActions(sessionId);
+  const [changing, setChanging] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const settled = review !== undefined && (review.openPullRequestTip === "pushed" || (review.lands ?? []).length === 0);
+  const failing = review === undefined ? 0 : reportCheckLines(review.report ?? null, review.checks).filter((line) => line.state === "failed" || line.state === "not done").length;
+  const done = async () => {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      await actions.answer(task, { verdict: "accepted" }, holdId);
+      onAnswered("Done");
+    } catch (failed) {
+      setError(failed instanceof Error ? failed.message : String(failed));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      {changing ? <Reply task={task} holdId={holdId} sessionId={sessionId} review onAnswered={onAnswered} /> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {changing ? null : (
+          <button type="button" aria-expanded={false} onClick={() => setChanging(true)} className={BUTTON}>
+            Request changes…
+          </button>
+        )}
+        <span className="flex-1" />
+        <button type="button" onClick={onOpen} className={settled ? BUTTON : PRIMARY}>
+          Open review
+        </button>
+        {settled ? (
+          <button type="button" data-done disabled={pending} title={landHint(null, review!, failing)} onClick={() => void done()} className={PRIMARY}>
+            Done
+          </button>
+        ) : null}
+      </div>
+      {error === null ? null : (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
 /**
- * The card's answer: a reply box. On a question, Send reply (or Cmd/Ctrl+Enter)
- * answers with its words. On a review, the words go back as Request changes,
- * and Open review leads to the popup to accept.
+ * The card's reply box. On a question, Send reply (or Cmd/Ctrl+Enter)
+ * answers with its words. On a review, the words go back as Request changes.
  */
-function Reply({ task, holdId, sessionId, review, onAnswered, onOpen }: { task: CodingBoardTask; holdId: string; sessionId: string; review: boolean; onAnswered: (line: string) => void; onOpen: () => void }) {
+function Reply({ task, holdId, sessionId, review, onAnswered }: { task: CodingBoardTask; holdId: string; sessionId: string; review: boolean; onAnswered: (line: string) => void }) {
   const actions = useTaskActions(sessionId);
   const [words, setWords] = useState("");
   const [pending, setPending] = useState(false);
@@ -163,11 +302,6 @@ function Reply({ task, holdId, sessionId, review, onAnswered, onOpen }: { task: 
         <button type="button" disabled={pending || text === ""} onClick={() => void send()} className={review ? BUTTON : PRIMARY}>
           {review ? "Request changes" : "Send reply"}
         </button>
-        {review ? (
-          <button type="button" onClick={onOpen} className={PRIMARY}>
-            Open review
-          </button>
-        ) : null}
       </div>
       {alert}
     </div>
