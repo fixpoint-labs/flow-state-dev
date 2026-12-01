@@ -270,12 +270,14 @@ export type ResolveCodexClient = (
   ctx: BlockContext<any, any, any, any, any, any, any, any, any>,
   // FIX-2997.
   /**
-   * What this run's level asks of the client, when it asks anything: config
-   * laid over the client's own (a contained run's /tmp exclusion). Hand it to
+   * What this run asks of the client, when it asks anything: its level's
+   * config laid over the client's own (a contained run's /tmp exclusion), or
+   * the run's own raw `--config` overrides added after the client's (the
+   * block's `runConfig`, such as a permission profile). Hand it to
    * `createDefaultResolveCodexClient`: a client built any other way gets no
-   * run at that level. Absent, the client as it is.
+   * run. Absent, the client as it is.
    */
-  overrides?: Pick<CodexClientOptions, "config">,
+  overrides?: Pick<CodexClientOptions, "config" | "configOverrides">,
 ) => ResolvedCodexClient | Promise<ResolvedCodexClient>;
 
 // ---------------------------------------------------------------------------

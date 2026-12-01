@@ -102,6 +102,7 @@ import { z } from "zod";
 import { notHeldNote } from "./access-held";
 import {
   CHECKOUT_CLEANUP_TIMEOUT_MS,
+  checkoutGitDirs,
   GIT_TIMEOUT_MS,
   HeldWorkMismatchError,
   WorkspaceRefusedError,
@@ -3240,6 +3241,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
+      // Where the checkout's git lives, for a later talk turn's git dirs.
+      // Written once: a retry or a later round finds it already recorded.
+      if (place.repo !== undefined) {
+        const identity = identityOf(ctx, ctx.sequencer?.state);
+        if ((await readRunRecord(ctx, identity.topic))?.repository !== place.repo.clone) {
+          await fenced(writeRunRecord(ctx, identity, { repository: place.repo.clone }), "the run's repository was recorded");
+        }
+      }
       // FIX-2997: the turn's level is known once the place is; a level the harness doesn't hold gets no run.
       const level = turnAccess(managerState(ctx.sequencer?.state));
       if (level !== undefined && !holds(level)) throw runRefused(ctx, notHeldNote("task", level, harnessLabel));
@@ -3896,6 +3905,17 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     cwd: (ctx) => managerState(ctx.sequencer?.state).workspacePath,
     // The fence's directory is the checkout itself.
     worktree: (ctx) => managerState(ctx.sequencer?.state).workspacePath,
+    // The checkout's git dirs outside it, from the repository the host cut it
+    // from and the branch it named, never from the checkout's own `.git` (the
+    // run writes that).
+    gitDirs: (ctx) => {
+      const place = ctx.sequencer?.state.place as WorkspacePlace | null | undefined;
+      if (place?.repo == null) return [];
+      const dirs = checkoutGitDirs({ repository: place.repo.clone, checkout: place.cwd, branch: place.repo.branch });
+      // A sandboxed run handed none can't commit; say why where an operator looks.
+      if (dirs.length === 0) console.warn(`[harness-manager] ${place.cwd} is not a worktree of ${place.repo.clone} that can be found, so a sandboxed run there can't write its git.`);
+      return dirs;
+    },
     // Which session this attempt continues. `null` on attempt 1, and on every
     // attempt after one whose harness named no session — a resume the vendor
     // refused, above all — so a dead id is not re-sent forever.
