@@ -163,7 +163,9 @@ export function historySummary(options: HistorySummaryOptions) {
           // Only a conversation whose fold step never ran. A turn that waited
           // and resumed keeps its fold's first result, run before the window
           // filled: it answers with the summary there is, and the next fold
-          // records the turns that left meanwhile as lost.
+          // records the turns that left meanwhile as lost. It catches a
+          // conversation that never runs the fold, not one path that skips it.
+          // attempts === 0 covers states stored before foldStepRan, which read it as false.
           if (window?.startRequestId !== undefined && state.attempts === 0 && !state.foldStepRan) {
             throw new Error(
               `historySummary "${name}": turns have left the history window and no fold has run. ` +

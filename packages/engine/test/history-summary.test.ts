@@ -687,7 +687,7 @@ describe("historySummary on the engine", () => {
       return { finished, summaries, answers, state, send, stores };
     }
 
-    it("answers with no summary call when the window has not filled while it waited", async () => {
+    it("answers and pays for no fold on resume when the window has not filled while it waited", async () => {
       const { finished, summaries, answers } = await waitThenResume(2);
 
       expect(finished.error).toBeUndefined();
@@ -710,6 +710,16 @@ describe("historySummary on the engine", () => {
       const state = (await stores.resourceState.get("session", "s", "historySummary"))?.state;
       expect(state).toMatchObject({ gap: true, complete: false });
     });
+  });
+
+  it("still answers without its fold step for a summary stored before the fold step was recorded, once a fold was tried", async () => {
+    const stores = createInMemoryStores();
+    const calls: ModelCall[] = [];
+    // A state stored before `foldStepRan` existed: a fold was tried, the flag is absent.
+    await stores.resourceState.set("session", "s", "historySummary", { summary: "Earlier context", attempts: 1, folds: 1 }, 0);
+    const results = await talk(stores, chatFlow({ window: 4, summarize: foldingSummarize(), withFold: false }), calls, 6);
+
+    expect(results.map((r) => r.error)).toEqual(Array(6).fill(undefined));
   });
 
   it("refuses to run quietly without its fold step once a turn has left the window", async () => {
