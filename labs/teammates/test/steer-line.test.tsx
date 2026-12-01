@@ -2,8 +2,8 @@
 /**
  * A message sent into a running task by its filer or the board shows in the
  * task's dialog as a folded line under who sent it, not as the worker's own
- * words. Orchestration writes such a message as an assistant line named
- * `filer` or `board`, its words led by "Message from …:" for the run; drawn
+ * words. Orchestration writes such a message as an assistant line led by
+ * "Message from …:" for the run, marked with who sent it for a screen; drawn
  * as the worker's prose it read as something the worker said.
  *
  * Why it matters: the dialog is where you read what the worker did. A filer's
@@ -12,6 +12,7 @@
  */
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { showTakenSteers } from "@flow-state-dev/orchestration/internal";
 import { Steps } from "../src/components/Steps";
 import { linesOf, message } from "./lines";
 import { TestProvider } from "./stub-server";
@@ -20,8 +21,13 @@ afterEach(cleanup);
 
 const CORRECTION = "Correction: drop the scroll-to-top margin change from this task. Keep this task's scope to the Delegates section only.";
 
-/** A steer as `showTakenSteers` writes it: an assistant line under the sender's name, its words led by who sent it. */
-const steer = (id: string, from: "filer" | "board", text: string) => ({ ...message(id, "r1", "assistant", text), agentName: from });
+/** A steer as `showTakenSteers` writes it: the line it emits, as a stored message item. */
+async function steer(id: string, from: "filer" | "board", words: string): Promise<object> {
+  let written: object | undefined;
+  const emit = { message: (text: string, options?: object) => (written = { ...message(id, "r1", "assistant", text), ...options }) };
+  await showTakenSteers({ emit } as never, [{ id, message: words, from }]);
+  return written!;
+}
 
 /** The task dialog's transcript for `items`. */
 function dialog(items: object[]): HTMLElement {
@@ -33,10 +39,10 @@ function dialog(items: object[]): HTMLElement {
 }
 
 describe("a message sent into a running task", () => {
-  it("is a folded line naming the filer, its words a click away, with no 'Message from' lead", () => {
+  it("is a folded line naming the filer, its words a click away, with no 'Message from' lead", async () => {
     const view = dialog([
       message("a1", "r1", "assistant", "Locating where to add the Delegates section."),
-      steer("s1", "filer", `Message from the task's filer: ${CORRECTION}`),
+      await steer("s1", "filer", CORRECTION),
       message("a2", "r1", "assistant", "Focusing on the Delegates section only."),
     ]);
     const fold = view.querySelector<HTMLElement>('[data-line="steer"]')!;
@@ -58,8 +64,8 @@ describe("a message sent into a running task", () => {
     ]);
   });
 
-  it("names the board for the board's message", () => {
-    const fold = dialog([steer("s1", "board", "Message from the board: Pause until the review lands.")]).querySelector<HTMLElement>('[data-line="steer"]')!;
+  it("names the board for the board's message", async () => {
+    const fold = dialog([await steer("s1", "board", "Pause until the review lands.")]).querySelector<HTMLElement>('[data-line="steer"]')!;
     expect(fold.dataset.from).toBe("board");
     expect(within(fold).getByRole("button").textContent).toContain("From the board");
     expect(fold.textContent).not.toContain("Message from");

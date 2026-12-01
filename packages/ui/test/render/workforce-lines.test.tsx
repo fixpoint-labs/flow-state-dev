@@ -18,6 +18,7 @@ import {
   FILED_TASK_DATA_TYPE,
   RECEIVED_MESSAGE_DATA_TYPE,
   SENT_MESSAGE_DATA_TYPE,
+  steerLineMetadata,
   TASK_RESULT_DATA_TYPE,
   taskBriefMetadata,
   type FiledTaskValue,
@@ -26,7 +27,7 @@ import {
   type TaskResultValue,
 } from "@flow-state-dev/workforce/browser";
 import { LineContext, type LineContextValue } from "../../registry/components/conversation-lines";
-import { isTaskBrief, steerSenderOf, withBrief, workforceLineRenderers } from "../../registry/components/workforce-lines";
+import { isTaskBrief, withBrief, workforceLineRenderers } from "../../registry/components/workforce-lines";
 
 afterEach(cleanup);
 
@@ -196,15 +197,17 @@ describe("a task's brief", () => {
 });
 
 describe("a message sent into a running task", () => {
-  /** As orchestration's `showTakenSteers` writes a filer's or the board's: an assistant line under the sender's name. */
-  const steer = (id: string, agentName: string, text: string, role = "assistant") =>
-    ({ ...base(id), type: "message", role, agentName, content: [{ type: "output_text", text }] }) as unknown as MessageItem;
+  const message = (id: string, text: string, extra: Record<string, unknown> = {}) =>
+    ({ ...base(id), type: "message", role: "assistant", content: [{ type: "output_text", text }], ...extra }) as unknown as MessageItem;
+  /** As `showTakenSteers` writes a filer's or the board's: the lead for the run, the marker for the screen. */
+  const steer = (id: string, from: "filer" | "board", words: string, lead: string) =>
+    message(id, `${lead}${words}`, { agentName: from, metadata: steerLineMetadata({ from, words }) });
   const Mine = ({ item }: { item: MessageItem }) => <p data-mine>{(item.content[0] as { text: string }).text}</p>;
   const renderers: RendererRegistry = { message: withBrief(Mine) };
 
   // The filer's words are not the worker's: drawn as its prose, nobody sent them.
-  it("folds to one line under who sent it, opening to the words without the run's lead", () => {
-    draw([steer("s1", "filer", "Message from the task's filer: Drop the margin change.\nKeep the Delegates section.")], undefined, renderers);
+  it("folds to one line under who sent it, opening to the words alone", () => {
+    draw([steer("s1", "filer", "Drop the margin change.\nKeep the Delegates section.", "Whatever the run reads: ")], undefined, renderers);
     const fold = document.querySelector<HTMLElement>('[data-line="steer"]')!;
     expect(fold.dataset.from).toBe("filer");
     const toggle = within(fold).getByRole("button");
@@ -212,21 +215,20 @@ describe("a message sent into a running task", () => {
     expect(fold.querySelector("[data-mine]")).toBeNull();
     fireEvent.click(toggle);
     expect(fold.querySelector("[data-mine]")!.textContent).toBe("Drop the margin change.\nKeep the Delegates section.");
+    expect(document.body.textContent).not.toContain("Whatever the run reads");
   });
 
-  // Who sent it is the line's name, never read out of the words; words with no lead stay whole.
-  it("names the sender from the line, and keeps words written without the lead", () => {
-    draw([steer("s1", "board", "Pause until the review lands.")], undefined, renderers);
+  // BP-030: a line stored before the marker reads by what it was written with then.
+  it("draws a line stored before the marker the same way", () => {
+    draw([message("s1", "Message from the board: Pause until the review lands.", { agentName: "board" })], undefined, renderers);
     const fold = document.querySelector<HTMLElement>('[data-line="steer"]')!;
     expect(within(fold).getByRole("button").textContent).toBe("From the boardPause until the review lands.");
   });
 
-  it("leaves a user's steer, and any other worker's line, as the app draws them", () => {
-    expect(steerSenderOf(steer("u1", "filer", "Keep it small.", "user"))).toBeUndefined();
-    expect(steerSenderOf(steer("w1", "ada", "Done."))).toBeUndefined();
-    expect(steerSenderOf({ type: "message", role: "assistant", agentName: "constructor" })).toBeUndefined();
-    draw([steer("w1", "ada", "Message from the board: not a steer.")], undefined, renderers);
+  // A worker's name is a display name: one called `board` is still the worker talking.
+  it("leaves a worker's own line as the app draws it, whatever its name", () => {
+    draw([message("w1", "Reviewed the plan.", { agentName: "board" }), message("w2", "Done.", { agentName: "ada" })], undefined, renderers);
     expect(document.querySelector('[data-line="steer"]')).toBeNull();
-    expect(document.querySelector("[data-mine]")!.textContent).toBe("Message from the board: not a steer.");
+    expect([...document.querySelectorAll("[data-mine]")].map((p) => p.textContent)).toEqual(["Reviewed the plan.", "Done."]);
   });
 });

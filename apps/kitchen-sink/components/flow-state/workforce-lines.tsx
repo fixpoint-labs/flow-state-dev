@@ -47,6 +47,7 @@ import {
   RECEIVED_MESSAGE_DATA_TYPE,
   SENT_MESSAGE_DATA_TYPE,
   sentTargetLabel,
+  steerLineOf,
   TASK_RESULT_DATA_TYPE,
   taskBriefOf,
   type FiledTaskValue,
@@ -228,30 +229,6 @@ export function isTaskBrief(item: { type: string; metadata?: Readonly<Record<str
   return item.type === "message" && taskBriefOf(item) !== undefined;
 }
 
-/**
- * Who sent a message into a running task, by the line's `agentName`: the
- * task's filer or the board; nothing for any other line. Orchestration's
- * `showTakenSteers` writes theirs as an assistant line under that name, its
- * words led by *Message from the task's filer:* for the run to read. A
- * user's steer is a `user` line with their words alone, and stays theirs.
- */
-export function steerSenderOf(item: { type: string; role?: string; agentName?: string }): string | undefined {
-  if (item.type !== "message" || item.role === "user") return undefined;
-  return item.agentName === "filer" ? "the task's filer" : item.agentName === "board" ? "the board" : undefined;
-}
-
-/** A steer without the lead that names its sender for the run: the line says who sent it. Text written without one is kept whole. */
-function withoutLead(item: MessageItem, sender: string): MessageItem {
-  const lead = `Message from ${sender}: `;
-  let led = false;
-  const content = item.content.map((part) => {
-    if (led || !("text" in part) || typeof part.text !== "string") return part;
-    led = true;
-    return part.text.startsWith(lead) ? { ...part, text: part.text.slice(lead.length) } : part;
-  });
-  return { ...item, content } as MessageItem;
-}
-
 type MessageRenderer = ComponentType<{ item: MessageItem; line?: ItemLine }>;
 
 /** One folded line over `Message`'s drawing of `item`: what the fold says, then the message once opened. */
@@ -270,24 +247,25 @@ function Fold({ kind, item, line, Message, children, ...data }: { kind: string; 
 }
 
 /**
- * A `message` renderer that folds a task's brief to one *Task brief* line,
- * and a message the task's filer or the board sent into the task to one line
- * under who sent it ({@link steerSenderOf}), each opening to the message as
- * `Message` draws it; every other message is `Message`'s. Call it once, at
- * module level, beside the registry.
+ * A `message` renderer that folds the lines a session was handed rather than
+ * written: a task's brief to one *Task brief* line, and a message the task's
+ * filer or the board sent into the running task (`steerLineOf`) to one line
+ * under who sent it, each opening to the message as `Message` draws it. Every
+ * other message is `Message`'s. Call it once, at module level, beside the
+ * registry.
  */
 export function withBrief(Message: MessageRenderer): MessageRenderer {
   return function MessageOrBrief({ item, line }) {
-    const sender = steerSenderOf(item);
-    if (sender !== undefined) {
-      const said = withoutLead(item, sender);
-      const first = said.content.map((part) => ("text" in part && typeof part.text === "string" ? part.text : "")).join("").split("\n").find((l) => l.trim() !== "") ?? "";
+    const steer = steerLineOf(item);
+    if (steer !== undefined) {
+      // Drawn as the sender's words alone: the lead that names them for the run is the line's label here.
+      const words = { ...item, content: [{ type: "output_text", text: steer.words }] } as MessageItem;
       return (
-        <Fold kind="steer" item={said} line={line} Message={Message} data-from={item.agentName ?? ""}>
+        <Fold kind="steer" item={words} line={line} Message={Message} data-from={steer.from}>
           <MessageSquareIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="shrink-0 font-medium text-foreground">From {sender}</span>
+          <span className="shrink-0 font-medium text-foreground">From {steer.from === "filer" ? "the task's filer" : "the board"}</span>
           <span className="min-w-0 truncate group-data-[state=open]/fold:hidden" data-part="preview">
-            {first}
+            {steer.words.split("\n").find((l) => l.trim() !== "") ?? ""}
           </span>
         </Fold>
       );

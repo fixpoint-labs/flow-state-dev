@@ -15,6 +15,7 @@ import {
 } from "../tasks";
 import { readCommittedTask } from "../tasks/collection/read-committed";
 import { shownSteer, steersTakenIn, untakenSteers, type ShownSteer } from "../tasks/steers";
+import { steerLineLead, steerLineMetadata } from "./steer-line";
 
 export type { ShownSteer };
 
@@ -54,10 +55,8 @@ export function renderSteers(steers: readonly ShownSteer[], lead: string): strin
  * Show steers a request just took as lines in its session, each from its
  * sender. A person's (sent from a screen, or a review's request for
  * changes) is a `user` line with their words alone, as if typed there;
- * the filer's or the board's says who sent it, under the name `filer` or
- * `board`. A screen draws those by that name and drops the *Message from …:*
- * lead (the UI registry's `workforce-lines`, `steerSenderOf`), so keep the
- * lead's words in step with it. A line typed in the
+ * the filer's or the board's says who sent it, and carries the steer-line
+ * marker (`steerLineMetadata`) a screen draws it under that sender by. A line typed in the
  * session (`line:` keyed) is there already, as the person's own, and so is a
  * delivered message's (`"service"`), as its sender's. Call it once
  * per take, with only the steers that take newly took.
@@ -83,8 +82,7 @@ export async function showTakenSteers(
       else ctx.emit.message(steer.message, { agentName });
       continue;
     }
-    const sender = steer.from === "filer" ? "the task's filer" : "the board";
-    ctx.emit.message(`Message from ${sender}: ${steer.message}`, { agentName: steer.from });
+    ctx.emit.message(`${steerLineLead(steer.from)}${steer.message}`, { agentName: steer.from, metadata: steerLineMetadata({ from: steer.from, words: steer.message }) });
   }
 }
 
