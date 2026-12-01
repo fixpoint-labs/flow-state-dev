@@ -185,6 +185,7 @@ import { shouldPersistScopeChange, wrapStateOpsWithEmit } from "./scope-emit";
 import {
   AttachmentUnavailableError,
   copyAttachments,
+  storeAttachments,
   discardAttachments,
   resolveAttachment,
   sessionBlobOwner,
@@ -3211,6 +3212,8 @@ export async function createExecutionContext<
               send: `keep:${requestId}:${(keptSends += 1)}`,
               read: (file) => readOnce(blobs, file)
             }),
+          // New files a block made, owned and read exactly as the copies above.
+          store: (files) => storeAttachments(blobs, files, { owner: userOwner, send: `keep:${requestId}:${(keptSends += 1)}`, uploader: runUser }),
           // Only what this flow kept for this user: a reference to anything else is left alone.
           discard: (files) => discardAttachments(blobs, files, { owner: userOwner, user: runUser })
         };

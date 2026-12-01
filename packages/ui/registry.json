@@ -451,6 +451,20 @@
       "categories": ["ai", "framework"]
     },
     {
+      "name": "run-screenshots",
+      "title": "Run Screenshots",
+      "type": "registry:component",
+      "description": "A coding run's screenshots, before and after: each screen the run changed as two images side by side, each opening full size, the changed ones first. RunScreenshots draws them all, or the first changed ones with \"+N more\" for a feed card, and a muted \"No screenshots: <why>\" line when the capture kept none. Takes harness-manager's reviewDetail screenshots as plain props; images are read through the server's read route.",
+      "dependencies": ["@flow-state-dev/core"],
+      "registryDependencies": ["attachments"],
+      "files": [{
+        "type": "registry:component",
+        "path": "registry/components/run-screenshots.tsx",
+        "target": "components/flow-state/run-screenshots.tsx"
+      }],
+      "categories": ["ai", "framework"]
+    },
+    {
       "name": "chat-assistant",
       "title": "Chat Assistant Renderers",
       "type": "registry:component",

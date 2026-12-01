@@ -565,6 +565,7 @@ describe("a coding run that made changes waits for a person's review", () => {
         // This host doesn't wait on pull requests: Done completes the task.
         awaitsPullRequests: false,
         round: null,
+        screenshots: null,
         files: [{ path: "change-1.txt", added: 1, removed: 0 }],
         fileCount: 1,
         added: 1,

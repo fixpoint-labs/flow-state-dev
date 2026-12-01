@@ -66,6 +66,14 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
     checks: z
       .object({ commands: z.array(z.string()).readonly(), timeoutMs: z.number().int().positive().optional() })
       .optional(),
+    screenshots: z
+      .object({
+        commands: z.array(z.object({ command: z.string(), paths: z.array(z.string()).readonly() }).strict()).readonly().optional(),
+        timeoutMs: z.number().int().positive().optional(),
+        env: z.record(z.string(), z.string()).optional(),
+      })
+      .strict()
+      .optional(),
     project: z.boolean().optional(),
     idleTimeoutMs: z.number().int().positive().optional(),
     // `0` turns the cap off.

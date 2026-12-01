@@ -19,8 +19,13 @@
  * );
  * ```
  *
- * `harnessSessionFlow`'s `verify` takes the same options and records the
- * results on the turn, without failing it.
+ * With `screenshots`, a done run whose changed files match a command's paths
+ * is then photographed before and after by the project's own command
+ * (`./screenshots`): evidence on the verdict and the review's data, never a
+ * reason the run is not done.
+ *
+ * `harnessSessionFlow`'s `verify` takes the same options, but `screenshots`,
+ * and records the results on the turn, without failing it.
  */
 import {
   checkoutCommandPassed,
@@ -28,6 +33,7 @@ import {
   type CheckoutCommandResult,
 } from "@flow-state-dev/workspace";
 import { z } from "zod";
+import { assertScreenshotOptions, captureScreenshots, type ScreenshotOptions } from "./screenshots";
 import { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";
 import type { CompletionRunContext, ModeDoneVerdict, ModeSpec, PromptRunContext } from "./manager";
 
@@ -163,17 +169,30 @@ export async function runCommandChecks<TContext>(
   });
 }
 
+/** {@link commandCheck}'s options: the checks, and the screenshots a done run's changes are photographed with. */
+export interface CommandCheckModeOptions extends CommandCheckOptions {
+  /**
+   * After the commands pass, photograph the screens a run's changes touch,
+   * before (at its base) and after (at its head), with the project's own
+   * command. Only when a changed file matches a command's `paths`. Its own
+   * `timeoutMs` is added to the check's bound. Absent: no capture.
+   */
+  screenshots?: ScreenshotOptions;
+}
+
 /**
  * The mode, done only when its own check and then `options.commands` pass.
  *
- * Sets the mode's `doneWhen.timeoutMs` to its own bound plus `timeoutMs`, so the
- * manager waits long enough. Pass the same number to
- * `harnessDrainBudgetMs({ doneTimeoutMs })` so a shutdown waits for it too.
+ * Sets the mode's `doneWhen.timeoutMs` to its own bound plus `timeoutMs` (plus
+ * `screenshots.timeoutMs`), so the manager waits long enough. Pass the same
+ * number to `harnessDrainBudgetMs({ doneTimeoutMs })` so a shutdown waits for
+ * it too.
  *
  * @throws At construction, on a `timeoutMs` that isn't a positive whole number.
  */
-export function commandCheck(mode: ModeSpec, options: CommandCheckOptions): ModeSpec {
+export function commandCheck(mode: ModeSpec, options: CommandCheckModeOptions): ModeSpec {
   assertCommandCheckOptions(options as CommandCheckOptions<unknown>, "commandCheck");
+  if (options.screenshots !== undefined) assertScreenshotOptions(options.screenshots as ScreenshotOptions<unknown>, "commandCheck");
   const own = mode.doneWhen.timeoutMs ?? NETWORK_CALL_TIMEOUT_MS;
   return {
     ...mode,
@@ -191,7 +210,7 @@ export function commandCheck(mode: ModeSpec, options: CommandCheckOptions): Mode
       : {}),
     doneWhen: {
       ...mode.doneWhen,
-      timeoutMs: own + options.timeoutMs,
+      timeoutMs: own + options.timeoutMs + (options.screenshots?.timeoutMs ?? 0),
       check: async (run: CompletionRunContext): Promise<ModeDoneVerdict> => {
         const before = readVerdict(await mode.doneWhen.check(run));
         if (!before.done) return before;
@@ -202,9 +221,10 @@ export function commandCheck(mode: ModeSpec, options: CommandCheckOptions): Mode
         const results = await runCommandChecks(options, run.workspacePath, run, run.signal);
         const checks = [...(before.checks ?? []), ...results];
         const failure = commandChecksFailure(results);
-        return failure === undefined
-          ? { ...before, checks }
-          : { done: false, reason: before.reason === undefined ? failure : `${before.reason}\n\n${failure}`, checks };
+        if (failure !== undefined) return { done: false, reason: before.reason === undefined ? failure : `${before.reason}\n\n${failure}`, checks };
+        // Only once the checks passed, so a run sent back is never photographed.
+        const screenshots = options.screenshots === undefined ? undefined : await captureScreenshots(options.screenshots, run);
+        return { ...before, checks, ...(screenshots === undefined ? {} : { screenshots }) };
       },
     },
   };

@@ -91,12 +91,14 @@
     "@flow-state-dev/scheduled": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
+    "picomatch": "^4.0.2",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@flow-state-dev/engine": "workspace:*",
     "@flow-state-dev/testing": "workspace:*",
     "@types/node": "^22.0.0",
+    "@types/picomatch": "^3.0.1",
     "vitest": "^3.2.4"
   },
   "scripts": {

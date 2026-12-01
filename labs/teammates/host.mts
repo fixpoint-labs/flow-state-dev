@@ -32,6 +32,7 @@ export interface TeammatesOptions {
   harness?: string;
   setup?: WorkspaceSetup;
   checks?: readonly string[];
+  screenshots?: { command: string; paths: readonly string[] };
   scriptedHarnessStepMs?: number;
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
@@ -55,6 +56,18 @@ export const runTimeout = (value: string | undefined) => (value === undefined ||
 export const setupCommand = (value: string | undefined) => setupCommandFrom(value, "TEAMMATES_SETUP");
 /** `TEAMMATES_CHECKS`: `;`-separated commands, each split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
 export const checkCommands = (value: string | undefined) => checkCommandsFrom(value, "TEAMMATES_CHECKS");
+/**
+ * `TEAMMATES_SCREENSHOTS` and `TEAMMATES_SCREENSHOT_PATHS`: the command that photographs the working folder's
+ * screens, and the `,`-separated paths (globs) whose change runs it; `undefined` when the command is blank.
+ * @throws On a shell operator in the command, or a command with no paths.
+ */
+export function screenshotCommand(command: string | undefined, paths: string | undefined) {
+  const [named] = checkCommandsFrom(command, "TEAMMATES_SCREENSHOTS") ?? [];
+  if (named === undefined) return undefined;
+  const globs = (paths ?? "").split(",").map((path) => path.trim()).filter((path) => path !== "");
+  if (globs.length === 0) throw new Error("TEAMMATES_SCREENSHOT_PATHS: name the paths whose change runs TEAMMATES_SCREENSHOTS, such as labs/teammates/src/**.");
+  return { command: named, paths: globs };
+}
 /** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
 export const defaultStore = () => fileURLToPath(new URL("./.fsdev/teammates.sqlite", import.meta.url));
 
@@ -106,6 +119,10 @@ export async function openTeammates(options: TeammatesOptions) {
         defaultHarness: harness,
         review: true,
         checks,
+        // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
+        ...(options.screenshots === undefined
+          ? {}
+          : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
         ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
         branchPrefix: "teammates/",
         logReadiness: true,
@@ -120,7 +137,7 @@ export async function openTeammates(options: TeammatesOptions) {
     flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates }))],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
-    dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks }),
+    dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks, ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots] } }) }),
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: "teammates-lab" }),
     devtool: { userId: options.userId },

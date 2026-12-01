@@ -56,7 +56,8 @@ export type ProjectRefusalReason =
   | "other-project"
   | "invalid-mcp-server"
   | "unknown-mcp-server"
-  | "invalid-check";
+  | "invalid-check"
+  | "invalid-screenshot";
 
 /** A project or workstream write refused on the project's own terms. */
 export class ProjectRefusedError extends Error {

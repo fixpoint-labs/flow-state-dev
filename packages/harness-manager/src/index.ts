@@ -133,9 +133,20 @@ export {
   commandChecksPassed,
   commandChecksSummary,
   type CommandCheckCommands,
+  type CommandCheckModeOptions,
   type CommandCheckOptions,
   type CommandCheckResult,
 } from "./command-check";
+export {
+  FSD_SCREENSHOTS_DIR,
+  MAX_SCREENSHOTS,
+  screenshotCaptureSchema,
+  type Screenshot,
+  type ScreenshotCapture,
+  type ScreenshotCommand,
+  type ScreenshotCommands,
+  type ScreenshotOptions,
+} from "./screenshots";
 
 // ── A line typed in a run's session: a steer, or talk once finished ─────────
 export {

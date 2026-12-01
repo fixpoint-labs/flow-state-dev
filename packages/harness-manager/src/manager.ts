@@ -174,6 +174,7 @@ import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
+import { screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
 import { keepReport } from "./run-report";
@@ -405,6 +406,8 @@ export interface ModeDoneVerdict {
   reason?: string;
   /** The checks the mode ran, in order. */
   checks?: CommandCheckResult[];
+  /** The screenshots `commandCheck` took of a done run, before and after; on the review's `data`. Absent when none were taken. */
+  screenshots?: ScreenshotCapture;
 }
 
 /**
@@ -1245,6 +1248,9 @@ const managerStateSchema = z.object({
       landed: landedSchema.nullable().default(null),
       /** The checks the phase's `isDone` ran (`commandCheck`), for the review's `data`. `null` when it ran none. */
       checks: z.array(commandCheckResultSchema).nullable().default(null),
+      // BP-030: a decision kept before screenshots existed reads as none.
+      /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
+      screenshots: screenshotCaptureSchema.nullable().default(null),
     })
     .nullable()
     .default(null),
@@ -3486,6 +3492,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         judgeInput: HarnessJudgeInput | null = null,
         checks: CommandCheckResult[] | null = null,
         read: RunDiff | null = null,
+        screenshots: ScreenshotCapture | null = null,
       ): Promise<HarnessJudgeInput | null> => {
         const output: ManagerOutput = {
           issue: state.issue!,
@@ -3514,7 +3521,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // The cut this settle read against, on every settle, so a file's patch read later reads as the review's files and the judge's did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
-        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks } });
+        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots } });
         return judgeInput;
       };
       // A run of kept files alone has no branch, so nothing on one to review: a verified none.
@@ -3707,7 +3714,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
           // The judge step runs next on exactly this input: the task says so while it reads.
           if (judgeInput !== null) await notePhase(ctx, "Judge reviewing…");
-          return keep("complete", commits, judgeInput, verdict.checks ?? null, diff);
+          return keep("complete", commits, judgeInput, verdict.checks ?? null, diff, verdict.screenshots ?? null);
         }
       }
 
@@ -4629,6 +4636,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               removed: decision.diff?.verified === true ? decision.diff.removed : null,
               judge: read,
               checks: decision.checks ?? null,
+              // Before and after, references to the user's kept files only, never bytes (BP-042).
+              screenshots: decision.screenshots ?? null,
               lands: lands.filter((land) => (land === "merge" ? mergeOffered() : pullRequestOffered())),
               landFailed: failed,
               // Every try of the last landing, oldest first (FIX-2658).

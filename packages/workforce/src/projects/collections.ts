@@ -132,7 +132,20 @@ export const projectResourceStateSchema = z.object({
    * names none. A row written before the field existed reads as `[]` through
    * this schema; guard with `== null` when reading a stored row raw.
    */
-  checks: z.array(z.string()).default([])
+  checks: z.array(z.string()).default([]),
+  // BP-030.
+  /**
+   * The commands that photograph the project's screens (for example
+   * `[{ command: "pnpm --filter web screenshots", paths: ["web/src/**"] }]`),
+   * each run before and after a coding run that changed a file its `paths`
+   * (globs from the repository's root) match, once the checks pass, on a host
+   * that opts in with `projectScreenshots()`. A command writes one PNG per
+   * screen into the folder `FSD_SCREENSHOTS_DIR` names; it is one program and
+   * its arguments, run with no shell, as a check is. `[]` names none. A project
+   * written before the field existed reads as `[]` through this schema; guard
+   * with `== null` when reading a stored project raw.
+   */
+  screenshots: z.array(z.object({ command: z.string(), paths: z.array(z.string()) })).default([])
 });
 
 /** One stored project. @see projectResourceStateSchema */
@@ -154,7 +167,8 @@ const PROJECT_CLIENT_FIELDS = [
   "members",
   "repository",
   "mcpServers",
-  "checks"
+  "checks",
+  "screenshots"
 ] as const;
 
 /** Shared across flows on purpose; see the module header. */

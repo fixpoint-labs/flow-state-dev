@@ -1785,6 +1785,9 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
+      picomatch:
+        specifier: ^4.0.2
+        version: 4.0.4
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -1798,6 +1801,9 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.13
+      '@types/picomatch':
+        specifier: ^3.0.1
+        version: 3.0.2
       vitest:
         specifier: ^3.2.4
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)

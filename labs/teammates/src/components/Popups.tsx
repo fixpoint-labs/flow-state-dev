@@ -15,6 +15,7 @@ import {
   useTaskWork,
 } from "../app";
 import { harnessName } from "../lib/harness";
+import { imageReader } from "../lib/files";
 import { runPatchReader } from "../lib/run-patch";
 import { settingOf, takesTasks } from "../lib/roster";
 import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
@@ -217,12 +218,13 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   // holds its place, never the hold's prompt, which is for a run whose history holds no review.
   const known = task ?? listed;
   const reviewLoading = known !== undefined && waitsFor(known) === "review" && (task === undefined || !work.loaded);
-  const { client, pollIntervalMs } = useAppClient();
+  const { client, pollIntervalMs, connection } = useAppClient();
   // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
   const routines = useView(routinesView, {}, { client, pollIntervalMs, enabled: task !== undefined && waitsOnPullRequest(task) }).value;
   const follows = useMemo(() => (routines === undefined || task === undefined ? undefined : followsOfTask(routinesOfView(routines), task.id)), [routines, task?.id]);
   // A changed file's diff, read when the review's Files list opens it; one reader per run.
   const loadPatch = useMemo(() => runPatchReader(client, task), [client, task?.id, task?.run?.sessionId, task?.runFlow]);
+  const readImage = useMemo(() => imageReader(connection), [connection]);
   // "Changes so far" open while the run works, kept here so it survives re-renders and opens the review's Files list.
   const [changesOpen, setChangesOpen] = useState(false);
   // The task's own steps; the report shown on top, and each earlier round's, are left for their place (`useTaskWork`).
@@ -460,7 +462,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       ) : task && review ? (
         <>
           <ReviewLead key={hold?.id}>
-            <ReviewBody review={review} onDraft={(request) => setWords(appendRequest(words, request))} filesOpen={changesOpen} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
+            <ReviewBody review={review} onDraft={(request) => setWords(appendRequest(words, request))} filesOpen={changesOpen} readImage={readImage} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
           </ReviewLead>
           <Fold data-run-steps label="How it got there">
             <div className="flex flex-col gap-3">{feed}</div>

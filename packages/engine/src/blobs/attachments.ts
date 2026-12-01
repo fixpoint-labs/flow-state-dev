@@ -9,7 +9,7 @@
  * (`test/blobs/one-resolver.test.ts` holds that).
  */
 import type { FileContent } from "@flow-state-dev/core/items";
-import { normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
+import { ATTACHMENT_LIMITS, normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { isPdfTextBlobId, pdfTextBlobId } from "./pdf-text";
 import { newBlobId, uploadedBy } from "./shared";
@@ -270,6 +270,45 @@ export async function copyAttachments(
         ...(attachment.filename !== undefined ? { filename: attachment.filename } : {}),
         data: toBlobRef(id)
       });
+    }
+    return out;
+  } catch (error) {
+    for (const id of made) await blobs.delete(id).catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * New files holding `files`' bytes, stored for `uploader` and owned by
+ * `owner`, as {@link copyAttachments}' copies are: the bytes a block made
+ * itself (a capture it ran), with no reference to copy from. All or nothing:
+ * a file over the size limit refuses the whole call before anything is
+ * stored, and a store failure deletes the files made before it.
+ *
+ * @returns Their references, in order, under each file's name and type.
+ * @throws When a file is over `ATTACHMENT_LIMITS.maxFileBytes`.
+ */
+export async function storeAttachments(
+  blobs: BlobStore,
+  files: ReadonlyArray<{ bytes: Uint8Array; mediaType: string; filename?: string }>,
+  store: { owner: string; send: string; uploader: BlobUploader }
+): Promise<FileContent[]> {
+  const big = files.find((file) => file.bytes.byteLength > ATTACHMENT_LIMITS.maxFileBytes);
+  if (big !== undefined) {
+    throw new Error(`${big.filename ?? "A file"} is ${big.bytes.byteLength} bytes, over the ${ATTACHMENT_LIMITS.maxFileBytes}-byte limit, so nothing was kept.`);
+  }
+  const made: string[] = [];
+  try {
+    const out: FileContent[] = [];
+    for (const file of files) {
+      const id = newBlobId();
+      const mediaType = normalizeMediaType(file.mediaType);
+      await blobs.put({ id, bytes: file.bytes, mediaType, ...(file.filename !== undefined ? { filename: file.filename } : {}), uploader: store.uploader });
+      made.push(id);
+      const claim = await blobs.claim(id, { uploader: store.uploader, owner: store.owner, send: store.send });
+      if (claim !== "claimed" && claim !== "already-owned") throw new Error(`a new file could not be claimed for its owner (${claim}).`);
+      await blobs.confirm(id, store.owner, store.send);
+      out.push({ type: "file", mediaType, ...(file.filename !== undefined ? { filename: file.filename } : {}), data: toBlobRef(id) });
     }
     return out;
   } catch (error) {
