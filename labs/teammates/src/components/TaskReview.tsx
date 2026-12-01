@@ -627,7 +627,8 @@ export function ReviewFooter({
         }
       />
       <p className="text-xs leading-relaxed text-text-3" data-land-hint>
-        {loading ? null : landHint(primary, review ?? { branch: null, commits: null }, open)}
+        {/* Done waits on the review being on screen: no verdict on work nobody has seen. Say so, so it doesn't look broken. */}
+        {loading ? <span data-review-loading>Loading the review…</span> : landHint(primary, review ?? { branch: null, commits: null }, open)}
         {linked === null ? null : (
           <>
             {" "}

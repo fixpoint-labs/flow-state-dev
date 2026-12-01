@@ -58,7 +58,7 @@ export interface StubData {
   answer?: (posted: Posted) => unknown;
   /** Holds the open task's read (the one naming a `taskId`) until it resolves, as a slow host does. */
   detailWait?: () => Promise<void>;
-  /** Holds a session's history read until it resolves, as a slow host does. Each read's session id is kept in `historyReads`. */
+  /** Holds a session's history read until it resolves, as a slow host does. Each read is kept in `historyReads`. */
   historyWait?: (sessionId: string) => Promise<void>;
 }
 
@@ -140,7 +140,7 @@ export function stubServer(data: StubData = {}) {
   const boardReads: { sessionId: string; taskId?: string }[] = [];
   const refreshes: string[] = [];
   const planReads: string[] = [];
-  const historyReads: string[] = [];
+  const historyReads: { sessionId: string; itemTypes: string | null }[] = [];
   // Every open stream of each session: a popup and a card can follow the same run session, as on a real host.
   const streams = new Map<string, Set<(frame: string) => void>>();
   let requests = 0;
@@ -217,7 +217,7 @@ export function stubServer(data: StubData = {}) {
     }
     if (path.endsWith("/state")) {
       const sessionId = path.split("/").at(-2)!;
-      historyReads.push(sessionId);
+      historyReads.push({ sessionId, itemTypes: parsed.searchParams.get("item_types") });
       await data.historyWait?.(sessionId);
       const items = data.items?.[sessionId] ?? [];
       const offset = Number(parsed.searchParams.get("offset") ?? 0);
@@ -260,7 +260,7 @@ export function stubServer(data: StubData = {}) {
     posts,
     board,
     boardReads,
-    /** Each session history read, by the session it named. */
+    /** Each session history read: the session it named, and the item types it kept (`null`: every type). */
     historyReads,
     /** Each recorded work view read, by the run request it named. */
     planReads,

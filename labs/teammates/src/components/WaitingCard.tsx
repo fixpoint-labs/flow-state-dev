@@ -24,7 +24,7 @@ import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useSessionFeed } from "@flow-state-dev/react";
 import { useAppClient, useTaskActions } from "../app";
 import { REVIEW_HEADLINE } from "../lib/task";
-import { ownItems } from "../lib/task-rounds";
+import { historyRead, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
 import { ReportChanged, ReportCheckList, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
@@ -139,7 +139,17 @@ function NeedsYouReview({
         <p data-hold-headline className="text-base font-medium text-foreground">
           {REVIEW_HEADLINE}
         </p>
-        {review === undefined ? <MarkdownText compact text={prompt} /> : <ReviewAtAGlance review={review} />}
+        {/* Until the run's history is read, "no review" isn't known: a placeholder holds its place, never the hold's prompt. */}
+        {review !== undefined ? (
+          <ReviewAtAGlance review={review} />
+        ) : historyRead(stops) ? (
+          <MarkdownText compact text={prompt} />
+        ) : (
+          <div data-review-loading role="status" aria-label="Loading the review" className="flex flex-col gap-2">
+            <div className="h-3 w-5/6 animate-pulse rounded bg-muted" />
+            <div className="h-3 w-2/3 animate-pulse rounded bg-muted" />
+          </div>
+        )}
       </div>
       {unanswerable !== null ? (
         <p className="text-xs text-muted-foreground">{unanswerable}</p>

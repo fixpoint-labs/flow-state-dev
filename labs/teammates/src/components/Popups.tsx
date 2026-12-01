@@ -201,10 +201,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const anchored = useTaskAnchored(popup.sessionId, popup.taskId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
-  // The conversation's board read: the panel's own watch (same view, same input), so it shares that read. While the popup's
-  // own read is out, its task there names the run session, so the run's history is read alongside rather than after; while that
-  // read has failed and holds nothing, it draws the task, without its answer.
-  const board = useTasks(popup.sessionId);
+  // Until that read holds the task, the conversation's board read: the panel's own watch (same view, same input), so it
+  // shares that read and, once the popup's own read lands, polls nothing more. Its task names the run session, so the run's
+  // history is read alongside the popup's read rather than after; while that read has failed, it draws the task, without its answer.
+  const board = useTasks(detail.value === undefined ? popup.sessionId : undefined);
   const listed = board.value?.find((t) => t.id === popup.taskId);
   const tasks = detail.value ?? (detail.stale ? board.value : undefined);
   const task = tasks?.find((t) => t.id === popup.taskId);

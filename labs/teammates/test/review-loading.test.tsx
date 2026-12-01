@@ -67,20 +67,24 @@ function openReview({ review = true } = {}) {
   return { server, detail, history };
 }
 
-/** Nothing of the hold's prompt, and no "Starting on" line for a run that already finished, in the popup. (The feed's card names the hold in its own words.) */
-function expectNoFlash(popup: HTMLElement) {
-  expect(popup.textContent).not.toContain("Nothing is left to push");
-  expect(popup.textContent).not.toContain("Asked: Remove the DevTool");
-  expect(popup.textContent).not.toMatch(/Starting on/);
+/** Nothing of the hold's prompt, and no "Starting on" line for a run that already finished, in `shown` (the popup, or the feed's card). */
+function expectNoFlash(shown: HTMLElement) {
+  expect(shown.textContent).not.toContain("Nothing is left to push");
+  expect(shown.textContent).not.toContain("Asked: Remove the DevTool");
+  expect(shown.textContent).not.toMatch(/Starting on/);
 }
 
 describe("a task waiting for your review opens on the review's shape, not its raw prompt", () => {
   it("draws a review skeleton while the review loads, reads the run's history beside the task's own read, then shows the review", async () => {
     const { server, detail, history } = openReview();
     const popup = await screen.findByRole("dialog", {}, POPUP_READ);
-    // The conversation's board read already names the run session, so the popup reads its history while the task's own
-    // read is still out. The feed's card follows the same session, so the popup's read is the second.
-    await waitFor(() => expect(server.historyReads.filter((id) => id === "run-1")).toHaveLength(2), POPUP_READ);
+    // The feed's card waits on the same history: a placeholder where its review goes, not the prompt.
+    const card = () => document.querySelector<HTMLElement>("[data-hold-ask]")!;
+    await waitFor(() => expect(card().querySelector("[data-review-loading]")).not.toBeNull(), POPUP_READ);
+    expectNoFlash(card());
+    // The conversation's board read already names the run session, so the popup reads its history (every item type;
+    // the feed's card reads only review stops) while the task's own read is still out.
+    await waitFor(() => expect(server.historyReads).toContainEqual({ sessionId: "run-1", itemTypes: null }), POPUP_READ);
     await within(popup).findByTestId("review-skeleton", {}, POPUP_READ);
     expectNoFlash(popup);
 
@@ -91,6 +95,7 @@ describe("a task waiting for your review opens on the review's shape, not its ra
     expectNoFlash(popup);
     const foot = within(popup).getByRole("region", { name: "Your review" });
     expect((within(foot).getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(foot.textContent).toContain("Loading the review…");
 
     // The history lands: the structured review replaces the skeleton, its branch in the header, and Done answers it.
     history.release();
@@ -100,6 +105,8 @@ describe("a task waiting for your review opens on the review's shape, not its ra
     expect(popup.querySelector("[data-review-branch]")).not.toBeNull();
     expect((within(foot).getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(false);
     expectNoFlash(popup);
+    await waitFor(() => expect(card().querySelector("[data-review-loading]")).toBeNull(), POPUP_READ);
+    expectNoFlash(card());
   }, 20_000);
 
   it("control: a run whose session holds no review folds the hold's prompt once its history is read", async () => {
