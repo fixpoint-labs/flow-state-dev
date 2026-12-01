@@ -44,17 +44,29 @@ export interface Verdict {
   tone: "success" | "warning" | "destructive" | "muted";
 }
 
-/** "3 passed, 1 not done", counting each check line by how it ended; empty when there are none. */
+/** How a check ended, in the words and order its counts are told: a failure first. */
+const CHECK_WORDS: readonly (readonly [ReportCheckState, string])[] = [
+  ["failed", "failed"],
+  ["passed", "passed"],
+  ["pre-existing", "pre-existing"],
+  ["not done", "not done"],
+  ["skipped", "skipped"],
+  ["reported", "reported"],
+];
+
+/**
+ * The check lines counted by how they ended, failure first, as `[state, "2 passed"]`; a state with none is
+ * left out. The popup's verdict and the feed card both tell the checks from it, so they agree.
+ */
+export function checkCounts(lines: readonly Pick<ReportCheckLine, "state">[]): [ReportCheckState, string][] {
+  return CHECK_WORDS.map(([state, words]): [ReportCheckState, number, string] => [state, lines.filter((line) => line.state === state).length, words])
+    .filter(([, n]) => n > 0)
+    .map(([state, n, words]) => [state, `${n} ${words}`]);
+}
+
+/** "Checks: 1 failed, 3 passed."; empty when there are none. */
 function checksSentence(lines: readonly Pick<ReportCheckLine, "state">[]): string {
-  const count = (state: ReportCheckState) => lines.filter((line) => line.state === state).length;
-  const parts = [
-    [count("passed"), "passed"],
-    [count("failed"), "failed"],
-    [count("pre-existing"), "failing before this change too"],
-    [count("not done"), "not done"],
-  ]
-    .filter(([n]) => (n as number) > 0)
-    .map(([n, words]) => `${n} ${words}`);
+  const parts = checkCounts(lines).map(([, part]) => part);
   return parts.length === 0 ? "" : `Checks: ${parts.join(", ")}.`;
 }
 

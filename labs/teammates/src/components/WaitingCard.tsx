@@ -27,8 +27,8 @@ import { REVIEW_HEADLINE } from "../lib/task";
 import { ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { ReportChanged, ReportChecks, reportCheckLines, ReportLead, type ReportCheckLine, type ReportCheckState } from "./flow-state/run-report";
-import { Fold, landHint, reviewChoices } from "./TaskReview";
+import { ReportChanged, ReportChecks, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
+import { checkCounts, CompactReport, Fold, landHint, reviewChoices } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
 const REVIEW_STOPS = ["suspension"];
@@ -150,16 +150,6 @@ function NeedsYouReview({
   );
 }
 
-/** How a check ended, in the order the count line names it: a failure first. */
-const CHECK_COUNTS: readonly [ReportCheckState, string][] = [
-  ["failed", "failed"],
-  ["passed", "passed"],
-  ["pre-existing", "pre-existing"],
-  ["not done", "not done"],
-  ["skipped", "skipped"],
-  ["reported", "reported"],
-];
-
 /**
  * A review as a receipt: the pull request the work is on with its state, the run's summary, What changed
  * (compact, folded past five lines) and the checks as one count line that opens to their lines. Worth
@@ -177,8 +167,8 @@ function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
           <ArrowUpRightIcon aria-hidden className="size-3" />
         </a>
       )}
-      <div data-run-report="compact" className="flex min-w-0 flex-col gap-3 text-base [overflow-wrap:anywhere]">
-        {report === null ? (review.answer ? <MarkdownText compact text={review.answer} /> : null) : null}
+      <div data-review-receipt className="flex min-w-0 flex-col gap-3 text-base [overflow-wrap:anywhere]">
+        {report === null ? <CompactReport report={null} answer={review.answer} /> : null}
         {report?.lead ? <ReportLead text={report.lead} /> : null}
         {report?.changed ? <ReportChanged text={report.changed} density="compact" /> : null}
         <ChecksCount lines={reportCheckLines(report, review.checks)} />
@@ -190,14 +180,13 @@ function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
 /** The checks as one folded line, "Checks: 1 failed · 4 passed", a failure in its colour; open, each check's line. */
 function ChecksCount({ lines }: { lines: readonly ReportCheckLine[] }) {
   if (lines.length === 0) return null;
-  const counts = CHECK_COUNTS.map(([state, words]) => [state, lines.filter((line) => line.state === state).length, words] as const).filter(([, n]) => n > 0);
   const label = (
     <span>
       Checks:{" "}
-      {counts.map(([state, n, words], i) => (
+      {checkCounts(lines).map(([state, part], i) => (
         <Fragment key={state}>
           {i === 0 ? null : " · "}
-          <span {...(state === "failed" ? { "data-checks-failed": true, className: "font-semibold text-destructive" } : {})}>{`${n} ${words}`}</span>
+          <span {...(state === "failed" ? { "data-checks-failed": true, className: "font-semibold text-destructive" } : {})}>{part}</span>
         </Fragment>
       ))}
     </span>

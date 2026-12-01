@@ -146,7 +146,7 @@ describe("a task waiting on you is answered in the conversation", () => {
     leadWith("review", [stop]);
     const asked = await card();
     expect(asked.querySelector("[data-hold-headline]")?.textContent).toBe("Review the run's changes");
-    await waitFor(() => expect(asked.querySelector("[data-run-report]")?.getAttribute("data-run-report")).toBe("compact"), { timeout: 3000 });
+    await waitFor(() => expect(asked.querySelector("[data-review-receipt]")).not.toBeNull(), { timeout: 3000 });
     expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks"]);
     expect(asked.textContent).toContain("The lead can hire a teammate.");
     // The prompt is the Inbox's: none of its joined text is drawn here.
@@ -187,7 +187,7 @@ describe("a task waiting on you is answered in the conversation", () => {
     const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data };
     const server = leadWith("review", [stop], prompt);
     const shown = await card();
-    await waitFor(() => expect(shown.querySelector("[data-run-report]")).not.toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(shown.querySelector("[data-review-receipt]")).not.toBeNull(), { timeout: 3000 });
     const text = shown.textContent ?? "";
     // What the run did, and the pull request with its state.
     expect(text).toContain("An idle task's timer stops.");

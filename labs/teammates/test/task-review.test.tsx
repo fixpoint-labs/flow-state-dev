@@ -60,7 +60,7 @@ describe("the review's body", () => {
     const verdict = screen.getByRole("region", { name: "Verdict" });
     expect(verdict.textContent).toContain("66%");
     expect(verdict.textContent).toContain("Done, but not everything was checked");
-    expect(verdict.textContent).toContain("The answer does what the goal asks, with medium confidence. Checks: 2 passed, 1 failing before this change too, 1 not done.");
+    expect(verdict.textContent).toContain("The answer does what the goal asks, with medium confidence. Checks: 2 passed, 1 pre-existing, 1 not done.");
     expect(screen.getByRole("region", { name: "What changed" }).textContent).toContain("Adds day dividers to the conversation.");
     // The report's own headings aren't drawn again as text.
     expect(screen.getByRole("region", { name: "What changed" }).textContent).not.toContain("## Checks");
