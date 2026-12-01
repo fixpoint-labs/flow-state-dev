@@ -145,8 +145,10 @@ export function WorkersList({
               <TeammatesLogo className="text-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-foreground">Teammates</span>
-                <span className="block truncate text-xs text-text-3">
-                  <span className="font-light">powered by</span> <span className="font-semibold text-text-2">Flow State</span>
+                {/* eslint-disable-next-line fsd/no-hardcoded-text-size -- a decorative tagline, hidden from assistive tech, sized to fit beside the header's buttons. */}
+                <span aria-hidden className="block truncate text-[11px] text-text-3">
+                  {/* eslint-disable-next-line fsd/no-hardcoded-text-size -- part of the same decorative tagline. */}
+                  <span className="text-[10px]">powered by</span> <span className="font-semibold text-text-2">Flow State</span>
                 </span>
               </span>
               <ThemeSwitch />
