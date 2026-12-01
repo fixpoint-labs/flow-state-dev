@@ -31,6 +31,7 @@ import type { WorkerManifest } from "../manifest";
 import { problemsClause, type WorkerInstallation } from "./installation";
 import { WORKERS_RESOURCE } from "./keys";
 import { standardWorkerFlow, workerDisplayName } from "./standard-workers";
+import { appendOnlyNamed, changedLocked, isCopyOf, settingsOfCopy, withoutLocked } from "./copy-settings";
 import { instructionsOf, textOrNull } from "./worker-instructions";
 import { parseWorkerResourceState, workerResourceStateSchema, type WorkerResourceState } from "./worker-row";
 
@@ -227,9 +228,10 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
 /**
  * A standard worker's configuration as a row of the caller's own, copied (D3).
  * Its file's `name:` becomes the row's name only for the copy under the same
- * id (`keepName`); a fork under a new id starts with none.
+ * id (`asCopy`); a fork under a new id starts with none. The edit drops what a
+ * copy never stores (`COPY_FIELDS`) before it writes.
  */
-function rowFromStandard(manifest: WorkerManifest, keepName = false): WorkerResourceState {
+function rowFromStandard(manifest: WorkerManifest, asCopy = false): WorkerResourceState {
   const settings: Record<string, unknown> = { ...manifest.declared };
   delete settings.flow;
   delete settings.description;
@@ -237,7 +239,7 @@ function rowFromStandard(manifest: WorkerManifest, keepName = false): WorkerReso
   const description = manifest.declared.description;
   return workerResourceStateSchema.parse({
     flow: standardWorkerFlow(manifest, AGENT_FLOW),
-    name: keepName ? workerDisplayName(manifest) : null,
+    name: asCopy ? workerDisplayName(manifest) : null,
     description: typeof description === "string" ? description : null,
     instructions: textOrNull(manifest.body),
     teamInstructions: textOrNull(manifest.teamInstructions),
@@ -319,7 +321,9 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
               // An edited standard worker's copy holds only the additions: the fork takes the file's core and team text too.
               const { instructions, additionalInstructions } = instructionsOf(stored, file);
               const teamInstructions = file === undefined ? stored.teamInstructions : textOrNull(file.teamInstructions);
-              return { ...stored, instructions, additionalInstructions, teamInstructions, forkedFrom: input.from, name: null };
+              // Its grants too, as the file has them now: the copy holds none of its own.
+              const settings = settingsOfCopy(stored, isCopyOf(input.from, stored) ? file : undefined);
+              return { ...stored, instructions, additionalInstructions, teamInstructions, settings, forkedFrom: input.from, name: null };
             })();
       check(input.id, row);
       await write(workers, input.id, row);
@@ -338,12 +342,21 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       const file = installation.standardWorker(input.id);
       const stored = file === undefined ? undefined : await workers.getOptional(input.id);
       const copying = file !== undefined && stored === undefined;
-      if (file !== undefined && input.instructions !== undefined) {
+      if (file !== undefined && appendOnlyNamed(input).length > 0) {
         throw new Error(
           `"${input.id}" is a standard worker: its core instructions can't be replaced. Add to them with additionalInstructions instead. Nothing was written.`
         );
       }
       const current = copying ? { ...rowFromStandard(file, true), forkedFrom: input.id } : await readOwn(workers, input.id);
+      // A copy reads what it may call from its file on each turn (`COPY_FIELDS`): an edit can't change it.
+      // A worker of the user's own that a later standard worker shares an id with isn't a copy, and keeps its own.
+      const copy = file !== undefined && isCopyOf(input.id, current);
+      const changed = copy ? [...new Set([...changedLocked(input.settings, file), ...changedLocked(input.settingsPatch, file)])] : [];
+      if (changed.length > 0) {
+        throw new Error(
+          `"${input.id}" is a standard worker: its ${changed.join(" and ")} come from its file. Fork it to change what it may call. Nothing was written.`
+        );
+      }
       // The file's worker as it stands, before the edit: a flow kept for standard
       // workers stays read-only even when the edit names another flow.
       if (copying) check(input.id, current);
@@ -377,9 +390,10 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       refuseUnsafe(input.id, input, input.settingsPatch?.model ?? input.settings?.model, checks);
       // A setting stored before its flow retired it goes with this write. A worker of the user's own
-      // takes what its flow writes on a save; a standard worker's copy keeps what its file says.
+      // takes what its flow writes on a save; a standard worker's copy keeps what its file says, and
+      // drops grants it stored before they were read from its file (BP-030).
       const kept = withoutRetired(edited.flow, edited.settings);
-      const settings = file === undefined ? savedSettings(installation, input.id, edited.flow, kept, checks) : kept;
+      const settings = file === undefined ? savedSettings(installation, input.id, edited.flow, kept, checks) : copy ? withoutLocked(kept) : kept;
       const next: WorkerResourceState = { ...edited, settings: settings ?? {} };
       check(input.id, next);
       await workers.create(input.id, next as unknown as JsonObject, {

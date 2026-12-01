@@ -84,6 +84,7 @@ import {
 } from "../projects/workstream-collections";
 import { parseProjectRef, parseWorkstreamRef } from "../projects/workstream-ref";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
+import { isCopyOf, settingsOfCopy } from "./copy-settings";
 import { composedInstructions, instructionsOf } from "./worker-instructions";
 import { defineWorkerCollection, parseWorkerResourceState, type WorkerResourceState } from "./worker-row";
 import { grantedAccessOf, markVerifiedWorker, type GrantedAccess } from "./verified-worker";
@@ -397,11 +398,13 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
 // BP-030.
 /**
  * The settings a row hands its flow: its own settings, keyed as a `WORKER.md`
- * frontmatter. A setting its flow retired is left out, so a worker stored
- * before it was retired still runs.
+ * frontmatter. When the row is the user's copy of the standard worker `file`,
+ * the file's locked fields (`COPY_FIELDS`: its grants) replace whatever the
+ * row stores (`settingsOfCopy`). A setting its flow retired is left out, so a
+ * worker stored before it was retired still runs.
  */
-function declaredOf(row: WorkerResourceState, retired: readonly string[]): Record<string, unknown> {
-  const declared: Record<string, unknown> = { ...row.settings, flow: row.flow };
+function declaredOf(row: WorkerResourceState, retired: readonly string[], file?: WorkerManifest): Record<string, unknown> {
+  const declared: Record<string, unknown> = { ...settingsOfCopy(row, file), flow: row.flow };
   for (const key of retired) delete declared[key];
   delete declared.description;
   return declared;
@@ -500,6 +503,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     boundAgent ??= defineAgentWorkerFlow({ installation });
     return { [AGENT_FLOW]: boundAgent as never, ...given };
   };
+  /** The standard worker `stored` is the user's copy of, under `id`, or `undefined` for a worker of their own. */
+  const copiedFile = (id: string, stored: WorkerResourceState): WorkerManifest | undefined =>
+    isCopyOf(id, stored) ? standard.get(id) : undefined;
   // FIX-2894.
   /**
    * What a task's input is checked against, for this installation: each
@@ -511,7 +517,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     declarationOf: (flow) => (Object.hasOwn(workerFlows(), flow) ? declarationOfFlow(workerFlows()[flow]!.flow) : undefined),
     workerOf: async (ctx, id) => {
       const found = lookupWorker(id, (await workerCollection(ctx as WorkerTurnContext, "taskInputSchema").getOptional(id))?.state);
-      if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow)) };
+      if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow), copiedFile(id, found.row)) };
       if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared };
       return undefined;
     }
@@ -614,7 +620,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   ): { ok: true; manifest: WorkerManifest } | { ok: false; problems: string[] } => {
     // The user's copy of a standard worker keeps its file's reach: its own
     // skills by name, where two workers' skills share one, and its packages.
-    const file = row.forkedFrom === id ? standard.get(id) : undefined;
+    const file = copiedFile(id, row);
     const ownSkills = new Map((file?.skills ?? []).map((skill) => [skill.name, skill]));
     const skillOf = (name: string) => ownSkills.get(name) ?? skillCatalog.get(name);
     const teamInstructions = file === undefined ? row.teamInstructions : (file.teamInstructions ?? null);
@@ -635,7 +641,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       ok: true,
       manifest: {
         id,
-        declared: declaredOf(row, retiredOf(row.flow)),
+        declared: declaredOf(row, retiredOf(row.flow), file),
         // A standard worker's copy runs on its file's core instructions and
         // team text, with the user's additions after them.
         body: composedInstructions(instructionsOf(row, file)) ?? "",

@@ -35,6 +35,7 @@ import { taskActionName } from "@flow-state-dev/orchestration/inbox";
 import { CONVERSATION_BOARD_COLLECTION } from "../src/lib/boards";
 import { selectHarness, readyHarness } from "../teams/devteam/harness.mts";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../teams/devteam/host.mts";
+import { approveHires } from "./helpers/approve-hires";
 import { harnessStub, type HarnessStub, type HarnessStubOptions, type StubRun } from "@flow-state-dev/harness-manager";
 import { commitAll, createBareRemote } from "../teams/devteam/scratch-repo.mts";
 
@@ -119,7 +120,7 @@ async function conversation(lab: Lab): Promise<string> {
 
 async function act(lab: Lab, sessionId: string, actionName: string, input: unknown, flow = "coordinator") {
   const runtime = await lab.state.getRuntime();
-  return (await runAction({
+  const result = (await runAction({
     orgId: LAB_ORG_ID,
     flow: runtime.registry.get(flow) as FlowInstance,
     actionName,
@@ -128,7 +129,10 @@ async function act(lab: Lab, sessionId: string, actionName: string, input: unkno
     sessionId,
     stores: runtime.stores,
     runtimeConfig: runtime.runtimeConfig,
-  } as never)) as { output?: any; error?: unknown };
+  } as never)) as { output?: any; error?: unknown; requestId?: string };
+  // The user says yes to each hire the turn asks for; what the test follows is what the hire leads to.
+  await approveHires(lab, result.requestId);
+  return result;
 }
 
 /** Poll `read` until `done` holds of it, or fail naming `what`. */

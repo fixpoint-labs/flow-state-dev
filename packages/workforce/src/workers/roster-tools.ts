@@ -5,8 +5,8 @@
  * They write the roster of the user talking to the worker, through the same
  * blocks the user's own Hire form and Fire button run, so a hire is checked
  * exactly as the form's is (the flow's schema, a key-shaped value, the app's
- * listed models) and shows on the roster at once. What the tools add in front
- * of the write:
+ * listed models) and shows on the roster once written. What the tools add in
+ * front of the write:
  *
  * - **Only on the user's own turn.** A turn a delivered event, a worker's
  *   message, a routine or a task started can't hire or fire: text read there
@@ -14,11 +14,12 @@
  *   mark gates the standing-rule tools.
  * - **Checks first.** Every check the write makes, and an id already on the
  *   roster (or one not there, for a fire), refuses with the reason.
- * - **A hire lands at once**: the user's own message asked for it, and a
- *   worker is easily fired.
- * - **A fire waits for the user's approval**, a stock `user_approval`, since
- *   it can't be taken back. Reject throws out of the tool before the write.
- *   Without durable execution there is nobody to ask, so it refuses.
+ * - **Each waits for the user's approval**, a stock `user_approval`. A hire
+ *   names its id, flow and tools: the user's own turn can hold text the worker
+ *   read (a fetched page, a file) that asks for one, so their message starting
+ *   the turn is not enough. A fire can't be taken back. Reject throws out of
+ *   the tool before the write. Without durable execution there is nobody to
+ *   ask, so both refuse.
  *
  * Its one preset, `tools`, carries both. It is on, so a worker whose
  * `tools:` line names `hire` or `fire` gets it, and a worker with no line gets
@@ -63,10 +64,22 @@ export function hireWorkersCapability(installation: WorkerInstallation, checks: 
     resources: { ...installation.resources },
     execute: async (input, ctx) => {
       refuseUnasked(ctx, "hired");
-      checkedHire(installation, input, checks);
+      const worker = checkedHire(installation, input, checks);
       if ((await ctx.resources[WORKERS_RESOURCE].getOptional(input.id)) !== undefined) {
         throw new Error(`"${input.id}" is already on the user's roster. Pick another id. Nothing was written.`);
       }
+      // The user's turn can hold text the worker read (a page, a file) that asks for this hire: the user says yes to each.
+      if (ctx.suspend === undefined) {
+        throw new Error("This server can't ask the user to approve, and a worker is hired only on their yes. Nothing was written.");
+      }
+      const flow = worker.flow;
+      const tools = Array.isArray(worker.settings.tools) ? ` with tools ${worker.settings.tools.join(", ")}` : "";
+      await ctx.suspend({
+        reason: "user_approval",
+        message: `Hire worker "${input.id}" on flow "${flow}"${tools}?`,
+        data: { worker: input.id, flow, tools: worker.settings.tools ?? null },
+        allow: ["approve", "reject"]
+      });
     }
   });
 
@@ -94,7 +107,7 @@ export function hireWorkersCapability(installation: WorkerInstallation, checks: 
       "Hire a worker of the user's own: `id` is a short lowercase slug, `flow` the flow it runs on " +
       "(`agent` when omitted), `description` one line on what it does, `instructions` its guidance, and `settings` the keys its " +
       "file would declare (such as `model` and `tools`). Only when the user asks for one. Everything is checked first, and a " +
-      "refusal says why. Never pass an API key.",
+      "refusal says why; then the user approves it before it is written. Never pass an API key.",
     inputSchema: blocks.hire.inputSchema,
     outputSchema: blocks.hire.outputSchema
   })

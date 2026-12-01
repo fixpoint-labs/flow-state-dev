@@ -31,6 +31,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { LIST_TASKS_ACTION } from "../src/lib/conversation-tasks";
 import { connect } from "../src/lib/connection";
 import { LAB_ORG_ID, LAB_USER_ID, LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
+import { approveHires } from "./helpers/approve-hires";
 import { createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
 import { readyHarness } from "../teams/devteam/harness.mts";
@@ -117,7 +118,7 @@ async function open(model: ModelResolver, stubs: Record<string, HarnessStub>, de
 
 async function act(lab: Lab, sessionId: string, actionName: string, input: unknown) {
   const runtime = await lab.state.getRuntime();
-  return (await runAction({
+  const result = (await runAction({
     orgId: LAB_ORG_ID,
     flow: runtime.registry.get("coordinator") as FlowInstance,
     actionName,
@@ -126,7 +127,10 @@ async function act(lab: Lab, sessionId: string, actionName: string, input: unkno
     sessionId,
     stores: runtime.stores,
     runtimeConfig: runtime.runtimeConfig,
-  } as never)) as { output?: any; error?: unknown };
+  } as never)) as { output?: any; error?: unknown; requestId?: string };
+  // The user says yes to each hire the turn asks for; what the test follows is what the hire leads to.
+  await approveHires(lab, result.requestId);
+  return result;
 }
 
 /** A conversation with the Shift Coordinator, opened as the app opens one. */

@@ -43,10 +43,29 @@ export function instructionsOf(worker: WorkerResourceState | undefined, file: Wo
     return { instructions: textOrNull(worker?.instructions), additionalInstructions: textOrNull(worker?.additionalInstructions), fixed: false };
   }
   const core = textOrNull(file.body);
-  const saved = textOrNull(worker?.additionalInstructions);
-  const legacy = textOrNull(worker?.instructions);
-  const carried = saved === null && legacy !== null && legacy.trim() !== (core ?? "").trim() ? legacy : null;
+  const own = (text: string | null): string | null => (text === null || isFileSnapshot(text, core) ? null : text);
+  const saved = own(textOrNull(worker?.additionalInstructions));
+  const carried = saved === null ? own(textOrNull(worker?.instructions)) : null;
   return { instructions: core, additionalInstructions: saved ?? carried, fixed: true };
+}
+
+// BP-030.
+/**
+ * Whether `text`, stored on a copy, is its file's text rather than the
+ * user's: the file's text as it is now, or a version of it from before the
+ * file changed. An older copy stored the file's whole text, and an edit could
+ * move it to the additions, where the turn would read it after the core a
+ * second time. An older version has the file's first paragraph as its own
+ * first paragraph and runs at least half the file's length. Text of the
+ * user's own that only opens with the same words stays theirs.
+ */
+function isFileSnapshot(text: string, core: string | null): boolean {
+  if (core === null) return false;
+  const stored = text.trim();
+  const now = core.trim();
+  if (stored === now) return true;
+  const firstParagraph = (value: string) => value.split(/\n\s*\n/)[0]!.trim();
+  return firstParagraph(stored) === firstParagraph(now) && stored.length * 2 >= now.length;
 }
 
 /** The instructions a turn reads: the core ones, then the additional ones under their heading. */

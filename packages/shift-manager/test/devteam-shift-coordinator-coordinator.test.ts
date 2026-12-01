@@ -40,6 +40,7 @@ import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { selectHarness } from "../teams/devteam/harness.mts";
 import { PHASE } from "../teams/devteam/phase.mts";
 import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../teams/devteam/host.mts";
+import { approveHires } from "./helpers/approve-hires";
 import { EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
 
 /** A project the EM names on the coder's task: the coder's flow refuses a task filed with none (FIX-2333). */
@@ -165,7 +166,7 @@ async function conversation(lab: Lab): Promise<string> {
 
 async function act(lab: Lab, sessionId: string, actionName: string, input: unknown, flow = "coordinator") {
   const runtime = await lab.state.getRuntime();
-  return (await runAction({
+  const result = (await runAction({
     orgId: LAB_ORG_ID,
     flow: runtime.registry.get(flow) as FlowInstance,
     actionName,
@@ -174,7 +175,10 @@ async function act(lab: Lab, sessionId: string, actionName: string, input: unkno
     sessionId,
     stores: runtime.stores,
     runtimeConfig: runtime.runtimeConfig,
-  } as never)) as { output?: any; error?: unknown };
+  } as never)) as { output?: any; error?: unknown; requestId?: string };
+  // The user says yes to each hire the turn asks for; what the test follows is what the hire leads to.
+  await approveHires(lab, result.requestId);
+  return result;
 }
 
 /** The conversation's items, once nothing in the Lab is still running. */

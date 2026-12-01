@@ -16,6 +16,7 @@ import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import type { BlockDefinition, ProjectedResourceCollectionRef, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "./installation";
+import { isCopyOf, withFileLocked } from "./copy-settings";
 import { STANDARD_WORKERS_RESOURCE, WORKERS_RESOURCE } from "./keys";
 
 /** One worker on a user's roster, as the roster view answers it. */
@@ -114,7 +115,9 @@ export async function readRosterEntries(
     const copy = copies.get(file.id);
     if (copy === undefined) return file;
     copies.delete(file.id);
-    return { ...copy, standard: true, teamName: file.teamName, forkedFrom: null, edited: true };
+    // What it may call is its file's, as a turn reads it (`COPY_FIELDS`), not what the copy stored.
+    const settings = isCopyOf(file.id, copy) ? withFileLocked(copy.settings, file.settings) : copy.settings;
+    return { ...copy, settings, standard: true, teamName: file.teamName, forkedFrom: null, edited: true };
   });
   return [...ownEntries.filter((entry) => copies.has(entry.id)), ...standardEntries];
 }
