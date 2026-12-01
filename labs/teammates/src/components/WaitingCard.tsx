@@ -1,6 +1,8 @@
 /**
  * What a task waits on you for, as a card in the conversation: the whole
- * question, Markdown drawn, and a way to answer it there. A question takes a
+ * question, Markdown drawn compact, or for a run's review a headline and the
+ * run's report, compact (read from the run's review stop by harness-manager's
+ * `reviewDetail`, never from the hold's prompt), and a way to answer it there. A question takes a
  * reply. A coding run's review takes your words back as Request changes, and
  * Open review opens the task's popup, where its verdict, checks and ways to
  * land are, to accept it. The card reads the hold the board's task holds (the
@@ -12,9 +14,11 @@
 import { useState, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { useTaskActions } from "../app";
+import { useTaskActions, useTaskWork } from "../app";
+import { REVIEW_HEADLINE } from "../lib/task";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
+import { CompactReport } from "./TaskReview";
 
 /** A button on the card. */
 const BUTTON =
@@ -51,7 +55,7 @@ export function WaitingCard({
   const kind = hold === undefined ? undefined : hold.ask.kind;
   const title = kind === "review" ? `Review: ${task.title}` : `${who} asks`;
   return (
-    <section aria-label="Asks you" data-waiting={answered === undefined ? "open" : "answered"} className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 text-sm shadow-(--shadow-card)">
+    <section aria-label="Asks you" data-waiting={answered === undefined ? "open" : "answered"} className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 text-base shadow-(--shadow-card)">
       {answered !== undefined ? (
         <p className="truncate text-xs text-muted-foreground" title={answered}>
           You answered: {answered}
@@ -64,7 +68,7 @@ export function WaitingCard({
               {title}
             </span>
           </div>
-          <MarkdownText text={hold.ask.prompt} />
+          {kind === "review" ? <NeedsYouReview task={task} prompt={hold.ask.prompt} /> : <MarkdownText compact text={hold.ask.prompt} />}
           {hold.unanswerable !== null ? (
             <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
           ) : kind === "question" || kind === "review" ? (
@@ -80,6 +84,22 @@ export function WaitingCard({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * A review's ask: the headline, then the run's report, compact, from the run's latest review stop. A hold
+ * whose run has no review to read shows its prompt, whole.
+ */
+function NeedsYouReview({ task, prompt }: { task: CodingBoardTask; prompt: string }) {
+  const review = useTaskWork(task).review;
+  return (
+    <div data-hold-ask className="flex flex-col gap-2">
+      <p data-hold-headline className="text-base font-medium text-foreground">
+        {REVIEW_HEADLINE}
+      </p>
+      {review === undefined ? <MarkdownText compact text={prompt} /> : <CompactReport report={review.report} checks={review.checks} answer={review.answer} />}
+    </div>
   );
 }
 

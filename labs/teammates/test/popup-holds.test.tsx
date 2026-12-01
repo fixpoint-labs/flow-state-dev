@@ -60,7 +60,15 @@ function verdictOf(posted: Posted): Record<string, any> | undefined {
 function playRun({ asks = false, review = true, lands = false } = {}) {
   let stops = 0;
   let commits = 0;
-  const said = (id: string, text: string) => ({ id, type: "message", role: "assistant", status: "completed", requestId: "q1", content: [{ type: "output_text", text }] });
+  // What the run said last: its round's answer, which its review stop carries.
+  let last = "";
+  // When each item was written, as the host stamps it: a session's items are ordered by it.
+  let written = 0;
+  const at = () => Date.now() + ++written;
+  const said = (id: string, text: string) => {
+    last = text;
+    return { id, type: "message", role: "assistant", status: "completed", requestId: "q1", itemIndex: 0, ts: at(), content: [{ type: "output_text", text }] };
+  };
   const current = (): CodingBoardTask => server.board[BOARD]![0]!;
   const set = (fields: Partial<CodingBoardTask>) => (server.board[BOARD]![0] = { ...current(), ...fields });
   const complete = (fields: Partial<CodingBoardTask> = {}) => set({ status: "completed", asks: [], completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false }, ...fields });
@@ -68,8 +76,8 @@ function playRun({ asks = false, review = true, lands = false } = {}) {
   const stopForReview = (landFailed: { land: string; message: string } | null = null) => {
     commits += landFailed === null ? 1 : 0;
     const id = `stop-${++stops}`;
-    const data = { branch: BRANCH, commits, subjects: ["docs: fix the README typo"], judge: { verdict: "done", confidence: 0.91, reason: "The typo on line 1 is fixed." }, checks: null, lands: lands ? ["pull-request", "merge"] : [], landFailed };
-    server.push("run-1", { id: `item-${id}`, type: "suspension", suspensionId: id, kind: "review", status: "pending", requestId: "q1", itemIndex: 0, ts: Date.now(), data } as never);
+    const data = { branch: BRANCH, commits, subjects: ["docs: fix the README typo"], judge: { verdict: "done", confidence: 0.91, reason: "The typo on line 1 is fixed." }, checks: null, lands: lands ? ["pull-request", "merge"] : [], landFailed, answer: last };
+    server.push("run-1", { id: `item-${id}`, type: "suspension", suspensionId: id, kind: "review", status: "pending", requestId: "q1", itemIndex: 0, ts: at(), data } as never);
     set({ asks: [hold("review", `${commits} commit${commits === 1 ? "" : "s"} on ${BRANCH}`, { id })] });
   };
   /** The run goes on past its question, or past nothing: it edits, then waits for review or completes, once the popup follows its session. */
@@ -95,7 +103,12 @@ function playRun({ asks = false, review = true, lands = false } = {}) {
         set({ asks: [] });
         if (verdict.verdict === "revise") {
           server.push("run-1", said(`r${stops}`, `Revising: ${verdict.words}`));
-          setTimeout(() => stopForReview(), 50);
+          // Then it edits, says what it did (that round's report), and stops for review again.
+          setTimeout(() => {
+            server.push("run-1", { id: `edit-${stops}`, type: "tool_output", status: "completed", requestId: "q1", itemIndex: 0, ts: at(), toolCall: { name: "edit", arguments: JSON.stringify({ path: "/work/README.md" }) } } as never);
+            server.push("run-1", said(`d${stops}`, "Kept the old wording on line 1."));
+            stopForReview();
+          }, 50);
         } else if (verdict.land === "merge") {
           setTimeout(() => stopForReview({ land: "merge", message: "Merging conflicts in README.md, so it was stopped." }), 50);
         } else if (verdict.land === "pull-request") {
@@ -194,7 +207,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   it("a pending question or review's answer sits below the scrolling feed, the header says so, and your verdict stays in the log", async () => {
     const popup = await playRun({ asks: true }).popup;
     const status = () => popup.querySelector("[data-overlay-status]")?.textContent;
-    const feedOf = () => popup.querySelector('[data-entry="assistant"]')!.parentElement!;
+    // The run's steps: the harness line leads them.
+    const feedOf = () => popup.querySelector('[data-step="harness"]')!.parentElement!;
     const belowFeed = (panel: HTMLElement) => {
       const feed = feedOf();
       expect(feed.contains(panel)).toBe(false);
@@ -202,7 +216,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     };
 
     const asked = await within(popup).findByRole("region", { name: "Waiting on you" }, { timeout: 2000 });
-    await waitFor(() => expect(popup.querySelector('[data-entry="assistant"]')).not.toBeNull());
+    await waitFor(() => expect(popup.querySelector('[data-step="harness"]')).not.toBeNull());
     belowFeed(asked);
     expect(status()).toBe("Waiting on you");
     fireEvent.change(within(asked).getByLabelText("Your answer"), { target: { value: "Only line 1." } });
@@ -231,10 +245,14 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(within(popup).queryByRole("region", { name: "Your review" })).toBeNull());
     expect(decisions()).toEqual(["Asked for changes: Keep the old wording.", "Accepted"]);
-    // The result is the feed's last entry, where the popup opens.
+    // The result is the feed's first entry, above the steps; the first round's report is one line that unfolds to it.
     const result = await within(popup).findByRole("region", { name: "Result" }, { timeout: 2000 });
     expect(feedOf().contains(result)).toBe(true);
-    expect([...feedOf().querySelectorAll("[data-step]")].pop()).toBe(result);
+    expect(feedOf().querySelector(":scope > [data-step]")).toBe(result);
+    const round = within(popup).getByRole("region", { name: "Round 1 report" });
+    expect(round.textContent).not.toContain("The typo is on line 1");
+    fireEvent.click(within(round).getByRole("button", { name: "Round 1 report" }));
+    expect(round.textContent).toContain('The typo is on line 1: "Relay keps".');
   });
 
   it("control: a run with nothing to ask and no review shows no box and no card, and completes on its own", async () => {

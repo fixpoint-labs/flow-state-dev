@@ -10,7 +10,7 @@
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
  * conversation (a popup) the lines draw with no action.
  */
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
 import type { DataItem, FileContent, MessageItem, SuspensionItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -36,6 +36,7 @@ import { MessageFiles } from "./flow-state/message";
 import { MarkdownText } from "./flow-state/message-response";
 import { withBrief, workforceLineRenderers } from "./flow-state/workforce-lines";
 import { TaskCard } from "./TaskCard";
+import { CompactReport } from "./TaskReview";
 import {
   WorkerReplyCollapsibleBody,
   WorkerReplyExpandTrigger,
@@ -78,9 +79,16 @@ function clockTime(ts: number | undefined): string | undefined {
   return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/**
+ * Lines drawn in a popup: a run's or a worker's own work, whose Markdown is drawn compact
+ * (`MarkdownText compact`). A conversation's messages keep their document headings.
+ */
+export const InPopup = createContext(false);
+
 /** What you said, and what the worker said. */
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
+  const compact = useContext(InPopup);
   if (line?.kind === "user") {
     const files = filesOf(item);
     const text = textOf(item);
@@ -105,7 +113,7 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const incomplete = line?.kind === "assistant" && line.incomplete === true;
   return (
     <div className="py-1 text-base leading-[1.65]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
-      <MarkdownText text={textOf(item)} />
+      <MarkdownText compact={compact} text={textOf(item)} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
     </div>
   );
@@ -211,6 +219,8 @@ function ResultReportLine({ item }: { item: DataItem }) {
   const read = useView(codingBoardViewRef(), { sessionId: sessionId ?? "", taskId: taskId ?? "" }, { client, pollIntervalMs, enabled: open && sessionId !== undefined && taskId !== undefined });
   const task = read.value?.find((t) => t.id === taskId);
   const reply = task?.detail?.answer ?? task?.error ?? undefined;
+  // The answer's report when harness-manager read one (the board's `report` on the task named), else the reply as compact Markdown.
+  const report = task?.detail?.answer == null ? null : task.report;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
@@ -241,7 +251,7 @@ function ResultReportLine({ item }: { item: DataItem }) {
         {open ? (
           <div data-part="body" className="px-4 py-3">
             {reply !== undefined ? (
-              <MarkdownText className="text-sm leading-[1.6]" text={reply} />
+              <CompactReport report={report} checks={null} answer={reply} />
             ) : (
               <p className="text-sm text-text-3">{read.value === undefined ? (read.stale ? "This result couldn't be loaded." : "Loading…") : "No result was written."}</p>
             )}

@@ -1,7 +1,7 @@
 import { FlowProvider, type ItemLine } from "@flow-state-dev/react";
 import { lookOf as lookOfRow, type Look } from "../lib/looks";
 import { LineContext } from "./flow-state/conversation-lines";
-import { Line, teammatesRenderers, useLinesNames } from "./lines";
+import { InPopup, Line, teammatesRenderers, useLinesNames } from "./lines";
 
 /** No teammate looks given: each id's own initial and color. */
 const noLook = (id: string): Look => lookOfRow({ id, name: id });
@@ -27,9 +27,11 @@ export function Steps({ lines, nameOf, lookOf = noLook, isCoding = noCoder, empt
   return (
     <FlowProvider renderers={teammatesRenderers}>
       <LineContext.Provider value={names}>
-        {lines.map((line) => (
-          <Line key={line.id} line={line} />
-        ))}
+        <InPopup.Provider value>
+          {lines.map((line) => (
+            <Line key={line.id} line={line} />
+          ))}
+        </InPopup.Provider>
       </LineContext.Provider>
     </FlowProvider>
   );
