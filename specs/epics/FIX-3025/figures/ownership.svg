@@ -1,4 +1,4 @@
-<svg viewBox="0 0 900 300" role="img" aria-label="Who owns what. ER-1 review surface shapes: owned by this epic, consumed by every child. ER-2 one review reader: owned by FIX-3028, done, consumed by the loose ends. ER-3 shared UI shrinks app code: every child. ER-4 no operator action trusts caller input: owned by FIX-2882, checked by the closure. ER-5 Teammates-run PRs follow the same rules: every child. ER-6 Linear Done on merge: this epic." xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 900 300" role="img" aria-label="Who owns what. ER-1 review surface roles: owned by this epic, consumed by every child. ER-2 one review reader: owned by FIX-3028, done, consumed by the loose ends. ER-3 shared UI shrinks app code: every child. ER-4 no operator action trusts caller input: owned by FIX-2882, checked by the closure. ER-5 Teammates-run PRs follow the same rules: every child. ER-6 Linear Done on merge: this epic." xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7; --gone:#A9544F; }
     @media (prefers-color-scheme: dark) {
@@ -11,8 +11,8 @@
     .own { fill:var(--accent); } .use { fill:none; stroke:var(--ink-2); stroke-width:1.4; }
   </style>
   <rect class="bg" width="900" height="300"/>
-  <text class="s" x="330" y="30">Epic</text><text class="s" x="410" y="30">FIX-2882</text><text class="s" x="500" y="30">FIX-3007</text><text class="s" x="675" y="30">Loose ends</text><text class="s" x="775" y="30">Closure</text>
-  <text class="t" x="24" y="64">ER-1 Surface shapes fixed</text>
+  <text class="s" x="330" y="30">Epic</text><text class="s" x="410" y="30">FIX-2882</text><text class="s" x="490" y="30">FIX-3032/33</text><text class="s" x="675" y="30">Loose ends</text><text class="s" x="775" y="30">Closure</text>
+  <text class="t" x="24" y="64">ER-1 Surface roles fixed</text>
   <circle class="own" cx="345" cy="60" r="7"/><circle class="use" cx="435" cy="60" r="7"/><circle class="use" cx="525" cy="60" r="7"/><circle class="use" cx="705" cy="60" r="7"/><circle class="use" cx="795" cy="60" r="7"/>
   <text class="t" x="24" y="104">ER-2 One review reader</text>
   <text class="s" x="330" y="104">FIX-3028</text><circle class="use" cx="705" cy="100" r="7"/>

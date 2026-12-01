@@ -8,10 +8,10 @@
 |---|---|---|
 | **finds Teammates in the public repository and wants to try it on its own code** | Clones it, runs `pnpm --filter @flow-state-dev/teammates dev`, and gets a lab whose README points the work at *this* repository. Nothing says which settings an outsider must set, and nobody has run that path end to end | Follows one Run it path that is proven by a closure run from a fresh clone against another repository, with each of the three harnesses |
 | **runs a coding harness in Teammates** | The run shares the machine with the app. Every HTTP caller is the operator (`resolvePrincipal` returns the configured user), so a run can approve its own work or speak as the operator over loopback ([FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882)) | Operator-only actions need a credential issued per host start that the run doesn't hold. The same call from inside a run is refused |
-| **reviews a coding task's work** | Reviews it through three surfaces that were reshaped by nine issues in four days. *Close task now* is drawn but never reaches the server ([#5991](https://github.com/fixpoint-labs/flow-state-dev/pull/5991)). A pull request merged after its task ended still reads open ([FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990)) | Every button on the review does what it says. Nothing about the review surfaces is reshaped again in this epic. A recorded PR's state and title are read again from GitHub, so neither the Pull Requests tab nor a task's PR badge calls a merged PR open ([D4](DECISIONS.md#d4)) |
+| **reviews a coding task's work** | Reviews it through three surfaces that were reshaped by nine issues in four days. *Close task now* is drawn but never reaches the server ([#5991](https://github.com/fixpoint-labs/flow-state-dev/pull/5991)). Done and Request changes sit side by side even after you type a note ([FIX-3032](https://linear.app/fixpoint-labs/issue/FIX-3032)). A filer's message into a running task reads like the agent's own words ([FIX-3033](https://linear.app/fixpoint-labs/issue/FIX-3033)). A pull request merged after its task ended still reads open ([FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990)) | Every button on the review does what it says. The foot offers one action: Done with an empty note, Request changes once you type, the same on the feed card and the popup. A message sent into a running task is a collapsed line naming who sent it. No surface's role changes. A recorded PR's state and title are read again from GitHub, so neither the Pull Requests tab nor a task's PR badge calls a merged PR open ([D4](DECISIONS.md#d4)) |
 
-**Why now.** The epic was opened on Nov 30 over work already in flight. Linear shows 22 of its 27
-children done, and two more are merged on `main`. What is left is small, but the last four days show a pattern worth
+**Why now.** The epic was opened on Nov 30 over work already in flight. Linear shows 22 of its 29
+children done, and three more are merged on `main` (FIX-3001, FIX-3002, and FIX-3007 via #5928 on Dec 1). What is left is small, but the last four days show a pattern worth
 stopping: a shape shipped, then corrected within hours (FIX-3027 → FIX-3029), a button shipped
 that the app never wires (FIX-3023 → #5991), and Linear saying two merged fixes are still
 backlog. This spec takes stock once, settles what is left, and fixes the rules the rest obeys.
@@ -46,10 +46,9 @@ flowchart LR
 1. **Operator credential** ([FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882)). The one
    real remaining piece: a per-start operator resolver in `@flow-state-dev/node`, built on the
    engine's existing secret auth, wired into Teammates. Needs its own issue spec ([D3](DECISIONS.md#d3)).
-2. **Edited workers keep their file's grants, and hiring waits for your yes**
-   ([FIX-3007](https://linear.app/fixpoint-labs/issue/FIX-3007), PR
-   [#5928](https://github.com/fixpoint-labs/flow-state-dev/pull/5928), built, CI red, 79 commits
-   behind). Carries a product change ([D2](DECISIONS.md#d2)).
+2. **One action on the review foot** ([FIX-3032](https://linear.app/fixpoint-labs/issue/FIX-3032)):
+   Done while the note is empty, Request changes once it has text, on the feed card and the popup
+   alike. A failed check's fix is a chip that fills the box, not a prefill. Your ask, filed Dec 1.
 3. **Review loose ends**, one bug issue: wire *Close task now* (#5991, ready), drop the second
    *Checks* heading in the receipt's open fold, and settle
    [#5809](https://github.com/fixpoint-labs/flow-state-dev/pull/5809) (clocks that tick on idle
@@ -60,7 +59,10 @@ flowchart LR
 5. **PR state and title read again from GitHub**
    ([FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990)), so that tab and those badges are
    true ([D4](DECISIONS.md#d4)).
-6. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
+6. **A message sent into a running task names its sender**
+   ([FIX-3033](https://linear.app/fixpoint-labs/issue/FIX-3033)): a filer's or the board's message
+   in the task dialog is a collapsed line with who sent it and a one-line preview. Your ask, filed Dec 1.
+7. **Closure run** ([D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
    outsider.
 
 **Docs:** the Teammates README is a lab README, changed in the same PRs. No `apps/docs` page.
@@ -70,14 +72,15 @@ flowchart LR
 | Issue | What it does | State | Spec |
 |---|---|---|---|
 | [FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882) | Operator-only routes need a per-start credential a run doesn't hold | Backlog | Issue spec first |
-| [FIX-3007](https://linear.app/fixpoint-labs/issue/FIX-3007) | Copies of standard workers read the file's grants; hire waits for approval; chat teammates can hire | [#5928](https://github.com/fixpoint-labs/flow-state-dev/pull/5928), CI red | None: D2 settles the product call |
+| [FIX-3032](https://linear.app/fixpoint-labs/issue/FIX-3032) | Review foot shows one action; a check's fix is a chip | Backlog | None: the issue fixes the shape ([D8](DECISIONS.md#d8)) |
+| [FIX-3033](https://linear.app/fixpoint-labs/issue/FIX-3033) | A filer's or the board's message in a task dialog is a collapsed line naming the sender | Backlog | None: the issue fixes the shape ([D8](DECISIONS.md#d8)) |
 | [FIX-3031](https://linear.app/fixpoint-labs/issue/FIX-3031) | Pull Requests tab simplified; open-PR badges on tasks | Backlog | None: the issue fixes the shape |
 | [FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990) | Recorded PRs' state and title read again from GitHub and written back | Rebuild from #5872 | None: D4 settles the approach |
 | `FIX-XXX · review loose ends` | #5991, the double heading, #5809 | To file | None (bug) |
 | `FIX-XXX · alpha closure run` | The goal check above, three harnesses, fresh clone | To file | None |
 
 Done and not reopened: FIX-2893, 2976–2978, 2983–2986, 2988, 2989, 2999, 3000, 3004, 3008,
-3018–3023, 3027, 3029. Also done on `main` though Linear says Backlog: FIX-3001
+3018–3023, 3027, 3029. FIX-3007 merged as [#5928](https://github.com/fixpoint-labs/flow-state-dev/pull/5928) on Dec 1, which settled D2. Also done on `main` though Linear says Backlog: FIX-3001
 ([#5916](https://github.com/fixpoint-labs/flow-state-dev/pull/5916)) and FIX-3002
 ([#5910](https://github.com/fixpoint-labs/flow-state-dev/pull/5910)).
 
@@ -86,7 +89,9 @@ Done and not reopened: FIX-2893, 2976–2978, 2983–2986, 2988, 2989, 2999, 300
 ```mermaid
 flowchart TD
   X2882[FIX-2882 operator credential] --> CL[FIX-XXX closure run]
-  X3007[FIX-3007 #5928] --> CL
+  X3032[FIX-3032 one review action] --> CL
+  X3033[FIX-3033 sender line] --> CL
+  LE -.->|Close task now wired first| X3032
   LE[FIX-XXX review loose ends] --> CL
   X3031[FIX-3031 PRs tab and badges] --> CL
   X2990[FIX-2990 PR re-read] --> CL
@@ -96,13 +101,14 @@ flowchart TD
   classDef input stroke-dasharray: 5 5
 ```
 
-The five children build in parallel. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all five.
+The six children build in parallel, with one order: the loose ends merge before FIX-3032, which keeps *Close task now* beside its control. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all six.
 
 ## What stays as it is
 
 - **The three review surfaces.** The feed card is a receipt (FIX-3029), the popup is the full
-  review (FIX-3019, FIX-3023), the panel card is a line (FIX-2989, FIX-2999). This epic changes
-  none of their shapes ([ER-1](DECISIONS.md#who-owns-what)).
+  review (FIX-3019, FIX-3023), the panel card is a line (FIX-2989, FIX-2999). Their roles don't change
+  ([ER-1](DECISIONS.md#who-owns-what)). The one change inside them is FIX-3032's foot, which you
+  asked for, built once and used by both feet ([D8](DECISIONS.md#d8)).
 - **Shift Manager, the Claude Code-style lab, Kitchen Sink.** Each adopts FIX-2882's resolver in
   its own follow-up issue, outside this epic.
 - **Out of this alpha:** the PR feedback loop
@@ -117,11 +123,13 @@ The five children build in parallel. FIX-3031 can merge first: until FIX-2990 la
 | `harness-manager/browser` review reader (`reviewRounds`, `latestReviewStop`, `runReport`) | **Builds on.** No child adds a second parser ([ER-2](DECISIONS.md#who-owns-what)) |
 | The `access` setting on the place (FIX-2440) | **Leaves alone.** Teammates runs Codex `contained` and Claude Code and Cursor unset. It is the only fence against a run that reads the user's files, and this epic doesn't change it ([D3](DECISIONS.md#d3)) |
 | The engine's secret auth (`createBearerSecretPrincipalResolver`, `constant-time`, `pickPrincipalResolver`) and node's `bind-guard` | **Deepens**, in FIX-2882: one module owns who the operator is on this host, and the bind guard stops treating loopback as trusted |
-| FIX-2840's hire that lands at once on your turn | **Amended** by [D2](DECISIONS.md#d2): a hire waits for approval like a fire |
+| FIX-2840's hire that lands at once on your turn | **Amended** by [D2](DECISIONS.md#d2), merged in #5928: a hire waits for approval like a fire |
+| Two review feet (`ReviewFooter` in the popup, `ReviewAnswers` / `Reply` on the feed card) | **Folds** into one foot control both use, in FIX-3032 (ER-3) |
+| The conversation's collapsed message lines (`SentLine`, `ReceivedLine` in `workforce-lines.tsx`) | **Builds on** in FIX-3033: a filer's or the board's message draws through the same line |
 
 | The debt | |
 |---|---|
-| **Removes** | The dead *Close task now* path, the second heading, #5809's conflicting branch, the "every caller is the operator" principal, and the "loopback is trusted" premise |
+| **Removes** | The dead *Close task now* path, the second heading, the second primary button on the review foot, the *Message from the task's filer:* paragraph in a task dialog, #5809's conflicting branch, the "every caller is the operator" principal, and the "loopback is trusted" premise |
 | **Adds** | Two mechanisms. The per-start operator resolver and its credential exchange (picked by FIX-2882's spec), a guess of a few hundred lines. A re-read of recorded PRs from GitHub (FIX-2990); #5872 was +684 with tests |
 | **Leaves** | Registry copies of `run-report`, `run-checks` and `review-hold` in five apps (by design of the registry); the Linear drift on FIX-3001 and FIX-3002, which you can close in two clicks |
 
@@ -135,17 +143,15 @@ outside user hits the operator hole or a README that only works here.
 
 1. **[D1](DECISIONS.md#d1) · Alpha means clone and run, proven by a closure run.** No npm package.
    If wrong: alpha users we wanted on `npx` don't come, and that is a separate packaging issue.
-2. **[D2](DECISIONS.md#d2) · Hiring from a conversation waits for your yes, and every chat
-   teammate can hire.** If wrong: one extra click per hire, undone by reverting one check.
-3. **[D3](DECISIONS.md#d3) · FIX-2882 blocks the alpha, and its limit is stated rather than closed.**
+2. **[D3](DECISIONS.md#d3) · FIX-2882 blocks the alpha, and its limit is stated rather than closed.**
    A run without the credential can't act as you. A sandbox-off run that can read your files
    (Cursor, the default) still can. If wrong: an outside user runs Cursor on an untrusted
    repository, believes they are protected, and isn't.
-4. **[D4](DECISIONS.md#d4) · FIX-2990 stays in this epic as a re-read of PR state and title,
+3. **[D4](DECISIONS.md#d4) · FIX-2990 stays in this epic as a re-read of PR state and title,
    rebuilt from your closed #5872.** FIX-3031's task badges make a stale record visible on every
    task, and you saw #5872 itself listed as open. It reads; it never wakes a task. If wrong: you
    closed #5872 for a reason this spec doesn't know, and the rebuild repeats it.
 
 **Open: none.** Engineering calls are in [DECISIONS.md](DECISIONS.md).
 
-Epic · 5 issues + closure · Teammates · Goal: the first public Teammates
+Epic · 6 issues + closure · Teammates · Goal: the first public Teammates

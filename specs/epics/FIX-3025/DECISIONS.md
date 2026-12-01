@@ -7,9 +7,10 @@
 ```
 Is Teammates ready for someone who isn't us?
 ├─ What does "ships" mean? ─────────────── D1 clone and run, proven by a closure run
-├─ Who may change the roster from a chat? ─ D2 any chat teammate, and only with your yes
+├─ Who may change the roster from a chat? ─ D2 any chat teammate, and only with your yes (merged)
 ├─ Can a run act as the operator? ──────── D3 not after FIX-2882, built on existing auth
-└─ Does a PR's state stay true? ──────── D4 yes, by a re-read, never a follow
+├─ Does a PR's state stay true? ──────── D4 yes, by a re-read, never a follow
+└─ What may still change on the review? ── D8 only the foot you asked for, built once
 ```
 
 ## D1 · Alpha means a fresh clone against your own repository, proven by a closure run
@@ -23,6 +24,8 @@ once per harness and records what it saw, and README changes in the PRs that cau
 **What would change my mind:** you want alpha users who won't clone a monorepo.
 
 ## D2 · A hire from a conversation waits for your approval, and every chat teammate can hire
+
+**Settled:** you merged #5928 on Dec 1, which built this. Kept here as the record.
 
 **Instead of** FIX-2840's rule (merged in #5659): a hire on your own turn lands at once, and
 only Chief of Staff can hire. **Because** #5928's security review found that a page or file a
@@ -78,9 +81,7 @@ the server instead, on a slow timer per session with an entry not yet ended.
 
 ### D5 · #5928 stays one PR
 
-Three changes, one reviewed PR. Splitting it would re-run two security reviews for no gain. Its
-child merges `main` into it, fixes the red Typecheck, Test and Fallow checks, and keeps the BP-030
-case (a copy saved before the fix still gains what the file added).
+Three changes, one reviewed PR, so two security reviews didn't run twice. Merged as one PR on Dec 1.
 
 ### D6 · Review loose ends are one bug issue, reproduce-first
 
@@ -95,8 +96,27 @@ synced together, so no copy drifts. That is an export, not a new option.
 
 ### D7 · No new review shape
 
-Any change a child wants to a review surface's shape is a new issue outside this epic, with a
+The one exception is FIX-3032's foot (D8), which you asked for. Any other change a child wants to a review surface's shape is a new issue outside this epic, with a
 screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earned.
+
+### D8 · FIX-3032 and FIX-3033 join the epic, each built once
+
+Both are your asks from Dec 1 and both touch what a reviewer sees, so they belong here rather than
+in a new epic. Each is held to one shape:
+
+- **FIX-3032** writes one foot control (the note box, the Done / Request changes button that
+  swaps on text, and the check chip) and both feet use it. Today the popup's `ReviewFooter` and
+  the feed card's `ReviewAnswers` / `Reply` are two implementations of the same choice, which is
+  how they drifted. One control is what makes "the same on both" stay true, and it shrinks app
+  code (ER-3). The chip replaces prefill because a prefilled box would flip the button to
+  Request changes before you typed anything.
+- **FIX-3033** checked against `main`: the issue's file map names `toSteps`, `adapter.ts` and
+  `Entry.tsx`, which don't exist there. A task dialog draws its session with the conversation's
+  own line renderers (`Steps` → `Line`), and the collapsed lines are `SentLine` and
+  `ReceivedLine` in `flow-state/workforce-lines.tsx`. The child builds on those. The sender
+  comes from the message's `agentName` (`filer` or `board`), never from parsing the text, and
+  the *Message from …:* prefix is dropped when drawn, so sessions written before the change read
+  the same (BP-030). What the run itself is told is unchanged.
 
 ## Who owns what
 
@@ -104,7 +124,7 @@ screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earne
 
 | Rule | | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | The feed card is a receipt, the popup is the full review, the panel card is one line. No child changes a surface's shape (D7) | this epic | every child's PR |
+| ER-1 | The feed card is a receipt, the popup is the full review, the panel card is one line. No child changes a surface's role; the only shape change is FIX-3032's foot (D7, D8) | this epic | every child's PR |
 | ER-2 | Review and report data come from `harness-manager/browser`. No app-side parser | FIX-3028 (done) | every child's PR |
 | ER-3 | A shared UI change shrinks app code net; copied registry lines don't count | every child | PR body states net app lines |
 | ER-4 | No operator-only action trusts caller-controllable input (BP-031) | FIX-2882 | closure step D |
@@ -116,9 +136,9 @@ screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earne
 | Seam | Between | Rule |
 |---|---|---|
 | `pull-requests.ts` / `useTeammatePullRequests` | FIX-3031, FIX-2990 | FIX-3031 owns how the tab and badges draw; FIX-2990 owns the record they read. Whichever merges second merges the other |
-| `labs/teammates/host.mts` principal | FIX-2882, FIX-3007 | FIX-2882 owns `resolvePrincipal`; FIX-3007 doesn't touch it |
 | `run-report.tsx` in the registry and four apps | review loose ends, every app | The export lands in all five copies in one PR |
-| `WaitingCard` / `TaskReview` | review loose ends, any later issue | ER-1; the loose-ends issue changes behaviour, not layout |
+| `WaitingCard` / `TaskReview` | review loose ends, FIX-3032 | ER-1. The loose ends merge first and change behaviour, not layout. FIX-3032 then replaces both feet's Done / Request changes pair with one shared control, and leaves *Close task now*, the landing actions and *Abandon task…* where FIX-3023 put them |
+| The lab's line renderers (`lines.tsx`, `flow-state/workforce-lines.tsx`) | FIX-3033, the conversation | FIX-3033 draws a filer's or the board's message through the conversation's collapsed line; anything else the renderers draw is unchanged |
 | Workspace child environment | FIX-2687 (epic FIX-2689), the closure run | The closure run records whether secrets reach the run and doesn't fail on it; FIX-2687 owns the fix |
 
 ## How it got here: what landed, and where it went back and forth
@@ -127,7 +147,7 @@ screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earne
 |---|---|---|
 | Feed review card | FIX-3027 (#5990) then FIX-3029 (#5993), same day | #5990 put the whole review in the feed; #5993 cut it to a receipt. Settled by ER-1 |
 | One run report | FIX-3019 (#5964 spec, #5972, #5976, #5984), FIX-3028 (#5988) | FIX-3019 promised one view; Teammates shrank 5 lines. FIX-3028 moved the reader into harness-manager (−63 across labs). Settled by ER-2 |
-| Review footer | FIX-3023 (#5980) | *Close task now* is passed to the popup's callback but `inboxAnswerOf` drops `close`, so the server never sees it. #5991 fixes it (D6) |
+| Review footer | FIX-3023 (#5980), FIX-3032 | *Close task now* is passed to the popup's callback but `inboxAnswerOf` drops `close`, so the server never sees it. #5991 fixes it (D6). FIX-3032 is the third foot change in two days; it is the last one this epic takes (D8) |
 | Landing and PR state | FIX-2986, FIX-3008, FIX-3021, FIX-3022 | Four fixes in three days, each correct, all on the waiting task. A failed task's PR is the gap left; #5872 was closed, and FIX-2990 rebuilds it as a re-read (D4) |
 | Task status and time | FIX-2984, FIX-2989, FIX-2999, FIX-3000 | #5809 (Nov 27) predates them and now conflicts (D6) |
 | Harnesses | FIX-3001 (#5916), FIX-3002 (#5910) | Merged Dec 1; Linear still says Backlog (ER-6) |
