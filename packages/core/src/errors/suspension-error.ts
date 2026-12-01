@@ -56,6 +56,21 @@ export interface SuspendOptions {
    * same on every replay of the call that suspends. Omit to have one minted.
    */
   suspensionId?: string;
+  // FIX-3008.
+  /**
+   * Events outside the request that end a user's suspension unanswered: each
+   * names one thing (`event`, such as `"pull-request"`) by its `key`. A
+   * delivery of one ends the stop as a stop-only cancel does, so the block
+   * reads `{ cancelled: true }` and reads what ended it. Mirrored on the task
+   * a run's stop holds (`source.closedBy`).
+   */
+  closedBy?: readonly SuspensionReleaser[];
+}
+
+/** One event that ends a user's suspension unanswered: what kind (`"pull-request"`), and which one (`key`). */
+export interface SuspensionReleaser {
+  readonly event: string;
+  readonly key: string;
 }
 
 /**
@@ -84,6 +99,8 @@ export class SuspensionError extends Error {
   readonly resumeSchema?: Record<string, unknown>;
   readonly render?: { component: string; props?: Record<string, unknown> };
   readonly timeoutMs?: number;
+  /** The events that end it unanswered, when the caller named some (see {@link SuspendOptions.closedBy}). */
+  readonly closedBy?: readonly SuspensionReleaser[];
   /** Permitted resolution actions, defaulted by reason (see {@link resolveAllowedActions}). */
   readonly allow: ResumeAction[];
 
@@ -124,6 +141,7 @@ export class SuspensionError extends Error {
     this.resumeSchema = normalizeResumeSchema(options.resumeSchema);
     this.render = options.render;
     this.timeoutMs = options.timeoutMs;
+    if (options.closedBy !== undefined && options.closedBy.length > 0) this.closedBy = options.closedBy.map((r) => ({ event: r.event, key: r.key }));
     this.allow = resolveAllowedActions(options.reason, options.allow);
   }
 }

@@ -10,6 +10,7 @@ import {
   useRecordedFiles,
   useTaskActions,
   useTaskDetail,
+  useTasks,
   useTaskWork,
 } from "../app";
 import { harnessName } from "../lib/harness";
@@ -31,6 +32,7 @@ import { TaskActions, type TaskRerunOption } from "./flow-state/task-actions";
 import { workingStatus } from "./flow-state/working-status";
 import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
+import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
 import { Fold, ReviewBody, ReviewFooter, RunAnswer, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
@@ -42,11 +44,11 @@ import { knownToolVerbs } from "./flow-state/tool-grouping";
 
 /**
  * What a popup shows: a task one conversation filed, or one message a worker sent.
- * A task opened from the conversation (`opener: "conversation"`) floats centred over it;
- * otherwise (the panel's cards, an address) it docks beside the panel.
+ * A task popup docks beside the panel while the panel shows a card or row for its task
+ * (`task-anchors`), and floats centred over the conversation otherwise, whatever opened it.
  */
 export type Popup =
-  | { kind: "task"; sessionId: string; taskId: string; opener?: "conversation" }
+  | { kind: "task"; sessionId: string; taskId: string }
   | { kind: "message"; from: string; to: string; messageId: string; text: string };
 
 /** A failed or cancelled task's reason, its first line only; the popup has the whole. */
@@ -205,9 +207,14 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   onMissing?: () => void;
 }) {
   const actions = useTaskActions(popup.sessionId);
+  // Docked beside the panel while the panel shows this task.
+  const anchored = useTaskAnchored(popup.sessionId, popup.taskId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
-  const tasks = detail.value;
+  // While that read has failed and holds nothing, the conversation's board read draws the task, without its answer. It is the panel's own
+  // watch (same view, same input), so it shares that read and polls nothing more; a working read never enables it.
+  const board = useTasks(detail.value === undefined && detail.stale ? popup.sessionId : undefined);
+  const tasks = detail.value ?? board.value;
   const task = tasks?.find((t) => t.id === popup.taskId);
   const missing = tasks !== undefined && task === undefined;
   useEffect(() => {
@@ -234,7 +241,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const starting =
     tasks === undefined
       ? detail.stale
-        ? "This task couldn't be loaded."
+        ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
         : "Loading…"
       : harness !== undefined && coding
         ? `Starting on ${harness}…`
@@ -390,7 +397,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   return (
     <SessionOverlay
       variant="sheet"
-      docked={popup.opener !== "conversation"}
+      docked={anchored}
       label={line}
       title={title}
       icon={coding ? <SquareTerminalIcon className="size-[18px]" /> : undefined}

@@ -1,6 +1,6 @@
 /**
- * Which coding harnesses can run on this machine, as the list the header's
- * *N of M harnesses* control opens: a status dot, name and state per harness
+ * Which coding harnesses can run on this machine, as the list the
+ * conversation's notch shows open: a status dot, name and state per harness
  * (green ready, red not ready, grey for a check that got no answer), what a
  * ready one's runs sign in with (*Login*, with the account, or *API key*), a *How
  * to fix* on one that can't run that shows what to do, and Re-check, which

@@ -1,11 +1,9 @@
-import { ChevronDownIcon, FolderIcon } from "lucide-react";
-import { Popover } from "radix-ui";
-import { Fragment, useState, type ReactNode } from "react";
+import { FolderIcon } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { HARNESS_DOT, harnessName, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
-import { HarnessesPill } from "./HarnessesPill";
 import { shortModelName as shortModel } from "./TeammateForms";
 
 /** A borderless control on the settings line. */
@@ -28,34 +26,33 @@ function folderDetail(context: Pick<AppContext, "folder" | "setup" | "checks">):
 
 // FIX-2403
 /**
- * The header's settings line, under the teammate's description: borderless
+ * The notch's settings line, under the teammate's description: borderless
  * items between small dots, with no bar or divider of their own. The working
  * folder (its last two segments; the tooltip has the whole path and the setup
  * and checks a coding worktree runs), the teammate's model, and its default
  * coding harness, which shows a red dot and a small **Sign in →** when it
- * can't run here. On the right, one *N of M harnesses* control opens each
- * harness's status, its remedy, and Re-check; **Sign in →** opens the same.
- * A folder whose checkout a coding run would refuse shows that problem as an
- * alert. Every value is the server's, read through the lab's `lab-context`
- * and `harness-readiness` flows; the model and harness are the teammate's
- * own when it sets them (Edit), else the lab's.
+ * can't run here; **Sign in →** takes you to the harness list beside it.
+ * Every value is the server's, read through the lab's `lab-context` and
+ * `harness-readiness` flows; the model and harness are the teammate's own
+ * when it sets them (Edit), else the lab's. {@link ContextProblems} draws
+ * what would make a coding task fail, which the notch shows even closed.
  */
 export function ContextStrip({
   context,
   harnesses,
-  onRecheck,
+  onSignIn,
   model,
   harness,
 }: {
   context: AppContext | undefined;
   harnesses: HarnessReadinessChipRow[] | undefined;
-  onRecheck: () => Promise<unknown>;
+  /** Takes you to the harness list, from a default harness that can't run here. */
+  onSignIn: () => void;
   /** The teammate's model. */
   model?: string;
   /** The teammate's default coding harness. */
   harness?: string;
 }) {
-  const [open, setOpen] = useState(false);
   const entry = harness === undefined ? undefined : harnesses?.find((r) => r.harness === harness);
   const blocked = entry !== undefined && harnessState(entry) === "not-ready";
   const items: ReactNode[] = [
@@ -85,52 +82,43 @@ export function ContextStrip({
           {blocked ? <span className="sr-only">, can't run here</span> : null}
         </span>
         {blocked ? (
-          <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center rounded-full bg-attention px-1.5 text-xs leading-[18px] font-semibold text-attention-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">
+          <button type="button" onClick={onSignIn} className="inline-flex items-center rounded-full bg-attention px-1.5 text-xs leading-[18px] font-semibold text-attention-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">
             Sign in →
           </button>
         ) : null}
       </span>
     ),
   ].filter((item) => item !== null);
-  const ready = harnesses?.filter((r) => r.ready).length;
   return (
-    <section aria-label="Working context" className="flex flex-col gap-1">
-      <div className="-ml-1.5 flex min-w-0 flex-wrap items-center gap-x-0.5 gap-y-1">
-        {items.map((item, i) => (
-          <Fragment key={i}>
-            {i === 0 ? null : <span aria-hidden className="size-[3px] shrink-0 rounded-full bg-text-3" />}
-            {item}
-          </Fragment>
-        ))}
-        <span aria-hidden className="flex-1" />
-        <Popover.Root open={open} onOpenChange={setOpen}>
-          <Popover.Trigger className={ITEM} data-testid="context-harnesses">
-            {harnesses === undefined ? "Checking harnesses…" : `${ready} of ${harnesses.length} harnesses`}
-            <ChevronDownIcon aria-hidden className="size-3.5" />
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              side="bottom"
-              align="end"
-              sideOffset={6}
-              aria-label="Coding harnesses on this machine"
-              className="z-40 w-max min-w-72 max-w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-1.5 text-foreground shadow-(--shadow-card)"
-            >
-              <HarnessesPill rows={harnesses} recheck={onRecheck} />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-      </div>
-      {context?.folderProblem == null ? null : (
+    <section aria-label="Working context" className="-ml-1.5 flex min-w-0 flex-wrap items-center gap-x-0.5 gap-y-1">
+      {items.map((item, i) => (
+        <Fragment key={i}>
+          {i === 0 ? null : <span aria-hidden className="size-[3px] shrink-0 rounded-full bg-text-3" />}
+          {item}
+        </Fragment>
+      ))}
+    </section>
+  );
+}
+
+/**
+ * What would make a coding task fail here, as alerts: a folder whose checkout
+ * a coding run would refuse, and GitHub's problem. Nothing when there is none.
+ */
+export function ContextProblems({ context }: { context: AppContext | undefined }) {
+  if (context?.folderProblem == null && context?.githubProblem == null) return null;
+  return (
+    <div className="flex flex-col gap-0.5 px-3 pb-2">
+      {context.folderProblem == null ? null : (
         <p role="alert" className="text-xs text-danger" data-testid="context-folder-problem">
           Coding tasks will fail here: {context.folderProblem}
         </p>
       )}
-      {context?.githubProblem == null ? null : (
+      {context.githubProblem == null ? null : (
         <p role="alert" className="text-xs text-danger" data-testid="context-github-problem">
           {context.githubProblem}
         </p>
       )}
-    </section>
+    </div>
   );
 }

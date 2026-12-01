@@ -24,7 +24,7 @@ import { RUN_REPORT_HEADINGS, runReport, type ReviewDetail, type RunReport, type
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, InfoIcon, MinusIcon, XIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "./flow-state/message-response";
-import { LandFailure, landLabel, orderedLands, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
+import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
 import { CommitTimeline } from "./CommitTimeline";
 import { RunChanges, type RunChangesPatch } from "./flow-state/run-changes";
 import { runCheckPassed } from "./flow-state/run-checks";
@@ -392,7 +392,8 @@ export function ReviewBody({
       {/* Files, then the commits and the original request, folded: one group, closer together than the sections above. */}
       <div className="flex flex-col gap-2 empty:hidden">
         {review.files != null || review.fileCount != null ? (
-          <Section label="Files">
+          // A round on a branch with earlier commits: the files are the whole branch's, and say so beside the round's commits.
+          <Section label={round === null ? "Files" : "Files on the branch"}>
             <RunChanges
               files={review.files ?? null}
               {...(review.fileCount != null ? { fileCount: review.fileCount } : {})}
@@ -407,7 +408,7 @@ export function ReviewBody({
         {subjects.length > 0 ? (
           <Fold
             data-review-commits
-            label={round === null ? `${review.commits ?? subjects.length} commit${(review.commits ?? subjects.length) === 1 ? "" : "s"}` : `${round.commits} commit${round.commits === 1 ? "" : "s"} this round`}
+            label={round === null ? `${review.commits ?? subjects.length} commit${(review.commits ?? subjects.length) === 1 ? "" : "s"}` : roundCount(round, review.commits)}
           >
             <CommitTimeline commits={log} />
           </Fold>
@@ -555,6 +556,16 @@ export function ReviewFooter({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const acceptMenuRoot = useRef<HTMLDivElement>(null);
+  const acceptMenuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: PointerEvent) => {
+      if (!acceptMenuRoot.current?.contains(event.target as Node)) setMenu(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [menu]);
   const [sent, setSent] = useState<string | null | undefined>(undefined);
   // A new hold on the board starts a fresh foot, but not while a verdict is still landing.
   const seenHold = useRef(holdId);
@@ -657,7 +668,18 @@ export function ReviewFooter({
             {label(land)}
           </button>
         ))}
-        <div className="relative flex">
+        <div
+          ref={acceptMenuRoot}
+          className="relative flex"
+          onKeyDown={(event) => {
+            if (!menu) return;
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setMenu(false);
+              acceptMenuButton.current?.focus();
+            }
+          }}
+        >
           <button
             type="button"
             data-land={primary ?? undefined}
@@ -670,6 +692,7 @@ export function ReviewFooter({
           {primary === null ? null : (
             <>
               <button
+                ref={acceptMenuButton}
                 type="button"
                 aria-label="More ways to accept"
                 aria-haspopup="menu"
@@ -682,7 +705,7 @@ export function ReviewFooter({
               </button>
               {menu ? (
                 <div role="menu" className="absolute right-0 bottom-full z-10 mb-1.5 min-w-60 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
-                  <button type="button" role="menuitem" onClick={() => accept()} className="flex w-full flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left text-sm font-medium hover:bg-accent">
+                  <button type="button" role="menuitem" autoFocus onClick={() => accept()} className="flex w-full flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left text-sm font-medium hover:bg-accent">
                     Accept without landing
                     <span className="text-xs font-normal text-text-2">Completes the task; the branch stays as it is.</span>
                   </button>

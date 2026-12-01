@@ -15,6 +15,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unheard, type Routed } from "../src/service-flows/service-flow";
 import { bootSubscriptionsHost, event, pollTimeline, type SubscriptionsHost } from "./subscriptions-harness";
+import { ORG } from "./conversation-board-harness";
+import { SUBSCRIPTIONS_PATTERN } from "../src/subscriptions/keys";
 
 const PR = "github:acme/api#412";
 const T0 = Date.parse("2026-11-09T10:00:00Z");
@@ -166,6 +168,72 @@ describe("a followed pull request's close, on poll", () => {
       const heard = await host.heard(session);
       expect(heard.filter((text) => text.includes("merged") && !text.includes("given up"))).toHaveLength(1);
       expect((await host.subscriptionRows("alice")).map((r) => [r.enabled, r.endedReason])).toEqual([[false, "thread_closed"]]);
+    } finally {
+      await host.dispose();
+    }
+  });
+});
+
+// FIX-3008.
+describe("a followed pull request, followed again by a follow-up task in the same session", () => {
+  /** The follow's row, ended as its task's cancel ends it (`endTaskSubscriptions`). */
+  async function endAsCancelled(host: SubscriptionsHost) {
+    const [subscription] = await host.subscriptionRows("alice");
+    const runtime = await host.state.getRuntime();
+    await runtime.stores.resourceState.set(
+      "user",
+      `alice:~org:${ORG}`,
+      `${SUBSCRIPTIONS_PATTERN.replace("*", "")}${subscription!.id}`,
+      { ...subscription, enabled: false, endedReason: "task_cancelled", endedAt: Date.now() } as never,
+      "any"
+    );
+  }
+  const follow = (host: SubscriptionsHost, session: string, task: string) =>
+    host.act("alice", session, "respond", { message: `opened it [follow-pr:412] [run-task:${task}]` }, "follower") as Promise<{ error?: unknown }>;
+
+  it("names the pull request its close is, and the close it is sent carries it", async () => {
+    const host = bootSubscriptionsHost();
+    try {
+      const session = await host.follower("alice");
+      expect((await follow(host, session, "t-root")).error).toBeUndefined();
+      expect((await host.subscriptionRows("alice")).map((r) => r.closes)).toEqual([{ event: "pull-request", key: "github.com/acme/api/412" }]);
+      await host.route(merged());
+      expect((await host.serviceRows("alice")).map((m) => m.closes)).toEqual([{ event: "pull-request", key: "github.com/acme/api/412" }]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("rebinds the follow the root's cancel ended to the follow-up, and the merge then reaches the session", async () => {
+    const host = bootSubscriptionsHost();
+    try {
+      const session = await host.follower("alice");
+      expect((await follow(host, session, "t-root")).error).toBeUndefined();
+      await endAsCancelled(host);
+      expect((await follow(host, session, "t-more")).error).toBeUndefined();
+      // Twice is the same one subscription: one per session and thread.
+      expect((await follow(host, session, "t-more")).error).toBeUndefined();
+      expect((await host.subscriptionRows("alice")).map((r) => [r.enabled, r.taskId, r.hearsClose, r.closes?.key])).toEqual([
+        [true, "t-more", true, "github.com/acme/api/412"]
+      ]);
+      await host.route(merged());
+      const heard = await host.heard(session);
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toContain("merged");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("doesn't follow it again once its close was heard", async () => {
+    const host = bootSubscriptionsHost();
+    try {
+      const session = await host.follower("alice");
+      expect((await follow(host, session, "t-root")).error).toBeUndefined();
+      await host.route(merged());
+      // A follow-up's follow is no error, and leaves the ended follow ended.
+      expect((await follow(host, session, "t-more")).error).toBeUndefined();
+      expect((await host.subscriptionRows("alice")).map((r) => [r.enabled, r.endedReason, r.taskId])).toEqual([[false, "thread_closed", "t-root"]]);
     } finally {
       await host.dispose();
     }

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * A teammate's panel is three tabs, *Tasks*, *Routines* and *Pull Requests*,
- * each with its count, the last one picked kept per teammate. A tab you are not
- * on shows a dot when something in it waits on you. *Pull Requests* lists the
+ * A teammate's panel is three tabs, *Tasks*, *Routines* and *PRs* (named
+ * *Pull requests* to a screen reader), each with its count, the last one picked
+ * kept per teammate. A tab holding something that waits on you carries a yellow
+ * pill counting those items, on the tab you are on too. *PRs* lists the
  * pull requests the runs of this conversation's tasks recorded, open ones
  * first, each linked and naming the task that opened it.
  *
@@ -56,16 +57,21 @@ function renderPanel(data: StubData = { board: { s1: TASKS }, recorded: RECORDED
 
 const panelTabs = () => within(screen.getByRole("tablist", { name: "Panel" }));
 const top = (name: string) => panelTabs().getByRole("tab", { name: new RegExp(`^${name}`) });
+/** A tab's drawn label and count, without its waiting-on-you pill. */
+const shown = (tab: HTMLElement) => [...tab.childNodes].filter((n) => !(n instanceof HTMLElement && n.dataset.attention !== undefined)).map((n) => n.textContent).join("").replace(/\s+/g, "");
+const waitingPill = (tab: HTMLElement) => tab.querySelector<HTMLElement>("[data-attention]");
 
 describe("a teammate's panel tabs", () => {
-  it("draws Tasks, Pull Requests and Routines in that order, each with its count (Pull Requests counts the open ones), Tasks selected first", async () => {
+  it("draws Tasks, PRs and Routines in that order, each with its count (PRs counts the open ones), Tasks selected first", async () => {
     renderPanel();
-    await waitFor(() => expect(top("Pull Requests").textContent).toMatch(/2$/), POPUP_READ);
-    expect(panelTabs().getAllByRole("tab").map((t) => [t.textContent?.replace(/\s+/g, ""), t.getAttribute("aria-selected")])).toEqual([
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
+    expect(panelTabs().getAllByRole("tab").map((t) => [shown(t), t.getAttribute("aria-selected")])).toEqual([
       ["Tasks2", "true"],
-      ["PullRequests2", "false"],
+      ["PRs2", "false"],
       ["Routines1", "false"],
     ]);
+    // Short on screen, whole to a screen reader and in the tooltip.
+    expect(top("Pull requests").getAttribute("title")).toBe("Pull requests");
     // Tasks is one list of sections: no second tab list inside it.
     expect(await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ)).toBeTruthy();
     expect(screen.queryByRole("tablist", { name: "Task status" })).toBeNull();
@@ -73,18 +79,14 @@ describe("a teammate's panel tabs", () => {
 
   it("draws an icon on each tab, hidden from its name, which stays the label and count", async () => {
     renderPanel();
-    await waitFor(() => expect(top("Pull Requests").textContent).toMatch(/2$/), POPUP_READ);
-    for (const [name, icon] of [["Tasks 2", "tasks"], ["Pull Requests 2", "pull-requests"], ["Routines 1", "routines"]] as const) {
-      // The attention dot names itself, as it did before the icons.
-      const tab = panelTabs().getByRole("tab", { name: new RegExp(`^${name}( needs you)?$`) });
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toMatch(/^Pull requests 2/), POPUP_READ);
+    for (const [name, icon] of [["Tasks 2, 1 waiting on you", "tasks"], ["Pull requests 2, 1 waiting on you", "pull-requests"], ["Routines 1", "routines"]] as const) {
+      const tab = panelTabs().getByRole("tab", { name });
       const svg = tab.querySelector(`svg[data-tab-icon="${icon}"]`);
       expect(svg, name).not.toBeNull();
       expect(svg!.getAttribute("aria-hidden")).toBe("true");
-      // The label comes after the icon, and the dot keeps its place at the tab's top right.
       expect(tab.firstElementChild).toBe(svg);
     }
-    fireEvent.click(top("Routines"));
-    expect(top("Tasks").querySelector("[data-attention]")?.className).toContain("absolute top-2.5 -right-2");
   });
 
   it("shows each tab's own content, and moves between them with the arrow keys", async () => {
@@ -94,43 +96,58 @@ describe("a teammate's panel tabs", () => {
     expect(await screen.findByRole("list", { name: "Lead's routines" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Waiting on You" })).toBeNull();
     fireEvent.keyDown(top("Routines"), { key: "ArrowLeft" });
-    expect(top("Pull Requests").getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(top("Pull Requests"));
+    expect(top("Pull requests").getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(top("Pull requests"));
     expect(await screen.findByRole("list", { name: "Open pull requests" }, POPUP_READ)).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Lead's routines" })).toBeNull();
-    fireEvent.keyDown(top("Pull Requests"), { key: "ArrowLeft" });
+    fireEvent.keyDown(top("Pull requests"), { key: "ArrowLeft" });
     expect(top("Tasks").getAttribute("aria-selected")).toBe("true");
     // Wraps over the visible tabs only.
     fireEvent.keyDown(top("Tasks"), { key: "ArrowLeft" });
     expect(top("Routines").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("marks a tab you are not on when something in it waits on you, and not the one you are on", async () => {
-    renderPanel();
-    await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
-    // On Tasks: its own dot is not drawn, the task waiting on you is in front of you.
-    expect(top("Tasks").querySelector("[data-attention]")).toBeNull();
-    fireEvent.click(top("Routines"));
-    expect(top("Tasks").querySelector("[data-attention]")).not.toBeNull();
-    // Its pull request's task waits on you too, so Pull Requests says so.
-    await waitFor(() => expect(top("Pull Requests").querySelector("[data-attention]")).not.toBeNull(), POPUP_READ);
-    expect(top("Routines").querySelector("[data-attention]")).toBeNull();
+  it("counts on each tab what waits on you there, in the waiting-on-you pill's colour, on the tab you are on too", async () => {
+    const waits = (id: string, n: number) => coding(id, { run: { sessionId: `run-${id}`, requestId: "q", attempt: 1 }, asks: [hold("review", "Review", { taskId: id })], startedAt: NOW - n * MIN });
+    renderPanel({
+      board: { s1: [waits("w1", 1), waits("w2", 2), TASKS[0]!, TASKS[2]!] },
+      recorded: { ...RECORDED, "run-w1": { pullRequests: [{ number: 21, url: "https://github.com/o/r/pull/21", title: "One", state: "open" }] } },
+      routines: [],
+    });
+    const waiting = await screen.findByRole("list", { name: "Waiting on You" }, POPUP_READ);
+    // On Tasks, it counts what its *Waiting on You* section lists.
+    expect(waitingPill(top("Tasks"))?.textContent).toBe(String(within(waiting).getAllByRole("listitem").length));
+    expect(waitingPill(top("Tasks"))?.textContent).toBe("2");
+    expect(waitingPill(top("Tasks"))?.classList).toContain("bg-attention");
+    expect(waitingPill(top("Tasks"))?.classList).toContain("text-attention-foreground");
+    expect(top("Tasks").getAttribute("aria-label")).toBe("Tasks 3, 2 waiting on you");
+    // On PRs, it counts the rows that say *waiting on you*; it shows while you are on the tab.
+    await waitFor(() => expect(top("Pull requests").getAttribute("aria-label")).toBe("Pull requests 2, 1 waiting on you"), POPUP_READ);
+    fireEvent.click(top("Pull requests"));
+    await screen.findByRole("list", { name: "Open pull requests" }, POPUP_READ);
+    await waitFor(() => expect(waitingPill(top("Pull requests"))?.textContent).toBe(String(screen.getAllByText("waiting on you").length)), POPUP_READ);
+    expect(waitingPill(top("Pull requests"))?.textContent).toBe("1");
+    // Drawn in the colours of the rows' own *waiting on you* chip, so the two read as one signal.
+    const chip = screen.getByText("waiting on you");
+    for (const c of [...chip.classList].filter((c) => c.startsWith("bg-") || c.startsWith("text-"))) expect(waitingPill(top("Pull requests"))?.classList).toContain(c);
+    expect(waitingPill(top("Routines"))).toBeNull();
   });
 
-  it("draws no dot for a panel with nothing waiting on you", async () => {
+  it("draws no pill for a panel with nothing waiting on you", async () => {
     // Its one task is idle on its open pull request: nothing for you.
     renderPanel({ board: { s1: [TASKS[0]!] }, recorded: RECORDED, routines: [] });
     await waitFor(() => expect(top("Tasks").textContent).toMatch(/1$/), POPUP_READ);
     fireEvent.click(top("Routines"));
-    await waitFor(() => expect(top("Pull Requests").textContent).toMatch(/1$/), POPUP_READ);
-    expect(top("Tasks").querySelector("[data-attention]")).toBeNull();
-    expect(top("Pull Requests").querySelector("[data-attention]")).toBeNull();
+    await waitFor(() => expect(top("Pull requests").textContent).toMatch(/1$/), POPUP_READ);
+    expect(waitingPill(top("Tasks"))).toBeNull();
+    expect(waitingPill(top("Pull requests"))).toBeNull();
+    expect(top("Tasks").getAttribute("aria-label")).toBe("Tasks 1");
   });
 
   it("lists the pull requests its tasks' runs recorded, open first, each linked, with its state and its task", async () => {
     const onOpen = vi.fn();
     renderPanel(undefined, onOpen);
-    fireEvent.click(top("Pull Requests"));
+    fireEvent.click(top("Pull requests"));
     const open = await screen.findByRole("list", { name: "Open pull requests" }, POPUP_READ);
     const closed = screen.getByRole("list", { name: "Merged or closed pull requests" });
     const items = (list: HTMLElement) => within(list).getAllByRole("listitem");
@@ -148,9 +165,9 @@ describe("a teammate's panel tabs", () => {
     expect(onOpen).toHaveBeenCalledWith({ kind: "task", sessionId: "s1", taskId: "t-open" });
   });
 
-  it("hides Pull Requests while its tasks have opened none", async () => {
+  it("hides PRs while its tasks have opened none", async () => {
     renderPanel({ board: { s1: [TASKS[3]!] }, recorded: {}, routines: [] });
-    await waitFor(() => expect(panelTabs().queryByRole("tab", { name: /^Pull Requests/ })).toBeNull(), POPUP_READ);
+    await waitFor(() => expect(panelTabs().queryByRole("tab", { name: /^Pull requests/ })).toBeNull(), POPUP_READ);
     expect(panelTabs().getAllByRole("tab").map((t) => t.textContent?.replace(/\s+/g, ""))).toEqual(["Tasks0", "Routines0"]);
   });
 
@@ -164,7 +181,7 @@ describe("a teammate's panel tabs", () => {
   it("falls back to the first visible tab when the remembered one is hidden, without forgetting it", async () => {
     window.localStorage.setItem("teammates.panelTab", JSON.stringify({ chief: "pull-requests" }));
     renderPanel({ board: { s1: [TASKS[3]!] }, recorded: {}, routines: ROUTINES });
-    await waitFor(() => expect(panelTabs().queryByRole("tab", { name: /^Pull Requests/ })).toBeNull(), POPUP_READ);
+    await waitFor(() => expect(panelTabs().queryByRole("tab", { name: /^Pull requests/ })).toBeNull(), POPUP_READ);
     expect(top("Tasks").getAttribute("aria-selected")).toBe("true");
     expect(await screen.findByRole("button", { name: /^Done\s*1$/ }, POPUP_READ)).toBeTruthy();
     expect(JSON.parse(window.localStorage.getItem("teammates.panelTab")!)).toEqual({ chief: "pull-requests" });
@@ -187,7 +204,7 @@ describe("a teammate's panel tabs", () => {
       },
       routines: [],
     });
-    fireEvent.click(top("Pull Requests"));
+    fireEvent.click(top("Pull requests"));
     const open = await screen.findByRole("list", { name: "Open pull requests" }, POPUP_READ);
     const card = (n: number) => open.querySelector(`[data-pull-request="${n}"]`) as HTMLElement;
     await waitFor(() => expect(card(13)).not.toBeNull(), POPUP_READ);

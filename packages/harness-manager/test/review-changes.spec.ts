@@ -34,7 +34,7 @@ import {
   type Task,
   type TaskCollectionRef,
 } from "@flow-state-dev/orchestration/tasks";
-import { cancelAndResume, openOwnHolds } from "@flow-state-dev/orchestration/internal";
+import { cancelAndResume, openOwnHolds, releaseUserStop } from "@flow-state-dev/orchestration/internal";
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import {
   harnessManager,
@@ -75,7 +75,10 @@ type Step =
   // The run pushes its commit to the remote itself: then commits nothing more, commits again, or rewrites it.
   | "commits-pushes"
   | "commits-pushes-commits"
-  | "commits-pushes-amends";
+  | "commits-pushes-amends"
+  // The run switches to a branch it names, commits and pushes there, leaving the task's branch at its base.
+  | "switches-commits-pushes"
+  | "switches-commits-pushes-commits";
 
 interface SeenStep {
   prompt: string;
@@ -83,6 +86,9 @@ interface SeenStep {
   request: string;
   cwd: string;
 }
+
+/** The branch a `switches-commits-pushes` run names for itself. */
+const OWN_BRANCH = "teammates/its-own-name";
 
 /** The line a teammate puts first in `tracked.txt` on the upstream, while a `merges-base` run adds one last. */
 const TEAMMATE_LINE = "a teammate's line";
@@ -100,16 +106,17 @@ function stubHarness(script: Step[], seen: SeenStep[], upstream: string) {
         const cwd = await feeds.cwd(ctx as never);
         seen.push({ prompt: input.prompt, resume, request: (ctx as { request: { identity: { id: string } } }).request.identity.id, cwd });
         if (step === "throws") throw new Error("the harness failed");
+        if (step.startsWith("switches-")) execFileSync("git", ["checkout", "-q", "-b", OWN_BRANCH], { cwd });
         const session = resume ?? `sess_${n}`;
         if (step !== "commits-no-session") await feeds.onSession(session, ctx as never);
-        if (step === "commits" || step === "commits-no-session" || step === "commits-renames" || step.startsWith("commits-pushes")) {
+        if (step === "commits" || step === "commits-no-session" || step === "commits-renames" || step.startsWith("commits-pushes") || step.startsWith("switches-")) {
           writeFileSync(join(cwd, `change-${n}.txt`), `change ${n}\n`);
           execFileSync("git", ["add", "."], { cwd });
           execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", `Change ${n}`], { cwd });
         }
-        if (step.startsWith("commits-pushes")) {
+        if (step.startsWith("commits-pushes") || step.startsWith("switches-")) {
           execFileSync("git", ["push", "-q", upstream, "HEAD:refs/heads/" + execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" }).trim()], { cwd });
-          if (step === "commits-pushes-commits") {
+          if (step === "commits-pushes-commits" || step === "switches-commits-pushes-commits") {
             execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", `Change ${n}, after the push`], { cwd });
           }
           if (step === "commits-pushes-amends") {
@@ -248,6 +255,22 @@ function host(options: {
       return cancelAndResume(ctx as never, tasks, TASK_ID);
     },
   });
+  // A followed pull request's close reaching the task's stop, as a delivered close ends one (FIX-3008).
+  const release = handler({
+    name: "review-release",
+    inputSchema: z.object({ event: z.string(), key: z.string() }),
+    outputSchema: z.unknown(),
+    uses: [board.capability],
+    execute: async (input, ctx) => {
+      const tasks = await getOrCreateTaskCollection({
+        ctx: ctx as never,
+        backing: "resource",
+        collectionId: BOARD_ID,
+        collection: resolveResourceCollection(ctx as never, BOARD_ID)!,
+      });
+      return releaseUserStop(ctx as never, tasks.get(TASK_ID)!, input);
+    },
+  });
   // What the run changed, read from its session as a review screen reads it (FIX-2384).
   const changes = harnessRunChangesView({
     name: "review-host",
@@ -264,7 +287,7 @@ function host(options: {
   });
   const flow = defineFlow({
     kind: FLOW,
-    actions: { seed: { block: seed }, drain: { block: board.drain }, cancel: { block: cancel } },
+    actions: { seed: { block: seed }, drain: { block: board.drain }, cancel: { block: cancel }, release: { block: release } },
     views: { changes },
     internal: { actions: { ...heard } },
     task: { actions: { work: { block: manager } } },
@@ -792,6 +815,27 @@ describe("a judged run on a board read from the claim, with review on", () => {
     expect(prompt).not.toContain("a teammate's change");
   }, 60_000);
 
+  it("shows the reviewer only the run's own work for a run cut from a local-only preview branch that merged the base in", async () => {
+    // The run records the preview as the branch it was cut on. That branch has no
+    // upstream, so its tip alone is no base: the remote's default branch is.
+    const lab = claimHost({
+      mode: "claim",
+      durable: true,
+      upstream: true,
+      checkedOutBase: true,
+      previewBranch: true,
+      script: [{ answer: "added the line", commits: 1, during: async () => mergeTeammateWork(lab.upstream, lab.seen.at(-1)!.cwd) }],
+      manager: { reviewChanges: true },
+    });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
+    const prompt = task.holds?.find((h) => h.source.kind === "suspension")?.ask.prompt;
+    expect(prompt).toContain("2 commits on");
+    expect(prompt).not.toContain("a teammate's change");
+    expect(prompt).not.toContain("work only the preview has");
+  }, 60_000);
+
   // FIX-2847.
   it("ends the run that reaches its review after its task was cancelled, so no stopped run is left counted", async () => {
     // The judge reads after the harness step, where no poll of the row stops the run: a cancel
@@ -1290,6 +1334,8 @@ describe("a run on a branch with a pull request already open from it puts its wo
   let headMode: string;
   // When written, the remote whose copy of the branch is #42's head.
   let headFrom: string;
+  // When written, what #42 reads as: "merged" or "closed".
+  let pr42: string;
   const ghCalls = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim().split("\n") : []);
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -1301,6 +1347,7 @@ describe("a run on a branch with a pull request already open from it puts its wo
     listsLeft = join(bin, "lists-left");
     headMode = join(bin, "head-mode");
     headFrom = join(bin, "head-from");
+    pr42 = join(bin, "pr-42");
     writeFileSync(
       join(bin, "gh"),
       `#!/usr/bin/env node
@@ -1339,7 +1386,11 @@ const out =
             base: { repo: { full_name: "acme/widgets" } },
           }])
       : args[0] === "api" && /pulls\\/42$/.test(args[args.length - 1])
-        ? JSON.stringify({ number: 42, html_url: ${JSON.stringify(PR_URL)}, state: "open", merged: false, head: { ref: "x", sha: "0" } })
+        ? (() => {
+            // What #42 reads as once a test merges or closes it.
+            const now = fs.existsSync(${JSON.stringify(pr42)}) ? fs.readFileSync(${JSON.stringify(pr42)}, "utf8") : "open";
+            return JSON.stringify({ number: 42, html_url: ${JSON.stringify(PR_URL)}, state: now === "open" ? "open" : "closed", merged: now === "merged", head: { ref: "x", sha: "0" } });
+          })()
         : "[]";
 process.stdout.write(out);
 `,
@@ -1354,6 +1405,7 @@ process.stdout.write(out);
     rmSync(listsLeft, { force: true });
     rmSync(headMode, { force: true });
     rmSync(headFrom, { force: true });
+    rmSync(pr42, { force: true });
   });
 
   it.each(["open", "error"])("names the open pull request's state, and keeps its push, when GitHub's read is %s", async (mode) => {
@@ -1364,7 +1416,8 @@ process.stdout.write(out);
       const held = await h.until(h.waiting, "the review");
       const detail = reviewDetail(await h.reviewData(held));
       // Whether a push adds anything is the tip's to say; an unread state never hides it.
-      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      // No local merge beside the pull request the work is on: it would land the work beside it.
+      expect(detail?.lands).toEqual(["pull-request"]);
       expect(detail?.pullRequest).toEqual({ number: 42, url: PR_URL, state: mode === "error" ? null : "open" });
     } finally {
       await h.dispose();
@@ -1459,7 +1512,7 @@ process.stdout.write(out);
       const asked = await h.until(h.waiting, "the review");
 
       const detail = reviewDetail((await h.stop(h.review(asked)!))?.data);
-      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(detail?.lands).toEqual(["pull-request"]);
       // FIX-2920: the review names that pull request as where a `pull-request` accept puts the work, so no card
       // invites the user to open a second one. Without it, the card's button read "Open pull request" beside a #42 link.
       expect(detail?.openPullRequest).toEqual({ number: 42, url: PR_URL });
@@ -1576,6 +1629,78 @@ process.stdout.write(out);
     }
   }, 60_000);
 
+  // FIX-3008. A follow-up's work was already on #42; #42 merged, and the task's review sat "waiting on you" for 16 hours.
+  describe("a review of work already on its pull request ends with that pull request", () => {
+    const PULL_REQUEST = { event: "pull-request", key: KEY };
+    /** A review naming #42, with the run's work already on it. */
+    const reviewOn42 = async (h: ReturnType<typeof host>) => {
+      writeFileSync(headFrom, h.remote);
+      await h.start();
+      return h.until(h.waiting, "the review");
+    };
+
+    it("names #42 among what ends its stop, on the task's hold", async () => {
+      const h = host({ script: ["commits-pushes"], remote: true });
+      try {
+        const hold = h.review(await reviewOn42(h))!;
+        expect(hold.source.closedBy).toEqual([{ by: "event", event: "pull-request", key: KEY }]);
+      } finally {
+        await h.dispose();
+      }
+    }, 60_000);
+
+    it("settles the task as accepted, landing nothing, when #42's merge reaches it", async () => {
+      const h = host({ script: ["commits-pushes"], remote: true });
+      const calls = ghCalls().length;
+      try {
+        await reviewOn42(h);
+        writeFileSync(pr42, "merged");
+        expect((await h.act("release", PULL_REQUEST)).output).toBe("released");
+        const done = await h.until((t) => t.status === "completed", "the task settled on the merge");
+        expect(done.output).toMatchObject({ review: "accepted", landed: null });
+        expect(await h.statuses()).toContain("Pull request #42 was merged, so the review is settled as accepted. Nothing more lands.");
+        // Nothing was pushed or opened for it: the merge is where the work landed.
+        expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
+        expect(h.seen).toHaveLength(1);
+        // A second copy of the merge finds nothing to end.
+        expect((await h.act("release", PULL_REQUEST)).output).toBe("none");
+      } finally {
+        await h.dispose();
+      }
+    }, 60_000);
+
+    it("asks again without #42, offering every way to land, when #42 closed unmerged", async () => {
+      const h = host({ script: ["commits-pushes"], remote: true });
+      try {
+        const first = h.review(await reviewOn42(h))!;
+        writeFileSync(pr42, "closed");
+        expect((await h.act("release", PULL_REQUEST)).output).toBe("released");
+        const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
+        const hold = h.review(again)!;
+        const detail = reviewDetail((await h.stop(hold))?.data);
+        expect(detail?.openPullRequest).toBeNull();
+        expect(detail?.lands).toEqual(["pull-request", "merge"]);
+        // Nothing names #42 any more, so its later news ends nothing.
+        expect(hold.source.closedBy).toBeUndefined();
+      } finally {
+        await h.dispose();
+      }
+    }, 60_000);
+
+    it("leaves the review alone on another pull request's close", async () => {
+      const h = host({ script: ["commits-pushes"], remote: true });
+      try {
+        const held = h.review(await reviewOn42(h))!;
+        expect((await h.act("release", { event: "pull-request", key: "github.com/acme/widgets/43" })).output).toBe("none");
+        const still = await h.row();
+        expect(h.review(still)!.id).toBe(held.id);
+        expect(still.status).toBe("in_progress");
+      } finally {
+        await h.dispose();
+      }
+    }, 60_000);
+  });
+
   it("still offers the push onto the pull request when the run's tip has commits its head lacks", async () => {
     const h = host({ script: ["commits-pushes-commits"], remote: true });
     try {
@@ -1583,7 +1708,7 @@ process.stdout.write(out);
       await h.start();
       const asked = await h.until(h.waiting, "the review");
       const detail = reviewDetail((await h.stop(h.review(asked)!))?.data);
-      expect(detail?.lands).toEqual(["pull-request", "merge"]);
+      expect(detail?.lands).toEqual(["pull-request"]);
       expect(detail?.openPullRequestTip).toBe("ahead");
 
       await h.answer({ verdict: "accepted", land: "pull-request" });
@@ -1758,6 +1883,119 @@ process.stdout.write(
       const held = await h.until(h.waiting, "the review");
       expect(reviewDetail(await h.reviewData(held))?.pullRequest).toEqual({ number: 41, url: PR_URL, state: "closed" });
       expect(reviewDetail(await h.reviewData(held))?.lands).not.toContain("pull-request");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+});
+
+// Jake's report: a run switched to a branch it named, committed and pushed there, and opened #44 from it. The task's
+// branch stayed at its base. The review linked #44 but still offered "Open pull request" and "Merge locally": a lookup
+// of the task's branch found no pull request, and the recorded #44 was dropped for its head not being the task's branch.
+describe("a run that opened its pull request from a branch it switched to is reviewed on that pull request", () => {
+  const PR_URL = "https://github.com/acme/widgets/pull/44";
+  const PATH = process.env.PATH;
+  let ghLog: string;
+  let remoteFile: string;
+  // When written, what GitHub doesn't say: "unlisted" (`pr list` finds none) or "unrecorded" (the session records none).
+  let hidden: string;
+  const ghCalls = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").trim().split("\n") : []);
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+  // `gh` is a stub on PATH: #44 is open from the run's own-named branch only, its head the remote's copy of it.
+  beforeAll(() => {
+    const bin = mkdtempSync(join(tmpdir(), "harness-manager-own-branch-gh-"));
+    dirs.push(bin);
+    ghLog = join(bin, "calls.log");
+    remoteFile = join(bin, "remote");
+    hidden = join(bin, "hidden");
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(ghLog)}, args.join(" ") + "\\n");
+const own = ${JSON.stringify(OWN_BRANCH)};
+const hidden = fs.existsSync(${JSON.stringify(hidden)}) ? fs.readFileSync(${JSON.stringify(hidden)}, "utf8") : "";
+const sha = () => {
+  try {
+    return require("node:child_process").execFileSync("git", ["--git-dir", fs.readFileSync(${JSON.stringify(remoteFile)}, "utf8"), "rev-parse", "refs/heads/" + own], { encoding: "utf8" }).trim();
+  } catch {
+    return "0";
+  }
+};
+const last = args[args.length - 1];
+const head = decodeURIComponent(/head=[^&:]*:?([^&]+)/.exec(last)?.[1] ?? "");
+const out =
+  args[0] === "pr" && args[1] === "list"
+    ? JSON.stringify(hidden !== "unlisted" && args[args.indexOf("--head") + 1] === own ? [{ number: 44, url: ${JSON.stringify(PR_URL)}, baseRefName: "main", isCrossRepository: false, headRefOid: sha() }] : [])
+    : args[0] === "pr" && args[1] === "create"
+      ? "https://github.com/acme/widgets/pull/45\\n"
+      : args[0] === "api" && /pulls\\?/.test(last)
+        ? JSON.stringify(hidden !== "unrecorded" && head === own ? [{
+            number: 44, html_url: ${JSON.stringify(PR_URL)}, title: "Close the popup", state: "open", draft: false, merged: false,
+            created_at: new Date().toISOString(),
+            head: { ref: own, sha: sha(), repo: { full_name: "acme/widgets" } },
+            base: { repo: { full_name: "acme/widgets" } },
+          }] : [])
+        : args[0] === "api" && /pulls\\/44$/.test(last)
+          ? JSON.stringify({ number: 44, html_url: ${JSON.stringify(PR_URL)}, state: "open", merged: false, merged_at: null, head: { ref: own, sha: sha() } })
+          : "[]";
+process.stdout.write(out);
+`,
+    );
+    chmodSync(join(bin, "gh"), 0o755);
+    process.env.PATH = `${bin}${delimiter}${PATH ?? ""}`;
+  });
+  afterAll(() => {
+    process.env.PATH = PATH;
+  });
+  afterEach(() => rmSync(hidden, { force: true }));
+
+  // Each read finds it on its own: GitHub's list of pull requests open from the branch, and the session's record.
+  it.each(["listed and recorded", "unlisted", "unrecorded"])("names that pull request as the work's, and offers neither a second one nor a local merge (%s)", async (mode) => {
+    const h = host({ script: ["switches-commits-pushes"], remote: true });
+    const calls = ghCalls().length;
+    try {
+      if (mode !== "listed and recorded") writeFileSync(hidden, mode);
+      writeFileSync(remoteFile, h.remote);
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const cwd = h.seen[0]!.cwd;
+      // The run's own branch: the task's branch still exists, at its base.
+      expect(git(cwd, "branch", "--show-current")).toBe(OWN_BRANCH);
+      const detail = reviewDetail(await h.reviewData(held));
+      // The session's record holds #44, as the review's header links it.
+      expect(detail?.pullRequests).toEqual([{ number: 44, url: PR_URL }]);
+      expect(detail?.pullRequest).toMatchObject({ number: 44, url: PR_URL });
+      expect(detail?.lands).not.toContain("pull-request");
+      expect(detail?.lands).not.toContain("merge");
+      if (mode !== "unlisted") expect(h.review(held)!.ask.prompt).toContain("The run's work is already on pull request #44");
+      // The run opened #44 itself: nothing says this task didn't, beside the line saying the work is on it.
+      expect((await h.statuses()).some((line) => line.includes("didn't open it"))).toBe(false);
+
+      // The person accepts: nothing is pushed, no second pull request is opened.
+      await h.answer({ verdict: "accepted" });
+      await h.until((t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"), "the accept");
+      expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  // A commit made since its push is still no reason to offer a pull-request landing: that pushes the task's branch
+  // and opens a second pull request beside #44. The person accepts, or asks for changes.
+  it("offers no pull-request landing when the run committed again since it pushed to that pull request", async () => {
+    const h = host({ script: ["switches-commits-pushes-commits"], remote: true });
+    try {
+      writeFileSync(remoteFile, h.remote);
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const detail = reviewDetail(await h.reviewData(held));
+      expect(detail?.openPullRequest).toEqual({ number: 44, url: PR_URL });
+      expect(detail?.openPullRequestTip).toBe("ahead");
+      expect(detail?.lands).toEqual([]);
+      expect(h.review(held)!.ask.prompt).toContain("no second pull request is opened: ask for changes");
     } finally {
       await h.dispose();
     }

@@ -97,6 +97,14 @@ describe("the review's body", () => {
     expect(screen.queryByRole("region", { name: "Worth knowing" })).toBeNull();
     expect(checkLines(review({ answer: "Fixed the typo." }), null)).toHaveLength(1);
   });
+
+  it("says which range a round's files and commits count, and the commits add up to the branch's", () => {
+    // The task's header counts the whole branch; a round's body that showed only
+    // its own commits beside the branch's files read as two numbers that disagree.
+    render(<ReviewBody review={review({ commits: 7, subjects: ["fix: a", "fix: b", "fix: c"], round: { commits: 3, subjects: ["fix: a", "fix: b", "fix: c"] } })} />);
+    expect(screen.getByText("Files on the branch")).toBeTruthy();
+    expect(document.querySelector("[data-review-commits]")?.textContent).toContain("3 commits this round, 4 earlier on the branch");
+  });
 });
 
 describe("the verdict", () => {
@@ -118,6 +126,24 @@ function Footer({ detail, answer }: { detail: ReviewDetail; answer: (a: ReviewAn
 }
 
 describe("the review's foot", () => {
+  it("closes the accept menu on outside click or Escape without accepting", () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review()} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
+    expect(within(foot).getByRole("menu")).toBeTruthy();
+    fireEvent.pointerDown(within(foot).getByLabelText("Note for the run"));
+    expect(within(foot).queryByRole("menu")).toBeNull();
+    expect(answer).not.toHaveBeenCalled();
+
+    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
+    const more = within(foot).getByRole("button", { name: "More ways to accept" });
+    fireEvent.keyDown(within(foot).getByRole("menu"), { key: "Escape" });
+    expect(within(foot).queryByRole("menu")).toBeNull();
+    expect(answer).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(more);
+  });
+
   it("lands the work with the note as its words, and its menu accepts without landing", async () => {
     const answer = vi.fn(async () => {});
     const { unmount } = render(<Footer detail={review()} answer={answer} />);

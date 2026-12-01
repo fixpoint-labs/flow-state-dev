@@ -520,6 +520,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
           text: deliveryText(event, row.thread, slot.held, forward),
           id,
           ...(forward === undefined ? {} : { forward: { as: forward, url: event.url } }),
+          // FIX-3008: a close it hears names what closed, so a stop naming the same ends.
+          ...(closeHeard && row.closes !== undefined ? { closes: row.closes } : {}),
           // A published event lands in its publisher's chain, one hop on (FIX-2630 D2); one with neither as before.
           ...(event.hop === undefined || event.chain === undefined ? {} : { after: { hop: event.hop, chain: event.chain } })
         },

@@ -37,6 +37,15 @@ import { planKeySegment } from "./harness-plan";
 /** Accessor key AND storage prefix for the pull-request rows. */
 export const OBSERVED_PULL_REQUESTS = "observed-pull-requests" as const;
 
+// FIX-3008.
+/**
+ * The event a pull request's merge or close is named by, keyed by its
+ * {@link pullRequestKey}: what a task's wait on its pull request and a review
+ * of work on one are ended by, and what a followed pull request's close says
+ * it is.
+ */
+export const PULL_REQUEST_EVENT = "pull-request" as const;
+
 /**
  * How a row was found.
  *

@@ -51,6 +51,9 @@ export interface RequestEnding {
     readonly title?: string;
     readonly message?: string;
     readonly expiresAt?: number;
+    // FIX-3008.
+    /** The events that end it unanswered, when its call named some (`SuspendForUserOptions.closedBy`). */
+    readonly closedBy?: ReadonlyArray<{ readonly event: string; readonly key: string }>;
   };
   /** On `failed`: the request's error message, as its record carries it. */
   readonly error?: { readonly message: string };

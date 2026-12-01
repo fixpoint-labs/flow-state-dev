@@ -93,7 +93,9 @@ export function codingBrief(run: PromptRunContext, parts: CodingBriefParts): str
     ``,
     `Task ${run.issue}, mode ${run.mode}, attempt ${run.attempt}.`,
     ...(issue !== undefined && issue !== run.issue ? [`Issue ${issue}.`] : []),
-    run.branch === "" ? `Work in ${run.workspacePath}.` : `Work in ${run.workspacePath}, on branch ${run.branch}.`,
+    run.branch === ""
+      ? `Work in ${run.workspacePath}.`
+      : `Work in ${run.workspacePath}, on branch ${run.branch}. Commit on ${run.branch}: don't create or switch branches.`,
     ...(parts.terms ?? []),
     ...(run.replyFolder === undefined
       ? []
