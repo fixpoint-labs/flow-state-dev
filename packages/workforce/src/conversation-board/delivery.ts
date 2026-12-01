@@ -34,6 +34,7 @@ import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
 import { sendTaskReport } from "./report-owed";
 import { midwayQuestionTellerOf } from "../messages/received-mark";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /** The conversation ledger's delivery. `ledgerId` is the board id its notices name. */
 export function conversationDelivery(ledgerId: string): DeclaredDelivery {
@@ -68,7 +69,7 @@ export function conversationDelivery(ledgerId: string): DeclaredDelivery {
     },
     onUndeliverable: async (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => {
       // The task's ending stands; the conversation that filed it can't be told.
-      ctx.emit.message(`The conversation that filed task "${row.title ?? row.goal}" couldn't be told it ${notice.ending}: ${detail}`);
+      ctx.emit.message(`The conversation that filed task "${taskTitle(row)}" couldn't be told it ${notice.ending}: ${detail}`);
       // The board the task is on: the conversation this session was opened
       // for, or, in a workstream's session, the one whose routed task it works.
       const partition = boardAboveOf(ctx);

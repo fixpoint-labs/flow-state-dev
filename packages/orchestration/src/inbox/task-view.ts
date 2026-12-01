@@ -13,6 +13,7 @@ import { isTerminalStatus, taskStatusSchema, type TaskStatus } from "../tasks/sc
 import type { Task } from "../tasks/schema/task";
 import { openUserHolds } from "./holds";
 import type { InboxHold, InboxTaskInput } from "./types";
+import { taskTitle } from "../tasks/derived-title";
 
 /**
  * What a person sees a task as.
@@ -126,7 +127,7 @@ export function taskView<TDetail = unknown>(row: TaskViewInput, holds?: readonly
   return {
     board: row.board,
     id: row.id,
-    title: row.title ?? row.goal ?? row.id,
+    title: taskTitle(row) ?? row.id,
     goal: row.goal ?? null,
     assignee: row.assignee ?? null,
     status,

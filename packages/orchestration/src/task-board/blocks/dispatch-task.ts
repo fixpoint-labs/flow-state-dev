@@ -107,6 +107,7 @@ import type { TaskAssigneeAddress } from "../dispatch-assignee";
 import { taskBoardWorkerBodyStateSchema, type TaskBoardWorkerBodyContext } from "../schemas";
 import { assertJsonSafe } from "./json-safe";
 import { HandedOverTaskError } from "./recorder-failure";
+import { taskTitle } from "../../tasks/derived-title";
 
 export interface CreateTaskDispatchOptions {
   /** Block-name prefix, so a refusal names the board it came from. */
@@ -313,7 +314,7 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       key: `${key}:wait`,
       waitAgain: true,
       ownBoard: true,
-      message: `Waiting on the step "${payload.title ?? payload.goal}" it handed to its own session`,
+      message: `Waiting on the step "${taskTitle(payload)}" it handed to its own session`,
     };
     if (ctx.runOnce === undefined) {
       throw new Error(`[task-board] "${boardId}" can't wait on task "${taskId}": this request keeps no record to replay.`);

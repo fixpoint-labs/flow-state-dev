@@ -83,6 +83,7 @@ import { currentWorkerClaim } from "../../task-board/flow-policy-wiring";
 import { hasEnded, requestStates } from "./request-states";
 import { admittedTaskOf } from "../../task-board/task-request";
 import { TASK_SESSION_TASK_KEY } from "../../task-board/task-turn";
+import { taskTitle } from "../derived-title";
 
 /**
  * The stem of the gate a waiting request parks on: the board and the row. A
@@ -435,7 +436,7 @@ async function waitChecked(
       binding,
       ...(own !== undefined ? { own } : {}),
       deadline: planned.deadline,
-      message: options.message ?? `Waiting on "${row.title ?? row.goal}"`
+      message: options.message ?? `Waiting on "${taskTitle(row)}"`
     };
     const requestId = ctx.request.identity.id;
     const marked = await collection.markWait!(taskId, {
@@ -646,7 +647,7 @@ export function arrivesAsNoticeAnswer(task: Pick<Task, "id" | "goal" | "title">)
     taskId: task.id,
     arrivesAsNotice: true,
     message:
-      `Task "${task.title ?? task.goal}" (${task.id}) has ended. Its ending comes to this conversation as a notice, ` +
+      `Task "${taskTitle(task)}" (${task.id}) has ended. Its ending comes to this conversation as a notice, ` +
       `on its own; don't wait on this task again.`
   };
 }
