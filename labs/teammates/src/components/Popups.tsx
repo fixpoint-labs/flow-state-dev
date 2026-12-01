@@ -295,7 +295,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
           : { label: status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
   // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
-  const taskButtons = task === undefined ? null : <TaskActions key={task.id} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} actions={actions} rerun={rerun} cancel={false} />;
   const answering =
     task && waiting === "review" ? (
       <ReviewFooter
@@ -474,6 +474,15 @@ function TaskMenu({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"
     setOpen(false);
     setConfirming(false);
   };
+  // A press outside closes it.
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) shut();
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
   const abandon = async () => {
     if (busy) return;
     setBusy(true);
@@ -491,9 +500,9 @@ function TaskMenu({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"
     <div
       ref={root}
       className="relative"
-      // A click outside or a Tab away closes it; read a frame later, so the confirm taking the menu item's place
-      // (focus moves to its Keep it) doesn't count as leaving.
-      onBlur={() => requestAnimationFrame(() => open && !root.current?.contains(document.activeElement) && shut())}
+      // A Tab away closes it. Only a move to somewhere else counts: a click doesn't focus a button in Safari, so a
+      // blur with nowhere to go is left to the outside-pointerdown check, or it would close before the click lands.
+      onBlur={(event) => open && event.relatedTarget !== null && !root.current?.contains(event.relatedTarget as Node) && shut()}
     >
       <button
         ref={more}

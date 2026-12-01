@@ -123,6 +123,12 @@ describe("a coding task's popup has its buttons", () => {
     expect(within(popup).queryByRole("dialog", { name: "Abandon task?" })).toBeNull();
     expect(screen.getByRole("dialog", { name: TASK })).toBe(popup);
     expect(document.activeElement).toBe(within(popup).getByRole("button", { name: "More for this task" }));
+    // A press outside closes it; a blur alone (Safari doesn't focus a clicked button) doesn't.
+    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
+    fireEvent.blur(within(popup).getByRole("menuitem", { name: "Abandon task…" }), { relatedTarget: null });
+    expect(within(popup).getByRole("menu", { name: "Task" })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(within(popup).queryByRole("menu", { name: "Task" })).toBeNull();
 
     // Abandon asks once, saying what it keeps and what goes with it; then the task reads cancelled, and the buttons follow it.
     fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
