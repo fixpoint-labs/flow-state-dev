@@ -1,12 +1,12 @@
 /**
  * `ensureTeammatesWorkdir` fills the operator-named path with a shallow clone,
- * or replaces an existing checkout the same way, and never writes
+ * or preserves an existing checkout, and never writes
  * TEAMMATES_WORKDIR itself. Git is not run inside the existing checkout and
  * does not receive the service environment.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -74,33 +74,69 @@ describe("ensureTeammatesWorkdir", () => {
     assert.ok(logs.some((line) => line.includes(workdir)));
   });
 
-  it("updates an existing checkout from the named repo, without git fetch origin in that checkout", async () => {
-    const remote = originRepo();
-    const workdir = join(tmp(), "checkout");
-    git(tmpdir(), ["clone", remote, workdir]);
-    writeFileSync(join(remote, "more.md"), "two\n");
-    git(remote, ["add", "more.md"]);
-    git(remote, ["commit", "-m", "second"]);
+  it("leaves an existing checkout, branches and worktrees untouched without running git", async () => {
+    const workdir = originRepo();
+    const linked = join(tmp(), "run");
+    git(workdir, ["worktree", "add", "-b", "run-task", linked]);
+    writeFileSync(join(linked, "task.txt"), "unpushed work\n");
+    git(linked, ["add", "."]);
+    git(linked, ["commit", "-m", "run progress"]);
+    const metadata = join(workdir, ".git");
+    const before = statSync(metadata);
+    const head = readFileSync(join(metadata, "refs/heads/run-task"), "utf8");
+    const config = readFileSync(join(metadata, "config"), "utf8");
     const calls = [];
+    const logs = [];
     const result = await ensureTeammatesWorkdir({
-      env: { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote, PATH: process.env.PATH },
+      env: { TEAMMATES_WORKDIR: workdir },
+      log: (line) => logs.push(line),
+      run: async (args) => {
+        calls.push(args);
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    assert.equal(result.status, "existing");
+    assert.deepEqual(calls, []);
+    assert.equal(statSync(metadata).ino, before.ino);
+    assert.equal(statSync(metadata).mtimeMs, before.mtimeMs);
+    assert.equal(readFileSync(join(metadata, "refs/heads/run-task"), "utf8"), head);
+    assert.equal(readFileSync(join(metadata, "config"), "utf8"), config);
+    assert.ok(existsSync(join(metadata, "worktrees/run")));
+    assert.equal(readFileSync(join(linked, "task.txt"), "utf8"), "unpushed work\n");
+    assert.deepEqual(logs, [`Teammates workdir ${workdir} already has a checkout; leaving it as is`]);
+  });
+
+  it("stages a shallow clone before swapping it into an empty folder", async () => {
+    const remote = originRepo();
+    const workdir = tmp();
+    const result = await ensureTeammatesWorkdir({
+      env: { TEAMMATES_WORKDIR: workdir, SUPER_APP_TEAMMATES_REPO: remote },
       run: async (args, opts) => {
-        calls.push({ args, cwd: opts.cwd, env: opts.env });
-        // Delegate to the real runner for this test's effect; we only spy by wrapping after? 
-        // Use default run — spy via a custom run that still shells out.
-        const { spawnSync } = await import("node:child_process");
-        const child = spawnSync("git", args, { cwd: opts.cwd, env: opts.env, encoding: "utf8" });
+        assert.notEqual(args.at(-1), workdir);
+        assert.deepEqual(readdirSync(workdir), []);
+        assert.ok(args.includes("--depth"));
+        assert.ok(args.some((arg) => arg.startsWith("core.hooksPath=")));
+        const child = spawnSync("git", args, { ...opts, encoding: "utf8" });
         return { code: child.status ?? 1, stdout: child.stdout ?? "", stderr: child.stderr ?? "" };
       },
     });
-    assert.equal(result.status, "fetched");
-    assert.ok(existsSync(join(workdir, "more.md")));
-    for (const call of calls) {
-      assert.notEqual(call.cwd, workdir, "git must not run inside the existing checkout");
-      assert.ok(!call.args.includes("origin") || call.args.includes("--"), "must not fetch the checkout's origin by name alone");
-      assert.equal(call.env.SUPER_APP_PASSWORD, undefined);
-      assert.ok(call.args.includes("--depth"));
-    }
+    assert.equal(result.status, "cloned");
+    assert.ok(existsSync(join(workdir, ".git")));
+  });
+
+  it("returns an error when the filesystem swap throws", async () => {
+    const parent = tmp();
+    const workdir = join(parent, "checkout");
+    const result = await ensureTeammatesWorkdir({
+      env: { TEAMMATES_WORKDIR: workdir },
+      run: async (args) => {
+        rmSync(args.at(-1), { recursive: true });
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+    assert.equal(result.status, "error");
+    assert.match(result.reason, /ENOENT/);
+    assert.deepEqual(readdirSync(parent), []);
   });
 
   it("does not execute the checkout's git config or pass service secrets into git", async () => {
@@ -119,7 +155,7 @@ describe("ensureTeammatesWorkdir", () => {
         PATH: process.env.PATH,
       },
     });
-    assert.equal(result.status, "fetched");
+    assert.equal(result.status, "existing");
     assert.equal(existsSync(leaked), false, "the checkout's core.fsmonitor must not have run");
   });
 

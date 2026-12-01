@@ -4,9 +4,9 @@
  *
  * The operator sets the path; this never creates or overwrites the variable.
  * A missing folder is filled with a shallow clone of `SUPER_APP_TEAMMATES_REPO`
- * (default: this repository). An existing checkout is replaced with a fresh
- * shallow clone of that same URL (the checkout's own `origin` and git config
- * are not used). A folder that already has files but no `.git` is left alone.
+ * (default: this repository). An existing checkout is left untouched, including
+ * its branches and worktrees. A folder that already has files but no `.git`
+ * is left alone.
  *
  * Git is run with a allowlisted environment, not the service's, so a planted
  * hook or `core.fsmonitor` in the checkout cannot see `SUPER_APP_PASSWORD` or
@@ -60,7 +60,7 @@ function resolveBranch(env = process.env) {
  * @param {(args: string[], opts: { cwd?: string, env?: NodeJS.ProcessEnv }) => Promise<{ code: number, stdout: string, stderr: string }>} [options.run]
  * @param {(line: string) => void} [options.log]
  * @param {(line: string) => void} [options.warn]
- * @returns {Promise<{ status: "cloned"|"fetched"|"skipped"|"error", reason?: string, workdir?: string }>}
+ * @returns {Promise<{ status: "cloned"|"existing"|"skipped"|"error", reason?: string, workdir?: string }>}
  */
 export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, log = () => {}, warn = () => {} } = {}) {
   const workdir = resolveWorkdir(env);
@@ -75,83 +75,58 @@ export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, 
   const branch = resolveBranch(env);
   const token = env.GITHUB_TOKEN?.trim() || undefined;
 
-  let st;
   try {
-    st = statSync(workdir);
-  } catch {
-    st = undefined;
-  }
+    let st;
+    try {
+      st = statSync(workdir);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      st = undefined;
+    }
 
-  if (st !== undefined && !st.isDirectory()) {
-    const reason = `TEAMMATES_WORKDIR names ${workdir}, which is not a folder`;
-    warn(reason);
-    return { status: "error", reason, workdir };
-  }
-
-  if (st !== undefined && existsSync(join(workdir, ".git"))) {
-    const result = await replaceWithShallowClone({ workdir, repo, branch, token, env, run });
-    if (result.code !== 0) {
-      const reason = `git fetch in ${workdir} failed: ${failureDetail(result, token)}`;
+    if (st !== undefined && !st.isDirectory()) {
+      const reason = `TEAMMATES_WORKDIR names ${workdir}, which is not a folder`;
       warn(reason);
       return { status: "error", reason, workdir };
     }
-    log(`updated ${workdir} from ${repo}`);
-    return { status: "fetched", workdir };
-  }
 
-  if (st !== undefined && readdirSync(workdir).length > 0) {
-    const hint = workdir === "/app" || workdir === process.cwd()
-      ? " Point it at a folder on the volume, for example /fsdev/flow-state-dev, not the deployed tree."
-      : "";
-    const reason = `TEAMMATES_WORKDIR names ${workdir}, which already has files and is not a git checkout; leaving it alone.${hint}`;
-    warn(reason);
-    return { status: "error", reason, workdir };
-  }
-
-  mkdirSync(dirname(workdir), { recursive: true });
-  const result = await withTrustedGit(env, token, (gitEnv, prefix) =>
-    run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, workdir], { env: gitEnv, cwd: dirname(workdir) }),
-  );
-  if (result.code !== 0) {
-    const reason = `git clone into ${workdir} failed: ${failureDetail(result, token)}`;
-    warn(reason);
-    return { status: "error", reason, workdir };
-  }
-  log(`cloned ${repo} into ${workdir}`);
-  return { status: "cloned", workdir };
-}
-
-/**
- * Replace an existing checkout with a shallow clone of `repo`, without running
- * git inside that checkout (its hooks, `core.fsmonitor`, `origin`, and
- * `url.*.insteadOf` are not consulted).
- */
-async function replaceWithShallowClone({ workdir, repo, branch, token, env, run }) {
-  const incoming = `${workdir}.incoming`;
-  const outgoing = `${workdir}.outgoing`;
-  rmSync(incoming, { recursive: true, force: true });
-  const result = await withTrustedGit(env, token, (gitEnv, prefix) =>
-    run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, incoming], { env: gitEnv, cwd: dirname(workdir) }),
-  );
-  if (result.code !== 0) {
-    rmSync(incoming, { recursive: true, force: true });
-    return result;
-  }
-  rmSync(outgoing, { recursive: true, force: true });
-  renameSync(workdir, outgoing);
-  try {
-    renameSync(incoming, workdir);
-  } catch (error) {
-    try {
-      renameSync(outgoing, workdir);
-    } catch {
-      // The original checkout is at `outgoing` if this also fails; the caller logs the clone error only on result.code.
+    if (st !== undefined && existsSync(join(workdir, ".git"))) {
+      log(`Teammates workdir ${workdir} already has a checkout; leaving it as is`);
+      return { status: "existing", workdir };
     }
-    rmSync(incoming, { recursive: true, force: true });
-    return { code: 1, stdout: "", stderr: error.message };
+
+    if (st !== undefined && readdirSync(workdir).length > 0) {
+      const hint = workdir === "/app" || workdir === process.cwd()
+        ? " Point it at a folder on the volume, for example /fsdev/flow-state-dev, not the deployed tree."
+        : "";
+      const reason = `TEAMMATES_WORKDIR names ${workdir}, which already has files and is not a git checkout; leaving it alone.${hint}`;
+      warn(reason);
+      return { status: "error", reason, workdir };
+    }
+
+    mkdirSync(dirname(workdir), { recursive: true });
+    const incoming = mkdtempSync(`${workdir}.incoming-`);
+    try {
+      const result = await withTrustedGit(env, token, (gitEnv, prefix) =>
+        run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, incoming], { env: gitEnv, cwd: dirname(workdir) }),
+      );
+      if (result.code !== 0) {
+        const reason = `git clone into ${workdir} failed: ${failureDetail(result, token)}`;
+        warn(reason);
+        return { status: "error", reason, workdir };
+      }
+      // Rename replaces only an empty destination directory; never remove user data.
+      renameSync(incoming, workdir);
+    } finally {
+      rmSync(incoming, { recursive: true, force: true });
+    }
+    log(`cloned ${repo} into ${workdir}`);
+    return { status: "cloned", workdir };
+  } catch (error) {
+    const reason = `Preparing Teammates workdir ${workdir} failed: ${sanitize(error.message, token)}`;
+    warn(reason);
+    return { status: "error", reason, workdir };
   }
-  rmSync(outgoing, { recursive: true, force: true });
-  return result;
 }
 
 function failureDetail(result, token) {
@@ -172,18 +147,18 @@ function failureDetail(result, token) {
  */
 async function withTrustedGit(env, token, fn) {
   const dir = mkdtempSync(join(tmpdir(), "super-app-git-"));
-  const hooks = join(dir, "hooks");
-  mkdirSync(hooks);
-  writeFileSync(join(dir, "gitconfig"), "");
-  const credentialPrompt = token ? join(dir, "askpass") : undefined;
-  const gitEnv = trustedGitEnv(env, { home: dir, token: token || undefined, askpass: credentialPrompt });
-  if (token) writeFileSync(credentialPrompt, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_TOKEN"\n', { mode: 0o700 });
-  const prefix = [
-    "-c", `core.hooksPath=${hooks}`,
-    "-c", "core.fsmonitor=",
-    "-c", "core.sshCommand=true",
-  ];
   try {
+    const hooks = join(dir, "hooks");
+    mkdirSync(hooks);
+    writeFileSync(join(dir, "gitconfig"), "");
+    const credentialPrompt = token ? join(dir, "askpass") : undefined;
+    const gitEnv = trustedGitEnv(env, { home: dir, token: token || undefined, askpass: credentialPrompt });
+    if (token) writeFileSync(credentialPrompt, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_TOKEN"\n', { mode: 0o700 });
+    const prefix = [
+      "-c", `core.hooksPath=${hooks}`,
+      "-c", "core.fsmonitor=",
+      "-c", "core.sshCommand=true",
+    ];
     return await fn(gitEnv, prefix);
   } finally {
     rmSync(dir, { recursive: true, force: true });
