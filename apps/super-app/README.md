@@ -19,6 +19,36 @@ pnpm dev                         # http://localhost:8080, Kitchen Sink on `next 
 | `/claude-code-style/` | Claude Code Style | `127.0.0.1:3140` |
 | `/devtool/`           | DevTool           | the proxy        |
 
+## Deploying on Railway
+
+Railway builds this repository's root with Railpack and runs it as one service. A service that
+follows these settings has deployed and answered at its `*.up.railway.app` address.
+
+| Setting | Value |
+| --- | --- |
+| Source | this repository, root directory empty (the whole workspace builds) |
+| Builder | Railpack (Railway's default) |
+| Node | 24, from `.node-version` at the repository root. Don't remove it: with no Node version named, Railpack uses the newest LTS (Node 26 in December 2026), `better-sqlite3` 11 has no binary for it and fails to compile, and `pnpm install` stops with `gyp ERR!` |
+| Build command | `pnpm build` |
+| Start command | `PORT=8080 pnpm serve` |
+| Public domain | generate one with target port `8080` |
+| Variables | `SUPER_APP_USERNAME`, `SUPER_APP_PASSWORD`, `SUPER_APP_SECURE_COOKIE=1`, and the model keys the apps read (`AI_GATEWAY_API_KEY`, `OPENAI_API_KEY`, ...). Add `SUPER_APP_SECRET` so sign-ins survive a redeploy |
+
+The first build takes about eight minutes: it installs 51 workspace packages, compiles
+`better-sqlite3` from source on Node 24, and builds every package and app.
+
+Things that differ from a laptop:
+
+- The build has no `.git` folder, so Teammates stops at start with `TEAMMATES_WORKDIR names /app,
+  which is not a git checkout` (the other apps keep running). Point `TEAMMATES_WORKDIR` at a git
+  checkout on a volume, or leave Teammates out with `SUPER_APP_ONLY`.
+- Each app keeps its data under `.fsdev/` inside the checkout, which a redeploy replaces. To keep
+  it, mount a volume and point each app's data variable at it (`TEAMMATES_STORE`,
+  `TEAMMATES_RUNS`, `CLAUDE_CODE_STYLE_DATA`, `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
+  A volume that is mounted but that no variable names is never written to.
+- No coding harness is signed in on a fresh service; the apps' start-up lines say which harnesses
+  they found.
+
 ## DevTool
 
 Every app's pages carry a round button at the bottom right. It opens the DevTool
