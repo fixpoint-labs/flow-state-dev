@@ -10,7 +10,8 @@ Is Teammates ready for someone who isn't us?
 ├─ Who may change the roster from a chat? ─ D2 any chat teammate, and only with your yes (merged)
 ├─ Can a run act as the operator? ──────── D3 not after FIX-2882, built on existing auth
 ├─ Does a PR's state stay true? ──────── D4 yes, by a re-read, never a follow
-└─ What may still change on the review? ── D8, D9 only the foot and the waiting dot you asked for
+├─ What may still change on the review? ── D8, D9 only the foot and the waiting dot you asked for
+└─ What joins from Dec 1's #5999 report? ─ D10 the PR on the result card and real delegate rows; screenshots wait
 ```
 
 ## D1 · Alpha means a fresh clone against your own repository, proven by a closure run
@@ -98,7 +99,7 @@ synced together, so no copy drifts. That is an export, not a new option.
 
 ### D7 · No new review shape
 
-The exceptions are FIX-3032's foot (D8) and FIX-3034's waiting dot on the panel card (D9), both asked for. Any other change a child wants to a review surface's shape is a new issue outside this epic, with a
+The exceptions are FIX-3032's foot (D8), FIX-3034's waiting dot on the panel card (D9) and FIX-3039's PR on the conversation's result card (D10), all asked for. Any other change a child wants to a review surface's shape is a new issue outside this epic, with a
 screenshot of today. This is the rule the FIX-3027 → FIX-3029 correction earned.
 
 ### D8 · FIX-3032 and FIX-3033 join the epic, each built once
@@ -136,13 +137,40 @@ no status check). FIX-3031 removes the third with *waiting on you* on PRs. FIX-3
 rule as one exported predicate in `lib/status.ts` that the first two call, so the dots, the section, the Tasks
 badge, the sidebar and FIX-3031's task badges all read one rule by construction.
 
+### D10 · From the #5999 report, FIX-3039 and FIX-3044 join; FIX-3045 waits for its own spec
+
+Three issues were filed under this epic on Dec 1 after #5999 shipped a Delegates list you had to
+open the app to see was wrong. Checked against `main`:
+
+- **FIX-3044 joins, as a bug.** `DelegatesSection` draws `delegateLabel` text in a second list
+  above an unchanged Team list, from `delegatesOf(lead)`, which answers "who does this lead hand
+  work to", not "who has no delegates of their own". The fix splits the roster on
+  `context.delegates[id]`, draws the Delegates section with the same `WorkerItem` rows inside the
+  existing `SidebarSection`, hides it when empty, and deletes `DelegatesSection` and
+  `delegateLabel` with the tests that locked them in. Reproduce first: a test that a worker with
+  no delegates appears once, under Delegates, and not in Team. `WorkersList` is a seam with
+  FIX-3034's sidebar mark; whichever merges second updates the other's tests.
+- **FIX-3039 joins, with one shape change.** `WorkerReplyExpandTrigger` builds its rotate classes
+  with a template literal (`group-data-[state=open]/${group}:-rotate-90`), which Tailwind never
+  generates, so the chevron never turns. It takes a static class as `Fold` and `SidebarSection`
+  already do, the whole header toggles, and `withBrief`'s chevron uses the same trigger. The
+  shape change is that a finished coding task's result card shows `PR #N · state` while
+  collapsed; it is the conversation's card, not one of ER-1's three review surfaces, and it is
+  your ask. The PR and its state come from the record FIX-2990 keeps true, not a second lookup,
+  so FIX-3039 starts after FIX-2990 and FIX-3033 merge.
+- **FIX-3045 leaves the epic.** Before/after screenshots mean a capture step in the coding run,
+  somewhere to keep the images and a new field on the run report: a new capability across
+  `harness-manager` and the lab, not a fix, and the alpha's closure run (D1) doesn't need it. It
+  gets its own issue spec in the same project. Its split-outs (an intent-match line, the count of
+  unresolved PR comments) go with it.
+
 ## Who owns what
 
 ![Ownership: each rule has one owner](figures/ownership.svg)
 
 | Rule | | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | The feed card is a receipt, the popup is the full review, the panel card is one line. No child changes a surface's role; the only shape changes are FIX-3032's foot and FIX-3034's waiting dot on the panel card (D7, D8, D9) | this epic | every child's PR |
+| ER-1 | The feed card is a receipt, the popup is the full review, the panel card is one line. No child changes a surface's role; the only shape changes are FIX-3032's foot, FIX-3034's waiting dot on the panel card and FIX-3039's PR on the conversation's result card (D7, D8, D9, D10) | this epic | every child's PR |
 | ER-2 | Review and report data come from `harness-manager/browser`. No app-side parser | FIX-3028 (done) | every child's PR |
 | ER-3 | A shared UI change shrinks app code net; copied registry lines don't count | every child | PR body states net app lines |
 | ER-4 | No operator-only action trusts caller-controllable input (BP-031) | FIX-2882 | closure step D |
@@ -158,6 +186,8 @@ badge, the sidebar and FIX-3031's task badges all read one rule by construction.
 | `run-report.tsx` in the registry and four apps | FIX-3035, every app | The export lands in all five copies in one PR |
 | `WaitingCard` / `TaskReview` | FIX-3035, FIX-3032 | ER-1. The loose ends merge first and change behaviour, not layout. FIX-3032 then replaces both feet's Done / Request changes pair with one shared control, and leaves *Close task now*, the landing actions and *Abandon task…* where FIX-3023 put them |
 | The lab's line renderers (`lines.tsx`, `flow-state/workforce-lines.tsx`) | FIX-3033, the conversation | FIX-3033 draws a filer's or the board's message through the conversation's collapsed line; anything else the renderers draw is unchanged |
+| `WorkersList` / the sidebar | FIX-3044, FIX-3034 | FIX-3044 owns which section a worker sits in; FIX-3034 owns the needs-you mark on a row. Whichever merges second updates the other's tests |
+| `worker-reply-body.tsx`, `withBrief` | FIX-3039, FIX-3033 | FIX-3033 merges first; FIX-3039 then moves `withBrief`'s chevron onto the one trigger |
 | Workspace child environment | FIX-2687 (epic FIX-2689), the closure run | The closure run records whether secrets reach the run and doesn't fail on it; FIX-2687 owns the fix |
 
 ## How it got here: what landed, and where it went back and forth

@@ -41,7 +41,7 @@ flowchart LR
 
 ## What's in the box
 
-![The box: seven children and a closure run](figures/end-state.svg)
+![The box: nine children and a closure run](figures/end-state.svg)
 
 1. **Operator credential** ([FIX-2882](https://linear.app/fixpoint-labs/issue/FIX-2882)). The one
    real remaining piece: a per-start operator resolver in `@flow-state-dev/node`, built on the
@@ -66,7 +66,15 @@ flowchart LR
    yellow notch and no wait text when it opens; a yellow dot on the *Waiting on You* title and its
    task cards ([D9](DECISIONS.md#d9)); the sidebar keeps its mark with a readable line. The
    conversation's card is unchanged. Your ask, filed Dec 1.
-8. **Closure run** ([FIX-3036](https://linear.app/fixpoint-labs/issue/FIX-3036), [D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
+8. **The conversation's result card names its PR**
+   ([FIX-3039](https://linear.app/fixpoint-labs/issue/FIX-3039), [D10](DECISIONS.md#d10)): a
+   finished coding task shows `PR #N · state` even when collapsed, and every collapsible message
+   line has a chevron that turns with its state. Your ask, Dec 1.
+9. **Delegates are real rows** ([FIX-3044](https://linear.app/fixpoint-labs/issue/FIX-3044),
+   [D10](DECISIONS.md#d10)), a bug: the sidebar's Delegates section moves workers with no
+   delegates of their own into it as the same rows the Team list draws, instead of a second,
+   static list. Hidden when empty.
+10. **Closure run** ([FIX-3036](https://linear.app/fixpoint-labs/issue/FIX-3036), [D1](DECISIONS.md#d1)), plus the README's Run it section made true for an
    outsider.
 
 **Docs:** the Teammates README is a lab README, changed in the same PRs. No `apps/docs` page.
@@ -82,6 +90,8 @@ flowchart LR
 | [FIX-2990](https://linear.app/fixpoint-labs/issue/FIX-2990) | Recorded PRs' state and title read again from GitHub and written back | Rebuild from #5872 | None: D4 settles the approach |
 | [FIX-3034](https://linear.app/fixpoint-labs/issue/FIX-3034) | One quiet needs-you signal: notch stays neutral, dots on the waiting section and its cards | Backlog | None: the issue fixes the shape |
 | [FIX-3035](https://linear.app/fixpoint-labs/issue/FIX-3035) | Review loose ends: #5991, the double heading, #5809 | Backlog | None (bug) |
+| [FIX-3039](https://linear.app/fixpoint-labs/issue/FIX-3039) | Result card names its PR; message lines get a chevron that turns | Backlog | None: D10 fixes the shape |
+| [FIX-3044](https://linear.app/fixpoint-labs/issue/FIX-3044) | Delegates section holds the real rows of workers with no delegates | Backlog | None (bug) |
 | [FIX-3036](https://linear.app/fixpoint-labs/issue/FIX-3036) | Alpha closure run: the goal check above, three harnesses, fresh clone | Backlog | None |
 
 Done and not reopened: FIX-2893, 2976–2978, 2983–2986, 2988, 2989, 2999, 3000, 3004, 3008,
@@ -103,12 +113,17 @@ flowchart TD
   X3031 -.-|Tasks badge: FIX-3034 owns it| X3034
   X2990[FIX-2990 PR re-read] --> CL
   X2990 -.->|badges are true once it lands| X3031
+  X3039[FIX-3039 result card names its PR] --> CL
+  X2990 -.->|PR state it draws| X3039
+  X3033 -.->|withBrief changed first| X3039
+  X3044[FIX-3044 delegates are real rows] --> CL
+  X3034 -.-|WorkersList| X3044
   X2687[FIX-2687 env secrets, epic FIX-2689]:::input -.-> CL
   X2440[FIX-2440 access setting, merged]:::input -.-> X2882
   classDef input stroke-dasharray: 5 5
 ```
 
-The seven children build in parallel, with one order: the loose ends (FIX-3035) merge before FIX-3032, which keeps *Close task now* beside its control. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all seven.
+The nine children build in parallel, with three orders: the loose ends (FIX-3035) merge before FIX-3032, which keeps *Close task now* beside its control; FIX-3039 starts after FIX-2990 and FIX-3033 merge, since it draws the state FIX-2990 keeps true and rewrites the chevron FIX-3033's `withBrief` uses. FIX-3031 can merge first: until FIX-2990 lands, a stale record keeps a badge, which its PR says. The closure run waits for all nine.
 
 ## What stays as it is
 
@@ -122,7 +137,9 @@ The seven children build in parallel, with one order: the loose ends (FIX-3035) 
 - **Out of this alpha:** the PR feedback loop
   ([FIX-2955](https://linear.app/fixpoint-labs/issue/FIX-2955)), which keeps comment delivery and in-app PR actions ([D4](DECISIONS.md#d4)), several teams in the sidebar
   ([FIX-2917](https://linear.app/fixpoint-labs/issue/FIX-2917)), the service-woken tool fence
-  ([FIX-2686](https://linear.app/fixpoint-labs/issue/FIX-2686)), and npm publishing.
+  ([FIX-2686](https://linear.app/fixpoint-labs/issue/FIX-2686)), npm publishing, and before/after
+  screenshots on a UI run's review ([FIX-3045](https://linear.app/fixpoint-labs/issue/FIX-3045),
+  [D10](DECISIONS.md#d10)).
 
 ## What's already here, and the debt
 
@@ -162,4 +179,4 @@ outside user hits the operator hole or a README that only works here.
 
 **Open: none.** Engineering calls are in [DECISIONS.md](DECISIONS.md).
 
-Epic · 7 issues + closure · Teammates · Goal: the first public Teammates
+Epic · 9 issues + closure · Teammates · Goal: the first public Teammates
