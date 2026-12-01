@@ -74,6 +74,43 @@ describe("the review card draws a coding run's review", () => {
     expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
   });
 
+  // The review the app passes carries the run's report (harness-manager's reviewDetail reads it), so the card draws
+  // the report every other surface draws, and its checks once: the recorded ones inside the report's Checks.
+  it("draws the run's report in place of its summary, with one list of checks", async () => {
+    const checks = [{ command: "RECORDED-MARK pnpm test", exitCode: 1, timedOut: false, skipped: false, durationMs: 900, tail: "1 failed" }];
+    const report = {
+      lead: "LEAD-MARK done.",
+      changed: "CHANGED-MARK the v2 endpoint.",
+      checks: [{ status: "passed" as const, text: "RUN-CHECK-MARK `pnpm typecheck` — clean" }],
+      notes: ["NOTE-MARK v1 is dead."],
+      extra: [{ heading: "Next steps", text: "NEXT-MARK drop v1." }],
+    };
+    const { container } = render(
+      <ReviewHold review={{ ...DATA, checks, answer: "ANSWER-MARK ## What changed …", report }} answer={async () => {}} />,
+    );
+    const card = container.querySelector<HTMLElement>("[data-review-hold]")!;
+    await waitFor(() => expect(card.textContent).toContain("NEXT-MARK"));
+    const text = card.textContent!;
+    const at = ["LEAD-MARK", "CHANGED-MARK", "RECORDED-MARK", "RUN-CHECK-MARK", "NOTE-MARK", "NEXT-MARK"].map((mark) => text.indexOf(mark));
+    expect(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!))).toBe(true);
+    // The raw answer is not drawn beside its report, and the recorded check is drawn once, in the report's list.
+    expect(text).not.toContain("ANSWER-MARK");
+    expect(text.split("RECORDED-MARK").length - 1).toBe(1);
+    expect(screen.queryByText(/^Checks \d+\/\d+ passed$/)).toBeNull();
+    // A card: no step on a check or a note; the card's own Accept stays.
+    expect(screen.queryByRole("button", { name: /Request|follow-up/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
+  });
+
+  it("with no report, draws the run's summary whole and the project's checks as before", async () => {
+    const checks = [{ command: "pnpm test", exitCode: 0, timedOut: false, skipped: false, durationMs: 900, tail: "" }];
+    const { container } = render(<ReviewHold review={{ ...DATA, checks, answer: "ANSWER-MARK it is done.", report: null }} />);
+    const answer = container.querySelector<HTMLElement>("[data-review-answer]")!;
+    await waitFor(() => expect(answer.textContent).toContain("ANSWER-MARK it is done."));
+    expect(screen.getByText("Checks 1/1 passed")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+  });
+
   it("keeps a long branch segment's start and end", () => {
     expect(shortBranch("a/fix-2380-review-hold-in-teammates-popup")).toBe("…/fix-2380-r…ammates-popup");
     expect(shortBranch("main")).toBe("main");
