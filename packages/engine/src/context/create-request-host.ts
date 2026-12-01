@@ -160,9 +160,8 @@ export type RequestHostInputs = {
   serviceRoute?: ServiceRouteOperation;
   // FIX-2942.
   /**
-   * The running request's principal, as its door set it. A session the
-   * request dispatches into is born with its kind, or a machine's when the
-   * running request's own session is a machine's.
+   * The running request's principal, as its door set it. Every request this
+   * one dispatches carries its `resolvedBy` unchanged.
    */
   principal?: Principal;
   // FIX-2942 D1.
