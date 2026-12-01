@@ -3,9 +3,13 @@
  * The check after a plan run: a run on a plan harness (a harness value whose
  * own level is `read-only`) is fed `read-only`, and its vendor holds it there.
  * This is detection behind that limit, for a vendor whose limit failed. The
- * manager runs it on every completed turn of such a run, before it reads a
- * question or any done check: a plan run that wrote fails its attempt, naming
- * what it wrote, and is never held on a question with the write in place.
+ * manager runs it after every harness turn of such a run, before a held tool
+ * call can suspend it for an approval, before a steer loops into another turn
+ * that could undo a write, and before it reads a question or any done check:
+ * a plan run that wrote fails its attempt, naming what it wrote, and is never
+ * held with the write in place. The git directories it reads are bound to the
+ * ones the baseline recorded (path, device and inode), so a checkout repointed
+ * at a clean copy is named, not read as clean.
  *
  * It reads the run's own checkout and its repository's git settings,
  * deterministically. A baseline it needs and doesn't have is a failure, never
@@ -132,8 +136,14 @@ function kindOf(stat: { isDirectory(): boolean; isFIFO(): boolean; isSocket(): b
   return "other";
 }
 
-/** The most bytes one settings file is read up to; past it, its size stands for its content. */
+/** The most bytes of one settings file read whole; a larger one is hashed as it streams, through the same handle. */
 const MAX_SETTINGS_BYTES = 4 * 1024 * 1024;
+
+/** The most bytes one settings file is hashed over; past it, it is `too-large`, and the check fails closed. */
+const MAX_HASHED_BYTES = 256 * 1024 * 1024;
+
+/** A settings file hashed as it streamed: too large to keep, never too large to read. */
+type Hashed = { hashed: string; mode: number };
 
 /**
  * A settings path's content, opened only as a regular file: non-blocking (a
@@ -142,28 +152,40 @@ const MAX_SETTINGS_BYTES = 4 * 1024 * 1024;
  * link points at; without it a link is refused at the open. Anything else
  * answers its kind.
  */
-async function regularContent(path: string, follow: boolean): Promise<{ bytes: Buffer; mode: number } | { kind: string }> {
+async function regularContent(path: string, follow: boolean): Promise<{ bytes: Buffer; mode: number } | Hashed | { kind: string }> {
   const flags = constants.O_RDONLY | constants.O_NONBLOCK | (follow ? 0 : constants.O_NOFOLLOW);
   const handle = await open(path, flags).catch((error: NodeJS.ErrnoException) => error.code ?? "unopenable");
   if (typeof handle === "string") return { kind: handle === "ENOENT" ? "absent" : handle === "ELOOP" ? "link" : `unopenable:${handle}` };
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) return { kind: kindOf(stat) };
-    if (stat.size > MAX_SETTINGS_BYTES) return { kind: `large:${stat.size}:${stat.mtimeMs}` };
-    return { bytes: await handle.readFile(), mode: stat.mode };
+    if (stat.size > MAX_HASHED_BYTES) return { kind: `too-large:${stat.size}` };
+    if (stat.size <= MAX_SETTINGS_BYTES) return { bytes: await handle.readFile(), mode: stat.mode };
+    // Bounded: at most MAX_HASHED_BYTES, whatever the file grows to while it is read.
+    const hash = createHash("sha256");
+    const chunk = Buffer.alloc(1024 * 1024);
+    for (let read = 0; read <= MAX_HASHED_BYTES; ) {
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, read);
+      if (bytesRead === 0) return { hashed: hash.digest("hex"), mode: stat.mode };
+      hash.update(chunk.subarray(0, bytesRead));
+      read += bytesRead;
+    }
+    return { kind: `too-large:${stat.size}` };
   } finally {
     await handle.close();
   }
 }
 
 /** A regular file's digest: a config file by its entries ({@link HOST_WRITTEN_KEYS} aside), read from a copy git parses; any other by its bytes and mode. */
-async function contentDigest(cwd: string, content: { bytes: Buffer; mode: number }, config: boolean): Promise<string> {
+async function contentDigest(content: { bytes: Buffer; mode: number } | Hashed, config: boolean): Promise<string> {
+  if ("hashed" in content) return `${content.mode}:${content.hashed}`;
   if (config) {
     const scratch = await mkdtemp(join(tmpdir(), "hm-plan-config-"));
     try {
       const copy = join(scratch, "config");
       await writeFile(copy, content.bytes);
-      const listed = await checkoutGit(cwd, ["config", "--file", copy, "-z", "--list"]).catch(() => undefined);
+      // Run in the scratch folder, as `scratchDiff` is: in the checkout, git would open its config too.
+      const listed = await checkoutGit(scratch, ["config", "--file", copy, "-z", "--list"]).catch(() => undefined);
       if (listed !== undefined) {
         // `-z --list`: `<key>\n<value>` per entry.
         const ours = (entry: string) => HOST_WRITTEN_KEYS.some((key) => key.test(entry.split("\n")[0]!));
@@ -181,15 +203,15 @@ async function contentDigest(cwd: string, content: { bytes: Buffer; mode: number
  * content; a link by its text and the digest of the regular file it resolves
  * to (else that target's kind); a FIFO, socket, device or folder by its kind.
  */
-async function settingsFile(cwd: string, path: string, config: boolean): Promise<string> {
+async function settingsFile(path: string, config: boolean): Promise<string> {
   const stat = await lstat(path).catch(() => undefined);
   if (stat === undefined) return "absent";
   if (stat.isSymbolicLink()) {
     const target = await regularContent(path, true);
-    return `link:${await readlink(path).catch(() => "")}:${"kind" in target ? target.kind : await contentDigest(cwd, target, config)}`;
+    return `link:${await readlink(path).catch(() => "")}:${"kind" in target ? target.kind : await contentDigest(target, config)}`;
   }
   const content = await regularContent(path, false);
-  return "kind" in content ? content.kind : contentDigest(cwd, content, config);
+  return "kind" in content ? content.kind : contentDigest(content, config);
 }
 
 /** Every file under `dir`, by its path from `root`, as {@link settingsFile} reads it. At most {@link MAX_HOOK_FILES}. */
@@ -206,7 +228,7 @@ async function hookFiles(dir: string, root: string, into: Record<string, string>
     const stat = await lstat(path).catch(() => undefined);
     if (stat === undefined) continue;
     if (stat.isDirectory()) await hookFiles(path, root, into);
-    else into[key] = await settingsFile(root, path, false);
+    else into[key] = await settingsFile(path, false);
   }
 }
 
@@ -218,10 +240,15 @@ export async function gitSettingsDigest(cwd: string): Promise<Record<string, str
   const dirs = await gitDirsOf(cwd);
   if (dirs === undefined) return null;
   const { own, common } = dirs;
-  const digest: Record<string, string> = {};
+  // Which directories these are, so a checkout repointed at a copy (`.git`, `commondir`) is seen, not read as clean.
+  const id = async (dir: string) => {
+    const stat = await lstat(dir).catch(() => undefined);
+    return stat === undefined ? `${dir}:absent` : `${dir}:${stat.dev}:${stat.ino}`;
+  };
+  const digest: Record<string, string> = { [COMMON_DIR_KEY]: await id(common), ...(own === common ? {} : { [OWN_DIR_KEY]: await id(own) }) };
   for (const gitDir of [...new Set([common, own])]) {
     for (const [name, config] of [["config", true], ["config.worktree", true], ["info/exclude", false], ["info/attributes", false]] as const) {
-      digest[relative(common, join(gitDir, name)) || name] = await settingsFile(cwd, join(gitDir, name), config);
+      digest[relative(common, join(gitDir, name)) || name] = await settingsFile(join(gitDir, name), config);
     }
     await hookFiles(join(gitDir, "hooks"), common, digest);
   }
@@ -240,16 +267,20 @@ async function gitDirsOf(cwd: string): Promise<{ own: string; common: string } |
   if (stat === undefined) return undefined;
   if (stat.isDirectory()) return { own: dotGit, common: dotGit };
   const pointer = await regularContent(dotGit, false);
-  const named = "kind" in pointer ? undefined : /^gitdir: (.+)$/m.exec(pointer.bytes.toString("utf8"))?.[1]?.trim();
+  const named = !("bytes" in pointer) ? undefined : /^gitdir: (.+)$/m.exec(pointer.bytes.toString("utf8"))?.[1]?.trim();
   if (named === undefined) return { own: dotGit, common: dotGit };
   const own = resolve(cwd, named);
   const commondir = await regularContent(join(own, "commondir"), false);
-  const common = "kind" in commondir ? own : resolve(own, commondir.bytes.toString("utf8").trim());
+  const common = !("bytes" in commondir) ? own : resolve(own, commondir.bytes.toString("utf8").trim());
   return { own, common };
 }
 
 /** A {@link gitSettingsDigest} key under a worktree's own git directory (`worktrees/<name>/…`), which goes with the worktree. */
 const WORKTREE_OWN = /^worktrees\//;
+
+/** The {@link gitSettingsDigest} keys naming the common git directory and the checkout's own: its path, device and inode. */
+const COMMON_DIR_KEY = "@common-dir";
+const OWN_DIR_KEY = "worktrees/@own-dir";
 
 /** A plan run's baseline: its checkout's {@link ignoredInventory} and its repository's {@link gitSettingsDigest}. */
 export interface PlanBaseline {
@@ -304,7 +335,13 @@ export async function planRunWrote(
   const settingsNow = await gitSettingsDigest(cwd);
   if (settingsNow === null) return "left a checkout git can no longer read";
   const changedSettings = differing(settingsAtStart, settingsNow);
+  if (changedSettings.includes(COMMON_DIR_KEY) || changedSettings.includes(OWN_DIR_KEY)) {
+    return "repointed its checkout at another git directory (its `.git` or `commondir`)";
+  }
   if (changedSettings.length > 0) return `changed its repository's git settings (${named(changedSettings)})`;
+  // A settings file too large to hash can't be told unchanged: closed, not passed.
+  const unhashed = Object.keys(settingsNow).filter((key) => settingsNow[key]!.includes("too-large:"));
+  if (unhashed.length > 0) return `has git settings too large to check (${named(unhashed)})`;
   const diff = await readRunDiff(cwd, "HEAD", base, { uncommitted: true, exactBase: true });
   if (!diff.verified) return "its worktree couldn't be read against the commit it was cut at";
   if (diff.fileCount > 0) return `wrote ${named(diff.files.map((file) => file.path), diff.fileCount)} in its worktree`;

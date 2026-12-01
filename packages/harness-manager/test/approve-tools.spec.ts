@@ -55,6 +55,11 @@ function host(options: {
   statusOf?: HarnessStubOptions["statusOf"];
   /** Every run starts a new coding session: the resume feed offers none. */
   cold?: boolean;
+  /**
+   * A plan harness (`harnessAccess: "read-only"`) whose vendor limit leaked:
+   * each run writes this file in its checkout as it starts, then makes its calls.
+   */
+  planWrites?: string;
 }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-approve-"));
   dirs.push(dir);
@@ -75,8 +80,20 @@ function host(options: {
     ownership: { pollMs: 25 },
     harness: (feeds) => {
       handed.push(...(Object.keys(feeds) as Array<keyof HarnessFeeds>));
-      return stub.slot(options.cold === true ? { ...feeds, resume: async () => null } : feeds);
+      const fed = options.cold === true ? { ...feeds, resume: async () => null } : feeds;
+      const writes = options.planWrites;
+      if (writes === undefined) return stub.slot(fed);
+      return stub.slot({
+        ...fed,
+        access: undefined,
+        cwd: async (ctx) => {
+          const cwd = await fed.cwd(ctx);
+          writeFileSync(join(cwd, writes), "a plan\n");
+          return cwd;
+        },
+      });
     },
+    ...(options.planWrites === undefined ? {} : { harnessAccess: "read-only" as const }),
     ...(options.approveTools === false ? {} : { approveTools: true }),
   });
   const board = taskBoard({
@@ -188,6 +205,24 @@ function host(options: {
 }
 
 const decisions = (h: ReturnType<typeof host>) => h.stub.toolCalls.map((call) => `${call.run}:${call.decision}`);
+
+// FIX-2878. An approval suspends the run with its work in place; a cancel then ends it with nothing
+// checked. A plan run that wrote must be named before it can stop to ask.
+describe("a plan run that writes and then asks to use a tool", () => {
+  it("fails, naming the write, and never waits on the approval", async () => {
+    const h = host({ calls: [marker("marker")], planWrites: "notes.md" });
+    try {
+      await h.start();
+      // The attempt fails (a retry is owed, and this host drains no more), or the run waits.
+      const ended = await h.until((t) => h.waiting(t) || t.status !== "in_progress", "the attempt to fail or wait");
+      expect(h.waiting(ended), JSON.stringify(ended)).toBe(false);
+      expect(ended.feedback ?? ended.error).toMatch(/plan run wrote .*notes\.md/);
+      expect(h.ran("marker")).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+});
 
 describe("a coding run's tool call waits for a person's approval", () => {
   it("stops the run with the call unrun, the task waiting on an approval naming the tool, the command and the folder", async () => {

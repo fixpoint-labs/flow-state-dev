@@ -7,7 +7,7 @@
  * whose cut or git settings were never recorded would settle as a clean plan:
  * a missing baseline must fail like an unreadable checkout, not pass.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -63,4 +63,56 @@ describe("the plan-run check on a settings file swapped for a FIFO", () => {
     );
     expect(Date.now() - started).toBeLessThan(2_000);
   }, 15_000);
+
+  // The config entries are parsed from a copy; git run in the checkout would still open its config.
+  it("parses a regular config.worktree beside a FIFO config without waiting on the FIFO", async () => {
+    const dir = repo();
+    const { execFileSync } = await import("node:child_process");
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+    writeFileSync(join(dir, ".git", "config.worktree"), "[core]\n\tbare = false\n");
+    const before = await gitSettingsDigest(dir);
+    rmSync(join(dir, ".git", "config"), { force: true });
+    execFileSync("mkfifo", [join(dir, ".git", "config")]);
+    const started = Date.now();
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: base }, {}, before)).toBe("changed its repository's git settings (config)");
+    expect(Date.now() - started).toBeLessThan(2_000);
+  }, 15_000);
+});
+
+describe("the plan-run check on what a run could forge", () => {
+  // A size and a modification time are the run's to set; only the bytes say what changed.
+  it("fails on a large hook rewritten to the same size with its modification time put back", async () => {
+    const dir = repo();
+    const { execFileSync } = await import("node:child_process");
+    const { utimesSync } = await import("node:fs");
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+    const hook = join(dir, ".git", "hooks", "big");
+    writeFileSync(hook, Buffer.alloc(5 * 1024 * 1024, 0x61));
+    utimesSync(hook, 1_700_000_000, 1_700_000_000);
+    const before = await gitSettingsDigest(dir);
+    // A whole-second time, so putting it back is exact.
+    const bytes = Buffer.alloc(5 * 1024 * 1024, 0x61);
+    bytes[3 * 1024 * 1024] = 0x62;
+    writeFileSync(hook, bytes);
+    utimesSync(hook, 1_700_000_000, 1_700_000_000);
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: base }, {}, before)).toBe("changed its repository's git settings (hooks/big)");
+  });
+
+  // A checkout pointed at a clean copy of its git directory would read as clean while the original changed.
+  it("fails when the checkout's .git is repointed at a copy of its git directory", async () => {
+    const dir = repo();
+    const { execFileSync } = await import("node:child_process");
+    const { cpSync } = await import("node:fs");
+    const tree = join(dir, "..", `${dir.split("/").at(-1)}-wt`);
+    dirs.push(tree);
+    execFileSync("git", ["worktree", "add", "-q", "-b", "plan", tree], { cwd: dir });
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tree, encoding: "utf8" }).trim();
+    const before = await gitSettingsDigest(tree);
+    const copy = `${dir}-copy`;
+    dirs.push(copy);
+    cpSync(join(dir, ".git"), copy, { recursive: true });
+    execFileSync("git", ["config", "filter.x.clean", "/bin/cat"], { cwd: dir });
+    writeFileSync(join(tree, ".git"), `gitdir: ${join(copy, "worktrees", tree.split("/").at(-1)!)}\n`);
+    expect(await planRunWrote({ workspacePath: tree, branch: "plan", baseCommit: base }, {}, before)).toMatch(/repointed its checkout at another git directory/);
+  });
 });

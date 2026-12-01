@@ -3613,26 +3613,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const held = await holdWork(ctx);
       const saved = await saveKeptFiles(ctx);
 
-      // FIX-2878: **a plan run that wrote fails here, before any question, check or arm** — a
-      // question would hold the task with the write in place, and a turn that errored would be
-      // retried with it unnamed. A plan harness is one whose own level is `read-only`; the vendor
-      // holds its runs, and this names what got past it. A reused checkout with no baseline fails closed.
-      if (harnessAccess === "read-only" && state.filesOnly !== true) {
-        const wrote =
-          state.planBaseline == null
-            ? "has no baseline for a reused checkout, so what earlier turns wrote there can't be told apart"
-            : await planRunWrote(
-                { workspacePath: state.workspacePath, branch: state.branch!, baseCommit: state.baseCommit },
-                state.planBaseline.ignored,
-                state.planBaseline.settings,
-              );
-        if (wrote !== undefined) {
-          // An errored turn keeps its own words beside the violation.
-          const harnessSaid = succeeded ? "" : ` The harness also reported: ${handle.outcome ?? "no result reported"}${handle.finalMessage === null ? "" : ` — ${handle.finalMessage}`}.`;
-          throw new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.${harnessSaid}`);
-        }
-      }
-
       // **The ask, before any arm.** Reading THIS run's marker path — never
       // a fixed one: the checkout survives a retry and an answered question's
       // next turn, so an earlier run's question file is still on disk, and a
@@ -5413,6 +5393,44 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
+  // FIX-2878.
+  /**
+   * **The plan-run check, after every turn of a plan harness** (one whose own
+   * level is `read-only`): before a held tool call can suspend the run for an
+   * approval, before a steer loops into another turn that could undo a
+   * write, and before the verdict. A turn that wrote fails its attempt, by
+   * name; an errored turn's own words are kept beside it. A reused checkout
+   * with no baseline fails closed. A pass-through on any other harness.
+   */
+  const planTurnCheck = handler({
+    name: `${name}-plan-check`,
+    inputSchema: z.unknown(),
+    outputSchema: z.void(),
+    sequencerStateSchema: managerStateSchema,
+    uses: [managerCapability],
+    execute: async (value: unknown, ctx) => {
+      if (harnessAccess !== "read-only") return;
+      const state = managerState(ctx.sequencer?.state);
+      if (state.filesOnly === true || state.branch == null) return;
+      const wrote =
+        state.planBaseline == null
+          ? "has no baseline for a reused checkout, so what earlier turns wrote there can't be told apart"
+          : await planRunWrote(
+              { workspacePath: state.workspacePath, branch: state.branch, baseCommit: state.baseCommit },
+              state.planBaseline.ignored,
+              state.planBaseline.settings,
+            );
+      if (wrote === undefined) return;
+      // The turn's handle, when it ended with one; a stop for a steer or an approval carries none.
+      const handle = (value ?? {}) as { status?: unknown; outcome?: string | null; finalMessage?: string | null };
+      const harnessSaid =
+        typeof handle.status === "string" && handle.status !== "completed"
+          ? ` The harness also reported: ${handle.outcome ?? "no result reported"}${handle.finalMessage == null ? "" : ` — ${handle.finalMessage}`}.`
+          : "";
+      throw new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.${harnessSaid}`);
+    },
+  });
+
   const approvalStep = handler({
     name: `${name}-tool-approval`,
     inputSchema: z.unknown(),
@@ -5587,6 +5605,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     .tap(pullRequestWake)
     .step(prepare)
     .step(harnessStep)
+    .tap(planTurnCheck)
     .step(heldCallStep)
     .step(approvalStep)
     .step(steerNext)
