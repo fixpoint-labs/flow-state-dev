@@ -1,14 +1,15 @@
 /**
  * A teammate panel's *Pull Requests* tab: the pull requests its tasks' runs
- * opened (`lib/pull-requests`), open ones first, then merged or closed ones.
- * Each row links to the pull request on GitHub (plain text when its link
- * isn't a github.com address), gives its state as its run
- * last saw it, and names its task, which opens in the task popup.
+ * opened (`lib/pull-requests`), in two collapsible sections, *Open* (open at
+ * first) then *Merged or closed* (closed at first), each headed by its count
+ * and showing ten pull requests, then *Load more* for the next ten. Each
+ * links to the pull request on GitHub (plain text when its link isn't a
+ * github.com address), gives its state as its run last saw it, and names its
+ * task, which opens in the task popup.
  */
-import { Fragment } from "react";
-import { GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon } from "lucide-react";
+import { Fragment, useState } from "react";
+import { ChevronRightIcon, GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon } from "lucide-react";
 import { isOpenPullRequest, type TeammatePullRequest } from "../lib/pull-requests";
-import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import type { Popup } from "./Popups";
 import { TaskAnchor } from "./task-anchors";
@@ -21,31 +22,67 @@ const STATES: Record<string, { icon: typeof GitMergeIcon; tone: string }> = {
   closed: { icon: GitPullRequestClosedIcon, tone: "text-destructive" },
 };
 
-/** The tab's content: `rows` grouped, or the empty line; nothing until the first read settles. */
+/** How many pull requests a section shows at first, and how many more each *Load more* adds. */
+const PAGE = 10;
+
+/** The tab's content: `rows` in their two sections, or the empty line; nothing until the first read settles. */
 export function PullRequestsList({ rows, sessionId, onOpen }: { rows: readonly TeammatePullRequest[] | undefined; sessionId: string; onOpen: (popup: Popup) => void }) {
   if (rows === undefined) return null;
   if (rows.length === 0) return <p className="text-xs text-text-3">No pull requests yet.</p>;
-  const open = rows.filter(isOpenPullRequest);
-  const ended = rows.filter((r) => !isOpenPullRequest(r));
-  const group = (label: string, heading: string, list: readonly TeammatePullRequest[]) =>
-    list.length === 0 ? null : (
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium text-text-3">{heading}</h3>
-        <ul aria-label={label} className="flex flex-col gap-2">
-          {list.map((pr) => (
-            <Fragment key={`${pr.repository ?? ""}#${pr.number}`}>
-              <TaskAnchor sessionId={sessionId} taskId={pr.task.id} />
-              <PullRequestRow pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
-            </Fragment>
-          ))}
-        </ul>
-      </div>
-    );
+  const section = (id: string, label: string, heading: string, startsOpen: boolean, list: readonly TeammatePullRequest[]) =>
+    list.length === 0 ? null : <PullRequestSection id={id} label={label} heading={heading} startsOpen={startsOpen} list={list} sessionId={sessionId} onOpen={onOpen} />;
   return (
     <div className="flex flex-col gap-4">
-      {group("Open pull requests", "Open", open)}
-      {group("Merged or closed pull requests", "Merged or closed", ended)}
+      {section("open", "Open pull requests", "Open", true, rows.filter(isOpenPullRequest))}
+      {section("ended", "Merged or closed pull requests", "Merged or closed", false, rows.filter((r) => !isOpenPullRequest(r)))}
     </div>
+  );
+}
+
+/** One section: its heading toggles it, and it shows {@link PAGE} more on each *Load more*. */
+function PullRequestSection({ id, label, heading, startsOpen, list, sessionId, onOpen }: {
+  id: string;
+  label: string;
+  heading: string;
+  startsOpen: boolean;
+  list: readonly TeammatePullRequest[];
+  sessionId: string;
+  onOpen: (popup: Popup) => void;
+}) {
+  const [open, setOpen] = useState(startsOpen);
+  const [shown, setShown] = useState(PAGE);
+  return (
+    <section aria-labelledby={`pull-requests-${id}`} className="flex flex-col gap-2">
+      <button
+        type="button"
+        id={`pull-requests-${id}`}
+        aria-expanded={open}
+        aria-controls={`pull-requests-${id}-list`}
+        onClick={() => setOpen((was) => !was)}
+        className="flex w-fit items-center gap-1.5 rounded-sm text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+        {heading}
+        <span className="font-mono font-normal text-text-3 tabular-nums">{list.length}</span>
+      </button>
+      {open ? (
+        <>
+          <ul id={`pull-requests-${id}-list`} aria-label={label} className="flex flex-col gap-2">
+            {list.slice(0, shown).map((pr) => (
+              <Fragment key={`${pr.repository ?? ""}#${pr.number}`}>
+                <TaskAnchor sessionId={sessionId} taskId={pr.task.id} />
+                <PullRequestRow pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
+              </Fragment>
+            ))}
+          </ul>
+          {list.length > shown ? (
+            <button type="button" onClick={() => setShown((n) => n + PAGE)} className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline">
+              Load more
+            </button>
+          ) : null}
+        </>
+      ) : null}
+    </section>
   );
 }
 
@@ -75,7 +112,6 @@ function PullRequestRow({ pr, onTask }: { pr: TeammatePullRequest; onTask: () =>
         </span>
         {pr.repository === null ? null : <span className="min-w-0 truncate font-mono">{pr.repository}</span>}
         {/* The CI badge goes here, once the checks are read. */}
-        {pr.attention ? <span className={cn("ml-auto shrink-0 rounded-full px-1.5 py-px", taskPresentation(pr.task).pill)}>waiting on you</span> : null}
       </span>
       <button
         type="button"

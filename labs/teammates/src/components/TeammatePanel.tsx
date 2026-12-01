@@ -19,7 +19,7 @@ import { PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
-import { isOpenPullRequest, useTeammatePullRequests } from "../lib/pull-requests";
+import { isOpenPullRequest, useTeammatePullRequests, type TeammatePullRequest } from "../lib/pull-requests";
 
 /**
  * How many cards a section shows before *Show N more*: enough to answer
@@ -104,10 +104,11 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), the open one kept per
- * teammate in this browser. A tab holding something that waits on you carries a
- * yellow pill counting it, in the *waiting on you* chip's colour: *Tasks* what
- * its *Waiting on You* section lists, *PRs* the rows its chip marks. *PRs* lists what the runs of this
- * conversation's tasks recorded opening (`PullRequestsList`).
+ * teammate in this browser. *Tasks* carries a yellow pill counting what its
+ * *Waiting on You* section lists, in the *waiting on you* chip's colour. *PRs*
+ * lists what the runs of this conversation's tasks recorded opening
+ * (`PullRequestsList`), and carries no such pill: a pull request has nothing to
+ * answer here, it only links out.
  *
  * *Tasks*: one list of collapsible sections, *Running*, *Waiting on You*,
  * *Idle*, *Failed* and *Done*, each headed by its name and count and listing
@@ -117,7 +118,8 @@ function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<stri
  * then *Show N more* / *Show fewer*. *Failed* has *Clear*, which moves its
  * tasks to *Done* in this browser; the tasks themselves are unchanged. *Done*
  * holds completed and cancelled tasks too, a cancelled one marked so on its
- * card. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
+ * card. A card with an open pull request carries a `#N` badge per pull request,
+ * linking to it on GitHub. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
  * active one's clock on this attempt, with a line saying what it is doing now,
  * and *Long-running* once it has been open a day; an idle one's time since it
  * last moved; an ended one's age. Then
@@ -173,12 +175,14 @@ export function TeammatePanel({
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs);
   // Tasks counts the open ones, by the sections' own grouping: what *Running*, *Waiting on You* and *Idle* list.
   const panelCounts: Record<PanelTab, number> = { tasks: groups.running.length + groups.waiting.length + groups.idle.length, routines: routines.length, "pull-requests": pullRequests?.filter(isOpenPullRequest).length ?? 0 };
-  // How many items in each tab wait on you, read from what the tab itself marks: the *Waiting on You* section, the rows whose chip says so.
-  const panelWaiting: Record<PanelTab, number> = {
-    tasks: groups.waiting.length,
-    routines: 0,
-    "pull-requests": pullRequests?.filter((pr) => pr.attention).length ?? 0,
-  };
+  // How many items in each tab wait on you: only *Tasks* holds any, what its *Waiting on You* section lists.
+  const panelWaiting: Record<PanelTab, number> = { tasks: groups.waiting.length, routines: 0, "pull-requests": 0 };
+  // Each task's open pull requests, for the badges on its card: the ones the PRs tab lists under that task.
+  const openPullRequests = useMemo(() => {
+    const byTask = new Map<string, TeammatePullRequest[]>();
+    for (const pr of pullRequests ?? []) if (isOpenPullRequest(pr)) byTask.set(pr.task.id, [...(byTask.get(pr.task.id) ?? []), pr]);
+    return byTask;
+  }, [pullRequests]);
   const onPanelTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
@@ -211,8 +215,9 @@ export function TeammatePanel({
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
     const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
+    const prs = openPullRequests.get(t.id) ?? [];
     return (
-      <li key={t.id}>
+      <li key={t.id} className="relative">
         <button
           type="button"
           aria-current={t.id === openTask ? "true" : undefined}
@@ -263,7 +268,16 @@ export function TeammatePanel({
               ) : null}
             </span>
           </span>
+          {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
+          {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </button>
+        {prs.length > 0 ? (
+          <span className="absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden" data-task-pull-requests>
+            {prs.map((pr) => (
+              <PullRequestBadge key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} />
+            ))}
+          </span>
+        ) : null}
       </li>
     );
   };
@@ -532,4 +546,19 @@ export function codingSpendLine(tasks: readonly Pick<CodingBoardTask, "spend">[]
   // Some count still missing, or a source not yet reported: the total is a floor, and says so, as each task's line does.
   const partial = spent.some((s) => s.unreported || s.inputTokens === null || s.outputTokens === null);
   return [tokenCount(tokens), charged.length === 0 ? null : costAmount(cost), partial ? "partial" : null].filter(Boolean).join(" · ");
+}
+
+/** A task card's badge for one of its open pull requests: `#N`, linking to it when its link is a GitHub one. */
+function PullRequestBadge({ pr }: { pr: TeammatePullRequest }) {
+  const look = "shrink-0 rounded-full bg-muted px-1.5 font-mono text-xs leading-4 text-text-2";
+  const name = `Pull request #${pr.number}`;
+  return pr.url === null ? (
+    <span className={look} title={name}>
+      #{pr.number}
+    </span>
+  ) : (
+    <a href={pr.url} target="_blank" rel="noreferrer" aria-label={name} title={pr.title ?? name} className={cn(look, "hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring")}>
+      #{pr.number}
+    </a>
+  );
 }

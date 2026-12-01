@@ -9,7 +9,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { readSessionPullRequests, type CodingBoardTask, type SessionPullRequest } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient } from "../app";
-import { holdOf } from "./task";
 
 /** One pull request a teammate's task opened, with the task. */
 export interface TeammatePullRequest {
@@ -22,8 +21,6 @@ export interface TeammatePullRequest {
   state: string;
   /** The task whose run recorded it. */
   task: CodingBoardTask;
-  /** Its task waits on you. */
-  attention: boolean;
 }
 
 /** The one host a pull request links to: the lab configures no other GitHub host. */
@@ -52,8 +49,7 @@ export const isOpenPullRequest = (pr: Pick<TeammatePullRequest, "state">): boole
 /**
  * The pull requests for `tasks` (newest first) from what each run session recorded:
  * one per pull request, kept with the newest task whose run recorded it: open
- * ones first (those whose task waits on you leading), then merged or closed
- * ones, each group in its tasks' order.
+ * ones first, then merged or closed ones, each group in its tasks' order.
  */
 function teammatePullRequests(tasks: readonly CodingBoardTask[], recorded: ReadonlyMap<string, readonly SessionPullRequest[]>): TeammatePullRequest[] {
   const seen = new Set<string>();
@@ -65,11 +61,10 @@ function teammatePullRequests(tasks: readonly CodingBoardTask[], recorded: Reado
       const key = `${pr.repository ?? ""}#${pr.number}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      found.push({ number: pr.number, url: safePullRequestUrl(pr.url), title: pr.title, repository: pr.repository, state: pr.state ?? "open", task, attention: holdOf(task) !== undefined });
+      found.push({ number: pr.number, url: safePullRequestUrl(pr.url), title: pr.title, repository: pr.repository, state: pr.state ?? "open", task });
     }
   }
-  const open = found.filter(isOpenPullRequest);
-  return [...open.filter((r) => r.attention), ...open.filter((r) => !r.attention), ...found.filter((r) => !isOpenPullRequest(r))];
+  return [...found.filter(isOpenPullRequest), ...found.filter((r) => !isOpenPullRequest(r))];
 }
 
 /**
