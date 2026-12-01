@@ -68,7 +68,7 @@ import {
 import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit";
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
-import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, codexAccessOptions } from "./access";
+import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, CODEX_CLIENT_IGNORED_RUN_CONFIG, CODEX_HOST_SANDBOX_CONFIG, codexAccessOptions, hostSandboxKey } from "./access";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -116,6 +116,26 @@ export interface CodexAgentOptions {
    * model resuming any conversation it has seen into the current checkout.
    */
   resume?: HarnessResolver<string | null | undefined>;
+  /**
+   * More directories the run may write, resolved once per invocation beside
+   * `cwd` and added after `thread.additionalDirectories`. For the ones that
+   * depend on the run, such as a worktree checkout's git dirs. Same fence as
+   * `cwd`: a resolver, never the input.
+   */
+  writableDirectories?: HarnessResolver<readonly string[] | undefined>;
+  /**
+   * Raw `--config` overrides for one run, such as a permission profile that
+   * names the run's own directories. Called once per invocation of a run fed
+   * no level, after `cwd` and `writableDirectories` resolve, with what they
+   * resolved to, and handed to `resolveCodexClient` (the default adds them
+   * after `client.configOverrides`). The directories then reach Codex only
+   * through it, never as `additionalDirectories`. Same fence as `cwd`: never
+   * derived from the input.
+   */
+  runConfig?: (
+    run: { readonly workingDirectory: string | undefined; readonly writableDirectories: readonly string[] },
+    ctx: HarnessCallbackContext,
+  ) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
   // LAB-152 §9.
   /**
    * The write side of {@link resume}: called once, with the thread id, the
@@ -135,12 +155,13 @@ export interface CodexAgentOptions {
    * or resumes. `undefined` (or no resolver) is {@link thread} and
    * {@link client} as they are. Each level is Codex's own sandbox, over
    * whatever {@link thread} sets (`codexAccessOptions`): `"read-only"` the
-   * read-only sandbox with no approval and no network; `"contained"`
-   * `workspace-write` with no approval, no `additionalDirectories`, and /tmp
-   * kept out through the client's config: a `resolveCodexClient` of the host's
-   * is handed that config and must build its client with
-   * `createDefaultResolveCodexClient`, or the run is refused before its thread
-   * starts; `"full"` `danger-full-access`
+   * read-only sandbox with no approval and no network; `"contained"` a
+   * permission profile of the run's own with no approval: its folder and
+   * {@link writableDirectories} (its git dirs), never /tmp or
+   * `additionalDirectories`, and network to GitHub only. The profile reaches
+   * the client as config: a `resolveCodexClient` of the host's is handed it and
+   * must build its client with `createDefaultResolveCodexClient`, or the run is
+   * refused before its thread starts; `"full"` `danger-full-access`
    * with no approval. The block lists all three in `enforcesAccess`.
    */
   access?: HarnessResolver<HarnessAccess | undefined>;
@@ -281,6 +302,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
   const {
     cwd: resolveCwd,
     resume: resolveResume,
+    writableDirectories: resolveWritableDirectories,
+    runConfig: resolveRunConfig,
     onSession,
     onActivity,
     onEvent,
@@ -380,17 +403,30 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const resumeId = resumeIdRaw === undefined || resumeIdRaw === "" ? null : resumeIdRaw;
       // The model, resolved once beside them. Unset, `thread.model` (or Codex's default) stands.
       const runModel = (typeof model === "function" ? await model(ctx) : model) || threadOptions?.model;
+      const runDirectories = resolveWritableDirectories === undefined ? [] : ((await resolveWritableDirectories(ctx)) ?? []);
+      const additionalDirectories = [...new Set([...(threadOptions?.additionalDirectories ?? []), ...runDirectories])];
 
       // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
-      const access = codexAccessOptions(resolveAccess === undefined ? undefined : await resolveAccess(ctx), threadOptions);
-      const client = access.client === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, access.client);
-      // FIX-2997: a level that asks its client for config runs only on a client that took it.
-      if (access.client?.config !== undefined && !clientAppliesConfig(client, access.client.config)) {
-        throw new CodexAgentConfigError(CODEX_CLIENT_IGNORED_ACCESS);
+      const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
+      // FIX-3001: a contained run's profile is its only sandbox; a host config naming one of its own gets no run.
+      if (level === "contained" && hostSandboxKey(clientOptions) !== undefined) throw new CodexAgentConfigError(CODEX_HOST_SANDBOX_CONFIG);
+      const access = codexAccessOptions(level, threadOptions, { workingDirectory, writableDirectories: runDirectories, env: clientOptions?.env });
+      // A run fed no level keeps the host's own per-run config and directories; a level replaces both.
+      const runOverrides =
+        level !== undefined || resolveRunConfig === undefined
+          ? undefined
+          : await resolveRunConfig({ workingDirectory, writableDirectories: runDirectories }, ctx);
+      const asked = access.client ?? (runOverrides === undefined ? undefined : { configOverrides: [...runOverrides] });
+      const client = asked === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, asked);
+      // FIX-2997: a run that asks its client for config runs only on a client that took it.
+      if (asked !== undefined && !clientAppliesConfig(client, asked)) {
+        throw new CodexAgentConfigError(access.client === undefined ? CODEX_CLIENT_IGNORED_RUN_CONFIG : CODEX_CLIENT_IGNORED_ACCESS);
       }
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...access.thread,
+        // Named as writable directories only when nothing else names them: a level, or the host's own profile, does.
+        ...(level === undefined && runOverrides === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
       };

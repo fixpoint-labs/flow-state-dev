@@ -21,6 +21,7 @@ import {
   pullRequestKey,
   writePullRequests,
   type PullRequestCollection,
+  type RecordedPullRequest,
 } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { readPullRequest } from "@flow-state-dev/workspace";
@@ -43,6 +44,14 @@ export interface TaskPullRequest {
 /** A task's pull request as GitHub has it now. */
 export interface PullRequestRead extends TaskPullRequest {
   readonly state: "open" | "merged" | "closed";
+  // FIX-3022.
+  /** The commit at its head when read, as GitHub names it; `null` when it named none. */
+  readonly head: string | null;
+  /** The branch its work is on, and the one it merges into, as GitHub names them; `null` when it named none. */
+  readonly branch: string | null;
+  readonly base: string | null;
+  /** When it merged, as GitHub's ISO time; `null` when it hasn't, or GitHub named no time. */
+  readonly mergedAt: string | null;
 }
 
 /** What the record's collection ref offers here: the write path's slice, and a listing. */
@@ -90,6 +99,40 @@ export async function taskPullRequests(ctx: Pick<BlockContext, "resources">, req
   return rows.map(pullRequestOf).filter((pr): pr is TaskPullRequest => pr !== undefined);
 }
 
+// FIX-3008.
+/**
+ * The session's recorded pull requests a run follows again: every row, whoever
+ * recorded it, not seen merged or closed. A follow-up task shares its session
+ * with the task before it, and a follow is bound to the task that made it, so
+ * each run re-follows them for its own task. `[]` when the record isn't
+ * registered.
+ */
+export async function sessionPullRequestsToFollow(ctx: Pick<BlockContext, "resources">): Promise<RecordedPullRequest[]> {
+  const record = recordOf(ctx);
+  if (record === undefined) return [];
+  return (await record.list())
+    .map((ref) => ref.state)
+    .filter((state) => state.state !== "merged" && state.state !== "closed")
+    .flatMap((state): RecordedPullRequest[] => {
+      const pr = pullRequestOf(state);
+      if (pr === undefined || pr.url === null) return [];
+      const [owner, name] = pr.repository.split("/") as [string, string];
+      return [
+        {
+          key: pr.key,
+          host: pr.host,
+          owner,
+          name,
+          number: pr.number,
+          url: pr.url,
+          title: pr.title,
+          state: typeof state.state === "string" ? state.state : null,
+          branch: typeof state.branch === "string" ? state.branch : null,
+        },
+      ];
+    });
+}
+
 /** The record's rows for `keys`, the pull requests a wait names, in its order; a key with no row is left out. */
 export async function waitedPullRequests(ctx: Pick<BlockContext, "resources">, keys: readonly string[]): Promise<TaskPullRequest[]> {
   const record = recordOf(ctx);
@@ -126,7 +169,7 @@ export async function readPullRequestStates(
         host: pr.host,
         timeoutMs: Math.max(1, deadline - Date.now()),
       });
-      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state });
+      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state, head: now.commit, branch: now.branch, base: now.base, mergedAt: now.mergedAt });
     } catch (error) {
       return { unreadable: error instanceof Error ? error.message : String(error) };
     }

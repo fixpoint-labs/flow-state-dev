@@ -136,8 +136,8 @@ describe("the turn-end pull request check", () => {
     const workspace = noWorkspace("sessions/s-branch");
     await turn(createInMemoryStores(), "s-branch", "hello", workspace, provisioningAgent());
     expect(workspace.located).toEqual([
-      { flowKind: "stub-session", sessionId: "s-branch" },
-      { flowKind: "stub-session", sessionId: "s-branch" },
+      { flowKind: "stub-session", sessionId: "s-branch", userId: "u" },
+      { flowKind: "stub-session", sessionId: "s-branch", userId: "u" },
     ]);
   });
 
@@ -226,6 +226,32 @@ function act(
     runtimeConfig: {},
   } as never);
 }
+
+describe("the git dirs a session's harness may write", () => {
+  const ctx = (state: Record<string, unknown>) =>
+    ({
+      request: { identity: { id: "r-git" } },
+      session: { identity: { id: "s-git" }, metadata: {}, state, atomicState: async () => undefined },
+    }) as unknown as HarnessCallbackContext;
+
+  // A sandboxed harness (Codex) can do git in the worktree only with these.
+  it("are the workspace's, asked for the session's place, and for its owner's when it works in another session's worktree", async () => {
+    const asked: string[] = [];
+    const { workspace } = recordingWorkspace();
+    const feeds = harnessSessionFeeds("stub-session", {
+      ...workspace,
+      gitDirs: (place) => (asked.push(place.sessionId), [`/repo/.git/worktrees/${place.sessionId}`]),
+    });
+    expect(await feeds.gitDirs!(ctx({}))).toEqual(["/repo/.git/worktrees/s-git"]);
+    expect(await feeds.gitDirs!(ctx({ start: { worktreeOf: "s-owner" } }))).toEqual(["/repo/.git/worktrees/s-owner"]);
+    expect(asked).toEqual(["s-git", "s-owner"]);
+  });
+
+  it("are none when the workspace names none", async () => {
+    const { workspace } = recordingWorkspace();
+    expect(await harnessSessionFeeds("stub-session", workspace).gitDirs!(ctx({}))).toEqual([]);
+  });
+});
 
 describe("where a session starts", () => {
   it("takes no hold on the worktree through feeds used without the flow, which has no turn end to let it go", async () => {
@@ -345,7 +371,7 @@ describe("removing a session's worktree", () => {
 
     await act(stores, "s-rm", workspace, "removeWorktree", { deleteBranch: true });
 
-    expect(removed).toEqual([{ place: { flowKind: "stub-session", sessionId: "s-rm" }, deleteBranch: true, force: false, worktrees: expect.objectContaining({ pattern: "worktrees/**" }) }]);
+    expect(removed).toEqual([{ place: { flowKind: "stub-session", sessionId: "s-rm", userId: "u" }, deleteBranch: true, force: false, worktrees: expect.objectContaining({ pattern: "worktrees/**" }) }]);
     // The host marks the row removed; the session still points at it.
     const state = (await stores.session.get("s-rm"))?.state as { workspace: unknown };
     expect(state.workspace).toEqual({ worktree: "test/s-rm" });
@@ -849,7 +875,7 @@ describe("what a turn changed", () => {
      * harness that, on "merge" or "ff", first merges `main` (a merge commit,
      * or a fast-forward), then commits a file named by its prompt.
      */
-    function merging(options: { baseTip?: (dir: string) => string | undefined } = {}) {
+    function merging(options: { baseTip?: (dir: string) => string | undefined; recorded?: Array<string | undefined> } = {}) {
       const dir = mkdtempSync(join(tmpdir(), "hm-session-merge-"));
       git(dir, "init", "-q", "-b", "main");
       writeFileSync(join(dir, "README.md"), "start\n");
@@ -861,6 +887,7 @@ describe("what a turn changed", () => {
         locate: () => dir,
         branch: () => null,
         ...(options.baseTip !== undefined ? { baseTip: () => Promise.resolve(options.baseTip!(dir)) } : {}),
+        ...(options.recorded !== undefined ? { recordCheckout: async (_place, request) => void options.recorded!.push(request.baseTip) } : {}),
       };
       const agent = (feeds: HarnessFeeds) =>
         handler({
@@ -923,7 +950,8 @@ describe("what a turn changed", () => {
         const diff = await read();
         expect(diff.diff).toMatchObject({ verified: true });
         expect(paths(diff)).toEqual(["merge.txt"]);
-        expect((await read("base.txt")).patch).toEqual({ path: "base.txt", patch: "", truncated: false, verified: true });
+        // The base's file isn't the turn's change, so its patch is refused rather than read.
+        await expect(read("base.txt")).rejects.toThrow(/isn't a file this run changed/);
         expect((await read("merge.txt")).patch!.patch).toContain("+merge");
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -936,6 +964,33 @@ describe("what a turn changed", () => {
         // The session's first turn starts where `main` was, so the merge is a fast-forward.
         const read = await lastTurn(flow, "s-ff", ["ff"], () => baseMovesOn(dir));
         expect(paths(await read())).toEqual(["ff.txt"]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    // The worktree row counts against the tip the turn's diff cut at, so the
+    // row leaves out the merged base's commits as the turn diff does.
+    it("hands the worktree row the base tip the turn's diff left out", async () => {
+      const recorded: Array<string | undefined> = [];
+      const { dir, flow } = merging({ baseTip: mainTip, recorded });
+      try {
+        let tip = "";
+        await lastTurn(flow, "s-row-tip", ["first", "merge"], () => {
+          tip = baseMovesOn(dir);
+        });
+        expect(recorded.at(-1)).toBe(tip);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("hands the row no tip for a host that can't say where its base is", async () => {
+      const recorded: Array<string | undefined> = [];
+      const { dir, flow } = merging({ recorded });
+      try {
+        await lastTurn(flow, "s-row-no-tip", ["first", "merge"], () => baseMovesOn(dir));
+        expect(recorded).toEqual([undefined, undefined]);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

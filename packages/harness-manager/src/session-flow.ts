@@ -140,13 +140,14 @@ import {
   releaseLock,
   WORKTREES,
   worktreesCollection,
+  type HostProcess,
   type LockLease,
   type PlaceSetup,
   type WorktreeCollection,
   type WorktreeOwner,
   type WorktreeRecording,
 } from "@flow-state-dev/workspace";
-import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "./commits";
+import { headCommit, mergedBaseOf, readRunChanges, runChangesSchema, turnDiffStart } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import {
   assertCommandCheckOptions,
@@ -341,6 +342,12 @@ export interface HarnessSessionPlace {
   readonly tenantId?: string;
   readonly sessionId: string;
   /**
+   * The session's user, from its verified principal, when it has one. A host
+   * that lets one user work in its live checkout reads it here, never from
+   * the request.
+   */
+  readonly userId?: string;
+  /**
    * The issue the session was born with, when it names one. A host that
    * names branches leads the session's branch with it, so the branch says
    * what it is for and a tracker can link it.
@@ -398,6 +405,13 @@ export interface HarnessSessionWorkspace {
   /** Where the session's working directory is, without making it. */
   locate(place: HarnessSessionPlace): string;
   /**
+   * The git dirs outside the session's worktree that git writes there, for a
+   * sandboxed harness (`HarnessFeeds.gitDirs`): `checkoutGitDirs` over the
+   * repository the host cut the worktree from, its path and the branch the
+   * host named. Optional: without it, the session's harness is fed none.
+   */
+  gitDirs?(place: HarnessSessionPlace): readonly string[];
+  /**
    * The branch whose pull requests the turn-end check reads, or `null` to
    * skip the check. A branch `provision` named is read first.
    */
@@ -432,10 +446,22 @@ export interface HarnessSessionWorkspace {
   ): Promise<string | HarnessSessionAttached | null>;
   /**
    * Read the worktree at a turn's end and write its branch and commit count to
-   * its row (`WorkspaceHost.recordCheckout`). Optional: without it, the row
-   * keeps what provision wrote.
+   * its row (`WorkspaceHost.recordCheckout`). `baseTip` is the tip the turn's
+   * diff was cut at ({@link HarnessSessionWorkspace.baseTip}), when the host
+   * gave one: hand it on, so the row leaves out the same merged base commits.
+   * Optional: without it, the row keeps what provision wrote.
    */
-  recordCheckout?(place: HarnessSessionPlace, request: { worktrees: WorktreeCollection; by?: WorktreeOwner }): Promise<unknown>;
+  recordCheckout?(
+    place: HarnessSessionPlace,
+    request: { worktrees: WorktreeCollection; by?: WorktreeOwner; baseTip?: string },
+  ): Promise<unknown>;
+  /**
+   * The processes the host runs in the session's working directory
+   * (`WorkspaceHost.processes`), named in each turn's brief with their
+   * address, since a run starts none of its own. Optional: without it, the
+   * brief names none.
+   */
+  processes?(place: HarnessSessionPlace): Promise<readonly Pick<HostProcess, "name" | "port">[]>;
   /**
    * The commit the session's base branch is at now, from a source the run
    * can't move (`WorkspaceHost.baseTip`), or `undefined` when the host can't
@@ -444,6 +470,18 @@ export interface HarnessSessionWorkspace {
    * everything between the commits it started and ended on.
    */
   baseTip?(place: HarnessSessionPlace): Promise<string | undefined>;
+}
+
+/** The brief's section naming what the host runs where the session works, or `undefined` for nothing. */
+function processesBriefSection(running: readonly Pick<HostProcess, "name" | "port">[]): string | undefined {
+  if (running.length === 0) return undefined;
+  return [
+    "# What runs where you work",
+    "",
+    "The host runs these in your working directory and keeps them running between turns. Use them; don't start your own:",
+    "",
+    ...running.map((one) => (one.port === null ? `- \`${one.name}\`` : `- \`${one.name}\`, at http://127.0.0.1:${one.port}`)),
+  ].join("\n");
 }
 
 /** The longest a host's base tip read may hold up a turn's end. */
@@ -585,6 +623,7 @@ function placeOf(kind: string, ctx: Pick<SessionContext, "session">): HarnessSes
     flowKind: kind,
     sessionId: identity.id,
     ...(identity.tenantId !== undefined ? { tenantId: identity.tenantId } : {}),
+    ...(identity.userId !== undefined ? { userId: identity.userId } : {}),
     ...(issue !== undefined ? { issue } : {}),
   };
 }
@@ -781,6 +820,8 @@ export function harnessSessionFeeds(
       return made.path;
     },
     worktree: (ctx: SessionContext) => workspace.locate(workPlaceOf(kind, ctx)),
+    // An attached session works in its owner's worktree, so it is fed the owner's.
+    gitDirs: (ctx: SessionContext) => workspace.gitDirs?.(workPlaceOf(kind, ctx)) ?? [],
     resume: async (ctx: SessionContext) => {
       const requestId = ctx.request.identity.id;
       return (
@@ -827,6 +868,8 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   const steering = harnessSteering();
   // Each running turn's in-use lease on its worktree, by request id; let go when the request ends.
   const inUse = new Map<string, LockLease>();
+  // The base tip each turn's diff was cut at (`writeTurnHead`), for its row's count at its end.
+  const turnTips = new Map<string, string>();
   // The branch each attached turn started on, by request id: it must end on it.
   const attachedHeads = new Map<string, string | null>();
   const approveTools = options.approveTools === true;
@@ -960,6 +1003,8 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
     execute: async (_input: unknown, ctx): Promise<void> => {
       const requestId = ctx.request.identity.id;
+      const baseTip = turnTips.get(requestId);
+      turnTips.delete(requestId);
       const state = ctx.session.state;
       const place = workPlaceOf(options.kind, ctx);
       // Everything below runs while the turn still holds the worktree, the
@@ -985,7 +1030,11 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
         const worktrees = worktreesOf(ctx);
         if (inUse.has(requestId) && worktrees !== undefined && options.workspace.recordCheckout !== undefined) {
           try {
-            await options.workspace.recordCheckout(place, { worktrees, by: { kind: "session", id: ctx.session.identity.id } });
+            await options.workspace.recordCheckout(place, {
+              worktrees,
+              by: { kind: "session", id: ctx.session.identity.id },
+              ...(baseTip === undefined ? {} : { baseTip }),
+            });
           } catch (error) {
             ctx.emit.status(`The worktree's resource was not updated: ${error instanceof Error ? error.message : String(error)}`, {
               transient: false,
@@ -1054,6 +1103,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     if (head === null) return;
     const base = ctx.session.state.turns![requestId]!.base!;
     const tip = await readBaseTip(options.workspace, workPlaceOf(options.kind, ctx));
+    if (tip !== undefined) turnTips.set(requestId, tip);
     const mergedBase = await mergedBaseOf(cwd, base, head, tip ?? null);
     await ctx.session.atomicState((state) => withTurn(state, requestId, (record) => ({ ...record, head, mergedBase })));
   }
@@ -1173,8 +1223,9 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   // ends with the checks `verify` runs after it, from the same list.
   const specOptions = issueSpecOptions(options.issueSpec);
   const checksInBrief = options.verify?.inBrief === true ? options.verify : undefined;
+  const processesOf = options.workspace.processes?.bind(options.workspace);
   const withBrief =
-    specOptions === undefined && checksInBrief === undefined
+    specOptions === undefined && checksInBrief === undefined && processesOf === undefined
       ? undefined
       : sessionHandler({
           name: "turn-brief",
@@ -1196,6 +1247,10 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
                   ? await checksInBrief.commands({ place: workPlaceOf(options.kind, ctx), cwd: turnCwd })
                   : checksInBrief.commands;
               const section = commandChecksBriefSection(commands, false);
+              if (section !== undefined) prompt = `${prompt}\n\n${section}`;
+            }
+            if (processesOf !== undefined) {
+              const section = processesBriefSection(await processesOf(workPlaceOf(options.kind, ctx)));
               if (section !== undefined) prompt = `${prompt}\n\n${section}`;
             }
             return { prompt };

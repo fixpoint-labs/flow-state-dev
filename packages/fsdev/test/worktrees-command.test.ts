@@ -77,6 +77,57 @@ describe("fsdev worktrees", () => {
     expect(out.join("\n")).toBe("No worktrees.");
   });
 
+  describe("--serve and --stop", () => {
+    const SERVER = `require("node:http").createServer((q, s) => s.end("up")).listen(Number(process.env.PORT), "127.0.0.1")`;
+    /** A host on the root that declares a dev server, as an app does. */
+    async function declared() {
+      const host = localWorkspaceHost({
+        root,
+        remotes: { allow: [] },
+        localRepositories: [repo],
+        source: () => ({ kind: "refused", reason: "unused", message: "unused" }),
+        processes: { dev: { command: [process.execPath, "-e", SERVER], port: true } },
+      });
+      return await host.provision({ kind: "repo", repo }, { place: ["kind", "s-1"], branch: "sessions/s-1" });
+    }
+    const answers = async (port: number) => {
+      for (let i = 0; i < 100; i++) {
+        const text = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text(), () => null);
+        if (text !== null) return text;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      return null;
+    };
+
+    it("starts the process a host on the root declared, lists it with its port and log, and stops it", async () => {
+      const place = await declared();
+
+      expect(await executeWorktreesCommand(root, { serve: place.cwd, name: "dev" })).toBe(EXIT_SUCCESS);
+      const port = Number(/port (\d+)/.exec(out.join("\n"))?.[1]);
+      expect(await answers(port)).toBe("up");
+
+      out.length = 0;
+      expect(await executeWorktreesCommand(root, {})).toBe(EXIT_SUCCESS);
+      expect(out.join("\n")).toMatch(new RegExp(`  dev  port ${port}  log \\S+\\.log`));
+
+      expect(await executeWorktreesCommand(root, { stop: place.cwd, name: "dev" })).toBe(EXIT_SUCCESS);
+      expect(await fetch(`http://127.0.0.1:${port}/`).then(() => "answered", () => null)).toBeNull();
+    });
+
+    it("refuses a name no host on the root declared", async () => {
+      const place = await session();
+
+      expect(await executeWorktreesCommand(root, { serve: place.cwd, name: "dev" })).toBe(EXIT_EXECUTION_ERROR);
+      expect(err.join("\n")).toContain("Refused (undeclared-process)");
+    });
+
+    it("wants a --name with --serve and --stop", async () => {
+      const place = await session();
+
+      expect(await executeWorktreesCommand(root, { serve: place.cwd })).toBe(EXIT_INVALID_ARGS);
+    });
+  });
+
   describe("--remove-merged", () => {
     /** A session whose branch has a commit, merged into main by a merge commit, as `origin/main` then says. */
     async function mergedSession(run: string) {

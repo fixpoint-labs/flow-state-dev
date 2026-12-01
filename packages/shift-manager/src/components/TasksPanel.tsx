@@ -12,6 +12,8 @@
  * Nothing here knows a tool's name.
  */
 import { useEffect, useState } from "react";
+import { followsOfTask, type ViewedRoutine } from "@flow-state-dev/workforce/browser";
+import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
 import { ChevronRightIcon } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { columnFor, isDone } from "../lib/columns";
@@ -23,6 +25,7 @@ import {
   type ConversationTask,
 } from "../lib/conversation-tasks";
 import { useLab } from "../lib/lab-data";
+import { useRoutineFollows } from "../lib/routines";
 import { conversationBoardRef } from "../lib/boards";
 import type { Worker } from "../lib/workers";
 import { RouteLink } from "./RouteLink";
@@ -108,14 +111,16 @@ function TaskGroup({ tasks, name, boardRef }: { tasks: readonly ConversationTask
   );
 }
 
-/** The line a task waiting on its pull request offers, while nothing tells it of a merge. */
+/** The line a task waiting on its pull request offers while its routines aren't read: how to wake it. */
 const PULL_REQUEST_HINT = "Merged? Say so here and I'll check.";
 
 /**
  * A task waiting on its pull request: *PR open · #7*, each number linked once
- * its run session's record is read, and how to wake it (a line in its session).
+ * its run session's record is read, and whether anything checks it and when it
+ * last did (`PullRequestCheckLine`, from the task's follows). Until the
+ * routines are read, how to wake it instead.
  */
-function PullRequestOpen({ task }: { task: ConversationTask }) {
+function PullRequestOpen({ task, routines }: { task: ConversationTask; routines: readonly ViewedRoutine[] | undefined }) {
   const { client } = useLab();
   const waited = pullRequestsWaitedOn(task);
   const runSessionId = waited?.runSessionId ?? null;
@@ -147,15 +152,21 @@ function PullRequestOpen({ task }: { task: ConversationTask }) {
           </span>
         ))}
       </span>
-      <span className="block" data-testid="pull-request-hint">
-        {PULL_REQUEST_HINT}
-      </span>
+      {routines === undefined ? (
+        <span className="block" data-testid="pull-request-hint">
+          {PULL_REQUEST_HINT}
+        </span>
+      ) : (
+        <PullRequestCheckLine follows={followsOfTask(routines, task.id)} className="block" />
+      )}
     </span>
   );
 }
 
 /** Each task opens its session on the conversation's board. */
 function TaskList({ tasks, boardRef }: { tasks: readonly ConversationTask[]; boardRef: string }) {
+  // One read of the routines for every line, only while one waits on a pull request: it picks its task's follows from it.
+  const routines = useRoutineFollows(tasks.some((task) => pullRequestsWaitedOn(task) !== undefined));
   return (
     <ul className="space-y-0.5" data-testid="shift-coordinator-tasks">
       {tasks.map((task) => (
@@ -177,7 +188,7 @@ function TaskList({ tasks, boardRef }: { tasks: readonly ConversationTask[]; boa
               {task.status} · {task.assignee == null ? "unassigned" : workerLabel(task.assignee)}
             </span>
           </RouteLink>
-          {pullRequestsWaitedOn(task) === undefined ? null : <PullRequestOpen task={task} />}
+          {pullRequestsWaitedOn(task) === undefined ? null : <PullRequestOpen task={task} routines={routines} />}
         </li>
       ))}
     </ul>

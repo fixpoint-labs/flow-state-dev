@@ -16,18 +16,21 @@
  * where a running session would be (`readFor`), so its board notices are
  * heard, on an empty board too.
  *
- * No action runs here. A task's harness is what its run reported, else its
- * worker's `harness:` setting from the roster. Review, landing and error come
+ * No action runs here. A task's harness is what its run reported, else what
+ * its run froze (a follow-up's chain's), else what the server filled on it,
+ * else its worker's `harness:` setting from the roster. Review, landing and error come
  * from the row, read on the server and cut to those fields. With a `taskId`
  * in the input, the row it names also carries its answer (`detail`), cut as
  * `getTask` cuts output: the read an open task's popup makes. No other row,
  * and no read without one, carries an answer, so the board stays bounded.
+ * That task's answer is also read as the run's report (`report`, by
+ * `runReport`), so a card draws it without parsing.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import { inboxItems, taskView, type InboxHold, type TaskViewStatus } from "@flow-state-dev/orchestration/inbox";
 import { listedTaskSchema, readable, taskListEntriesFor } from "@flow-state-dev/orchestration/internal";
-import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
+import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
   conversationLedgerAt,
@@ -37,9 +40,14 @@ import {
   rosterResources,
 } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
+import { isCheckedCodingTask } from "./coding-task-input";
+import { claimedCodingTask } from "./coder-flow";
+import type { ResolvedModes } from "./coder-modes";
+import { RUNS, runRecordCollection } from "../run-record";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait } from "../pull-request-wait";
+import { runReport, type RunReport } from "../run-report";
 
 /** The conversation board's ledger id and its `updateTask` action, where a task's own questions are answered. */
 const BOARD = "tasks";
@@ -78,6 +86,22 @@ const codingTaskSchema = listedTaskSchema.extend({
    * `getTask` cuts output, with `answerCut` set when it was.
    */
   detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
+  // FIX-3019.
+  /**
+   * `detail`'s answer read as the run's report (`runReport`), on every read, so
+   * a task stored before this field gets one too. `null` without an answer, or
+   * when it has none of the report's headings.
+   */
+  report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
+  // FIX-3019.
+  /**
+   * Only on the task the input's `taskId` names, `null` on every other: the
+   * requests its runs were admitted under, every attempt's, once each (its
+   * spend's, and its current run's), so a screen shows only the task's own
+   * items of a run session that later tasks share. Optional so a client
+   * reading a server from before it guards with `== null`.
+   */
+  requests: z.array(z.string()).nullable().optional(),
 });
 
 const codingBoardSchema = z.array(codingTaskSchema);
@@ -89,10 +113,12 @@ export type CodingBoardTask = z.infer<typeof codingTaskSchema>;
 
 /**
  * The coding board view over `installation`'s roster and the conversation
- * ledger. `defaultHarness` is what a coding worker with no `harness:` setting
- * runs through. Install it in the `harnesses` flow's `views` as `codingBoard`.
+ * ledger. `modes` are the coding flow's, which a task's frozen settings are
+ * read under. `defaultHarness` is what a coding worker with no `harness:`
+ * setting runs through. Install it in the `harnesses` flow's `views` as
+ * `codingBoard`.
  */
-export function codingBoardView(installation: WorkerInstallation, defaultHarness?: string) {
+export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, defaultHarness?: string) {
   return defineView({
     scope: "user",
     key: (task) => task.id,
@@ -100,7 +126,7 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
       name: "harness-manager-coding-board",
       inputSchema: codingBoardInputSchema,
       outputSchema: codingBoardSchema,
-      resources: { ...rosterResources(installation), ...conversationLedgerResources },
+      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection },
       execute: async (input, ctx) => {
         const sessions = requireRequestHost(ctx).sessions;
         if (sessions === undefined) throw new Error("This host can't read your sessions, so the coding board can't answer here.");
@@ -130,24 +156,44 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
         );
         const roster = await readRosterEntries(ctx, installation);
         // The harness its runs reported, as the list folds the stored spend into the entry's view of it;
-        // only a task no run reported on takes its worker's setting today.
-        const harnessOf = (entry: (typeof listed)[number], task: Task): string | null => {
+        // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
+        // follow-up's chain's, which it continues), then the harness the server filled on it, which its
+        // first claim runs (FIX-2878), and only one that carries none takes its worker's setting.
+        const harnessOf = async (entry: (typeof listed)[number], task: Task): Promise<string | null> => {
           const reported = entry.spend?.harness;
           if (typeof reported === "string") return reported;
+          const stamped = isCheckedCodingTask(task);
           const worker = roster.find((entry) => entry.id === task.assignee && !entry.standard) ?? roster.find((entry) => entry.id === task.assignee);
+          // A coding task, stamped or stored before the stamp, read as its claim reads it.
+          if (ledger !== undefined && (stamped || worker?.flow === CODER_FLOW)) {
+            const board = { collectionId: ledger.collectionId, partition: ledger.partition, lookup: (id: string) => full.get(id) };
+            // A row its claim refuses runs on nothing frozen; the board falls back as for any other.
+            const frozen = await claimedCodingTask(ctx, modes, board, task, (task.input ?? {}) as Record<string, unknown>, stamped).then(
+              (read) => read.frozen,
+              () => undefined,
+            );
+            if (frozen !== undefined) return frozen.harness;
+          }
+          const filled = (task.input as { harness?: unknown } | undefined)?.harness;
+          if (stamped && typeof filled === "string") return filled;
           if (worker === undefined || worker.flow !== CODER_FLOW) return null;
           const setting = worker.settings.harness;
           return typeof setting === "string" ? setting : (defaultHarness ?? null);
         };
-        return listed.map((entry) => {
+        const harnesses = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
-          const harness = task === undefined ? null : harnessOf(entry, task);
+          return task === undefined ? null : harnessOf(entry, task);
+        }));
+        return listed.map((entry, at) => {
+          const task = full.get(entry.id);
+          const harness = harnesses[at]!;
           const output = (task?.output ?? {}) as Record<string, unknown>;
           const review = harness !== null && entry.status === "completed" && (output.review === "accepted" || output.review === "deadline") ? output.review : null;
           const wait = task === undefined ? null : pullRequestWait(task);
           const held = asks.get(entry.id) ?? [];
           // One `taskView` of the row with its asks gives both its title and its state: neither rule is copied here.
           const seen = taskView({ ...entry, board: input.sessionId }, held);
+          const detail = entry.id === input.taskId ? detailOf(task) : null;
           return {
             ...entry,
             title: seen.title,
@@ -159,12 +205,23 @@ export function codingBoardView(installation: WorkerInstallation, defaultHarness
             error: (entry.status === "errored" || entry.status === "cancelled") && typeof task?.error === "string" ? task.error : null,
             pullRequests: wait === null ? [] : wait.pullRequests.map((pullRequest) => pullRequest.number),
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
-            detail: entry.id === input.taskId ? detailOf(task) : null,
+            detail,
+            report: entry.id === input.taskId ? runReport(detail?.answer) : null,
+            requests: entry.id === input.taskId ? requestsOf(task) : null,
           };
         });
       },
     }),
   });
+}
+
+/** The requests `task`'s runs were admitted under: its spend's, deduped, then its current run's when the spend has none of it yet. */
+function requestsOf(task: Task | undefined): string[] {
+  // A spend that doesn't parse names no requests: the current run's still does.
+  const spent = taskSpendSchema.safeParse(task?.spend ?? {});
+  const ids = spent.success ? spent.data.requests.map((entry) => entry.requestId) : [];
+  const current = task?.run?.requestId;
+  return [...new Set(current === undefined ? ids : [...ids, current])];
 }
 
 /** An open task's answer once it ended, cut by `getTask`'s own cut so the two never differ. */

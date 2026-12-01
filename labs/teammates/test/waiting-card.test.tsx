@@ -4,7 +4,7 @@
  * conversation. A task the teammate filed that asks you a question, or waits
  * for your review, draws a card in the conversation, at the point it asked, with
  * the whole question and a way to answer it: a reply box, which on a review
- * sends your words back as changes, beside Open review for the popup's Accept. The header carries no banner for it: the rail and the
+ * sends your words back as changes, beside Open review for the popup's Done. The header carries no banner for it: the rail and the
  * task panel say it waits on you, and the card is where you act.
  *
  * The card reads the hold the board's task holds (the coding board view's
@@ -12,9 +12,9 @@
  * client, so an answer clears it everywhere: the rail, the task panel, and the
  * card itself, which keeps one line saying what you answered.
  *
- * The bot that waits on you sits still, with a waiting dot: nothing on it
- * hops, flashes or raises its arms. In every other state it moves (running
- * most of all), unless the viewer asks for reduced motion.
+ * The bot that waits on you sits still on the highlighter: nothing on it
+ * hops, flashes or raises its arms. Only a working bot moves (its ring, its
+ * antenna and eyes), unless the viewer asks for reduced motion.
  *
  * Red states produced before this was trusted: on `main` the header carries
  * "Waiting on you: …" and the conversation has no card, so every case fails at its
@@ -54,8 +54,8 @@ function verdictOf(posted: Posted): Record<string, unknown> | undefined {
   return find(posted.body);
 }
 
-/** Lead's conversation with one coding task that waits on you for `kind`; answering clears the board's hold, as the board does. */
-function leadWith(kind: "question" | "review") {
+/** Lead's conversation with one coding task that waits on you for `kind`, its run session holding `items`; answering clears the board's hold, as the board does. */
+function leadWith(kind: "question" | "review", items: unknown[] = [], prompt?: string) {
   const set = (fields: Partial<CodingBoardTask>) => (server.board[BOARD]![0] = { ...server.board[BOARD]![0]!, ...fields });
   const server = stubServer({
     board: {
@@ -67,10 +67,11 @@ function leadWith(kind: "question" | "review") {
           title: "Let the lead hire a teammate",
           status: "in_progress",
           run: { sessionId: "run-1", requestId: "q1", attempt: 1 },
-          asks: [hold(kind, kind === "question" ? QUESTION : "Asked: let the lead hire a teammate\n\n2 commits on teammates/t1--hire")],
+          asks: [hold(kind, prompt ?? (kind === "question" ? QUESTION : "Asked: let the lead hire a teammate\n\n2 commits on teammates/t1--hire"))],
         }),
       ],
     },
+    items: { "run-1": items },
     answer: (posted) => {
       if (posted.path.endsWith("/actions/updateTask_tasks") || (posted.path === "/api/flows/coder/requests/q1/answer" && verdictOf(posted) !== undefined)) set({ asks: [] });
       return { ok: true };
@@ -123,6 +124,11 @@ describe("a task waiting on you is answered in the conversation", () => {
     const server = leadWith("review");
     const asked = await card();
     expect(asked.textContent).toContain("2 commits on teammates/t1--hire");
+    // The box is folded under Request changes, so an empty box never leads the card.
+    expect(within(asked).queryByRole("textbox")).toBeNull();
+    fireEvent.click(within(asked).getByRole("button", { name: "Request changes…" }));
+    // The box opens with the cursor in it.
+    expect(document.activeElement).toBe(within(asked).getByLabelText("What should change"));
     // Changes need words: the run must know what to change.
     expect((within(asked).getByRole("button", { name: "Request changes" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(within(asked).getByLabelText("What should change"), { target: { value: "Keep hires waiting for my OK." } });
@@ -132,13 +138,101 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(within(conversation()).getByRole("region", { name: "Asks you" }).textContent).toContain("You answered: Asked for changes: Keep hires waiting for my OK.");
   });
 
+  // FIX-3019.
+  it("leads a review with what it needs from you, then the run's report, compact, read from its review stop: never the hold's prompt", async () => {
+    const answer = "Lets the lead hire.\n\n## What changed\nThe lead can hire a teammate.\n\n## Checks\n- passed: pnpm test — 12 tests passed";
+    // The run's review stop, as its session keeps it: harness-manager's `reviewDetail` reads it, its report included.
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer } };
+    leadWith("review", [stop]);
+    const asked = await card();
+    expect(asked.querySelector("[data-hold-headline]")?.textContent).toBe("Review the run's changes");
+    await waitFor(() => expect(asked.querySelector("[data-run-report]")?.getAttribute("data-run-report")).toBe("compact"), { timeout: 3000 });
+    expect([...asked.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks"]);
+    expect(asked.textContent).toContain("The lead can hire a teammate.");
+    // The prompt is the Inbox's: none of its joined text is drawn here.
+    expect(asked.textContent).not.toContain("Asked: ");
+    expect(asked.textContent).not.toContain("2 commits on");
+    expect(asked.textContent).not.toContain("## ");
+  });
+
+  // FIX-3027. A run whose work is already on its pull request: before, the card drew the hold's prompt (that
+  // sentence, then the whole brief after "Asked:") above an empty box and a disabled Request changes, so the
+  // owner couldn't tell what to look at, and Done was only in the popup.
+  it("leads a review with what the run did and what to look at: files, checks, the pull request; the brief folded, Done on the card, Request changes folded", async () => {
+    const brief = `Stop timers ticking on idle tasks. In labs/teammates/src/components/Steps.tsx line 212 the elapsed timer ${"keeps counting while nothing runs, ".repeat(12)}so fix it.`;
+    const prompt = "The work is already on PR #5809, so nothing is left to push.\n\n" + "Asked: " + brief + "\n\n2 commits on teammates/t1--hire";
+    const answer = "Stopped the timers on idle tasks.\n\n## What changed\nAn idle task's timer stops.\n\n## Checks\n- passed: pnpm test — 40 tests passed";
+    const pr = { number: 5809, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5809" };
+    const data = {
+      branch: "teammates/t1--hire",
+      commits: 2,
+      subjects: ["fix: stop idle timers"],
+      judge: null,
+      checks: [{ command: "pnpm test", exitCode: 0, timedOut: false, skipped: false, durationMs: 1200, tail: "40 passed" }],
+      goal: brief,
+      answer,
+      lands: [],
+      files: [
+        { path: "labs/teammates/src/components/Steps.tsx", added: 12, removed: 3 },
+        { path: "labs/teammates/test/steps.test.tsx", added: 30, removed: 0 },
+      ],
+      fileCount: 2,
+      added: 42,
+      removed: 3,
+      pullRequests: [pr],
+      openPullRequest: pr,
+      openPullRequestTip: "pushed",
+      pullRequest: { ...pr, state: "open" },
+    };
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data };
+    const server = leadWith("review", [stop], prompt);
+    const shown = await card();
+    await waitFor(() => expect(shown.querySelector("[data-run-report]")).not.toBeNull(), { timeout: 3000 });
+    const text = shown.textContent ?? "";
+    // What the run did comes first, then the files with their lines, then the pull request with its state.
+    expect(text).toContain("An idle task's timer stops.");
+    expect(text).toContain("2 files changed");
+    expect(text).toContain("Steps.tsx");
+    expect(text.indexOf("An idle task's timer stops.")).toBeLessThan(text.indexOf("2 files changed"));
+    const link = within(shown).getByRole("link", { name: /PR #5809/ });
+    expect(link.getAttribute("href")).toBe(pr.url);
+    expect(link.textContent).toContain("open");
+    // The brief is one folded line: none of it is drawn until it opens, and none of the prompt either.
+    const goal = shown.querySelector<HTMLDetailsElement>("details[data-review-goal]")!;
+    expect(goal.open).toBe(false);
+    expect(goal.querySelector("summary")!.textContent).toBe("Original request");
+    expect(text.indexOf("Original request")).toBeGreaterThan(text.indexOf("2 files changed"));
+    expect(text).not.toContain("Asked: ");
+    expect(text).not.toContain("nothing is left to push");
+    // Nothing is left to push: Done is on the card beside Open review, and no box leads it.
+    expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
+    expect(within(shown).queryByRole("textbox")).toBeNull();
+    await act(async () => fireEvent.click(within(shown).getByRole("button", { name: "Done" })));
+    expect(server.posts.map(verdictOf).find((v) => v !== undefined)).toEqual({ verdict: "accepted" });
+    await waitFor(() => expect(shown.textContent).toContain("You answered: Done"));
+  });
+
+  // A run with work still to land: where it lands is the popup's choice, so the card offers no Done. A task's
+  // own pull request with its tip pushed still offers Push update in the popup, so the card follows it.
+  it.each([
+    ["two ways to land", { lands: ["pull-request", "merge"] }],
+    ["the task's own pull request, tip pushed", { lands: ["pull-request"], openPullRequest: { number: 5809, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/5809" }, openPullRequestTip: "pushed" }],
+  ])("offers no Done on the card while the popup leads with a way to land: %s", async (_, over) => {
+    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer: "Lets the lead hire.", ...over } };
+    leadWith("review", [stop]);
+    const shown = await card();
+    await waitFor(() => expect(shown.textContent).toContain("Lets the lead hire."), { timeout: 3000 });
+    expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
+    expect(within(shown).queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
   // Accepting picks where the work lands, which the popup's review lays out: the card leads there.
-  it("opens the task's review from Open review, where Accept is", async () => {
+  it("opens the task's review from Open review, where Done is", async () => {
     leadWith("review");
     const asked = await card();
     fireEvent.click(within(asked).getByRole("button", { name: "Open review" }));
     const popup = await screen.findByRole("dialog", { name: "Coding task: Let the lead hire a teammate" }, { timeout: 3000 });
-    expect(await within(popup).findByRole("button", { name: "Accept" }, { timeout: 3000 })).toBeTruthy();
+    expect(await within(popup).findByRole("button", { name: "Done" }, { timeout: 3000 })).toBeTruthy();
   });
 });
 
@@ -183,33 +277,34 @@ describe("a task waiting on you for more than one thing", () => {
 });
 
 describe("the bot that waits on you", () => {
-  it("sits still with a waiting dot: no hop, flash or raised arms", async () => {
+  it("sits still on the highlighter: no ring, hop, flash or raised arms", async () => {
     leadWith("question");
     await card();
-    const bot = conversation().querySelector<HTMLElement>("[data-bot-figure]")!;
-    await waitFor(() => expect(bot.dataset.state).toBe("needs"));
-    expect(bot.querySelector("[data-waiting-dot]")).toBeTruthy();
-    expect(bot.querySelector(".hb-flash")).toBeNull();
-    expect(bot.querySelector(".hb-arms")).toBeNull();
-    // happy-dom runs no CSS animation, so the stylesheet is where a moving bot would be: no animated rule names needs-you.
+    const bot = () => conversation().querySelector<HTMLElement>("header [data-avatar]")!;
+    await waitFor(() => expect(bot().dataset.state).toBe("needs"));
+    expect(bot().style.background).toBe("var(--hl)");
+    expect(conversation().querySelector<HTMLElement>("header [data-working-ring]")!.dataset.working).toBe("false");
+    expect(bot().querySelector(".hb-flash")).toBeNull();
+    expect(bot().querySelector(".hb-arms")).toBeNull();
+    // happy-dom runs no CSS animation, so the stylesheet is where a moving bot would be: every animated rule names a working ring.
     const animated = animatedBotSelectors();
     expect(animated.length).toBeGreaterThan(0);
-    expect(animated.filter((s) => s.includes('data-state="needs"'))).toEqual([]);
+    expect(animated.filter((s) => !s.includes('[data-working="true"]'))).toEqual([]);
   });
 
   it("moves while it works, and only for a viewer who allows motion", () => {
-    // The owner wants to see the bot working, beside the loading dots: the running bot's antenna, eyes and chest are animated.
+    // The owner wants to see the bot working, beside the loading dots: the working ring turns, and the bot's antenna and eyes move.
     const animated = animatedBotSelectors();
-    const running = animated.filter((s) => s.includes('data-state="running"'));
-    expect(running.some((s) => s.includes(".hb-antenna"))).toBe(true);
-    expect(running.some((s) => s.includes(".hb-type"))).toBe(true);
+    expect(animated.some((s) => s.endsWith("::before"))).toBe(true);
+    expect(animated.some((s) => s.includes(".hb-antenna"))).toBe(true);
+    expect(animated.some((s) => s.includes(".hb-eyes"))).toBe(true);
     // Every animated bot rule sits inside the no-preference block, so reduced motion keeps the bot still.
     expect(animatedBotSelectors({ insideMotionOk: true })).toEqual(animated);
   });
 });
 
 /**
- * The selectors of `styles.css` rules that animate the header bot. With
+ * The selectors of `styles.css` rules that animate the notch avatar. With
  * `insideMotionOk`, only those inside `@media (prefers-reduced-motion: no-preference)`.
  */
 function animatedBotSelectors({ insideMotionOk = false } = {}): string[] {
@@ -233,7 +328,7 @@ function animatedBotSelectors({ insideMotionOk = false } = {}): string[] {
   const out: string[] = [];
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!/(^|;|\s)animation\s*:/.test(m[2]!)) continue;
-    for (const sel of m[1]!.split(",")) if (sel.includes("[data-bot-figure]")) out.push(sel.trim());
+    for (const sel of m[1]!.split(",")) if (sel.includes("[data-working-ring]")) out.push(sel.trim());
   }
   return out;
 }

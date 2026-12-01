@@ -28,11 +28,11 @@ export type { CodingBoardTask, CodingBoardView } from "./kit/coding-board";
 export type { RecordedWorkView } from "./recorded-work-view";
 export { landedOf, type LandedWork } from "./landed-work";
 export { harnessUsageViewRef, recheckHarnessUsage } from "./usage-view-ref";
-export { reviewDetail, type ReviewCheck, type ReviewDetail, type ReviewFile, type ReviewLand, type ReviewPullRequest, type ReviewPullRequestTip, type ReviewWorkPullRequest } from "./review-detail";
-export { RUN_REPORT_HEADINGS, runReport, type RunReport, type RunReportCheck, type RunReportCheckStatus } from "./run-report";
+export { reviewDetail, type ReviewCheck, type ReviewCommit, type ReviewDetail, type ReviewFile, type ReviewLand, type ReviewPullRequest, type ReviewPullRequestTip, type ReviewWorkPullRequest } from "./review-detail";
+export { latestReviewStop, reviewRounds, type ReviewRound, type ReviewStop } from "./review-rounds";
+export { RUN_REPORT_HEADINGS, runReport, type RunReport, type RunReportCheck, type RunReportCheckStatus, type RunReportSection } from "./run-report";
 export { shellWord, workPlace, type WorkPlace, type WorkPlaceCommands, type WorkPlaceViewer } from "./work-place";
 export {
-  PULL_REQUEST_EVENT,
   pullRequestWait,
   readSessionPullRequests,
   type PullRequestRecordResourceState,

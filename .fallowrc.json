@@ -175,6 +175,14 @@
     "labs/claude-code-style/src/components/flow-state/run-checks.tsx",
     "labs/teammates/src/components/flow-state/run-checks.tsx",
     "packages/shift-manager/src/components/flow-state/run-checks.tsx",
+    // Kitchen Sink's and Shift Manager's byte copies of the registry's run report: their review-hold copies draw
+    // RunReportView; the parts and `reportCheckLines` are for apps that compose their own card.
+    "apps/kitchen-sink/components/flow-state/run-report.tsx",
+    "packages/shift-manager/src/components/flow-state/run-report.tsx",
+    // The labs' byte copies of the registry's run report: the Claude Code-style lab's review-hold copy draws
+    // RunReportView; the Teammates lab composes its cards from the parts, and the rest is for other apps.
+    "labs/claude-code-style/src/components/flow-state/run-report.tsx",
+    "labs/teammates/src/components/flow-state/run-report.tsx",
     // The labs' byte copies of the registry's harness readiness: they draw the chips;
     // `readinessChipText` is for apps that word a harness's state on their own.
     "labs/claude-code-style/src/components/flow-state/harness-readiness.tsx",
@@ -309,7 +317,9 @@
     "@cursor/sdk-win32-x64",
     // TypeDoc loads it by name from its `plugin` option (apps/docs/scripts/api-reference).
     "typedoc-plugin-markdown",
-    // Core's model resolver imports it by name for an `openrouter/…` route; the Teammates lab installs it so one can load.
+    // Core's model resolver loads the gateway packages by name at runtime
+    // (GATEWAY_PACKAGES in packages/core/src/models/createModelResolver.ts).
+    "@ai-sdk/gateway",
     "@openrouter/ai-sdk-provider"
   ]
 }

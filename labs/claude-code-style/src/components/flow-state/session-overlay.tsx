@@ -77,6 +77,8 @@ export interface SessionOverlayProps {
   meta?: ReactNode;
   /** Actions that stay put under the header while the feed scrolls. */
   toolbar?: ReactNode;
+  /** Controls in the header, before Close, such as a menu of what can be done to the session. */
+  actions?: ReactNode;
   onClose: () => void;
   /**
    * The opener's `useJumpToLatest`, when the opener also scrolls the feed after
@@ -93,7 +95,7 @@ export interface SessionOverlayProps {
 const STATUS_TONE = { neutral: "border border-border text-muted-foreground", info: "bg-info/15 text-info", success: "bg-success/15 text-success" } as const;
 
 /** One session over the thread, as a sheet or a modal. */
-export function SessionOverlay({ variant, docked = false, label, title, status, statusTone, statusIcon, icon, meta, toolbar, onClose, feed: shared, children, footer }: SessionOverlayProps) {
+export function SessionOverlay({ variant, docked = false, label, title, status, statusTone, statusIcon, icon, meta, toolbar, actions, onClose, feed: shared, children, footer }: SessionOverlayProps) {
   const { host } = useContext(OverlayHost);
   const own = useJumpToLatest();
   const feed = shared ?? own;
@@ -168,7 +170,7 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
           ) : null}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <div className="min-w-0 text-base leading-6 font-semibold">{title}</div>
+              <div className="min-w-0 line-clamp-2 text-base leading-6 font-semibold">{title}</div>
               {status && statusTone !== undefined ? (
                 <span
                   data-overlay-status
@@ -186,6 +188,7 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
               {status}
             </span>
           ) : null}
+          {actions}
           <button
             ref={closeButton}
             type="button"

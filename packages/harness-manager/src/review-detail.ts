@@ -11,8 +11,11 @@
  * round's commits and the files the run changed. This reads
  * that data as {@link ReviewDetail}, the shape the registry's `review-hold`
  * card takes as plain props, so an app never spells this package's field
- * names itself. Browser-safe: it imports nothing.
+ * names itself. The run's summary is read as its report too (`runReport`),
+ * so no card parses the answer. Browser-safe: it imports only
+ * `./run-report`, which imports nothing.
  */
+import { runReport, type RunReport } from "./run-report";
 
 /** A coding run's review: what it committed, and what the judge said. `null` where the record had nothing readable. */
 export interface ReviewDetail {
@@ -22,6 +25,12 @@ export interface ReviewDetail {
   commits: number | null;
   /** Its commit subjects, newest first. */
   subjects: string[];
+  /**
+   * Its commits, newest first, as a timeline draws them: sha, author, time,
+   * merge or not. `null` on a review recorded before commits carried them;
+   * the subjects still name them. Optional so a review built by hand needn't.
+   */
+  log?: ReviewCommit[] | null;
   /**
    * The judge's verdict on the run, or `null` when no judge read it. Advice:
    * it never failed or retried the run. `floor` is the confidence a `not-done`
@@ -58,6 +67,13 @@ export interface ReviewDetail {
   goal?: string | null;
   /** The run's own summary of what it did and why: its final message. */
   answer?: string | null;
+  // FIX-3019.
+  /**
+   * {@link answer} read as the run's report (`runReport`), on every read, so a
+   * review stored before this field draws one too. `null` when there is no
+   * answer or it has none of the report's headings.
+   */
+  report?: RunReport | null;
   /** The task's pull requests, oldest first: where a person looks at the work. */
   pullRequests?: ReviewPullRequest[];
   // FIX-2920.
@@ -85,12 +101,19 @@ export interface ReviewDetail {
    * Optional, as `lands` is.
    */
   pullRequest?: ReviewWorkPullRequest | null;
+  // FIX-3023.
+  /**
+   * Whether an accept that lands nothing waits on the task's pull requests until they merge
+   * or close (the manager's `awaitPullRequests`); an accept with `close` then completes it at
+   * once. `false` on a review recorded before this field. Optional, as `lands` is.
+   */
+  awaitsPullRequests?: boolean;
   /**
    * This round's commits, when the branch had commits before it: how many
    * and their subjects, newest first. `null` when the round is the whole
    * branch, or they couldn't be read.
    */
-  round?: { commits: number; subjects: string[] } | null;
+  round?: { commits: number; subjects: string[]; log?: ReviewCommit[] | null } | null;
   /** Each file the run changed and its lines; `null` when they couldn't be read. */
   files?: ReviewFile[] | null;
   /** How many files changed, listed or not; `null` when unread. */
@@ -105,6 +128,17 @@ export interface ReviewDetail {
 export interface ReviewPullRequest {
   number: number;
   url: string;
+}
+
+/** One commit of a run's log, as a review carries it: workspace's `RunCommitEntry`. */
+export interface ReviewCommit {
+  sha: string;
+  subject: string;
+  author: string;
+  /** When it was authored, ISO 8601. */
+  at: string;
+  /** A merge (more than one parent). */
+  merge: boolean;
 }
 
 /** How a run's branch tip stands against the head of the pull request open from it. */
@@ -184,6 +218,19 @@ function pullRequestOf(value: unknown): ReviewPullRequest | null {
     : null;
 }
 
+/** One commit of a log, or `null` when the entry isn't one. */
+function commitOf(value: unknown): ReviewCommit | null {
+  if (!isRecord(value)) return null;
+  const { sha, subject, author, at, merge } = value;
+  return typeof sha === "string" && typeof subject === "string" && typeof author === "string" && typeof at === "string" && typeof merge === "boolean"
+    ? { sha, subject, author, at, merge }
+    : null;
+}
+
+/** A commit log, or `null` when there is none (a review recorded before commits carried one). */
+const logOf = (value: unknown): ReviewCommit[] | null =>
+  Array.isArray(value) ? value.map(commitOf).filter((entry): entry is ReviewCommit => entry !== null) : null;
+
 /** The pull request the work is on, or `null` when the value isn't one. */
 function workPullRequestOf(value: unknown): ReviewWorkPullRequest | null {
   const pr = pullRequestOf(value);
@@ -195,7 +242,11 @@ function workPullRequestOf(value: unknown): ReviewWorkPullRequest | null {
 /** This round's commits, or `null` when they aren't readable. */
 function roundOf(value: unknown): ReviewDetail["round"] {
   if (!isRecord(value) || !isCount(value.commits)) return null;
-  return { commits: value.commits, subjects: Array.isArray(value.subjects) ? value.subjects.filter((s): s is string => typeof s === "string") : [] };
+  return {
+    commits: value.commits,
+    subjects: Array.isArray(value.subjects) ? value.subjects.filter((s): s is string => typeof s === "string") : [],
+    log: logOf(value.log),
+  };
 }
 
 /** One changed file, or `null` when the entry isn't one. */
@@ -217,6 +268,7 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
     branch: typeof data.branch === "string" ? data.branch : null,
     commits: typeof data.commits === "number" && Number.isInteger(data.commits) && data.commits >= 0 ? data.commits : null,
     subjects: Array.isArray(data.subjects) ? data.subjects.filter((s): s is string => typeof s === "string") : [],
+    log: logOf(data.log),
     judge: judgeOf(data.judge),
     lands: Array.isArray(data.lands) ? data.lands.filter(isLand) : [],
     landFailed: landAttemptOf(data.landFailed),
@@ -226,12 +278,14 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
     checks: checksOf(data.checks),
     goal: typeof data.goal === "string" ? data.goal : null,
     answer: typeof data.answer === "string" ? data.answer : null,
+    report: typeof data.answer === "string" ? runReport(data.answer) : null,
     pullRequests: Array.isArray(data.pullRequests)
       ? data.pullRequests.map(pullRequestOf).filter((pr): pr is ReviewPullRequest => pr !== null)
       : [],
     openPullRequest: pullRequestOf(data.openPullRequest),
     openPullRequestTip: isTip(data.openPullRequestTip) ? data.openPullRequestTip : null,
     pullRequest: workPullRequestOf(data.pullRequest),
+    awaitsPullRequests: data.awaitsPullRequests === true,
     round: roundOf(data.round),
     files: Array.isArray(data.files) ? data.files.map(fileOf).filter((file): file is ReviewFile => file !== null) : null,
     fileCount: isCount(data.fileCount) ? data.fileCount : null,

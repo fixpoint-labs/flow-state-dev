@@ -87,7 +87,6 @@ async function seed(stores: StoreRegistry, id: string, userId = "alice", orgId =
     updatedAt: 1,
     journal: [],
     lineageId: `lin_${id}`,
-    principalKind: "person"
   };
   await stores.session.set(id, record, "any");
   const result = await runAction({ flow, actionName: "note" as never, input: { text: `in ${id}` } as never, userId, orgId, sessionId: id, stores, runtimeConfig: {} });
@@ -109,7 +108,6 @@ async function boot() {
       userId: "alice",
       orgId: DEFAULT_ORG_ID,
       stores,
-      principalKind: "person",
       flows: registry,
       ...(viewName === "inSession" || viewName === "write" ? { sessionId: "a" } : {})
     });

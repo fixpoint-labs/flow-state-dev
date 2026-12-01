@@ -198,9 +198,7 @@ export async function handleWebhook(
     action,
     input,
     sessionId,
-    // FIX-2942: a delivery runs as the provider's principal, a machine's,
-    // whoever its resolver names.
-    principal: { ...principal, kind: "machine" },
+    principal,
     rawBody,
     responseEmitter: null,
     metadata,

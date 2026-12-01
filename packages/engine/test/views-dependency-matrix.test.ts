@@ -297,8 +297,6 @@ async function seed(stores: StoreRegistry, id: string, parent?: string) {
     updatedAt: ts,
     journal: [],
     lineageId: "lin_matrix",
-    // Made by a person, as a door makes it: a read across sessions reaches its siblings.
-    principalKind: "person",
     ...(parent !== undefined ? { parentSessionId: parent } : {})
   };
   await stores.session.set(id, record, "any");
@@ -350,8 +348,8 @@ async function cell(viewName: string, actionName: string, writer: string, writeF
     await tick();
   };
   if (writeFirst) await write("1");
-  // The caller as a person's door resolves them, and the registry that admits each session a read across sessions joins.
-  const caller = { principalKind: "person" as const, flows: registry, ...(viewSession !== null ? { sessionId: viewSession } : {}) };
+  // The registry that admits each session a read across sessions joins.
+  const caller = { flows: registry, ...(viewSession !== null ? { sessionId: viewSession } : {}) };
   const before = await runView({ flow, viewName, input: {}, userId: "u_1", orgId: DEFAULT_ORG_ID, stores, ...caller });
   const heard: ChangeNotice[] = [];
   for (const t of before.topics) {

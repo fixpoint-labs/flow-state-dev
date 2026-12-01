@@ -91,6 +91,14 @@ describe("claudeCodeAgent reports its run's spend", () => {
     expect(reported).toEqual([{ harness: "claude-code", inputTokens: 1000, outputTokens: 200, costUsd: 0.42, billing: "subscription" }]);
   });
 
+  it("reports subscription billing for an OAuth sign-in, which the SDK names as an apiKeySource of `oauth`", async () => {
+    const block = claudeCodeAgent({ resolveClaudeAgent: scripted([RESULT], { apiKeySource: "oauth", email: "me@example.test" }), detached: true });
+
+    const { settled: reported } = await runReporting(block);
+
+    expect(reported).toEqual([{ harness: "claude-code", inputTokens: 1000, outputTokens: 200, costUsd: 0.42, billing: "subscription" }]);
+  });
+
   it("reports a failed result's spend even when its error notice could not be written", async () => {
     // Claude Code emits an error item before the result: losing that item must
     // not lose the tokens and cost the result already carried.

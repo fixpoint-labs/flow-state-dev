@@ -63,6 +63,16 @@ afterEach(() => {
 
 const workers = () => screen.getByRole("navigation", { name: "Workers" });
 const conversation = () => screen.getByRole("main", { name: "Conversation" });
+/** Opens the conversation's notch, where the teammate's actions are, unless it is open. */
+const openNotch = () => {
+  const toggle = within(conversation()).getByRole("button", { name: /^Details for / });
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+};
+/** The notch's Edit teammate, opening the notch first. */
+const editTeammate = () => {
+  openNotch();
+  return within(conversation()).getByRole("button", { name: "Edit teammate" });
+};
 /** A status line of the conversation itself: the composer's attachment notices are a status region too. */
 const OUTSIDE_COMPOSER = { name: (_name: string, element: Element) => element.closest("form") === null };
 const panel = (name: string) => screen.getByRole("complementary", { name: `${name}'s panel` });
@@ -471,7 +481,7 @@ describe("the teammates screen", () => {
     for (const coder of ["Claude Code", "Codex", "Cursor"]) expect(workers().querySelector(`[data-worker="${coder}"]`), coder).toBeNull();
   });
 
-  it("shows a coding run as plain steps, the same on every harness: what it said as text, the result last, and no bare tool name", async () => {
+  it("shows a coding run as plain steps, the same on every harness: what it said as text, the result first, and no bare tool name", async () => {
     // Each harness reports its own tools (Claude Code's Bash and Edit, Codex's command_execution and file_change, Cursor's shell and edit).
     const BARE = /^(Bash|Read|Edit|Write|command_execution|file_change|shell|read|edit)$/;
     const HARNESSES = [
@@ -499,8 +509,8 @@ describe("the teammates screen", () => {
 
       const body = popup.querySelector("[data-step=result]")!.parentElement!;
       const kinds = [...body.querySelectorAll(":scope > [data-step], :scope > [data-entry]")].map((el) => el.getAttribute("data-step") ?? el.getAttribute("data-entry"));
-      // The harness, then what the run did in order, then its result last: the popup opens on its latest entry.
-      expect(kinds).toEqual(["harness", "tool", "assistant", "tools", "result"]);
+      // The result first, then the harness and what the run did in order: a message with steps after it is a step, not the result.
+      expect(kinds).toEqual(["result", "harness", "tool", "assistant", "tools"]);
       expect(popup.querySelector("[data-step=harness]")?.textContent).toBe(`Started on ${name}`);
       expect(popup.querySelector("[data-entry=assistant]")?.textContent).toContain('The typo is on line 1: "Relay keps".');
       // A run of steps folds into one line, in the same words on every harness, and opens to each one.
@@ -886,7 +896,7 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(4));
 
     await screen.findByLabelText("Message tester");
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const edit = screen.getByRole("form", { name: "Edit tester" });
     // A teammate you hired shows its own instructions, as saved, to rewrite.
     const box = (await within(edit).findByLabelText("Instructions for tester")) as HTMLTextAreaElement;
@@ -905,7 +915,8 @@ describe("the teammates screen", () => {
     render(<TestProvider server={lab} client={stubServer().client}><App /></TestProvider>);
     await waitFor(() => expect(workerRow("researcher")).not.toBeNull());
     fireEvent.click(workerRow("researcher"));
-    const open = await within(conversation()).findByRole("button", { name: "Edit teammate" });
+    await within(conversation()).findByRole("button", { name: "Details for researcher" });
+    const open = editTeammate();
     expect(open.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(open);
     const dialog = screen.getByRole("dialog", { name: "Edit researcher" });
@@ -917,7 +928,7 @@ describe("the teammates screen", () => {
     // Saved: the dialog closes and the header names the new name.
     await waitFor(() => expect(within(conversation()).getByRole("heading", { name: "Ada" })).toBeTruthy());
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset Ada to default" })));
     expect(resets()).toEqual(["teammates.researcher"]);
     // A reset closes the dialog: its fields still held "Ada", and Save would put the edited name back.
@@ -929,7 +940,7 @@ describe("the teammates screen", () => {
     const edits = () => lab.rosterWrites.filter((w) => w.action === "edit").map((w) => w.input);
     render(<TestProvider server={lab}><App /></TestProvider>);
     await screen.findByLabelText("Message Lead");
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const edit = screen.getByRole("form", { name: "Edit Lead" });
     const core = await within(edit).findByRole("region", { name: "Core instructions for Lead" });
     expect(core.textContent).toBe("You are Lead. Keep the launch on track.");
@@ -943,7 +954,7 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     // Opened again, the box holds what was saved; cleared, the save removes the additions.
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const again = await screen.findByDisplayValue("Reply in French.");
     fireEvent.change(again, { target: { value: "" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
@@ -965,7 +976,7 @@ describe("the teammates screen", () => {
     expect(await within(panel("Lead")).findByRole("button", { name: "Asked researcher to check the launch date" })).toBeTruthy();
     // Not edited yet: nothing to reset.
     fireEvent.click(workerRow("researcher"));
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
     const edit = screen.getByRole("form", { name: "Edit researcher" });
     fireEvent.change(within(edit).getByLabelText("Name of researcher"), { target: { value: "Ada" } });
@@ -982,7 +993,7 @@ describe("the teammates screen", () => {
 
     // Reset to default: the file's name is back everywhere, and there is nothing left to reset.
     fireEvent.click(workerRow("Ada"));
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset Ada to default" })));
     expect(resets()).toEqual(["teammates.researcher"]);
     // The dialog closes with the reset: its fields still held "Ada", and Save would have put the old name back.
@@ -996,7 +1007,8 @@ describe("the teammates screen", () => {
     const edits = () => lab.rosterWrites.filter((w) => w.action === "edit").map((w) => w.input);
     render(<TestProvider server={lab}><App /></TestProvider>);
     await screen.findByLabelText("Message Lead");
-    // A worker from the files has no fire control.
+    // A worker from the files has no fire control, even with its notch open.
+    openNotch();
     expect(within(conversation()).queryByRole("button", { name: /^More for / })).toBeNull();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Hire a teammate" })[0]!);
@@ -1007,7 +1019,7 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(within(teammates()).getAllByRole("listitem")).toHaveLength(4));
     expect(await screen.findByLabelText("Message tester")).toBeTruthy();
 
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const edit = screen.getByRole("form", { name: "Edit tester" });
     // The name starts as it is, and can be changed.
     const name = within(edit).getByLabelText("Name of tester") as HTMLInputElement;
@@ -1021,17 +1033,17 @@ describe("the teammates screen", () => {
     expect(workerRow("QA Bot")).not.toBeNull();
 
     // Its look is picked in the same form: a bot face and a color, saved as its icon and color, and drawn everywhere.
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     const look = screen.getByRole("form", { name: "Edit QA Bot" });
     fireEvent.click(within(within(look).getByRole("radiogroup", { name: "Face for QA Bot" })).getByRole("radio", { name: "sprocket" }));
     fireEvent.click(within(within(look).getByRole("radiogroup", { name: "Color for QA Bot" })).getByRole("radio", { name: "rose" }));
     await act(async () => fireEvent.click(within(look).getByRole("button", { name: "Save" })));
     expect(edits().at(-1)).toEqual({ id: "tester", settingsPatch: { icon: "sprocket", color: "rose" } });
     await waitFor(() => expect(workerRow("QA Bot").querySelector<HTMLElement>("[data-avatar]")!.dataset).toMatchObject({ face: "sprocket", avatar: "rose" }));
-    expect(conversation().querySelector<HTMLElement>("[data-bot-figure]")!.dataset).toMatchObject({ face: "sprocket", avatar: "rose" });
+    expect(conversation().querySelector<HTMLElement>("header [data-avatar]")!.dataset).toMatchObject({ face: "sprocket", avatar: "rose" });
     expect(screen.getByLabelText("Message QA Bot")).toBeTruthy();
     // A teammate you hired has no file to go back to.
-    fireEvent.click(within(conversation()).getByRole("button", { name: "Edit teammate" }));
+    fireEvent.click(editTeammate());
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1040,7 +1052,8 @@ describe("the teammates screen", () => {
     window.confirm = () => {
       throw new Error("Fire must not open a browser confirm");
     };
-    // Fire is in the header's ⋯ menu.
+    // Fire is in the notch's ⋯ menu.
+    openNotch();
     const more = within(conversation()).getByRole("button", { name: "More for QA Bot" });
     // The menu closes when focus leaves it, a click outside or a Tab away, so it never hangs open over the page.
     fireEvent.click(more);

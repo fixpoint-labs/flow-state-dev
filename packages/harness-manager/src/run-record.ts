@@ -236,6 +236,14 @@ export const runRecordStateSchema = z.object({
    * row asks the source.
    */
   remote: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The repository on this machine the checkout is a worktree of (the
+   * place's `repo.clone`), written each time the checkout is provisioned. A
+   * talk turn reads it to find the checkout's git dirs from the host's side.
+   * `null` on a row written before this field existed, or for a files-only run.
+   */
+  repository: z.string().nullable().default(null),
   /** The branch {@link remote}'s run branch was cut from, recorded with it. */
   baseRef: z.string().nullable().default(null),
   // BP-030.
@@ -257,8 +265,8 @@ export const runRecordStateSchema = z.object({
   // BP-030.
   /**
    * The cut the run's last settle read it against (`effectiveCut`): the base
-   * branch's tip then, when it had {@link baseCommit} in its history, else the
-   * cut. Written on every settle, beside the decision, so a file's patch read
+   * branch's tip then, when the base came into the run's branch after
+   * {@link baseCommit}, else the cut. Written on every settle, beside the decision, so a file's patch read
    * later reads as the review's files and the judge's did. A read re-guards
    * it against {@link baseCommit} (`effectiveCut` again), so a value left from
    * an earlier attempt can only ever be the cut or a commit past it. `null` on
@@ -328,23 +336,40 @@ export const runRecordStateSchema = z.object({
   sessionId: z.string().nullable().default(null),
   // BP-030.
   /**
-   * WHICH harness produced the session beside it — `claude-code/sdk`,
-   * `codex/sdk`, the `<package>/<door>` value the handle reported.
-   *
-   * Recorded rather than checked, deliberately. When a harness is chosen per
-   * task, the previous attempt's session can belong to a DIFFERENT harness, and
-   * "hand the id down only when the source matches" is what makes a per-task
-   * switch start fresh instead of resuming a foreign session. That check needs
-   * to know which harness a row is bound to, which this manager does not — one
-   * harness per manager here — so the field is written now and the check
-   * belongs to the issue that introduces the choice. One nullable column today
-   * versus a run-record migration later.
-   *
-   * A widened string, not an enum, so a handle persisted before the
-   * `<package>/<door>` convention still parses, and a harness we do not
-   * ship can name itself.
+   * The harness handle's `source` an older build wrote beside the session.
+   * Never written now, and read by nothing: `source` can't tell two harnesses
+   * apart, so the run settings frozen below decide which session a run resumes.
+   * Kept so a row stored with it still parses.
    */
   source: z.string().nullable().default(null),
+  // FIX-2878 D1, D2; BP-030.
+  /**
+   * The run settings the task's first claim froze: the harness, the model
+   * (`null` for the harness's default), the plan setting (`null` for none),
+   * the review mode and the task's mode. Written once, by the attempt that
+   * finds them unset, and kept across attempts: every later attempt, steer,
+   * message and door talk reads them, so a change to a worker's file or an
+   * app's default never reaches a task already claimed. All `null` on a row
+   * stored before this change, whose next claim freezes them and starts a
+   * fresh session (D2).
+   */
+  frozenHarness: z.string().nullable().default(null),
+  frozenModel: z.union([z.string(), z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() })]).nullable().default(null),
+  frozenPlan: z.boolean().nullable().default(null),
+  frozenReview: z.boolean().nullable().default(null),
+  frozenMode: z.string().nullable().default(null),
+  // BP-030.
+  /**
+   * The follow-up chain the task that last opened the record is of: its root's
+   * id and the root's incarnation, as that task was filed with them
+   * (`Task.followUpOf`, `Task.followUpOfIncarnationId`), or its own for a root.
+   * A follow-up takes a record another task of its chain wrote by these, never
+   * by which tasks are still on the board. `null` on a record stored before
+   * they were written, and on one a task carrying no chain opened: no other
+   * task takes such a record.
+   */
+  chainRoot: z.string().nullable().default(null),
+  chainRootIncarnationId: z.string().nullable().default(null),
   /** The run's closing text, when it got far enough to produce one. */
   finalMessage: z.string().nullable().default(null),
   /**
@@ -441,7 +466,6 @@ export function runTopicPrefix(epic: string, issue: string): string {
  */
 const ATTEMPT_SCOPED_CLEAR = {
   sessionId: null,
-  source: null,
   finalMessage: null,
   usage: null,
   costUsd: null,
@@ -723,6 +747,10 @@ export async function openRunRecord(
     runKey?: string;
     requestIds?: string[];
     landedPullRequests?: string[];
+    /** The run settings this attempt froze: only on the attempt that finds them unset. */
+    frozen?: FrozenRunSettings;
+    /** The chain the attempt's task is of ({@link runChainOf}); `undefined` for one that carries none. */
+    chain?: RunChain;
   },
 ): Promise<RunRecordWrite> {
   return writeRunRecord(
@@ -730,6 +758,17 @@ export async function openRunRecord(
     identity,
     {
       ...ATTEMPT_SCOPED_CLEAR,
+      ...(opened.frozen === undefined
+        ? {}
+        : {
+            frozenHarness: opened.frozen.harness,
+            frozenModel: opened.frozen.model,
+            frozenPlan: opened.frozen.plan,
+            frozenReview: opened.frozen.review,
+            frozenMode: opened.frozen.mode,
+          }),
+      chainRoot: opened.chain?.root ?? null,
+      chainRootIncarnationId: opened.chain?.rootIncarnationId ?? null,
       workspacePath: opened.workspacePath,
       branch: opened.branch,
       childSessionId: opened.childSessionId,
@@ -740,6 +779,85 @@ export async function openRunRecord(
     },
     true,
   );
+}
+
+/** The follow-up chain a task is of: its root's id and that root's incarnation. */
+export interface RunChain {
+  readonly root: string;
+  readonly rootIncarnationId: string;
+}
+
+/**
+ * The chain `task` is of, as it was filed: a follow-up's root and the root's
+ * incarnation it was filed against, or a root's own id and incarnation.
+ * `undefined` for a task stored before it carried them.
+ */
+export function runChainOf(task: {
+  readonly id: string;
+  readonly incarnationId?: string | null;
+  readonly followUpOf?: string;
+  readonly followUpOfIncarnationId?: string;
+}): RunChain | undefined {
+  if (task.followUpOf !== undefined) {
+    return task.followUpOfIncarnationId === undefined ? undefined : { root: task.followUpOf, rootIncarnationId: task.followUpOfIncarnationId };
+  }
+  return task.incarnationId == null ? undefined : { root: task.id, rootIncarnationId: task.incarnationId };
+}
+
+// FIX-2878 D1.
+/** The run settings a task's first claim freezes on its run record. */
+export const frozenRunSettingsSchema = z.object({
+  harness: z.string(),
+  model: z.union([z.string(), z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() })]).nullable(),
+  plan: z.boolean().nullable(),
+  review: z.boolean(),
+  mode: z.string(),
+});
+
+/** What {@link frozenRunSettingsSchema} holds. */
+export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
+
+// BP-030. FIX-2878 amendment, 2026-11-29: follow-up chains.
+/**
+ * The run settings a run record froze, or `undefined` for a row that froze
+ * none: one stored before this change, or one no claim opened yet. With
+ * `task`, a record another task wrote, or another incarnation of this task's
+ * id (a task deleted and filed again under it), froze none for this one. A
+ * record naming no incarnation is taken only by a task that names none either.
+ *
+ * `task.chain` takes a record another task wrote when the record names the
+ * same chain ({@link RunChain}): a follow-up continues its chain's run, so the
+ * settings that run froze are the follow-up's. The chain is the one each task
+ * was filed with, so a chain task deleted, or a root deleted and filed again
+ * under its id, never changes which records a follow-up takes. A task or a
+ * record carrying no chain (stored before chains were written) takes, and is
+ * taken by, no other task's record: it starts fresh.
+ */
+export function frozenRunSettingsOf(
+  record: Partial<RunRecordState> | undefined,
+  task?: {
+    readonly taskId: string;
+    readonly incarnationId?: string | null;
+    readonly chain?: RunChain;
+  },
+): FrozenRunSettings | undefined {
+  if (record == null || typeof record.frozenHarness !== "string" || typeof record.frozenMode !== "string") return undefined;
+  if (task !== undefined) {
+    if (record.taskId != null && record.taskId !== task.taskId) {
+      if (task.chain === undefined || record.chainRoot !== task.chain.root || record.chainRootIncarnationId !== task.chain.rootIncarnationId) return undefined;
+    } else if (task.incarnationId != null && record.incarnationId !== task.incarnationId) {
+      // A task with an incarnation never takes a record naming none: that record is from a task
+      // stored before incarnation ids, which this one, filed again under its id, is not.
+      return undefined;
+    }
+  }
+  return {
+    harness: record.frozenHarness,
+    model: record.frozenModel ?? null,
+    plan: record.frozenPlan ?? null,
+    review: record.frozenReview === true,
+    mode: record.frozenMode,
+  };
 }
 
 /** Read one issue-phase's row, or `undefined` when nothing has opened it. */

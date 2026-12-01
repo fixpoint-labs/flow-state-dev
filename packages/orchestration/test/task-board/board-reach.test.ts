@@ -62,7 +62,6 @@ async function boot() {
       runtimeConfig,
       userId,
       orgId: ORG,
-      principalKind: "person",
       source: "http"
     });
     expect(result.error).toBeUndefined();

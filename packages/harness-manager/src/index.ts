@@ -114,7 +114,6 @@ export { PROGRESS_NOTE_MS, progressNoteOf } from "./progress-note";
 // ── A task waiting on its pull requests (`awaitPullRequests`) ───────────────
 export { CLOSED_WITHOUT_MERGING } from "./await-pull-requests";
 export {
-  PULL_REQUEST_EVENT,
   pullRequestWait,
   readSessionPullRequests,
   type PullRequestRecordResourceState,
@@ -126,7 +125,7 @@ export {
 
 // ── A coding run's brief: the task, the app's parts, the report it owes ─────
 export { codingBrief, type CodingBriefParts } from "./coding-brief";
-export { RUN_REPORT_HEADINGS, runReport, type RunReport, type RunReportCheck, type RunReportCheckStatus } from "./run-report";
+export { RUN_REPORT_HEADINGS, runReport, type RunReport, type RunReportCheck, type RunReportCheckStatus, type RunReportSection } from "./run-report";
 
 // ── Checks: the project's commands, before a run is done ────────────────────
 export {
@@ -200,17 +199,6 @@ export {
   HarnessRunChangesRefused,
   type HarnessRunChangesViewOptions,
 } from "./run-changes";
-export {
-  MAX_DIFF_FILES,
-  MAX_PATCH_CHARS,
-  runChangesSchema,
-  runDiffSchema,
-  runFilePatchSchema,
-  type RunChanges,
-  type RunDiff,
-  type RunDiffFile,
-  type RunFilePatch,
-} from "./commits";
 
 // ── The issue a coding run is for, and its spec brief ───────────────────
 export {
@@ -344,6 +332,7 @@ export {
   type HarnessReadinessOptions,
   type HarnessReadinessRead,
   type HarnessReadinessView,
+  type HarnessReadinessViewOptions,
   type HarnessReadinessViewDefinition,
   type HarnessReadinessSlot,
   type ReadReadinessOptions,

@@ -10,10 +10,9 @@ export function createSQLiteSessionStore(db: Database.Database): SessionStore {
   return createSQLiteRecordStore<SessionRecord, SessionListOptions>(db, {
     tableName: "sessions",
     columns: ["flow_kind", "flow_id", "user_id", "org_id", "tenant_id", "parent_session_id"],
-    // A session's creator kind and its incarnation token are written
-    // once (at birth, or a kind's backfill for a session from before the
-    // field) and kept by every later `set`.
-    writeOnceJsonKeys: ["principalKind", "incarnationToken"],
+    // A session's incarnation token is written once, at birth, and kept by
+    // every later `set`.
+    writeOnceJsonKeys: ["incarnationToken"],
     toRow: (record) => [
       record.flowKind,
       record.flowId ?? null,
