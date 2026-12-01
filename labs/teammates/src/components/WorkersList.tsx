@@ -17,6 +17,7 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "./flow-state/connection-banner";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
+import { DelegatesSection } from "./DelegatesSection";
 import { drawsLine } from "./lines";
 
 /** The lines that count toward unread: every line the lab draws but your own. */
@@ -53,6 +54,7 @@ export function WorkersList({
   hiring,
   onHiring,
   workspace,
+  delegates = [],
   choices,
   defaults,
   collapsed = false,
@@ -74,6 +76,8 @@ export function WorkersList({
   onHiring: (open: boolean) => void;
   /** The working folder's name (and full path for its tooltip), shown under the app's name. */
   workspace?: { name: string; path: string };
+  /** Teammates the lead hands work to, drawn under the working folder when the sidebar is open. */
+  delegates?: readonly RosterEntry[];
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
   /** The lab's model: where the hire form's settings start. */
@@ -162,6 +166,7 @@ export function WorkersList({
             </button>
           )}
         </div>
+        {collapsed ? null : <DelegatesSection delegates={delegates} />}
         <div className={cn("flex-1 overflow-y-auto pb-4", collapsed ? "px-1.5 pt-1" : "px-2 pt-1")}>
           {/* One list in both widths, so each teammate's entry keeps its place; folded, they stay mounted and the tab's title and the notifications keep counting. */}
           {list}

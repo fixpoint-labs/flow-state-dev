@@ -76,7 +76,7 @@ const editTeammate = () => {
 /** A status line of the conversation itself: the composer's attachment notices are a status region too. */
 const OUTSIDE_COMPOSER = { name: (_name: string, element: Element) => element.closest("form") === null };
 const panel = (name: string) => screen.getByRole("complementary", { name: `${name}'s panel` });
-const teammates = () => within(workers()).getAllByRole("list")[0];
+const teammates = () => within(workers()).getByRole("list", { name: "Team" });
 const workerRow = (name: string) => workers().querySelector<HTMLElement>(`[data-worker="${name}"]`)!;
 /** Opens a task of Lead's conversation by its address, as a link to it would: a done task has no tile in the panel to open it from. */
 const openByAddress = async (taskId: string) =>
