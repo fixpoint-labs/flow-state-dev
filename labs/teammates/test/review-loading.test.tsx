@@ -27,7 +27,8 @@ const LEAD = "teammates.chief-of-staff";
 const BOARD = `conversation:${LEAD}`;
 const BRANCH = "teammates/remove-devtool-inspector-5b5d02";
 /** The hold's prompt as the harness writes it for a run already on a PR: the settle text, then the whole brief. */
-const PROMPT = "The run's work is already on pull request #6030, open from teammates/remove-devtool-inspector-5b5d02. Nothing is left to push: accept to settle the task.\n\nAsked: Remove the DevTool inspector placeholder from the right sidebar.";
+const PROMPT = "The run's work is already on pull request #6030, open from teammates/remove-devtool-inspector-5b5d02. Nothing is left to push: accept to settle the task.\n\n" +
+  "Asked: Remove the DevTool inspector placeholder from the right sidebar.";
 
 /** A held read: `release` lets it answer. */
 function gate() {
