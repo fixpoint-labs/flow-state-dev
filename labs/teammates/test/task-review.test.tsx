@@ -8,13 +8,13 @@
  * Red states this guards: a *done* verdict that hides a not-done check under
  * "Done" (the reason the headline reads the checks); a check's next step that
  * sends on its own rather than filling the compose box; a landing that drops
- * the note; Open pull request's menu that lands anyway when asked not to.
+ * the note; a Done hidden in a menu, or missing in a state of the review.
  */
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ReviewDetail } from "@flow-state-dev/harness-manager/browser";
+import { runReport, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkLines, detailParts, landHint, ReviewBody, ReviewFooter, RunAnswer, verdictOf, wholeReport } from "../src/components/TaskReview";
+import { CompactReport, landHint, ReviewBody, ReviewFooter, verdictOf } from "../src/components/TaskReview";
 import type { ReviewAnswer } from "../src/components/flow-state/review-hold";
 
 afterEach(cleanup);
@@ -43,6 +43,8 @@ const review = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   landAttempts: [],
   goal: "Add a day break to the conversation lists.",
   answer: ANSWER,
+  // As harness-manager's `reviewDetail` reads it: the app never parses the answer.
+  report: runReport(ANSWER),
   pullRequests: [],
   round: null,
   files: [{ path: "labs/teammates/src/lib/days.ts", added: 40, removed: 0 }],
@@ -64,13 +66,13 @@ describe("the review's body", () => {
     expect(screen.getByRole("region", { name: "What changed" }).textContent).not.toContain("## Checks");
   });
 
-  it("lists the project's checks, marked as the project's, then the run's, each with how it ended", () => {
+  it("lists the checks the harness ran, marked as recorded, then the run's, each with how it ended", () => {
     render(<ReviewBody review={review()} onDraft={() => {}} />);
     const checks = screen.getByRole("region", { name: "Checks" });
     const lines = [...checks.querySelectorAll("[data-check]")];
     expect(lines.map((l) => l.getAttribute("data-check"))).toEqual(["passed", "passed", "pre-existing", "not done"]);
-    expect(lines[0]!.getAttribute("data-project")).toBe("true");
-    expect(lines[0]!.textContent).toMatch(/Project check · exit 0 · 4\.2s/);
+    expect(lines[0]!.getAttribute("data-recorded")).toBe("true");
+    expect(lines[0]!.textContent).toMatch(/Project check · passed · 4\.2s/);
     expect(lines[2]!.textContent).toMatch(/Pre-existing$/);
   });
 
@@ -91,11 +93,20 @@ describe("the review's body", () => {
     expect(screen.queryByRole("button", { name: "Create follow-up" })).toBeNull();
   });
 
-  it("shows an answer without the report's headings whole, as What changed, and no run checks", () => {
-    render(<ReviewBody review={review({ answer: "Fixed the typo in README.md." })} />);
+  it("shows an answer without the report's headings whole, as What changed, with only the checks the harness ran", () => {
+    render(<ReviewBody review={review({ answer: "Fixed the typo in README.md.", report: null })} />);
     expect(screen.getByRole("region", { name: "What changed" }).textContent).toContain("Fixed the typo in README.md.");
     expect(screen.queryByRole("region", { name: "Worth knowing" })).toBeNull();
-    expect(checkLines(review({ answer: "Fixed the typo." }), null)).toHaveLength(1);
+    expect([...screen.getByRole("region", { name: "Checks" }).querySelectorAll("[data-check]")].map((l) => l.getAttribute("data-recorded"))).toEqual(["true"]);
+  });
+
+  it("draws the report it is handed, never the answer's own Markdown: a lead and a Next steps the run wrote show too", () => {
+    const answer = `Fixed the build.\n\n${ANSWER}\n\n## Next steps\nRestart the dev server.`;
+    const { container } = render(<ReviewBody review={review({ answer, report: runReport(answer) })} />);
+    const parts = [...container.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"));
+    expect(parts).toEqual(["lead", "changed", "checks", "notes", "extra"]);
+    expect(container.textContent).toContain("Restart the dev server.");
+    expect(container.textContent).not.toContain("## ");
   });
 
   it("says which range a round's files and commits count, and the commits add up to the branch's", () => {
@@ -108,7 +119,7 @@ describe("the review's body", () => {
 });
 
 describe("the verdict", () => {
-  const line = (state: "passed" | "failed" | "not done") => ({ state, title: "x", detail: null, project: false });
+  const line = (state: "passed" | "failed" | "not done") => ({ state, title: "x", detail: null, recorded: false });
   it("is plain Done only when nothing failed and nothing was left unchecked", () => {
     const judge = { verdict: "done", confidence: 0.9, reason: "Meets the goal." };
     expect(verdictOf({ judge }, [line("passed")])).toMatchObject({ headline: "Done", tone: "success" });
@@ -126,40 +137,15 @@ function Footer({ detail, answer }: { detail: ReviewDetail; answer: (a: ReviewAn
 }
 
 describe("the review's foot", () => {
-  it("closes the accept menu on outside click or Escape without accepting", () => {
+  it("lands the work with the note as its words", async () => {
     const answer = vi.fn(async () => {});
     render(<Footer detail={review()} answer={answer} />);
-    const foot = screen.getByRole("region", { name: "Your review" });
-    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
-    expect(within(foot).getByRole("menu")).toBeTruthy();
-    fireEvent.pointerDown(within(foot).getByLabelText("Note for the run"));
-    expect(within(foot).queryByRole("menu")).toBeNull();
-    expect(answer).not.toHaveBeenCalled();
-
-    fireEvent.click(within(foot).getByRole("button", { name: "More ways to accept" }));
-    const more = within(foot).getByRole("button", { name: "More ways to accept" });
-    fireEvent.keyDown(within(foot).getByRole("menu"), { key: "Escape" });
-    expect(within(foot).queryByRole("menu")).toBeNull();
-    expect(answer).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(more);
-  });
-
-  it("lands the work with the note as its words, and its menu accepts without landing", async () => {
-    const answer = vi.fn(async () => {});
-    const { unmount } = render(<Footer detail={review()} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
     expect(within(foot).getByRole("button", { name: "Request changes" }).hasAttribute("disabled")).toBe(true);
     fireEvent.change(within(foot).getByLabelText("Note for the run"), { target: { value: "Squash first." } });
     fireEvent.click(within(foot).getByRole("button", { name: "Open pull request" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", land: "pull-request", words: "Squash first." });
-    unmount();
-
-    render(<Footer detail={review()} answer={answer} />);
-    fireEvent.click(screen.getByRole("button", { name: "More ways to accept" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Accept without landing/ }));
-    await screen.findByRole("status");
-    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
   });
 
   it("sends Request changes with the box's words", async () => {
@@ -214,17 +200,17 @@ describe("the review's foot", () => {
 
   // The run pushed its branch to #5809 itself, and the foot still offered "Push to PR #5809" and "Merge locally":
   // a push that would do nothing, with nothing saying the work was already there.
-  it("offers no push when the work is already on the open pull request: says so, links it, and settles with Accept", async () => {
+  it("offers no push when the work is already on the open pull request: says so, links it, and settles with Done", async () => {
     const answer = vi.fn(async () => {});
     const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
     render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed" })} answer={answer} />);
     const foot = screen.getByRole("region", { name: "Your review" });
     expect(within(foot).queryByRole("button", { name: /Push to PR/ })).toBeNull();
     expect(within(foot).queryByRole("button", { name: /Merge locally/ })).toBeNull();
-    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("already on PR #5809");
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809");
     expect(within(foot).getByRole("link", { name: "View PR #5809" }).getAttribute("href")).toBe(pr.url);
     expect(within(foot).getByRole("button", { name: "Request changes" })).toBeTruthy();
-    fireEvent.click(within(foot).getByRole("button", { name: "Accept" }));
+    fireEvent.click(within(foot).getByRole("button", { name: "Done" }));
     await screen.findByRole("status");
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
   });
@@ -238,45 +224,144 @@ describe("the review's foot", () => {
   });
 
   it("says what the primary button does, and what is still open", () => {
-    expect(landHint("pull-request", { branch: "a/b" }, 1)).toBe("Opens a PR from …/b, with the goal, commits, checks and the judge's verdict as its description. 1 check is still open.");
-    expect(landHint(null, { branch: null }, 0)).toBe("Completes the task; the branch stays as it is.");
+    expect(landHint("pull-request", { branch: "a/b", commits: 1 }, 1)).toBe("Opens a PR from …/b, with the goal, commits, checks and the judge's verdict as its description. 1 check is still open.");
+    expect(landHint(null, { branch: null, commits: 1 }, 0)).toBe("Done completes the task; the branch stays as it is.");
   });
 });
 
-describe("an answer drawn as report sections", () => {
-  it("only when the report is all of it, so no text outside its sections is lost", () => {
-    expect(wholeReport("## What changed\nFixed it.\n\n## Checks\n- passed: pnpm test")?.changed).toBe("Fixed it.");
-    // Another heading, prose before the first one, or no heading: the answer shows whole instead.
-    expect(wholeReport("## Checks\n- passed: tests\n## Next steps\nRestart the server")).toBeNull();
-    expect(wholeReport("Opened the PR.\n\n## Checks\n- passed: tests")).toBeNull();
-    expect(wholeReport("Fixed the typo in README.md, line 1.")).toBeNull();
-    expect(wholeReport(null)).toBeNull();
-    expect(wholeReport("## Checks ##\n- passed: tests")?.checks).toHaveLength(1);
-    // A long line that is nearly a heading reads in linear time.
-    const started = performance.now();
-    expect(wholeReport(`## ${" ".repeat(50_000)}x${" ".repeat(50_000)}#`)).toBeNull();
-    expect(wholeReport(`## ${"#".repeat(100_000)}x`)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(200);
+// FIX-3023: Jake marked tasks done through "Accept without landing", hidden in the main button's menu, and the
+// foot offered landing actions that didn't fit the task's state. Done is now in view in every state, with no menu.
+describe("the review's foot, state by state", () => {
+  const pr = { number: 5809, url: "https://github.com/acme/widgets/pull/5809" };
+  const buttonsOf = (foot: HTMLElement) => within(foot).getAllByRole("button").map((b) => b.textContent);
+
+  it("PR open and it already holds the work: Done leads, no landing, and no menu", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed", pullRequest: { ...pr, state: "open" } })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(within(foot).getByRole("button", { name: "Done" }).className).toContain("bg-primary");
+    expect(within(foot).queryByRole("button", { name: /Open pull request|Merge locally|Push/ })).toBeNull();
+    expect(within(foot).queryByRole("button", { name: "More ways to accept" })).toBeNull();
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809");
+    fireEvent.click(within(foot).getByRole("button", { name: "Done" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
+  });
+
+  it("no PR, the branch has commits: Open pull request leads; Merge locally and Done (keep branch) beside it", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review()} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Merge locally", "Done (keep branch)", "Open pull request"]);
+    expect(within(foot).getByRole("button", { name: "Open pull request" }).className).toContain("bg-primary");
+    expect(within(foot).queryByRole("button", { name: "Close task now" })).toBeNull();
+    fireEvent.click(within(foot).getByRole("button", { name: "Done (keep branch)" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted" });
+  });
+
+  it("PR open, the branch ahead of it: Push to PR #N leads, Done beside it, and Close task now doesn't wait on the PR", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review({ lands: ["pull-request"], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "ahead", awaitsPullRequests: true })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done", "Push to PR #5809", "Close task now"]);
+    expect(within(foot).getByRole("link", { name: "View PR #5809" })).toBeTruthy();
+    fireEvent.click(within(foot).getByRole("button", { name: "Close task now" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", close: true });
+  });
+
+  // Done waits on a PR only on a host whose run waits on its pull requests; elsewhere Done already completes the
+  // task, so offering Close task now, or saying Done waits, would be wrong.
+  it("a host whose run doesn't wait on its PR: Done completes the task, and no Close task now", () => {
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], openPullRequest: pr, openPullRequestTip: "pushed", awaitsPullRequests: false })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #5809; nothing is left to push. Done completes the task.");
+  });
+
+  // The run opened its PR on a branch it switched to, or an earlier run did: no PR is the branch's, but the task
+  // waits on its own, so Done says so and Close task now is offered.
+  it("a task PR that isn't the branch's: Done waits on it, and Close task now is offered", async () => {
+    const answer = vi.fn(async () => {});
+    render(<Footer detail={review({ lands: ["pull-request", "merge"], pullRequests: [pr], openPullRequest: null, pullRequest: null, awaitsPullRequests: true })} answer={answer} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Merge locally", "Done", "Open pull request", "Close task now"]);
+    fireEvent.click(within(foot).getByRole("button", { name: "Close task now" }));
+    await screen.findByRole("status");
+    expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", close: true });
+  });
+
+  it("several task PRs and none the branch's: names the newest, as the manager reads the work", () => {
+    const older = { number: 10, url: "https://github.com/o/r/pull/10" };
+    const newer = { number: 12, url: "https://github.com/o/r/pull/12" };
+    render(
+      <Footer
+        detail={review({ lands: [], pullRequests: [older, newer], openPullRequest: null, pullRequest: null, awaitsPullRequests: true })}
+        answer={vi.fn(async () => {})}
+      />,
+    );
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #12.");
+    expect(within(foot).getByRole("button", { name: "Close task now" }).getAttribute("title")).toContain("#12");
+  });
+
+  it("PR merged: says so, Done, and nothing to land or wait on", () => {
+    render(<Footer detail={review({ lands: [], pullRequests: [pr], pullRequest: { ...pr, state: "merged" } })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("PR #5809 merged.");
+  });
+
+  it("no changes: says so, and Done", () => {
+    render(<Footer detail={review({ lands: [], commits: 0 })} answer={vi.fn(async () => {})} />);
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(buttonsOf(foot)).toEqual(["Request changes", "Done"]);
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("No changes.");
   });
 });
 
-describe("a check's detail", () => {
-  it("sets its leading \"·\" facts apart from the prose, without splitting at a dot inside a fact", () => {
-    expect(detailParts("vitest · labs/x · 4.2s. Extra sentence.")).toEqual({ facts: "vitest · labs/x · 4.2s", prose: "Extra sentence." });
-    expect(detailParts("pnpm · v1.2.3 · no errors")).toEqual({ facts: "pnpm · v1.2.3 · no errors", prose: null });
-    expect(detailParts("Not done. The tests cover grouping only.")).toEqual({ facts: null, prose: "Not done. The tests cover grouping only." });
-  });
-});
+describe("a run's report in a card", () => {
+  const LONG = [
+    "Done. The answer cards now read as cards.",
+    "",
+    "## What changed",
+    "Compacts the run's answer.",
+    "",
+    "## Checks",
+    "- passed: pnpm test in labs/teammates — 478 tests passed",
+    "- not done: visual check — no browser opened",
+    "",
+    "## Worth knowing",
+    "- `days.ts` is duplicated in both apps.",
+    "",
+    "## Next steps",
+    "Restart the dev server.",
+  ].join("\n");
 
-describe("a task's answer outside a review", () => {
-  const REPORT = "## What changed\nFixed it.\n\n## Checks\n- passed: pnpm test";
-  it("is a coding run's report, in sections, only for a coding task", () => {
-    const { container, unmount } = render(<RunAnswer answer={REPORT} report />);
-    expect(container.querySelector('[aria-label="Checks"]')).not.toBeNull();
+  it("is the report compact, in the answer's order, the checks the harness ran first, with no document heading", () => {
+    const recorded = [{ command: "pnpm typecheck", exitCode: 1, timedOut: false, skipped: false, durationMs: 3100, tail: "error TS2322" }];
+    const { container } = render(<CompactReport report={runReport(LONG)} checks={recorded} answer={LONG} />);
+    expect(container.querySelector("[data-run-report]")?.getAttribute("data-run-report")).toBe("compact");
+    expect([...container.querySelectorAll("[data-report-part]")].map((part) => part.getAttribute("data-report-part"))).toEqual(["lead", "changed", "checks", "notes", "extra"]);
+    expect([...container.querySelectorAll("[data-check]")].map((l) => [l.getAttribute("data-check"), l.hasAttribute("data-recorded")])).toEqual([
+      ["failed", true],
+      ["passed", false],
+      ["not done", false],
+    ]);
+    // Compact: no next steps, and a failed check's output stays folded.
+    expect(container.querySelector("button[aria-label='Create follow-up']")).toBeNull();
+    expect(container.textContent).not.toContain("error TS2322");
+    expect(container.querySelector("h1, h2")).toBeNull();
+    expect(container.textContent).not.toContain("## ");
+  });
+
+  it("is the answer as compact Markdown when harness-manager read no report from it, and nothing for neither", () => {
+    const { container, unmount } = render(<CompactReport report={null} answer={"Fixed **two** things:\n\n# Done\n\n- one\n- two"} />);
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(container.querySelector("[data-run-report]")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
     unmount();
-    // A teammate's answer with the same headings is its own Markdown: drawn whole, nothing read as a check.
-    const teammate = render(<RunAnswer answer={REPORT} report={false} />);
-    expect(teammate.container.querySelector('[aria-label="Checks"]')).toBeNull();
-    expect(teammate.container.textContent).toContain("passed: pnpm test");
+    expect(render(<CompactReport report={null} answer={null} />).container.textContent).toBe("");
   });
 });

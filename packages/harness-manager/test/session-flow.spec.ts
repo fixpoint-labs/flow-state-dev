@@ -227,6 +227,32 @@ function act(
   } as never);
 }
 
+describe("the git dirs a session's harness may write", () => {
+  const ctx = (state: Record<string, unknown>) =>
+    ({
+      request: { identity: { id: "r-git" } },
+      session: { identity: { id: "s-git" }, metadata: {}, state, atomicState: async () => undefined },
+    }) as unknown as HarnessCallbackContext;
+
+  // A sandboxed harness (Codex) can do git in the worktree only with these.
+  it("are the workspace's, asked for the session's place, and for its owner's when it works in another session's worktree", async () => {
+    const asked: string[] = [];
+    const { workspace } = recordingWorkspace();
+    const feeds = harnessSessionFeeds("stub-session", {
+      ...workspace,
+      gitDirs: (place) => (asked.push(place.sessionId), [`/repo/.git/worktrees/${place.sessionId}`]),
+    });
+    expect(await feeds.gitDirs!(ctx({}))).toEqual(["/repo/.git/worktrees/s-git"]);
+    expect(await feeds.gitDirs!(ctx({ start: { worktreeOf: "s-owner" } }))).toEqual(["/repo/.git/worktrees/s-owner"]);
+    expect(asked).toEqual(["s-git", "s-owner"]);
+  });
+
+  it("are none when the workspace names none", async () => {
+    const { workspace } = recordingWorkspace();
+    expect(await harnessSessionFeeds("stub-session", workspace).gitDirs!(ctx({}))).toEqual([]);
+  });
+});
+
 describe("where a session starts", () => {
   it("takes no hold on the worktree through feeds used without the flow, which has no turn end to let it go", async () => {
     const { workspace } = recordingWorkspace();

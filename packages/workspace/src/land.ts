@@ -332,8 +332,13 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
   if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
+  // `rev-list --verify-objects` says a mismatch on stderr and still exits 0.
+  const gitErr = async (cwd: string, args: string[]) =>
+    (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: left(), env: { ...host.env }, pass: HOST_GIT_PASS })).stderr.trim();
   // Caught up, the branch holds HEAD's commits over it, so it isn't empty.
   if (catchUp === undefined) await refuseEmpty(git, target, branch);
+  // Before anything moves, on what lands: HEAD's commit when the branch is caught up to it.
+  await refuseCorruptObjects(git, gitErr, target, branch, place.base, catchUp?.tip);
   if (request.kind === "merge") {
     const merging = () => merge(git, restoreGit, host.repo, place.base, landing.branch, childEnv({ pass: HOST_GIT_PASS, env: host.env }));
     return catchUp === undefined ? await merging() : await movedUpFor(git, target, catchUp, merging);
@@ -369,6 +374,50 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
       (head === undefined ? "on no branch" : `on "${head}", which holds no commits over the run's base`) +
       `, so there is nothing to land.`,
   );
+}
+
+/**
+ * Refuse to land work whose objects don't hash to their names. A run may write
+ * the shared object store (`checkoutGitDirs`), so it can swap a loose
+ * object's file for another object's: git reads it without complaint, and a
+ * merge would land content no commit names. Every object the branch reaches
+ * past its base is read and hashed (`rev-list --verify-objects`): from `tip`
+ * when the branch is caught up to its checkout's HEAD, which is what lands.
+ *
+ * The base is told by what the run can't move: the commit the host recorded
+ * it at, and the base's local branch. Never a remote-tracking ref: the run
+ * writes those, and one moved to its tip would leave nothing to check.
+ *
+ * Defence in depth, not a guarantee. It does not cover an object the base
+ * already reaches (a run that overwrote one of those passes, and the merge
+ * carries it), and a run still working in the same store can change an
+ * object between this check and the merge or push. Closing both needs a
+ * store each run writes on its own, whose objects are checked as they move
+ * into the shared one.
+ */
+async function refuseCorruptObjects(
+  git: Git,
+  gitErr: (cwd: string, args: string[]) => Promise<string>,
+  target: LandTarget,
+  branch: string,
+  base: Base,
+  tip?: string,
+): Promise<void> {
+  const has = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
+  const exclude: string[] = [];
+  for (const ref of [target.baseCommit ?? undefined, base.local === undefined ? undefined : `refs/heads/${base.local}`]) {
+    if (ref !== undefined && ref !== `refs/heads/${branch}` && (await has(ref))) exclude.push(ref);
+  }
+  const landing = tip ?? `refs/heads/${branch}`;
+  const args = ["rev-list", "--objects", "--verify-objects", landing, ...(exclude.length > 0 ? ["--not", ...exclude] : []), "--"];
+  const said = await gitErr(target.cwd, args).catch((err: unknown) => (err instanceof Error ? err.message : String(err)) || "rev-list failed");
+  if (said !== "") {
+    throw new WorkspaceRefusedError(
+      "corrupt-object",
+      `"${branch}" reaches an object in the repository's store whose content doesn't match its name, so nothing was landed. ` +
+        `Run \`git fsck\` in ${target.cwd} to see which. (${firstLine(said)})`,
+    );
+  }
 }
 
 /**

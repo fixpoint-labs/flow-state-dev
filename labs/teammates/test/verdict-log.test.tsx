@@ -46,7 +46,7 @@ describe("a verdict's line in a task popup's feed", () => {
     const { rerender, getByRole } = render(view(client, "t1"));
     const popup = getByRole("dialog");
     const card = await within(popup).findByRole("region", { name: "Your review" });
-    fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(decisions(popup)).toContain("Accepted"));
 
     rerender(view(client, "t2"));

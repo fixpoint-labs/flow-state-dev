@@ -62,7 +62,9 @@ const BUTTON =
 
 /**
  * The row. `steer` draws the one-line Steer box; leave it off where the view
- * already has a composer that reaches the run. `rerun` adds a "Re-run on"
+ * already has a composer that reaches the run. `cancel={false}` leaves Cancel
+ * off, for a view that offers it elsewhere, such as a header menu; with
+ * nothing left to draw, it draws nothing. `rerun` adds a "Re-run on"
  * button per option to a failed or cancelled task. `onSettled` runs after
  * every press ends, either way, so the app can read the row again and the
  * buttons follow its new status.
@@ -72,6 +74,7 @@ export function TaskActions({
   status,
   actions,
   steer = false,
+  cancel = true,
   rerun = [],
   onSettled,
 }: {
@@ -81,6 +84,7 @@ export function TaskActions({
   status: string;
   actions: TaskActionCalls;
   steer?: boolean;
+  cancel?: boolean;
   rerun?: readonly TaskRerunOption[];
   onSettled?: () => void;
 }) {
@@ -92,7 +96,13 @@ export function TaskActions({
 
   const open = OPEN.has(status);
   const ended = ENDED.has(status);
+  const shown = said?.id === id ? said : null;
   if (!open && !ended) return null;
+  // Each part the row draws below; with none of them, it draws nothing.
+  const drawsCancel = open && cancel;
+  const drawsRelease = status === "held";
+  const drawsSteer = open && steer;
+  if (!drawsCancel && !drawsRelease && !ended && !drawsSteer && shown === null) return null;
 
   const press = async (which: Press, call: () => Promise<string>) => {
     if (busy !== null) return;
@@ -117,11 +127,10 @@ export function TaskActions({
       return note ?? "Sent to the task.";
     });
   };
-  const shown = said?.id === id ? said : null;
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs" data-testid="task-action-row" data-status={status} aria-busy={busy !== null}>
-      {open ? (
+      {drawsCancel ? (
         confirming ? (
           <span className="flex items-center gap-2" data-testid="task-action-confirm">
             <span>{CANCEL_CONFIRM}</span>
@@ -160,7 +169,7 @@ export function TaskActions({
           </button>
         )
       ) : null}
-      {status === "held" ? (
+      {drawsRelease ? (
         <button
           type="button"
           disabled={busy !== null}
@@ -214,7 +223,7 @@ export function TaskActions({
           ))}
         </>
       ) : null}
-      {open && steer ? (
+      {drawsSteer ? (
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <input
             type="text"

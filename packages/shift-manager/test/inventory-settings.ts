@@ -57,6 +57,12 @@ export const shiftManager: AppInventory = {
     "src/components/flow-state/review-hold.tsx": ["ReviewDetail", "ReviewAnswer", { name: "LandedWork", reason: "a registry copy, byte-equal to its packages/ui source (static.test.ts); the registry ships without harness-manager, so it inlines LandedWork" }],
     "src/components/flow-state/run-changes.tsx": ["RunChangesFile", "RunChangesPatch", "RunChangesProps"],
     "src/components/flow-state/run-checks.tsx": ["RunChecksProps", { name: "RunCheck", reason: "a registry copy, byte-equal to its packages/ui source (static.test.ts); the registry ships without harness-manager, so it inlines its ReviewCheck" }],
+    "src/components/flow-state/run-report.tsx": [
+      "ReportCheckState", "ReportCheckLine", "RunReportViewProps",
+      { name: "RunReport", reason: "a registry copy, byte-equal to its packages/ui source (static.test.ts); the registry ships without harness-manager, so it inlines its RunReport" },
+      { name: "RunReportCheck", reason: "a registry copy, byte-equal to its packages/ui source (static.test.ts); the registry ships without harness-manager, so it inlines its RunReportCheck" },
+      { name: "RunReportSection", reason: "a registry copy, byte-equal to its packages/ui source (static.test.ts); the registry ships without harness-manager, so it inlines its RunReportSection" },
+    ],
     "src/components/flow-state/shimmer.tsx": ["TextShimmerProps"],
     "src/components/flow-state/spend.tsx": ["SpendLineOptions", { name: "SpendSummary", reason: "a registry copy, byte-equal to its packages/ui source (static.test.ts); the registry ships without orchestration, so it inlines its TaskSpendView" }],
     "src/components/flow-state/task-actions.tsx": ["TaskRerunOption", { name: "TaskActionCalls", reason: "a registry copy, byte-equal to its packages/ui source (static.test.ts); the registry ships without orchestration, so it inlines its BoardActions" }],

@@ -34,6 +34,7 @@ import {
   steerFromLine,
   type LineSteerRefusal,
 } from "@flow-state-dev/orchestration/internal";
+import { checkoutGitDirs } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
 import { readModeRunRecord, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
@@ -179,6 +180,9 @@ const talkPromptSchema = z.object({ prompt: z.string() });
 /** The talk's per-request values: where it runs and what it resumes. */
 const talkStateSchema = z.object({
   cwd: z.string().nullable().default(null),
+  /** The repository the checkout is a worktree of, and its branch, from the run record: what its git dirs are found from. */
+  repository: z.string().nullable().default(null),
+  branch: z.string().nullable().default(null),
   resume: z.string().nullable().default(null),
   // FIX-2878.
   /** The model the finished run's first claim froze; `null` for none (the harness's own options). */
@@ -221,6 +225,13 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const cwd = sequencer?.state.cwd;
       return typeof cwd === "string" ? cwd : "";
     },
+    // The checkout's git dirs, from what the run recorded, never from the checkout itself.
+    gitDirs: ({ sequencer }) => {
+      const { cwd, repository, branch } = sequencer?.state ?? {};
+      return typeof cwd === "string" && typeof repository === "string" && typeof branch === "string"
+        ? checkoutGitDirs({ repository, checkout: cwd, branch })
+        : [];
+    },
     resume: ({ sequencer }) => {
       const resume = sequencer?.state.resume;
       return typeof resume === "string" ? resume : null;
@@ -256,6 +267,8 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const lease = await acquireCheckout(record.workspacePath, `talk:${row.id}:${ctx.request.identity.id}`, ownership, Date.now, ctx.signal);
       await ctx.sequencer!.patchState({
         cwd: record.workspacePath,
+        repository: record.repository,
+        branch: record.branch,
         resume: record.sessionId,
         model: record.frozenModel ?? null,
         taskId: row.id,

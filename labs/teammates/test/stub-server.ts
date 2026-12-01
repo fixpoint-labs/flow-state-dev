@@ -1,8 +1,9 @@
 /**
  * A stand-in for the lab's server at the client's fetch, for a screen test
  * that draws tasks from rows the test names: each conversation's coding board
- * as harness-manager's view answers it (a row's `detail` only on the task the
- * read's `taskId` names, as the view fills it), each session's stored items
+ * as harness-manager's view answers it (a task's `detail`, its answer read as
+ * the run's `report` and its `requests` only on the task the read's `taskId`
+ * names, as the view fills them), each session's stored items
  * and a stream the test can push an item on, each run's recorded plan, files
  * and pull requests, and a session's flow. Every other POST is recorded and
  * answered done, or as `answer` says. The screen still reads through
@@ -13,7 +14,7 @@
  */
 import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createClient, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
-import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { AppProvider, useAppClient } from "../src/app";
 import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
@@ -125,7 +126,8 @@ export function stubServer(data: StubData = {}) {
   const posts: Posted[] = [];
   const boardReads: { sessionId: string; taskId?: string }[] = [];
   const planReads: string[] = [];
-  const streams = new Map<string, (frame: string) => void>();
+  // Every open stream of each session: a popup and a card can follow the same run session, as on a real host.
+  const streams = new Map<string, Set<(frame: string) => void>>();
   let requests = 0;
   const outputs = new Map<string, unknown>();
   const fetcher = (async (url: string, init?: RequestInit) => {
@@ -137,7 +139,11 @@ export function stubServer(data: StubData = {}) {
         const input = body.input as { sessionId: string; taskId?: string };
         boardReads.push(input);
         if (data.boardFails || (data.detailFails && input.taskId !== undefined)) return new Response(JSON.stringify({ error: "The board can't be read." }), { status: 500, headers: { "content-type": "application/json" } });
-        const tasks = (board[input.sessionId] ?? []).map((task) => ({ ...task, detail: task.id === input.taskId ? (task.detail ?? { answer: null, answerCut: false }) : null }));
+        const tasks = (board[input.sessionId] ?? []).map((task) => {
+          const named = task.id === input.taskId;
+          const detail = named ? (task.detail ?? { answer: null, answerCut: false }) : null;
+          return { ...task, detail, report: named ? runReport(detail?.answer) : null, requests: named ? (task.requests ?? null) : null };
+        });
         return json({ output: tasks, topics: [] });
       }
       if (path.endsWith("/views/recordedWork")) {
@@ -169,13 +175,18 @@ export function stubServer(data: StubData = {}) {
             const event = { stream: "request", type: "request.created", requestId: sessionId, sequence_number: 1, status: "in_progress", ts: startedAt };
             controller.enqueue(new TextEncoder().encode(`event: request.created\ndata: ${JSON.stringify(event)}\n\n`));
           }
-          streams.set(sessionId, (frame) => {
+          const send = (frame: string) => {
             // A stream the screen already closed takes nothing more.
             try {
               controller.enqueue(new TextEncoder().encode(frame));
             } catch {}
+          };
+          streams.set(sessionId, (streams.get(sessionId) ?? new Set()).add(send));
+          init?.signal?.addEventListener("abort", () => {
+            streams.get(sessionId)?.delete(send);
+            if (streams.get(sessionId)?.size === 0) streams.delete(sessionId);
+            controller.error(new DOMException("aborted", "AbortError"));
           });
-          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
         },
       });
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
@@ -230,7 +241,7 @@ export function stubServer(data: StubData = {}) {
     /** Sends `item` on session `sessionId`'s stream, as the host does when it stores one. */
     push: (sessionId: string, item: { requestId?: string }) => {
       at += 1;
-      streams.get(sessionId)?.(`event: session.item\ndata: ${JSON.stringify({ stream: "session", sessionId, at, type: "session.item", requestId: item.requestId, item })}\n\n`);
+      for (const send of streams.get(sessionId) ?? []) send(`event: session.item\ndata: ${JSON.stringify({ stream: "session", sessionId, at, type: "session.item", requestId: item.requestId, item })}\n\n`);
     },
   };
 }

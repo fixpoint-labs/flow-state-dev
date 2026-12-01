@@ -2,8 +2,9 @@
  * `codexAgent({ access })` (FIX-2900, FIX-2997): each level the run is fed
  * maps to Codex's own sandbox, over whatever the host's thread options say. A
  * run fed `read-only` starts or resumes its thread in Codex's read-only
- * sandbox, with no approval asked and no network. `contained` is
- * `workspace-write` with /tmp kept out and no extra directory. `full` is
+ * sandbox, with no approval asked and no network. `contained` is a
+ * permission profile of the run's own: its folder and its own git dirs, no
+ * /tmp, no extra directory, and network to GitHub only. `full` is
  * `danger-full-access`. A run fed nothing keeps the host's options exactly.
  */
 import { describe, expect, it } from "vitest";
@@ -114,55 +115,106 @@ describe("a read-only Codex run", () => {
   });
 });
 
+/** The filesystem table and network lines of a run's permission profile, read back out of what its client was asked. */
+function profileOf(requested: unknown) {
+  const overrides = (requested as { configOverrides?: string[] } | undefined)?.configOverrides ?? [];
+  const table = overrides.find((o) => o.startsWith("permissions.fsd_run.filesystem=")) ?? "";
+  const entries = Object.fromEntries(
+    [...table.matchAll(/"((?:[^"\\]|\\.)*)"="(read|write)"/g)].map(([, path, access]) => [JSON.parse(`"${path}"`) as string, access]),
+  );
+  return { overrides, entries, network: overrides.find((o) => o.startsWith("permissions.fsd_run.network=")) };
+}
+
+async function containedRun(options: Partial<CodexAgentOptions> = {}) {
+  const client = recording();
+  const result = await testBlock(
+    codexAgent({
+      ...GATE_OFF,
+      resolveCodexClient: client.resolve,
+      cwd: () => "/work/checkout",
+      resume: () => null,
+      thread: WIDE,
+      access: () => "contained",
+      ...options,
+    }),
+    { input: { prompt: "Is it in?" } },
+  );
+  expect(result.error ?? null).toBeNull();
+  return client;
+}
+
 describe("a contained Codex run", () => {
   it.each([
     ["a fresh thread", null],
     ["a resumed thread", "thr_0"],
-  ])("%s writes only its folder: workspace-write, never asks, and no directory the host added", async (_name, resume) => {
+  ])("%s runs under its own permission profile, never asks, and keeps no directory the host added", async (_name, resume) => {
     const client = await runFor("contained", resume, WIDE);
-    expect(client.seen[0]).toEqual({
-      sandboxMode: "workspace-write",
-      approvalPolicy: "never",
-      skipGitRepoCheck: true,
-      workingDirectory: "/work/checkout",
+    expect(client.seen[0]).toEqual({ approvalPolicy: "never", skipGitRepoCheck: true, workingDirectory: "/work/checkout" });
+    expect(client.asked[0]).toMatchObject({ configOverrides: expect.arrayContaining(['default_permissions="fsd_run"']) });
+  });
+
+  it("writes its folder and its own git dirs only: no /tmp, no $TMPDIR, no directory the host added", async () => {
+    const client = await containedRun({ writableDirectories: () => ["/repo/.git/worktrees/run", "/repo/.git/objects", "/repo/.git/refs/heads/teammates"] });
+    expect(profileOf(client.asked[0]).entries).toEqual({
+      ":root": "read",
+      "/work/checkout": "write",
+      "/work/checkout/.git": "read",
+      "/work/checkout/.codex": "read",
+      "/repo/.git/worktrees/run": "write",
+      "/repo/.git/worktrees/run/commondir": "read",
+      "/repo/.git/worktrees/run/gitdir": "read",
+      "/repo/.git/worktrees/run/config.worktree": "read",
+      "/repo/.git/objects": "write",
+      "/repo/.git/objects/info": "read",
+      "/repo/.git/objects/pack": "read",
+      "/repo/.git/refs/heads/teammates": "write",
     });
   });
 
-  it("asks the client to keep /tmp out of the writable set, which workspace-write otherwise grants", async () => {
-    const client = await runFor("contained", null, WIDE);
-    expect(client.asked[0]).toEqual({
-      config: { sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } },
-    });
+  it("reaches GitHub and nothing else, so it can fetch and push its own repository", async () => {
+    const { overrides, network } = profileOf((await containedRun()).asked[0]);
+    expect(overrides).toContain("features.network_proxy=true");
+    expect(network).toBe('permissions.fsd_run.network={enabled=true,domains={"github.com"="allow","*.github.com"="allow"}}');
   });
 
-  it("the default client puts that config over the host's own", async () => {
-    const built: unknown[] = [];
-    class FakeCodex {
-      constructor(options: unknown) {
-        built.push(options);
-      }
-    }
-    // The host's raw overrides are passed after `config` and win, so the level's go after them.
-    const host = {
-      apiKey: "k",
-      config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: false } },
-      configOverrides: ["sandbox_workspace_write.exclude_slash_tmp=false"],
-    };
-    const resolve = createDefaultResolveCodexClient(host, async () => ({ Codex: FakeCodex }));
-    await resolve({} as never, { config: { sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } } });
-    await resolve({} as never);
-    expect(built).toEqual([
-      {
-        apiKey: "k",
-        config: { service_tier: "default", sandbox_workspace_write: { exclude_slash_tmp: true, exclude_tmpdir_env_var: true } },
-        configOverrides: [
-          "sandbox_workspace_write.exclude_slash_tmp=false",
-          "sandbox_workspace_write.exclude_slash_tmp=true",
-          "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-        ],
-      },
-      host,
-    ]);
+  it("reaches the GitHub host the run's environment names too (GH_HOST)", async () => {
+    const { network } = profileOf((await containedRun({ client: { env: { GH_HOST: "ghe.example.com" } } })).asked[0]);
+    expect(network).toContain('"ghe.example.com"="allow"');
+    expect(network).toContain('"*.ghe.example.com"="allow"');
+  });
+
+  it("has no network at all when the host turned it off", async () => {
+    const { overrides, network } = profileOf((await containedRun({ thread: { ...WIDE, networkAccessEnabled: false } })).asked[0]);
+    expect(network).toBe("permissions.fsd_run.network={enabled=false}");
+    expect(overrides).not.toContain("features.network_proxy=true");
+  });
+});
+
+describe("a contained Codex run whose host config names a sandbox of its own", () => {
+  it.each([
+    ["config sandbox_mode", { config: { sandbox_mode: "danger-full-access" } }],
+    ["config default_permissions", { config: { default_permissions: "wide" } }],
+    ["config permissions", { config: { permissions: { fsd_run: { filesystem: { ":root": "write" } } } } }],
+    ["an override of sandbox_mode", { configOverrides: ['sandbox_mode="danger-full-access"'] }],
+    ["an override of a profile", { configOverrides: ['permissions.fsd_run.filesystem={":root"="write"}'] }],
+  ])("is refused before its thread starts: %s", async (_name, host) => {
+    const client = recording();
+    const result = await testBlock(
+      codexAgent({ ...GATE_OFF, client: host, resolveCodexClient: client.resolve, cwd: () => "/work/checkout", resume: () => null, access: () => "contained" }),
+      { input: { prompt: "Is it in?" } },
+    );
+    expect(String(result.error)).toContain("contained");
+    expect(client.seen).toEqual([]);
+  });
+
+  it("runs when the host's config names none", async () => {
+    const client = recording();
+    const result = await testBlock(
+      codexAgent({ ...GATE_OFF, client: { config: { model_reasoning_effort: "low" }, configOverrides: ['model="m"'] }, resolveCodexClient: client.resolve, cwd: () => "/work", resume: () => null, access: () => "contained" }),
+      { input: { prompt: "Is it in?" } },
+    );
+    expect(result.error ?? null).toBeNull();
+    expect(client.seen).toHaveLength(1);
   });
 });
 
@@ -207,13 +259,28 @@ describe("a Codex run fed nothing", () => {
     expect(client.asked[0]).toBeUndefined();
   });
 
-  it("the harness value's own options stand: workspace-write, as they always were", async () => {
+  it("the harness value's own options stand: its per-run permission profile, with no sandbox mode", async () => {
     const client = recording();
     const harness = codexHarness({ resolveCodexClient: client.resolve, ...GATE_OFF });
     await testBlock(harness.agent({ cwd: () => "/work", worktree: () => "/work", resume: () => null, onSession: () => {}, onUsage: () => {} }), {
       input: { prompt: "Is it in?" },
     });
-    expect(client.seen[0]).toEqual({ sandboxMode: "workspace-write", workingDirectory: "/work" });
+    expect(client.seen[0]).toEqual({ networkAccessEnabled: true, workingDirectory: "/work" });
+    expect(client.asked[0]).toMatchObject({ configOverrides: expect.arrayContaining(['default_permissions="fsd_run"']) });
+  });
+
+  it("gets no run on a client built without its profile, rather than whatever the person's own Codex config says", async () => {
+    const seen: unknown[] = [];
+    const resolveCodexClient = () => ({
+      startThread: (options?: unknown) => (seen.push(options), { id: null, runStreamed: async () => ({ events: (async function* () {})() }) }),
+      resumeThread: (_id: string, options?: unknown) => (seen.push(options), { id: null, runStreamed: async () => ({ events: (async function* () {})() }) }),
+    });
+    const harness = codexHarness({ resolveCodexClient, ...GATE_OFF });
+    const result = await testBlock(harness.agent({ cwd: () => "/work", worktree: () => "/work", resume: () => null, onSession: () => {}, onUsage: () => {} }), {
+      input: { prompt: "Is it in?" },
+    }).catch((err: unknown) => err);
+    expect(String((result as { message?: string })?.message ?? JSON.stringify(result))).toContain("permission profile");
+    expect(seen).toEqual([]);
   });
 });
 
@@ -233,7 +300,9 @@ describe("a Codex harness value with its own level", () => {
       const harness = codexHarness({ access: "contained", resolveCodexClient: client.resolve, ...GATE_OFF });
       expect(harness.access).toBe("contained");
       await testBlock(harness.agent(feedsWith(fed)), { input: { prompt: "Is it in?" } });
-      expect(client.seen[0]).toMatchObject({ sandboxMode: "workspace-write", approvalPolicy: "never" });
+      expect(client.seen[0]).toMatchObject({ approvalPolicy: "never" });
+      expect(client.seen[0]).not.toHaveProperty("sandboxMode");
+      expect(profileOf(client.asked[0]).network).toContain('"github.com"="allow"');
     }
   });
 
