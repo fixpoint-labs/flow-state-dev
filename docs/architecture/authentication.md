@@ -181,8 +181,8 @@ through a door of its own, which judges the sender and the content and, when
 the work it starts should reach less than the owner could, attaches a mark
 every run it starts carries. Today that door is the webhook transport: the
 delivery's origin (`readDeliveryOrigin`) holds the delivery's runs to their
-own session through `fenceNamedReach` (`state-and-scopes.md` → "Another
-session's copy"). The mark follows dispatches; a wake or a filed task from a
+own session through `fenceNamedReach` (`state-and-scopes.md` → "Reaching
+another session's resources"). The mark follows dispatches; a wake or a filed task from a
 webhook-born session does not carry it yet (FIX-2686 carries it). See
 `docs/philosophy.md` tenet 8.
 
