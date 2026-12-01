@@ -281,6 +281,20 @@ describe("the review's foot, state by state", () => {
     expect(answer).toHaveBeenLastCalledWith({ verdict: "accepted", close: true });
   });
 
+  it("several task PRs and none the branch's: names the newest, as the manager reads the work", () => {
+    const older = { number: 10, url: "https://github.com/o/r/pull/10" };
+    const newer = { number: 12, url: "https://github.com/o/r/pull/12" };
+    render(
+      <Footer
+        detail={review({ lands: [], pullRequests: [older, newer], openPullRequest: null, pullRequest: null, awaitsPullRequests: true })}
+        answer={vi.fn(async () => {})}
+      />,
+    );
+    const foot = screen.getByRole("region", { name: "Your review" });
+    expect(foot.querySelector("[data-land-hint]")?.textContent).toContain("Work is on PR #12.");
+    expect(within(foot).getByRole("button", { name: "Close task now" }).getAttribute("title")).toContain("#12");
+  });
+
   it("PR merged: says so, Done, and nothing to land or wait on", () => {
     render(<Footer detail={review({ lands: [], pullRequests: [pr], pullRequest: { ...pr, state: "merged" } })} answer={vi.fn(async () => {})} />);
     const foot = screen.getByRole("region", { name: "Your review" });

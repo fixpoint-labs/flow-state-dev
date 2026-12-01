@@ -519,7 +519,7 @@ export function landHint(
   // What Done does beside a pull request: the server says whether it waits on it.
   const doneThen = review.awaitsPullRequests === true ? "Done keeps the task open until it merges." : "Done completes the task.";
   // The task's own pull request, when none is the branch's: the server waits on every one the task has.
-  const taskPr = on ?? (review.awaitsPullRequests === true ? (review.pullRequests?.[0] ?? null) : null);
+  const taskPr = on ?? (review.awaitsPullRequests === true ? (review.pullRequests?.at(-1) ?? null) : null);
   const said =
     land === null && on?.state === "merged"
       ? `PR #${on.number} merged. Done completes the task.`
@@ -635,7 +635,7 @@ export function ReviewFooter({
   // Done waits on the task's pull requests until they merge or close; Close task now doesn't.
   // Done waits on the PR only where the server says it does, and never on one that merged or closed.
   // With no PR from the branch, it is the task's own (one the run opened on a branch it switched to, or an earlier run's).
-  const waitsOn = review?.awaitsPullRequests === true && on?.state !== "merged" && on?.state !== "closed" ? (linked ?? review?.pullRequests?.[0] ?? null) : null;
+  const waitsOn = review?.awaitsPullRequests === true && on?.state !== "merged" && on?.state !== "closed" ? (linked ?? review?.pullRequests?.at(-1) ?? null) : null;
   const done = linked === null && waitsOn === null && (review?.commits ?? 0) > 0 && ordered.length > 0 ? "Done (keep branch)" : "Done";
   const primaryClass =
     "h-9 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
