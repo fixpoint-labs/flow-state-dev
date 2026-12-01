@@ -14,7 +14,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { runReport, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CompactReport, landHint, ReviewBody, ReviewFooter, reviewChoices, verdictOf } from "../src/components/TaskReview";
+import { appendRequest, CompactReport, landHint, ReviewBody, ReviewFooter, reviewChoices, verdictOf } from "../src/components/TaskReview";
 import type { ReviewAnswer } from "../src/components/flow-state/review-hold";
 
 afterEach(cleanup);
@@ -269,6 +269,12 @@ describe("the review's foot offers one action", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fix the failing check: pnpm lint (2 errors)" }));
     expect(note().value).toBe("Do this check: visual check (neither app was opened in a browser)\nFix the failing check: pnpm lint (2 errors)");
     expect(screen.queryByRole("group", { name: "Suggested changes" })).toBeNull();
+  });
+
+  it("adds a request only when no line of the note is it: a longer request holding it doesn't count", () => {
+    expect(appendRequest("Do this check: lint docs", "Do this check: lint")).toBe("Do this check: lint docs\nDo this check: lint");
+    expect(appendRequest("Keep it short.\n Do this check: lint ", "Do this check: lint")).toBe("Keep it short.\n Do this check: lint ");
+    expect(appendRequest("  ", "Do this check: lint")).toBe("Do this check: lint");
   });
 
   it("control: no open check, no chips", () => {

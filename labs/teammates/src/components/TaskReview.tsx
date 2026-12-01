@@ -146,8 +146,11 @@ const checkRequest = (line: ReportCheckLine) => {
   return line.state === "failed" ? `Fix the failing check: ${words}` : `Do this check: ${words}`;
 };
 
-/** A request added to the compose box: on its own line under what is there, or alone in an empty box. Chips and the body's Request fix both add this way. */
-export const appendRequest = (words: string, request: string) => (words.trim() === "" ? request : `${words.trimEnd()}\n${request}`);
+/** Whether the note already asks for `request`, as a line of its own (a longer request holding it doesn't count; an edited line no longer does). Chips hide on it, appendRequest skips on it. */
+const holdsRequest = (words: string, request: string) => words.split("\n").some((line) => line.trim() === request);
+
+/** A request added to the compose box, once: on its own line under what is there, or alone in an empty box. Chips and the body's Request fix both add this way. */
+export const appendRequest = (words: string, request: string) => (holdsRequest(words, request) ? words : words.trim() === "" ? request : `${words.trimEnd()}\n${request}`);
 
 /**
  * A run's report in a card, compact: the registry's `RunReportView` over the `report` harness-manager read
@@ -393,7 +396,7 @@ export function ReviewNote({ words, setWords, suggestions, pending, error, done,
   after?: ReactNode;
 }) {
   const note = words.trim();
-  const chips = suggestions.filter((request) => !words.includes(request));
+  const chips = suggestions.filter((request) => !holdsRequest(words, request));
   const send = () => {
     if (note !== "") action.words(note);
   };
