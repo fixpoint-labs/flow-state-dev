@@ -839,7 +839,7 @@ export const ENTRIES = [
   },
   {
     term: "Run settings",
-    means: "What a coding task's run runs with: its `harness`, `model` and `plan`. Only the server writes them on a task, at filing: a filer's are dropped. A task filed from a coding run carries that run's; any other carries the server's default (the default harness and its `defaultModel`). A model is an id, or an id with params, and other params are another model; one the harness doesn't list is refused at the first claim, which runs the harness's default and records why.",
+    means: "What a coding task's run runs with: its `harness`, `model` and `plan`. Only the server writes them on a task, at filing: a filer's are dropped. A task filed from a coding run carries that run's; any other carries the server's default (the default harness, its `defaultModel` and the plan setting it implies). A model is an id, or an id with params, and other params are another model; one the harness doesn't list is refused at the first claim, which runs the harness's default and records why. `plan` is always on for a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`), and a task asking for plan on any other harness is refused at its claim; a plan run that wrote in its own checkout is not done.",
     decision: "Epic FIX-2876 ER-2, ER-9, ER-10; FIX-2878",
     retires: [],
   },

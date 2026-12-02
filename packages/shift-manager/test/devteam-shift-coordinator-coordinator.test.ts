@@ -324,7 +324,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
     // mode on its issue, for the coder, carrying the lab's default harness, which the server wrote (FIX-2878).
     const filed = Object.values(await stored(lab, "tasks/")).filter((row: any) => row.input?.issue === issue);
     expect(filed).toEqual([
-      expect.objectContaining({ goal: "show a badge on the cart", assignee: "eng.coder", input: { mode: PHASE, issue, project: STOREFRONT, harness: "stub" } }),
+      expect.objectContaining({ goal: "show a badge on the cart", assignee: "eng.coder", input: { mode: PHASE, issue, project: STOREFRONT, harness: "stub", plan: false } }),
     ]);
     // The EM's answer lands under its name, once.
     const answers = items.filter((item) => item.type === "message" && item.agentName === "eng.em").map(textOf);

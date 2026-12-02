@@ -15,7 +15,10 @@
  *   filer's are dropped, and the filler writes them, decided once per call so
  *   a replay stores what the first attempt filled. From inside a coding run
  *   they are that run's; otherwise the server's default, the kit's
- *   `defaultHarness`. The model's choice of worker is honoured: the filler,
+ *   `defaultHarness`, its default model and the plan setting it implies (on
+ *   only for a plan harness, {@link isPlanHarness}). A plan harness runs every
+ *   task as a plan run, and a task asking for plan on another harness is
+ *   refused at its claim. The model's choice of worker is honoured: the filler,
  *   not the worker, decides the coder. A claim that finds a row filled under
  *   another declaration fills nothing: an unmarked value is absent.
  * - **`doneWhen` and `workspace`** are a mode's, never a task's: a filer's are
@@ -38,7 +41,7 @@ import { taskInputSchema, type TaskInputRecord, type TaskInputSchema } from "@fl
 import { stampMatches } from "@flow-state-dev/workforce/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { harnessModelLabel, harnessModelSchema, type HarnessModel } from "@flow-state-dev/core/harness";
+import { harnessModelLabel, harnessModelSchema, type Harness, type HarnessModel } from "@flow-state-dev/core/harness";
 import { deepEqual } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import { HARNESS_FEATURE_KEY, harnessFeatureSchema } from "../manager";
@@ -84,10 +87,10 @@ export const codingTaskInputSchema = z
 export type CodingTaskInput = z.infer<typeof codingTaskInputSchema>;
 
 /** The run settings the server wrote on a task: none, or some of the three. */
-// `plan` joins in FIX-2878 p4.
 export interface RunSettings {
   readonly harness?: string;
   readonly model?: HarnessModel;
+  readonly plan?: boolean;
 }
 
 /**
@@ -97,7 +100,29 @@ export interface RunSettings {
 export interface WorkerLock {
   readonly harness?: string;
   readonly model?: HarnessModel;
+  readonly plan?: boolean;
   readonly mode?: string;
+}
+
+// FIX-2878, FIX-2900 "one vocabulary".
+/**
+ * Whether a harness value is a plan harness: its own level
+ * (`Harness.access`) is `read-only`, so every run of it is fed `read-only`
+ * and writes nothing. Its runs are plan runs whatever a task's `plan` says.
+ * Read off the value, never its id, so no vendor's id is a plan boundary here.
+ */
+export function isPlanHarness(harness: Pick<Harness, "access"> | undefined): boolean {
+  return harness?.access === "read-only";
+}
+
+/**
+ * The plan setting a task runs with: always on a plan harness
+ * ({@link isPlanHarness}), else the task's own (the server's fill). A task
+ * asking for plan on a harness that isn't one keeps `true` here, and its
+ * claim refuses it by name.
+ */
+export function taskPlan(input: TaskInputRecord, onPlanHarness: boolean): boolean {
+  return onPlanHarness || input.plan === true;
 }
 
 /** The `lock:` a coding worker's file may carry, checked when it is hired. */
@@ -106,6 +131,7 @@ export function workerLockSchema(harnesses: readonly string[], modes: readonly s
     .object({
       harness: z.enum(harnesses as [string, ...string[]]).optional(),
       model: harnessModelSchema.optional(),
+      plan: z.boolean().optional(),
       mode: z.enum(modes as [string, ...string[]]).optional(),
     })
     .strict();
@@ -263,6 +289,7 @@ export function modeProblem(input: TaskInputRecord, resolved: ResolvedModes): { 
 interface Resolved {
   readonly harness: string | undefined;
   readonly model: HarnessModel | undefined;
+  readonly plan: boolean;
   readonly mode: string;
 }
 
@@ -285,11 +312,12 @@ function lockOf(worker: { readonly id: string; readonly config: Readonly<Record<
 function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: Resolved): { code: string; text: string } | undefined {
   if (lock === undefined) return undefined;
   // A model compares whole: the same id with other params is another model.
-  for (const field of ["mode", "harness", "model"] as const) {
+  for (const field of ["mode", "harness", "model", "plan"] as const) {
     const pinned = lock[field];
     const asked = resolved[field];
     if (pinned === undefined || deepEqual(pinned, asked)) continue;
-    const named = (value: string | HarnessModel | undefined) => (value === undefined ? "none" : harnessModelLabel(value));
+    const named = (value: string | HarnessModel | boolean | undefined) =>
+      value === undefined ? "none" : typeof value === "boolean" ? String(value) : harnessModelLabel(value);
     return {
       code: `${field}_locked`,
       text:
@@ -305,7 +333,8 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
  * when the worker's lock takes it. The harness compared is the task's own,
  * then the worker's `harness:`, then the kit's default; the model, the task's
  * (at a claim, the one it runs: its frozen model), compared whole, params
- * included; the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
+ * included; the plan setting, the task's (the filler's, or at a claim the one
+ * it runs); the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
  * lock set after a task was filed refuses it at claim.
  *
  * @throws TaskWriteRefusedError `lock_unreadable` for a lock that can't be read.
@@ -322,6 +351,7 @@ export function taskLockProblem(
   return lockProblem(worker.id, lockOf(locked, schema), {
     harness: taskHarness(input, worker, options.defaultHarness),
     model: input.model as HarnessModel | undefined,
+    plan: input.plan === true,
     mode: modeIn(input, options.modes),
   });
 }
@@ -366,6 +396,8 @@ export interface CodingTaskInputOptions {
   readonly defaultModel?: () => HarnessModel | undefined;
   /** The ids the kit was filled with, for the lock. */
   readonly harnesses: readonly string[];
+  /** Whether the default harness is a plan harness ({@link isPlanHarness}): the plan setting a filing outside any coding run carries. */
+  readonly defaultPlan?: boolean;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
   /**
@@ -383,15 +415,16 @@ export interface CodingTaskInputOptions {
  */
 async function filledSettings(
   ctx: BlockContext,
-  defaultHarness: string | undefined,
-  defaultModel: CodingTaskInputOptions["defaultModel"],
+  { defaultHarness, defaultModel, defaultPlan }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "defaultPlan">,
 ): Promise<RunSettings> {
   const decide = async (): Promise<RunSettings> => {
     const run = runSettingsOf(ctx.session as object);
     if (run !== undefined) return run;
     if (defaultHarness === undefined) return {};
     const model = defaultModel?.();
-    return model === undefined ? { harness: defaultHarness } : { harness: defaultHarness, model };
+    // The plan setting the default harness implies: a filer can't turn plan mode on or off.
+    const plan = defaultPlan === true;
+    return model === undefined ? { harness: defaultHarness, plan } : { harness: defaultHarness, model, plan };
   };
   const call = toolCallOf(ctx);
   return call !== undefined && ctx.runOnce !== undefined ? ctx.runOnce(`fsd.coder.run-settings:${call.logicalId}`, decide) : decide();
@@ -401,7 +434,7 @@ async function filledSettings(
  * The coder flow's task-input declaration, for its `work` entry.
  */
 export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchema {
-  const { modes: resolved, defaultHarness, defaultModel } = options;
+  const { modes: resolved } = options;
   return taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
@@ -411,7 +444,7 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       }
     },
     // An unmarked value is absent: a claim fills nothing, so the task runs on its worker's harness, then the kit's.
-    fill: async ({ ctx, at }) => (at === "claim" ? {} : { ...(await filledSettings(ctx, defaultHarness, defaultModel)) }),
+    fill: async ({ ctx, at }) => (at === "claim" ? {} : { ...(await filledSettings(ctx, options)) }),
     check: (input, { worker }) => {
       // One order: the default mode, then the registered set and `requires`, then the lock, all on the resolved mode.
       const checked: TaskInputRecord = { ...input, mode: modeIn(input, resolved) };

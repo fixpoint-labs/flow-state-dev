@@ -157,6 +157,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
 import {
@@ -795,7 +796,8 @@ export interface ManagerOptions {
    * The harness value's own level (`Harness.access`): every run is narrowed to
    * at most it, whatever its place sets. Composed with the place's level and
    * the turn's ask through `narrowestAccess`; it never widens a place.
-   * Absent: no narrowing.
+   * Absent: no narrowing. `read-only` makes it a plan harness: each turn is
+   * checked for what it wrote in its own checkout (`./plan-postcheck`).
    */
   harnessAccess?: HarnessAccess;
   /**
@@ -5179,13 +5181,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           name: `${name}-stopped-for-steer`,
           inputSchema: z.unknown(),
           outputSchema: z.unknown(),
-          execute: (error: unknown, ctx) => {
+          execute: async (error: unknown, ctx) => {
             const watch = steerWatches.get(ctx.request.identity.id);
             steerWatches.delete(ctx.request.identity.id);
             // FIX-2794: a run stopped for silence, or at its cap, failed, in the
             // stop's own words. Not the harness's error, whose cause is the
             // abort: such a run was stopped by no one, and must not read as a stop.
             const fired = harnessStops.takeFired(ctx.request.identity.id);
+            if (watch?.stopped !== true) {
+              // FIX-2878: a plan turn that wrote and then threw is named, its own error kept beside it.
+              const failed = await planWriteFailure(ctx as ManagerContext, fired?.message ?? (error instanceof Error ? error.message : String(error)));
+              if (failed !== undefined) throw failed;
+            }
             if (fired !== undefined && watch?.stopped !== true) throw new HarnessAttemptFailed(fired.message);
             if (watch?.stopped !== true) throw error;
             // Stopped for a held call: it and the grants it spent go on in the step's kept output, not the maps.
@@ -5331,6 +5338,42 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       return handOn;
     },
   });
+
+  // FIX-2878.
+  /**
+   * **The plan-run check, after every turn of a plan harness** (its own level
+   * is `read-only`): before a held tool call can suspend the run, a steer can
+   * loop into another turn, or the verdict is read. A turn that wrote fails
+   * its attempt by name; an errored turn's own words are kept beside it.
+   */
+  const planTurnCheck = handler({
+    name: `${name}-plan-check`,
+    inputSchema: z.unknown(),
+    outputSchema: z.void(),
+    sequencerStateSchema: managerStateSchema,
+    uses: [managerCapability],
+    execute: async (value: unknown, ctx) => {
+      // The turn's handle, when it ended with one; a stop for a steer or an approval carries none.
+      const handle = (value ?? {}) as { status?: unknown; outcome?: string | null; finalMessage?: string | null };
+      const failed = await planWriteFailure(
+        ctx,
+        typeof handle.status === "string" && handle.status !== "completed"
+          ? `${handle.outcome ?? "no result reported"}${handle.finalMessage == null ? "" : ` — ${handle.finalMessage}`}`
+          : undefined,
+      );
+      if (failed !== undefined) throw failed;
+    },
+  });
+
+  /** What a plan harness's turn wrote, as the attempt's failure, or `undefined`. `harnessSaid` is the turn's own error. */
+  const planWriteFailure = async (ctx: ManagerContext, harnessSaid: string | undefined): Promise<HarnessAttemptFailed | undefined> => {
+    if (harnessAccess !== "read-only") return undefined;
+    const state = managerState(ctx.sequencer?.state);
+    if (state.filesOnly === true || state.branch == null) return undefined;
+    const wrote = await planRunWrote({ workspacePath: state.workspacePath, branch: state.branch, baseCommit: state.baseCommit });
+    if (wrote === undefined) return undefined;
+    return new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.${harnessSaid === undefined ? "" : ` The harness also reported: ${harnessSaid}.`}`);
+  };
 
   const approvalStep = handler({
     name: `${name}-tool-approval`,
@@ -5506,6 +5549,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     .tap(pullRequestWake)
     .step(prepare)
     .step(harnessStep)
+    .tap(planTurnCheck)
     .step(heldCallStep)
     .step(approvalStep)
     .step(steerNext)

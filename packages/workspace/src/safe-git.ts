@@ -111,6 +111,8 @@ const NO_DRIVERS = ["--no-ext-diff", "--no-textconv"];
 const CHECKOUT_READS: Record<string, ReadonlySet<string>> = {
   "rev-parse": new Set(["--verify", "--quiet", "--show-object-format", "--path-format=absolute", "--git-common-dir"]),
   "merge-base": new Set(["--is-ancestor"]),
+  // The branch the checkout's own HEAD names, as `--quiet HEAD` only: harness-manager's plan-run check reads it.
+  "symbolic-ref": new Set(["--quiet"]),
   "rev-list": new Set(["--count", "--not"]),
   log: new Set(["--max-count=", "--format=", "--not", "--no-merges", "--no-renames", "--name-only", "-z"]),
   diff: new Set(["--name-only", "--numstat", "--no-renames", "--no-color", "-z"]),
@@ -155,6 +157,8 @@ function shapeAllowed(command: string, rest: readonly string[]): boolean {
       return dashes === -1 && LS_FILES_SHAPES.includes(before.join(" "));
     case "cat-file":
       return dashes === -1 && before.length === 1;
+    case "symbolic-ref":
+      return dashes === -1 && before.join(" ") === "--quiet HEAD";
     default:
       return dashes === -1;
   }
