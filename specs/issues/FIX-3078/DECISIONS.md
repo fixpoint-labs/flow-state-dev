@@ -27,7 +27,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Carrying the items themselves on the socket, with order and replay · one server-sent stream per tab carrying every session |
 | **Because** | The socket can't carry ordered, resumable items as it is: it sends notices with no rows and no sequence (`contracts/types/push-delivery.ts:14-16, 91-117`; "a notice says when, never what", `client/src/client.ts:593`). Teaching it to would reopen two signed-off calls ([FIX-2367 D2](../../epics/FIX-2367/DECISIONS.md#d2), [FIX-2428 D2](../FIX-2428/DECISIONS.md#d2): access is checked per read, not per notice). It doesn't need to. The bus already publishes `items`, `request` and `run` on the session's topic (`engine/src/bus/publish-writes.ts:446-476`), the socket forwards every kind (`engine/src/push/socket-session.ts:136-150`), and those are the kinds the session stream wakes on (`session-stream-routes.ts:408`). The feed's guarantees live in the read: order is sorted on the client (`session-feed.ts:148-151`); resume is a time floor with overlap and dedupe, not a sequence (`docs/architecture/streaming.md` → *Session stream*); and history hands to live with no gap because the socket acknowledges a topic before its first read (`push-hub.ts:244-268`), the same order the stream keeps (`session-stream-routes.ts:325`). A stream per tab is a second live channel beside the socket, which [FIX-2367 D4](../../epics/FIX-2367/DECISIONS.md#d4) rejected and the retired user stream already was. Two things the held stream kept in its own memory have to move with it, and both have a home. **The open runs:** `RunTracker.refresh` re-reads the runs it already knows are open by key (`session-stream-routes.ts:647-659`), because a run can end with no change to its child's record, so no floor finds it. The caller now carries those ids; see *Decided, not asked*. **Whether push is live:** the hub already computes it (`push-hub.ts:175-176`) and tells no one, so a screen can't tell "socket down, timer reads landing" from "live" |
-| **Locks in** | `GET /sessions/:id/stream`, `client.sessions.stream` and the event types only it sends (`@flow-state-dev/contracts/items`, re-exported by `@flow-state-dev/core/items`) are deleted, with no alias (FIX-2965's rule). Anyone following a session by hand outside our client must move. One optional callback on `client.subscribe`'s and `client.live`'s options reports whether push covers the topics; every live read in every app can use it, so its name is checked against the glossary in the implementation PR. On hosts without push (Next, Vercel), feeds read every 3 s, as views do ([FIX-2367 D3](../../epics/FIX-2367/DECISIONS.md#d3)), instead of a held stream about a second behind. Request streams stay SSE |
+| **Locks in** | `GET /sessions/:id/stream`, `client.sessions.stream` and the event types only it sends (`@flow-state-dev/contracts/items`, re-exported by `@flow-state-dev/core/items`) are deleted, with no alias (FIX-2965's rule). Anyone following a session by hand outside our client must move. One optional callback on `client.subscribe`'s and `client.live`'s options reports whether push covers the topics, has lost them, or is unavailable on this host; every live read in every app can use it, so its name is checked against the glossary in the implementation PR. On hosts without push (Next, Vercel), feeds read every 3 s, as views do ([FIX-2367 D3](../../epics/FIX-2367/DECISIONS.md#d3)), instead of a held stream about a second behind. Request streams stay SSE |
 
 ![D1: how a session feed reaches the page. Chosen: a notice, then a short read, beside items on the socket and one stream per tab. Decides it: what the socket must learn. Price: reads every 3 s on hosts without push. Locks in the route's deletion; flips if someone needs a session over plain HTTP](figures/d1-transport.svg)
 
@@ -110,13 +110,19 @@ Teammates Alpha its live feeds, or workarounds that get thrown away.
   dropped without a read. That is caller input, so it only narrows a read already scoped by the
   session (BP-031). A run ending already publishes a `run` notice on the parent's topic
   (`publish-writes.ts:448, 476`), so the wake is there; only the read's selection needed this.
-- **The five states keep [FIX-2374 D2](../FIX-2374/DECISIONS.md#d2)'s meanings; the contract is
-  not revised.** `connecting` until the first read after the acknowledgement lands. `live` while
-  push covers the topic and reads land. `reconnecting` when push stops covering a topic it
-  covered, while timer reads still land. `lapsed` only when a read fails, with the backoff the
-  read already has. `stopped` on 401, 403, 404 or 409. The input is the coverage callback in D1.
-  Revising the contract instead was weighed and lost: a `lapsed` on every socket blip would show
-  every screen as stale while its reads were landing.
+- **The five states keep [FIX-2374 D2](../FIX-2374/DECISIONS.md#d2)'s names and outcomes;
+  `reconnecting` is widened.** `connecting` until the first read lands (after the
+  acknowledgement where push exists). `live` while reads land and push either covers the topic
+  or is unavailable on this host. `reconnecting` when push stops covering a topic it covered,
+  while timer reads still land. `lapsed` only when a read fails, with the read's existing
+  backoff. `stopped` on 401, 403, 404 or 409. The input is the coverage callback in D1. It
+  reports three values: covers, lost, and unavailable (the hub's no-push mode, `push-hub.ts:337-342`).
+  So a host without push (Next, Vercel) reaches `live` at its first landed read, and is never
+  `reconnecting`. **How `reconnecting` differs from D2:** there it is the brief wait for the
+  first retry after a close. Here it can last as long as the socket stays down, while the screen
+  stays current on its timer. That widening is deliberate, and the release note says so. The
+  alternative, `lapsed` on every socket blip, would show every screen as stale while its reads
+  were landing.
 - **Reads come no faster than the stream's** (once a second, after 100 ms of quiet). If
   `client.live` can't pace that way, it gets an option; never a second coalescer
   (`fsd/one-coalescer`).
@@ -183,7 +189,9 @@ honestly. Teammates can then move its cards and conversations back onto feeds.
   to the live read, because Codex showed a floor-only read drops a run that ends with no
   change to its child's record, and that nothing reports a dropped socket while reads still land.
   The goal check gained handover, reconnect and run-end legs; the release now names `contracts`
-  and `core`. The recommendation became both halves now, because FIX-3038 found that sharing
+  and `core`. A follow-up folded Gitar's finding that a host without push could never leave
+  `connecting`: the coverage callback gained an *unavailable* value, `reconnecting` is now stated
+  as widened from D2, and the goal check gained `h:no-push-live`. The recommendation became both halves now, because FIX-3038 found that sharing
   alone saves Teammates nothing.
 
 **Open: [which half ships now](#open).**
