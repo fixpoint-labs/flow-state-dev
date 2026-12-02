@@ -35,9 +35,8 @@ export async function setAsideLegacyOrgStore(file: string): Promise<string | und
   const stores = createSQLiteStores({ filename: file });
   let legacy: boolean;
   try {
-    const sessions = await stores.session.list();
     legacy =
-      sessions.some((session) => (session as { orgId?: string }).orgId === LEGACY_LAB_ORG_ID) ||
+      (await stores.session.list({ orgId: LEGACY_LAB_ORG_ID })).length > 0 ||
       Object.keys(await stores.resourceState.getByPrefix("org", LEGACY_LAB_ORG_ID, "")).length > 0;
   } finally {
     stores.close();
