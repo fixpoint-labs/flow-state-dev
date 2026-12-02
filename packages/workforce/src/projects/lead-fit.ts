@@ -45,9 +45,6 @@ export const leadFitRecordSchema = z.union([
   z.object({ checked: z.literal(false), why: z.string() })
 ]);
 
-/** @see leadFitRecordSchema */
-export type LeadFitRecord = z.infer<typeof leadFitRecordSchema>;
-
 export const leadFitStateSchema = z.object({ [LEAD_FIT_STATE]: leadFitRecordSchema.optional() });
 
 /**

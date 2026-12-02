@@ -30,15 +30,11 @@ import type {
   DigestSystemConfig,
   RelationsConfig,
 } from '../memory-system'
+import type { MemorySystemBlocksConfig } from '../memory-system-blocks'
+import type { DigestBlocksConfig } from '../digest-blocks'
 
-/** Concrete episodic config after defaulting. */
-export interface ResolvedEpisodicConfig {
-  scope: 'user' | 'org'
-  /** The tier's own `flowIsolation`; undefined takes the flow's default. */
-  flowIsolation?: boolean
-  significanceThreshold: number
-  maxEpisodes: number
-}
+/** Concrete episodic config after defaulting: what the lifecycle blocks take. */
+export type ResolvedEpisodicConfig = NonNullable<MemorySystemBlocksConfig['episodic']>
 
 // FIX-745.
 /**
@@ -55,29 +51,11 @@ export interface ResolvedRelationsConfig {
   createImplicitEntities: boolean
 }
 
-/** Concrete semantic config after defaulting. */
-export interface ResolvedSemanticConfig {
-  scope: 'user' | 'org'
-  /** The tier's own `flowIsolation`; undefined takes the flow's default. */
-  flowIsolation?: boolean
-  consolidation: {
-    episodicThreshold: number
-    onEviction: boolean
-    minInterval: number
-  }
-  pruneThreshold: number
-  /** Resolved relations config — undefined when the relations tier is disabled. */
-  relations?: ResolvedRelationsConfig
-}
+/** Concrete semantic config after defaulting: what the lifecycle blocks take, with the prune threshold always set. */
+export type ResolvedSemanticConfig = NonNullable<MemorySystemBlocksConfig['semantic']> & { pruneThreshold: number }
 
 /** Concrete digest config after defaulting. Scope is inherited from semantic. */
-export interface ResolvedDigestConfig {
-  scope: 'user' | 'org'
-  /** Derived from the episodic and semantic tiers — see `digestFlowIsolation`. */
-  flowIsolation?: boolean
-  maxTokens: number
-  topN: { facts: number; episodes: number }
-}
+export type ResolvedDigestConfig = DigestBlocksConfig
 
 /** The four resolved tier configs. Undefined tiers are omitted. */
 export interface ResolvedMemoryConfigs {

@@ -98,7 +98,7 @@ export const taskNoticeSchema = z
   .strict();
 
 /** Server-written session state: the notices this conversation has acted on, by dedupe key, newest last. */
-export const TASK_NOTICES_STATE = "taskNotices";
+const TASK_NOTICES_STATE = "taskNotices";
 
 /** The most dedupe keys a conversation keeps. A notice older than these is no longer owed on its row. */
 const MAX_NOTICE_KEYS = 500;

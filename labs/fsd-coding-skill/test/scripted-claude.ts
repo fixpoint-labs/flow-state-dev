@@ -8,7 +8,7 @@ import type {
   ClaudeCodeSdkMessage,
 } from "@flow-state-dev/claude-code";
 
-export interface ClaudeRecorder {
+interface ClaudeRecorder {
   prompts: string[];
   options: Array<ClaudeCodeQueryOptions | undefined>;
   cwd: Array<string | undefined>;

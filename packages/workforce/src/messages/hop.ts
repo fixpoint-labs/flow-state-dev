@@ -37,10 +37,10 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 
 /** The session-state field a session's current hop count is kept in. Server-owned. */
-export const MESSAGE_HOP_STATE = "workforceMessageHop";
+const MESSAGE_HOP_STATE = "workforceMessageHop";
 
 /** The session-state field the chain id a session's count belongs to is kept in. Server-owned. */
-export const MESSAGE_CHAIN_STATE = "workforceMessageChain";
+const MESSAGE_CHAIN_STATE = "workforceMessageChain";
 
 // FIX-2106.
 /**
@@ -54,7 +54,7 @@ export const USER_LINES_STATE = "workforceUserLines";
 export const TURN_CHAIN_STATE = "workforceTurnChain";
 
 /** The request-state field a turn's hop count is copied to, and the per-turn send count beside it. */
-export const TURN_HOP_STATE = "workforceTurnHop";
+const TURN_HOP_STATE = "workforceTurnHop";
 export const TURN_SENT_STATE = "workforceMessagesSent";
 // FIX-2269.
 /** The request-state field naming the ids the per-turn count already holds, so a send repeated after a crash pays once. */
@@ -113,7 +113,7 @@ export function turnForwardOf(ctx: Pick<BlockContext, "request">): { readonly as
 }
 
 /** A session's current hop count: 0 for one that keeps none. */
-export function sessionHopOf(state: unknown): number {
+function sessionHopOf(state: unknown): number {
   const value = (state as Record<string, unknown> | undefined)?.[MESSAGE_HOP_STATE];
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
 }
@@ -137,7 +137,7 @@ export function newChainId(): string {
 }
 
 /** A session's current chain id, or `undefined` for one that keeps none. */
-export function sessionChainOf(state: unknown): string | undefined {
+function sessionChainOf(state: unknown): string | undefined {
   const value = (state as Record<string, unknown> | undefined)?.[MESSAGE_CHAIN_STATE];
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }

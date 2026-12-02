@@ -44,14 +44,6 @@ export type CreateStaleRequestSweeperOptions = {
    * is running it yet, so its age is queue wait. Default: 600000 (10 minutes).
    */
   queuedGraceMs?: number;
-  /**
-   * Registry heartbeat interval the executor uses (milliseconds). Used only
-   * for the "is your threshold sane?" warning. The sweeper does not consult
-   * per-flow `request.heartbeatIntervalMs` because flows can be registered
-   * after the router (and therefore after this sweeper) has been built.
-   * Default: 10000 (10s) — matches `runAction`'s default.
-   */
-  registryHeartbeatMs?: number;
   // FIX-2166.
   /**
    * The internal entries of the flow a request ran on, so a request this sweep
@@ -73,7 +65,14 @@ export type StaleRequestSweeper = {
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_THRESHOLD_MS = 60_000;
-const DEFAULT_REGISTRY_HEARTBEAT_MS = 10_000;
+/**
+ * Registry heartbeat interval the executor uses (milliseconds), matching
+ * `runAction`'s default. Used only for the "is your threshold sane?" warning.
+ * The sweeper does not consult per-flow `request.heartbeatIntervalMs` because
+ * flows can be registered after the router (and therefore after this sweeper)
+ * has been built.
+ */
+const REGISTRY_HEARTBEAT_MS = 10_000;
 
 /**
  * Build a stale-request sweeper. Returns a handle whose `dispose` clears
@@ -88,7 +87,6 @@ export function createStaleRequestSweeper(
     intervalMs = DEFAULT_INTERVAL_MS,
     staleThresholdMs = DEFAULT_THRESHOLD_MS,
     queuedGraceMs,
-    registryHeartbeatMs = DEFAULT_REGISTRY_HEARTBEAT_MS,
     wakeEntriesOf,
     logger = DEFAULT_RUNTIME_LOGGER
   } = options;
@@ -101,9 +99,7 @@ export function createStaleRequestSweeper(
   // heartbeat will fight with healthy heartbeats and produce false positives.
   if (
     Number.isFinite(staleThresholdMs) &&
-    Number.isFinite(registryHeartbeatMs) &&
-    registryHeartbeatMs > 0 &&
-    staleThresholdMs < 2 * registryHeartbeatMs
+    staleThresholdMs < 2 * REGISTRY_HEARTBEAT_MS
   ) {
     logRuntimeEvent(
       logger,
@@ -111,8 +107,8 @@ export function createStaleRequestSweeper(
       "[flow-state] stale-request sweeper threshold may be too low",
       {
         staleThresholdMs,
-        registryHeartbeatMs,
-        recommendedMinimumMs: 2 * registryHeartbeatMs
+        registryHeartbeatMs: REGISTRY_HEARTBEAT_MS,
+        recommendedMinimumMs: 2 * REGISTRY_HEARTBEAT_MS
       }
     );
   }

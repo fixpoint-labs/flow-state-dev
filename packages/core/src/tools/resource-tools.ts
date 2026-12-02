@@ -256,7 +256,7 @@ export function isLlmReadable(ref: { config?: { llmReadable?: boolean } }): bool
 }
 
 /** Content write gate. Independent of `llmReadable`, matching the single-resource contract. */
-export function isLlmWritable(ref: ResourceRef<any>): boolean {
+function isLlmWritable(ref: ResourceRef<any>): boolean {
   return ref.config?.llmWritable === true;
 }
 

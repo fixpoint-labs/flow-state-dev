@@ -40,7 +40,7 @@ export type Piece = {
 };
 
 /** What the splitter's turns do, by worker id: the test sets and changes these. */
-export type SplitControls = {
+type SplitControls = {
   plans: Record<string, Piece[]>;
   failNoticeTurn: Set<string>;
   onErrored: Record<string, Piece>;
@@ -159,7 +159,7 @@ function splitterFlow(installation: WorkerInstallation, controls: SplitControls)
 const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "", skills: [] });
 
 /** The splitter workers: `planner` files tops for `s1`, which splits for `s2` and the taskers, and a chain `d1` to `d5`. */
-export function splitWorkers(): WorkerManifest[] {
+function splitWorkers(): WorkerManifest[] {
   return [
     ...boardWorkers(),
     worker("planner", { flow: "splitter", delegates: ["s1"] }),

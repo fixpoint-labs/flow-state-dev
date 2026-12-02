@@ -17,7 +17,7 @@
  * lowest, paused/recoverable states next, terminal states highest. Unknown
  * statuses rank as in-flight (0) so they never spuriously win.
  */
-export const REQUEST_STATUS_RANK: Record<string, number> = {
+const REQUEST_STATUS_RANK: Record<string, number> = {
   created: 0,
   in_progress: 0,
   suspended: 1,

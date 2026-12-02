@@ -18,7 +18,7 @@ type SequencerStatePanelProps = {
   snapshots: StateSnapshot[];
 };
 
-export function SequencerStatePanel({ snapshots }: SequencerStatePanelProps) {
+function SequencerStatePanel({ snapshots }: SequencerStatePanelProps) {
   const [selectedIndex, setSelectedIndex] = useState<number>(snapshots.length - 1);
   const [diffMode, setDiffMode] = useState(false);
 

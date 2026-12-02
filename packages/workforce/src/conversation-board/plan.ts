@@ -93,11 +93,6 @@ export async function planLedgerAt(ctx: BlockContext, session?: string): Promise
   return ledgerIn(ctx, PLAN_LEDGER_ID, session);
 }
 
-/** The running session's own plan ledger. */
-async function ownPlanLedger(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
-  return planLedgerAt(ctx);
-}
-
 /** How many attempts a step gets: one. A step that fails is the answering turn's to handle. */
 export const STEP_ATTEMPTS = 1;
 
@@ -288,7 +283,7 @@ export function definePlanning(options: PlanningOptions = {}): Planning {
     inputSchema: z.unknown(),
     resources: { ...planLedgerResources },
     execute: async (_input, ctx) => {
-      const own = await ownPlanLedger(ctx);
+      const own = await planLedgerAt(ctx);
       const seen = (own?.list() ?? []).filter((row) => isTerminalStatus(row.status)).map((row) => row.id);
       await ctx.request.patchState({ planSeen: seen });
     }
@@ -305,7 +300,7 @@ export function definePlanning(options: PlanningOptions = {}): Planning {
     outputSchema: z.object({ message: z.string() }),
     resources: { ...planLedgerResources },
     execute: async (_input, ctx) => {
-      const own = await ownPlanLedger(ctx);
+      const own = await planLedgerAt(ctx);
       const rows = own?.list() ?? [];
       for (const row of rows.filter(isWorkable)) {
         await own!.cancel(row.id, "A step it depends on didn't complete, so it couldn't run.");
@@ -353,7 +348,7 @@ export function definePlanning(options: PlanningOptions = {}): Planning {
     resources: { ...planLedgerResources },
     sessionStateSchema: planWaitingSessionState,
     execute: async (_input, ctx) => {
-      const own = await ownPlanLedger(ctx);
+      const own = await planLedgerAt(ctx);
       const workable = (own?.list() ?? []).filter(isWorkable);
       // The answer-again step starts afresh for this turn: nothing briefed, nothing answered again yet.
       await ctx.request.patchState({ planOwed: workable.length > 0, planBriefed: false, answersAgain: 0, answerRoundMessages: [] });

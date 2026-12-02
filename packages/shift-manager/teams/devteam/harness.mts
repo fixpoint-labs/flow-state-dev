@@ -216,7 +216,7 @@ export function errorReporterHarness({ cwd, mcpTools }: ErrorReporterHarnessFeed
  * is still running and its steps arrive while you watch; short enough that it
  * settles in seconds.
  */
-export const SCRIPTED_STEP_MS = 2_000;
+const SCRIPTED_STEP_MS = 2_000;
 
 /**
  * Overrides {@link SCRIPTED_STEP_MS}, in milliseconds. A test that only needs

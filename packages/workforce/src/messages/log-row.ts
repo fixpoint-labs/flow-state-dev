@@ -24,7 +24,7 @@ export const WORKER_MESSAGES_RESOURCE = "workforceMessages";
 export const MAX_MESSAGE_CHARS = 8_000;
 
 /** Where a message is delivered: a session on a worker flow, and the state it starts with when it isn't there yet. */
-export const messageAddressSchema = z
+const messageAddressSchema = z
   .object({
     sessionId: z.string().min(1),
     flow: z.string().min(1),

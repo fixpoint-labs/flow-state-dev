@@ -44,7 +44,7 @@ const SCRIPTED_LONG_DONE = "Scripted Codex, done after the long hold.";
 const SCRIPTED_REFUSAL = "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account.";
 
 /** The command every scripted turn runs, as Codex reports it. */
-export const SCRIPTED_COMMAND = "ls";
+const SCRIPTED_COMMAND = "ls";
 
 /** A pause that ends early when the run is stopped. */
 async function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {

@@ -50,9 +50,8 @@ export function resolveProvider(config: CrawlConfig): {
 }
 
 function resolveKey(
-  name: CrawlProviderName,
+  name: keyof NonNullable<CrawlConfig["keys"]>,
   config: CrawlConfig
 ): string | undefined {
-  const configKey = name === "firecrawl" ? config.keys?.firecrawl : undefined;
-  return configKey ?? (ENV_VAR_MAP[name] ? detectApiKey(ENV_VAR_MAP[name]!) : undefined);
+  return config.keys?.[name] ?? detectApiKey(ENV_VAR_MAP[name]!);
 }

@@ -42,7 +42,7 @@ export function getDefaults(schema: ActionInputSchema | undefined): Record<strin
 }
 
 /** Whether a schema has fields a form can draw. */
-export function isRenderable(schema: ActionInputSchema | undefined): boolean {
+function isRenderable(schema: ActionInputSchema | undefined): boolean {
   return schema !== undefined && schema.type === "object" && Object.keys(schema.fields).length > 0;
 }
 

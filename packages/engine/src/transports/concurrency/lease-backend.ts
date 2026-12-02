@@ -287,7 +287,7 @@ export function planDeferWait(input: {
  * `planQueueWait` clamps this to its budget; a `defer` wait, which has none,
  * uses it as is.
  */
-export function recheckDelayMs(attempt: number, random: () => number = Math.random): number {
+function recheckDelayMs(attempt: number, random: () => number = Math.random): number {
   const ceiling = Math.min(QUEUE_WAIT_CAP_MS, QUEUE_WAIT_BASE_MS * 2 ** Math.min(attempt, 20));
   return Math.round(Math.max(QUEUE_WAIT_MIN_MS, random() * ceiling));
 }
