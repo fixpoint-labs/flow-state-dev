@@ -64,6 +64,18 @@ describe("reading the drafts", () => {
     expect(JSON.stringify(read)).not.toContain("gho_SECRET");
   });
 
+  it("refuses a reply file that links to another file inside .fsdev/, which only the no-follow open catches", async () => {
+    const checkout = scratch();
+    const folder = replyFolderPath(checkout, 1, 1);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(checkout, ".fsdev", "other.md"), `${LINK}\ngho_SECRET`);
+    symlinkSync(join(checkout, ".fsdev", "other.md"), join(folder, "a.md"));
+    const read = await readReplyDrafts(checkout, 1, 1);
+    expect(read.drafts).toEqual([]);
+    expect(read.refused).toEqual([{ file: "a.md", reason: expect.stringMatching(/link/) }]);
+    expect(JSON.stringify(read)).not.toContain("gho_SECRET");
+  });
+
   it("refuses a run folder that is itself a link out of .fsdev/", async () => {
     const checkout = scratch();
     const elsewhere = scratch();
