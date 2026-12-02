@@ -267,7 +267,7 @@ function defineCoderFlow(installation: WorkerInstallation, repo: string, checkou
     stopsOnAbort: true,
     harness: fakeHarness
   } as never) as TaskWorker;
-  const runOf = (row: Task) => ({ issue: taskIssueSegment(row.id), mode: { name: "answer" } });
+  const runOf = (row: Task) => ({ issue: taskIssueSegment(row.id), mode: "answer" });
   const message = harnessSessionDoor({
     name: "steer-goal-coder",
     harness: fakeHarness,
