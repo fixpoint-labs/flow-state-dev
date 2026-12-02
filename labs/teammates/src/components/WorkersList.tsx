@@ -172,7 +172,7 @@ export function WorkersList({
           {/* Every entry stays mounted, on the rail and in a folded section, so the tab's title and the notifications keep counting. */}
           {list(teamName, team)}
           {delegates.length === 0 ? null : (
-            <SidebarSection sectionId="contributors" title="Contributors" testId="sidebar-contributors" panelId="sidebar-contributors-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
+            <SidebarSection sectionId="delegates" title="Contributors" testId="sidebar-contributors" panelId="sidebar-contributors-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
               {list("Contributors", delegates)}
             </SidebarSection>
           )}
