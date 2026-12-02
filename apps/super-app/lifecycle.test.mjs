@@ -5,7 +5,7 @@
  * holds different content.
  */
 import assert from "node:assert/strict";
-import { spawn as realSpawn } from "node:child_process";
+import { spawn as realSpawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -198,35 +198,59 @@ describe("restarting one app", () => {
   });
 });
 
-// A lab starts coding runs as the same OS user: they can read its environment, so the sign-in secrets stay out of it.
+// A lab starts coding runs as the same OS user, and they can read its environment. A lab served by
+// `fsdev dev` also loads every `.env.local` from its folder up to the root, filling each key that is unset.
 describe("the environment an app's processes get", () => {
   const secrets = { SUPER_APP_USERNAME: "ops", SUPER_APP_PASSWORD: "s3cret", SUPER_APP_SECRET: "cookie-key" };
-  const before = {};
-  beforeEach(() => {
-    for (const [k, v] of Object.entries(secrets)) {
-      before[k] = process.env[k];
-      process.env[k] = v;
-    }
-  });
-  afterEach(() => {
-    for (const k of Object.keys(secrets)) {
-      if (before[k] === undefined) delete process.env[k];
-      else process.env[k] = before[k];
-    }
-  });
 
-  it("leaves out the super app's own SUPER_APP_ settings, and keeps what the step sets itself", async () => {
+  /** The server step's environment, as the lifecycle hands it to `spawn`. */
+  async function serverEnvironment() {
     const procs = fakeProcesses();
     const apps = labs();
     apps[0].run.dev[2].env = { SUPER_APP_SERVER_INPUTS: "/tmp/inputs" };
     const { lifecycle } = lifecycleOver(apps, procs);
     void lifecycle.start("one");
     await until(() => servers(procs, 4001).length === 1, 2000, "the server");
-    for (const child of procs.started) {
-      for (const k of Object.keys(secrets)) assert.equal(child.options.env[k], undefined, `${k} reached ${child.args.join(" ")}`);
+    return { procs, env: servers(procs, 4001)[0].options.env };
+  }
+
+  it("does not get the sign-in settings back from a .env.local above it, through fsdev's real loader", async () => {
+    // The secrets are only in a root `.env.local`, as the super app reads them: never in this process's environment.
+    const root = join(dir, "repo");
+    const lab = join(root, "labs", "teammates");
+    mkdirSync(lab, { recursive: true });
+    writeFileSync(join(root, ".env.local"), Object.entries(secrets).map(([k, v]) => `${k}=${v}`).join("\n") + "\nOTHER_KEY=kept\n");
+    const probe = join(dir, "probe.mts");
+    writeFileSync(
+      probe,
+      `const { loadEnvFiles } = await import(${JSON.stringify(join(REPO, "packages/fsdev/src/load-env.ts"))});\n` +
+        `loadEnvFiles(process.cwd());\n` +
+        `process.stdout.write(JSON.stringify(process.env));\n`
+    );
+    const { env } = await serverEnvironment();
+    const out = spawnSync(join(REPO, "node_modules/.bin/tsx"), [probe], { cwd: lab, env, encoding: "utf8" });
+    assert.equal(out.status, 0, out.stderr);
+    const loaded = JSON.parse(out.stdout);
+    for (const k of Object.keys(secrets)) assert.equal(loaded[k], "", `${k} came back from the root .env.local`);
+    assert.equal(loaded.OTHER_KEY, "kept", "the loader still reads the app's other keys");
+  });
+
+  it("blanks SUPER_APP_ settings from the shell for every step, and keeps what a step sets itself", async () => {
+    const before = Object.fromEntries(Object.keys(secrets).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, secrets);
+    try {
+      const { procs, env } = await serverEnvironment();
+      for (const child of procs.started) {
+        for (const k of Object.keys(secrets)) assert.equal(child.options.env[k], "", `${k} reached ${child.args.join(" ")}`);
+      }
+      assert.equal(env.SUPER_APP_SERVER_INPUTS, "/tmp/inputs");
+      assert.equal(env.PATH, process.env.PATH, "the rest of the environment still goes through");
+    } finally {
+      for (const [k, v] of Object.entries(before)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
-    assert.equal(servers(procs, 4001)[0].options.env.SUPER_APP_SERVER_INPUTS, "/tmp/inputs");
-    assert.equal(servers(procs, 4001)[0].options.env.PATH, process.env.PATH, "the rest of the environment still goes through");
   });
 });
 

@@ -100,6 +100,7 @@ export function safeNext(value) {
  * @param {string} options.username
  * @param {string} options.password
  * @param {string} [options.secret]  Signs the session cookie; random per process when unset.
+ * @param {boolean} [options.secureCookie]  HTTPS is in front: every cookie is marked `Secure` (`SUPER_APP_SECURE_COOKIE=1`).
  * @param {() => number} [options.now]  The clock, in ms. Tests pass their own.
  * @param {number} [options.globalFailuresPerMinute]  Default {@link GLOBAL_FAILURES_PER_MINUTE}.
  * @param {number} [options.maxTracked]  Default {@link MAX_TRACKED}.
@@ -108,6 +109,7 @@ export function createAuth({
   username,
   password,
   secret = randomBytes(32).toString("hex"),
+  secureCookie = false,
   now: clock = Date.now,
   globalFailuresPerMinute = GLOBAL_FAILURES_PER_MINUTE,
   maxTracked = MAX_TRACKED,
@@ -167,7 +169,7 @@ export function createAuth({
   };
 
   const secure = (req) =>
-    process.env.SUPER_APP_SECURE_COOKIE === "1" || String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() === "https";
+    secureCookie || String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() === "https";
 
   const cookie = (req, value, maxAge) =>
     `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure(req) ? "; Secure" : ""}`;

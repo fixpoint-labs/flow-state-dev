@@ -5,7 +5,9 @@
  *     node apps/super-app/run.mjs dev     # root `pnpm dev`: Kitchen Sink on `next dev`, the labs' pages rebuilt first
  *     node apps/super-app/run.mjs serve   # root `pnpm serve`: what `pnpm build` built
  *
- * Settings, from the environment:
+ * Settings, from the environment, then the repo's root `.env.local` for any
+ * `SUPER_APP_*` key the environment leaves unset (`settingsFromFile`). Only
+ * those keys are read from the file, and none is written to `process.env`:
  *
  * - `PORT` (default 80 for `serve`, 8080 for `dev`) and `HOST` (default
  *   `0.0.0.0` for `serve`, `127.0.0.1` for `dev`): where the proxy listens.
@@ -37,6 +39,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { connect } from "node:net";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO } from "./apps.mjs";
 import { createAuth } from "./auth.mjs";
@@ -44,7 +47,7 @@ import { createLifecycle } from "./lifecycle.mjs";
 import { createProxy } from "./proxy.mjs";
 import { rebuildOnChange } from "./rebuild.mjs";
 import { reclaimPort } from "./reclaim.mjs";
-import { resolveSettings } from "./settings.mjs";
+import { resolveSettings, settingsFromFile } from "./settings.mjs";
 import { ensureTeammatesWorkdir } from "./workdir.mjs";
 import { installWorkspace } from "./workspace.mjs";
 
@@ -54,7 +57,7 @@ if (mode !== "dev" && mode !== "serve") {
   process.exit(2);
 }
 
-const settings = resolveSettings(mode, process.env);
+const settings = resolveSettings(mode, { ...settingsFromFile(join(REPO, ".env.local")), ...process.env });
 if (settings.error !== undefined) {
   process.stderr.write(`${settings.error}\n`);
   process.exit(settings.exitCode);
@@ -63,7 +66,11 @@ const { port, host, apps } = settings;
 const auth =
   settings.credentials === undefined
     ? undefined
-    : createAuth({ ...settings.credentials, ...(settings.secret === undefined ? {} : { secret: settings.secret }) });
+    : createAuth({
+        ...settings.credentials,
+        ...(settings.secret === undefined ? {} : { secret: settings.secret }),
+        secureCookie: settings.secureCookie,
+      });
 
 /** Where the proxy is reached, as its banner and the links it prints name it. */
 const origin = `http://${host === "0.0.0.0" ? "localhost" : host}${port === 80 ? "" : `:${port}`}`;
