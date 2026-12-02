@@ -60,7 +60,7 @@ import { createCaptureAndPlan } from "./blocks/capture-and-plan";
 import { resolveGoalSynthesisStep } from "../shared/planning-entry";
 import { pickTaskCapOverrides } from "../shared/task-caps";
 import { createEvaluateProgress } from "./blocks/evaluate-progress";
-import { createSynthesize, normalizeOutputStatus, planOutputSchema } from "./blocks/synthesize";
+import { createSynthesize, planOutputSchema } from "./blocks/synthesize";
 
 // ---------------------------------------------------------------------------
 // Re-exports (schemas + block factories)
