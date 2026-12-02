@@ -24,7 +24,7 @@ import type {
   ScheduleConfig,
   ScheduleResolutionContext
 } from "@flow-state-dev/core/types";
-import type { ScheduleCollectionState } from "./defineScheduleCollection";
+import { collectionPrefix, type ScheduleCollectionState } from "./defineScheduleCollection";
 
 /**
  * Shape persisted under each schedule resource. The single source of
@@ -184,9 +184,4 @@ export function createResourceCollectionScheduleResolver(
 
     return config;
   };
-}
-
-function collectionPrefix(pattern: string): string {
-  const idx = pattern.search(/[*[]/);
-  return idx === -1 ? pattern : pattern.slice(0, idx);
 }

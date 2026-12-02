@@ -74,7 +74,7 @@ export function memorySystemJanitor(
     execute: async (_input, ctx) => {
       const wmRef = ctx.resources.workingMemory
       const janRef = ctx.resources.janitor
-      const currentTurn = wmRef.state.currentTurn ?? 0
+      const currentTurn = wmRef.state.currentTurn
       const semRef = ctx.resources.semanticMemory
       const epRef = ctx.resources.episodicMemory
 
@@ -136,7 +136,7 @@ export function memorySystemJanitor(
         ...s,
         lastRunTurn: currentTurn,
         lastRunAt: new Date(now).toISOString(),
-        totalRuns: (s.totalRuns ?? 0) + 1,
+        totalRuns: s.totalRuns + 1,
         lastCulledFactIds: culledFactIds,
         lastCulledEpisodeIds: culledEpisodeIds,
         lastMarkedStaleEpisodeIds: markedStaleEpisodeIds,

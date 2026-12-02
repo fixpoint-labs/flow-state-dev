@@ -224,37 +224,25 @@ export async function reassertSchedules(options: ReassertSchedulesOptions): Prom
 }
 
 /**
- * Strip the collection's literal prefix (everything before `*`) from a
+ * A collection pattern's literal prefix: everything before its first `*` or
+ * `[param]`. The index row's key (written here) and the resolver's storage key
+ * (rebuilt from it) both derive from this, so they always agree.
+ */
+export function collectionPrefix(pattern: string): string {
+  const idx = pattern.search(/[*[]/);
+  return idx === -1 ? pattern : pattern.slice(0, idx);
+}
+
+/**
+ * Strip the collection's literal prefix ({@link collectionPrefix}) from a
  * full storage key, yielding the collection-relative key the
  * `ScheduleIndex` row carries.
  */
 function stripPrefix(storageKey: string, pattern: string): string {
-  const star = pattern.indexOf("*");
-  if (star <= 0) return storageKey;
-  const prefix = pattern.slice(0, star);
+  const prefix = collectionPrefix(pattern);
   return storageKey.startsWith(prefix) ? storageKey.slice(prefix.length) : storageKey;
 }
 
-/**
- * Compute a `ScheduleIndexEntry` from a freshly persisted schedule state.
- * Returns `null` and logs a warning if the cron expression fails to
- * parse — the write succeeds (the resource is durable), but no index
- * row is mirrored, so a broken row never fires.
- */
-/**
- * Whether the row's stored organization is the one the writing execution was
- * admitted under.
- *
- * The hook observes a write rather than transforming it, so the binding is
- * enforced by refusing to index a row that disagrees — an unindexed schedule
- * never fires. That is the same outcome as rejecting the write for FIRING
- * only: the durable row is still overwritten by the disagreeing execution,
- * because a post-write observer has nothing left to reject.
- *
- * The check is a bare equality, and a legacy row with no organization at all
- * falls out of it rather than being named: `undefined` is never an execution's
- * org, so such a row is refused by construction and needs no clause of its own.
- */
 // BR-19.
 /**
  * The organization to index this row under, or `null` to refuse it.
@@ -285,7 +273,7 @@ function indexOrgFor(
   userId: string,
   key: string
 ): string | null {
-  if (state.orgId === undefined || state.orgId === null) return executionOrgId;
+  if (state.orgId === undefined) return executionOrgId;
   if (state.orgId === executionOrgId) return executionOrgId;
   // eslint-disable-next-line no-console
   console.warn(
@@ -297,6 +285,12 @@ function indexOrgFor(
   return null;
 }
 
+/**
+ * Compute a `ScheduleIndexEntry` from a freshly persisted schedule state.
+ * Returns `null` and logs a warning if the cron expression fails to
+ * parse — the write succeeds (the resource is durable), but no index
+ * row is mirrored, so a broken row never fires.
+ */
 function rowFromState(
   cell: string,
   userId: string,
