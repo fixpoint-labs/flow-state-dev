@@ -19,9 +19,9 @@
  * without following a link, and no longer than {@link REPLY_MAX_BYTES};
  * anything else is refused, and its target is never read.
  */
-import { constants } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
+import { readRegularFileBounded } from "@flow-state-dev/workspace/internal";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 
 /** The folder, relative to the checkout, a run's reply folders live in. */
@@ -91,40 +91,25 @@ export async function readReplyDrafts(workspacePath: string, attempt: number, ru
     }
     const path = join(folder, file);
     try {
-      if (!(await lstat(path)).isFile()) {
-        refused.push({ file, reason: "it is a link or not a regular file, so it was not read" });
-        continue;
-      }
       // The folder itself may be a link: the file's real path must stay under `.fsdev/`.
       if (!under(root, await realpath(path))) {
         refused.push({ file, reason: "it is reached through a link out of the checkout's .fsdev folder, so it was not read" });
         continue;
       }
       // Opened without following a link: one swapped in since the check is refused by the open itself.
-      const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-      let text: string;
-      try {
-        if (!(await handle.stat()).isFile()) {
-          refused.push({ file, reason: "it is not a regular file, so it was not read" });
-          continue;
-        }
-        const buffer = Buffer.alloc(REPLY_MAX_BYTES + 1);
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-        if (bytesRead > REPLY_MAX_BYTES) {
-          refused.push({ file, reason: `it is longer than ${REPLY_MAX_BYTES / 1024} KB` });
-          continue;
-        }
-        text = buffer.subarray(0, bytesRead).toString("utf8");
-      } finally {
-        await handle.close();
+      const read = await readRegularFileBounded(path, { maxBytes: REPLY_MAX_BYTES });
+      if (typeof read === "string") {
+        refused.push({ file, reason: read === "too-large" ? `it is longer than ${REPLY_MAX_BYTES / 1024} KB` : "it is a link or not a regular file, so it was not read" });
+        continue;
       }
+      const text = read.toString("utf8");
       const newline = text.indexOf("\n");
       const link = (newline === -1 ? text : text.slice(0, newline)).trim();
       const body = newline === -1 ? "" : text.slice(newline + 1).replace(/^\s*\n/, "").trimEnd();
       drafts.push({ file, link, body });
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
-      refused.push({ file, reason: code === "ELOOP" ? "it is a link, so it was not read" : `it could not be read (${code ?? String(err)})` });
+      refused.push({ file, reason: `it could not be read (${code ?? String(err)})` });
     }
   }
   return { drafts, refused };
