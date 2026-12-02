@@ -10,7 +10,7 @@
 | **asks what a delegate takes** (a model reading `listDelegates`) | Sees only `takes: "tasks"`, so it guesses the input | Sees the delegate's input as a JSON Schema: the fields it may write, with the server's own fields left out |
 | **sends a field only the server may write** (a prompt-injected filer) | The value is stored and may be read | The value is dropped. The flow's filler writes the field. `updateTask` keeps the stored value |
 | **builds a worker flow** | Every reader parses `input` on its own, late. "Needs a project" is a separate hire option, `needsProject` | One declaration on the flow's `work` entry: the schema, the server-owned fields and their filler, an optional check, and the project requirement. The worker block is handed the parsed input |
-| **has a task in flight when a flow changes its declared input** | n/a | The flow reads the old shape it declares (`stored`) and the task runs. A row that neither fits nor maps fails its next claim by name, and never runs on partial input |
+| **has a task in flight when a flow changes its declared input** | n/a | The flow reads the old shape it declares (`stored`) and the task runs. A row that neither fits nor maps fails its next claim by name, and never runs on partial input (superseded by FIX-3071, see [D1](DECISIONS.md#d1)) |
 | **files for a delegate whose flow declares nothing** (an agent worker) | An open record | The same open record, byte for byte |
 | **moves a task onto another flow** (assigns an unassigned task, or reassigns it to a worker on another flow) | The input moves unchecked | The move is checked as a filing for the new flow, filler included ([D2](DECISIONS.md#d2)) |
 
@@ -49,7 +49,7 @@ The check reads the stored row and what the worker block was handed, never the t
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workforce/a-task-fits-its-flow/` · a real model for the **Discover** leg, scripted for the rest · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | **Discover:** in 5 runs, a model that has only `listDelegates` files a task for a flow declaring `{ ticket: /^ENG-\d+$/, kind: "fix" \| "probe" }`, and the first filing is accepted in at least 4. **Refuse:** a misfit is refused with `input_refused`, naming the path, and no row is written, on every write path: `createTask`, `createTasks`, a routed filing, a `session: "new"` step, `updateTask`, `setAssignee`, and the same mutators (`createTask`, `createTasks`, `patchSettings`, `setAssignee`) on the raw handles `filingConversationBoard()` and `conversationLedgers()` hand out. **Own:** a filer's server-owned value is replaced by the filler's on filing, and kept from the stored row (read through `stored`) on `updateTask`; a `check` that returns a different `requestedBy`, or mutates a nested server-owned value in place, is refused with `input_refused` and nothing is written. **Stamp:** a row whose declaration changed between filing and claim, and a row whose worker moved to another flow, have their server-owned values dropped and filled again at claim, before the parse; the stored values are not run. An unstamped coding row whose conversation pick changed after filing runs on the worker's `harness:`, else the kit's `defaultHarness`, never the new pick. **Race:** two edits of one row at once (one changing `input`, one moving the assignee to another flow) end with one checked result: the loser re-runs the whole check on the new revision, or is refused `input_conflict` after three conflicts; no row holds input checked against a revision it didn't have. **Round trip:** a `check` that returns a `Date` in a `z.unknown()` field is refused at the write, by name. **Move:** assigning an unassigned row, and reassigning to a worker on another declared flow, run the filler and the parse. **Claim:** a stored row that no longer fits fails its attempt, naming the field, and the block never runs; a row the flow's `stored` maps runs on the mapped input. **Open:** a flow with no declaration stores and hands over any object unchanged. **Project:** a declaration with `project: "required"` refuses as `no_project` does today |
+| **Signal** | **Discover:** in 5 runs, a model that has only `listDelegates` files a task for a flow declaring `{ ticket: /^ENG-\d+$/, kind: "fix" \| "probe" }`, and the first filing is accepted in at least 4. **Refuse:** a misfit is refused with `input_refused`, naming the path, and no row is written, on every write path: `createTask`, `createTasks`, a routed filing, a `session: "new"` step, `updateTask`, `setAssignee`, and the same mutators (`createTask`, `createTasks`, `patchSettings`, `setAssignee`) on the raw handles `filingConversationBoard()` and `conversationLedgers()` hand out. **Own:** a filer's server-owned value is replaced by the filler's on filing, and kept from the stored row (read through `stored` (superseded by FIX-3071, see [D1](DECISIONS.md#d1))) on `updateTask`; a `check` that returns a different `requestedBy`, or mutates a nested server-owned value in place, is refused with `input_refused` and nothing is written. **Stamp:** a row whose declaration changed between filing and claim, and a row whose worker moved to another flow, have their server-owned values dropped and filled again at claim, before the parse; the stored values are not run. An unstamped coding row whose conversation pick changed after filing runs on the worker's `harness:`, else the kit's `defaultHarness`, never the new pick. **Race:** two edits of one row at once (one changing `input`, one moving the assignee to another flow) end with one checked result: the loser re-runs the whole check on the new revision, or is refused `input_conflict` after three conflicts; no row holds input checked against a revision it didn't have. **Round trip:** a `check` that returns a `Date` in a `z.unknown()` field is refused at the write, by name. **Move:** assigning an unassigned row, and reassigning to a worker on another declared flow, run the filler and the parse. **Claim:** a stored row that no longer fits fails its attempt, naming the field, and the block never runs; a row the flow's `stored` maps runs on the mapped input (superseded by FIX-3071, see [D1](DECISIONS.md#d1)). **Open:** a flow with no declaration stores and hands over any object unchanged. **Project:** a declaration with `project: "required"` refuses as `no_project` does today |
 | **Input** | A scripted `triage` flow (below), an agent flow with no declaration, a conversation with one and with two delegates. Between filing and claim, one run changes the `triage` declaration (a new server-owned field) and one moves the worker to another declared flow. Two edits raced on one row. A different shape or field name must pass too |
 | **Anti-game** | Read the stored row and the input the worker block received. Never the tool's reply, and never a stubbed board |
 | **Control that must fail** | `GOAL_CONTROL=hide-shape` fails **Discover** (at most 1 of 5); `filing-only` (only `createTask` checks) and `raw-handle-bypass` (the raw handles write unchecked) fail **Refuse**; `trust-filer`, `check-rewrites-owned` (the scripted `check` overwrites `requestedBy`, and the board stores it) and `shallow-baseline` (the baseline is a shallow copy, and `check` mutates a nested server-owned value in place) fail **Own**; `trust-stale-declaration` and `trust-stale-flow` (the claim trusts the stored server-owned values) and `claim-reads-pick` (the claim-time re-fill reads the conversation's current pick) fail **Stamp**; `no-cas` (the write ignores the revision) fails **Race**; `build-time-only` (no runtime round trip) fails **Round trip**; `move-unchecked` fails **Move**; `trust-stored` fails **Claim**. Today's `main` fails every signal but **Open** and **Project**. The PR shows each FAIL before the PASS |
@@ -271,7 +271,7 @@ The coder flow fills these hooks with FIX-2878's rules, which this issue does no
 inputSchema: taskInputSchema(codingTaskInputSchema, {
   serverOwned: CODING_SERVER_OWNED, // FIX-2878's: harness, model, plan, their marker, doneWhen, workspace
   refuse: refuseLegacyMarker, // FIX-2878: a sent harnessFeature → legacy_marker
-  stored: readLegacy,         // FIX-2878: a stored harnessFeature → mode and issue
+  stored: readLegacy,         // FIX-2878: a stored harnessFeature → mode and issue (superseded by FIX-3071, see D1)
   fill: fillRunSettings,      // FIX-2878 and FIX-2879: the run settings, by ER-10's order
   check: checkMode,           // FIX-2878: default mode, registered set, requires, lock
   project: options.project === true ? "required" : "optional",
@@ -283,7 +283,7 @@ inputSchema: taskInputSchema(codingTaskInputSchema, {
 `updateTask` replaces `input` whole. It never calls the filler on a row the board filled for
 the assignee's current flow and declaration: a server-owned field keeps its stored value,
 whatever the filer sent. On a declared flow the order is: read the row at revision N, through
-`stored` · if its `filledFor` stamp matches, take the server-owned values from that read, else
+`stored` (superseded by FIX-3071, see [D1](DECISIONS.md#d1)) · if its `filledFor` stamp matches, take the server-owned values from that read, else
 treat the edit as a filing · `refuse` · drop · keep (or fill) · parse · `check` · re-pin · JSON
 round trip · write if the row is still at N.
 
@@ -349,7 +349,7 @@ an unassigned row, or reassigning to a worker on another flow, is a filing for t
 
 ### The claim checks again
 
-The work entry reads the stored row through the flow's `stored`, parses it, and hands the worker
+The work entry reads the stored row through the flow's `stored` (superseded by FIX-3071, see [D1](DECISIONS.md#d1)), parses it, and hands the worker
 block the parsed input. A row that no longer fits (the flow added a required field after
 filing) fails its attempt and never runs:
 
@@ -358,7 +358,7 @@ input_refused: this task's input no longer fits what flow "triage" takes: at "ar
 required. Nothing ran.
 ```
 
-A row stored in a shape the flow still reads runs on the mapped input (BP-030, [D1](DECISIONS.md#d1)):
+A row stored in a shape the flow still reads runs on the mapped input (BP-030, [D1](DECISIONS.md#d1); superseded by FIX-3071):
 
 ```ts
 stored: (raw) => ("ticketId" in raw ? { ...omit(raw, "ticketId"), ticket: raw.ticketId } : raw),
@@ -503,6 +503,7 @@ and the late parses. If wrong: two ways to say what a task takes.
 
 1. **[D1](DECISIONS.md#d1) · A task stored before its flow's shape changed still runs, through
    the flow's `stored` read; only a row that neither fits nor maps fails its next claim by name.**
+   Superseded by FIX-3071: see [D1](DECISIONS.md#d1).
    If wrong: every flow that changes its input carries a reader of its old shape.
 2. **[D2](DECISIONS.md#d2) · Moving a task onto a declared flow is a filing for that flow,
    filler included; an edit within a flow keeps the stored server-owned values.** If wrong: a

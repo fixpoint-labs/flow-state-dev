@@ -682,7 +682,7 @@ mechanisms:
     doc: packages/workforce/README.md
 
   - id: task-input-schema
-    job: What a worker flow's tasks take, declared on its `work` entry (`taskInputSchema(schema, { serverOwned, fill, refuse, check, stored, project })`). Every write that files a task for one of its workers, or moves one onto it, is checked against it before anything is written, server-owned fields dropped and filled by the flow; the claim parses the stored task again; `listDelegates` shows it as `inputSchema`, JSON Schema. A flow that declares none takes any object.
+    job: What a worker flow's tasks take, declared on its `work` entry (`taskInputSchema(schema, { serverOwned, fill, refuse, check, project })`). Every write that files a task for one of its workers, or moves one onto it, is checked against it before anything is written, server-owned fields dropped and filled by the flow; the claim parses the stored task again; `listDelegates` shows it as `inputSchema`, JSON Schema. A flow that declares none takes any object.
     package: "@flow-state-dev/workforce"
     anchor: taskInputSchema
     file: packages/workforce/src/task-input/declaration.ts
