@@ -454,7 +454,7 @@ holds a skill it can load is shown the list of those skills, the loader, and one
 to load a fitting skill before it answers, with no setting. "Cheap" still holds for a worker that
 holds no skill: it gets no loader, no list and no line, so it pays nothing. `skills.activateTool`
 has no default: unset follows `defaults.skillsIndex`; a value the worker set always wins, so a
-config written as `activateTool: false` keeps it off (BP-030). The classifier tier stays off.
+config written as `activateTool: false` keeps it off. The classifier tier stays off.
 
 ### The skills entry point is pinned: `createSkillsLibrary` + per-generator binding
 

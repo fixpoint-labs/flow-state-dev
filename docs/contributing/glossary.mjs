@@ -855,7 +855,7 @@ export const ENTRIES = [
     decision: "Owner, 2026-11-17 (FIX-2755): the labs ship as app starters; the module is `src/app/` and its hook `useApp`, not `data`",
     // A starter's own names say app, not lab. The folder is still `labs/`, beside apps there that are
     // not starters, and the word "lab" in prose moves with it. Persisted names (the `lab-pins` and
-    // `lab-dismissals` refs, the `lab-context` flow) are wire names, not identifiers, and stay (BP-030).
+    // `lab-dismissals` refs, the `lab-context` flow) are wire names, not identifiers, and stay.
     retires: [
       {
         id: "starter-lab-names",
@@ -1061,7 +1061,7 @@ const EXEMPTIONS = [
     path: /^labs\/teammates\/(?:src|test)\/|^labs\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
     line: /\bteammates\.chief-of-staff\b|^\(file path\)$/,
     rules: ["shift-coordinator-names"],
-    why: "FIX-2354: the Teammates lab's Chief of Staff keeps its stored worker id `teammates.chief-of-staff` (its folder and roster key): stored worker id — renaming strands persisted conversations (BP-030)",
+    why: "FIX-2354: the Teammates lab's Chief of Staff keeps its stored worker id `teammates.chief-of-staff` (its folder and roster key): stored worker id — renaming strands persisted conversations",
   },
   {
     path: /^labs\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
