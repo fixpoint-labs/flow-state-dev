@@ -36,7 +36,7 @@ export async function startTeammates(
   workdir = join(dir, "workdir"),
   app = "@flow-state-dev/teammates",
   port = 46_000 + randomInt(0, 9_000)
-): Promise<Lab> {
+): Promise<TeammatesLab> {
   if (!existsSync(workdir)) {
     mkdirSync(workdir, { recursive: true });
     execFileSync("git", ["init", "-q", workdir]);
@@ -74,7 +74,7 @@ export async function startTeammates(
 }
 
 /** A started lab: its process, its address, and the operator credential its start printed. */
-export interface Lab {
+export interface TeammatesLab {
   child: ChildProcess;
   origin: string;
   /** The operator credential, as the banner's link carries it after the `#`; `""` when the host declares none. */
@@ -97,8 +97,8 @@ export async function sendCredential(page: Page, credential: () => string): Prom
   await page.route(/\/api\/flows\//, (route) => route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${credential()}` } }));
 }
 
-/** {@link Lab} for a started server. */
-export function lab(child: ChildProcess, origin: string, credential: string): Lab {
+/** {@link TeammatesLab} for a started server. */
+export function lab(child: ChildProcess, origin: string, credential: string): TeammatesLab {
   return { child, origin, credential, link: `${origin}/#${OPERATOR_CREDENTIAL_FRAGMENT}=${credential}`, fetcher: withBearer(fetch, credential) };
 }
 

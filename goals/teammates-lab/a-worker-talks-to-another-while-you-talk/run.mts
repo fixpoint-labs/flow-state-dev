@@ -58,7 +58,7 @@ import {
   type Tell,
 } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { credentialIn, lab as labOf, type Lab } from "../lab.mts";
+import { credentialIn, lab as labOf, type TeammatesLab } from "../lab.mts";
 
 interface Fixture {
   port: number;
@@ -198,7 +198,7 @@ function diskOf(checkout: string) {
 }
 
 /** Start the lab's server, refusing a port something already answers on. */
-async function startLab(env: Record<string, string>, log: string): Promise<Lab> {
+async function startLab(env: Record<string, string>, log: string): Promise<TeammatesLab> {
   const origin = `http://127.0.0.1:${fixture.port}`;
   await refuseIfAnswering(origin);
   const out: string[] = [];
