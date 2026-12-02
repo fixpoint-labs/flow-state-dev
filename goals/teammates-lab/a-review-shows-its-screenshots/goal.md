@@ -26,7 +26,7 @@
 
 **Controls:** on the same command. Each reddens only its own assertion:
 
-- `GOAL_CONTROL=before-at-head`: the before shot is taken in the run's own checkout. *pair* must FAIL (the screen reads unchanged, so its two pictures are the same).
+- `GOAL_CONTROL=before-at-head`: the before shot is taken in the run's own checkout. *pair* and *edit* must FAIL (the screen reads unchanged, so its two pictures are the same, green on both sides).
 - `GOAL_CONTROL=swapped`: the base's shots are kept as the after and the head's as the before. *edit* must FAIL alone.
 - `GOAL_CONTROL=every-run`: the path filter is gone. *quiet* must FAIL alone.
 - `GOAL_CONTROL=off`: no capture, as main was before this change. *pair*, *all* and *evidence* must FAIL.
@@ -39,3 +39,5 @@
 | 2026-12-01 | same | same | control `swapped`: *edit* FAIL alone, as required | "the button reads [0,170,0] before and [221,0,0] after" |
 | 2026-12-01 | same | same | control `every-run`: *quiet* FAIL alone, as required | the command ran at the head and the base, and the review showed 3 pairs |
 | 2026-12-01 | same | same | control `off`: *pair*, *all*, *evidence* FAIL as required | the card drew nothing and read no blobs; no "No screenshots" line |
+| 2026-12-02 | cd2567fc + FIX-3075 | scripted harness | PASS (1 of 1) | graded on Open review after the feed's review became one line: *ui* `page` before [221,0,0] after [0,170,0]; Open review page, still; 4 blob reads; command ran 2×. *quiet* 0×, 0 pairs. *evidence*: Open review reads "No screenshots: `node fail.mjs` exited 1 at the head" |
+| 2026-12-02 | same | same | control `before-at-head`: *pair* and *edit* FAIL as required | "Open review's before and after of \"page\" are the same picture"; button [0,170,0] both sides |
