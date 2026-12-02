@@ -568,6 +568,24 @@ describe("a merge never runs a program the run could have planted in the shared 
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("lands past a planted filter marked required, whose program it switched off", async () => {
+    const marker = join(tempDir("land-marker"), "ran");
+    const h = host();
+    const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
+    git(place.cwd, "config", "filter.evil.smudge", planted(marker, "cat"));
+    git(place.cwd, "config", "filter.evil.required", "true");
+    writeFileSync(join(place.cwd, ".gitattributes"), "*.txt filter=evil\n");
+    writeFileSync(join(place.cwd, "change.txt"), "the run's change\n");
+    git(place.cwd, "-c", "filter.evil.clean=cat", "add", ".gitattributes", "change.txt");
+    git(place.cwd, "-c", "filter.evil.clean=cat", "commit", "-q", "-m", "The run's change");
+
+    const landed = await h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "merge" });
+
+    expect(landed).toMatchObject({ kind: "merge", branch: "main" });
+    expect(readFileSync(join(repo, "change.txt"), "utf8")).toBe("the run's change\n");
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it("runs no planted filter whose name holds an =, which a -c key=value would split", async () => {
     const marker = join(tempDir("land-marker"), "ran");
     const h = host();
