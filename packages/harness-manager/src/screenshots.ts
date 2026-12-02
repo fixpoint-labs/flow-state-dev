@@ -27,7 +27,7 @@ import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
 import { isolatedArchive } from "@flow-state-dev/workspace/internal";
-import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
+import type { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CompletionRunContext } from "./manager";
