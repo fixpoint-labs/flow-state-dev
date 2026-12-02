@@ -134,18 +134,18 @@ function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => voi
             {title}
           </span>
         </span>
-        <span className="flex min-h-4 min-w-0 items-center gap-1.5 truncate font-mono text-xs text-text-3">
-          {review === undefined && !historyRead(stops) ? (
-            <span data-review-loading role="status" aria-label="Loading the review" className="h-3 w-40 animate-pulse rounded bg-muted" />
-          ) : (
-            meta.map((part, i) => (
+        {review === undefined && !historyRead(stops) ? (
+          <span data-review-loading role="status" aria-label="Loading the review" className="h-3 w-40 animate-pulse rounded bg-muted" />
+        ) : meta.length === 0 ? null : (
+          <span className="flex min-w-0 items-center gap-1.5 truncate font-mono text-xs text-text-3">
+            {meta.map((part, i) => (
               <Fragment key={part.key}>
                 {i === 0 ? null : <span aria-hidden>·</span>}
                 {part}
               </Fragment>
-            ))
-          )}
-        </span>
+            ))}
+          </span>
+        )}
       </span>
       {pr === null ? null : (
         <a href={pr.url} target="_blank" rel="noreferrer" className={cn(BUTTON, "inline-flex shrink-0 items-center gap-0.5 leading-8")}>

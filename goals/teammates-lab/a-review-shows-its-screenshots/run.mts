@@ -1,7 +1,7 @@
 /**
- * Goal check: a coding run that changed a screen shows that screen before and after on its Teammates
- * review card and in Open review, taken by the project's own screenshot command, not by the agent
- * (FIX-3045). What this run proves is `goal.md` beside it.
+ * Goal check: a coding run that changed a screen shows that screen before and after in its Teammates
+ * review's Open review, taken by the project's own screenshot command, not by the agent (FIX-3045;
+ * the feed's review line draws no pictures since FIX-3075). What this run proves is `goal.md` beside it.
  *
  * Model-free: `fsdev dev --app @flow-state-dev/teammates` on a fresh store, every coding run on
  * harness-manager's scripted coder (`GOAL_HARNESS=stub`, which commits `SCRIPTED-RUN.md`). The working
@@ -114,9 +114,8 @@ function fixtureRepo(dir: string, log: string): string {
   return workdir;
 }
 
-/** What one leg's lab showed: the card's and Open review's images, decoded in the page, and the review's data. */
+/** What one leg's lab showed: Open review's images, decoded in the page, and the review's data. */
 interface Seen {
-  card: Shown;
   open: Shown;
   /** Responses from the blob read route the page received, by status. */
   blobs: number[];
@@ -172,7 +171,7 @@ async function shown(root: Locator): Promise<Shown> {
   });
 }
 
-/** One lab with `screenshots` set as given: file the task, wait for its review, and read the card and Open review in the browser. */
+/** One lab with `screenshots` set as given: file the task, wait for its review, and open its review from the feed in the browser. */
 async function leg(name: string, browser: Browser, setting: { command: string; paths: string }): Promise<Seen> {
   const dir = goalTmpDir(`a-review-shows-its-screenshots-${name}${CONTROL === "" ? "" : `-${CONTROL}`}`);
   const log = join(dir, "shots.log");
@@ -222,14 +221,12 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     await page.goto(lab.origin);
     await page.locator(`nav[aria-label="Workers"] button[data-worker="${fixture.filer.name}"]`).click();
     const card = page.locator('section[aria-label="Asks you"][data-waiting="open"]').first();
-    await card.locator("[data-review-receipt]").waitFor();
-    const onCard = await shown(card);
     await card.getByRole("button", { name: "Open review" }).click();
     const body = page.locator('[role="dialog"] [data-review-body]').first();
     await body.waitFor();
     const inOpen = await shown(body);
     if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
-    return { card: onCard, open: inOpen, blobs, review, ranIn: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
+    return { open: inOpen, blobs, review, ranIn: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
   } finally {
     await page?.context().close().catch(() => undefined);
     stopProcessGroup(lab.child);
@@ -249,12 +246,12 @@ await runGoal(async (failures, tell) => {
     // ── pair, edit, all: a run whose edit touches a screenshot path.
     const ui = await leg("ui", browser, { command: "node shoot.mjs", paths: "SCRIPTED-RUN.md,page/**" });
     tell.over("ui · where the command ran", ui.ranIn);
-    const [first] = ui.card.pairs;
-    // pair: the card draws two images that loaded from the read route, decoded, and differ.
-    if (ui.card.pairs.length !== 1 || first?.before == null || first.after == null) {
-      failures.push(`pair: the card draws ${JSON.stringify(ui.card.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not one pair whose two images loaded (problem: ${ui.card.problem})`);
+    const first = ui.open.pairs.find((p) => p.name === "page");
+    // pair: Open review draws the changed page as two images that loaded from the read route, decoded, and differ.
+    if (first?.before == null || first.after == null) {
+      failures.push(`pair: Open review draws ${JSON.stringify(ui.open.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not a page pair whose two images loaded (problem: ${ui.open.problem})`);
     } else if (first.before.digest === first.after.digest) {
-      failures.push(`pair: the card's before and after of "${first.name}" are the same picture`);
+      failures.push(`pair: Open review's before and after of "${first.name}" are the same picture`);
     }
     if (ui.blobs.filter((status) => status === 200).length < 2) failures.push(`pair: the page read ${ui.blobs.length} images from the blob route (${JSON.stringify(ui.blobs)}), not two`);
     // edit: the button is the before colour in one and the after colour in the other.
@@ -268,23 +265,23 @@ await runGoal(async (failures, tell) => {
     if (JSON.stringify(named) !== JSON.stringify(["page", "still"]) || ui.open.pairs.some((p) => p.before === null || p.after === null)) {
       failures.push(`all: Open review draws ${JSON.stringify(ui.open.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not page and still, each loaded`);
     }
-    notes.push(`ui: card ${first?.name} before ${JSON.stringify(first?.before?.centre)} after ${JSON.stringify(first?.after?.centre)}; open review ${named.join(", ")}; ${ui.blobs.length} blob reads; command ran ${ui.ranIn.length}×`);
+    notes.push(`ui: ${first?.name} before ${JSON.stringify(first?.before?.centre)} after ${JSON.stringify(first?.after?.centre)}; open review ${named.join(", ")}; ${ui.blobs.length} blob reads; command ran ${ui.ranIn.length}×`);
 
     // ── quiet: a run whose edit touches no screenshot path: no command, no images, no line.
     const quiet = await leg("quiet", browser, { command: "node shoot.mjs", paths: "page/**" });
     if (quiet.ranIn.length > 0) failures.push(`quiet: the command ran in ${JSON.stringify(quiet.ranIn)} for a run that touched no screenshot path`);
-    if (quiet.card.pairs.length > 0 || quiet.open.pairs.length > 0 || quiet.card.problem !== null || quiet.open.problem !== null) {
-      failures.push(`quiet: the review shows ${quiet.card.pairs.length + quiet.open.pairs.length} pairs and the line ${JSON.stringify(quiet.card.problem ?? quiet.open.problem)}`);
+    if (quiet.open.pairs.length > 0 || quiet.open.problem !== null) {
+      failures.push(`quiet: the review shows ${quiet.open.pairs.length} pairs and the line ${JSON.stringify(quiet.open.problem)}`);
     }
     if (quiet.review?.screenshots != null) failures.push(`quiet: the review's data carries screenshots ${JSON.stringify(quiet.review.screenshots)}`);
-    notes.push(`quiet: command ran ${quiet.ranIn.length}×, ${quiet.card.pairs.length} pairs`);
+    notes.push(`quiet: command ran ${quiet.ranIn.length}×, ${quiet.open.pairs.length} pairs`);
 
     // ── evidence: a command that exits 1 leaves the review waiting, with the "No screenshots" line.
     const evidence = await leg("evidence", browser, { command: "node fail.mjs", paths: "SCRIPTED-RUN.md" });
-    if (evidence.card.problem === null || !evidence.card.problem.startsWith("No screenshots:") || evidence.open.problem === null) {
-      failures.push(`evidence: the card reads ${JSON.stringify(evidence.card.problem)} and Open review ${JSON.stringify(evidence.open.problem)}, not a "No screenshots" line`);
+    if (evidence.open.problem === null || !evidence.open.problem.startsWith("No screenshots:")) {
+      failures.push(`evidence: Open review reads ${JSON.stringify(evidence.open.problem)}, not a "No screenshots" line`);
     }
-    notes.push(`evidence: review waiting, card says ${JSON.stringify(evidence.card.problem)}`);
+    notes.push(`evidence: review waiting, Open review says ${JSON.stringify(evidence.open.problem)}`);
   } finally {
     await browser.close().catch(() => undefined);
   }

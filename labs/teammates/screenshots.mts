@@ -86,7 +86,8 @@ try {
 
   await sidebar.locator(`button[data-worker="${FILER.name}"]`).click();
   const card = page.locator('section[aria-label="Asks you"][data-waiting="open"]').first();
-  await card.locator("[data-review-receipt]").waitFor();
+  await card.getByRole("button", { name: "Open review" }).waitFor();
+  await card.locator("[data-review-loading]").waitFor({ state: "detached" });
   await page.screenshot({ ...shot, path: join(OUT, "conversation.png") });
   await card.screenshot({ ...shot, path: join(OUT, "review-card.png") });
 
