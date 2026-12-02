@@ -85,7 +85,7 @@ import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-
 import { taskEndingReadsStateSchema, withTaskEndingReads } from "./conversation-board/task-ending-read";
 import { workerTaskEntry } from "./conversation-board/task-entry";
 import { defineSessionBoard, type SessionBoard } from "./conversation-board/session-board";
-import { REPLY_CONCURRENCY } from "./conversation-board/task-settled";
+import { AFTER_REPLY_CONCURRENCY, REPLY_CONCURRENCY } from "./conversation-board/task-settled";
 import { finishedTasksAnswerAgain } from "./conversation-board/take-finished";
 import { workstreamOpenedEntry } from "./projects/workstream-lead";
 import { WORKSTREAM_OPENED_ENTRY } from "./projects/workstream-ref";
@@ -1505,10 +1505,11 @@ function defineAgentFlowAround(
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
-      // The app's session fields, when it declares any. It waits for a turn in flight, so it never changes that turn's.
+      // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
+      // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(installation === undefined || Object.keys(installation.sessionFields).length === 0
         ? {}
-        : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: REPLY_CONCURRENCY } }),
+        : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: AFTER_REPLY_CONCURRENCY } }),
       // On an installation: the task actions (`updateTask_tasks` and the
       // rest) over this session's board, and the four delegate actions. A
       // session whose delegates take no task answers `no_delegation_board`.

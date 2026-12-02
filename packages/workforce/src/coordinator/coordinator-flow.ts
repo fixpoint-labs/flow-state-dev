@@ -119,6 +119,7 @@ import { conversationLedgerAt } from "../conversation-board/ledger";
 import { defineSessionBoard, workerMessageStateShape } from "../conversation-board/session-board";
 import { workerTaskEntry } from "../conversation-board/task-entry";
 import {
+  AFTER_REPLY_CONCURRENCY,
   REPLY_CONCURRENCY,
   conversationBoardStateShape,
   routedEndingSchema,
@@ -1759,10 +1760,11 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
-      // The app's session fields, when it declares any. It waits for a turn in flight, so it never changes that turn's.
+      // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
+      // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(Object.keys(installation.sessionFields).length === 0
         ? {}
-        : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: REPLY_CONCURRENCY } }),
+        : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: AFTER_REPLY_CONCURRENCY } }),
       ...(routineActions ?? {})
     },
     // The task list as a session view, watched with `useView` (FIX-2623).

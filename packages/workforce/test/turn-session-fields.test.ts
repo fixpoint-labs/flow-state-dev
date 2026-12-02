@@ -26,6 +26,8 @@ import type { WorkerManifest } from "../src/manifest";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { doorFields, setSessionFieldsAction, type SessionFields } from "../src/workers/session-fields";
 import { workerDoorOf } from "../src/worker-door";
+import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
+import { AFTER_REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
 import { bootProjectsHost } from "./projects-harness";
 
 const doorInput = z.object({ message: z.string() });
@@ -38,14 +40,26 @@ const FIELDS: SessionFields = {
   coder: { schema: z.object({ harness: z.string().min(1), model: z.string().optional() }).strict(), written: "turn" },
 };
 
-/** A worker flow whose door takes fields through `doorFields`, and whose turn keeps the state it ran with. */
-function probeFlow(installation: WorkerInstallation, seen: Seen[]) {
+/** What holds a probe turn in flight: `entered` when a turn starts, which then waits for `gate`. */
+type Hold = { gate?: Promise<void>; entered?: () => void };
+
+/**
+ * A worker flow whose door takes fields through `doorFields`, and whose turn keeps the state it ran
+ * with. Its door and its `setSessionFields` are concurrent as the built-in coordinator's are: the
+ * door's policy is read off a built coordinator, and `setSessionFields` is that coordinator's entry.
+ */
+function probeFlow(installation: WorkerInstallation, seen: Seen[], hold: Hold) {
+  const builtIn = (defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev" })({ id: "built-in" }) as unknown as {
+    actions: Record<string, { concurrency?: unknown }>;
+  }).actions;
   const turn = handler({
     name: "probe-turn",
     inputSchema: doorInput,
     execute: async (_input, rawCtx) => {
       const ctx = rawCtx as unknown as BlockContext;
       seen.push({ flow: "probe", sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) } });
+      hold.entered?.();
+      await hold.gate;
       return "ran";
     },
   });
@@ -56,8 +70,13 @@ function probeFlow(installation: WorkerInstallation, seen: Seen[]) {
     session: installation.session(),
     resources: { ...installation.resources },
     actions: {
-      respond: { inputSchema: door.inputSchema, block: door.writing(turn), userMessage: (i: { message: string }) => i.message },
-      [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields),
+      respond: {
+        inputSchema: door.inputSchema,
+        block: door.writing(turn),
+        userMessage: (i: { message: string }) => i.message,
+        concurrency: builtIn.respond!.concurrency,
+      },
+      [SET_SESSION_FIELDS_ACTION]: builtIn[SET_SESSION_FIELDS_ACTION],
     },
   } as never);
 }
@@ -96,7 +115,7 @@ function takerFlow(installation: WorkerInstallation, seen: Seen[]) {
 
 const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "", skills: [] });
 
-async function boot() {
+async function boot(hold: Hold = {}) {
   const seen: Seen[] = [];
   const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
   const h = await bootProjectsHost({
@@ -109,7 +128,7 @@ async function boot() {
     lab: () => ({}),
     flows: (installation) => ({
       taker: { flow: takerFlow(installation, seen), roles: ["contributor", "manager"] },
-      probe: probeFlow(installation, seen),
+      probe: probeFlow(installation, seen, hold),
       [COORDINATOR_FLOW]: defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev" }),
     }),
     models: { generators: { "coordinator-judgment": judgment } },
@@ -157,6 +176,11 @@ describe("a session field written on each turn", () => {
     expect((await h.stateOf(session)).coder).toEqual({ harness: "codex" });
     const coordinator = defineCoordinatorFlow({ installation: h.installation, routeModel: "typesafe-ai/jev" })({ id: COORDINATOR_FLOW });
     expect(workerDoorOf(coordinator as never)).toMatchObject({ door: "respond", takesFields: true });
+    // Both built-in flows' `setSessionFields` wait behind the conversation's turn, as the probe's does.
+    const agent = defineAgentWorkerFlow({ installation: h.installation })({ id: "agent" });
+    for (const flow of [coordinator, agent] as unknown as { actions: Record<string, { concurrency?: unknown }> }[]) {
+      expect(flow.actions[SET_SESSION_FIELDS_ACTION]!.concurrency).toBe(AFTER_REPLY_CONCURRENCY);
+    }
   });
 
   it("refuses a send whose fields name an open-only or undeclared field, or a value that doesn't parse: neither the field nor the line is stored", { timeout: 30_000 }, async () => {
@@ -181,6 +205,31 @@ describe("a session field written on each turn", () => {
     const again = await h.act("alice", "probe", session, SET_SESSION_FIELDS_ACTION, { fields: { repository: "repo-b" } });
     expect(JSON.stringify(again.error)).toContain("already has one");
     expect(await h.stateOf(session)).toMatchObject({ repository: "repo-a", coder: { harness: "cursor" } });
+  });
+
+  it("is written by `setSessionFields` only once a turn in flight has settled: the running turn keeps the value it started with", { timeout: 30_000 }, async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let arrived!: () => void;
+    const inTurn = new Promise<void>((resolve) => (arrived = resolve));
+    const h = await boot({ gate, entered: () => arrived() });
+    const session = await h.openSession("alice", "probe", { workerId: "prober" });
+    const turn = h.act("alice", "probe", session, "respond", { message: "fix it", fields: { coder: { harness: "codex" } } });
+    await inTurn;
+    expect((await h.stateOf(session)).coder).toEqual({ harness: "codex" });
+
+    const write = h.act("alice", "probe", session, SET_SESSION_FIELDS_ACTION, { fields: { coder: { harness: "cursor" } } });
+    // Long enough for a write that doesn't wait to have landed many times over.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await h.stateOf(session)).coder).toEqual({ harness: "codex" });
+    const writes = (await h.runtime.stores.request.list({ sessionId: session })).filter((request) => request.actionName === SET_SESSION_FIELDS_ACTION);
+    expect(writes.map((request) => request.status)).not.toContain("completed");
+
+    open();
+    expect((await turn).settled).toBe("completed");
+    expect(h.seen.at(-1)!.state.coder).toEqual({ harness: "codex" });
+    expect((await write).settled).toBe("completed");
+    expect((await h.stateOf(session)).coder).toEqual({ harness: "cursor" });
   });
 
   it("is not carried at a hand-over, where the open field is; and a task's session refuses one", { timeout: 30_000 }, async () => {
