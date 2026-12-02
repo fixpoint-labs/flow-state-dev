@@ -40,5 +40,5 @@ export function boardSessionFromBirthState(ctx: Pick<BlockContext, "session">): 
  */
 export function sessionTaskOf(ctx: Pick<BlockContext, "session">): string | undefined {
   const taskId = ctx.session.state[TASK_ID_STATE_KEY];
-  return typeof taskId === "string" ? taskId : undefined;
+  return typeof taskId === "string" && taskId.length > 0 ? taskId : undefined;
 }

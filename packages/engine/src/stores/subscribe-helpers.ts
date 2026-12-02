@@ -7,7 +7,7 @@
  * sentinel.
  */
 import { ENDED_REQUEST_STATUSES } from "@flow-state-dev/contracts/types/request-status";
-import { sleep as abortableSleep } from "@flow-state-dev/core/helpers";
+import { sleep } from "@flow-state-dev/core/helpers";
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type { RequestStatus, SubscribeToEventsOptions } from "./types";
 
@@ -118,9 +118,6 @@ export async function isBatchStillAuthorized(
   }
 }
 
-/** Abort-aware sleep used by polling subscription loops: core's `sleep`, resolving on abort. */
-export { abortableSleep };
-
 export type ReadEventsFn = (
   requestId: string,
   fromSequence?: number
@@ -152,7 +149,7 @@ export async function* pollEvents(
   let lastTickAt = Date.now();
 
   while (!options.signal?.aborted) {
-    await abortableSleep(pollIntervalMs, options.signal);
+    await sleep(pollIntervalMs, options.signal);
     if (options.signal?.aborted) return;
 
     const next = await readEvents(requestId, lastSeen);
