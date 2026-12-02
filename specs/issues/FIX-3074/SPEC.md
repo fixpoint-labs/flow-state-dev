@@ -74,7 +74,7 @@ The capture, its options, the card, Open review, and who can read an image (the 
 | **Mechanism `attachment`** (`toBlobRef`): kept files are blob references read through one resolver | The deleted images are those references. This is not a new way to keep or read a file |
 | **`discardAttachmentsForUser`** (`packages/core/src/types/user-attachment-seam.ts`), engine's `discardAttachments` | The one way to delete what a flow kept for its user. It deletes only files this flow kept for this user, and a gone file is a no-op, so a replay deletes nothing twice. Today one caller (a refused task filing). This is its second caller. Its doc widens from "a record never written" to "a record that no longer needs them" |
 | **FIX-3045 D2** ([DECISIONS](../FIX-3045/DECISIONS.md#d2)): images kept in the user's own files | Kept. Its stated limit "never deleted" is what this issue removes |
-| **The review step's single outcome write** (`reviewed(...)` in `packages/harness-manager/src/manager.ts`) | The convergence point, with the step's early exits that skip the review (no `reviewChanges`, a verified zero, the judge's not-done, work already landed): each of them deletes too, through one helper |
+| **The review step's single outcome write** (`reviewed(...)` in `packages/harness-manager/src/manager.ts`) | The convergence point, with every early exit of the step that skips the review: each deletes too, through one helper. The implementer reads the exit list from `main` at build time (FIX-3030, #5942, removes the judge's not-done exit) |
 
 Searches for another delete of kept files: `discard`, `delete`, `sweep`, `cleanup` over `packages/`
 with `blobs`. One way exists; this would not be a second.
