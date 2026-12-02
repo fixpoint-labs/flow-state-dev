@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
+import { isolatedArchive } from "@flow-state-dev/workspace/internal";
 import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import picomatch from "picomatch";
 import { z } from "zod";
@@ -131,6 +132,7 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
 ): Promise<ScreenshotCapture | undefined> {
   const base = run.baseCommit ?? null;
   if (base === null) return undefined;
+  if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(base)) return failed("the run's base is not a commit id");
   const all = typeof options.commands === "function" ? await options.commands(run) : options.commands;
   if (all.length === 0) return undefined;
   const diff = await readRunDiff(run.workspacePath, "HEAD", base, { exactBase: true });
@@ -170,7 +172,8 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
     const copy = join(work, "base");
     await mkdir(copy);
     const tar = join(work, "base.tar");
-    await runProcess("git", ["archive", "--format=tar", "-o", tar, base], { cwd: run.workspacePath, timeoutMs: left(), signal });
+    // From the checkout's objects alone: its config could name a filter or a lazy fetch the archive would run.
+    await isolatedArchive(run.workspacePath, base, tar, { timeoutMs: left(), signal });
     await runProcess("tar", ["-xf", tar, "-C", copy], { cwd: work, timeoutMs: left(), signal });
     const beforeDir = join(work, "before");
     const atBase = await shoot(copy, beforeDir, "base");

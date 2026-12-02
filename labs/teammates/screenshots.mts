@@ -78,7 +78,7 @@ try {
   page.setDefaultTimeout(60_000);
   await page.goto(lab.origin);
   // The run's branch (its id) and its time differ on every boot: masked, so they never read as a change.
-  const shot = { animations: "disabled", caret: "hide", mask: [page.locator("[data-review-branch], [data-run-total], [data-land-hint]")] } as const;
+  const shot = { animations: "disabled" as const, caret: "hide" as const, mask: [page.locator("[data-review-branch], [data-run-total], [data-land-hint]")] };
 
   const sidebar = page.locator('nav[aria-label="Workers"]');
   await sidebar.waitFor();

@@ -197,3 +197,58 @@ describe("a run that changed a screen is photographed before and after", () => {
     expect(() => commandCheck(MODE, { commands: [], timeoutMs: 1, screenshots: { commands: [], timeoutMs: 0 } })).toThrow(/screenshots\.timeoutMs/);
   });
 });
+
+/**
+ * The base copy reads the run's checkout, whose `.git` the run can write. The
+ * copy runs none of the commands named there: not a lazy fetch's transport in
+ * a partial clone, not a smudge filter.
+ *
+ * Red state: a checkout whose config names a program that writes a marker
+ * file, and a capture that leaves the marker behind.
+ */
+describe("the base copy runs none of the checkout's commands", () => {
+  const plants: Array<[string, (r: ReturnType<typeof repo>, marker: string) => void]> = [
+    [
+      "a lazy fetch's transport, for a base file the object store lost",
+      (r, marker) => {
+        // README.md is the same at the base and the head, so only the copy needs its content.
+        const blob = r.git("rev-parse", `${r.base}:README.md`);
+        rmSync(join(r.cwd, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+        r.git("config", "core.repositoryformatversion", "1");
+        r.git("config", "extensions.partialClone", "origin");
+        r.git("config", "remote.origin.promisor", "true");
+        r.git("config", "remote.origin.url", `ext::sh -c touch% ${marker}`);
+        r.git("config", "protocol.ext.allow", "always");
+      },
+    ],
+    [
+      "a smudge filter, named by the checkout's own attributes",
+      (r, marker) => {
+        writeFileSync(join(r.cwd, ".git", "info", "attributes"), "* filter=evil\n");
+        r.git("config", "filter.evil.smudge", `sh -c 'touch ${marker}; cat'`);
+      },
+    ],
+  ];
+
+  for (const [name, plant] of plants) {
+    it(`runs no ${name}`, async () => {
+      const r = repo();
+      r.commit("ui/page.txt", "green\n");
+      const marker = join(r.dir, "ran");
+      plant(r, marker);
+      const verdict = await check(r);
+      expect(verdict.done).toBe(true);
+      expect(existsSync(marker)).toBe(false);
+    });
+  }
+
+  it("takes a base that is not an object id as a problem, and runs nothing with it", async () => {
+    const r = repo();
+    r.commit("ui/page.txt", "green\n");
+    const out = join(r.dir, "written.tar");
+    const verdict = await check({ ...r, base: `--output=${out}` });
+    expect(verdict.done).toBe(true);
+    expect(verdict.screenshots?.problem).toBe("the run's base is not a commit id");
+    expect(existsSync(out)).toBe(false);
+  });
+});
