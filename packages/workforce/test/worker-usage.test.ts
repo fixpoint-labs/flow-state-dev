@@ -288,6 +288,7 @@ describe("per-worker token usage", () => {
       vi.setSystemTime(Date.parse("2026-10-27T12:00:00Z"));
       await turn("alice", "em");
 
+      expect((await usage("alice")).map((entry) => entry.worker)).toEqual(["em"]);
       expect((await usage("alice", 7)).map((row) => row.worker)).toEqual(["em"]);
       expect((await usage("alice", 30)).map((row) => row.worker)).toEqual(["coder", "em"]);
       expect((await usage("alice", 1)).map((row) => row.worker)).toEqual(["em"]);

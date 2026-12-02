@@ -44,8 +44,7 @@ import {
   projectIdProblem,
   projectResourceStateSchema,
   projectVisibilitySchema,
-  type ProjectAddress,
-  type ProjectVisibility
+  type ProjectAddress
 } from "./collections";
 import { projectAt, PROJECT_ENTRY_RESOURCES } from "./project-address";
 import { isMember } from "./membership-gate";
@@ -72,26 +71,26 @@ export const createProjectInputSchema = z
      * reads. `"private"`: the same row in the creator's user scope, which nobody
      * else lists or reads.
      */
-    visibility: projectVisibilitySchema.optional(),
+    visibility: projectVisibilitySchema.default("shared"),
     /**
      * On a shared project, who besides the creator may open workstreams in it.
      * The creator is always a member. A private project names nobody else.
      */
-    members: z.array(z.string().min(1)).optional(),
+    members: z.array(z.string().min(1)).default([]),
     /** The git remote the project's code lives in. Omitted or `null`: a project with no repository. */
     repository: z.string().nullable().optional(),
     /**
      * The MCP servers the project's coding runs get, by the names the host
      * offers. Omitted: none. Checked like `setMcpServers`.
      */
-    mcpServers: z.array(z.unknown()).optional(),
+    mcpServers: z.array(z.unknown()).default([]),
     /** The commands that check the project's code. Omitted: none. Checked like `setChecks`. */
-    checks: z.array(z.string()).optional()
+    checks: z.array(z.string()).default([])
   })
   .strict();
 
 /** @see createProjectInputSchema */
-export type CreateProjectInput = z.infer<typeof createProjectInputSchema>;
+export type CreateProjectInput = z.input<typeof createProjectInputSchema>;
 
 /** What creating a project returns: the row, where it lives, and whether this call wrote it. */
 export const createProjectOutputSchema = z.object({
@@ -280,14 +279,14 @@ function defineWriteProject(offered: readonly string[], check: RepositoryCheck |
       const problem = projectIdProblem(input.id);
       if (problem !== undefined) throw new ProjectRefusedError("invalid-project-id", `${problem}.`);
       assertRepository(input.repository);
-      const mcpServers = checkedMcpServers(input.mcpServers ?? [], offered);
-      const checks = checkedChecks(input.checks ?? []);
+      const mcpServers = checkedMcpServers(input.mcpServers, offered);
+      const checks = checkedChecks(input.checks);
       const owner = ctx.session.identity.userId;
       if (owner === undefined || owner.length === 0) {
         throw new Error("createProject needs a session with an owner: the owner is the session's user.");
       }
-      const visibility: ProjectVisibility = input.visibility ?? "shared";
-      const members = unique([owner, ...(input.members ?? [])]);
+      const { visibility } = input;
+      const members = unique([owner, ...input.members]);
       if (visibility === "private") {
         const others = members.filter((member) => member !== owner);
         if (others.length > 0) {

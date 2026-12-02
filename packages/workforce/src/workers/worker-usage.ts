@@ -269,7 +269,7 @@ const workerUsageViewSchema = z.object({
   bySource: z.array(workerSourceSpendSchema)
 });
 
-const workerUsageInputSchema = z.object({ days: z.number().int().min(1).max(WORKER_USAGE_MAX_DAYS).optional() });
+const workerUsageInputSchema = z.object({ days: z.number().int().min(1).max(WORKER_USAGE_MAX_DAYS).default(WORKER_USAGE_DEFAULT_DAYS) });
 const workerUsageOutputSchema = z.object({ workers: z.array(workerUsageViewSchema) });
 
 /** The worker usage view, as {@link defineWorkerUsageView} builds it. Import as a type in client code. */
@@ -302,7 +302,7 @@ export function defineWorkerUsageView(installation: WorkerInstallation): WorkerU
       resources: { ...installation.resources },
       execute: async (input, ctx: BlockContext) => {
         const onRoster = new Set((await installation.roster(ctx as unknown as WorkerTurnContext)).map((w) => w.id));
-        return { workers: await readWorkerUsage(ctx, input.days ?? WORKER_USAGE_DEFAULT_DAYS, onRoster) };
+        return { workers: await readWorkerUsage(ctx, input.days, onRoster) };
       }
     })
   }) as WorkerUsageViewDefinition;

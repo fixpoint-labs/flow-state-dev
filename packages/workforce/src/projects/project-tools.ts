@@ -165,7 +165,7 @@ export function projectTools(blocks: ProjectBlocks) {
           // Only a project the write can change is asked about: a linked conversation naming another is refused below.
           const linked = linkedProjectOf(ctx.session.state);
           if (linked === undefined) return input.project?.id;
-          const named = input.project as { id: string; visibility?: unknown } | undefined;
+          const named = input.project;
           return named === undefined || (named.id === linked.id && named.visibility === linked.visibility) ? linked.id : undefined;
         })
       )

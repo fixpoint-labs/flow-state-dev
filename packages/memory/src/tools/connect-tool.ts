@@ -27,6 +27,9 @@ import { edgeToMemoryItem } from './types'
 import type { RecallResultItem, RecallToolResult } from './types'
 import { canonicalizeSubject, edgesOf } from '../internal/helpers'
 
+/** Default traversal depth when the agent omits `depth`. */
+export const DEFAULT_CONNECT_DEPTH = 2
+
 /** Zod schema for the connect tool's input parameters. */
 export const connectToolInputSchema = z.object({
   from: z.string().min(1).describe('Entity to start from (subject name).'),
@@ -41,18 +44,15 @@ export const connectToolInputSchema = z.object({
     .int()
     .min(1)
     .max(6)
-    .optional()
-    .describe('Max hops (default 2).'),
+    .default(DEFAULT_CONNECT_DEPTH)
+    .describe(`Max hops (default ${DEFAULT_CONNECT_DEPTH}).`),
 })
 
 /** Inferred input shape from `connectToolInputSchema`. */
-export type ConnectToolInput = z.infer<typeof connectToolInputSchema>
+export type ConnectToolInput = z.input<typeof connectToolInputSchema>
 
 /** Strategy identifier surfaced on the connect tool's result envelope. */
 export const CONNECT_STRATEGY = 'graph'
-
-/** Default traversal depth when the agent omits `depth`. */
-export const DEFAULT_CONNECT_DEPTH = 2
 
 /**
  * Description shown to the LLM when the connect tool is installed. Exported so
@@ -111,7 +111,7 @@ export function createConnectTool(opts: CreateConnectToolOptions = {}) {
     name: 'memory/connect',
     description: connectToolDescription,
     inputSchema: connectToolInputSchema,
-    execute: async (input: ConnectToolInput, ctx): Promise<RecallToolResult> => {
+    execute: async (input, ctx): Promise<RecallToolResult> => {
       // Echo a sensible query string on every envelope (success or error).
       const query = input.to ? `${input.from} -> ${input.to}` : input.from
 
@@ -127,7 +127,7 @@ export function createConnectTool(opts: CreateConnectToolOptions = {}) {
         }
 
         const from = canonicalizeSubject(input.from)
-        const depth = input.depth ?? DEFAULT_CONNECT_DEPTH
+        const { depth } = input
 
         if (input.to) {
           const to = canonicalizeSubject(input.to)
