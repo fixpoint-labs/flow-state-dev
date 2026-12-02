@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
 import { OPERATOR_CREDENTIAL_FRAGMENT, type PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { withBearer } from "../../labs/test-support/with-bearer.ts";
+import { withBearer } from "../../labs/test-support/with-bearer.mts";
 import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
 
 const LAB = repoPath("labs", "teammates");

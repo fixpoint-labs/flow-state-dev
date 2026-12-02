@@ -20,7 +20,7 @@ import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCo
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
-import { withBearer } from "../test-support/with-bearer.ts";
+import { withBearer } from "../test-support/with-bearer.mts";
 
 /** What {@link openTeammates} builds the host from; the README's "The host" says what each sets. */
 export interface TeammatesOptions {
