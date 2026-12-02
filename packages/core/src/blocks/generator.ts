@@ -2234,31 +2234,7 @@ async function handleGeneratorStreamChunk(
     }
   } else if (chunk.type === "text_delta" && chunk.textDelta !== undefined) {
     if (!s.messageEmitted) {
-      if (emit && s.reasoningStarted) {
-        await ctx.response.emit({
-          type: "content.done",
-          itemId: s.reasoningItemId,
-          contentIndex: s.reasoningContentIndex,
-          content: { type: "reasoning_text", text: s.reasoningAccumulated }
-        });
-        const completedReasoning = {
-          id: s.reasoningItemId,
-          type: "reasoning" as const,
-          status: "completed" as const,
-          transient: false,
-          requestId: ctx.request.identity.id,
-          itemIndex: getEmitterItemCount(ctx.response),
-          provenance,
-          ts: Date.now(),
-          ownedBy,
-          taskId,
-          itemVisibility,
-          agentName,
-          model: s.resolvedIdentity,
-          summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-        };
-        await ctx.response.emit({ type: "item.done", item: completedReasoning });
-      }
+      if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
 
       if (emit) {
         s.messageItem = {
@@ -2359,6 +2335,36 @@ async function handleGeneratorStreamChunk(
   }
 }
 
+/** Close the streamed reasoning item: `content.done` with its text, then `item.done` as completed. */
+async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
+  const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
+  await ctx.response.emit({
+    type: "content.done",
+    itemId: s.reasoningItemId,
+    contentIndex: s.reasoningContentIndex,
+    content: { type: "reasoning_text", text: s.reasoningAccumulated }
+  });
+  await ctx.response.emit({
+    type: "item.done",
+    item: {
+      id: s.reasoningItemId,
+      type: "reasoning" as const,
+      status: "completed" as const,
+      transient: false,
+      requestId: ctx.request.identity.id,
+      itemIndex: getEmitterItemCount(ctx.response),
+      provenance,
+      ts: Date.now(),
+      ownedBy,
+      taskId,
+      itemVisibility,
+      agentName,
+      model: s.resolvedIdentity,
+      summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
+    }
+  });
+}
+
 // FIX-480.
 /**
  * Post-stream finalization shared by both streaming paths: closes out
@@ -2378,31 +2384,7 @@ async function finalizeStreamedMessage(
   // If no text deltas arrived, still finalize reasoning and emit a message
   // envelope so downstream consumers see a completed assistant turn.
   if (!s.messageEmitted) {
-    if (emit && s.reasoningStarted) {
-      await ctx.response.emit({
-        type: "content.done",
-        itemId: s.reasoningItemId,
-        contentIndex: s.reasoningContentIndex,
-        content: { type: "reasoning_text", text: s.reasoningAccumulated }
-      });
-      const completedReasoning = {
-        id: s.reasoningItemId,
-        type: "reasoning" as const,
-        status: "completed" as const,
-        transient: false,
-        requestId: ctx.request.identity.id,
-        itemIndex: getEmitterItemCount(ctx.response),
-        provenance,
-        ts: Date.now(),
-        ownedBy,
-        taskId,
-        itemVisibility,
-        agentName,
-        model: s.resolvedIdentity,
-        summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-      };
-      await ctx.response.emit({ type: "item.done", item: completedReasoning });
-    }
+    if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
     if (emit) {
       s.messageItem = {
         id: s.itemId,

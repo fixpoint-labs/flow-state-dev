@@ -67,12 +67,10 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { Task, TaskBoardMeta, TaskCollectionRef } from "../../tasks";
 import { anyRetryDeniedByBudget, sumGrantedRetries } from "../../tasks/collection/internal";
+import { TASK_BOARD_META_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 import { isDispatched, waitsOnHold, type RunsElsewhere } from "../shared";
 import { leaseLapsed } from "../../tasks";
 import { holdActorOf } from "../../tasks/collection/holds";
-
-/** Data-item type emitted by both board-meta blocks. */
-export const TASK_BOARD_META_DATA_TYPE = "task-board-meta";
 
 export interface BoardMetaOptions {
   name: string;

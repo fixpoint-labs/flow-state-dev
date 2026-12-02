@@ -38,8 +38,10 @@
  */
 import type { OutputItem, DataItem } from "./types";
 
-const TASK_CHANGE_DATA_TYPE = "task-change";
-const TASK_BOARD_META_DATA_TYPE = "task-board-meta";
+/** The `dataType` of the data item a task board emits on every task lifecycle transition. */
+export const TASK_CHANGE_DATA_TYPE = "task-change";
+/** The `dataType` of the data item a task board's meta blocks emit. */
+export const TASK_BOARD_META_DATA_TYPE = "task-board-meta";
 /**
  * Mirrors `TASK_BOARD_RECORDER_FAILURE_DATA_TYPE` in
  * `@flow-state-dev/orchestration`. Duplicated as a literal for the same reason
