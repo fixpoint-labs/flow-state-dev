@@ -52,6 +52,6 @@ describe("the spec brief's open", () => {
 
     const section = await readIssueSpecSection(checkout, "FIX-6");
     expect(section).not.toContain("outside-secret");
-    expect(section).toContain("There is no spec for it");
+    expect(section).toContain("is not a regular file, so no spec was read");
   });
 });

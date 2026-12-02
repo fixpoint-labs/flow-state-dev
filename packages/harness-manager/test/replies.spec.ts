@@ -88,6 +88,18 @@ describe("reading the drafts", () => {
     expect(JSON.stringify(read)).not.toContain("gho_SECRET");
   });
 
+  it("refuses drafts when the checkout's .fsdev folder is itself a link out", async () => {
+    const checkout = scratch();
+    const elsewhere = scratch();
+    mkdirSync(join(elsewhere, "replies", "1-1"), { recursive: true });
+    writeFileSync(join(elsewhere, "replies", "1-1", "a.md"), `${LINK}\ngho_SECRET`);
+    symlinkSync(elsewhere, join(checkout, ".fsdev"));
+    const read = await readReplyDrafts(checkout, 1, 1);
+    expect(read.drafts).toEqual([]);
+    expect(read.refused).toEqual([{ file: "a.md", reason: expect.stringMatching(/link out of the checkout/) }]);
+    expect(JSON.stringify(read)).not.toContain("gho_SECRET");
+  });
+
   it("refuses an oversized reply file whole, rather than post part of it", async () => {
     const checkout = scratch();
     const folder = replyFolderPath(checkout, 1, 1);

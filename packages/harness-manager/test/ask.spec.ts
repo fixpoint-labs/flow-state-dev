@@ -83,6 +83,21 @@ describe("the marker — inside the checkout, gitignored, and per run", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("refuses a marker whose folder is a link out of the checkout", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-marker-"));
+    const outside = mkdtempSync(join(tmpdir(), "harness-marker-outside-"));
+    try {
+      writeFileSync(join(outside, "1-1.md"), "host-secret");
+      const path = askMarkerPath(dir, 1, 1);
+      mkdirSync(dirname(dirname(path)), { recursive: true });
+      symlinkSync(outside, dirname(path));
+      await expect(readAskMarker(dir, 1, 1)).rejects.toThrow("reached through a link out of the checkout");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("classifying a tracked path as a marker", () => {

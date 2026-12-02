@@ -236,12 +236,12 @@ describe("the spec section", () => {
   });
 
   // A FIFO opened for reading waits for a writer, so a run could stall its own next brief forever.
-  it("says a spec that is not a regular file is missing, without waiting on it", async () => {
+  it("says a spec is not a regular file, without waiting on it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "harness-issue-fifo-"));
     dirs.push(dir);
     mkdirSync(join(dir, "specs/issues/FIX-5"), { recursive: true });
     execFileSync("mkfifo", [join(dir, "specs/issues/FIX-5/SPEC.md")]);
-    expect(await readIssueSpecSection(dir, "FIX-5")).toContain("There is no spec for it");
+    expect(await readIssueSpecSection(dir, "FIX-5")).toContain("is not a regular file, so no spec was read");
   });
 
   it("cuts a spec over the cap and says so", async () => {
