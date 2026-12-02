@@ -26,7 +26,7 @@ export const PATCHES: Record<string, ModulePatch[]> = {
   // Legacy: an unmarked stored row's run settings are honoured.
   "trust-stored": [
     { module: "packages/workforce/src/task-input/filing-check.ts", from: String.raw`if \(!stampMatches\(task, flow, declaration\) && declaration\.serverOwned\.length > 0\) \{`, to: "if (false) {" },
-    { module: INPUT, from: String.raw`if \(stamped\) return typed;`, to: "return typed;" },
+    { module: INPUT, from: String.raw`if \(stamped\) return raw;`, to: "return raw;" },
   ],
   // Plan: the task's own plan setting decides, not the harness.
   "filer-plan": [{ module: INPUT, from: String.raw`return onPlanHarness \|\| input\.plan === true;`, to: "return input.plan === true;" }],
@@ -74,16 +74,10 @@ export const PATCHES: Record<string, ModulePatch[]> = {
   ],
   // Mode lock: a lock's mode is never compared.
   "no-mode-lock": [{ module: INPUT, from: String.raw`for \(const field of \["mode", `, to: "for (const field of [" }],
-  // Mode lock: the claim compares the lock with the stored row before the legacy read.
-  "lock-before-legacy": [{ module: FLOW, from: String.raw`\{ \.\.\.runs, harness: runSettings\.harness, `, to: "{ ...task.input, mode: undefined, harness: runSettings.harness, " }],
-  // Legacy feature: a phase no registered mode keeps is converted to the default mode.
-  "coerce-phase": [{ module: INPUT, from: String.raw`if \(mode === undefined\) throw refusedAtClaim\(`, to: "if (mode === undefined) return { ...rest, mode: resolved.defaultMode, issue };\n  if (false) throw refusedAtClaim(" }],
-  // Legacy feature: every stored marker reads as implement.
-  "implement-only-legacy": [{ module: INPUT, from: String.raw`return \{ \.\.\.rest, mode, issue \};`, to: "return { ...rest, mode: LEGACY_FEATURE_MODE, issue };" }],
-  // Legacy feature: a stored marker is dropped, so its row runs as no mode.
-  "drop-feature": [{ module: INPUT, from: String.raw`if \(Object\.hasOwn\(unfilled, HARNESS_FEATURE_KEY\)\) return storedCodingInput\(unfilled, resolved\);`, to: "" }],
+  // Mode lock: the claim compares the lock with the stored row, not the mode it resolved.
+  "lock-reads-row": [{ module: FLOW, from: String.raw`\{ \.\.\.runs, harness: runSettings\.harness, `, to: "{ ...task.input, mode: undefined, harness: runSettings.harness, " }],
   // Legacy write: a filing or update that sends `harnessFeature` is taken.
-  "accept-legacy-write": [{ module: INPUT, from: String.raw`if \(Object\.hasOwn\(sent, HARNESS_FEATURE_KEY\)\) \{`, to: "if (false) {" }],
+  "accept-legacy-write": [{ module: INPUT, from: String.raw`if \(Object\.hasOwn\(sent, LEGACY_MARKER\)\) \{`, to: "if (false) {" }],
   // Mode update: an edit of a task's input is written unchecked.
   "unchecked-update": [{ module: LEDGER, from: String.raw`if \(patch\.input === undefined && patch\.assignee === undefined\) return write\(id, patch\);`, to: "return write(id, patch);" }],
 };
