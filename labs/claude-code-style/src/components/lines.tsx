@@ -1,7 +1,7 @@
 /**
  * How the lab draws a thread's lines: React's conversation model
  * (`conversationLines`) decides what each line is, and the UI registry's
- * `conversation-lines` and `workforce-lines` copies draw it, configured by
+ * `conversation-lines` and `workforce-lines` (from `@flow-state-dev/ui`) draw it, configured by
  * the screen's line context. A run of tool calls is the registry's compact
  * steps line; a turn that failed or was stopped is the registry's line, and a
  * task's brief folds to one line.
