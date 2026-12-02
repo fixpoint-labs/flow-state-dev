@@ -24,8 +24,8 @@ import { historyRead, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { reportCheckLines } from "@flow-state-dev/ui/components/run-report.tsx";
-import { TerminalIcon } from "./TaskCard";
-import { AttentionDot } from "./TeammatePanel";
+import { AttentionDot, TerminalIcon } from "./marks";
+import { TaskRow } from "./TaskCard";
 import { checkCounts, ReviewNote } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
@@ -100,12 +100,13 @@ export function WaitingCard({
 }
 
 /**
- * A review on the card, as one line like a collapsed task card: the terminal tile, the needs-you dot (as the
- * task panel's), `Review: <title>`, and under it, read from the run's latest review stop, the pull request with
- * its state and the checks counted, a failure first in its colour. Its actions are View PR (the pull request,
- * in a new tab) and Open review. The review itself (the summary, What changed, the checks, the screens, the note,
- * Done and Request changes, Close) is the popup's. Until the run's history is read the meta line holds a
- * placeholder, never the hold's prompt. The card follows only its run's stops, not its whole feed.
+ * A review on the card, as one line drawn by the task card's own `TaskRow`: the terminal tile, the needs-you
+ * dot, `Review: <title>`, and under it, read from the run's latest review stop, the pull request with its state
+ * and the checks counted, a failure first in its colour. Its actions are View PR (the pull request, in a new
+ * tab) and Open review, each named for its review so stacked lines tell apart. The review itself (the summary,
+ * What changed, the checks, the screens, the note, Done and Request changes, Close) is the popup's. Until the
+ * run's history is read the meta line holds a placeholder, never the hold's prompt. The card follows only its
+ * run's stops, not its whole feed.
  */
 function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => void }) {
   const { client } = useAppClient();
@@ -113,7 +114,6 @@ function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => voi
   const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
   const review = latestReviewStop(ownItems((stops?.items ?? []) as readonly OutputItem[], requests))?.review ?? undefined;
   const pr = review?.pullRequest ?? review?.openPullRequest ?? null;
-  const title = `Review: ${task.title}`;
   const meta = [
     ...(pr === null ? [] : [<span key="pr" data-review-pull-request>{pullRequestLabel(pr.number, review?.pullRequest?.state)}</span>]),
     ...(review === undefined ? [] : checkCounts(reportCheckLines(review.report ?? null, review.checks)).map(([state, part]) => (
@@ -123,40 +123,41 @@ function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => voi
     ))),
   ];
   return (
-    <section aria-label="Asks you" data-waiting="open" data-review-line className="flex w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm shadow-(--shadow-card)">
-      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-text-2">
-        <TerminalIcon />
-      </span>
-      <span data-hold-ask className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <AttentionDot />
-          <span className="truncate font-medium text-foreground" title={title}>
-            {title}
-          </span>
-        </span>
-        {review === undefined && !historyRead(stops) ? (
+    <TaskRow
+      as="section"
+      aria-label="Asks you"
+      data-waiting="open"
+      data-review-line
+      data-hold-ask
+      tile={<TerminalIcon />}
+      mark={<AttentionDot />}
+      title={`Review: ${task.title}`}
+      meta={
+        review === undefined && !historyRead(stops) ? (
           <span data-review-loading role="status" aria-label="Loading the review" className="h-3 w-40 animate-pulse rounded bg-muted" />
-        ) : meta.length === 0 ? null : (
-          <span className="flex min-w-0 items-center gap-1.5 truncate font-mono text-xs text-text-3">
-            {meta.map((part, i) => (
-              <Fragment key={part.key}>
-                {i === 0 ? null : <span aria-hidden>·</span>}
-                {part}
-              </Fragment>
-            ))}
-          </span>
-        )}
-      </span>
-      {pr === null ? null : (
-        <a href={pr.url} target="_blank" rel="noreferrer" className={cn(BUTTON, "inline-flex shrink-0 items-center gap-0.5 leading-8")}>
-          View PR
-          <ArrowUpRightIcon aria-hidden className="size-3" />
-        </a>
-      )}
-      <button type="button" onClick={onOpen} className={cn(PRIMARY, "shrink-0")}>
-        Open review
-      </button>
-    </section>
+        ) : meta.length === 0 ? undefined : (
+          meta.map((part, i) => (
+            <Fragment key={part.key}>
+              {i === 0 ? null : <span aria-hidden>·</span>}
+              {part}
+            </Fragment>
+          ))
+        )
+      }
+      trailing={
+        <>
+          {pr === null ? null : (
+            <a href={pr.url} target="_blank" rel="noreferrer" aria-label={`View pull request #${pr.number}`} className={cn(BUTTON, "inline-flex shrink-0 items-center gap-0.5 leading-8")}>
+              View PR
+              <ArrowUpRightIcon aria-hidden className="size-3" />
+            </a>
+          )}
+          <button type="button" onClick={onOpen} aria-label={`Open review: ${task.title}`} className={cn(PRIMARY, "shrink-0")}>
+            Open review
+          </button>
+        </>
+      }
+    />
   );
 }
 

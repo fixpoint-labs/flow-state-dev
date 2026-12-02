@@ -157,10 +157,10 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(text).toContain("4 passed");
     expect(text).toContain("1 not done");
     // Its two actions: the pull request in a new tab, and the review.
-    const view = within(shown).getByRole("link", { name: "View PR" });
+    const view = within(shown).getByRole("link", { name: "View pull request #6100" });
     expect(view.getAttribute("href")).toBe(pr.url);
     expect(view.getAttribute("target")).toBe("_blank");
-    expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
+    expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" })).toBeTruthy();
     // Nothing of the review itself, and nothing to answer it with: those are the popup's.
     for (const gone of ["SUMMARY-MARK", "CHANGED-MARK", "What changed", "GOAL-MARK", "Review the run's changes", "Asked: "]) expect(text).not.toContain(gone);
     expect(within(shown).queryByRole("textbox")).toBeNull();
@@ -188,15 +188,15 @@ describe("a task waiting on you is answered in the conversation", () => {
     await waitFor(() => expect(shown.querySelector("[data-review-loading]")).toBeNull(), { timeout: 3000 });
     expect(shown.textContent).toContain("Review: Let the lead hire a teammate");
     expect(shown.textContent).not.toContain("2 commits on");
-    expect(within(shown).queryByRole("link", { name: "View PR" })).toBeNull();
-    expect(within(shown).getByRole("button", { name: "Open review" })).toBeTruthy();
+    expect(within(shown).queryByRole("link", { name: /View pull request/ })).toBeNull();
+    expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" })).toBeTruthy();
   });
 
   // Accepting picks where the work lands, which the popup's review lays out: the card leads there.
   it("opens the task's review from Open review, where Done is", async () => {
     leadWith("review");
     const asked = await card();
-    fireEvent.click(within(asked).getByRole("button", { name: "Open review" }));
+    fireEvent.click(within(asked).getByRole("button", { name: "Open review: Let the lead hire a teammate" }));
     const popup = await screen.findByRole("dialog", { name: "Coding task: Let the lead hire a teammate" }, { timeout: 3000 });
     expect(await within(popup).findByRole("button", { name: "Done" }, { timeout: 3000 })).toBeTruthy();
   });
@@ -258,7 +258,8 @@ describe("several reviews waiting on you", () => {
     expect(lines.map((line) => line.hasAttribute("data-review-line"))).toEqual([true, true]);
     expect(lines.map((line) => line.querySelector("[title^='Review: ']")?.textContent)).toEqual(["Review: Use one errorText", "Review: Fix the JSDoc"]);
     expect(lines.every((line) => within(line).queryByRole("textbox") === null)).toBe(true);
-    fireEvent.click(within(lines[1]!).getByRole("button", { name: "Open review" }));
+    // Each line's Open review is named for its review, so the second one is found by its name and opens its own popup.
+    fireEvent.click(within(conversation()).getByRole("button", { name: "Open review: Fix the JSDoc" }));
     expect(await screen.findByRole("dialog", { name: "Coding task: Fix the JSDoc" }, { timeout: 3000 })).toBeTruthy();
   });
 });

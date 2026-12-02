@@ -1,10 +1,11 @@
-import { memo, type ReactNode } from "react";
+import { memo, type HTMLAttributes, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { attemptRunningMs, harnessOf, isActive, modelOf, taskStatus, workerOf } from "../lib/task";
 import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
+import { TerminalIcon } from "./marks";
 
 /** "Draft the PM role" as it reads after "Asked writer to". */
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -34,13 +35,44 @@ function sinceShort(ms: number): string {
   return `${Math.floor(s / 86_400)}d`;
 }
 
-/** The terminal mark a coding task's tile carries, and a review's line in the conversation. */
-export function TerminalIcon() {
+/**
+ * A task's one line, shared by its card and a review's line in the conversation: a tile, the title (after an
+ * optional mark), a mono meta line under it, and what trails it (a pill, buttons).
+ */
+export function TaskRow({
+  as: Tag = "div",
+  tile,
+  mark,
+  title,
+  meta,
+  trailing,
+  className,
+  ...rest
+}: {
+  as?: "div" | "section";
+  tile: ReactNode;
+  mark?: ReactNode;
+  title: string;
+  /** The mono line under the title; left out when `undefined`. */
+  meta?: ReactNode;
+  trailing: ReactNode;
+} & Omit<HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="4 17 10 11 4 5" />
-      <line x1="12" y1="19" x2="20" y2="19" />
-    </svg>
+    <Tag {...rest} className={cn("relative flex w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm shadow-(--shadow-card)", className)}>
+      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-text-2">
+        {tile}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          {mark}
+          <span className="truncate font-medium text-foreground" title={title}>
+            {title}
+          </span>
+        </span>
+        {meta === undefined ? null : <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-text-3">{meta}</span>}
+      </span>
+      {trailing}
+    </Tag>
   );
 }
 
@@ -78,18 +110,15 @@ export const TaskCard = memo(function TaskCard({
   // A coding task leads with its title (the tile says it is code); a teammate's says what was asked of whom.
   const title = coding ? task.title : line;
   return (
-    <div
+    <TaskRow
       data-entry="task"
       data-status={status}
-      className="relative flex w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm shadow-(--shadow-card) hover:border-border-strong"
-    >
-      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-text-2">
-        {coding ? <TerminalIcon /> : avatar}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate font-medium text-foreground">{title}</span>
-        {/* What it runs on and spent, then where it landed: mono, like every other model, token and path in the app. */}
-        <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-text-3">
+      className="hover:border-border-strong"
+      tile={coding ? <TerminalIcon /> : avatar}
+      title={title}
+      // What it runs on and spent, then where it landed: mono, like every other model, token and path in the app.
+      meta={
+        <>
           {on === undefined ? null : (
             <span className="truncate" data-harness>
               {on}
@@ -110,27 +139,31 @@ export const TaskCard = memo(function TaskCard({
               </span>
             </>
           )}
-        </span>
-      </span>
-      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", state.pill)} data-task-pill>
-        <span className="inline-block first-letter:uppercase" data-task-status>
-          {state.word}
-        </span>
-        {since === undefined ? null : (
-          <span className="font-mono" data-task-since>
-            · {since}
+        </>
+      }
+      trailing={
+        <>
+          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", state.pill)} data-task-pill>
+            <span className="inline-block first-letter:uppercase" data-task-status>
+              {state.word}
+            </span>
+            {since === undefined ? null : (
+              <span className="font-mono" data-task-since>
+                · {since}
+              </span>
+            )}
           </span>
-        )}
-      </span>
-      <button
-        type="button"
-        aria-label={coding ? taskLabel(line, runs) : line}
-        onClick={() => onOpen(task.id)}
-        // One control: its ::after stretches over the card, so a click anywhere on the card is this button's, with one tab stop.
-        className="shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-xs font-medium text-foreground after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        Open
-      </button>
-    </div>
+          <button
+            type="button"
+            aria-label={coding ? taskLabel(line, runs) : line}
+            onClick={() => onOpen(task.id)}
+            // One control: its ::after stretches over the card, so a click anywhere on the card is this button's, with one tab stop.
+            className="shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-xs font-medium text-foreground after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Open
+          </button>
+        </>
+      }
+    />
   );
 });
