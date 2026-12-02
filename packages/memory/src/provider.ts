@@ -1,9 +1,6 @@
 /**
- * Minimum read-side consumption contract for memory implementations.
- *
- * Names the read-side surface (`recall`, `formatContext`) so future variants
- * can plug in behind the same shape. Write-side helpers and full contract
- * design are deferred to a follow-up.
+ * Read-side shapes of a memory system: what `recall` ranks and what its
+ * context formatter returns.
  */
 
 import type { MemoryItem } from './tools/types'
@@ -30,10 +27,4 @@ export type MemoryContextSections = {
   working?: string
   semantic?: string
   episodic?: string
-}
-
-/** Read-side contract a memory implementation must satisfy. */
-export interface MemoryProvider {
-  recall(ctx: any, cue?: string): RankedMemoryItem[]
-  formatContext(input: unknown, ctx: any): MemoryContextSections | undefined
 }

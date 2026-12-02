@@ -3,7 +3,6 @@ import type { CapabilityRef } from '@flow-state-dev/core'
 import { z } from 'zod'
 import type { ZodTypeAny } from 'zod'
 import type {
-  MemoryProvider,
   RankedMemoryItem as ProviderRankedMemoryItem,
   MemoryContextSections,
 } from './provider'
@@ -438,7 +437,7 @@ export interface MemorySystemConfig {
 export type RankedMemoryItem = ProviderRankedMemoryItem
 
 /** The full memory system returned by memory.system(). */
-export interface MemorySystem extends MemoryProvider {
+export interface MemorySystem {
   /** Unified capture pipeline: observe → reflect → tick (+ consolidation when semantic). Takes string input. */
   capture: ReturnType<typeof memorySystemCapture>
   /** Self-serving capture: reads last user message + truncated assistant response from session items. Use with `.sideChain()` after the generator. */
@@ -475,8 +474,6 @@ export interface MemorySystem extends MemoryProvider {
    * `createMemoryContextFormatter(options)` directly.
    */
   contextFormatter: (input: unknown, ctx: any) => MemoryContextSections | undefined
-  /** Alias of `contextFormatter` exposed under the `MemoryProvider` name. */
-  formatContext: (input: unknown, ctx: any) => MemoryContextSections | undefined
   /** Working memory module — resource and helpers. */
   working: {
     resource: typeof workingMemoryResource
@@ -873,7 +870,6 @@ export function system(config: MemorySystemConfig): MemorySystem {
     captureFromItems,
     recall: built.recall,
     contextFormatter: contextFormatterFn,
-    formatContext: contextFormatterFn,
     working: {
       resource: workingMemoryResource,
       helpers: {

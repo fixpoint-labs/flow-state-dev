@@ -3,7 +3,6 @@
 // ---------------------------------------------------------------------------
 
 export type {
-  MemoryProvider,
   MemoryContextSections,
   RankedMemorySource,
 } from './provider'
