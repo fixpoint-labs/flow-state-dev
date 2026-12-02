@@ -2,7 +2,7 @@
 /**
  * The model-facing **load tool** for a per-generator skill binding.
  *
- * Installed by `presets({ dynamicActivation: true })`. When the model calls it,
+ * Installed by `with({ dynamicActivation: true })`. When the model calls it,
  * the tool appends an `inline` activation to the binding's
  * {@link ActivationLocation} so the reader injects the skill's body on the next
  * step of the *same* execution. It runs as a child block of the generator, so

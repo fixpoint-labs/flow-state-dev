@@ -478,7 +478,7 @@ export function createSkillsLibrary(
        * The ambient catalog listing in the prompt. Flag-only, and
        * **on by default** — an app that upgrades sees turn 1 unchanged.
        *
-       * Turn it off (`library.presets({ catalogContext: false })`) once the
+       * Turn it off (`library.with({ catalogContext: false })`) once the
        * discovery door is installed, and the model finds skills by asking
        * rather than by being told on every step.
        */
