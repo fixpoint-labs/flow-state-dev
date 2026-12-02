@@ -222,14 +222,14 @@ describe("which mode a task runs", () => {
 
   it("finds a stored task's run under the mode the claim reads it in, and none for a mode the app doesn't have", () => {
     // A row the filing check stamped runs the mode it checked.
-    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, true)).toEqual({ name: "implement" });
+    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, true)).toBe("implement");
     expect(runModeOfTask({ mode: "constructor" }, registered, true)).toBeUndefined();
-    expect(runModeOfTask({}, registered, true)).toEqual({ name: "answer" });
+    expect(runModeOfTask({}, registered, true)).toBe("answer");
   });
 
   it("never lets a mode a filer wrote on a row the check didn't stamp choose the run", () => {
-    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, false)).toEqual({ name: "answer" });
-    expect(runModeOfTask({ mode: "bogus" }, registered, false)).toEqual({ name: "answer" });
+    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, false)).toBe("answer");
+    expect(runModeOfTask({ mode: "bogus" }, registered, false)).toBe("answer");
   });
 
   it("keys no run by a task the claim refuses, and lets any other fault surface", () => {

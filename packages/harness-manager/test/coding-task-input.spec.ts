@@ -378,7 +378,10 @@ describe("the filler", () => {
 });
 
 describe("a row stored before this change, at its claim", () => {
-  it("refuses an old feature marker by name, and nothing runs: it is never read as a mode or an issue", async () => {
+  it.each([
+    ["an old feature marker by name: it is never read as a mode or an issue", { harnessFeature: { issue: "FIX-2165" } }, "harnessFeature is no longer read; file this task again with mode and issue. Nothing ran."],
+    ["an issue that isn't a string, as the schema refuses it: it is never coerced", { mode: "implement", issue: null }, `input_refused: this task's input no longer fits what flow "coder" takes: at "issue", expected string, received null. Nothing ran.`],
+  ])("refuses %s, and nothing runs", async (_case, input, refusal) => {
     const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-claim-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -386,10 +389,10 @@ describe("a row stored before this change, at its claim", () => {
     seedRepo(repo);
     const app = await boot("answer", localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }));
     const taskId = filedId(await app.file("core.coder"));
-    // The shape an older build stored: the marker in the filer's input, and no stamp from the filing check.
+    // The shape an older build stored: the filer's input, and no stamp from the filing check.
     await app.restore(taskId, (task) => {
       const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
-      return { ...task, input: { harnessFeature: { issue: "FIX-2165" } }, metadata };
+      return { ...task, input, metadata };
     });
     expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
     let task = await app.stored(taskId) as { status: string; error?: string };
@@ -398,7 +401,7 @@ describe("a row stored before this change, at its claim", () => {
       task = await app.stored(taskId) as { status: string; error?: string };
     }
     expect(task.status).not.toBe("completed");
-    expect(task.error).toContain("harnessFeature is no longer read; file this task again with mode and issue. Nothing ran.");
+    expect(task.error).toContain(refusal);
     expect(await app.runModes(taskId)).toEqual([]);
   });
 });

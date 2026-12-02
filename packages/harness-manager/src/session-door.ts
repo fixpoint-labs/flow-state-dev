@@ -94,9 +94,9 @@ export interface SessionDoorBoard {
   readonly runOf: (
     row: Task,
   ) =>
-    | { issue: string; mode: { readonly name: string } }
+    | { issue: string; mode: string }
     | undefined
-    | Promise<{ issue: string; mode: { readonly name: string } } | undefined>;
+    | Promise<{ issue: string; mode: string } | undefined>;
 }
 
 /** How a host builds a talk turn: the door's options but the steer's. */
@@ -161,7 +161,7 @@ export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoor
   const identity = await board.runOf(task);
   if (identity === undefined) return undefined;
   const epic = runBoardSegment(board.tasks.collectionId, board.tasks.session);
-  return readRunRecord(ctx, runTopic(epic, identity.issue, identity.mode.name));
+  return readRunRecord(ctx, runTopic(epic, identity.issue, identity.mode));
 }
 
 /** The default bound on one talk run. */

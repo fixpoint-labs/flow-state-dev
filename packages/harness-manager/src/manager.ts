@@ -239,7 +239,7 @@ export interface ModeRunContext {
    */
   epic: string;
   issue: string;
-  /** The segment the run is keyed by: its mode's name. */
+  /** The segment the run is keyed by: its mode's name, or the spelling a run was found under before the key folded. */
   mode: string;
   /**
    * The tracker issue the task names (`ENG-142`), or `null` when it names
@@ -2775,7 +2775,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ctx,
         epic,
         issue,
-        { name: keyed },
+        keyed,
         // A follow-up's run is its chain's: a record of an earlier task of the chain is this run.
         (recordedTaskId) => recordedTaskId === input.taskId || rootOf(recordedTaskId) === rootId,
         // BP-030: before the key folded, the payload's own spelling was the key.

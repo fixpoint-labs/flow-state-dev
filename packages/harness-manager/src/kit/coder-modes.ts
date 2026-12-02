@@ -148,7 +148,7 @@ export function modeOfTask(input: unknown, resolved: ResolvedModes): string {
  *
  * @throws Any error the read throws that isn't its refusal.
  */
-export function runModeOfTask(input: unknown, resolved: ResolvedModes, stamped: boolean): { readonly name: string } | undefined {
+export function runModeOfTask(input: unknown, resolved: ResolvedModes, stamped: boolean): string | undefined {
   const raw = input !== null && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
   let read: Record<string, unknown>;
   try {
@@ -159,5 +159,5 @@ export function runModeOfTask(input: unknown, resolved: ResolvedModes, stamped: 
     throw error;
   }
   const name = modeOfTask(read, resolved);
-  return Object.hasOwn(resolved.modes, name) ? { name } : undefined;
+  return Object.hasOwn(resolved.modes, name) ? name : undefined;
 }

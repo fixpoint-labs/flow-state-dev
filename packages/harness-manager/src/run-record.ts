@@ -879,16 +879,16 @@ export async function readModeRunRecord(
   ctx: CollectionHoldingContext,
   epic: string,
   issue: string,
-  mode: { readonly name: string },
+  name: string,
   taskId?: string | ((recordedTaskId: string) => boolean),
   spelled?: string,
 ): Promise<{ segment: string; topic: string; record: RunRecordState | undefined }> {
   const isThisRun = typeof taskId === "string" ? (id: string) => id === taskId : taskId;
-  const topic = runTopic(epic, issue, mode.name);
+  const topic = runTopic(epic, issue, name);
   const record = await readRunRecord(ctx, topic);
-  const fresh = { segment: mode.name, topic, record };
+  const fresh = { segment: name, topic, record };
   if (record !== undefined) return fresh;
-  if (spelled === undefined || spelled === mode.name) return fresh;
+  if (spelled === undefined || spelled === name) return fresh;
   const olderTopic = runTopic(epic, issue, spelled);
   const found = await readRunRecord(ctx, olderTopic);
   const anotherTasks = isThisRun !== undefined && found?.taskId != null && !isThisRun(found.taskId);
