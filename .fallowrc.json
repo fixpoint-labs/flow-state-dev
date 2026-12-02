@@ -138,7 +138,8 @@
     "packages/shift-manager/src/components/ui/command.tsx",
     "packages/shift-manager/src/components/ui/dialog.tsx",
     // The Claude Code-style lab's byte copy of the registry's conversation, installed with session-overlay:
-    // the overlay draws its ConversationScrollButton; the rest is for apps that draw a conversation.
+    // the overlay and its own feed draw `ConversationScrollButton`; the scrolling element,
+    // its content and the download are for apps that take the whole item.
     "labs/claude-code-style/src/components/flow-state/conversation.tsx",
     // Kitchen Sink's byte copy of the registry's request-recovery: its failed-turn
     // line draws `RequestRecovery`; `INTERRUPTED_REASON` is for apps that word their own.
@@ -183,10 +184,6 @@
     "apps/kitchen-sink/components/flow-state/workforce-lines.tsx",
     "labs/claude-code-style/src/components/flow-state/conversation-lines.tsx",
     "labs/claude-code-style/src/components/flow-state/workforce-lines.tsx",
-    // The Claude Code-style lab's byte copy of the registry's conversation: it
-    // draws `ConversationScrollButton` on their own feeds; the scrolling element,
-    // its content and the download are for apps that take the whole item.
-    "labs/claude-code-style/src/components/flow-state/conversation.tsx",
     // Kitchen Sink's byte copy of the registry's tool item: its steps line draws ToolGroup; the
     // re-exported label helpers and the parts' prop types are for apps that draw one call on their own.
     "apps/kitchen-sink/components/flow-state/tool.tsx"
