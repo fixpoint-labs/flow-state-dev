@@ -12,7 +12,7 @@
  * So the rule here depends on no name the run chose:
  *
  * - Only commands that never read a working-tree file's content run in the
- *   checkout ({@link CHECKOUT_READS}): commit and tree reads, listings of the
+ *   checkout: commit and tree reads, listings of the
  *   index and of untracked paths, blob reads. Filters apply only between the
  *   working tree and the object store, so none of these can reach one.
  * - Every diff and log takes `--no-ext-diff --no-textconv`, so no diff driver
@@ -101,75 +101,11 @@ const NO_COMMANDS = {
 /** What every diff and log takes, so no diff driver runs whatever the attributes name. */
 const NO_DRIVERS = ["--no-ext-diff", "--no-textconv"];
 
-/**
- * The commands a read may run in a run's checkout, each with the only flags
- * it takes: those this package's reads pass, exactly as written (`=` ones by
- * their prefix). None reads a working-tree file's content. Anything else
- * starting with `-` is refused, so a bundled (`-mo`), abbreviated (`--mod`)
- * or later-wins (`--ext-diff`) flag never reaches git. See {@link checkoutGit}.
- */
-const CHECKOUT_READS: Record<string, ReadonlySet<string>> = {
-  "rev-parse": new Set(["--verify", "--quiet", "--show-object-format", "--path-format=absolute", "--git-common-dir"]),
-  "merge-base": new Set(["--is-ancestor"]),
-  // The branch the checkout's own HEAD names, as `--quiet HEAD` only: harness-manager's plan-run check reads it.
-  "symbolic-ref": new Set(["--quiet"]),
-  "rev-list": new Set(["--count", "--not"]),
-  log: new Set(["--max-count=", "--format=", "--not", "--no-merges", "--no-renames", "--name-only", "-z"]),
-  diff: new Set(["--name-only", "--numstat", "--no-renames", "--no-color", "-z"]),
-  "ls-tree": new Set(["-r", "-l", "-z", "--full-tree"]),
-  "ls-files": new Set(["-s", "-z", "--others", "--exclude-standard"]),
-  "cat-file": new Set(["--batch"]),
-};
-
-/** `ls-files` lists the index (`-s -z`) or the untracked paths (`--others --exclude-standard -z`), and nothing else. */
-const LS_FILES_SHAPES = ["-s -z", "--others --exclude-standard -z"];
-
-/** Thrown for a read this module doesn't run in a checkout: a command or argument shape not in {@link CHECKOUT_READS}. */
-class UnsafeCheckoutRead extends Error {
-  constructor(args: readonly string[]) {
-    super(`[workspace] "git ${args.join(" ")}" could read a run's working tree through its filters, so it isn't run.`);
-    this.name = "UnsafeCheckoutRead";
-  }
-}
-
-/** Whether `arg` is one of `command`'s flags, `=` flags by their prefix. */
-const allowedFlag = (flags: ReadonlySet<string>, arg: string) =>
-  flags.has(arg) || [...flags].some((flag) => flag.endsWith("=") && arg.startsWith(flag) && arg.length > flag.length);
-
-/**
- * Whether `rest` is a shape `command` takes. Before a `--`, each argument is
- * one of its flags or a revision (anything not starting with `-`). A `diff`
- * names exactly two revisions, so it never compares with the working tree,
- * and after `--` takes one `:(literal)` path; nothing else takes a `--`.
- */
-function shapeAllowed(command: string, rest: readonly string[]): boolean {
-  const flags = CHECKOUT_READS[command];
-  if (flags === undefined) return false;
-  const dashes = rest.indexOf("--");
-  const before = dashes === -1 ? rest : rest.slice(0, dashes);
-  const after = dashes === -1 ? [] : rest.slice(dashes + 1);
-  if (!before.every((arg) => !arg.startsWith("-") || allowedFlag(flags, arg))) return false;
-  const revisions = before.filter((arg) => !arg.startsWith("-"));
-  switch (command) {
-    case "diff":
-      return revisions.length === 2 && (dashes === -1 || (after.length === 1 && after[0]!.startsWith(":(literal)")));
-    case "ls-files":
-      return dashes === -1 && LS_FILES_SHAPES.includes(before.join(" "));
-    case "cat-file":
-      return dashes === -1 && before.length === 1;
-    case "symbolic-ref":
-      return dashes === -1 && before.join(" ") === "--quiet HEAD";
-    default:
-      return dashes === -1;
-  }
-}
-
-/** The args for one git command under {@link TRUE_HISTORY} and {@link NO_COMMANDS}; refuses a shape not in {@link CHECKOUT_READS}. */
+/** The args for one git command under {@link TRUE_HISTORY} and {@link NO_COMMANDS}, a diff or log with {@link NO_DRIVERS}. */
 function argsOf(args: readonly string[]): string[] {
   const [command, ...rest] = args;
-  if (command === undefined || !shapeAllowed(command, rest)) throw new UnsafeCheckoutRead(args);
   const flags = command === "diff" || command === "log" ? NO_DRIVERS : [];
-  return [...TRUE_HISTORY.args, ...NO_COMMANDS.args, command, ...flags, ...rest];
+  return [...TRUE_HISTORY.args, ...NO_COMMANDS.args, ...args.slice(0, 1), ...flags, ...rest];
 }
 
 /** Paths from a `-z` listing. */
@@ -182,9 +118,8 @@ const SAFE_ENV = { ...TRUE_HISTORY.env, ...NO_COMMANDS.env };
  * commands (see this file's header). With `onLine`, standard output is handed
  * over line by line instead of returned. A diff passed here must name two
  * commits: a diff against the working tree would hash its files through
- * their filters.
- *
- * @throws UnsafeCheckoutRead for a command that could reach a filter.
+ * their filters. Callers pass only commands that never read a working-tree
+ * file's content (see this file's header); nothing here checks it.
  */
 export async function checkoutGit(cwd: string, args: readonly string[], onLine?: (line: string) => void): Promise<string> {
   const full = argsOf(args);

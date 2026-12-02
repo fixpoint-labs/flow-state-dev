@@ -15,9 +15,9 @@ export { signalProcessGroup } from "./process-group";
 
 // Git in a run's checkout that runs none of the checkout's commands, and the
 // working-tree read beside it: harness-manager's run-end check reads both.
-// The limits are exported so tests can lower them.
+// The copy cap is exported for tests.
 export { checkoutGit } from "./safe-git";
-export { MAX_COPIED_BYTES, WORKING_TREE_LIMITS, workingTreeChanged } from "./working-tree";
+export { MAX_COPIED_BYTES, workingTreeChanged } from "./working-tree";
 
 // The branch a run's checkout switched to beside its own, read as a landing
 // reads it: harness-manager's review checks a recorded pull request against it.
