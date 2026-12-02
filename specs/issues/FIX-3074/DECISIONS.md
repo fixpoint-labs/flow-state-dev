@@ -54,6 +54,10 @@ None.
 
 None. No POC: the claims rest on code read above (`discardAttachments`, `request-continuation`).
 
+## Notes from review
+
+- cursor[bot], round 1: "Consider one explicit ordering for *dropped*: prove 200s while the review still waits (reuse *pair*), then answer, then assert 404 on the same refs."
+
 ## Analysis
 
 2026-12-02, at `origin/main` ce8eeafbc. Verdict: right approach, refine the substrate (reuse the
