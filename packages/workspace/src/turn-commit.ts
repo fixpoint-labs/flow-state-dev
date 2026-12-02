@@ -9,7 +9,7 @@
  *
  * The commit runs in a checkout a run had a hand in, against a git directory
  * shared with every worktree, whose config a run elsewhere on the host may
- * have written. So every git command here runs with no hook (`NO_HOOKS`,
+ * have written. So every git command here runs with no hook (`hostGit`,
  * `--no-verify`) and `land.ts`'s `programsOff` overrides (no clean or smudge
  * filter, fsmonitor, merge driver or signing program from the checkout's own
  * config), with `blankTrusted` so every filter is off whatever scope
@@ -23,11 +23,11 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { childEnv, HOST_GIT_PASS } from "./child-env";
-import { GIT_TIMEOUT_MS, run } from "./exec";
+import { GIT_TIMEOUT_MS } from "./exec";
 import { programsOff, requireGit, type Git } from "./land";
 import type { WorkspacePlace } from "./local-host";
 import { WorkspaceRefusedError } from "./refused";
-import { NO_HOOKS } from "./worktree";
+import { hostGit } from "./worktree";
 
 /** What {@link commitTurn} is told. */
 export interface CommitTurnOptions {
@@ -137,11 +137,10 @@ async function submodulePaths(git: Git, cwd: string): Promise<string[]> {
 function pinnedGit(gitDir: string, workTree: string, deadline: number, env: Record<string, string>): Git {
   return async (cwd, args, extra = {}) =>
     (
-      await run("git", [...NO_HOOKS, ...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], {
+      await hostGit([...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], {
         cwd,
         timeoutMs: Math.max(1, deadline - Date.now()),
         env: { ...env, ...extra },
-        pass: HOST_GIT_PASS,
       })
     ).stdout.trim();
 }

@@ -36,7 +36,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { HOST_GIT_PASS } from "./child-env";
-import { CHECKOUT_CLEANUP_TIMEOUT_MS, run } from "./exec";
+import { CHECKOUT_CLEANUP_TIMEOUT_MS, run, type RunOptions } from "./exec";
 import { WorkspaceRefusedError } from "./refused";
 import { identityFromCommonDir } from "./repository";
 
@@ -72,6 +72,16 @@ export interface IgnoredDirectory {
  * sandbox. `/dev/null` holds no hooks and beats `core.hooksPath`.
  */
 export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
+
+/**
+ * The host's own git, the one way this package runs it locally: no repository
+ * hooks (`NO_HOOKS`), no fsmonitor program, and the host's git settings
+ * (`HOST_GIT_PASS`). Arguments a site needs before the command
+ * (`--git-dir`, more `-c`) go first in `args`.
+ */
+export async function hostGit(args: string[], options: Omit<RunOptions, "pass">): Promise<{ stdout: string; stderr: string }> {
+  return await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { ...options, pass: HOST_GIT_PASS });
+}
 
 /**
  * The `-c` settings every call that reaches a remote runs under, in an empty
@@ -286,12 +296,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   const { repo, repoLabel, checkout, marker, branch, now } = request;
   const left = () => remainingBudget(request.deadline, now);
   const git = async (cwd: string, args: string[], timeoutMs: number): Promise<string> => {
-    const { stdout } = await run("git", [...NO_HOOKS, ...args], {
-      cwd,
-      timeoutMs,
-      ...(request.env !== undefined ? { env: request.env } : {}),
-      pass: HOST_GIT_PASS,
-    });
+    const { stdout } = await hostGit(args, { cwd, timeoutMs, ...(request.env !== undefined ? { env: request.env } : {}) });
     return stdout.trim();
   };
 
