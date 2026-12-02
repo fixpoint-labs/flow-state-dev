@@ -34,15 +34,19 @@ export async function workOnBase(
 }
 
 /**
- * The run's work on its base, counted only when it wasn't there when the review
- * was asked (`atAsk`): the run held the credentials that push and merge, so a
- * landing from before may be its own. `null` with no checkout to read.
+ * The reviewed work on its base, counted only when it wasn't there when the
+ * review was asked (`atAsk.inBase`): the run held the credentials that push and
+ * merge, so a landing from before may be its own. Only the commit the review
+ * showed (`atAsk.reviewed`) counts: a checkout moved onto the base since is not
+ * that work landing. `null` with no checkout to read, or no reviewed commit.
  */
 export async function workLandedSince(
   host: Pick<WorkspaceHost, "baseTip">,
   cwd: string | null,
   baseRef: string | null,
-  atAsk: { readonly inBase: boolean },
+  atAsk: { readonly inBase: boolean; readonly reviewed: string | null },
 ): Promise<{ readonly base: string; readonly commit: string } | null> {
-  return atAsk.inBase || cwd === null ? null : workOnBase(host, cwd, baseRef);
+  if (atAsk.inBase || cwd === null || atAsk.reviewed === null) return null;
+  const onBase = await workOnBase(host, cwd, baseRef);
+  return onBase?.commit === atAsk.reviewed ? onBase : null;
 }

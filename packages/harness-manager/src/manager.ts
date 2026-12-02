@@ -4538,8 +4538,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const askedAt = Date.now();
         return { inBase: cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null, askedAt };
       };
-      const landedAtAsk =
-        ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk);
+      const landedAtAsk = {
+        ...(ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk)),
+        // FIX-3062: the commit the card shows; only it on the base counts as the reviewed work landing, never a checkout moved since.
+        reviewed: changes?.log?.[0]?.sha ?? null,
+      };
       // Whether the work's pull request is still open: one merged or closed holds nothing more.
       const workOpen = () => workPullRequest !== null && workPullRequest.state !== "merged" && workPullRequest.state !== "closed";
       // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
@@ -4785,7 +4788,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     round: number,
     prs: readonly TaskPullRequest[],
     reviewedOn: TaskPullRequest | null,
-    landedAtAsk: { readonly inBase: boolean; readonly askedAt: number },
+    landedAtAsk: { readonly inBase: boolean; readonly askedAt: number; readonly reviewed: string | null },
   ): Promise<
     | null
     | { readonly merged: PullRequestRead }

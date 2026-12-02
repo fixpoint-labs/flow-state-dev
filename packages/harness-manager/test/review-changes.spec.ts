@@ -1400,6 +1400,28 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
     60_000,
   );
 
+  // FIX-3062: only the commit the card showed counts. A checkout moved onto the base after the card (a process the
+  // run left behind can) is not the reviewed work landing: the accept still goes through the landing.
+  it("lands the reviewed commits on an accept when the checkout was moved onto the base after the card", async () => {
+    const h = host({ script: ["commits"], upstream: true });
+    try {
+      await h.start();
+      const first = h.review(await h.until(h.waiting, "the review"))!;
+      const reviewed = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
+      git(h.seen[0]!.cwd, "checkout", "-q", "--detach", "HEAD~1");
+      expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
+      const after = await h.until(
+        (t) => t.status === "completed" || (h.waiting(t) && h.review(t)!.id !== first.id),
+        "the accept to go through the landing",
+        20_000,
+      );
+      expect(after.output).toMatchObject({ review: "accepted", landed: { kind: "merge", branch: "main" } });
+      expect(isAncestor(h.sourceRepo, reviewed, "refs/heads/main")).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
   // A run holds the credentials that push and merge: work it put on the base itself, before the card, is never
   // taken as landed. The accept is the plain accept it always was.
   it("settles an accept with no landing when the run itself put its commits on the base before the review", async () => {
