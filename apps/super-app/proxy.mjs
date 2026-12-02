@@ -76,6 +76,13 @@ export function createProxy({ apps, auth, status, devtoolDir, changed = () => fa
     return { app, upstreamPath: rest.startsWith("/") ? rest : `/${rest}` };
   };
 
+  /**
+   * What an app's DevTool button does beyond opening the DevTool. It hands over a kept operator
+   * credential only for an app whose server sent one, and only with no sign-in (with one, the proxy adds it):
+   * every app's tab shares the origin's storage, so another app's button would send it to the wrong server.
+   */
+  const buttonOptions = (app) => ({ restartable: restartable(app.id), handsCredential: auth === undefined && credential(app.id) !== undefined });
+
   /** The DevTool page's files, and the list of apps it switches between. */
   const devtoolPage = async (req, res, url) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -214,7 +221,7 @@ export function createProxy({ apps, auth, status, devtoolDir, changed = () => fa
           // A streamed page keeps arriving while the app renders it: write the button in as it passes.
           delete out["content-length"];
           res.writeHead(up.statusCode ?? 502, out);
-          up.pipe(bodyCloseInjector(buttonScript(app, { restartable: restartable(app.id) }))).pipe(res);
+          up.pipe(bodyCloseInjector(buttonScript(app, buttonOptions(app)))).pipe(res);
           return;
         }
         if (!(app.kind === "spa" && page)) {
@@ -226,7 +233,7 @@ export function createProxy({ apps, auth, status, devtoolDir, changed = () => fa
         up.on("data", (c) => chunks.push(c));
         up.on("end", () => {
           const rebased = Buffer.concat(chunks).toString("utf8").replace(/<base href="\/"\s*\/?>/i, `<base href="${app.prefix}/">`);
-          const body = Buffer.from(insertBeforeBodyClose(rebased, buttonScript(app, { restartable: restartable(app.id) })));
+          const body = Buffer.from(insertBeforeBodyClose(rebased, buttonScript(app, buttonOptions(app))));
           delete out["content-length"];
           delete out["transfer-encoding"];
           res.writeHead(up.statusCode ?? 200, { ...out, "content-length": body.length });

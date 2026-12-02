@@ -212,7 +212,7 @@ describe("buttonScript", () => {
   it("hands the DevTool the credential this tab keeps, read when followed", () => {
     const { root, run } = fakePage();
     const kept = new Map();
-    run(buttonScript({ id: "teammates", title: "Teammates" }), undefined, { getItem: (k) => kept.get(k) ?? null });
+    run(buttonScript({ id: "teammates", title: "Teammates" }, { handsCredential: true }), undefined, { getItem: (k) => kept.get(k) ?? null });
     const link = root.children.find((c) => c.id === "fsd-super-devtool");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=teammates", "no credential, nothing after the #");
@@ -221,9 +221,19 @@ describe("buttonScript", () => {
     assert.equal(link.href, "/devtool/?app=teammates#fsd-token=min%2Bted");
   });
 
+  // Every app's tab shares the origin's storage: a tab switched from Teammates to Kitchen Sink still holds
+  // Teammates' copy, and Kitchen Sink's button must not send it to Kitchen Sink's server.
+  it("hands nothing over for an app that isn't served behind a credential", () => {
+    const { root, run } = fakePage();
+    run(buttonScript({ id: "kitchen-sink", title: "Kitchen Sink" }), undefined, { getItem: () => "teammates-credential" });
+    const link = root.children.find((c) => c.id === "fsd-super-devtool");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=kitchen-sink");
+  });
+
   it("still opens the DevTool when the page can't read its storage", () => {
     const { root, run } = fakePage();
-    run(buttonScript({ id: "x", title: "X" }), undefined, { getItem: () => { throw new Error("blocked"); } });
+    run(buttonScript({ id: "x", title: "X" }, { handsCredential: true }), undefined, { getItem: () => { throw new Error("blocked"); } });
     const link = root.children.find((c) => c.id === "fsd-super-devtool");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=x");
