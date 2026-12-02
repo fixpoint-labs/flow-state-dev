@@ -348,7 +348,7 @@ function host(options: {
         collectionId: BOARD_ID,
         collection: resolveResourceCollection(ctx, BOARD_ID)!,
       }),
-      runOf: () => ({ issue: ISSUE, mode: { name: PHASE } }),
+      runOf: () => ({ issue: ISSUE, mode: PHASE }),
     }),
   });
   const flow = defineFlow({

@@ -82,8 +82,8 @@ import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, readModeRunRecord, RUNS, chainRootOf, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
-import { followUpRootId, runBoardSegment, runIssueSegment, sameSegment, taskIssueSegment } from "../workspace";
+import { frozenRunSettingsOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { followUpRootId, runBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
@@ -272,16 +272,12 @@ export async function runChangedFiles(run: CompletionRunContext): Promise<boolea
   }
 }
 
-// BP-030.
 /**
  * The kit's one mode, `default`: harness-manager's coding brief with the
  * worker's own instructions, and a question answered or a change committed.
- * Its runs were keyed `code` before modes had names, so a run stored there is
- * still found there.
  */
 const DEFAULT_MODE: ModeSpec = {
   name: "default",
-  formerName: "code",
   instructions: (run) =>
     codingBrief(run, {
       instructions: workerConfigOf(run.ctx).instructions as string | undefined,
@@ -335,8 +331,7 @@ export type FrozenForTask = { readonly id: string; readonly followUpOf?: string;
 /**
  * The run settings `task`'s run froze, or `undefined` for a task whose run froze none. Read
  * under any of the app's modes (a row stored before this change keys its run by the mode its
- * first claim read). A frozen mode that is a mode's `formerName` reads as that mode's name now:
- * the former name only finds the record.
+ * first claim read).
  *
  * Keyed as the manager keys the run: a follow-up by its chain's root. A record the task wrote
  * itself wins, under any mode. Only when there is none does a follow-up, which continues its
@@ -355,25 +350,18 @@ async function frozenRunSettingsFor(
   // The record's segment and the chain it is taken by name one root: `followUpOf` is the root by contract.
   const root = followUpRootId(task, lookup);
   const chainRoot = chainRootOf(task);
-  const current = (frozen: FrozenRunSettings): FrozenRunSettings => {
-    if (Object.hasOwn(resolved.modes, frozen.mode)) return frozen;
-    const renamed = Object.values(resolved.modes).find(({ spec: { formerName } }) => formerName !== undefined && sameSegment(frozen.mode, formerName));
-    return renamed === undefined ? frozen : { ...frozen, mode: renamed.spec.name };
-  };
   const read = async ({ spec }: ResolvedModes["modes"][string], chained: boolean) => {
-    const mode = spec.formerName === undefined ? { name: spec.name } : { name: spec.name, formerName: spec.formerName };
-    // A chain's record is told by the chain it names, below, so any writer is read here.
-    const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chained ? () => true : task.id)).record;
+    // A chain's record is told by the chain it names, below.
+    const record = await readRunRecord(ctx, runTopic(epic, taskIssueSegment(root), spec.name));
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
     return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chainRoot } : {}) });
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);
-    if (own !== undefined) return current(own);
+    if (own !== undefined) return own;
   }
   if (ownMode === undefined || !Object.hasOwn(resolved.modes, ownMode)) return undefined;
-  const chained = await read(resolved.modes[ownMode]!, true);
-  return chained === undefined ? undefined : current(chained);
+  return read(resolved.modes[ownMode]!, true);
 }
 
 /**
@@ -393,7 +381,7 @@ export async function claimedCodingTask(
   raw: Record<string, unknown>,
   stamped: boolean,
 ): Promise<{ input: Record<string, unknown>; frozen: FrozenRunSettings | undefined }> {
-  const input = trustedCodingInput(raw, stamped, resolved);
+  const input = trustedCodingInput(raw, stamped);
   return { input, frozen: await frozenRunSettingsFor(ctx, resolved, board, task, modeOfTask(input, resolved)) };
 }
 
@@ -465,14 +453,9 @@ export function coderWorkerFlow(
               // whatever the app's default says now; a task that froze none is read as the claim reads it.
               runOf: async (task: Task) => {
                 const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
-                const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
+                const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
                 const spec = frozen !== undefined && Object.hasOwn(resolved.modes, frozen.mode) ? resolved.modes[frozen.mode]!.spec : undefined;
-                const mode =
-                  spec !== undefined
-                    ? spec.formerName === undefined
-                      ? { name: spec.name }
-                      : { name: spec.name, formerName: spec.formerName }
-                    : own;
+                const mode = spec !== undefined ? spec.name : own;
                 // Keyed as the manager keys it: a follow-up by its root.
                 return mode === undefined ? undefined : { issue: runIssueSegment(task, (id) => filed.tasks.get(id)), mode };
               },
@@ -611,7 +594,7 @@ export function coderWorkerFlow(
         const task = filed === undefined ? undefined : sessionTask(filed.tasks, ctx.session.identity.id);
         if (filed !== undefined && task !== undefined) {
           const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
-          const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own?.name);
+          const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
           if (frozen !== undefined) return frozen;
           if (talks && isTerminalStatus(task.status)) throw new SessionDoorRefused("before-run-settings");
         }
@@ -664,7 +647,7 @@ export function coderWorkerFlow(
             const incarnationId = stored?.incarnationId ?? claim?.incarnationId;
             const { input, frozen } =
               claim === undefined
-                ? { input: trustedCodingInput(raw, stamped, resolved), frozen: undefined }
+                ? { input: trustedCodingInput(raw, stamped), frozen: undefined }
                 : await claimedCodingTask(
                     ctx,
                     resolved,

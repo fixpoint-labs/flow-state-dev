@@ -319,7 +319,7 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
       collectionId: BOARD_ID,
       collection: resolveResourceCollection(ctx, BOARD_ID)!,
     }),
-    runOf: () => ({ issue: ISSUE, mode: { name: PHASE } }),
+    runOf: () => ({ issue: ISSUE, mode: PHASE }),
   });
   // The coding flow's own door: a line in the run's session.
   const message = harnessSessionDoor({

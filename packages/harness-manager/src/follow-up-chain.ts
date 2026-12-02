@@ -19,7 +19,7 @@ type ChainTask = Pick<Task, "id" | "followUpOf" | "status" | "input">;
 /**
  * The mode a task's run is keyed by, as the task names it: a fixed board's
  * `phase`, or the coding kit's checked `mode`, canonical. `undefined` when it
- * names neither (a legacy `harnessFeature` row included), so it runs as the
+ * names neither, so it runs as the
  * manager's own mode, which may be any task's.
  */
 function namedRunMode(task: Pick<Task, "input">): string | undefined {

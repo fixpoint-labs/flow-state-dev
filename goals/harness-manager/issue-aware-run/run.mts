@@ -8,13 +8,13 @@
  *   a. A `harnessSessionFlow` session created through the HTTP create route
  *      with `issue`; two turns through the turn route.
  *   b. A `harnessManager` run on a board read from the claim, its task
- *      naming the issue under `harnessFeature`.
+ *      naming the issue in `input.issue`, read by the host's `trackerIssueOf`.
  *   c. The same two entries with no issue: prompts are the words alone.
  *
  * Controls (each must FAIL the named assertion):
  *   GOAL_CONTROL=no-brief     the hosts leave `issueSpec` off   → a:spec, b:spec
- *   GOAL_CONTROL=task-branch  the task names its issue in plain
- *                             `input.issue`, as before this key  → b:branch
+ *   GOAL_CONTROL=no-reader    the host passes no `trackerIssueOf`,
+ *                             so `input.issue` names nothing     → b:branch
  *
  * Run: pnpm tsx goals/harness-manager/issue-aware-run/run.mts
  */
@@ -35,14 +35,11 @@ import {
 } from "@flow-state-dev/harness-manager";
 import { z } from "zod";
 
-// BP-030: the key a manager given no `trackerIssueOf` reads on a board read from the claim. No longer published.
-const HARNESS_FEATURE_KEY = "harnessFeature";
-
 import { goalTmpDir, runGoal } from "../../lib/index.mts";
 import { CONVERSATIONS, PHASE, claimHost, cleanUpHosts, messageOf } from "../../../packages/harness-manager/test/claim-host.ts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "no-brief", "task-branch"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
+if (!["", "no-brief", "no-reader"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
 const BRIEF = CONTROL !== "no-brief";
 
 const ISSUE = "FIX-9001";
@@ -150,10 +147,11 @@ await runGoal(async (failures, tell) => {
     if (plainPrompts[0] !== "Just do it.") failures.push(`c:session — a session with no issue got more than its words: ${JSON.stringify(plainPrompts[0])}`);
 
     // ── Leg b: a board task naming the issue ────────────────────────────
-    const lab = claimHost({ mode: "claim", manager: { issueSpec: BRIEF } });
+    // The host's read of a task's issue, as the harness kit's coding flow reads its checked input.
+    const trackerIssueOf = (input: unknown) => (input as { issue?: string } | undefined)?.issue;
+    const lab = claimHost({ mode: "claim", manager: { issueSpec: BRIEF, ...(CONTROL === "no-reader" ? {} : { trackerIssueOf }) } });
     specRepo(join(lab.dir, "repo"));
-    const input = CONTROL === "task-branch" ? { issue: ISSUE } : { [HARNESS_FEATURE_KEY]: { issue: ISSUE } };
-    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-goal", id: "task_goal", goal: "implement the issue", input });
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-goal", id: "task_goal", goal: "implement the issue", input: { issue: ISSUE } });
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_goal", "conv-goal");
     if (result.error !== undefined) failures.push(`b:ran — ${messageOf(result.error)}`);
     const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-goal"), "task_goal", PHASE));
