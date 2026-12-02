@@ -23,8 +23,6 @@
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
-import { codingBoardAt, codingBoardResources } from "./coding-boards";
-import { openReviewsCollection, reviewLandingSchedules } from "../review-landing";
 import { codingBoardView } from "./coding-board";
 import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
@@ -108,16 +106,6 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
       .optional(),
     logReadiness: z.boolean().optional(),
     exposeAccount: z.boolean().optional(),
-    reviewLanding: z
-      .object({
-        index: z.custom<NonNullable<HarnessesConfig["reviewLanding"]>["index"]>(
-          (value) => typeof value === "object" && value !== null && typeof (value as { claimDue?: unknown }).claimDue === "function",
-          { message: "`reviewLanding.index` is a schedule index of the app's own (`sqliteScheduleIndex(…)`): one index ticks one flow" },
-        ),
-        everyMinutes: z.number().int().min(1).max(60).optional(),
-      })
-      .strict()
-      .optional(),
   })
   .strict() as unknown as z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig>;
 
@@ -172,21 +160,11 @@ export const harnesses = defineKit({
             kind: HARNESSES_FLOW,
             actions: {},
             description:
-              "The coding harnesses' readiness and the coding board, read as views, and the check of each open review's base on its schedule. Nobody talks to it.",
+              "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it.",
             views: {
               readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
               [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
             },
-            // FIX-3022: each open review's schedule fires here, as its user.
-            ...(config.reviewLanding === undefined
-              ? {}
-              : reviewLandingSchedules({
-                  collection: openReviewsCollection(config.reviewLanding.index),
-                  index: config.reviewLanding.index,
-                  workspace: config.workspace,
-                  ledgers: codingBoardAt,
-                  resources: codingBoardResources,
-                })),
           } as Parameters<typeof defineFlow>[0])({ id: HARNESSES_FLOW }),
         ],
       },

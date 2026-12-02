@@ -219,7 +219,7 @@ const lab = await openLab({
   githubToken: operatorGitHubToken(),
   // The GitHub logins whose reviews on a coder's pull request reach its run.
   // Clock routines and GitHub's polls, each from its own file beside the store.
-  scheduleIndexes: { clock: join(dirname(STORE), "devteam-clock.sqlite"), poll: join(dirname(STORE), "devteam-poll.sqlite"), reviews: join(dirname(STORE), "devteam-reviews.sqlite") },
+  scheduleIndexes: { clock: join(dirname(STORE), "devteam-clock.sqlite"), poll: join(dirname(STORE), "devteam-poll.sqlite") },
 });
 
 export default lab.state;

@@ -1776,9 +1776,6 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
-      '@flow-state-dev/scheduled':
-        specifier: workspace:*
-        version: link:../scheduled
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../workforce

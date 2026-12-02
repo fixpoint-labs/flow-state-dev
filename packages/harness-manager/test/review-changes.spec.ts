@@ -22,7 +22,7 @@ import {
   harnessRunHandleSchema,
   harnessRunInputSchema,
 } from "@flow-state-dev/core/harness";
-import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction, type StoreAdapter } from "@flow-state-dev/engine";
 import {
@@ -48,9 +48,6 @@ import {
 import { harnessTaskId } from "../src/workspace";
 import { RunFileNotChanged } from "@flow-state-dev/workspace";
 import { reviewDetail } from "../src/browser";
-import { REVIEWS_OPEN, openReviewSchedule, openReviewsCollection, reviewLandingSchedules } from "../src/review-landing";
-import type { ScheduleIndex, ScheduleIndexEntry } from "@flow-state-dev/scheduled";
-import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { seedRepo } from "./fixtures";
 import { CONVERSATIONS, claimHost, cleanUpHosts, mergeTeammateWork } from "./claim-host";
 
@@ -168,23 +165,6 @@ function stubHarness(script: Step[], seen: SeenStep[], upstream: string, finalMe
     }) as unknown as HarnessBlock;
 }
 
-/** A schedule index in memory: a claim hands back every entry due, as a store's would. */
-function memoryScheduleIndex(): ScheduleIndex & { entries: Map<string, ScheduleIndexEntry> } {
-  const entries = new Map<string, ScheduleIndexEntry>();
-  const id = (entry: { cell: string; key: string }) => `${entry.cell}\n${entry.key}`;
-  return {
-    entries,
-    upsert: async (entry) => void entries.set(id(entry), { ...entry }),
-    ensure: async (entry) => void (entries.has(id(entry)) ? undefined : entries.set(id(entry), { ...entry })),
-    remove: async (entry) => void entries.delete(id(entry)),
-    claimDue: async (now, limit = 100) => {
-      const due = [...entries.values()].filter((entry) => entry.nextFireAt <= now).slice(0, limit);
-      for (const entry of due) entries.set(id(entry), { ...entry, nextFireAt: now + 300_000 });
-      return due;
-    },
-  };
-}
-
 /** A judge that answers `verdict`, read by the manager on a board read from the claim. */
 function scriptedJudge(verdict: HarnessJudgeVerdict) {
   return {
@@ -224,9 +204,6 @@ function host(options: {
   }
 
   const ledger = defineTaskCollection({ id: BOARD_ID, scope: "org" as const, stateSchema: harnessTaskInputSchema });
-  // FIX-3022: the host's own schedule index for the open reviews, every entry due whenever the test ticks.
-  const index = memoryScheduleIndex();
-  let ticker: ScheduleTicker | undefined;
   const seen: SeenStep[] = [];
   // The bare `origin` stands for a GitHub repository, as an operator's mirror would.
   const workspace =
@@ -252,7 +229,6 @@ function host(options: {
     ...(options.reviewChanges === false ? {} : { reviewChanges: true }),
     ...(options.landAttempts === undefined ? {} : { landAttempts: options.landAttempts }),
     ...(options.awaitPullRequests === true ? { awaitPullRequests: true } : {}),
-    reviewLanding: { index },
   });
   const board = taskBoard({
     name: "review-board",
@@ -307,36 +283,6 @@ function host(options: {
       return releaseUserStop(ctx as never, tasks.get(TASK_ID)!, input);
     },
   });
-  // FIX-3022: each open review's schedule, in an index of the host's own, fires the check of its base; each fetch counted.
-  let baseTips = 0;
-  const landing = reviewLandingSchedules({
-    collection: openReviewsCollection(index),
-    index,
-    workspace: {
-      baseTip: async (target) => {
-        baseTips += 1;
-        return workspace.baseTip!(target);
-      },
-    },
-    ledgers: async (ledgerId, ctx) => {
-      // A ledger the host can't read fails the read, as a store error would.
-      if (ledgerId !== BOARD_ID) throw new Error(`no ledger ${ledgerId}`);
-      return getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: ledgerId, collection: resolveResourceCollection(ctx, ledgerId)! });
-    },
-    resources: { [BOARD_ID]: ledger },
-  });
-  // An open review on a ledger the check can't read, beside the run's own.
-  const openElsewhere = handler({
-    name: "review-open-elsewhere",
-    inputSchema: z.object({ topic: z.string() }),
-    outputSchema: z.object({}),
-    resources: { [REVIEWS_OPEN]: openReviewsCollection(index) },
-    execute: async ({ topic }, ctx) => {
-      const open = (ctx.resources as unknown as Record<string, ResourceCollectionRef<any>>)[REVIEWS_OPEN]!;
-      await open.create(topic, openReviewSchedule({ topic, taskId: "elsewhere", collectionId: "unreadable-ledger", cwd: "/nowhere" }, 5), { replace: true });
-      return {};
-    },
-  });
   // What the run changed, read from its session as a review screen reads it (FIX-2384).
   const changes = harnessRunChangesView({
     name: "review-host",
@@ -353,9 +299,7 @@ function host(options: {
   });
   const flow = defineFlow({
     kind: FLOW,
-    actions: { seed: { block: seed }, drain: { block: board.drain }, cancel: { block: cancel }, release: { block: release }, openElsewhere: { block: openElsewhere } },
-    schedules: landing.schedules,
-    resources: landing.resources,
+    actions: { seed: { block: seed }, drain: { block: board.drain }, cancel: { block: cancel }, release: { block: release } },
     views: { changes },
     internal: { actions: { ...heard } },
     task: { actions: { work: { block: manager } } },
@@ -367,8 +311,6 @@ function host(options: {
     dispatchDrainTimeoutMs: 60_000,
     // Every route call is Alice's, in her organization, as the run's session is bound.
     resolvePrincipal: () => ({ userId: ALICE, orgId: ORG_ID }),
-    // The app's schedule tick, which a test beats by hand.
-    scheduler: { start: (t: ScheduleTicker) => ((ticker = t), { stop: async () => undefined }) },
     durable: options.durable ?? true,
     ...(options.userDeadlineMs === undefined ? {} : { userDeadlineMs: options.userDeadlineMs, durabilityRetention: { sweepIntervalMs: 200 } }),
   } as never);
@@ -418,12 +360,6 @@ function host(options: {
       }),
       { params: { path } } as never,
     );
-  };
-  /** What a check of the base delivers to end the open review: the work-landed releaser its stop names. */
-  const landedEvent = (task: Task) => {
-    const named = review(task)?.source.closedBy?.find((releaser) => releaser.by === "event" && releaser.event === "landed");
-    if (named === undefined) throw new Error("the review names no work-landed event");
-    return { event: "landed", key: named.key! };
   };
   /** The open review's stop, as the engine keeps it: its `data` is what a review screen draws. */
   const reviewData = async (task: Task): Promise<Record<string, unknown> | undefined> => {
@@ -483,34 +419,14 @@ function host(options: {
       .filter((item) => item.type === "status")
       .map((item) => String(item.message ?? item.content ?? ""));
   };
-  /** One beat of the app's schedule tick, every open review's schedule due: how many bases it fetched, and the reviews still scheduled. */
-  const tick = async (fetches: number) => {
-    const before = baseTips;
-    const previous = process.env.CRON_SECRET;
-    process.env.CRON_SECRET = "review-landing-test";
-    try {
-      for (const entry of index.entries.values()) entry.nextFireAt = 0;
-      const report = await ticker!.tick();
-      // A fire is accepted and runs on: waited for by the bases it fetches.
-      const deadline = Date.now() + 15_000;
-      while (baseTips - before < fetches && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
-      return { baseTips: baseTips - before, fired: report.dispatched.map((fire) => fire.status), open: [...index.entries.values()].map((entry) => entry.key) };
-    } finally {
-      if (previous === undefined) delete process.env.CRON_SECRET;
-      else process.env.CRON_SECRET = previous;
-    }
-  };
   return {
     act,
-    tick,
-    index,
     row,
     until,
     statuses,
     review,
     stop,
     reviewData,
-    landedEvent,
     readChanges,
     waiting,
     answer,
@@ -1455,23 +1371,22 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
     }
   }, 60_000);
 
-  // FIX-3022. The run's commit reached main by a push while the review waited, and the card still offered Merge locally.
-  it("closes the review with no accept, landed on its base, when the run's commits reach the base while it waits", async () => {
+  // FIX-3022; FIX-3062. The run's commit reached main by a push while the review waited, and the card still offered
+  // Merge locally: the accept finds it on the base and lands nothing more, whichever way it chose.
+  it("settles an accept as landed on its base, merging nothing, when the run's commits reached the base while it waited", async () => {
     const h = host({ script: ["commits"], upstream: true });
     try {
       await h.start();
       const held = await h.until(h.waiting, "the review");
       expect(reviewDetail(await h.reviewData(held))?.lands).toContain("merge");
       const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
-      // Someone pushes the run's commit to the remote's main, outside the review, and a check of the base says so.
+      // Someone pushes the run's commit to the remote's main, outside the review.
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
-      expect((await h.act("release", h.landedEvent(held))).output).toBe("released");
+      expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
       const done = await h.until((t) => t.status === "completed", "the review to settle on the landed work", 20_000);
-      expect(done.output).toMatchObject({ review: null, landed: { kind: "in-base", base: "main", commit } });
-      // No card is left to offer Merge locally, or any way to land.
-      expect(h.review(done)).toBeUndefined();
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
       expect(await h.statuses()).toContain("The run's commits are already on main, so the review is closed: the work landed there.");
-      // Nobody answered it, nothing was merged into the person's checkout, and no run started.
+      // Nothing was merged into the user's checkout, and no run started.
       expect(isAncestor(h.sourceRepo, commit, "refs/heads/main")).toBe(false);
       expect(h.seen).toHaveLength(1);
     } finally {
@@ -1480,17 +1395,15 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
   }, 60_000);
 
   // A run holds the credentials that push and merge: work it put on the base itself, before the card, is never
-  // taken as landed. The card is asked, and its end by the landed event asks it again.
-  it("asks the review, and never closes it as landed, when the run itself put its commits on the base before the review", async () => {
+  // taken as landed. The accept is the plain accept it always was.
+  it("settles an accept with no landing when the run itself put its commits on the base before the review", async () => {
     const h = host({ script: ["commits-lands"], upstream: true });
     try {
       await h.start();
-      const held = await h.until(h.waiting, "the review");
-      const first = h.review(held)!;
-      await h.act("release", h.landedEvent(held));
-      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
-      expect(again.status).toBe("in_progress");
-      expect(again.output ?? null).toBeNull();
+      await h.until(h.waiting, "the review");
+      expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
+      const done = await h.until((t) => t.status === "completed", "the review answered");
+      expect(done.output).toMatchObject({ review: "accepted", landed: null });
     } finally {
       await h.dispose();
     }
@@ -1506,113 +1419,6 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.act("cancel");
       const after = await h.until((t) => t.status === "cancelled" && (t.holds ?? []).length === 0, "the cancel to close the review");
       expect(after.output ?? null).toBeNull();
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  it("keeps the review open, offering every way, when a work-landed end finds the run's commits not on the base", async () => {
-    const h = host({ script: ["commits"], upstream: true });
-    try {
-      await h.start();
-      const held = await h.until(h.waiting, "the review");
-      const first = h.review(held)!;
-      expect((await h.act("release", h.landedEvent(held))).output).toBe("released");
-      // Read again: still waiting, and still offering both ways to land.
-      const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
-      expect(again.status).toBe("in_progress");
-      expect(reviewDetail(await h.reviewData(again))?.lands).toEqual(["pull-request", "merge"]);
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  it("never settles a cancelled task's review as accepted when the work's landing is delivered after the cancel", async () => {
-    const h = host({ script: ["commits"], upstream: true });
-    try {
-      await h.start();
-      const held = await h.until(h.waiting, "the review");
-      const landed = h.landedEvent(held);
-      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
-      await h.act("cancel");
-      // The commit reaches main after the cancel, and its news arrives: the cancel still stands.
-      git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
-      await h.act("release", landed);
-      await h.until((t) => t.status === "cancelled" && (t.holds ?? []).length === 0, "the cancel to close the review");
-      // Past a few looks: still cancelled, with nothing settled on it.
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-      const after = await h.until(() => true, "the task");
-      expect(after.status).toBe("cancelled");
-      expect(after.output ?? null).toBeNull();
-      expect(h.seen).toHaveLength(1);
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  // FIX-3022. Nobody delivers the landing by hand, and the user follows nothing: the review's own schedule checks its base.
-  it("schedules a check of the review's base every five minutes while it waits, and drops it once the review is answered", async () => {
-    const h = host({ script: ["commits"], upstream: true });
-    try {
-      await h.start();
-      const held = await h.until(h.waiting, "the review");
-      const topic = h.landedEvent(held).key;
-      expect([...h.index.entries.values()]).toMatchObject([{ key: topic, cron: "*/5 * * * *", userId: ALICE, orgId: ORG_ID }]);
-      expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
-      await h.until((t) => t.status === "completed", "the review answered");
-      expect(h.index.entries.size).toBe(0);
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  it("closes the review, landed on its base, once its schedule's check finds the run's commit on the base", async () => {
-    const h = host({ script: ["commits"], upstream: true });
-    try {
-      await h.start();
-      await h.until(h.waiting, "the review");
-      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
-      git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
-      expect(await h.tick(1)).toMatchObject({ baseTips: 1, fired: [202] });
-      const done = await h.until((t) => t.status === "completed", "the review to settle on the landed work", 20_000);
-      expect(done.output).toMatchObject({ review: null, landed: { kind: "in-base", base: "main", commit } });
-      expect(h.seen).toHaveLength(1);
-      // Closed, its schedule is gone: nothing checks it again.
-      expect(h.index.entries.size).toBe(0);
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  it("still closes a landed review when the check of another open review beside it fails", async () => {
-    const h = host({ script: ["commits"], upstream: true });
-    try {
-      await h.start();
-      await h.until(h.waiting, "the review");
-      await h.act("openElsewhere", { topic: "0-unreadable" });
-      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
-      git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
-      const ticked = await h.tick(1);
-      expect(ticked.fired).toHaveLength(2);
-      expect(ticked.baseTips).toBe(1);
-      const done = await h.until((t) => t.status === "completed", "the review to settle past the unreadable one", 20_000);
-      expect(done.output).toMatchObject({ review: null, landed: { kind: "in-base", base: "main", commit } });
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  it("leaves the review, and its schedule, alone when the check finds the run's commit not on the base", async () => {
-    const h = host({ script: ["commits"], upstream: true });
-    try {
-      await h.start();
-      const held = await h.until(h.waiting, "the review");
-      // The base was read, and the review not ended: the same card still waits, checked again on the next fire.
-      expect(await h.tick(1)).toMatchObject({ baseTips: 1, open: [h.landedEvent(held).key] });
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const after = await h.until(() => true, "the task");
-      expect(after.status).toBe("in_progress");
-      expect(h.review(after)?.id).toBe(h.review(held)!.id);
     } finally {
       await h.dispose();
     }
@@ -2031,7 +1837,7 @@ process.stdout.write(out);
         expect(detail?.openPullRequest).toBeNull();
         expect(detail?.lands).toEqual(["pull-request", "merge"]);
         // Nothing names #42 any more, so its later news ends nothing.
-        expect(hold.source.closedBy).not.toContainEqual({ by: "event", event: "pull-request", key: KEY });
+        expect(hold.source.closedBy ?? []).not.toContainEqual({ by: "event", event: "pull-request", key: KEY });
       } finally {
         await h.dispose();
       }
@@ -2045,7 +1851,7 @@ process.stdout.write(out);
         writeFileSync(pr42, "closed");
         expect((await h.act("release", PULL_REQUEST)).output).toBe("released");
         const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked again");
-        expect(h.review(again)!.source.closedBy).not.toContainEqual({ by: "event", event: "pull-request", key: KEY });
+        expect(h.review(again)!.source.closedBy ?? []).not.toContainEqual({ by: "event", event: "pull-request", key: KEY });
       } finally {
         await h.dispose();
       }
@@ -2127,26 +1933,6 @@ process.stdout.write(out);
       expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
       const done = await h.until((t) => t.status === "completed", "the review to settle on the merge", 20_000);
       expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 42, state: "merged" } });
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  // A recorded pull request closed unmerged is dropped from what ends the review: it doesn't spend the one
-  // asking-again a stop ended for nothing gets, so the next such end still asks again rather than cancelling.
-  it("asks again after the task's recorded pull request closed unmerged, and again after one more end that found nothing", async () => {
-    const h = host({ script: ["commits"], remote: true });
-    try {
-      writeFileSync(listsLeft, "0");
-      await h.start();
-      const first = h.review(await h.until(h.waiting, "the review"))!;
-      writeFileSync(pr42, "closed");
-      expect((await h.act("release", { event: "pull-request", key: KEY })).output).toBe("released");
-      const second = await h.until((t) => h.waiting(t) && h.review(t)!.id !== first.id, "the review asked without #42");
-      expect(h.review(second)!.source.closedBy).not.toContainEqual({ by: "event", event: "pull-request", key: KEY });
-      expect((await h.act("release", h.landedEvent(second))).output).toBe("released");
-      const third = await h.until((t) => h.waiting(t) && h.review(t)!.id !== h.review(second)!.id, "the review asked once more");
-      expect(third.status).toBe("in_progress");
     } finally {
       await h.dispose();
     }
