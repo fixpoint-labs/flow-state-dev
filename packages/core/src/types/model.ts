@@ -1,4 +1,4 @@
-import type { ZodTypeAny } from "zod";
+import { z, type ZodTypeAny } from "zod";
 import type { ModelIdentity } from "@flow-state-dev/contracts";
 import type { AttachmentAccepts } from "../attachments";
 import type { EvaluationModel } from "./evaluation";
@@ -101,10 +101,14 @@ export type GeneratorModelUsage = {
 // ---------------------------------------------------------------------------
 
 /** Cache tier. Anthropic currently exposes `5m` and `1h` ephemeral tiers. */
-export type CachingTtl = "5m" | "1h";
+export type CachingTtl = z.infer<typeof cachingTtlSchema>;
+/** Runtime validator for {@link CachingTtl}. */
+export const cachingTtlSchema = z.enum(["5m", "1h"]);
 
 /** Where the adapter places cache breakpoints on Anthropic-flavored calls. */
-export type CachingBreakpointMode = "auto" | "manual";
+export type CachingBreakpointMode = z.infer<typeof cachingBreakpointModeSchema>;
+/** Runtime validator for {@link CachingBreakpointMode}. */
+export const cachingBreakpointModeSchema = z.enum(["auto", "manual"]);
 
 /**
  * Normalized caching config carried on a generator block and passed through

@@ -54,7 +54,7 @@ export const OBSERVED_PLAN_LIST = "observed-plan-list" as const;
  * update the harness rejects is recorded as `failed` with the statuses left
  * where the harness has them.
  */
-export type ObservedOutcome = "pending" | "applied" | "failed";
+export type ObservedOutcome = z.infer<typeof observedOutcomeSchema>;
 
 /** Runtime validator for {@link ObservedOutcome}. */
 export const observedOutcomeSchema = z.enum(["pending", "applied", "failed"]);
@@ -119,7 +119,9 @@ export const observedPlanCollection = defineResourceCollection({
  * - `incomplete` — a write failed partway. The rows are what landed, not the
  *   plan, and `reason` says why.
  */
-export type ObservedPlanListStatus = "writing" | "complete" | "incomplete";
+export type ObservedPlanListStatus = z.infer<typeof observedPlanListStatusSchema>;
+/** Runtime validator for {@link ObservedPlanListStatus}. */
+const observedPlanListStatusSchema = z.enum(["writing", "complete", "incomplete"]);
 
 /**
  * One marker per namespace, keyed by the namespace itself. Every field is
@@ -134,7 +136,7 @@ export type ObservedPlanListStatus = "writing" | "complete" | "incomplete";
  */
 export const observedPlanListStateSchema = z.object({
   /** Where the run's plan write stands. See {@link ObservedPlanListStatus}. */
-  status: z.enum(["writing", "complete", "incomplete"]).nullable().default(null),
+  status: observedPlanListStatusSchema.nullable().default(null),
   /** How many places the plan holds. A reader shows only places below it. */
   count: z.number().int().nonnegative().nullable().default(null),
   /** Why the plan is incomplete. */
