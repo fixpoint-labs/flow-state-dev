@@ -165,7 +165,7 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
     return { ...patch, ...(unstamp ? { metadata: { ...(patch.metadata ?? {}), [FILLED_FOR]: null } } : {}), ifRevision };
   }
   // An edit within the flow the task was filled for keeps its server-owned
-  // values, read through `stored`; anything else is a filing for this flow (D2).
+  // values; anything else is a filing for this flow (D2).
   const priorFlow = task.assignee === undefined ? undefined : task.assignee === worker.id ? worker.flow : (await lookup.worker(task.assignee))?.flow;
   const edit = priorFlow === worker.flow && stampMatches(task, worker.flow, declaration);
   const kept = edit ? keptValues(declaration, task.input) : undefined;
@@ -183,11 +183,10 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
   return { ...patch, input: checked.input, metadata: { ...(patch.metadata ?? {}), [FILLED_FOR]: checked.filledFor }, ifRevision };
 }
 
-/** The stored row's server-owned values, read through the declaration's `stored`. */
+/** The stored row's server-owned values. */
 function keptValues(declaration: TaskInputSchema, stored: unknown): TaskInputRecord {
   const raw = stored !== null && typeof stored === "object" && !Array.isArray(stored) ? (stored as TaskInputRecord) : {};
-  const read = declaration.stored === undefined ? raw : declaration.stored(raw);
-  return Object.fromEntries(declaration.serverOwned.filter((name) => Object.hasOwn(read, name)).map((name) => [name, read[name]]));
+  return Object.fromEntries(declaration.serverOwned.filter((name) => Object.hasOwn(raw, name)).map((name) => [name, raw[name]]));
 }
 
 

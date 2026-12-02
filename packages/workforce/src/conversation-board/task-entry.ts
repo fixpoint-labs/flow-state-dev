@@ -348,8 +348,8 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
   /**
    * The claim holds every entry to its own flow (the running entry is the
    * authority), then checks the input again: the row as stored, read through the
-   * ledger the gate verified (never the dispatch's payload), mapped by the
-   * flow's `stored`, its server-owned values filled again when its stamp
+   * ledger the gate verified (never the dispatch's payload), its
+   * server-owned values filled again when its stamp
    * names another flow or declaration, then parsed. The task is handed on
    * with the parsed input; a row that doesn't fit fails its attempt by name,
    * and the block never runs. Every entry notes the installation it runs on
