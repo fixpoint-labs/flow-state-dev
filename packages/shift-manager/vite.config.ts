@@ -21,7 +21,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), recordBuildInputs({ repoRoot: fileURLToPath(new URL("../..", import.meta.url)) })],
   // The registry components it imports from `@flow-state-dev/ui` import `@/components/…` and
   // `@/lib/utils`, as `components.json` names them: they resolve to this app's own.
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  // One React for the app and the registry components, which resolve their own from packages/ui.
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) }, dedupe: ["react", "react-dom"] },
   // Relative asset URLs, read against the page's `<base href>` (`index.html`): the
   // same build serves at the root of its origin and under a proxy's sub-route
   // (`apps/super-app`), which rewrites that `<base>` to its prefix.

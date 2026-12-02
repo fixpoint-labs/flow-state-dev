@@ -3,11 +3,13 @@
  * no literal colour of its own, and imports the registry components from
  * `@flow-state-dev/ui` rather than holding copies. Its token definitions are
  * the registry's `tokens` item unedited, kept as that item's own installed
- * file, and its look is the
- * design-system package's one import.
+ * file, and its look is the design-system package's one import.
  *
  * The tree names are read from the two goal trees themselves, so a worker
- * added there is checked too. Each check is shown to reach the code
+ * added there is checked too. BR-5 covers Shift Manager's own source only:
+ * the registry components it imports are generic by construction, written for
+ * any app that installs them, and the registry's palette census covers their
+ * colours. Each check is shown to reach the code
  * it covers by planting a violation and seeing it caught.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
