@@ -48,7 +48,8 @@ import { scratchDir } from "./held-work";
 import { WorkspaceRefusedError } from "./refused";
 import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { KeptFetchPins } from "./repository";
-import { firstLine, hostGit, remoteCallConfig } from "./worktree";
+import { hostGit, hostGitText, remoteCallConfig } from "./host-git";
+import { firstLine } from "./worktree";
 
 /** How long one landing may take, by default: every command in it shares this one deadline. */
 const LAND_TIMEOUT_MS = 2 * 60_000;
@@ -191,8 +192,7 @@ export interface LandHost {
  * offers nothing.
  */
 export async function landWays(host: LandHost, target: LandTarget): Promise<Array<LandRequest["kind"]>> {
-  const git = async (cwd: string, args: string[]) =>
-    (await hostGit(args, { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: host.env })).stdout.trim();
+  const git = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   try {
     const { repo } = await pullRequestPlace(git, host, target.baseRef);
     return repo === undefined ? ["merge"] : ["pull-request", "merge"];
@@ -209,8 +209,7 @@ export async function landWays(host: LandHost, target: LandTarget): Promise<Arra
  * Never throws.
  */
 export async function pullRequestRepository(host: LandHost, target: Pick<LandTarget, "baseRef">): Promise<string | undefined> {
-  const git = async (cwd: string, args: string[]) =>
-    (await hostGit(args, { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: host.env })).stdout.trim();
+  const git = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   try {
     return (await pullRequestPlace(git, host, target.baseRef)).repo;
   } catch {
@@ -272,8 +271,7 @@ export async function existingPullRequest(
 ): Promise<ExistingPullRequest | null> {
   const deadline = Date.now() + (options.timeoutMs ?? LAND_TIMEOUT_MS);
   const left = () => Math.max(1, deadline - Date.now());
-  const git = async (cwd: string, args: string[]) =>
-    (await hostGit(args, { cwd, timeoutMs: left(), env: host.env })).stdout.trim();
+  const git = hostGitText(left, host.env);
   const { branch, catchUp } = await branchToLand(git, target).catch((error: unknown) => {
     // A checkout a landing would refuse is no answer here: the pull request is still the branch's.
     if (error instanceof WorkspaceRefusedError && error.reason === "off-branch") return { branch: target.branch, catchUp: undefined };
@@ -324,10 +322,8 @@ export async function existingPullRequest(
 export async function landRun(host: LandHost, target: LandTarget, request: LandRequest): Promise<Landed> {
   const deadline = Date.now() + (request.timeoutMs ?? LAND_TIMEOUT_MS);
   const left = () => Math.max(1, deadline - Date.now());
-  const git = async (cwd: string, args: string[], env: Record<string, string> = {}) =>
-    (await hostGit(args, { cwd, timeoutMs: left(), env: { ...host.env, ...env } })).stdout.trim();
-  const restoreGit = async (cwd: string, args: string[], env: Record<string, string> = {}) =>
-    (await hostGit(args, { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: { ...host.env, ...env } })).stdout.trim();
+  const git = hostGitText(left, host.env);
+  const restoreGit = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   const { branch, moved, catchUp } = await branchToLand(git, target);
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
@@ -445,8 +441,7 @@ interface CatchUp {
  * HEAD or a branch that diverged from it, or the run's branch is gone.
  */
 export async function switchedBranch(target: Pick<LandTarget, "cwd" | "branch" | "baseRef">): Promise<string | null> {
-  const git: Git = async (cwd, args) =>
-    (await hostGit(args, { cwd, timeoutMs: RESTORE_TIMEOUT_MS })).stdout.trim();
+  const git = hostGitText(() => RESTORE_TIMEOUT_MS);
   const head = await git(target.cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
   if (head === undefined || head === target.branch) return null;
   const caught = await catchUpTo(git, target, head).catch(() => undefined);
@@ -1417,7 +1412,7 @@ async function lsRemote(host: LandHost, judged: AllowedRemote, refs: string[], l
   let scratch: string | undefined;
   try {
     scratch = scratchDir();
-    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS });
+    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
     const { stdout } = await run(
       "git",
       [...remoteConfig(host, judged), "ls-remote", "--symref", "--", judged.url, ...refs],
@@ -1501,7 +1496,7 @@ async function remoteBranchHolds(
   try {
     scratch = scratchDir();
     const env = { ...host.env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: cutAt.objects, GIT_ALLOW_PROTOCOL: judged.scheme, GIT_SSH_COMMAND: "ssh" };
-    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS });
+    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
     await hostGit(["update-ref", "refs/cut", cutAt.commit], { cwd: scratch, timeoutMs: left(), env });
     await run(
       "git",
@@ -1591,7 +1586,7 @@ async function push(
     scratch = scratchDir();
     const objects = join(await git(host.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]), "objects");
     const isolated = { ...host.env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: objects };
-    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS });
+    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
     await run(
       "git",
       [

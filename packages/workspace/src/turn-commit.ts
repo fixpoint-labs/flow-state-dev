@@ -27,7 +27,7 @@ import { GIT_TIMEOUT_MS } from "./exec";
 import { programsOff, requireGit, type Git } from "./land";
 import type { WorkspacePlace } from "./local-host";
 import { WorkspaceRefusedError } from "./refused";
-import { hostGit } from "./worktree";
+import { hostGitText } from "./host-git";
 
 /** What {@link commitTurn} is told. */
 export interface CommitTurnOptions {
@@ -135,14 +135,8 @@ async function submodulePaths(git: Git, cwd: string): Promise<string[]> {
 
 /** Git pinned to `gitDir` and `workTree`, with no hook, `env` laid over the host's, inside one deadline. */
 function pinnedGit(gitDir: string, workTree: string, deadline: number, env: Record<string, string>): Git {
-  return async (cwd, args, extra = {}) =>
-    (
-      await hostGit([...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], {
-        cwd,
-        timeoutMs: Math.max(1, deadline - Date.now()),
-        env: { ...env, ...extra },
-      })
-    ).stdout.trim();
+  const git = hostGitText(() => Math.max(1, deadline - Date.now()), env);
+  return (cwd, args, extra) => git(cwd, [...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], extra);
 }
 
 /** The author and committer when this host's git names none, so the commit doesn't fail for want of one. */

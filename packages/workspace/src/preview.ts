@@ -50,7 +50,8 @@ import { worktreeLockPath } from "./occupancy";
 import { privateTempRoot } from "./private-temp";
 import { freePort } from "./processes";
 import { WorkspaceRefusedError } from "./refused";
-import { firstLine, hostGit } from "./worktree";
+import { hostGitText } from "./host-git";
+import { firstLine } from "./worktree";
 
 /** How long a build's git calls may each take. */
 const PREVIEW_GIT_TIMEOUT_MS = 120_000;
@@ -415,8 +416,8 @@ export async function previewStatus(options: PreviewOptions): Promise<PreviewSta
   };
 }
 
-/** The host's own git (`hostGit`), with no credential, each call bounded. */
-const previewGit: Git = async (cwd, args, env = {}) => (await hostGit(args, { cwd, timeoutMs: PREVIEW_GIT_TIMEOUT_MS, env })).stdout.trim();
+/** The host's own git (`hostGit`), each call bounded. */
+const previewGit = hostGitText(() => PREVIEW_GIT_TIMEOUT_MS);
 
 /**
  * Whether what git's recorded resolutions staged is the person's: each file

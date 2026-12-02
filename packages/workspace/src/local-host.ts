@@ -76,7 +76,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
-import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
+import { HOST_REMOTE_PASS } from "./child-env";
 import { GIT_TIMEOUT_MS, run } from "./exec";
 import {
   asideName,
@@ -134,7 +134,8 @@ import {
 import { WorkspaceRefusedError } from "./refused";
 import { setUpCheckout, type PlaceSetup, type WorkspaceSetup } from "./setup";
 import { hostProcesses, recordDeclaredProcesses, startHostProcess, stopHostProcesses, type HostProcess, type WorkspaceProcess } from "./processes";
-import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, hostGit, provisionWorktree, remainingBudget, remoteCallConfig, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
+import { hostGit, remoteCallConfig } from "./host-git";
+import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, remainingBudget, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
 
 /** The directory names inside a place. People and agents read them. */
 const CHECKOUT_DIR = "checkout";
@@ -1067,13 +1068,18 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       scratch = scratchDir();
       const helpers = readCredentialHelpers(clone);
       const isolated = { ...env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: join(clone, "objects") };
-      const inScratch = async (args: string[], remoteCall: boolean) =>
-        (remoteCall
-          ? await run("git", [...remoteCallConfig(remote.scheme, helpers), ...args], { cwd: scratch!, timeoutMs: left(), env: { ...isolated, GIT_ALLOW_PROTOCOL: remote.scheme, GIT_SSH_COMMAND: "ssh" }, pass: remotePass, gitCredentials: true })
-          : await hostGit(args, { cwd: scratch!, timeoutMs: left(), env: isolated })
+      const scratchRemote = async (args: string[]) =>
+        (
+          await run("git", [...remoteCallConfig(remote.scheme, helpers), ...args], {
+            cwd: scratch!,
+            timeoutMs: left(),
+            env: { ...isolated, GIT_ALLOW_PROTOCOL: remote.scheme, GIT_SSH_COMMAND: "ssh" },
+            pass: remotePass,
+            gitCredentials: true,
+          })
         ).stdout;
-      await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS });
-      const head = await inScratch(["ls-remote", "--symref", "--upload-pack=git-upload-pack", "--", remote.url, "HEAD"], true);
+      await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env });
+      const head = await scratchRemote(["ls-remote", "--symref", "--upload-pack=git-upload-pack", "--", remote.url, "HEAD"]);
       const match = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(head);
       if (match === null) throw new Error("the remote reports no default branch");
       defaultBranch = match[1]!;
@@ -1088,14 +1094,11 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       const before = await listRefs((args) => git(clone, args, left()));
       const seed = [...before].map(([ref, commit]) => `update ${ref} ${commit}\n`).join("");
       if (seed !== "") await hostGit(["update-ref", "--stdin"], { cwd: scratch, timeoutMs: left(), env: isolated, input: seed });
-      await inScratch(
-        [
-          "fetch", "--upload-pack=git-upload-pack", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
-          "--no-auto-maintenance", "--no-recurse-submodules", "--", remote.url, "+refs/heads/*:refs/remotes/origin/*",
-        ],
-        true,
-      );
-      const after = await listRefs((args) => inScratch(args, false));
+      await scratchRemote([
+        "fetch", "--upload-pack=git-upload-pack", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
+        "--no-auto-maintenance", "--no-recurse-submodules", "--", remote.url, "+refs/heads/*:refs/remotes/origin/*",
+      ]);
+      const after = await listRefs(async (args) => (await hostGit(args, { cwd: scratch!, timeoutMs: left(), env: isolated })).stdout);
       const moves = [
         ...[...after].filter(([ref, commit]) => before.get(ref) !== commit).map(([ref, commit]) => `update ${ref} ${commit}\n`),
         ...[...before.keys()].filter((ref) => !after.has(ref)).map((ref) => `delete ${ref}\n`),
@@ -1484,10 +1487,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           scratch = scratchDir();
           const objects = join(await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], left()), "objects");
           const isolated = { ...env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: objects };
-          await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS });
+          await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env });
           // The copy last fetched, so only what is new crosses the wire.
           const previous = await git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], left()).catch(() => "");
-          if (previous !== "") await run("git", ["update-ref", ref, previous], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS });
+          if (previous !== "") await hostGit(["update-ref", ref, previous], { cwd: scratch, timeoutMs: left(), env: isolated });
           await run(
             "git",
             [
@@ -1514,7 +1517,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
               gitCredentials: true,
             },
           );
-          const fetched = (await run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS })).stdout.trim();
+          const fetched = (await hostGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: scratch, timeoutMs: left(), env: isolated })).stdout.trim();
           // Only over the copy this fetch started from: a provision running
           // beside this one may have fetched something newer since. A ref
           // that failed to move for any other reason (a lock) is a failed
@@ -2699,8 +2702,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const how = listed !== undefined ? "worktree" : "clone";
     if (!existsSync(folder)) return { usable: false, problem: `there is no folder at ${folder} on this machine.` };
     const left = () => provisionTimeoutMs;
-    // Nothing the repository's config names is run while it is read: no hooks (`git`), no fsmonitor.
-    const read = (cwd: string, args: string[]) => git(cwd, ["-c", "core.fsmonitor=false", ...args], left());
+    // Nothing the repository's config names is run while it is read (`git`).
+    const read = (cwd: string, args: string[]) => git(cwd, args, left());
     const notRepository = { usable: false, problem: `${folder} is not a git repository. Run \`git init\` there, or name a repository's folder.` } as const;
     let workTree: string | undefined;
     try {

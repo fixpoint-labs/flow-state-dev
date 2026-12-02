@@ -1363,7 +1363,7 @@ const EXEMPTIONS = [
     why: "WR-5: two actions that ask a desk a question; not a wait",
   },
   {
-    path: /^packages\/workspace\/src\/worktree\.ts$/,
+    path: /^packages\/workspace\/src\/host-git\.ts$/,
     line: /core\.askPass/,
     rules: ["ask-symbol"],
     why: "git's own setting name",
