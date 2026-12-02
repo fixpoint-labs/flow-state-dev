@@ -8,9 +8,11 @@
  *   - no other specialist gains them: the folder is the worker's own;
  *   - `search-docs` searches the docs site only. Red: a plain web search,
  *     whose query reaches the provider with no site filter;
- *   - `fetch` reads flow-state.dev pages only. A post can name any URL, so any
- *     other host, a look-alike, or a non-http scheme gets a refusal the model
- *     reads, and nothing is requested.
+ *   - `fetch` reads flow-state.dev pages only, through the built-in provider
+ *     even when a hosted one is keyed. A post can name any URL, so any other
+ *     host, a look-alike, or a non-http scheme fails with a refusal the model
+ *     reads, and nothing is requested; a redirect off the docs hosts is
+ *     refused before it is followed.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testBlock } from "@flow-state-dev/testing";
@@ -60,7 +62,8 @@ describe("support.fsd's lookups", () => {
     expect(sent).toEqual([expect.objectContaining({ q: "defineFlow actions site:flow-state.dev" })]);
   });
 
-  it("fetch reads a flow-state.dev page", async () => {
+  it("fetch reads a flow-state.dev page itself, though a hosted provider is keyed", async () => {
+    // A hosted provider follows redirects where no hop can be checked, so a keyed one is passed over.
     vi.stubEnv("FIRECRAWL_API_KEY", "");
     vi.stubEnv("JINA_API_KEY", "test-key");
     const requested: string[] = [];
@@ -68,7 +71,10 @@ describe("support.fsd's lookups", () => {
       "fetch",
       vi.fn(async (url: string) => {
         requested.push(url);
-        return new Response(JSON.stringify({ data: { title: "Flows", content: "defineFlow" } }), { status: 200 });
+        return new Response("<html><head><title>Flows</title></head><body><article><p>defineFlow declares a flow.</p></article></body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
       }),
     );
 
@@ -76,12 +82,25 @@ describe("support.fsd's lookups", () => {
     expect(fetchDocs.name).toBe("fetch");
     for (const url of ["https://flow-state.dev/docs/flows", "https://www.flow-state.dev/docs"]) {
       const { output } = await testBlock(fetchDocs, { input: { url } });
-      expect(output).toMatchObject({ title: "Flows", markdown: "defineFlow" });
+      expect(output).toMatchObject({ title: "Flows", markdown: expect.stringContaining("defineFlow"), source: "builtin" });
     }
-    expect(requested).toEqual([
-      "https://r.jina.ai/https://flow-state.dev/docs/flows",
-      "https://r.jina.ai/https://www.flow-state.dev/docs",
-    ]);
+    expect(requested).toEqual(["https://flow-state.dev/docs/flows", "https://www.flow-state.dev/docs"]);
+  });
+
+  it("fetch refuses a redirect off the docs hosts before following it", async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        requested.push(url);
+        return new Response(null, { status: 302, headers: { location: "https://evil.com/steal" } });
+      }),
+    );
+
+    const { default: fetchDocs } = await import("@/workforce/teams/support/workers/fsd/blocks/fetch");
+    const { error } = await testBlock(fetchDocs, { input: { url: "https://flow-state.dev/docs" } });
+    expect(error).toMatchObject({ cause: { name: "BlockedUrlError", message: expect.stringContaining("evil.com") } });
+    expect(requested).toEqual(["https://flow-state.dev/docs"]);
   });
 
   it.each([
@@ -99,9 +118,8 @@ describe("support.fsd's lookups", () => {
     vi.stubGlobal("fetch", sent);
 
     const { default: fetchDocs } = await import("@/workforce/teams/support/workers/fsd/blocks/fetch");
-    const { output } = await testBlock(fetchDocs, { input: { url } });
-
-    expect(output).toEqual({ refused: expect.stringContaining("flow-state.dev") });
+    const { error } = await testBlock(fetchDocs, { input: { url } });
+    expect(error).toMatchObject({ cause: { name: "BlockedUrlError" } });
     expect(sent).not.toHaveBeenCalled();
   });
 });
