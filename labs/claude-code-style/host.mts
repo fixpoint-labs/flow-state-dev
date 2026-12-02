@@ -81,8 +81,7 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
         github: { provider: github, poll: true },
         sessionFields,
       }),
-      // An open review's base is checked on its own clock, from a third index (one index ticks one flow).
-      harnesses({ workspace, checks, branchPrefix: "claude-code-style/", logReadiness: true, reviewLanding: { index: sqliteScheduleIndex({ filename: join(data, "reviews.db") }) } }),
+      harnesses({ workspace, checks, branchPrefix: "claude-code-style/", logReadiness: true }),
     ],
     fill: {
       [harnesses.slots.harnesses]:
