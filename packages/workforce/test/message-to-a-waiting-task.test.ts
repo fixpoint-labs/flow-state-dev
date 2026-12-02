@@ -19,10 +19,15 @@ import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 
 let ledger: TaskCollectionRef | undefined;
 
-vi.mock("../src/conversation-board/ledger", async (original) => ({
-  ...(await original<typeof import("../src/conversation-board/ledger")>()),
-  conversationLedgerAt: async () => ledger
-}));
+vi.mock("../src/conversation-board/ledger", async (original) => {
+  const { boardSessionFromBirthState } = await import("../src/conversation-board/birth-state-board");
+  return {
+    ...(await original<typeof import("../src/conversation-board/ledger")>()),
+    // The board the birth state names: none without one, else the test's ledger.
+    ledgerFromBirthState: async (ctx: Parameters<typeof boardSessionFromBirthState>[0]) =>
+      boardSessionFromBirthState(ctx) === undefined ? undefined : ledger
+  };
+});
 
 const { answerExternalWait } = await import("../src/messages/queue");
 
