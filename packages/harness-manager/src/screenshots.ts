@@ -98,6 +98,9 @@ export function assertScreenshotOptions(options: ScreenshotOptions<unknown>, who
   }
 }
 
+/** Why a capture kept nothing when the run's own signal ended it. */
+const RUN_STOPPED = "the run was stopped before the capture ended";
+
 /** A capture that kept nothing, and why. */
 const failed = (problem: string): ScreenshotCapture => ({ screens: [], leftOut: 0, problem });
 
@@ -160,9 +163,11 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
       const red = results.find((result) => result.skipped || result.timedOut || result.exitCode !== 0);
       return red === undefined ? undefined : `\`${red.command}\` ${redOf(red)} at the ${where}`;
     };
+    // The run's own signal ends on a cancel (or the done check's time): that is the reason, not the command's red.
+    const stopped = (problem: string) => failed(run.signal?.aborted === true ? RUN_STOPPED : problem);
     const afterDir = join(work, "after");
     const atHead = await shoot(run.workspacePath, afterDir, "head");
-    if (atHead !== undefined) return failed(atHead);
+    if (atHead !== undefined) return stopped(atHead);
     // The base, as a clean copy of its commit: the run's checkout is never moved.
     const copy = join(work, "base");
     await mkdir(copy);
@@ -171,9 +176,10 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
     await runProcess("tar", ["-xf", tar, "-C", copy], { cwd: work, timeoutMs: left(), signal });
     const beforeDir = join(work, "before");
     const atBase = await shoot(copy, beforeDir, "base");
-    if (atBase !== undefined) return failed(atBase);
+    if (atBase !== undefined) return stopped(atBase);
     return await keepPairs(run.ctx, await pngsIn(beforeDir), await pngsIn(afterDir));
   } catch (error) {
+    if (run.signal?.aborted === true) return failed(RUN_STOPPED);
     if (signal.aborted) return failed("the capture ran out of time");
     return failed(error instanceof Error ? error.message : String(error));
   } finally {
@@ -193,15 +199,12 @@ async function keepPairs(ctx: object, before: Map<string, Buffer>, after: Map<st
     return { file, b, a, change };
   });
   const fits = pairs.filter(({ a, b }) => (a?.byteLength ?? 0) <= ATTACHMENT_LIMITS.maxFileBytes && (b?.byteLength ?? 0) <= ATTACHMENT_LIMITS.maxFileBytes);
+  if (fits.length === 0) return failed("every screenshot was over the size limit");
   const shown = [...fits.filter((p) => p.change !== "unchanged"), ...fits.filter((p) => p.change === "unchanged")].slice(0, MAX_SCREENSHOTS);
   const files: NewUserFile[] = [];
-  const index = new Map<Buffer, number>();
   const add = (bytes: Buffer | undefined, filename: string): number | null => {
     if (bytes === undefined) return null;
-    const kept = index.get(bytes);
-    if (kept !== undefined) return kept;
     files.push({ bytes: new Uint8Array(bytes), mediaType: "image/png", filename });
-    index.set(bytes, files.length - 1);
     return files.length - 1;
   };
   const slots = shown.map(({ file, b, a, change }) => {

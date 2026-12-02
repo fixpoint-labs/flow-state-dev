@@ -16,6 +16,7 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { afterAll, describe, expect, it } from "vitest";
 import { commandCheck, type CompletionRunContext, type ModeDoneVerdict, type ModeSpec } from "../src";
 import { MAX_SCREENSHOTS } from "../src/screenshots";
+import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -26,9 +27,11 @@ afterAll(() => {
 const SHOOT = [
   `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";`,
   `const dir = process.env.FSD_SCREENSHOTS_DIR;`,
+  `if (process.env.SLOW) await new Promise((done) => setTimeout(done, 10_000));`,
   `appendFileSync(process.env.SHOT_LOG, process.cwd() + "\\n");`,
   `writeFileSync(dir + "/page.png", "PNG:" + readFileSync("ui/page.txt", "utf8").trim());`,
   `writeFileSync(dir + "/still.png", "PNG:still");`,
+  `if (process.env.BIG) for (const name of ["page", "still"]) writeFileSync(dir + "/" + name + ".png", Buffer.alloc(Number(process.env.BIG), name));`,
   `for (let i = 0; i < Number(process.env.EXTRA ?? 0); i += 1) writeFileSync(dir + "/extra-" + i + ".png", "PNG:" + i + readFileSync("ui/page.txt", "utf8"));`,
 ].join("\n");
 
@@ -72,7 +75,7 @@ const MODE: ModeSpec = { name: "default", instructions: () => "", doneWhen: { ch
 
 async function check(
   r: ReturnType<typeof repo>,
-  options: { command?: string; paths?: string[]; checks?: string[]; extra?: number; ctx?: object } = {},
+  options: { command?: string; paths?: string[]; checks?: string[]; extra?: number; big?: number; slow?: boolean; ctx?: object; signal?: AbortSignal } = {},
 ): Promise<ModeDoneVerdict> {
   const mode = commandCheck(MODE, {
     commands: options.checks ?? [],
@@ -80,10 +83,10 @@ async function check(
     screenshots: {
       commands: [{ command: options.command ?? "node shoot.mjs", paths: options.paths ?? ["ui/**"] }],
       timeoutMs: 30_000,
-      env: { SHOT_LOG: r.log, EXTRA: String(options.extra ?? 0) },
+      env: { SHOT_LOG: r.log, EXTRA: String(options.extra ?? 0), ...(options.big === undefined ? {} : { BIG: String(options.big) }), ...(options.slow === true ? { SLOW: "1" } : {}) },
     },
   });
-  const run = { workspacePath: r.cwd, baseCommit: r.base, stopReport: "finished", answer: null, ctx: options.ctx ?? keeper().ctx } as unknown as CompletionRunContext;
+  const run = { workspacePath: r.cwd, baseCommit: r.base, stopReport: "finished", answer: null, ctx: options.ctx ?? keeper().ctx, signal: options.signal } as unknown as CompletionRunContext;
   return (await mode.doneWhen.check(run)) as ModeDoneVerdict;
 }
 
@@ -168,6 +171,24 @@ describe("a run that changed a screen is photographed before and after", () => {
     expect(verdict.screenshots!.leftOut).toBe(2);
     // The unchanged screen is the one left out: changed ones come first.
     expect(verdict.screenshots!.screens.some((s) => s.name === "still")).toBe(false);
+  });
+
+  it("says every screenshot was over the size limit, instead of keeping an empty set", async () => {
+    const r = repo();
+    r.commit("ui/page.txt", "green\n");
+    const verdict = await check(r, { big: ATTACHMENT_LIMITS.maxFileBytes + 1 });
+    expect(verdict.done).toBe(true);
+    // An empty, problem-free capture would draw an empty Screenshots section on the review.
+    expect(verdict.screenshots).toEqual({ screens: [], leftOut: 0, problem: "every screenshot was over the size limit" });
+  });
+
+  it("says the run was stopped, not that the capture ran out of time, when the run's signal ends it", async () => {
+    const r = repo();
+    r.commit("ui/page.txt", "green\n");
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 300);
+    const verdict = await check(r, { slow: true, signal: stop.signal });
+    expect(verdict.screenshots?.problem).toBe("the run was stopped before the capture ended");
   });
 
   it("adds its own time to the check's bound, after the commands'", () => {
