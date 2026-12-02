@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { ASK_MARKER_DIR, askMarkerPath, isAskMarkerPath, readAskMarker } from "../src/ask";
@@ -64,6 +64,21 @@ describe("the marker — inside the checkout, gitignored, and per run", () => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, "   \n\n  ");
       expect(await readAskMarker(dir, 1, 1)).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The marker is in a checkout the run controls: a link there could put any
+  // file the host can read into the question a person is shown.
+  it("refuses a marker that is a link, and reads nothing through it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-marker-"));
+    try {
+      writeFileSync(join(dir, "host-secret"), "host-secret");
+      const path = askMarkerPath(dir, 1, 1);
+      mkdirSync(dirname(path), { recursive: true });
+      symlinkSync(join(dir, "host-secret"), path);
+      await expect(readAskMarker(dir, 1, 1)).rejects.toThrow("is a link or not a regular file");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

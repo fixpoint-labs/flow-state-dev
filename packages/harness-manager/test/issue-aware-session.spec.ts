@@ -17,6 +17,7 @@
  *     outside the checkout into the prompt.
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -232,6 +233,15 @@ describe("the spec section", () => {
     mkdirSync(join(dir, "specs/issues/FIX-4"), { recursive: true });
     symlinkSync(join(dir, "specs/issues", ISSUE, "SPEC.md"), join(dir, "specs/issues/FIX-4/SPEC.md"));
     expect(await readIssueSpecSection(dir, "FIX-4")).toContain(MARKER);
+  });
+
+  // A FIFO opened for reading waits for a writer, so a run could stall its own next brief forever.
+  it("says a spec that is not a regular file is missing, without waiting on it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-issue-fifo-"));
+    dirs.push(dir);
+    mkdirSync(join(dir, "specs/issues/FIX-5"), { recursive: true });
+    execFileSync("mkfifo", [join(dir, "specs/issues/FIX-5/SPEC.md")]);
+    expect(await readIssueSpecSection(dir, "FIX-5")).toContain("There is no spec for it");
   });
 
   it("cuts a spec over the cap and says so", async () => {
