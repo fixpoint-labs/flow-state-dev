@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The open sidebar moves the workers with no delegates of their own into a
- * Delegates section you can fold away, drawn as the same entries the team list
+ * Contributors section you can fold away, drawn as the same entries the team list
  * draws, and leaves them out of the team list so nobody appears twice. A worker
  * that hands work on stays in the team list. The rail draws everyone.
  */
@@ -19,8 +19,8 @@ afterEach(() => {
 beforeEach(() => window.localStorage.clear());
 
 const sidebar = () => screen.getByRole("navigation", { name: "Workers" });
-const section = () => within(sidebar()).getByTestId("sidebar-delegates");
-const toggle = () => within(section()).getByRole("button", { name: /^Delegates/ });
+const section = () => within(sidebar()).getByTestId("sidebar-contributors");
+const toggle = () => within(section()).getByRole("button", { name: /^Contributors/ });
 /** The names drawn as worker entries under `root`, shown or not. */
 const names = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-worker]")].map((el) => el.dataset.worker);
 /** The entries a viewer can see under `root`: a folded section keeps its entries mounted but hidden. */
@@ -35,7 +35,7 @@ function renderApp() {
   );
 }
 
-describe("the sidebar Delegates section", () => {
+describe("the sidebar Contributors section", () => {
   // The scripted lab: Lead declares delegates ("all"); researcher and writer declare none.
   it("moves the workers with no delegates of their own into it, as entries with a status, and out of the team list", async () => {
     renderApp();
@@ -68,7 +68,7 @@ describe("the sidebar Delegates section", () => {
     fireEvent.click(toggle());
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(shown(section())).toEqual([]);
-    expect(JSON.parse(window.localStorage.getItem("teammates.sidebarSections") ?? "{}")).toEqual({ delegates: false });
+    expect(JSON.parse(window.localStorage.getItem("teammates.sidebarSections") ?? "{}")).toEqual({ contributors: false });
 
     cleanup();
     renderApp();
@@ -100,7 +100,7 @@ describe("the sidebar Delegates section", () => {
     fireEvent.click(toggle());
     const entry = section().querySelector<HTMLElement>('[data-worker="writer"]')!;
     fireEvent.click(within(sidebar()).getByRole("button", { name: /Collapse sidebar$/ }));
-    await waitFor(() => expect(within(section()).queryByRole("button", { name: "Delegates" })).toBeNull());
+    await waitFor(() => expect(within(section()).queryByRole("button", { name: "Contributors" })).toBeNull());
     expect(shown(sidebar())).toEqual(["Lead", "researcher", "writer"]);
     // The same element: the rail didn't remount it.
     expect(section().querySelector('[data-worker="writer"]')).toBe(entry);
