@@ -199,6 +199,40 @@ describe("handleWebhook", () => {
     expect(dispatched).toHaveLength(0);
   });
 
+  it("returns 500 with the thrown handler error as `message` when binding `input` fails", async () => {
+    const flow = defineFlow({
+      kind: "billing",
+      actions: {},
+      authentication: { defaultUserId: "system", requireUser: false },
+      webhooks: {
+        stripe: {
+          on: {
+            "invoice.paid": {
+              block: recordBlock,
+              input: async () => {
+                throw new Error("handler mapping failed");
+              },
+              sessionId: () => "customer-test"
+            }
+          }
+        }
+      }
+    })({ id: "billing" });
+    const { host, dispatched } = captureHost(flow);
+    const res = await handleWebhook(
+      stripeRequest({ type: "invoice.paid", id: "e", data: {} }),
+      { params },
+      host,
+      { stripe: stripeProvider }
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({
+      error: "route_failed",
+      message: "handler mapping failed"
+    });
+    expect(dispatched).toHaveLength(0);
+  });
+
   it("does not 500 when `acknowledge` throws — falls through to routing", async () => {
     const { host, dispatched } = captureHost(billingFlow());
     const provider: WebhookProviderDefinition = {
