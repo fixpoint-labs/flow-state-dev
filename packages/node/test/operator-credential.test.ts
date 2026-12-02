@@ -3,11 +3,12 @@
  * is refused, a caller with it is the operator, the tick's secret is the
  * scheduler's on the scheduled source only, and the page never carries it.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
+import { operatorCredentialOf } from "@flow-state-dev/engine/host";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
@@ -24,6 +25,7 @@ const whoFlow = defineFlow({
 const handles: ServeHandle[] = [];
 afterEach(async () => {
   await Promise.all(handles.splice(0).map((h) => h.close()));
+  vi.unstubAllEnvs();
 });
 
 async function pages(): Promise<string> {
@@ -51,7 +53,10 @@ describe("operatorCredential()", () => {
   it("refuses a caller with no bearer or a wrong one, and takes the minted one as the operator", async () => {
     const { operator, origin } = await served();
     expect((await act(origin)).status).toBe(401);
-    expect((await act(origin, { authorization: "Bearer not-it" })).status).toBe(401);
+    const wrong = await act(origin, { authorization: "Bearer not-it" });
+    expect(wrong.status).toBe(401);
+    // A wrong bearer is told where the right one is, not that a scheduler's secret was wrong.
+    expect(JSON.stringify(await wrong.json())).toContain("open the link `fsdev dev` printed");
     const ok = await act(origin, { authorization: `Bearer ${operator.devtool.bearerToken.secret}` });
     expect(ok.status).toBe(202);
   });
@@ -72,9 +77,9 @@ describe("operatorCredential()", () => {
   });
 
   it("takes CRON_SECRET only on the scheduled source, and then as the scheduler", async () => {
-    const { operator } = await served();
-    const cron = process.env.CRON_SECRET!;
-    expect(cron.length).toBeGreaterThan(0);
+    vi.stubEnv("CRON_SECRET", "tick-secret");
+    const operator = operatorCredential({ userId: "you", orgId: "org_lab" });
+    const cron = "tick-secret";
     const context = (source: string) => ({
       source,
       request: new Request("http://127.0.0.1/", { headers: { authorization: `Bearer ${cron}` } }),
@@ -83,6 +88,12 @@ describe("operatorCredential()", () => {
     });
     await expect(operator.resolvePrincipal(context("http") as never)).rejects.toMatchObject({ status: 401 });
     expect(await operator.resolvePrincipal(context("scheduled") as never)).toEqual({ userId: "scheduler", orgId: "org_lab" });
+  });
+
+  it("makes a CRON_SECRET for the process when none is set, so the server's own tick can pass", () => {
+    vi.stubEnv("CRON_SECRET", "");
+    operatorCredential({ userId: "you", orgId: "org_lab" });
+    expect(process.env.CRON_SECRET?.length).toBeGreaterThan(0);
   });
 
   it("refuses to start, and then refuses requests, while a flow resolves its caller elsewhere", async () => {
@@ -99,7 +110,7 @@ describe("operatorCredential()", () => {
     // Registered after start: the next request is refused rather than served.
     const { app: live, origin } = await served();
     live.register(own);
-    const refused = await act(origin, { authorization: `Bearer ${(live.meta.devtool!.bearerToken as { secret: string }).secret}` });
+    const refused = await act(origin, { authorization: `Bearer ${operatorCredentialOf(live.meta.devtool)!.secret}` });
     expect(refused.status).toBe(500);
   });
 });

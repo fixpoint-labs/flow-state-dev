@@ -9,7 +9,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
-import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
+import { OPERATOR_CREDENTIAL_FRAGMENT, type PrincipalResolutionContext } from "@flow-state-dev/core/types";
+import { withBearer } from "../../labs/test-support/with-bearer.ts";
 import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
 
 const LAB = repoPath("labs", "teammates");
@@ -85,7 +86,8 @@ export interface Lab {
 }
 
 /** The operator credential a start's banner prints after `#fsd-token=`, the last one when the log holds several. */
-export const credentialIn = (log: string): string | undefined => [...log.matchAll(/#fsd-token=([A-Za-z0-9_-]+)/g)].at(-1)?.[1];
+export const credentialIn = (log: string): string | undefined =>
+  [...log.matchAll(new RegExp(`#${OPERATOR_CREDENTIAL_FRAGMENT}=([A-Za-z0-9_-]+)`, "g"))].at(-1)?.[1];
 
 /**
  * Send `credential()` on every API call `page` makes, read at each call: a page left open across a restart
@@ -97,12 +99,7 @@ export async function sendCredential(page: Page, credential: () => string): Prom
 
 /** {@link Lab} for a started server. */
 export function lab(child: ChildProcess, origin: string, credential: string): Lab {
-  const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    if (!headers.has("authorization") && credential !== "") headers.set("authorization", `Bearer ${credential}`);
-    return fetch(input, { ...init, headers });
-  }) as typeof fetch;
-  return { child, origin, credential, link: `${origin}/#fsd-token=${credential}`, fetcher };
+  return { child, origin, credential, link: `${origin}/#${OPERATOR_CREDENTIAL_FRAGMENT}=${credential}`, fetcher: withBearer(fetch, credential) };
 }
 
 /**

@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, type FlowState } from "@flow-state-dev/engine";
+import { operatorCredentialOf } from "@flow-state-dev/engine/host";
 import { operatorCredential } from "@flow-state-dev/node";
 import { ASK_MARKER_IGNORED, assertPositiveInt, GOAL_JUDGE_MODEL, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
@@ -19,6 +20,7 @@ import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCo
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
+import { withBearer } from "../test-support/with-bearer.ts";
 
 /** What {@link openTeammates} builds the host from; the README's "The host" says what each sets. */
 export interface TeammatesOptions {
@@ -154,13 +156,5 @@ export async function openTeammates(options: TeammatesOptions) {
  * a host opened with `user` declares none, and its requests go as given.
  */
 export function operatorFetch(flowState: FlowState): typeof globalThis.fetch {
-  const inProcess = createInProcessFetch(flowState);
-  const token = flowState.meta.devtool?.bearerToken;
-  const bearer = typeof token === "object" ? token.secret : undefined;
-  return ((input: RequestInfo | URL, init?: RequestInit) => {
-    if (bearer === undefined) return inProcess(input, init);
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    if (!headers.has("authorization")) headers.set("authorization", `Bearer ${bearer}`);
-    return inProcess(input, { ...init, headers });
-  }) as typeof globalThis.fetch;
+  return withBearer(createInProcessFetch(flowState) as typeof globalThis.fetch, operatorCredentialOf(flowState.meta.devtool)?.secret ?? "");
 }

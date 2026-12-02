@@ -60,6 +60,12 @@ export {
 } from "./auth/createBearerSecretPrincipalResolver";
 
 export {
+  createSchedulerPrincipalResolver,
+  ensureCronSecret,
+  type CreateSchedulerPrincipalResolverOptions
+} from "./auth/createSchedulerPrincipalResolver";
+
+export {
   createHmacVerifier,
   type CreateHmacVerifierOptions,
   type HmacAlgorithm,

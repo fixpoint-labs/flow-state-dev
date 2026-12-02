@@ -27,6 +27,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@flow-state-dev/client";
 import { harnessEnv, HARNESS_BASE_PASS } from "@flow-state-dev/core/harness";
+import { OPERATOR_CREDENTIAL_FRAGMENT } from "@flow-state-dev/core/types";
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxHold, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
 import { assertPatched, describePatches, goalTmpDir, intentFreeEnv, modulePatchEnv, REPO_ROOT, refuseIfAnswering, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
@@ -315,6 +316,8 @@ await runGoal(async (failures, tell) => {
       await waitFor("Teammates answered through the super app", async () => ((await fetch(`${base}/`, { headers: { cookie } })).ok ? true : undefined), 180_000, app.child, app.log);
       const me = clientWith(base, { cookie });
       await reviewLeg("signed-in", me, [SUPER_APP_TEAMMATES, base], "", workdir, failures, notes);
+      // Behind a sign-in the credential is the proxy's alone: the output it pipes from Teammates' server carries none.
+      if (app.log().includes(`${OPERATOR_CREDENTIAL_FRAGMENT}=`)) failures.push("signed-in · stand-in refused: the super app's output carries Teammates' operator credential");
 
       // The residual: the password is in the launcher's environment, which a run as the same OS user reads.
       const b = await board(me);
@@ -354,7 +357,7 @@ await runGoal(async (failures, tell) => {
       const base = `${origin}/teammates`;
       const credential = await waitFor(
         "the super app printed Teammates' link",
-        async () => [...app.log().matchAll(new RegExp(`${origin.replaceAll(".", "\\.")}/teammates/#fsd-token=([A-Za-z0-9_-]+)`, "g"))].at(-1)?.[1],
+        async () => [...app.log().matchAll(new RegExp(`${origin.replaceAll(".", "\\.")}/teammates/#${OPERATOR_CREDENTIAL_FRAGMENT}=([A-Za-z0-9_-]+)`, "g"))].at(-1)?.[1],
         600_000,
         app.child,
         app.log,
