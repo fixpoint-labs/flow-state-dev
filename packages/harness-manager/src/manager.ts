@@ -4676,7 +4676,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const onBase = ctx.runOnce === undefined ? await readBase() : await ctx.runOnce(`review:accept-base:${state.steerSteps ?? 0}:${round}`, readBase);
           if (onBase !== null) {
             ctx.emit.status(`The run's commits are already on ${onBase.base}, so the accept lands nothing more: the work landed there.`, { transient: false });
-            await reviewed(askedPerson ? "accepted" : null, { kind: "in-base", ...onBase });
+            await reviewed(askedPerson ? "accepted" : null, { kind: "in-base", ...onBase }, null, answer.close === true);
             return input;
           }
         }

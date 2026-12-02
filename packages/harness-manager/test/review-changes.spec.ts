@@ -1719,6 +1719,26 @@ process.stdout.write(out);
     }, 60_000);
   }
 
+  // FIX-3062: Close task now on work that reached its base since the card is still the user's choice not to wait.
+  it("completes at once, landed on its base, on an accept that closes the task after the work reached the base", async () => {
+    const h = host({ script: ["commits"], remote: true, upstream: true, awaitPullRequests: true });
+    try {
+      await h.start();
+      await h.until(h.waiting, "the review");
+      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
+      git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
+      await h.answer({ verdict: "accepted", close: true });
+      const settled = await h.until(
+        (t) => t.status === "completed" || openHolds(t).some((hold) => hold.ask.kind === "external"),
+        "the task completed, or waiting on its pull request",
+      );
+      expect(settled.status).toBe("completed");
+      expect(settled.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
   // FIX-2973: the run's own branch is gone and its checkout is on another branch. #42 open from that branch is
   // pushed to only when it is this task's; otherwise it may be someone else's, and the accept is refused, saying why.
   it("puts a run's work moved to another branch onto the pull request open from it only when that pull request is this task's", async () => {
