@@ -33,6 +33,7 @@ import type {
   SuspensionItem
 } from "@flow-state-dev/core/items";
 import { backoffDelay, followSession, mayReplaceItem, readSessionHistory, liveRead, storageRootsOf } from "@flow-state-dev/client/internal";
+import { isRequestStoppedItem, REQUEST_STOPPED_CODE } from "@flow-state-dev/contracts/items/request-stopped";
 import { ENDED_REQUEST_STATUSES } from "@flow-state-dev/contracts/types/request-status";
 import { mayHold } from "@flow-state-dev/contracts/types/view-hearing";
 import type { RequestStatus, ResumeAction } from "@flow-state-dev/core/types";
@@ -150,14 +151,9 @@ async function serverRefusedStop(
   return true;
 }
 
-/** The code of the status item that records a request was stopped. */
-const STOP_CODE = "system.request_aborted";
-
 /** Whether `item` is a record that `requestId` was stopped: the server's or the view's own. */
 function isStopRecordOf(item: OutputItem, requestId: string): boolean {
-  if (item.requestId !== requestId || item.type !== "status") return false;
-  const detail = (item as { detail?: unknown }).detail;
-  return typeof detail === "object" && detail !== null && (detail as { code?: unknown }).code === STOP_CODE;
+  return item.requestId === requestId && isRequestStoppedItem(item);
 }
 
 /**
@@ -2111,7 +2107,7 @@ export function useSession(
         provenance: { blockName: "runtime", blockInstanceId: "runtime", phase: "main" },
         ts: Date.now(),
         message: "Request was stopped.",
-        detail: { code: STOP_CODE }
+        detail: { code: REQUEST_STOPPED_CODE }
       } as OutputItem;
 
       storeRef.current.upsert(abortItem);
