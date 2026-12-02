@@ -354,6 +354,7 @@ const openStepSchema = z.object({
 
 type OpenStep = z.infer<typeof openStepSchema>;
 
+// Keep omissions in the public input shape. The first step fills them before the write.
 const prepareOpenSchema = openWorkstreamInputSchema.extend({
   due: openWorkstreamInputSchema.shape.due.default(null),
   objectives: openWorkstreamInputSchema.shape.objectives.default([])

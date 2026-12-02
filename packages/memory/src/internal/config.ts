@@ -144,7 +144,7 @@ function digestFlowIsolation(
  * semantic).
  */
 export function resolveMemoryConfigs(config: MemoryTierOptions): ResolvedMemoryConfigs {
-  const resolvedWorking = resolveWorkingMemoryConfig(config.working === true ? undefined : config.working)
+  const resolvedWorking = resolveWorkingMemoryConfig(config.working === true ? {} : config.working)
 
   const episodic = config.episodic === true ? {} : config.episodic
   const episodicConfig: ResolvedEpisodicConfig | undefined = episodic

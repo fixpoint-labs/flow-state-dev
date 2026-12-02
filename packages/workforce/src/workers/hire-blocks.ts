@@ -121,8 +121,8 @@ export interface HireChecks {
   models?: readonly string[];
 }
 
-/** The hire input, as the roster's `hire` action and the `hire` tool take it. */
-export type HireInput = z.input<typeof hireInput>;
+/** The hire input after the action or tool applies schema defaults. */
+export type HireInput = z.output<typeof hireInput>;
 
 /**
  * Why `model` can't be written under `checks`, or `undefined` when it can.
@@ -206,7 +206,7 @@ function savedSettings(
  *
  * @throws With the reason, when any check refuses. Nothing is written.
  */
-export function checkedHire(installation: WorkerInstallation, input: z.output<typeof hireInput>, checks: HireChecks = {}): WorkerResourceState {
+export function checkedHire(installation: WorkerInstallation, input: HireInput, checks: HireChecks = {}): WorkerResourceState {
   if (installation.standardWorker(input.id) !== undefined) {
     throw new Error(`"${input.id}" is a standard worker, which nobody can hire over. Fork it to get a worker of your own.`);
   }
