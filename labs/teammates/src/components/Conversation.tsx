@@ -1,7 +1,7 @@
 import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
 import { EllipsisIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SENT_MESSAGE_DATA_TYPE, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
+import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
@@ -211,6 +211,7 @@ export function Conversation({
   const [given, setGiven] = useState<{ session: string; all: Readonly<Record<string, Answered>> }>({ session: sessionId, all: {} });
   const answers = given.session === sessionId ? given.all : NONE_ANSWERED;
   const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines), [tasks, answers, lines]);
+  const merged = useMemo(() => new Map(waiting.flatMap((w) => (w.replaces === undefined ? [] : [[w.replaces, w] as const]))), [waiting]);
   const card = (w: Waiting) => (
     <WaitingCard
       key={w.key}
@@ -371,22 +372,22 @@ export function Conversation({
             ) : null}
             {/* One keyed list, so a card stays mounted (and keeps your draft) when a new line moves it. */}
             {lines.flatMap((line, i) => [
-              ...waiting.filter((w) => w.at === i).map(card),
+              ...waiting.filter((w) => w.at === i && w.replaces === undefined).map(card),
               <Fragment key={line.id}>
                 {days.get(line.id) === undefined ? null : <Divider label={days.get(line.id)!} data-day="" />}
                 {i === markAt && mark ? (
                   <Divider label={mark.summarized ? "Earlier turns summarized" : "Earlier turns out of view"} />
                 ) : null}
-                {/* A line its renderer draws nothing for takes no room. */}
+                {/* A line its renderer draws nothing for takes no room. A task line its review came straight after is that review. */}
                 <div
                   className={cn("empty:hidden", i < markAt && "opacity-60")}
                   data-in-window={markAt < 0 || i >= markAt ? "true" : "false"}
                   {...(line.kind === "user" ? feed.mine(line.id) : {})}
                 >
-                  <Line line={line} />
+                  {merged.has(line.id) ? card(merged.get(line.id)!) : <Line line={line} />}
                 </div>
               </Fragment>,
-            ]).concat(waiting.filter((w) => w.at === lines.length).map(card))}
+            ]).concat(waiting.filter((w) => w.at === lines.length && w.replaces === undefined).map(card))}
             {answering ? (
               <div role="status" data-chat-activity className={cn("flex w-fit items-center gap-1 text-xs", step?.needsYou && !stale ? "rounded-lg bg-attention px-3 py-2 text-attention-foreground" : (step?.tone ?? "text-muted-foreground"), stale && STALE_CLASS)}>
                 {/* Blue means live: a turn waiting on you gets the highlighter pill and no loader. The loader's stage is wider than its dots; the margins take up the empty sides. */}
@@ -463,13 +464,20 @@ const NONE_ANSWERED: Readonly<Record<string, Answered>> = {};
 /** A card's hold you answered here: the line it keeps, and where it stood. */
 type Answered = { line: string; openedAt: number; task: CodingBoardTask };
 
-/** One card in the conversation: the task, its open hold (none once answered), when it was asked, and the line index it is drawn before. */
-type Waiting = { key: string; task: CodingBoardTask; hold: InboxHold | undefined; openedAt: number; at: number };
+/**
+ * One card in the conversation: the task, its open hold (none once answered), when it was asked, and the line
+ * index it is drawn before; or `replaces`, the id of the task's own line it is drawn in place of.
+ */
+type Waiting = { key: string; task: CodingBoardTask; hold: InboxHold | undefined; openedAt: number; at: number; replaces?: string };
 
 /**
  * The cards the conversation draws for what its tasks wait on you for: each
  * open hold of each running task, and each hold answered here, drawn before the
- * first line written after it was asked (at the end when none was).
+ * first line written after it was asked (at the end when none was). An open
+ * review with nothing on screen between it and its task's own line (no drawn
+ * line, no other card) takes that line's place: the task's start and end with
+ * nothing between are one thing. With something between, both stay, the start
+ * and the end of the work.
  */
 function waitingCards(tasks: readonly CodingBoardTask[], answers: Readonly<Record<string, Answered>>, lines: readonly ItemLine[]): Waiting[] {
   const open = tasks.flatMap((task) =>
@@ -478,10 +486,19 @@ function waitingCards(tasks: readonly CodingBoardTask[], answers: Readonly<Recor
   const done = Object.entries(answers)
     .filter(([key]) => !open.some((w) => w.key === key))
     .map(([key, a]) => ({ key, task: a.task, hold: undefined, openedAt: a.openedAt }));
-  return [...open, ...done]
+  const placed: Waiting[] = [...open, ...done]
     .map((w) => {
       const at = lines.findIndex((line) => (lineTime(line) ?? 0) > w.openedAt);
       return { ...w, at: at < 0 ? lines.length : at };
     })
     .sort((a, b) => a.openedAt - b.openedAt);
+  return placed.map((w, n) => {
+    if (w.hold?.ask.kind !== "review") return w;
+    const filed = lines.findIndex((line) => line.kind === "data" && line.item.dataType === FILED_TASK_DATA_TYPE && (line.item.value as Partial<FiledTaskValue>)?.taskId === w.task.id);
+    if (filed < 0 || filed >= w.at) return w;
+    const linesBetween = lines.slice(filed + 1, w.at).some(drawsLine);
+    // A card drawn after the task's line and before this one: at a later line, or at this one's and opened first.
+    const cardsBetween = placed.some((other, m) => other !== w && (other.at > filed && other.at < w.at || (other.at === w.at && m < n)));
+    return linesBetween || cardsBetween ? w : { ...w, replaces: lines[filed]!.id };
+  });
 }
