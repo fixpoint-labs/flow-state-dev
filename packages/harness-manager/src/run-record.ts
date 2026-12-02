@@ -370,16 +370,13 @@ export const runRecordStateSchema = z.object({
   frozenModelRefusal: z.string().nullable().default(null),
   // BP-030.
   /**
-   * The follow-up chain the task that last opened the record is of: its root's
-   * id and the root's incarnation, as that task was filed with them
-   * (`Task.followUpOf`, `Task.followUpOfIncarnationId`), or its own for a root.
-   * A follow-up takes a record another task of its chain wrote by these, never
-   * by which tasks are still on the board. `null` on a record stored before
-   * they were written, and on one a task carrying no chain opened: no other
-   * task takes such a record.
+   * The root of the follow-up chain the task that last opened the record is
+   * of: its `Task.followUpOf`, or its own id for a root. A follow-up takes a
+   * record another task of its chain wrote by this, never by which tasks are
+   * still on the board. `null` on a record stored before it was written: no
+   * other task takes such a record.
    */
   chainRoot: z.string().nullable().default(null),
-  chainRootIncarnationId: z.string().nullable().default(null),
   /** The run's closing text, when it got far enough to produce one. */
   finalMessage: z.string().nullable().default(null),
   /**
@@ -779,7 +776,6 @@ export async function openRunRecord(
             frozenModelRefusal: opened.frozen.modelRefused ?? null,
           }),
       chainRoot: opened.chain?.root ?? null,
-      chainRootIncarnationId: opened.chain?.rootIncarnationId ?? null,
       workspacePath: opened.workspacePath,
       branch: opened.branch,
       childSessionId: opened.childSessionId,
@@ -792,27 +788,14 @@ export async function openRunRecord(
   );
 }
 
-/** The follow-up chain a task is of: its root's id and that root's incarnation. */
+/** The follow-up chain a task is of: its root's id. */
 export interface RunChain {
   readonly root: string;
-  readonly rootIncarnationId: string;
 }
 
-/**
- * The chain `task` is of, as it was filed: a follow-up's root and the root's
- * incarnation it was filed against, or a root's own id and incarnation.
- * `undefined` for a task stored before it carried them.
- */
-export function runChainOf(task: {
-  readonly id: string;
-  readonly incarnationId?: string | null;
-  readonly followUpOf?: string;
-  readonly followUpOfIncarnationId?: string;
-}): RunChain | undefined {
-  if (task.followUpOf !== undefined) {
-    return task.followUpOfIncarnationId === undefined ? undefined : { root: task.followUpOf, rootIncarnationId: task.followUpOfIncarnationId };
-  }
-  return task.incarnationId == null ? undefined : { root: task.id, rootIncarnationId: task.incarnationId };
+/** The chain `task` is of, as it was filed: a follow-up's root, or a root's own id. */
+export function runChainOf(task: { readonly id: string; readonly followUpOf?: string }): RunChain {
+  return { root: task.followUpOf ?? task.id };
 }
 
 // FIX-2878 D1.
@@ -842,10 +825,9 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  * `task.chain` takes a record another task wrote when the record names the
  * same chain ({@link RunChain}): a follow-up continues its chain's run, so the
  * settings that run froze are the follow-up's. The chain is the one each task
- * was filed with, so a chain task deleted, or a root deleted and filed again
- * under its id, never changes which records a follow-up takes. A task or a
- * record carrying no chain (stored before chains were written) takes, and is
- * taken by, no other task's record: it starts fresh.
+ * was filed with, so a chain task deleted never changes which records a
+ * follow-up takes. A record carrying no chain (stored before chains were
+ * written) is taken by no other task.
  */
 export function frozenRunSettingsOf(
   record: Partial<RunRecordState> | undefined,
@@ -858,10 +840,8 @@ export function frozenRunSettingsOf(
   if (record == null || typeof record.frozenHarness !== "string" || typeof record.frozenMode !== "string") return undefined;
   if (task !== undefined) {
     if (record.taskId != null && record.taskId !== task.taskId) {
-      if (task.chain === undefined || record.chainRoot !== task.chain.root || record.chainRootIncarnationId !== task.chain.rootIncarnationId) return undefined;
+      if (task.chain === undefined || record.chainRoot !== task.chain.root) return undefined;
     } else if (task.incarnationId != null && record.incarnationId !== task.incarnationId) {
-      // A task with an incarnation never takes a record naming none: that record is from a task
-      // stored before incarnation ids, which this one, filed again under its id, is not.
       return undefined;
     }
   }

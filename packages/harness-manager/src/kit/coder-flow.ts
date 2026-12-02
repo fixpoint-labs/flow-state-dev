@@ -329,7 +329,7 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
 }
 
 /** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
-export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly followUpOfIncarnationId?: string; readonly incarnationId?: string };
+export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly incarnationId?: string };
 
 // BP-030.
 /**
@@ -364,7 +364,7 @@ async function frozenRunSettingsFor(
     // A chain's record is told by the chain it names, below, so any writer is read here.
     const record = (await readModeRunRecord(ctx, epic, taskIssueSegment(root), mode, chained ? () => true : task.id)).record;
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained && chain !== undefined ? { chain } : {}) });
+    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chain } : {}) });
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);
@@ -444,8 +444,6 @@ export function coderWorkerFlow(
   const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
   return workerFlow(
     (installation: WorkerInstallation) => {
-      // A worker of the user's own (hired or forked, never a standard worker's copy) is locked to the harness it names.
-      const owned = (workerId: string) => installation.standardWorker(workerId) === undefined;
       const declaration = codingTaskInput({
         modes: resolved,
         ...(options.defaultHarness === undefined
@@ -454,7 +452,6 @@ export function coderWorkerFlow(
         harnesses: ids,
         ...(options.defaultHarness === undefined ? {} : { defaultPlan: planHarnesses.has(options.defaultHarness) }),
         ...(options.project === true ? { project: true } : {}),
-        owned,
       });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingConversationBoard>[0]) => {
@@ -674,7 +671,6 @@ export function coderWorkerFlow(
                     {
                       id: task.taskId,
                       ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }),
-                      ...(stored?.followUpOfIncarnationId === undefined ? {} : { followUpOfIncarnationId: stored.followUpOfIncarnationId }),
                       ...(incarnationId === undefined ? {} : { incarnationId }),
                     },
                     raw,
@@ -697,7 +693,7 @@ export function coderWorkerFlow(
             const locked = taskLockProblem(
               worker,
               { ...runs, harness: runSettings.harness, model: runSettings.model ?? undefined, plan: runSettings.plan === true },
-              { modes: resolved, harnesses: ids, owned, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) },
+              { modes: resolved, harnesses: ids, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) },
             );
             if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
             return { ...task, input: runs, runSettings };

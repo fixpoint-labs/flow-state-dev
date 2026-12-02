@@ -228,8 +228,7 @@ export function assertFollowUpHasRun(
  * follow-up takes no placement or result setting of its own
  * (`follow_up_takes_no_session`, `follow_up_takes_no_target`,
  * `follow_up_takes_no_result_to`), so the root's `session`, `target`,
- * `targetSessionId` and `resultTo` are copied onto it, server-side, with the
- * root's incarnation (`followUpOfIncarnationId`), which replaces a caller's. Every
+ * `targetSessionId` and `resultTo` are copied onto it, server-side. Every
  * reader of the row (the start test, the dispatch, the hold on a workstream's
  * session, the ending's delivery) then treats it as its root. A follow-up whose
  * result goes to the conversation has one attempt, as every such task does: a
@@ -240,18 +239,15 @@ export function assertFollowUpHasRun(
  */
 export function withFollowUpPlacement<T extends TaskInit>(
   init: T,
-  lookup: (id: string) => Pick<Task, "id" | "followUpOf" | "session" | "target" | "targetSessionId" | "resultTo" | "incarnationId"> | undefined
+  lookup: (id: string) => Pick<Task, "id" | "followUpOf" | "session" | "target" | "targetSessionId" | "resultTo"> | undefined
 ): T {
-  const { followUpOfIncarnationId: _given, ...ungiven } = init;
-  if (init.followUpOf === undefined) return ungiven as T;
+  if (init.followUpOf === undefined) return init;
   const named = lookup(init.followUpOf);
   const root = named === undefined ? undefined : lookup(named.followUpOf ?? named.id);
-  if (root === undefined) return ungiven as T;
-  const { session: _session, target: _target, targetSessionId: _targetSessionId, resultTo: _resultTo, ...rest } = ungiven;
+  if (root === undefined) return init;
+  const { session: _session, target: _target, targetSessionId: _targetSessionId, resultTo: _resultTo, ...rest } = init;
   return {
     ...rest,
-    // The root it follows, as it stands now: a root filed again under its id later is another.
-    ...(root.incarnationId !== undefined ? { followUpOfIncarnationId: root.incarnationId } : {}),
     ...(root.resultTo !== undefined ? { resultTo: root.resultTo } : {}),
     ...(root.resultTo === "conversation" ? { maxAttempts: 1 } : {}),
     ...(root.session !== undefined ? { session: root.session } : {}),

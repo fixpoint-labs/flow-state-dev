@@ -25,12 +25,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
-import { inMemoryStores, resolveUserStorageKey, runAction } from "@flow-state-dev/engine";
+import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { harnessStub, type HarnessStub } from "@flow-state-dev/harness-manager";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { LIST_TASKS_ACTION } from "../src/lib/conversation-tasks";
 import { connect } from "../src/lib/connection";
-import { LAB_ORG_ID, LAB_USER_ID, LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
+import { LAB_ORG_ID, LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
 import { approveHires } from "./helpers/approve-hires";
 import { createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
@@ -261,34 +261,6 @@ describe("hiring a coder on a harness (FIX-2486)", () => {
     expect(settings).toMatchObject({ harness: "codex", lock: { harness: "codex" } });
     expect(String(outputs.at(-1))).toContain("always runs with harness codex; this task asked for cursor.");
     expect((Object.values(await lab.stored("user", "tasks/")) as Array<Record<string, any>>).filter((task) => task.assignee === worker)).toEqual([]);
-    for (const stub of [DEFAULT, ...NAMED]) expect(stubs[stub]!.runs, stub).toHaveLength(0);
-  }, 120_000);
-
-  it("refuses by name a task for a coder hired on a harness before hires were locked, though its row has no lock", async () => {
-    const stubs = Object.fromEntries([DEFAULT, ...NAMED].map((n) => [n, answering(n)]));
-    const outputs: unknown[] = [];
-    const worker = "legacy-engineer";
-    const { lab, workforce } = await open(
-      scripted(
-        [
-          { toolName: "addDelegate", args: { worker } },
-          END_TURN,
-          { toolName: "createTask", args: { goal: "Which file renders the cart badge?", assignee: worker, input: { project: STOREFRONT } } },
-        ],
-        outputs,
-      ),
-      stubs,
-    );
-    await workforce.hire({ id: worker, flow: "coder", description: "An engineer.", settings: { ...BRIEF, harness: "cursor" } });
-    // The worker as a hire before this release stored it: the harness, and no lock.
-    const [key, hired] = Object.entries(await lab.stored("user", "workforce/workers/")).find(([k]) => k.endsWith(`/${worker}`))! as [string, { settings: Record<string, unknown> }];
-    const { lock: _lock, ...unlocked } = hired.settings;
-    const cell = resolveUserStorageKey(LAB_USER_ID, LAB_ORG_ID, { id: "", isolateUserState: false });
-    await (await lab.state.getRuntime()).stores.resourceState.set("user", cell, key, { ...hired, settings: unlocked } as never, "any" as never);
-    const id = await conversation(lab);
-    expect((await act(lab, id, "respond", { message: `Add ${worker} to the team` })).error).toBeUndefined();
-    expect((await act(lab, id, "respond", { message: `have ${worker} find the cart badge` })).error).toBeUndefined();
-    expect(String(outputs.at(-1))).toContain(`always runs with harness cursor; this task asked for ${DEFAULT}.`);
     for (const stub of [DEFAULT, ...NAMED]) expect(stubs[stub]!.runs, stub).toHaveLength(0);
   }, 120_000);
 
