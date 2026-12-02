@@ -12,7 +12,7 @@ import { CODER_FLOW, runChangesViewRef, type CodingBoardTask } from "@flow-state
 import type { RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
 
 /** How long a patch read may take before the file says it failed. The read answers in about a second. */
-export const PATCH_READ_TIMEOUT_MS = 20_000;
+const PATCH_READ_TIMEOUT_MS = 20_000;
 
 /**
  * The reader of `task`'s file diffs, or `undefined` for a task with no run
