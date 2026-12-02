@@ -62,10 +62,10 @@ export interface ScreenshotOptions<TContext = CompletionRunContext> {
 }
 
 /** How one screen differs between the base and the head. */
-export const screenshotChangeSchema = z.enum(["changed", "unchanged", "added", "removed"]);
+const screenshotChangeSchema = z.enum(["changed", "unchanged", "added", "removed"]);
 
 /** One screen, before and after: the kept images' references (`fsd-blob:…`), `null` on the side it is missing from. */
-export const screenshotSchema = z.object({
+const screenshotSchema = z.object({
   /** The screen's name: its file name without `.png`. */
   name: z.string(),
   change: screenshotChangeSchema,
