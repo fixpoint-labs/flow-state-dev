@@ -21,8 +21,8 @@ import type { Status } from "../lib/status";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { ContextProblems, ContextStrip } from "./ContextStrip";
-import { STALE_CLASS } from "./flow-state/connection-banner";
-import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
+import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
+import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { HarnessesPill } from "./HarnessesPill";
 
 /**

@@ -1,6 +1,6 @@
 import { FlowProvider, type ItemLine } from "@flow-state-dev/react";
 import { lookOf as lookOfRow, type Look } from "../lib/looks";
-import { LineContext } from "./flow-state/conversation-lines";
+import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { InPopup, Line, teammatesRenderers, useLinesNames } from "./lines";
 
 /** No teammate looks given: each id's own initial and color. */

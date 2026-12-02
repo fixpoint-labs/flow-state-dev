@@ -8,9 +8,9 @@
 import type { InboxAnswer, RefileOverrides } from "@flow-state-dev/orchestration/inbox";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { leaseLapsed } from "@flow-state-dev/orchestration/tasks";
-import type { ReviewAnswer } from "../components/flow-state/review-hold";
-import { durationText } from "../components/flow-state/spend";
-import type { TaskSignalRun, TaskSignalView } from "../components/flow-state/task-signals";
+import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
+import { durationText } from "@flow-state-dev/ui/components/spend.tsx";
+import type { TaskSignalRun, TaskSignalView } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { harnessName } from "./harness";
 
 /** A task's status in the screen's words: `cancelled` is its own ending, since a task someone withdrew did not fail. */

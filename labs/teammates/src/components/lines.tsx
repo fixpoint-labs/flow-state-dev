@@ -1,7 +1,7 @@
 /**
  * How the lab draws a conversation's lines: React's conversation model
  * (`conversationLines`) decides what each line is, and the UI registry's
- * `conversation-lines` and `workforce-lines` copies draw it, configured by
+ * `conversation-lines` and `workforce-lines` components draw it, configured by
  * the screen's line context. The lab keeps only what is its own: your lines
  * and the worker's answers as bubbles (a task's brief folded over them), and
  * a filed task as its live card, from the board's task once that is read.
@@ -33,10 +33,10 @@ import { landedLabel, safePullRequestUrl, useTeammatePullRequests } from "../lib
 import { settingOf, takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
 import { Avatar } from "./Avatar";
-import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "./flow-state/conversation-lines";
-import { MessageFiles } from "./flow-state/message";
-import { MarkdownText } from "./flow-state/message-response";
-import { FoldTrigger, withBrief, workforceLineRenderers } from "./flow-state/workforce-lines";
+import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
+import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
+import { FoldTrigger, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
 import { TaskCard } from "./TaskCard";
 import { CompactReport } from "./TaskReview";
 import {
@@ -443,9 +443,9 @@ function TaskLine({ item }: { item: DataItem }) {
 
 /**
  * The registry's approval line, over a stop read by its kind: one a store kept
- * under the reason's old name reaches it as the approval it is. The line is a
- * registry copy that compares the reason itself, so the lab hands it the
- * current one rather than edit the copy.
+ * under the reason's old name reaches it as the approval it is. The line is the
+ * registry's, and compares the reason itself, so the lab hands it the
+ * current one.
  */
 function CurrentApprovalLine({ item, line }: { item: SuspensionItem; line?: ItemLine }) {
   const approval = suspendForUserKindOf(item) === "approval";

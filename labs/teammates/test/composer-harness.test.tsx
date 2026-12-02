@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../src/components/Composer";
 import { harnessWarning } from "../src/lib/harness";
-import type { HarnessReadinessChipRow } from "../src/components/flow-state/harness-readiness";
+import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 afterEach(cleanup);
 

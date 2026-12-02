@@ -27,8 +27,8 @@ import { pullRequestLabel } from "../lib/pull-requests";
 import { REVIEW_HEADLINE } from "../lib/task";
 import { historyRead, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
-import { MarkdownText } from "./flow-state/message-response";
-import { ReportChanged, ReportCheckList, reportCheckLines, ReportLead, type ReportCheckLine } from "./flow-state/run-report";
+import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
+import { ReportChanged, ReportCheckList, reportCheckLines, ReportLead, type ReportCheckLine } from "@flow-state-dev/ui/components/run-report.tsx";
 import { checkCounts, CompactReport, Fold, landHint, ReviewNote, reviewChoices } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */

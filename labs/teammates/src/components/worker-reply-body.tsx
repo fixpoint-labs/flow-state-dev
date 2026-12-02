@@ -5,7 +5,7 @@
  * collapsed by default; short text is fully visible with no control.
  */
 import { cn } from "../lib/utils";
-import { MarkdownText } from "./flow-state/message-response";
+import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { CollapsibleContent } from "./ui/collapsible";
 
 /** Plain-text length above which a single-line reply gets a collapse control. */

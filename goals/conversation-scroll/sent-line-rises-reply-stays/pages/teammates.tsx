@@ -17,7 +17,7 @@ import type { ItemLine } from "@flow-state-dev/react";
 import { RECEIVED_MESSAGE_DATA_TYPE, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import { AppProvider, useAppClient } from "../app";
 import { Conversation } from "../components/Conversation";
-import { SessionOverlay } from "../components/flow-state/session-overlay";
+import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import "../styles.css";
 import { exposeGoal, script, useConversation, useOpen, type Line } from "./script";
 

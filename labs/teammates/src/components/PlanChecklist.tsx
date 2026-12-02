@@ -6,7 +6,7 @@ import { ChevronRightIcon } from "lucide-react";
 import type { RecordedWork } from "@flow-state-dev/harness-manager/browser";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
 import { cn } from "@/lib/utils";
-import { currentPlanIndex, planChecklistSummary, planStatusKind, planStatusLabel } from "./flow-state/plan-checklist";
+import { currentPlanIndex, planChecklistSummary, planStatusKind, planStatusLabel } from "../lib/plan-checklist";
 
 type Plan = NonNullable<RecordedWork["plan"]>;
 

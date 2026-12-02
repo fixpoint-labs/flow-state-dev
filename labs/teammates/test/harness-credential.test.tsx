@@ -10,7 +10,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { HarnessesPill } from "../src/components/HarnessesPill";
-import type { HarnessReadinessChipRow } from "../src/components/flow-state/harness-readiness";
+import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 afterEach(cleanup);
 

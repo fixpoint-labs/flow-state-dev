@@ -15,7 +15,7 @@ import { SIDEBAR_WIDTH } from "../lib/sidebar";
 import { useTheme } from "../lib/theme";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
-import { STALE_CLASS } from "./flow-state/connection-banner";
+import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
 import { SidebarSection } from "./SidebarSection";
 import { drawsLine } from "./lines";
