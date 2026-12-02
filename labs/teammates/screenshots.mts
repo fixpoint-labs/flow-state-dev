@@ -60,7 +60,7 @@ const lab = await startTeammates(scratch, USER, { GOAL_HARNESS: "stub", GOAL_HAR
 const browser = await launchChromium(() => stopProcessGroup(lab.child));
 try {
   // One coding task, filed from that worker's conversation, that waits for your review.
-  const fsd = createClient({ userId: USER, baseUrl: lab.origin });
+  const fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
   const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: FILER.id });
   const flow = session.flowId ?? session.flowKind;
   const sent = await fsd.flow(flow).send(taskActionName("createTask", BOARD), { assignee: CODER, ...TASK }, { sessionId: session.id });
@@ -76,7 +76,7 @@ try {
   const page = await context.newPage();
   await page.clock.setFixedTime(new Date("2026-01-05T09:00:00Z"));
   page.setDefaultTimeout(60_000);
-  await page.goto(lab.origin);
+  await page.goto(lab.link);
   // The run's branch (its id) and its time differ on every boot: masked, so they never read as a change.
   const shot = { animations: "disabled" as const, caret: "hide" as const, mask: [page.locator("[data-review-branch], [data-run-total], [data-land-hint]")] };
 
