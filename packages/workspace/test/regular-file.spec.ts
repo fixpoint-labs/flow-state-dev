@@ -4,7 +4,7 @@
  * outside the checkout through a link, a huge file, a file swapped after it was
  * listed): every one must come back as a reason, never as bytes.
  */
-import { mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,6 +30,8 @@ describe("readRegularFileBounded refuses what it must not read", () => {
     writeFileSync(join(dir, "secret.txt"), "the secret\n");
     symlinkSync(join(dir, "secret.txt"), join(dir, "draft.txt"));
     expect(await readRegularFileBounded(join(dir, "draft.txt"), { maxBytes: 64 })).toBe("not-regular");
+    // A folder opens without a link in the way; its stat refuses it.
+    expect(await readRegularFileBounded(dir, { maxBytes: 64 })).toBe("not-regular");
   });
 
   it("says too-large one byte past the cap", async () => {
@@ -38,7 +40,7 @@ describe("readRegularFileBounded refuses what it must not read", () => {
     expect(await readRegularFileBounded(join(dir, "big.txt"), { maxBytes: 16 })).toBe("too-large");
   });
 
-  it("says changed for a file swapped since it was listed", async () => {
+  it("says changed for a file swapped or resized since it was listed", async () => {
     const dir = scratch();
     writeFileSync(join(dir, "listed.txt"), "listed\n");
     const listed = statSync(join(dir, "listed.txt"), { bigint: true });
@@ -46,5 +48,9 @@ describe("readRegularFileBounded refuses what it must not read", () => {
     renameSync(join(dir, "listed.txt"), join(dir, "aside.txt"));
     writeFileSync(join(dir, "listed.txt"), "listed\n");
     expect(await readRegularFileBounded(join(dir, "listed.txt"), { maxBytes: 64, expectSize: listed.size, expectInode: listed })).toBe("changed");
+    // The same file, grown in place since it was listed.
+    const grown = statSync(join(dir, "aside.txt"), { bigint: true });
+    appendFileSync(join(dir, "aside.txt"), "and more\n");
+    expect(await readRegularFileBounded(join(dir, "aside.txt"), { maxBytes: 64, expectSize: grown.size, expectInode: grown })).toBe("changed");
   });
 });

@@ -19,8 +19,11 @@ interface Expected {
   expectInode?: Pick<BigIntStats, "dev" | "ino">;
 }
 
-/** Opens `path` as a regular file without following a link at its end, or says why not. The caller closes the handle. */
-export async function openRegularFile(path: string, { expectInode }: Expected = {}): Promise<FileHandle | RegularFileRefusal> {
+/** Opens `path` as a regular file without following a link at its end, with the file's stat, or says why not. The caller closes the handle. */
+export async function openRegularFile(
+  path: string,
+  { expectInode }: Pick<Expected, "expectInode"> = {},
+): Promise<{ handle: FileHandle; stat: BigIntStats } | RegularFileRefusal> {
   let handle: FileHandle;
   try {
     handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -30,35 +33,41 @@ export async function openRegularFile(path: string, { expectInode }: Expected = 
     if (code === "ELOOP") return "not-regular";
     throw err;
   }
-  const opened = await handle.stat({ bigint: true });
-  const refusal = !opened.isFile() ? "not-regular" : expectInode && (opened.ino !== expectInode.ino || opened.dev !== expectInode.dev) ? "changed" : null;
-  if (refusal === null) return handle;
+  const stat = await handle.stat({ bigint: true });
+  let refusal: RegularFileRefusal | null = null;
+  if (!stat.isFile()) refusal = "not-regular";
+  else if (expectInode && (stat.ino !== expectInode.ino || stat.dev !== expectInode.dev)) refusal = "changed";
+  if (refusal === null) return { handle, stat };
   await handle.close();
   return refusal;
 }
 
 /**
- * `path`'s bytes, read as {@link openRegularFile} opens it and never past
- * `maxBytes`, or why not. With `expectSize`, a file not that size by the time
- * it's read is `"changed"`.
+ * `path`'s bytes, read as {@link openRegularFile} opens it, or why not. A file
+ * over `maxBytes` (by `expectSize`, else by its stat once open) is refused
+ * unread; one not that size by the time it's read is `"changed"`. Nothing past
+ * the expected size and one byte is read.
  */
 export async function readRegularFileBounded(
   path: string,
-  { maxBytes, ...expected }: Expected & { maxBytes: number },
+  { maxBytes, expectSize, expectInode }: Expected & { maxBytes: number },
 ): Promise<Buffer | RegularFileRefusal> {
-  const handle = await openRegularFile(path, expected);
-  if (typeof handle === "string") return handle;
+  if (expectSize !== undefined && expectSize > BigInt(maxBytes)) return "too-large";
+  const opened = await openRegularFile(path, { expectInode });
+  if (typeof opened === "string") return opened;
+  const { handle, stat } = opened;
   try {
-    // One byte past the cap tells a file that grew from one that's exactly at it.
-    const into = Buffer.alloc(maxBytes + 1);
+    const size = expectSize ?? stat.size;
+    if (size > BigInt(maxBytes)) return "too-large";
+    // Sized to the file, never to the cap: one byte past it tells a file that grew since.
+    const into = Buffer.alloc(Number(size) + 1);
     let read = 0;
     while (read < into.length) {
       const { bytesRead } = await handle.read(into, read, into.length - read, null);
       if (bytesRead === 0) break;
       read += bytesRead;
     }
-    if (read > maxBytes) return "too-large";
-    if (expected.expectSize !== undefined && BigInt(read) !== expected.expectSize) return "changed";
+    if (BigInt(read) !== size) return "changed";
     return into.subarray(0, read);
   } finally {
     await handle.close();

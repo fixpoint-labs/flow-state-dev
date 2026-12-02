@@ -206,8 +206,9 @@ class WorkingTree {
       const target = await readlink(full, { encoding: "buffer" });
       hash.update(`blob ${target.length}\0`).update(target);
     } else {
-      const handle = await openRegularFile(full, { expectInode: stat });
-      if (typeof handle === "string") return null;
+      const opened = await openRegularFile(full, { expectInode: stat });
+      if (typeof opened === "string") return null;
+      const { handle } = opened;
       try {
         hash.update(`blob ${stat.size}\0`);
         const chunk = Buffer.alloc(64 * 1024);
@@ -238,7 +239,7 @@ class WorkingTree {
    */
   async content(path: string): Promise<Buffer | null> {
     const found = await this.stat(path);
-    if (found === null || found.stat.size > BigInt(MAX_COPIED_BYTES)) return null;
+    if (found === null) return null;
     if (found.stat.isSymbolicLink()) return await readlink(found.full, { encoding: "buffer" });
     const read = await readRegularFileBounded(found.full, { maxBytes: MAX_COPIED_BYTES, expectSize: found.stat.size, expectInode: found.stat });
     return typeof read === "string" ? null : read;
