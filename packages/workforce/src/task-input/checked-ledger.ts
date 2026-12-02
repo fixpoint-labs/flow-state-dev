@@ -277,11 +277,6 @@ export function sourceOfSession(session: object): TaskInputSource | undefined {
   return bySession.get(session);
 }
 
-/** The source the running request's session runs on, as noted. */
-function sourceFor(ctx: BlockContext): TaskInputSource | undefined {
-  return sourceOfSession(ctx.session as object);
-}
-
 /** The project rule a raw handle reads: whether a task has a project to work in, given the stored task the write is about. */
 export interface ProjectRule {
   has(input: TaskInputRecord, anchor?: Task): Promise<boolean>;
@@ -308,7 +303,7 @@ function sourceLookup(ctx: BlockContext, source: TaskInputSource, project: Proje
  */
 export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project: ProjectRule): TaskCollectionRef {
   const lookup = (): InputLookup => {
-    const source = sourceFor(ctx);
+    const source = sourceOfSession(ctx.session);
     if (source === undefined) {
       throw new TaskWriteRefusedError(
         "input_unchecked",
