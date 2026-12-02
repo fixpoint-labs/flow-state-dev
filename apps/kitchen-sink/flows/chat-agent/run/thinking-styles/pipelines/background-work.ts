@@ -180,7 +180,7 @@ export function alreadyReportedTaskIds(state: z.infer<typeof reportAcknowledgeme
 const briefWorker = generator({
   name: "background-brief",
   userStateSchema: userStateSchema.pick({ selectedModel: true }),
-  model: (_input, ctx) => coalesceKitchenSinkModel(ctx.user?.state.selectedModel),
+  model: (_input, ctx) => coalesceKitchenSinkModel(ctx.user.state.selectedModel),
   // The substrate's own worker-input shape, which is what `TaskWorker` is
   // typed against. `input.input` is `unknown` there by design — the board
   // carries heterogeneous payloads — so the parse below is reading an

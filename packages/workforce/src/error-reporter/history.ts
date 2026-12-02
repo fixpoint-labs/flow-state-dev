@@ -33,6 +33,9 @@ export const HISTORY_MESSAGE_CHARS = 200;
 
 const DAY_MS = 24 * 60 * 60_000;
 
+/** A filed issue: its link, and its tracker id when known. */
+export const issueSchema = z.object({ url: z.string(), identifier: z.string().optional() });
+
 /** One thing the history records: an occurrence the intake took, or a change of a report's status. */
 const historyEntrySchema = z.object({
   at: z.number(),
@@ -57,7 +60,7 @@ const historyEntrySchema = z.object({
   /** A status entry's new status. */
   status: z.string().optional(),
   /** A status entry's issue, once filed. */
-  issue: z.object({ url: z.string(), identifier: z.string().optional() }).optional()
+  issue: issueSchema.optional()
 });
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 

@@ -6,7 +6,7 @@
  * feature flags, the resolved thinking style, the request count. None produce
  * conversational output.
  */
-import { handler, sequencer } from "@flow-state-dev/core";
+import { handler } from "@flow-state-dev/core";
 import {
   inputSchema,
   sessionStateSchema,
@@ -41,21 +41,16 @@ export const applyFeatures = handler({
  * (FIX-1478) the caller's choice is the whole resolution, and the action's
  * input schema has already refused anything outside the set.
  */
-export const resolveThinkingStyle = sequencer({
+export const resolveThinkingStyle = handler({
   name: "resolve-thinking-style",
   inputSchema,
-}).tap(
-  handler({
-    name: "apply-manual-style",
-    inputSchema,
-    sessionStateSchema: sessionStateSchema.pick({ thinkingStyle: true }),
-    execute: async (input, ctx) => {
-      if (input.thinkingStyle !== ctx.session.state.thinkingStyle) {
-        await ctx.session.patchState({ thinkingStyle: input.thinkingStyle });
-      }
-    },
-  }),
-);
+  sessionStateSchema: sessionStateSchema.pick({ thinkingStyle: true }),
+  execute: async (input, ctx) => {
+    if (input.thinkingStyle !== ctx.session.state.thinkingStyle) {
+      await ctx.session.patchState({ thinkingStyle: input.thinkingStyle });
+    }
+  },
+});
 
 /** Bump the per-session request counter and record the last action. */
 export const incrementRequestCount = handler({

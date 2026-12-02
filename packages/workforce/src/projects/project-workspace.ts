@@ -95,7 +95,8 @@ import {
   type ProjectVisibility
 } from "./collections";
 import { repositoryProblem } from "./repository-value";
-import { collectionAt, projectFilesAccessor, PROJECT_FILE_RESOURCES, PROJECT_ENTRY_RESOURCES } from "./project-address";
+import { collectionAt } from "../declared-collection";
+import { projectFilesAccessor, PROJECT_FILE_RESOURCES, PROJECT_ENTRY_RESOURCES } from "./project-address";
 import { notHeld, runProjectOf } from "./run-project";
 import { WORKSTREAM_RESOURCES } from "./workstream-collections";
 

@@ -6,6 +6,6 @@
  * Formats data for CLI output. Currently supports JSON only.
  * Future formats (table, compact) can be added here.
  */
-export function formatOutput(data: unknown, format: "json" = "json"): string {
+export function formatOutput(data: unknown): string {
   return JSON.stringify(data, null, 2);
 }

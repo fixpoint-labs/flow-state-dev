@@ -241,7 +241,7 @@ export async function foldedRequestIds(
   options: { keepPending?: boolean } = {}
 ): Promise<ReadonlySet<string>> {
   const state = (ctx.resources as Record<string, { state?: unknown } | undefined>).historySummary?.state as
-    | { throughRequestId?: string | null; pending?: string[] }
+    | Partial<z.infer<typeof utility.historySummaryStateSchema>>
     | undefined;
   const through = state?.throughRequestId ?? null;
   if (through === null) return new Set();

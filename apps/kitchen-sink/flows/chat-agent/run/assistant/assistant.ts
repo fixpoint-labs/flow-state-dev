@@ -59,16 +59,15 @@ export const assistantGenerator = generator({
   prompt: (input, ctx) => (modePrompts[ctx.session.state.mode] ?? modePrompts.ask).prompt(input, ctx),
 
   itemVisibility: { client: true, history: true },
-  // Coalesce at read time so a stale/removed catalog id (or an absent
-  // `ctx.user` in test harnesses without a configured user scope) falls
-  // back to the catalog default rather than reaching the model resolver.
+  // Coalesce at read time so a stale/removed catalog id falls back to the
+  // catalog default rather than reaching the model resolver.
   model: (_input, ctx) =>
-    coalesceKitchenSinkModel(ctx.user?.state.selectedModel),
+    coalesceKitchenSinkModel(ctx.user.state.selectedModel),
   // Anthropic-only — OpenAI and Google ignore this namespace, so the toggle
   // is a no-op for non-Anthropic models until per-provider reasoning
   // mappings land (FIX-517).
   providerOptions: (_input, ctx) =>
-    ctx.user?.state.thinkingEnabled
+    ctx.user.state.thinkingEnabled
       ? { anthropic: { thinking: { type: "enabled", budgetTokens: 10000 } } }
       : {},
 });

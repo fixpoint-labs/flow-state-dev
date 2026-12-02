@@ -110,6 +110,7 @@ import { PROJECT_ENTRY_RESOURCES } from "../projects/project-address";
 import {
   resolveWorkstreamTarget,
   WORKSTREAM_DELEGATE_ACTION,
+  coordinatorDelegateDefaults,
   workstreamDelegateEntry,
   workstreamDelegateSeed
 } from "../projects/project-coordinator";
@@ -142,8 +143,6 @@ import {
   type CoordinatorConfig,
   type CoordinatorRouting
 } from "./coordinator-config";
-import { DELEGATES_STATE } from "../delegates/delegate-keys";
-import { delegateDefaultsOf, withRoster } from "../delegates/worker-delegates";
 import {
   currentDelegates,
   delegateKey,
@@ -433,12 +432,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   const coordinatorOf = async (ctx: BlockContext) => {
     const worker = await installation.resolveWorker(ctx, COORDINATOR_FLOW);
     const config = worker.config as unknown as CoordinatorConfig;
-    const records = ctx.session.state[DELEGATES_STATE] == null
-      ? await workstreamDelegateSeed(ctx)
-      : undefined;
     // `delegates: all` is the roster as it stands, read now (FIX-2081 D2).
-    const defaults = await withRoster(installation, ctx, delegateDefaultsOf(config as unknown as Record<string, unknown>));
-    return { worker, config, defaults: { ...defaults, ...(records === undefined ? {} : { records }) } };
+    const defaults = await coordinatorDelegateDefaults(ctx, worker.config, installation);
+    return { worker, config, defaults };
   };
 
   const blockBase = { resources, sessionStateSchema: coordinatorSessionStateSchema };

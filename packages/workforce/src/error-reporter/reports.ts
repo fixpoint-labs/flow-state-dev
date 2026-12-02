@@ -15,8 +15,9 @@ import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { collectionAt } from "../declared-collection";
 import { fingerprintOf, type FingerprintParts } from "./fingerprint";
-import { appendHistory, HISTORY_MESSAGE_CHARS, HISTORY_RETENTION_DAYS, historyHourSchema, historyKeysOfDay, statusEntryKey, type HistoryEntry, type HistoryHour } from "./history";
+import { appendHistory, HISTORY_MESSAGE_CHARS, HISTORY_RETENTION_DAYS, historyHourSchema, historyKeysOfDay, issueSchema, statusEntryKey, type HistoryEntry, type HistoryHour } from "./history";
 import { redact } from "./redact";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
@@ -109,8 +110,6 @@ const REPORT_STATUSES = ["owed", "drafting", "previewing", "filing", "filed", "d
 /** How long a run's claim on a row holds before another run may take it over. */
 export const CLAIM_LEASE_MS = 30 * 60_000;
 
-const issueSchema = z.object({ url: z.string(), identifier: z.string().optional() });
-
 /** What an earlier report under the same id was when a repeat after it started a new one: what its history days show. */
 const earlierReportSchema = z.object({
   /** Its first sighting: what its history entries name as `since`. */
@@ -138,6 +137,9 @@ const stormEntrySchema = z.object({
   lastAt: z.number(),
   occurrence: occurrenceIdsSchema
 });
+
+/** A report's draft, redacted: what the preview shows and what files. */
+export const reportDraftSchema = z.object({ title: z.string(), body: z.string(), questions: z.array(z.string()) });
 
 /** A report, as stored. */
 const reportResourceStateSchema = z.object({
@@ -168,7 +170,7 @@ const reportResourceStateSchema = z.object({
     .object({ sessionId: z.string().optional(), taskId: z.string().optional(), project: z.string().optional(), by: z.string().optional() })
     .optional(),
   /** The run's draft, redacted, once it is written: what the preview shows and what files. */
-  draft: z.object({ title: z.string(), body: z.string(), questions: z.array(z.string()) }).optional(),
+  draft: reportDraftSchema.optional(),
   /** The run that holds the row while it drafts or files, until `until`. */
   claim: z.object({ by: z.string(), until: z.number() }).optional(),
   /** The operator's answer, kept from approval until the issue is filed. */
@@ -255,11 +257,7 @@ export type IntakeDecision =
 
 /** The running flow's report rows, or a refusal naming the accessor. */
 export function reportsOf(ctx: BlockContext): ResourceCollectionRef {
-  const ref = ctx.resources?.[ERROR_REPORTS_RESOURCE];
-  if (typeof ref !== "object" || ref === null || !("getOrCreate" in ref)) {
-    throw new Error(`This flow doesn't declare "${ERROR_REPORTS_RESOURCE}", so it can't keep error reports.`);
-  }
-  return ref;
+  return collectionAt(ctx, ERROR_REPORTS_RESOURCE, (accessor) => `This flow doesn't declare "${accessor}", so it can't keep error reports.`, "getOrCreate");
 }
 
 /** The key of a fingerprint's report. */

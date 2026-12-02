@@ -243,7 +243,7 @@ export async function raiseAsk(options: RaiseAskOptions): Promise<RaiseAskResult
     // `runAction`, the entry the action route dispatches into, rather than the
     // route itself: the route answers 202 before the run reaches its gate, and
     // this step's promise is that the ask is pending when it returns.
-    result = (await runAction({
+    result = await runAction({
       flow: emFlow,
       actionName: ASK_ENTRY,
       input: {
@@ -257,7 +257,7 @@ export async function raiseAsk(options: RaiseAskOptions): Promise<RaiseAskResult
       requestId,
       stores,
       runtimeConfig: { ...runtime.runtimeConfig },
-    } as never)) as { requestId?: string; error?: unknown };
+    } as never);
   } catch (error) {
     await release();
     return refuse(messageOf(error));

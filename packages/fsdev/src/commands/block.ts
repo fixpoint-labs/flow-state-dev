@@ -150,8 +150,7 @@ export async function executeBlockCommand(
     ...(error !== undefined ? { error } : {}),
   };
 
-  const format = (options.format ?? "json") as "json";
-  process.stdout.write(formatOutput(result, format) + "\n");
+  process.stdout.write(formatOutput(result) + "\n");
   process.exitCode = success ? EXIT_SUCCESS : EXIT_EXECUTION_ERROR;
 
   return result;

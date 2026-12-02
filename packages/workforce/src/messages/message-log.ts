@@ -7,6 +7,7 @@
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { collectionAt } from "../declared-collection";
 import { isOpenMessage, WORKER_MESSAGES_PATTERN, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, type WorkerMessageResourceState } from "./log-row";
 
 export * from "./log-row";
@@ -77,24 +78,20 @@ export const workerMessagesResources = {
 
 /** The log, as the running block declared it. */
 export function messageLogOf(ctx: BlockContext): ResourceCollectionRef<WorkerMessageResourceState> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[WORKER_MESSAGES_RESOURCE];
-  if (ref === undefined) {
-    throw new Error(
-      `The running flow doesn't declare the message log ("${WORKER_MESSAGES_RESOURCE}"). Spread the session factory's \`resources\` into the flow.`
-    );
-  }
-  return ref as unknown as ResourceCollectionRef<WorkerMessageResourceState>;
+  return collectionAt<WorkerMessageResourceState>(
+    ctx,
+    WORKER_MESSAGES_RESOURCE,
+    (accessor) => `The running flow doesn't declare the message log ("${accessor}"). Spread the session factory's \`resources\` into the flow.`
+  );
 }
 
 /** The chain rows, as the running block declared them. */
 export function messageChainsOf(ctx: BlockContext): ResourceCollectionRef<MessageChainResourceState> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[MESSAGE_CHAINS_RESOURCE];
-  if (ref === undefined) {
-    throw new Error(
-      `The running flow doesn't declare the message chains ("${MESSAGE_CHAINS_RESOURCE}"). Spread the session factory's \`resources\` into the flow.`
-    );
-  }
-  return ref as unknown as ResourceCollectionRef<MessageChainResourceState>;
+  return collectionAt<MessageChainResourceState>(
+    ctx,
+    MESSAGE_CHAINS_RESOURCE,
+    (accessor) => `The running flow doesn't declare the message chains ("${accessor}"). Spread the session factory's \`resources\` into the flow.`
+  );
 }
 
 /** A new message id. */

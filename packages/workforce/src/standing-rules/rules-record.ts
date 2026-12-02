@@ -17,6 +17,7 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { collectionAt } from "../declared-collection";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import {
   EMPTY_RULES,
@@ -58,11 +59,7 @@ export const standingRulesCollection = defineResourceCollection({
 
 /** The rules collection declared by the running flow. */
 function collectionOf(ctx: BlockContext): ResourceCollectionRef {
-  const ref = ctx.resources[STANDING_RULES_RESOURCE];
-  if (typeof ref !== "object" || ref === null || !("getOrCreate" in ref)) {
-    throw new Error(`This flow doesn't declare "${STANDING_RULES_RESOURCE}".`);
-  }
-  return ref;
+  return collectionAt(ctx, STANDING_RULES_RESOURCE, (accessor) => `This flow doesn't declare "${accessor}".`, "getOrCreate");
 }
 
 /** The record's key for this request: its verified worker, or the copy's own on a copy minted for one worker. */

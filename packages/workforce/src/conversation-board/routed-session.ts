@@ -19,6 +19,7 @@ import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/t
 import { isTerminalStatus, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
+import { collectionAt } from "../declared-collection";
 import { conversationLedgerAt } from "./ledger";
 
 /** The resource key the records are declared under. */
@@ -48,14 +49,13 @@ function recordsOf(ctx: BlockContext): ResourceCollectionRef<RoutedSessionHolder
 }
 
 function requireRecords(ctx: BlockContext): ResourceCollectionRef<RoutedSessionHolder> {
-  const records = recordsOf(ctx);
-  if (records === undefined) {
-    throw new Error(
-      `The running flow doesn't declare the routed-session records ("${ROUTED_SESSIONS_RESOURCE}"), so a routed task ` +
-        "can't hold its session. Spread the session factory's `resources` into the flow."
-    );
-  }
-  return records;
+  return collectionAt<RoutedSessionHolder>(
+    ctx,
+    ROUTED_SESSIONS_RESOURCE,
+    (accessor) =>
+      `The running flow doesn't declare the routed-session records ("${accessor}"), so a routed task ` +
+      "can't hold its session. Spread the session factory's `resources` into the flow."
+  );
 }
 
 /** A session id as one key segment: it may hold any character. */
