@@ -230,6 +230,14 @@ describe("buttonScript", () => {
     const link = root.children.find((c) => c.id === "fsd-super-devtool");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=kitchen-sink");
+
+    // Served behind its own credential, it reads only its own copy, never the one Teammates' pages kept.
+    const other = fakePage();
+    const kept = new Map([[`${TAB_CREDENTIAL_KEY}:/teammates`, "teammates-credential"]]);
+    other.run(buttonScript({ id: "kitchen-sink", title: "Kitchen Sink", prefix: "/kitchen-sink" }, { handsCredential: true }), undefined, { getItem: (k) => kept.get(k) ?? null });
+    const own = other.root.children.find((c) => c.id === "fsd-super-devtool");
+    own.onclick();
+    assert.equal(own.href, "/devtool/?app=kitchen-sink");
   });
 
   it("still opens the DevTool when the page can't read its storage", () => {
