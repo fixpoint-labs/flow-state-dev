@@ -10,7 +10,7 @@
  *   workspace folder (`adapters/just-bash.ts`).
  * - `local` holds only `full`. Its path guards are a best-effort fence, not a
  *   boundary, so a contained or read-only workspace gets no host shell.
- * - `moat`, `vercel` and `upstash` hold `contained`: the commands run in a
+ * - `moat` and `vercel` hold `contained`: the commands run in a
  *   container or a remote machine, and the host's disk outside the mount is
  *   out of their reach. None holds `read-only`: none is mounted read-only.
  * - `custom` holds only `full`: the framework can't say what it reaches.
@@ -27,7 +27,6 @@ export const BASH_ACCESS: Readonly<Record<SandboxProvider["type"], readonly Harn
   local: ["full"],
   moat: ["contained", "full"],
   vercel: ["contained", "full"],
-  upstash: ["contained", "full"],
   custom: ["full"],
 };
 

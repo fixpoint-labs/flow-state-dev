@@ -25,7 +25,7 @@ export interface CommandResult {
  * Sandbox interface — the execution seam.
  *
  * Matches the Vercel bash-tool Sandbox contract for compatibility. Every
- * adapter (local fs, Vercel, Upstash, just-bash) implements this interface.
+ * adapter (local fs, Vercel, just-bash) implements this interface.
  * Swapping adapters requires no changes to tool logic.
  */
 export interface Sandbox {
@@ -204,18 +204,6 @@ export type SandboxProvider =
       createOptions?: unknown;
     }
   | {
-      type: "upstash";
-      /**
-       * The Upstash Box client instance. As with the Vercel provider, the
-       * consumer constructs the client (which knows its own auth/region)
-       * and passes it in. Structural typing — see `UpstashBoxClient` in
-       * `./adapters/upstash`.
-       */
-      client: UpstashBoxClientLike;
-      /** Reconnect to an existing box by ID. Omit to provision a fresh one. */
-      boxId?: string;
-    }
-  | {
       type: "just-bash";
       /** Environment variables available inside the sandbox. */
       env?: Record<string, string>;
@@ -286,19 +274,6 @@ export type SandboxProvider =
       persist?: boolean;
     }
   | { type: "custom"; sandbox: Sandbox };
-
-/**
- * Structural shape of the Upstash Box client — only the methods the adapter
- * calls. Same DI rationale as `VercelSandboxClassLike`. Re-exported from
- * `./adapters/upstash` as `UpstashBoxClient` for the public-facing name.
- */
-export interface UpstashBoxClientLike {
-  id: string;
-  exec(command: string): Promise<{ stdout: string; stderr: string; exitCode: number }>;
-  read(path: string): Promise<string>;
-  write(path: string, content: string): Promise<void>;
-  destroy(): Promise<void>;
-}
 
 // ---------------------------------------------------------------------------
 // Bash session state (singleton resource)

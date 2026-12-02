@@ -3,7 +3,7 @@
  * the provider type. Used by both `createBashTool` (AI SDK tools) and
  * `createBashBlocks` (framework handler blocks).
  *
- * The `vercel` and `upstash` adapters take their third-party SDK via
+ * The `vercel` adapter takes their third-party SDK via
  * dependency injection on the provider config, so neither this file nor
  * the adapter files import the SDK packages — bundlers and Vercel's
  * file tracer follow the consumer's own static SDK import instead.
@@ -25,7 +25,7 @@ export interface ResolveSandboxResult {
  * @param provider — discriminated union of sandbox provider configs
  * @param options.destination — virtual workspace root (e.g. "/workspace")
  * @param options.cwd — explicit working directory (overrides provider.cwd for local)
- * @param options.existingId — reconnect to an existing sandbox (Vercel/Upstash)
+ * @param options.existingId — reconnect to an existing sandbox (Vercel)
  * @param options.frameworkManaged — caller asserts the workspace path is
  *        framework-derived (e.g. `.fsdev/workspaces/session/<sessionId>`)
  *        and nothing in it is user-authored. Forwarded to the MOAT
@@ -79,14 +79,6 @@ export async function resolveSandbox(
         Sandbox: provider.Sandbox,
         sandboxId: provider.sandboxId ?? options.existingId,
         createOptions: provider.createOptions,
-      });
-    }
-
-    case "upstash": {
-      const { resolveUpstashBox } = await import("./adapters/upstash");
-      return resolveUpstashBox({
-        client: provider.client,
-        boxId: provider.boxId ?? options.existingId,
       });
     }
 

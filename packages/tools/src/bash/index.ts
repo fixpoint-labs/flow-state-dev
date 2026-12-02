@@ -30,7 +30,7 @@ export { hashContent } from "@flow-state-dev/workspace";
 export { createSandboxPlace } from "./sandbox-place";
 
 // Adapters — only re-export adapters with zero external dependencies.
-// Vercel, Upstash, and just-bash adapters are loaded dynamically when
+// Vercel and just-bash adapters are loaded dynamically when
 // their provider is selected, so they don't appear here (avoids bundler
 // tracing into unresolvable peer dependencies).
 export { createLocalFsSandbox } from "./adapters/local-fs";
@@ -50,4 +50,3 @@ export type {
 } from "./types";
 export type { CreateBashBlocksOptions, BashCollectionSpec } from "./blocks";
 export type { CreateBashCapabilityOptions } from "./capability";
-export type { UpstashBoxClient } from "./adapters/upstash";
