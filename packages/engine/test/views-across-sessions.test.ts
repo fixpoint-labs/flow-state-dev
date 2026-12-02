@@ -469,9 +469,7 @@ describe("an owner's change topic, as the caller's credentials admit each flow",
   });
 });
 
-describe("a cursor sealed under the host's sealing secret", () => {
-  // Two hosts over one store, as two processes behind one address are: a
-  // cursor one hands out opens on the other when both hold the same secret.
+describe("a plain cursor", () => {
   const fill = handler({
     name: "fill",
     inputSchema: z.object({ count: z.number() }),
@@ -484,10 +482,13 @@ describe("a cursor sealed under the host's sealing secret", () => {
   const page = handler({
     name: "page",
     inputSchema: z.object({ after: z.string().optional() }),
-    outputSchema: z.object({ count: z.number(), next: z.string().optional() }),
+    outputSchema: z.object({ sessions: z.array(z.string()), next: z.string().optional() }),
     execute: async ({ after }, ctx) => {
       const answer = await (ctx.resources as any).acrossSessions().notes.list(after === undefined ? {} : { after });
-      return { count: answer.entries.length, ...(answer.next !== undefined ? { next: answer.next } : {}) };
+      return {
+        sessions: answer.entries.map((entry: { session: string }) => entry.session),
+        ...(answer.next !== undefined ? { next: answer.next } : {})
+      };
     }
   });
   const pager = defineFlow({
@@ -499,57 +500,43 @@ describe("a cursor sealed under the host's sealing secret", () => {
   })() as unknown as FlowInstance;
 
   const stores: StoreRegistry = withChangeBus(createInMemoryStores());
-  function host(sealingSecret?: string) {
+  function host(userId = "alice") {
     const registry = createFlowRegistry();
     registry.register(pager);
-    const router = createFlowApiRouter({ registry, stores, staleSweepIntervalMs: 0, ...(sealingSecret !== undefined ? { sealingSecret } : {}) });
+    const router = createFlowApiRouter({ registry, stores, staleSweepIntervalMs: 0 });
     routers.push(router);
-    return (path: string[], body: unknown) => post(router, path, "alice", "acme", body);
+    return (path: string[], body: unknown) => post(router, path, userId, "acme", body);
   }
-
-  it("opens on a second host with the same secret, and on no host with another", async () => {
-    const a = host("secret-one-with-enough-length-0001");
-    const res = await a(["pager", "s1", "actions", "fill"], { input: { count: 55 } });
+  async function fillIn(as: (path: string[], body: unknown) => Promise<{ status: number; body: string }>, session: string, count: number) {
+    const res = await as(["pager", session, "actions", "fill"], { input: { count } });
     expect(res.status, res.body).toBe(202);
-    for (let i = 0; i < 400 && Object.keys(await stores.resourceState.getByPrefix("session", "s1", "notes/")).length < 55; i += 1) await settle();
-    const first = JSON.parse((await a(["pager", "views", "page"], { input: {} })).body) as { output: { count: number; next?: string } };
-    expect(first.output.count).toBe(50);
-    const next = first.output.next!;
-    expect(next).toBeTypeOf("string");
+    for (let i = 0; i < 400 && Object.keys(await stores.resourceState.getByPrefix("session", session, "notes/")).length < count; i += 1) await settle();
+  }
+  type Page = { output: { sessions: string[]; next?: string } };
 
-    const b = host("secret-one-with-enough-length-0001");
-    const onB = await b(["pager", "views", "page"], { input: { after: next } });
+  it("resumes on a second host over the same store, as a second process behind one address does", async () => {
+    const a = host();
+    await fillIn(a, "s1", 55);
+    const first = JSON.parse((await a(["pager", "views", "page"], { input: {} })).body) as Page;
+    expect(first.output.sessions).toHaveLength(50);
+    const onB = await host()(["pager", "views", "page"], { input: { after: first.output.next } });
     expect(onB.status, onB.body).toBe(200);
-    expect((JSON.parse(onB.body) as { output: { count: number } }).output.count).toBe(5);
-
-    const c = host("secret-two-with-enough-length-0002");
-    const onC = await c(["pager", "views", "page"], { input: { after: next } });
-    expect(onC.status, onC.body).toBe(400);
-    expect(JSON.parse(onC.body)).toMatchObject({ error: "invalid_cursor" });
+    expect((JSON.parse(onB.body) as Page).output.sessions).toHaveLength(5);
   });
 
-  it("reads the secret from FSD_SEALING_SECRET when the host passes none", async () => {
-    const a = host("secret-from-the-environment-00003");
-    const first = JSON.parse((await a(["pager", "views", "page"], { input: {} })).body) as { output: { next?: string } };
-    const before = process.env.FSD_SEALING_SECRET;
-    process.env.FSD_SEALING_SECRET = "secret-from-the-environment-00003";
-    try {
-      const fromEnv = host();
-      const res = await fromEnv(["pager", "views", "page"], { input: { after: first.output.next } });
-      expect(res.status, res.body).toBe(200);
-    } finally {
-      if (before === undefined) delete process.env.FSD_SEALING_SECRET;
-      else process.env.FSD_SEALING_SECRET = before;
-    }
-  });
-
-  it("pages within one host with no secret", async () => {
-    const none = host();
-    const first = JSON.parse((await none(["pager", "views", "page"], { input: {} })).body) as { output: { count: number; next?: string } };
-    expect(first.output.next).toBeTypeOf("string");
-    const second = await none(["pager", "views", "page"], { input: { after: first.output.next } });
-    expect(second.status, second.body).toBe(200);
-    expect((JSON.parse(second.body) as { output: { count: number } }).output.count).toBe(5);
+  // Nothing seals the cursor, so what keeps a reader to its own rows is the
+  // owner join and the per-session admission: an edited cursor can only move
+  // the reader within its own sessions.
+  it("answers a cursor edited to point into another user's session with the caller's own rows only", async () => {
+    await fillIn(host("bob"), "s0-bob", 3);
+    const alice = host();
+    await fillIn(alice, "s0-own", 3);
+    const edited = Buffer.from(JSON.stringify(["s0-bob", ""]), "utf8").toString("base64url");
+    const res = await alice(["pager", "views", "page"], { input: { after: edited } });
+    expect(res.status, res.body).toBe(200);
+    const sessions = (JSON.parse(res.body) as Page).output.sessions;
+    expect(sessions.slice(0, 3)).toEqual(["s0-own", "s0-own", "s0-own"]);
+    expect(sessions).not.toContain("s0-bob");
   });
 });
 

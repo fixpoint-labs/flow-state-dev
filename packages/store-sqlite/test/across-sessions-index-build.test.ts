@@ -2,9 +2,8 @@
  * A read across sessions filtered by a declared index, on SQLite, through a
  * real router: the filter is answered by the index in the store's query only
  * in a session whose index is built. So a session's first write builds its
- * declared indexes, and a session written before that (its index unbuilt) is
- * built once, by the first read across sessions that meets it, never on every
- * page.
+ * declared indexes, and a session whose index is unbuilt is answered by the
+ * re-check of every row.
  */
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,21 +45,11 @@ const open = handler({
     }
   }
 });
-/** One read: the first page of the filtered listing, as one screen's first call makes it. */
-const firstPage = handler({
-  name: "first-page",
-  inputSchema: z.object({}),
-  outputSchema: z.object({ entries: z.array(z.string()), more: z.boolean() }),
-  execute: async (_input, ctx) => {
-    const page = await (ctx.resources as any).acrossSessions().notes.list({ where: { index: "byStatus", value: "open" } });
-    return { entries: page.entries.map((entry: { session: string; key: string }) => `${entry.session} ${entry.key}`), more: page.next !== undefined };
-  }
-});
 const desk = defineFlow({
   kind: "desk",
   actions: { file },
   resources: { notes },
-  views: { open: defineView({ scope: "user", block: open }), first: defineView({ scope: "user", block: firstPage }) }
+  views: { open: defineView({ scope: "user", block: open }) }
 })() as unknown as FlowInstance;
 
 /** Every statement better-sqlite3 runs in this file, taken off its statements. */
@@ -119,12 +108,7 @@ function boot() {
     expect(res.status, res.body).toBe(200);
     return (JSON.parse(res.body) as { output: { entries: string[] } }).output.entries;
   };
-  const first = async () => {
-    const res = await post(["desk", "views", "first"], { input: {} });
-    expect(res.status, res.body).toBe(200);
-    return (JSON.parse(res.body) as { output: { entries: string[]; more: boolean } }).output;
-  };
-  return { stores, fileIn, view, first };
+  return { stores, fileIn, view };
 }
 
 const builds = () => sent.filter((sql) => /INSERT INTO resource_index_built/i.test(sql)).length;
@@ -140,72 +124,6 @@ describe("a read across sessions filtered by a declared index", () => {
     sent.length = 0;
     expect(await env.view()).toEqual(["s1 notes/a"]);
     expect(builds()).toBe(0);
-  });
-
-  it("builds a session written before its index was kept, once, at the first read that meets it", async () => {
-    const env = boot();
-    await env.fileIn("old", "seed", "done");
-    // As a session written before the writer built indexes holds it: its rows, no build marker.
-    for (const [key, status] of [["a", "open"], ["b", "done"], ["c", "open"]] as const) {
-      await env.stores.resourceState.set("session", "old", `notes/${key}`, { text: key, status }, "any", {
-        indexEntries: [{ collection: notes.pattern, index: STATUS, values: [JSON.stringify(status)] }]
-      });
-    }
-    // Leave its index unbuilt, as a session from before the writer built one is.
-    await env.stores.resourceState.indexes!.beginBuild("session", "old", notes.pattern, STATUS);
-    expect(await env.stores.resourceState.indexes!.state("session", "old", notes.pattern, STATUS)).not.toBe("built");
-
-    sent.length = 0;
-    expect(await env.view()).toEqual(["old notes/a", "old notes/c"]);
-    expect(builds(), "the first read builds the unbuilt session").toBe(1);
-    expect(await env.stores.resourceState.indexes!.state("session", "old", notes.pattern, STATUS)).toBe("built");
-
-    sent.length = 0;
-    expect(await env.view()).toEqual(["old notes/a", "old notes/c"]);
-    expect(builds(), "a later read builds nothing").toBe(0);
-  });
-
-  it("builds at most a fixed budget of unbuilt sessions in one request, answers as a built store does, and converges over requests", async () => {
-    const env = boot();
-    // Twenty sessions from before the writer built indexes: three entries each, one open, no build marker.
-    const sessions = Array.from({ length: 20 }, (_, i) => `old-${String(i).padStart(2, "0")}`);
-    for (const id of sessions) {
-      await env.fileIn(id, "seed", "done");
-      for (const [key, status] of [["a", "open"], ["b", "done"], ["c", "done"]] as const) {
-        await env.stores.resourceState.set("session", id, `notes/${key}`, { text: key, status }, "any", {
-          indexEntries: [{ collection: notes.pattern, index: STATUS, values: [JSON.stringify(status)] }]
-        });
-      }
-      await env.stores.resourceState.indexes!.beginBuild("session", id, notes.pattern, STATUS);
-    }
-    const expected = sessions.map((id) => `${id} notes/a`);
-    const unbuilt = async () => {
-      let count = 0;
-      for (const id of sessions) if ((await env.stores.resourceState.indexes!.state("session", id, notes.pattern, STATUS)) !== "built") count += 1;
-      return count;
-    };
-
-    // One read meets more unbuilt sessions than its budget, and builds no more than the budget.
-    sent.length = 0;
-    const page = await env.first();
-    const firstBuilds = builds();
-    expect(firstBuilds).toBeGreaterThan(0);
-    expect(firstBuilds).toBeLessThanOrEqual(8);
-    expect(await unbuilt()).toBe(20 - firstBuilds);
-    // What it answered is a built store's answer: every entry it holds is open, in order.
-    expect(page.entries).toEqual(expected.slice(0, page.entries.length));
-
-    // Every whole listing answers every open entry, built or not, and builds
-    // no more than the budget however many pages it reads; requests converge to all built.
-    for (let reads = 0; reads < 10 && (await unbuilt()) > 0; reads += 1) {
-      sent.length = 0;
-      expect(await env.view()).toEqual(expected);
-      expect(builds()).toBeLessThanOrEqual(8);
-    }
-    expect(await unbuilt()).toBe(0);
-    sent.length = 0;
-    expect(await env.view()).toEqual(expected);
-    expect(builds(), "a built store builds nothing").toBe(0);
   });
 
   it("never fails a committed write because the index build after it failed: the index stays unbuilt and a later read is right", async () => {
@@ -227,23 +145,13 @@ describe("a read across sessions filtered by a declared index", () => {
     expect(warn.mock.calls.some((call) => String(call[0]).includes("index"))).toBe(true);
     warn.mockRestore();
     expect(await env.view()).toEqual(["fresh notes/a"]);
-    expect(await indexes.state("session", "fresh", notes.pattern, STATUS)).toBe("built");
   });
 
-  it("answers a filtered read whose own build failed, by the re-check", async () => {
+  it("answers a session whose index is unbuilt by the re-check", async () => {
     const env = boot();
     await env.fileIn("old", "a", "open");
     await env.fileIn("old", "b", "done");
-    const indexes = env.stores.resourceState.indexes!;
-    await indexes.beginBuild("session", "old", notes.pattern, STATUS);
-    const completeBuild = indexes.completeBuild;
-    indexes.completeBuild = async () => {
-      throw new Error("the database went away for a moment");
-    };
-    try {
-      expect(await env.view()).toEqual(["old notes/a"]);
-    } finally {
-      indexes.completeBuild = completeBuild;
-    }
+    await env.stores.resourceState.indexes!.beginBuild("session", "old", notes.pattern, STATUS);
+    expect(await env.view()).toEqual(["old notes/a"]);
   });
 });
