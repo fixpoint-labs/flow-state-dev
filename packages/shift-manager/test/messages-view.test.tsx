@@ -53,7 +53,7 @@ vi.mock("../src/lib/lab-data", () => ({ useLab: () => lab }));
 
 import { Messages } from "../src/surfaces/Messages";
 import { shiftManagerRenderers } from "../src/components/lines";
-import { ToolGroup } from "../src/components/flow-state/tool";
+import { ToolGroup } from "@flow-state-dev/ui/components/tool.tsx";
 import { conversationLines, FlowProvider, ItemsRenderer } from "@flow-state-dev/react";
 import type { DataItem } from "@flow-state-dev/core/items";
 

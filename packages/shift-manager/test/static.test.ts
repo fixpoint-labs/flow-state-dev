@@ -1,13 +1,15 @@
 /**
  * V8, static: Shift Manager's source names nothing from a Lab's tree (BR-5), draws
- * no literal colour of its own, and its registry copies are byte-equal to
- * their source. Its copies are exactly what its install list (`pnpm ui:add`)
- * ships, its token definitions are the registry's `tokens` item unedited, kept
- * as that item's own installed file beside the copies, and its look is the
- * design-system package's one import.
+ * no literal colour of its own, and imports the registry components from
+ * `@flow-state-dev/ui` rather than holding copies. Its token definitions are
+ * the registry's `tokens` item unedited, kept as that item's own installed
+ * file, and its look is the design-system package's one import.
  *
  * The tree names are read from the two goal trees themselves, so a worker
- * added there is checked too. Each check is shown to reach the code
+ * added there is checked too. BR-5 covers Shift Manager's own source only:
+ * the registry components it imports are generic by construction, written for
+ * any app that installs them, and the registry's palette census covers their
+ * colours. Each check is shown to reach the code
  * it covers by planting a violation and seeing it caught.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -20,7 +22,7 @@ const pkg = fileURLToPath(new URL("../", import.meta.url));
 const repo = join(pkg, "../..");
 const src = join(pkg, "src");
 const copies = join(src, "components/flow-state");
-/** The shadcn primitives the registry copies import, installed with them. */
+/** The shadcn primitives the registry components import, through the app's `@/` alias. */
 const primitives = join(src, "components/ui");
 const registry = join(repo, "packages/ui/registry/components");
 const styles = readFileSync(join(src, "styles.css"), "utf8");
@@ -59,7 +61,6 @@ const SHIFT_MANAGER_WORDS: Record<string, string> = {
   worker: "the Tasks screen's group-by key (State / Worker / Stream); multi-worker-collab also names a worker flow `worker`",
   "shift-coordinator":
     "the worker id the Shift Coordinator screen finds its worker by; DevTeam declares an org worker under it so it has one",
-  em: "the HTML emphasis element the registry copy `message-response.tsx` keeps on a one-line text; DevTeam also names a worker `eng.em`",
 };
 
 /** Quoted string literals in a file that equal a tree name. */
@@ -76,10 +77,9 @@ const PALETTE =
 const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/;
 
 /**
- * Literal colours in Shift Manager's own source: everything but the registry
- * copies (the `tokens` item's file among them) and the primitives they import.
- * Those are installed, not written here; the registry's palette census covers
- * the copies, and the test below holds the tokens file to its item.
+ * Literal colours in Shift Manager's own source: everything but the registry's
+ * `tokens` file and the primitives the registry components import. Those are
+ * installed, not written here; the test below holds the tokens file to its item.
  */
 function literalColours(file: string, text: string): string[] {
   if (file.startsWith(copies + "/") || file.startsWith(primitives + "/")) return [];
@@ -129,7 +129,7 @@ describe("V8", () => {
   });
 
   it("sends a user's line only through the one send path, to the door the inventory names (V7, ER-15)", () => {
-    const code = sources.filter((f) => /\.tsx?$/.test(f) && !relative(src, f).startsWith("components/flow-state/"));
+    const code = sources.filter((f) => /\.tsx?$/.test(f));
     // An action is the only way Shift Manager can put an item in a session (the
     // client has no item write), so the sites that send one are the list.
     const SEND = /\.send\(/;
@@ -155,7 +155,7 @@ describe("V8", () => {
   });
 
   it("reads what became of a line in one place, the shared send state (BR-4, BR-5)", () => {
-    const code = sources.filter((f) => /\.tsx?$/.test(f) && !relative(src, f).startsWith("components/flow-state/"));
+    const code = sources.filter((f) => /\.tsx?$/.test(f));
     // Telling refused from not sent from unconfirmed is the send state's: a
     // second copy is where Retry comes back for a line that may have arrived.
     const CLASSIFIES = /instanceof TurnNotDelivered/;
@@ -200,7 +200,7 @@ describe("V8", () => {
   });
 
   it("goes to an address through a real link, so it opens in a new tab and can be copied (FIX-2414)", () => {
-    const code = sources.filter((f) => /\.tsx?$/.test(f) && !relative(src, f).startsWith("components/flow-state/"));
+    const code = sources.filter((f) => /\.tsx?$/.test(f));
     const read = (f: string) => readFileSync(f, "utf8");
     // A link is a `RouteLink`. A `navigate(` call is a route change with no address the
     // browser can open, so each one says on its line why it isn't a link
@@ -227,23 +227,12 @@ describe("V8", () => {
     expect(caught(`onSelect={(next) => /* in place: the tabs */ navigate(next)}`)).toEqual([]);
   });
 
-  it("keeps every registry copy byte-equal to its source, and holds exactly what its install list ships", () => {
-    const shipped = installSet();
-    expect(shipped.files.size).toBeGreaterThan(8);
-    // `tokens` ships no copied file. The list still has to reach it; its values live in tokens.css.
-    expect(shipped.names.has("tokens")).toBe(true);
-    expect(walk(copies).map((file) => relative(copies, file)).sort()).toEqual([...shipped.files.keys(), TOKENS].sort());
-    for (const [copy, source] of shipped.files) {
-      expect(readFileSync(join(copies, copy)), copy).toEqual(readFileSync(join(repo, "packages/ui", source)));
-    }
-    // The list reaches what it covers: an item it doesn't name ships nothing here.
-    expect(installSet(["approval"]).files.has("message.tsx")).toBe(false);
-  });
-
   it("keeps its tokens as the registry's tokens item, unedited, in the file the install writes it to", () => {
     // `fsdev ui add` writes a theme item's values into the stylesheet `components.json` names.
     const components = JSON.parse(readFileSync(join(pkg, "components.json"), "utf8")) as { tailwind: { css: string } };
     expect(components.tailwind.css).toBe(relative(pkg, join(copies, TOKENS)));
+    // The tokens file is all the folder holds: the components are imported from the package.
+    expect(readdirSync(copies)).toEqual([TOKENS]);
     const css = readFileSync(join(copies, TOKENS), "utf8");
     const tokens = registryItems().get("tokens")!;
     const base = tokens.css!["@layer base"]!;
@@ -278,8 +267,6 @@ describe("V8", () => {
 
 type RegistryItem = {
   name: string;
-  registryDependencies?: string[];
-  files?: Array<{ path: string; target: string }>;
   cssVars?: { theme?: Record<string, string> };
   css?: { "@layer base"?: Record<string, Record<string, string>> };
 };
@@ -287,29 +274,4 @@ type RegistryItem = {
 function registryItems(): Map<string, RegistryItem> {
   const manifest = JSON.parse(readFileSync(join(repo, "packages/ui/registry.json"), "utf8")) as { items: RegistryItem[] };
   return new Map(manifest.items.map((item) => [item.name, item]));
-}
-
-/** The items `pnpm ui:add` installs, as its script names them. */
-function installList(): string[] {
-  const script = (JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["ui:add"];
-  return /^fsdev ui add ((?:[a-z-]+ ?)+)$/.exec(script ?? "")?.[1]!.trim().split(" ") ?? [];
-}
-
-/**
- * The install list's closure: item names it reaches, and the files those items
- * copy into `components/flow-state/`, as copy → source.
- */
-function installSet(items = installList()): { files: Map<string, string>; names: Set<string> } {
-  const byName = registryItems();
-  const files = new Map<string, string>();
-  const names = new Set<string>();
-  const visit = (name: string) => {
-    if (names.has(name)) return;
-    names.add(name);
-    const item = byName.get(name);
-    for (const file of item?.files ?? []) files.set(relative("components/flow-state", file.target), file.path);
-    for (const dep of item?.registryDependencies ?? []) visit(dep);
-  };
-  for (const item of items) visit(item);
-  return { files, names };
 }

@@ -30,7 +30,7 @@ import { Conversation, ConversationFrame } from "../components/Conversation";
 import { DelegatesPanel } from "../components/DelegatesPanel";
 import { TasksPanel } from "../components/TasksPanel";
 import { COORDINATOR_FLOW, useConversationSession } from "../lib/conversation";
-import { useSessionItems } from "../components/flow-state/session-items-context";
+import { useSessionItems } from "@flow-state-dev/ui/components/session-items-context.tsx";
 import { ItemRenderer } from "@flow-state-dev/react";
 import { AsOf, Meta, ScreenTitle, SectionFailure } from "../components/ui";
 import { clearHandedLine, useHandedLine } from "../lib/outbox";

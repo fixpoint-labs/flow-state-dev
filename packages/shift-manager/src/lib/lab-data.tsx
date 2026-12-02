@@ -13,7 +13,7 @@
  */
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Client } from "@flow-state-dev/client";
-import { isFeedStale, type ConnectionFeedStatus } from "../components/flow-state/connection-banner";
+import { isFeedStale, type ConnectionFeedStatus } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { connect, type Connection } from "./connection";
 import { FeedHealthContext, worstFeedState, type ReportFeed } from "./feed-health";
 

@@ -39,7 +39,7 @@ import { TurnNotDelivered } from "../lib/deliver";
 
 /** What a delivered line's turn stopped on: a user's ask Inbox lists, anything else, or nothing. */
 type TurnStop = "ask" | "wait" | null;
-import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader, type Attachments } from "./flow-state/attachments";
+import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader, type Attachments } from "@flow-state-dev/ui/components/attachments.tsx";
 
 /** Where a composer's unsent line is kept (`useDraft`), and beside it an *unconfirmed* send's warning. */
 const DRAFT = "shift-manager:draft";

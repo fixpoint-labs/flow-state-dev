@@ -1,5 +1,6 @@
 {
   "name": "@flow-state-dev/ui",
+  "version": "0.0.0",
   "type": "module",
   "private": true,
   "exports": {
@@ -10,6 +11,10 @@
     "./generative/tools": {
       "types": "./src/generative/tools.ts",
       "default": "./src/generative/tools.ts"
+    },
+    "./components/*": {
+      "types": "./registry/components/*",
+      "default": "./registry/components/*"
     }
   },
   "scripts": {

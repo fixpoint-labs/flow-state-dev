@@ -9,7 +9,7 @@
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MessageResponse } from "../src/components/flow-state/message-response";
+import { MessageResponse } from "@flow-state-dev/ui/components/message-response.tsx";
 
 function serveAt(base: string) {
   document.head.querySelector("base")?.remove();

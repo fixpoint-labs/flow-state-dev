@@ -62,7 +62,7 @@
  *   wrong-board           (`src/lib/inbox.ts`) the action row is built against
  *                         board id "plan", not "tasks". Must fail at release,
  *                         cancel and retry, the rows unchanged.
- *   no-error-body         (the `error` registry copy) `ErrorBody` draws
+ *   no-error-body         (the `error` registry component) `ErrorBody` draws
  *                         nothing. Must fail at error, on the frame and on Tasks.
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-shows-and-stops-a-task-run/run.mts
@@ -153,7 +153,7 @@ const SWAPPED: Record<string, string[]> = {
   // The stop goes through workforce's client (FIX-2776 D3); the Session's items through the page's feed.
   "optimistic-interrupt": ["src", "lib", "workforce.ts"],
   "worker-session": ["src", "lib", "session-feeds.tsx"],
-  "no-error-body": ["src", "components", "flow-state", "error.tsx"],
+  "no-error-body": ["..", "ui", "registry", "components", "error.tsx"],
 };
 
 async function buildShiftManager(control: string, boardFlow: string): Promise<string> {

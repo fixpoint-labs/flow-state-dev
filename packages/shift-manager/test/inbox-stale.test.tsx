@@ -9,7 +9,7 @@
  */
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConnectionFeedStatus } from "../src/components/flow-state/connection-banner";
+import type { ConnectionFeedStatus } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { GAPS } from "../src/gaps";
 import { FeedHealthContext } from "../src/lib/feed-health";
 import { useInbox, useInboxTasks } from "../src/lib/inbox";

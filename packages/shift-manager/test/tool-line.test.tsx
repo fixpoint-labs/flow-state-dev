@@ -11,7 +11,7 @@ import type { ToolOutputItem } from "@flow-state-dev/core/items";
 import { afterEach, describe, expect, it } from "vitest";
 import { conversationLines, FlowProvider, ItemsRenderer } from "@flow-state-dev/react";
 import { shiftManagerRenderers } from "../src/components/lines";
-import { ToolGroup } from "../src/components/flow-state/tool";
+import { ToolGroup } from "@flow-state-dev/ui/components/tool.tsx";
 
 afterEach(() => cleanup());
 
