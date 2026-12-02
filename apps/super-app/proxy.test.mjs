@@ -34,6 +34,10 @@ const upstream = createServer((req, res) => {
     res.writeHead(302, { location: `http://127.0.0.1:${req.socket.localPort}/inbox` });
     return res.end();
   }
+  if (req.url === "/page") {
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end("<html><head></head><body>page</body></html>");
+  }
   if (req.url === "/") {
     res.writeHead(200, { "content-type": "text/html" });
     return res.end('<html><head><base href="/" /></head></html>');
@@ -413,6 +417,78 @@ describe("what reaches the app, and what comes back", () => {
   it("puts an app's redirect to its own loopback address back under its prefix", async () => {
     const res = await get("/lab/redirect-own-origin", { headers: { cookie } });
     assert.equal(res.headers.get("location"), "/lab/inbox");
+  });
+});
+
+// A coding run on this machine can call the proxy's port: the credential rides only on a signed-in request.
+describe("an app's operator credential", () => {
+  const withProxy = async (auth, fn) => {
+    const app = { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: upstream.address().port, run: { dev: [], serve: [] } };
+    const server = createProxy({ apps: [app], auth, status: () => "running", credential: (id) => (id === "lab" ? "minted" : undefined) });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      await fn(`http://127.0.0.1:${server.address().port}`);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  };
+
+  it("is added only after the sign-in passes, over whatever bearer the caller sent", async () => {
+    const auth = createAuth({ username: "ops", password: "s3cret" });
+    await withProxy(auth, async (origin) => {
+      const before = seen.length;
+      const refused = await fetch(`${origin}/lab/api/flows/x`, { headers: { authorization: "Bearer mine" } });
+      assert.equal(refused.status, 401);
+      assert.equal(seen.length, before, "a signed-out call never reaches the app");
+      const login = await fetch(`${origin}/login`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ username: "ops", password: "s3cret", next: "/lab/" }).toString(),
+      });
+      const cookie = login.headers.get("set-cookie").split(";")[0];
+      await (await fetch(`${origin}/lab/api/flows/x`, { headers: { cookie, authorization: "Bearer mine" } })).text();
+      assert.equal(seen.at(-1).headers.authorization, "Bearer minted");
+    });
+  });
+
+  // Every app shares the origin's storage, so only the button of the app the credential belongs to may read it.
+  it("is handed to the DevTool by the button only of the app holding one, and only with no sign-in", async () => {
+    const page = (origin, headers = {}) => fetch(`${origin}/lab/page`, { headers: { accept: "text/html", ...headers } }).then((r) => r.text());
+    await withProxy(undefined, async (origin) => assert.match(await page(origin), /"kept":"fsd\.devtool\.operatorCredential:\/lab"/));
+    const auth = createAuth({ username: "ops", password: "s3cret" });
+    await withProxy(auth, async (origin) => {
+      const login = await fetch(`${origin}/login`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ username: "ops", password: "s3cret", next: "/lab/" }).toString(),
+      });
+      const html = await page(origin, { cookie: login.headers.get("set-cookie").split(";")[0] });
+      assert.match(html, /fsd-super-devtool/);
+      assert.doesNotMatch(html, /"kept"/);
+    });
+    const app = { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: upstream.address().port, run: { dev: [], serve: [] } };
+    const plain = createProxy({ apps: [app], status: () => "running" });
+    await new Promise((r) => plain.listen(0, "127.0.0.1", r));
+    try {
+      const html = await page(`http://127.0.0.1:${plain.address().port}`);
+      assert.match(html, /fsd-super-devtool/);
+      assert.doesNotMatch(html, /"kept"/);
+    } finally {
+      plain.closeAllConnections();
+      plain.close();
+    }
+  });
+
+  it("is never added with no sign-in: the caller's own Authorization, or none, reaches the app", async () => {
+    await withProxy(undefined, async (origin) => {
+      await (await fetch(`${origin}/lab/api/flows/x`)).text();
+      assert.equal(seen.at(-1).headers.authorization, undefined);
+      await (await fetch(`${origin}/lab/api/flows/x`, { headers: { authorization: "Bearer from-the-link" } })).text();
+      assert.equal(seen.at(-1).headers.authorization, "Bearer from-the-link");
+    });
   });
 });
 

@@ -1,22 +1,17 @@
 /**
- * A block's detail opens under its own row in the Trace tab, not in the right
- * rail. The rail sits below the session's resource lists, so a detail there is
- * off-screen for any real session; under the row it is where the eye already
- * is. These tests pin the row as the toggle (click, Enter, Space), the detail
- * as a sibling directly beneath its row, and the rail's block panel staying
- * out of the Trace tab while still serving a block selected from elsewhere.
+ * A block's detail opens under its own row in the Trace tab. These tests pin
+ * the row as the toggle (click, Enter, Space), and the detail as a sibling
+ * directly beneath its row.
  */
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import React, { useEffect } from "react";
+import React from "react";
 import type { BlockTraceItem } from "@flow-state-dev/core/items";
 
 import { TraceView } from "../src/react/components/workspace/trace-view";
 import type { RequestGroup } from "../src/react/components/workspace/stream-view";
-import { ItemDetail } from "../src/react/components/detail/item-detail";
 import { DebugProvider } from "../src/react/context/debug-context";
-import { SelectionProvider, useSelection } from "../src/react/context/selection-context";
-import { buildTraceTree, type TraceNode } from "../src/react/lib/trace-tree";
+import { SelectionProvider } from "../src/react/context/selection-context";
 
 function blockTrace(name: string, overrides: Partial<BlockTraceItem> = {}): BlockTraceItem {
   return {
@@ -41,15 +36,11 @@ function group(items: BlockTraceItem[]): RequestGroup {
 
 const groups = [group([blockTrace("steer-next"), blockTrace("decide", { itemIndex: 1 })])];
 
-/** The Trace tab as the panel lays it out: the tree, and the rail beside it. */
 function renderTraceTab() {
   return render(
     <DebugProvider>
       <SelectionProvider>
         <TraceView requestGroups={groups} />
-        <aside data-testid="rail">
-          <ItemDetail detailInline />
-        </aside>
       </SelectionProvider>
     </DebugProvider>,
   );
@@ -128,43 +119,11 @@ describe("Trace tab — block detail expands under its row", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(detailOf(toggle)).toBeNull();
   });
-
-  it("does not render the block panel in the rail on the Trace tab", () => {
-    renderTraceTab();
-    openRequest();
-    fireEvent.click(toggleFor("steer-next"));
-
-    const rail = screen.getByTestId("rail");
-    expect(within(rail).queryByTitle("Copy block detail")).toBeNull();
-    expect(within(rail).queryByText("steer-next")).toBeNull();
-  });
-});
-
-function SelectAndShow({ node }: { node: TraceNode }) {
-  const { selectBlock } = useSelection();
-  useEffect(() => selectBlock(node), [node, selectBlock]);
-  return <ItemDetail />;
-}
-
-describe("Rail block panel outside the Trace tab", () => {
-  it("still shows a block selected from another tab (a ref badge in the Stream)", () => {
-    const node = buildTraceTree(groups)[0].children.find(
-      (n): n is TraceNode => n.type === "block" && n.blockName === "steer-next",
-    );
-    if (!node) throw new Error("fixture block missing");
-    render(
-      <SelectionProvider>
-        <SelectAndShow node={node} />
-      </SelectionProvider>,
-    );
-    expect(screen.getByText("steer-next")).toBeInTheDocument();
-  });
 });
 
 // A coding harness (Cursor, Codex, Claude Code) runs as a handler and streams
 // its work as item rows under that block: tool calls, reasoning. Those rows
-// open their detail under the row too, like a block's, so reading a harness
-// run never sends the eye to the rail.
+// open their detail under the row too, like a block's.
 const harnessProvenance = { blockName: "cursor-agent", blockInstanceId: "inst-cursor-agent", phase: "main" };
 const harnessGroups = [
   group([
@@ -199,26 +158,17 @@ function renderHarnessTraceTab() {
     <DebugProvider>
       <SelectionProvider>
         <TraceView requestGroups={harnessGroups} />
-        <aside data-testid="rail">
-          <ItemDetail detailInline />
-        </aside>
       </SelectionProvider>
     </DebugProvider>,
   );
 }
 
 describe("Trace tab — a harness item row expands under its row", () => {
-  it("opens a tool call's detail directly beneath its row, not in the rail, and closes on a second click", () => {
+  it("opens a tool call's detail directly beneath its row and closes on a second click", () => {
     renderHarnessTraceTab();
     openRequest();
 
-    // What was seen: clicking the row filled the rail, off-screen below the
-    // session's resources, and nothing opened under the row.
     fireEvent.click(screen.getByText(/read_file\(/));
-    const rail = screen.getByTestId("rail");
-    expect(within(rail).queryByText("call-1")).toBeNull();
-    expect(within(rail).queryByTitle("Copy raw JSON")).toBeNull();
-
     const toggle = toggleFor(/read_file\(/);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     const detail = detailOf(toggle);
@@ -258,23 +208,5 @@ describe("Trace tab — a harness item row expands under its row", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyDown(toggle, { key: " " });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-  });
-});
-
-function SelectItemAndShow({ item }: { item: Parameters<ReturnType<typeof useSelection>["selectItem"]>[1] }) {
-  const { selectItem } = useSelection();
-  useEffect(() => selectItem(item.id, item), [item, selectItem]);
-  return <ItemDetail />;
-}
-
-describe("Rail item panel outside the Trace tab", () => {
-  it("still shows an item selected from the Stream", () => {
-    const item = harnessGroups[0].items[1] as unknown as Parameters<typeof SelectItemAndShow>[0]["item"];
-    render(
-      <SelectionProvider>
-        <SelectItemAndShow item={item} />
-      </SelectionProvider>,
-    );
-    expect(screen.getByText("call-1")).toBeInTheDocument();
   });
 });

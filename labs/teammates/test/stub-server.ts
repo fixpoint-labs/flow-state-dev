@@ -137,6 +137,8 @@ export function stubServer(data: StubData = {}) {
   const historyReads: { sessionId: string; itemTypes: string | null }[] = [];
   // Every open stream of each session: a popup and a card can follow the same run session, as on a real host.
   const streams = new Map<string, Set<(frame: string) => void>>();
+  // Every stream the screen opened, by the session or request it follows: each holds one of the browser's few connections to the host.
+  const streamsOpened: string[] = [];
   let requests = 0;
   const outputs = new Map<string, unknown>();
   const fetcher = (async (url: string, init?: RequestInit) => {
@@ -178,6 +180,7 @@ export function stubServer(data: StubData = {}) {
     }
     if (path.endsWith("/stream")) {
       const sessionId = path.split("/").at(-2)!;
+      streamsOpened.push(sessionId);
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
           const startedAt = data.requestStarts?.[sessionId];
@@ -250,6 +253,8 @@ export function stubServer(data: StubData = {}) {
     historyReads,
     /** Each recorded work view read, by the run request it named. */
     planReads,
+    /** Every stream the screen opened, in order: the session (or request) each follows. */
+    streamsOpened,
     /** Whether a feed has session `sessionId`'s stream open, so an item pushed now reaches it. */
     streaming: (sessionId: string) => streams.has(sessionId),
     /** Sends `item` on session `sessionId`'s stream, as the host does when it stores one. */

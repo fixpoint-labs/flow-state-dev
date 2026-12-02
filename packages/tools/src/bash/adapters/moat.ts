@@ -70,7 +70,7 @@ export class MoatGrantsError extends MoatError {
   }
 }
 
-export class MoatRunStartError extends MoatError {
+class MoatRunStartError extends MoatError {
   constructor(stderr: string) {
     super(`Failed to start MOAT run:\n${stderr}`);
     this.name = "MoatRunStartError";
@@ -128,7 +128,7 @@ export class MoatPathEscapeError extends MoatError {
 // ---------------------------------------------------------------------------
 
 /** Lower bound enforced for `moat exec` support. */
-export const MOAT_SUPPORTED_RANGE = ">=0.4.0";
+const MOAT_SUPPORTED_RANGE = ">=0.4.0";
 
 export interface BuildRunArgsInput {
   runName: string;

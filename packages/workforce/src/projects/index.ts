@@ -66,7 +66,7 @@ export {
 
 export { checkedMcpServers, isMcpServerName } from "./mcp-server-name";
 
-export { projectChecks, type ProjectChecksResolver } from "./project-checks";
+export { projectChecks, projectScreenshots, type ProjectChecksResolver, type ProjectScreenshotsResolver } from "./project-checks";
 
 export {
   connectorKeyStatuses,

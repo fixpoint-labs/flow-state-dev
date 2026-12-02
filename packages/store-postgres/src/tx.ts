@@ -7,7 +7,20 @@
  */
 
 import type { Pool } from "pg";
-import type { TxClient } from "./types";
+import type { QueryExecutor, TxClient } from "./types";
+
+/** Wrap a `pg.Pool` as a `QueryExecutor` whose transactions pin one pool client. */
+export function poolExecutor(pool: Pool): QueryExecutor {
+  return {
+    async query(text: string, values?: unknown[]) {
+      const result = await pool.query(text, values);
+      return { rows: result.rows as Record<string, unknown>[], rowCount: result.rowCount ?? 0 };
+    },
+    async beginTx() {
+      return createPgPoolTx(pool);
+    }
+  };
+}
 
 /**
  * Acquire a pool client, BEGIN, and return a `TxClient` that pins all

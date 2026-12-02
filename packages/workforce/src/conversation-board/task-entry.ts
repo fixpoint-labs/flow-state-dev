@@ -59,7 +59,7 @@ import {
   type TaskWorkerInput
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
-import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY, TASK_ID_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
+import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
 import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
@@ -90,17 +90,6 @@ import { taskBriefMetadata } from "./task-brief";
 function filingOf(ctx: BlockContext): string | undefined {
   const filing = ctx.session.state[FILING_SESSION_STATE_KEY];
   return typeof filing === "string" ? filing : undefined;
-}
-
-/**
- * The task a task session was opened for, as its board's hand-over named it
- * at birth: readonly, and refused at create on any other path, so no caller
- * sets it. The session is keyed by this task and its worker, and the gate
- * admits only the row whose run link names this session, so it is one task.
- */
-export function sessionTaskOf(ctx: BlockContext): string | undefined {
-  const taskId = ctx.session.state[TASK_ID_STATE_KEY];
-  return typeof taskId === "string" ? taskId : undefined;
 }
 
 /**
@@ -348,8 +337,8 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
   /**
    * The claim holds every entry to its own flow (the running entry is the
    * authority), then checks the input again: the row as stored, read through the
-   * ledger the gate verified (never the dispatch's payload), mapped by the
-   * flow's `stored`, its server-owned values filled again when its stamp
+   * ledger the gate verified (never the dispatch's payload), its
+   * server-owned values filled again when its stamp
    * names another flow or declaration, then parsed. The task is handed on
    * with the parsed input; a row that doesn't fit fails its attempt by name,
    * and the block never runs. Every entry notes the installation it runs on

@@ -29,6 +29,7 @@
  * the server. It ends when the server does because its stdin closes.
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { signalProcessGroup } from "@flow-state-dev/workspace/internal";
 
 /** What the SDK hands `spawnClaudeCodeProcess`. Declared here so the SDK stays an optional peer. */
 export interface ClaudeCodeSpawnOptions {
@@ -68,16 +69,6 @@ export interface TrackedProcess {
 /** Whether the process gets its own group (`detached`), which is every platform but Windows. */
 const OWN_GROUP = process.platform !== "win32";
 
-/** Send `signal` to process group `pid`. Quiet when the group has already gone. */
-function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
-  try {
-    process.kill(-pid, signal);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * What node's `signal` spawn option does, aimed at the group: on abort, send
  * the group `SIGTERM` and emit the `AbortError` node would, so the SDK sees
@@ -86,7 +77,7 @@ function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
 function forwardAbortToGroup(child: ChildProcess, signal: AbortSignal): void {
   const onAbort = () => {
     if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-    if (!signalGroup(child.pid, "SIGTERM")) return;
+    if (!signalProcessGroup(child.pid, "SIGTERM")) return;
     const error = new Error("The operation was aborted", { cause: signal.reason });
     error.name = "AbortError";
     child.emit("error", Object.assign(error, { code: "ABORT_ERR" }));
@@ -146,7 +137,7 @@ export function trackProcess(): TrackedProcess {
     exited: () => exited,
     kill: async () => {
       if (child === null || exited === null || child.pid === undefined) return;
-      if (OWN_GROUP) signalGroup(child.pid, "SIGKILL");
+      if (OWN_GROUP) signalProcessGroup(child.pid, "SIGKILL");
       else if (!gone) child.kill("SIGKILL");
       await exited;
     },

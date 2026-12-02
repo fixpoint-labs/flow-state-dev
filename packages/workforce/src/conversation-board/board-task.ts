@@ -68,7 +68,7 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 /** A task's run link: all three values, or none, so one stored before the link existed is no run. */
 function runLinkOf(value: unknown): z.infer<typeof runLinkSchema> | null {
   const parsed = runLinkSchema.safeParse(value);
-  return parsed.success ? { sessionId: parsed.data.sessionId, requestId: parsed.data.requestId, attempt: parsed.data.attempt } : null;
+  return parsed.success ? parsed.data : null;
 }
 
 /** A task's holds, each read against the hold's own shape: one that doesn't parse is none. */

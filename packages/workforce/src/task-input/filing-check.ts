@@ -17,7 +17,7 @@
  * - **The stamp** ({@link FILLED_FOR}): each row filled here names the flow
  *   and the declaration it was filled for. Stored server-owned values are
  *   trusted only while the stamp names the row's current flow and declaration.
- * - **Claim** ({@link claimInput}): the stored row through `stored`, its
+ * - **Claim** ({@link claimInput}): the stored row, its
  *   server-owned values filled again when its stamp is stale (`at: "claim"`),
  *   then the schema. A row that doesn't fit fails its attempt, `Nothing ran.`
  */
@@ -79,7 +79,7 @@ export interface FilingCheck {
   readonly sent: unknown;
   /**
    * The server-owned values to keep instead of filling: the stored row's,
-   * read through `stored`, on an edit of a row whose stamp matches.
+   * on an edit of a row whose stamp matches.
    * `undefined` fills them.
    */
   readonly kept?: TaskInputRecord;
@@ -212,7 +212,7 @@ export interface ClaimInput {
  * The input the worker block is handed. The claim runs only where everything
  * names the running entry's flow: the flow the hand-over recorded, and the
  * worker as read once for this claim; anything else fails the attempt. Then
- * the stored task through `stored`, its server-owned values filled again
+ * the stored task, its server-owned values filled again
  * (`at: "claim"`, from that one worker read, never a new one) unless its stamp
  * names this flow and declaration, and parsed. Only the schema and the stamp
  * are checked here: `check` and the project requirement are the filing's.
@@ -225,11 +225,10 @@ export async function claimInput(run: ClaimInput): Promise<TaskInputRecord> {
   // Only a missing input reads as none: a stored `null` fails the attempt, as a filing refuses one.
   const raw = asRecord(task.input === undefined ? {} : task.input);
   if (raw === undefined) throw notRunnable(flow, "the input is not an object");
-  const read = declaration.stored === undefined ? raw : declaration.stored(raw);
-  let input = read;
+  let input = raw;
   if (!stampMatches(task, flow, declaration) && declaration.serverOwned.length > 0) {
     const owned = new Set(declaration.serverOwned);
-    const filerFields = Object.fromEntries(Object.entries(read).filter(([name]) => !owned.has(name)));
+    const filerFields = Object.fromEntries(Object.entries(raw).filter(([name]) => !owned.has(name)));
     const filled =
       declaration.fill === undefined
         ? {}
@@ -363,6 +362,11 @@ function clone<T>(value: T, refuse: (what: string) => Error): T {
 
 function asRecord(value: unknown): TaskInputRecord | undefined {
   return isPlainObject(value) ? value : undefined;
+}
+
+/** The stored row's server-owned values: what an edit within its stamped flow keeps. */
+export function keptValues(declaration: TaskInputSchema, stored: unknown): TaskInputRecord {
+  return pick(asRecord(stored) ?? {}, new Set(declaration.serverOwned));
 }
 
 function pick(record: TaskInputRecord, names: ReadonlySet<string>): TaskInputRecord {

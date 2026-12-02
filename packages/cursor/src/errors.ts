@@ -9,6 +9,7 @@
  * errored is not here: that is an outcome on the handle, not a throw.
  */
 import type { ClassifiedHarnessError, HarnessFailureKind } from "@flow-state-dev/core/harness";
+import { harnessStopCause } from "@flow-state-dev/core/harness";
 
 /**
  * The optional `@cursor/sdk` peer dependency is not installed. Raised on the
@@ -127,14 +128,8 @@ export class CursorAgentAbortedError extends Error {
       sessionId === null
         ? "The Cursor run was aborted before it named an agent."
         : `The Cursor run was aborted. Agent ${sessionId} can be resumed.`,
-      { cause: stopCause(reason) },
+      { cause: harnessStopCause(reason) },
     );
     this.name = "CursorAgentAbortedError";
   }
-}
-
-/** An `AbortError` carrying a stop's reason as its message: the root of every stop's `cause` chain. */
-function stopCause(reason: unknown): DOMException {
-  const said = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "";
-  return new DOMException(said === "" ? "This operation was aborted." : said, "AbortError");
 }

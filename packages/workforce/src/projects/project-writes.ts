@@ -1,5 +1,5 @@
 /**
- * The project writes: `createProject`, `setRepository`, `setMcpServers`, `setChecks` and `setBrief`.
+ * The project writes: `createProject`, `setRepository`, `setMcpServers`, `setChecks`, `setScreenshots` and `setBrief`.
  *
  * **Shared or private.** `createProject` takes a `visibility`, `"shared"` when
  * omitted. A shared project is a row of the organization's `projects`; a
@@ -30,6 +30,12 @@
  * each one program and its arguments; a line a shell would read as more than
  * one is refused `invalid-check`. Nothing runs them until a host opts in with
  * `projectChecks()`.
+ *
+ * **Screenshots.** A project names the commands that photograph its screens
+ * (`screenshots`), each with the paths whose change runs it; a command is
+ * checked as a check is, and one with no path is refused
+ * `invalid-screenshot`. Nothing runs them until a host opts in with
+ * `projectScreenshots()`.
  */
 
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
@@ -44,6 +50,7 @@ import {
   projectIdProblem,
   projectResourceStateSchema,
   projectVisibilitySchema,
+  screenshotCommandSchema,
   type ProjectAddress
 } from "./collections";
 import { projectAt, PROJECT_ENTRY_RESOURCES } from "./project-address";
@@ -85,7 +92,9 @@ export const createProjectInputSchema = z
      */
     mcpServers: z.array(z.unknown()).default([]),
     /** The commands that check the project's code. Omitted: none. Checked like `setChecks`. */
-    checks: z.array(z.string()).default([])
+    checks: z.array(z.string()).default([]),
+    /** The commands that photograph the project's screens. Omitted: none. Checked like `setScreenshots`. */
+    screenshots: z.array(screenshotCommandSchema.strict()).default([])
   })
   .strict();
 
@@ -130,6 +139,18 @@ export type SetMcpServersInput = z.infer<typeof setMcpServersInputSchema>;
 
 /** What setting a project's MCP servers returns: the row as written. */
 export const setMcpServersOutputSchema = z.object({ project: projectResourceStateSchema });
+
+/**
+ * What `setScreenshots` takes: the address and the whole new list of
+ * screenshot commands, each with the paths whose change runs it; `[]` names
+ * none. No address: the linked project.
+ */
+const setScreenshotsInputSchema = z
+  .object({ project: projectAddressSchema.optional(), screenshots: z.array(screenshotCommandSchema.strict()) })
+  .strict();
+
+/** What setting a project's screenshot commands returns: the project as written. */
+const setScreenshotsOutputSchema = z.object({ project: projectResourceStateSchema });
 
 /** What `setChecks` takes: the address and the whole new list of commands; `[]` names none. No address: the linked project. */
 export const setChecksInputSchema = z
@@ -206,6 +227,7 @@ export type ProjectBlocks = {
   setRepository: ReturnType<typeof defineSetRepository>;
   setMcpServers: ReturnType<typeof defineSetMcpServers>;
   setChecks: typeof setChecks;
+  setScreenshots: typeof setScreenshots;
   setBrief: typeof setBrief;
   readProject: typeof readProject;
   listProjects: typeof listProjects;
@@ -215,6 +237,7 @@ export type ProjectBlocks = {
     setRepository: ActionConfig;
     setMcpServers: ActionConfig;
     setChecks: ActionConfig;
+    setScreenshots: ActionConfig;
     setBrief: ActionConfig;
     readProject: ActionConfig;
     listProjects: ActionConfig;
@@ -268,6 +291,18 @@ function checkedChecks(checks: readonly string[]): string[] {
   return trimmed;
 }
 
+/** The screenshot commands, trimmed, or refused `invalid-screenshot` naming the first a project may not record. */
+function checkedScreenshots(screenshots: ReadonlyArray<{ command: string; paths: readonly string[] }>): Array<{ command: string; paths: string[] }> {
+  return screenshots.map(({ command, paths }) => {
+    const trimmed = command.trim();
+    const problem = checkoutCommandProblem(trimmed);
+    if (problem !== undefined) throw new ProjectRefusedError("invalid-screenshot", `${problem}.`);
+    const globs = paths.map((path) => path.trim()).filter((path) => path !== "");
+    if (globs.length === 0) throw new ProjectRefusedError("invalid-screenshot", `"${trimmed}" names no paths, so no change would ever run it.`);
+    return { command: trimmed, paths: globs };
+  });
+}
+
 /** `createProject`, refusing an MCP server name outside `offered`. */
 function defineWriteProject(offered: readonly string[], check: RepositoryCheck | undefined) {
   return handler({
@@ -281,6 +316,7 @@ function defineWriteProject(offered: readonly string[], check: RepositoryCheck |
       assertRepository(input.repository);
       const mcpServers = checkedMcpServers(input.mcpServers, offered);
       const checks = checkedChecks(input.checks);
+      const screenshots = checkedScreenshots(input.screenshots);
       const owner = ctx.session.identity.userId;
       if (owner === undefined || owner.length === 0) {
         throw new Error("createProject needs a session with an owner: the owner is the session's user.");
@@ -322,7 +358,8 @@ function defineWriteProject(offered: readonly string[], check: RepositoryCheck |
         members,
         repository: input.repository,
         mcpServers,
-        checks
+        checks,
+        screenshots
       });
       try {
         await projects.create(input.id, project);
@@ -424,6 +461,24 @@ const setChecks = handler({
   }
 });
 
+/**
+ * `setScreenshots`: replace a project's screenshot commands whole; `[]` names
+ * none. Members only. Rewritten like `setRepository`, so a concurrent write to
+ * another field keeps what it wrote.
+ */
+const setScreenshots = handler({
+  name: "project-set-screenshots",
+  inputSchema: setScreenshotsInputSchema,
+  outputSchema: setScreenshotsOutputSchema,
+  resources: PROJECT_ENTRY_RESOURCES,
+  execute: async (input, ctx) => {
+    const project = await projectRowToChange(ctx, input.project, "screenshots");
+    const screenshots = checkedScreenshots(input.screenshots);
+    await retryOnConflict(() => project.updateState((state) => ({ ...state, screenshots })));
+    return { project: projectResourceStateSchema.parse(project.state) };
+  }
+});
+
 /** Members only. Rewritten like `setRepository`, so a concurrent write keeps what it wrote. */
 const setBrief = handler({
   name: "project-set-brief",
@@ -475,6 +530,7 @@ export function defineProjectBlocks(options: ProjectBlocksOptions = {}): Project
     setRepository,
     setMcpServers,
     setChecks,
+    setScreenshots,
     setBrief,
     readProject,
     listProjects,
@@ -498,6 +554,11 @@ export function defineProjectBlocks(options: ProjectBlocksOptions = {}): Project
         block: setChecks,
         description:
           "Replace the commands that check a project's code (for example \"pnpm typecheck\"), each one program and its arguments with no shell operators; [] names none. Members only."
+      },
+      setScreenshots: {
+        block: setScreenshots,
+        description:
+          "Replace the commands that photograph a project's screens before and after a coding run, each with the paths whose change runs it (for example { command: \"pnpm --filter web screenshots\", paths: [\"web/src/**\"] }); [] names none. Members only."
       },
       setBrief: {
         block: setBrief,

@@ -132,6 +132,24 @@ export async function workstreamDelegateSeed(ctx: CoordinatorContext): Promise<D
 }
 
 /**
+ * A coordinator's delegate defaults from its worker's `config`, `delegates: all`
+ * read as the roster now, with {@link workstreamDelegateSeed}'s records beside
+ * them while the session's list was never written.
+ */
+export async function coordinatorDelegateDefaults(
+  ctx: BlockContext,
+  config: Readonly<Record<string, unknown>>,
+  installation: WorkerInstallation
+): Promise<DelegateDefaults> {
+  const state = ctx.session.state as Readonly<Record<string, unknown>>;
+  const records = state[DELEGATES_STATE] == null ? await workstreamDelegateSeed(ctx) : undefined;
+  return {
+    ...(await withRoster(installation, ctx, delegateDefaultsOf(config))),
+    ...(records === undefined ? {} : { records })
+  };
+}
+
+/**
  * Why `record` can't be one of this session's workstream delegates now, or
  * the workstream's entry when it can: the target is a workstream of the
  * session's project that its user has open, led by the record's worker.
@@ -246,13 +264,7 @@ export async function changeWorkstreamRecordHere(
   change: WorkstreamDelegateChange,
   installation: WorkerInstallation
 ): Promise<void> {
-  const config = workerConfigOf(ctx) as Record<string, unknown>;
-  const state = ctx.session.state as Readonly<Record<string, unknown>>;
-  const records = state[DELEGATES_STATE] == null ? await workstreamDelegateSeed(ctx) : undefined;
-  const defaults: DelegateDefaults = {
-    ...(await withRoster(installation, ctx, delegateDefaultsOf(config))),
-    ...(records === undefined ? {} : { records })
-  };
+  const defaults = await coordinatorDelegateDefaults(ctx, workerConfigOf(ctx), installation);
   await applyWorkstreamRecord(
     ctx.session as Parameters<typeof applyWorkstreamRecord>[0],
     defaults,

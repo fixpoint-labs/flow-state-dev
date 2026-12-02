@@ -70,8 +70,10 @@
  * lands rather than assumed from where the code lives, and a repository that
  * lacks it is refused with the line to add.
  */
-import { readFile } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
+import { readRegularFileBounded } from "@flow-state-dev/workspace/internal";
+
+import { realFolderInCheckout, RUN_FILE_MAX_BYTES, RUN_FILE_REFUSALS } from "./run-files";
 
 /** The directory, relative to the checkout, the marker lives in. */
 export const ASK_MARKER_DIR = join(".fsdev", "ask");
@@ -144,10 +146,12 @@ export function isAskMarkerPath(gitPath: string): boolean {
  * Read this run's question, or `undefined` when it did not ask one.
  *
  * **Only an absent file reads as "no question".** Anything else — a permission
- * error, a directory where the marker should be — is re-thrown, so it takes
- * the ordinary failed-attempt path and is written to the row. Swallowing it
- * would make an unreadable question indistinguishable from a run that never
- * asked, which is the same silent stall the ask step exists to close.
+ * error, a link or a directory where the marker should be, a marker folder
+ * reached through a link out of the checkout, a marker longer than
+ * {@link RUN_FILE_MAX_BYTES} — is thrown, so it takes the ordinary
+ * failed-attempt path and is written to the row. Swallowing it would make an
+ * unreadable question indistinguishable from a run that never asked, which is
+ * the same silent stall the ask step exists to close.
  *
  * A marker that is present but blank is not a question: a run told to write
  * one only if it has one can leave an empty file behind, and holding the task
@@ -158,14 +162,19 @@ export async function readAskMarker(
   attempt: number,
   run: number,
 ): Promise<string | undefined> {
-  let text: string;
+  const path = askMarkerPath(workspacePath, attempt, run);
+  let folder: string | undefined;
   try {
-    text = await readFile(askMarkerPath(workspacePath, attempt, run), "utf8");
+    folder = await realFolderInCheckout(workspacePath, dirname(path));
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return undefined;
     throw err;
   }
-  const trimmed = text.trim();
+  if (folder === undefined) throw new Error(`The question file ${path} was not read: its folder is reached through a link out of the checkout.`);
+  const read = await readRegularFileBounded(join(folder, basename(path)), { maxBytes: RUN_FILE_MAX_BYTES });
+  if (read === "missing") return undefined;
+  if (typeof read === "string") throw new Error(`The question file ${path} was not read: ${RUN_FILE_REFUSALS[read]}.`);
+  const trimmed = read.toString("utf8").trim();
   return trimmed === "" ? undefined : trimmed;
 }

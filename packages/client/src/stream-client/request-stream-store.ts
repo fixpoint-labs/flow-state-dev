@@ -28,7 +28,7 @@ import type {
 } from "@flow-state-dev/core/items";
 
 /** Buffered text delta waiting to be flushed into an item's content. */
-export type ContentDeltaAccumulator = {
+type ContentDeltaAccumulator = {
   itemId: string;
   contentIndex: number;
   delta: string;

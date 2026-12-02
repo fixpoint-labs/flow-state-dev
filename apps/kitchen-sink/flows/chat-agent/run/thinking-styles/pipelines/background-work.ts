@@ -110,16 +110,6 @@ function labelFor(topic: string): string {
     : topic;
 }
 
-/** Row shape the report reads. Narrow on purpose — it renders, it does not steer. */
-type ReportedTask = {
-  id: string;
-  goal: string;
-  status: string;
-  output: unknown;
-  /** True once this row has been reported to the user on an earlier turn. */
-  reported: boolean;
-};
-
 /** Render one finished row's output, whatever shape the worker settled it with. */
 function renderOutput(output: unknown): string {
   return typeof output === "string" ? output : JSON.stringify(output);
@@ -180,7 +170,7 @@ export function alreadyReportedTaskIds(state: z.infer<typeof reportAcknowledgeme
 const briefWorker = generator({
   name: "background-brief",
   userStateSchema: userStateSchema.pick({ selectedModel: true }),
-  model: (_input, ctx) => coalesceKitchenSinkModel(ctx.user?.state.selectedModel),
+  model: (_input, ctx) => coalesceKitchenSinkModel(ctx.user.state.selectedModel),
   // The substrate's own worker-input shape, which is what `TaskWorker` is
   // typed against. `input.input` is `unknown` there by design — the board
   // carries heterogeneous payloads — so the parse below is reading an
@@ -292,15 +282,6 @@ const reportBackgroundWork = handler({
     const ledger = await ctx.cap["background-work"].tasks();
     const handles = await ledger.list();
     const alreadyReported = alreadyReportedTaskIds(ctx.session.state);
-    const rows = handles.map(
-      (task): ReportedTask => ({
-        id: task.id,
-        goal: task.goal,
-        status: task.status,
-        output: task.output,
-        reported: alreadyReported.has(task.id),
-      }),
-    );
 
     // Terminal rows this conversation has ALREADY told the user about are not
     // news. The ledger is durable and `list()` returns all of it, so without
@@ -308,17 +289,17 @@ const reportBackgroundWork = handler({
     // with the whole session's history. `== null` rather than a truthiness
     // check: a row filed before this marker existed has no key at all
     // (BP-030), and it is marked below after being reported once.
-    const finished = rows.filter((row) => row.status === "completed" && !row.reported);
-    const running = rows.filter(
+    const finished = handles.filter((row) => row.status === "completed" && !alreadyReported.has(row.id));
+    const running = handles.filter(
       (row) => row.status === "pending" || row.status === "in_progress",
     );
     // A row that never reached a child session — the spawn was refused, or the
     // worker threw. Reported by name: saying "filed as background work" over
     // a row that failed inside this very turn is the one thing this reply
     // must not do.
-    const broken = rows.filter(
+    const broken = handles.filter(
       (row) =>
-        (row.status === "errored" || row.status === "cancelled") && !row.reported,
+        (row.status === "errored" || row.status === "cancelled") && !alreadyReported.has(row.id),
     );
 
     // This turn's own row. Matched on goal and taken newest-first, because

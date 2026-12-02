@@ -45,7 +45,7 @@ const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
  * Validate a derived tool name against the MCP charset rules. Throws
  * with a descriptive error pointing back to the source action key.
  */
-export function validateToolName(toolName: string, sourceKey: string): void {
+function validateToolName(toolName: string, sourceKey: string): void {
   if (!TOOL_NAME_PATTERN.test(toolName)) {
     throw new Error(
       `MCP tool name "${toolName}" derived from action "${sourceKey}" violates the ` +

@@ -102,10 +102,6 @@ const handleExtract = handler({
 // Action block
 // ---------------------------------------------------------------------------
 
-export const taskQueueDemoInputSchema = z.object({
-  query: z.string().default("flow-state patterns"),
-});
-
 const board = taskBoard({
   name: "task-queue-demo",
   collection: { collectionId: COLLECTION_ID },

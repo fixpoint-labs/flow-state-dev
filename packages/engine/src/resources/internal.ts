@@ -79,10 +79,6 @@ export type ResourcePersistenceContext = {
 
 export { isCollectionConfig } from "./is-collection-config";
 
-// Re-export so older callers keep working.
-export { resourceStorageKeys } from "./storage-keys";
-export { isProjectedResourceCollection } from "@flow-state-dev/core/types";
-
 // FIX-858; BP-031.
 /**
  * Build the trusted {@link ProjectedResourceContext} for a client-route

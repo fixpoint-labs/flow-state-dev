@@ -15,7 +15,7 @@ import {
   pushToArrayInMap
 } from "./shared";
 
-export class InMemoryOrgStore implements OrgStore {
+class InMemoryOrgStore implements OrgStore {
   private readonly records = new Map<string, OrgRecord>();
 
   async get(id: string): Promise<OrgRecord | undefined> {

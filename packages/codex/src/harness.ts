@@ -31,7 +31,7 @@
  * dirs and network to GitHub only. With `access`, the value's own level, every
  * run is narrowed to at most it.
  */
-import { harnessEnv, harnessModelId, narrowestAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
+import { appendGitConfigEnv, harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { checkCodexReadiness } from "./account-probe";
 import { codexRunProfile } from "./access";
 import { codexAgent, type CodexAgentOptions } from "./agent";
@@ -67,17 +67,6 @@ const LOOSE_OBJECTS: ReadonlyArray<readonly [string, string]> = [
   ["fetch.unpackLimit", "2147483647"],
   ["gc.auto", "0"],
 ];
-
-/** `env` with `config` added as `GIT_CONFIG_*` pairs after any it already counts. */
-function withGitConfig(env: Record<string, string>, config: ReadonlyArray<readonly [string, string]>): Record<string, string> {
-  const at = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
-  const out: Record<string, string> = { ...env, GIT_CONFIG_COUNT: String(at + config.length) };
-  config.forEach(([key, value], i) => {
-    out[`GIT_CONFIG_KEY_${at + i}`] = key;
-    out[`GIT_CONFIG_VALUE_${at + i}`] = value;
-  });
-  return out;
-}
 
 /** The sandbox options a run's block is built with, from the host's options and the run's feeds. */
 function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Partial<CodexAgentOptions> {
@@ -130,7 +119,7 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
         name: "codex",
         ...agentOptions,
         ...sandboxOf(fed === undefined ? agentOptions.thread : threadRest, feeds),
-        client: { ...agentOptions.client, env: withGitConfig(env(), LOOSE_OBJECTS) },
+        client: { ...agentOptions.client, env: appendGitConfigEnv(env(), LOOSE_OBJECTS) },
         ...(fed === undefined
           ? {}
           : {
@@ -143,11 +132,7 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
         ...(feeds.onActivity === undefined ? {} : { onActivity: feeds.onActivity }),
         ...(feeds.onEvent === undefined ? {} : { onEvent: feeds.onEvent }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
-        ...(own !== undefined
-          ? { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }
-          : feeds.access === undefined
-            ? {}
-            : { access: feeds.access }),
+        ...ownLevelAccess(feeds.access, own),
       });
     },
     readiness: (check) => checkCodexReadiness({ env: env(), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),

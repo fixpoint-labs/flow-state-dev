@@ -238,8 +238,8 @@ export function system(
 
   // Recall helper — reads accumulated state from a runtime ctx
   function recall(ctx: any): PerspectiveAccumulated {
-    const obsRef = ctx.resources?.perspectiveObservations ?? ctx.resources?.get?.('perspectiveObservations')
-    const posRef = ctx.resources?.perspectivePositions ?? ctx.resources?.get?.('perspectivePositions')
+    const obsRef = ctx.resources?.perspectiveObservations
+    const posRef = ctx.resources?.perspectivePositions
     return {
       observations: obsRef ? perspectiveObservations(obsRef) : [],
       positions: posRef ? perspectivePositions(posRef) : [],
@@ -249,8 +249,8 @@ export function system(
 
   // Context formatter — equivalent to the capability's `accumulated` preset
   function contextFormatter(_input: any, ctx: any): string {
-    const obsRef = ctx.resources?.perspectiveObservations ?? ctx.resources?.get?.('perspectiveObservations')
-    const posRef = ctx.resources?.perspectivePositions ?? ctx.resources?.get?.('perspectivePositions')
+    const obsRef = ctx.resources?.perspectiveObservations
+    const posRef = ctx.resources?.perspectivePositions
     return formatPerspectiveAccumulated(obsRef, posRef)
   }
 

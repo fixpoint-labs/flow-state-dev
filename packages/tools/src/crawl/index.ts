@@ -3,7 +3,6 @@ import {
   crawlInputSchema,
   crawlResultSchema,
   type CrawlConfig,
-  type CrawlInput,
   type CrawlResult,
 } from "./types";
 import { resolveProvider } from "./resolver";
@@ -23,7 +22,7 @@ export function crawl(config: CrawlConfig = {}) {
       "Returns markdown content for each page found. Use this for site-wide content ingestion.",
     inputSchema: crawlInputSchema,
     outputSchema: crawlResultSchema,
-    execute: async (input: CrawlInput, ctx): Promise<CrawlResult> => {
+    execute: async (input, ctx): Promise<CrawlResult> => {
       const { adapter, apiKey } = resolveProvider(config);
       // The app's limits are ceilings: the model's value comes from tool input,
       // which a crawled page can steer, so it may only ask for less.

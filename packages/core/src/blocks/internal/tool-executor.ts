@@ -13,7 +13,6 @@ import type {
 } from "../../types/block";
 import { asRuntime } from "../../types/block";
 import type { ItemVisibility } from "../../items/types";
-import type { ModelIdentity } from "../../types/model";
 import type { ToolLifecycleEvent, ToolsConfig } from "../../types/flow";
 import type { GeneratorTool } from "../generator";
 import { toError } from "./utils";
@@ -41,8 +40,7 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH,
 } from "./block-instance-id";
-
-type MaybePromise<TValue> = TValue | Promise<TValue>;
+import type { MaybePromise } from "../../schema/common";
 
 export interface ToolExecutorConfig {
   flowTools: ToolsConfig | undefined;
@@ -235,7 +233,7 @@ export function buildToolExecutor(
       generatorBlock: generatorBlockName,
       itemVisibility,
       agentName,
-      model: (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity,
+      model: ctx._currentModelIdentity,
       // Persist the model step index alongside the call id (owned loop only) so
       // resume replay and canonical collapse disambiguate a provider call id
       // reused across steps — mirroring the step-folded tool path (FIX-814).
@@ -316,7 +314,7 @@ async function tryServeFromCache(
         generatorBlock: generatorBlockName,
         itemVisibility,
         agentName,
-        model: (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity,
+        model: ctx._currentModelIdentity,
         ...(alias !== undefined ? { alias } : {}),
         ...(mapModelOutput !== undefined
           ? { mapModelOutput: (output: unknown) => mapModelOutput(output, ctx) }

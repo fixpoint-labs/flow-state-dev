@@ -16,7 +16,7 @@
  * helper with it, go when those birth records do.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY } from "../workers/keys";
+import { FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_ID_STATE_KEY } from "../workers/keys";
 import { sessionIdOfFiling } from "./filing-session";
 
 /**
@@ -30,4 +30,15 @@ export function boardSessionFromBirthState(ctx: Pick<BlockContext, "session">): 
   if (typeof filing === "string") return sessionIdOfFiling(filing);
   const routedFrom = state[ROUTED_FROM_STATE_KEY];
   return typeof routedFrom === "string" ? routedFrom : undefined;
+}
+
+/**
+ * The task a task session was opened for, as its board's hand-over named it
+ * at birth: readonly, and refused at create on any other path, so no caller
+ * sets it. The session is keyed by this task and its worker, and the gate
+ * admits only the row whose run link names this session, so it is one task.
+ */
+export function sessionTaskOf(ctx: Pick<BlockContext, "session">): string | undefined {
+  const taskId = ctx.session.state[TASK_ID_STATE_KEY];
+  return typeof taskId === "string" && taskId.length > 0 ? taskId : undefined;
 }

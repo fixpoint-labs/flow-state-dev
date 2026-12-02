@@ -124,7 +124,8 @@ A code change is a coding task, not a teammate's job. Coding runs in the backgro
 coding agent's job does: you watch it, you don't talk to it. Ask Lead for a code change
 and Lead starts a coding task in the working folder, on one of three coding agents:
 Claude Code, Codex or Cursor. Name one ("have Codex do it") and that one runs; name none and Cursor
-does, with no question first. Each agent is a worker of its own, off the list and never
+does, with no question first. Cursor runs with its sandbox off: a run on an untrusted repository can
+read your files and act as you. Each agent is a worker of its own, off the list and never
 messaged, whose `WORKER.md` names its `harness:`. The rest of that file is the agent's
 instructions: every run on it is told them before the task. A line in Lead's conversation and a
 row in Lead's panel show the task, tagged with the agent it runs on (and the model, once the
@@ -210,8 +211,8 @@ requests"*) files a task at its time.
 
 The lab polls GitHub; it needs no public address. It reads GitHub with the token of whoever runs
 the lab: `GITHUB_TOKEN`, or what `gh auth token` answers at start. The lab has one user
-(`TEAMMATES_USER`): it takes every request as that user, whatever user the request names, so
-the token serves nobody else. The lab keeps its data in its own organization (`teammates-lab`), so conversations saved before the lab named one don't open. With no token, a GitHub routine is refused, naming
+(`TEAMMATES_USER`): a request holding the operator credential is that user, whatever user it
+names, and every other request is refused, so the token serves nobody else. The lab keeps its data in its own organization (`teammates-lab`), so conversations saved before the lab named one don't open. With no token, a GitHub routine is refused, naming
 `GITHUB_TOKEN`, and clock routines still run. Clock routines and polls tick from two SQLite files
 beside the store.
 
@@ -223,7 +224,14 @@ The lab runs on a real model and a durable SQLite store, served by `fsdev dev`:
 pnpm --filter @flow-state-dev/teammates dev
 ```
 
-The command builds the pages and serves them with the lab's server (`fsdev.config.mts`). It reads:
+The command builds the pages and serves them with the lab's server (`fsdev.config.mts`), and opens
+the link it prints: the lab's address with the operator credential after the `#`. The lab takes a
+call only with that credential, so a coding run on this machine, which can reach the lab's port,
+can't answer a review or send a message as you. The tab keeps the credential; open the link again
+for a new tab, and after a restart, which makes a new one. Under the super app with a sign-in, the
+super app adds it for you after you sign in; with none, the super app prints a link on its own address.
+
+It reads:
 
 | Variable | What it sets | Default |
 |---|---|---|
@@ -240,6 +248,7 @@ The command builds the pages and serves them with the lab's server (`fsdev.confi
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
 | `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't Renamed from `TEAMMATES_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
 | `TEAMMATES_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
+| `TEAMMATES_SCREENSHOTS`, `TEAMMATES_SCREENSHOT_PATHS` | the command that photographs the working folder's screens, and the `,`-separated paths (globs from the folder's root) whose change runs it. Once a coding run's checks pass and it changed a matching file, the command runs in the run's worktree and in a clean copy of its base, writing one PNG per screen into the folder `FSD_SCREENSHOTS_DIR` names; the review card shows the first changed screen before and after, and Open review shows them all. A failed capture never fails the run. For this repository: `pnpm --filter @flow-state-dev/teammates screenshots` and `labs/teammates/src/**` | none: no screenshots |
 | `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME`, `TEAMMATES_AGENT_GIT_EMAIL` | the coding agents' own GitHub account: a token of it, and the name and email their commits carry. Set all three or none; some of them stops the lab at start. See "The agents' own GitHub account" | none: the agents commit, push and comment as you |
 
 ### The agents' own GitHub account
@@ -333,8 +342,11 @@ checkout that doesn't. The checkout's own branch and working tree are never chan
   service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which
   Lead alone picks, through the `githubReviewers` capability rather than a `tools:` line, so it
   keeps every tool it had. No HTTP action writes the list.
-- Every request is the lab's own user in the lab's own org, never a user the request names: the
-  operator-only GitHub token is gated on it. `openTeammates`'s `user` option, which names the user
+- A request is the lab's own user in the lab's own org only with the operator credential
+  (`operatorCredential()` from `@flow-state-dev/node`): a bearer made for each start and kept in the
+  server's memory, which `fsdev dev` hands to the page through the link it prints and never writes
+  into a page. Any other request gets 401, the debug routes included. The schedule tick passes with
+  `CRON_SECRET`, as the scheduler, never as you. The operator-only GitHub token is gated on it. `openTeammates`'s `user` option, which names the user
   each request is (the lab's own when it names none), is for a goal's host that needs two users
   in that org; `fsdev.config.mts` never sets it. A consult of another conversation reads on a smaller
   model (`intent/utility`).

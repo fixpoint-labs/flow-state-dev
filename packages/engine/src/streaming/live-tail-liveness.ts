@@ -6,7 +6,7 @@
  */
 
 /** Default live-tail liveness timeout, overridable via `LIVE_TAIL_LIVENESS_MS`. */
-export const DEFAULT_LIVE_TAIL_LIVENESS_MS = 30_000;
+const DEFAULT_LIVE_TAIL_LIVENESS_MS = 30_000;
 
 /** The effective live-tail liveness timeout for this process, in milliseconds. */
 export function resolveLiveTailLivenessMs(): number {

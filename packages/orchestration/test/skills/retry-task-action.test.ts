@@ -11,7 +11,8 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList, taskToolActions, taskToolSuffix } from "../../src/skills/task-tools-capability";
+import { buildTaskToolsList, taskToolActions } from "../../src/skills/task-tools-capability";
+import { taskToolSuffix } from "../../src/skills/task-tool-suffix";
 import type { Task, TaskCollectionRef } from "../../src/tasks";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createFakeResourceCollection } from "../helpers";

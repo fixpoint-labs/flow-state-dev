@@ -2,7 +2,7 @@ import { z, type ZodTypeAny } from "zod";
 import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, GeneratorModelResultPayload, RescueHandlerSpec } from "../types/block";
 import { asRuntime } from "../types/block";
 import type { ModelIdentity } from "../types/model";
-import type { BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
+import type { BlockTraceItem, BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
 import type { RuntimeItem } from "../items/internal";
 import { SuspensionError } from "../errors/suspension-error";
 import { RecordedValueOmittedError } from "../errors/recorded-value-omitted-error";
@@ -43,7 +43,7 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH
 } from "./internal/block-instance-id";
-import { resolveTracingLevel, type TracingLevel } from "../helpers/tracing-level";
+import { resolveTracingLevel } from "../helpers/tracing-level";
 import { getRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { getTransientKeys, stripTransientKeys } from "../helpers/transient-slot";
 import { compareZodSchemasStructurally } from "../helpers/zod-introspect";
@@ -255,15 +255,7 @@ type WaitForSideChainOptions = {
   timeoutMs?: number;
 };
 
-type GeneratorModelUsageMeta = {
-  model: string;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  providerMetadata?: Record<string, Record<string, unknown>>;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-};
+type GeneratorModelUsageMeta = NonNullable<BlockTraceItem["modelUsage"]>;
 
 // FIX-401; FIX-406 6H; FIX-2444.
 /**
@@ -309,7 +301,7 @@ async function emitStateSnapshot(
   //   - verbose: emit everything
   if (!durable) {
     const level = resolveTracingLevel(
-      (ctx as { _tracingLevel?: TracingLevel })._tracingLevel
+      ctx._tracingLevel
     );
     if (level === "minimal") return lastStateJson;
     const isPerStep = !terminal && stepIndex >= 0;
@@ -1029,7 +1021,7 @@ function runSequencerOperations(
         // child's content (FIX-413). `inline` is the emitter default and needs
         // no hint — leaves it carried as the raw value.
         if (lastDescriptor.kind !== "inline") {
-          (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = lastDescriptor;
+          ctx._blockOutputHint = lastDescriptor;
         }
 
         return { value: currentValue, lastStepName };
@@ -1079,13 +1071,13 @@ function runSequencerOperations(
         if (rescued !== undefined) {
           // A rescue branch passes through to the handler block's output.
           if (rescued.descriptor.kind !== "inline") {
-            (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = rescued.descriptor;
+            ctx._blockOutputHint = rescued.descriptor;
           }
           // Record the recovery out-of-band so a downstream block can ask
           // `ctx.wasRescued(...)` without the rescued value carrying a marker.
           // Read post-execution by `_withExecutionScope` to stamp this block's
           // sibling-registry result.
-          (ctx as { _didRescue?: boolean })._didRescue = true;
+          ctx._didRescue = true;
           return { value: rescued.value, lastStepName: rescued.name };
         }
 

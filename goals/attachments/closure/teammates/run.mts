@@ -24,7 +24,7 @@ import { execFileSync } from "node:child_process";
 import type { Browser, Page } from "playwright";
 import { REPO_ROOT, goalTmpDir, runGoal, stopProcessGroup } from "../../../lib/index.mts";
 import { launchChromium } from "../../../lib/playwright.mts";
-import { sleep, startTeammates } from "../../../teammates-lab/lab.mts";
+import { sendCredential, sleep, startTeammates } from "../../../teammates-lab/lab.mts";
 import { controlName, draw, harnessReadiness, missingModel, plantControl, refuseStubs, walkCodingHandOff, walkSurface, type Surface } from "../legs.mts";
 
 refuseStubs();
@@ -48,6 +48,8 @@ await runGoal(async (failures, tell) => {
   try {
     browser = await launchChromium();
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+    // Each start mints its own credential: the page sends the running server's, as after opening its link.
+    await sendCredential(page, () => lab.credential);
     const surface: Surface = {
       tag: "teammates",
       label: "Teammates lab",

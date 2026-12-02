@@ -9,14 +9,13 @@ import { testBlock, createTestContext } from "@flow-state-dev/testing";
 import { normalizeResourcePath } from "@flow-state-dev/core/types";
 import { isWindowsReservedName } from "@flow-state-dev/core/helpers";
 import { CLAUDE_CODE_PASS } from "../../src/sdk/env-pass";
-import { harnessEnv } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessRunNamespace } from "@flow-state-dev/core/harness";
 import { defineCapability, handler, isAbortLike, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
   abortExitGrace,
   claudeCodeAgent,
   forwardSignalToController,
-  runNamespace,
   CLAUDE_CODE_SESSION_ID_KEY,
   CLAUDE_CODE_AGENT_RUNS_KEY,
 } from "../../src/sdk/agent";
@@ -2176,12 +2175,12 @@ describe("claudeCodeAgent — resume and onSession", () => {
  * **That gap is now closed** — `testBlock` returns `resources`, and the
  * empty-cwd test below uses it. The remaining call sites here are pre-existing
  * and have not been moved yet, because several pin a namespace literal built
- * from `runNamespace(ctx)`, and the value legitimately changes when the
+ * from `harnessRunNamespace(ctx)`, and the value legitimately changes when the
  * executor supplies `_blockIdentity` (see below). Moving them is a mechanical
  * follow-up, not a judgement call, and it should happen.
  *
  * **The cost of the old route, concretely**, since "couples to internals" reads
- * as style until you price it: `runNamespace` reads `ctx._blockIdentity`, which
+ * as style until you price it: `harnessRunNamespace` reads `ctx._blockIdentity`, which
  * only the executor sets. A hand-dispatched run therefore takes the `"0"`
  * fallback branch, so these tests pin a namespace shape production never
  * produces. That is the reason to move them, not tidiness.
@@ -2346,7 +2345,7 @@ describe("claudeCodeAgent — recordWork", () => {
       cwd: () => "",
     });
     // Dispatched through `testBlock`, not `block.config.execute`. That is not
-    // housekeeping here: `runNamespace` reads `ctx._blockIdentity`, which only
+    // housekeeping here: `harnessRunNamespace` reads `ctx._blockIdentity`, which only
     // the executor sets, so a hand-dispatched run takes the `"0"` fallback
     // branch and this test would have pinned a namespace production never
     // produces. `resources` gives the written rows without giving that up.
@@ -2377,7 +2376,7 @@ describe("claudeCodeAgent — recordWork", () => {
     const runtime = await createTestContext({ declaredResources: block.declaredResources });
     await block.config.execute?.({ prompt: "go" }, runtime.ctx as never);
 
-    const runId = runNamespace(runtime.ctx as never);
+    const runId = harnessRunNamespace(runtime.ctx as never);
     const resources = runtime.ctx.resources as unknown as Record<
       string,
       { list(): Promise<Array<{ path: string; state: Record<string, unknown> }>> }
@@ -2427,7 +2426,7 @@ describe("claudeCodeAgent — recordWork", () => {
       });
       await block.config.execute?.({ prompt: "go" }, runtime.ctx as never);
 
-      const runId = runNamespace(runtime.ctx as never);
+      const runId = harnessRunNamespace(runtime.ctx as never);
       const resources = runtime.ctx.resources as unknown as Record<
         string,
         { list(): Promise<Array<{ path: string; state: Record<string, unknown> }>> }
@@ -2463,7 +2462,7 @@ describe("claudeCodeAgent — recordWork", () => {
       "a/b/c",
     ];
     for (const id of ids) {
-      const ns = runNamespace({ request: { identity: { id } } } as never);
+      const ns = harnessRunNamespace({ request: { identity: { id } } } as never);
       expect(() => normalizeResourcePath(`${ns}/work/notes.txt`)).not.toThrow();
       expect(ns.split("/")).toHaveLength(2);
     }
@@ -2476,13 +2475,13 @@ describe("claudeCodeAgent — recordWork", () => {
     // in here because only `..` is rejected: escaping every run of dots would
     // move rows that were keyed fine.
     for (const id of ["plain-42", "a[1]", "x.y", ".", "...", "a-b_c", "req:1"]) {
-      const ns = runNamespace({ request: { identity: { id } } } as never);
+      const ns = harnessRunNamespace({ request: { identity: { id } } } as never);
       expect(ns).toBe(`${id}/0#0`);
     }
     // The one exception, and it is forced: injectivity needs `%` escaped first,
     // or a literal `a%2Fb` could not be told from an encoded `a/b`. An id
     // carrying a `%` therefore moves, and that is a documented migration.
-    expect(runNamespace({ request: { identity: { id: "a%b" } } } as never)).toBe("a%25b/0#0");
+    expect(harnessRunNamespace({ request: { identity: { id: "a%b" } } } as never)).toBe("a%25b/0#0");
   });
 
   it("keeps apart two request ids a lossy sanitiser would collide", () => {
@@ -2490,7 +2489,7 @@ describe("claudeCodeAgent — recordWork", () => {
     // is the wrong fix: it maps distinct ids onto ONE namespace, trading a
     // silent empty recorder for silent CROSS-RUN MIXING — two runs' file rows
     // merging under one key. That is worse, because the result looks healthy.
-    const ns = (id: string) => runNamespace({ request: { identity: { id } } } as never);
+    const ns = (id: string) => harnessRunNamespace({ request: { identity: { id } } } as never);
     const collidable = [
       ["a/b", "a%2Fb"],
       ["a/b", "a-b"],
@@ -2526,15 +2525,15 @@ describe("claudeCodeAgent — recordWork", () => {
       _blockIdentity: { blockPath: "root/tool(claude-code-agent,1:call_b)" },
     };
 
-    expect(runNamespace(first as never)).not.toBe(runNamespace(second as never));
+    expect(harnessRunNamespace(first as never)).not.toBe(harnessRunNamespace(second as never));
     // …and both still begin with the request id, so a reader can still ask
     // "everything this request did" with one prefix.
-    for (const ns of [runNamespace(first as never), runNamespace(second as never)]) {
+    for (const ns of [harnessRunNamespace(first as never), harnessRunNamespace(second as never)]) {
       expect(ns.startsWith(`${requestId}/`)).toBe(true);
     }
     // One invocation stays ONE key segment, so the path segments that follow it
     // are the file's and nothing else.
-    expect(runNamespace(first as never).split("/")).toHaveLength(2);
+    expect(harnessRunNamespace(first as never).split("/")).toHaveLength(2);
   });
 
   it("falls back to a stable discriminator when there is no block identity", () => {
@@ -2542,8 +2541,8 @@ describe("claudeCodeAgent — recordWork", () => {
     // construction, so a constant is honest — and must stay stable, or every
     // run would land in a different namespace.
     const ctx = { request: { identity: { id: "req_x" } } };
-    expect(runNamespace(ctx as never)).toBe("req_x/0#0");
-    expect(runNamespace(ctx as never)).toBe(runNamespace(ctx as never));
+    expect(harnessRunNamespace(ctx as never)).toBe("req_x/0#0");
+    expect(harnessRunNamespace(ctx as never)).toBe(harnessRunNamespace(ctx as never));
   });
 
   it("separates the ATTEMPTS of a retried block, which re-enter at one path", async () => {
@@ -2554,7 +2553,7 @@ describe("claudeCodeAgent — recordWork", () => {
     // used two thirds of the framework's own invocation identity, and the
     // earlier attempt's rows lost to the later one.
     const atPath = (attempt: number) =>
-      runNamespace({
+      harnessRunNamespace({
         request: { identity: { id: "req_retry" } },
         _blockIdentity: { blockPath: "root/tool(claude-code-agent,0:call_a)", attempt },
       } as never);

@@ -1,0 +1,69 @@
+<svg viewBox="0 0 940 330" role="img" aria-label="Two panels. Today: the operator's browser, the operator's terminal and a coding run all call Teammates on loopback, and Teammates takes every one of them as the operator. After: the terminal prints a link with a credential made for this start; the browser opens it and sends the credential on every call; the terminal sends it by hand; both are the operator. The coding run has no credential to send and gets 401. The page Teammates serves carries no credential."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .panel { fill:var(--surface-2); }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .run   { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .app   { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .ok    { stroke:var(--code); stroke-width:1.6; fill:none; }
+    .bad   { stroke:var(--gone); stroke-width:1.6; fill:none; }
+    .link  { stroke:var(--accent); stroke-width:1.6; fill:none; stroke-dasharray:4 3; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-gone { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12px; }
+    .t-code { fill:var(--code); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12px; }
+    .t-acc { fill:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="330"/>
+
+  <g id="today">
+    <rect class="panel" x="16" y="14" width="446" height="302" rx="6"/>
+    <text class="t-lbl" x="32" y="36">TODAY</text>
+    <rect class="n-box" x="32" y="60" width="140" height="44" rx="5"/>
+    <text class="t-b" x="46" y="87">Your browser</text>
+    <rect class="n-box" x="32" y="140" width="140" height="44" rx="5"/>
+    <text class="t-b" x="46" y="167">Your terminal</text>
+    <rect class="run" x="32" y="220" width="140" height="44" rx="5"/>
+    <text class="t-b" x="46" y="247">A coding run</text>
+    <path class="ok" d="M172 82 C230 82 240 150 290 158"/>
+    <path class="ok" d="M172 162 L290 162"/>
+    <path class="bad" d="M172 242 C230 242 240 175 290 167"/>
+    <rect class="app" x="290" y="120" width="156" height="84" rx="6"/>
+    <text class="t-b" x="304" y="146">Teammates</text>
+    <text class="t-s" x="304" y="166">every caller is</text>
+    <text class="t-s" x="304" y="182">the operator</text>
+    <text class="t-gone" x="190" y="290">the run approves its own work</text>
+  </g>
+
+  <g id="after">
+    <rect class="panel" x="478" y="14" width="446" height="302" rx="6"/>
+    <text class="t-lbl" x="494" y="36">AFTER</text>
+    <rect class="n-box" x="494" y="140" width="140" height="44" rx="5"/>
+    <text class="t-b" x="508" y="167">Your terminal</text>
+    <path class="link" d="M564 140 L564 104"/>
+    <text class="t-acc" x="572" y="126">prints the link</text>
+    <rect class="n-box" x="494" y="60" width="140" height="44" rx="5"/>
+    <text class="t-b" x="508" y="87">Your browser</text>
+    <rect class="run" x="494" y="220" width="140" height="44" rx="5"/>
+    <text class="t-b" x="508" y="247">A coding run</text>
+    <path class="ok" d="M634 82 C690 82 700 150 752 158"/>
+    <path class="ok" d="M634 162 L752 162"/>
+    <text class="t-acc" x="660" y="154">Bearer</text>
+    <path class="bad" d="M634 242 L700 242"/>
+    <text class="t-gone" x="708" y="247">401, nothing to send</text>
+    <rect class="app" x="752" y="120" width="156" height="84" rx="6"/>
+    <text class="t-b" x="766" y="146">Teammates</text>
+    <text class="t-s" x="766" y="166">the credential is</text>
+    <text class="t-s" x="766" y="182">the operator</text>
+    <text class="t-code" x="494" y="296">The page it serves carries no credential</text>
+  </g>
+</svg>

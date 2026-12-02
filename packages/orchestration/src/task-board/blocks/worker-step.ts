@@ -50,6 +50,7 @@ import {
   type TaskWorkerInput,
 } from "../../tasks";
 import { shownSteer } from "../../tasks/steers";
+import type { ObservationLedgerView, TaskFlowPolicy } from "../../tasks/flow-policy/index";
 import type { TaskWorkerRegistry } from "../../tasks/workers/types";
 
 // FIX-503.
@@ -85,16 +86,8 @@ export async function packWorkerInput(
   collection: TaskCollectionRef,
   opts?: {
     ctx?: BlockContext;
-    flowPolicy?: {
-      name: string;
-      select: (args: {
-        task: Task;
-        ledger: unknown;
-        collection: TaskCollectionRef;
-        ctx: BlockContext;
-      }) => unknown | Promise<unknown>;
-    };
-    ledger?: unknown;
+    flowPolicy?: TaskFlowPolicy;
+    ledger?: ObservationLedgerView;
   },
 ): Promise<TaskWorkerInput> {
   const deps: Record<string, unknown> = {};
@@ -115,9 +108,8 @@ export async function packWorkerInput(
       collection,
       ctx: opts.ctx,
     });
-    const obs = (selected as { observations?: unknown[]; narrative?: string } | undefined)
-      ?.observations;
-    const narrative = (selected as { narrative?: string } | undefined)?.narrative;
+    const obs = selected?.observations;
+    const narrative = selected?.narrative;
     if ((Array.isArray(obs) && obs.length > 0) || (typeof narrative === "string" && narrative.length > 0)) {
       priorWork = selected;
     }
@@ -200,16 +192,8 @@ export interface BuildWorkerStepOptions {
    * Returning `undefined` skips the field entirely (back-compat).
    */
   resolveFlowPolicy?: (ctx: BlockContext) => {
-    flowPolicy: {
-      name: string;
-      select: (args: {
-        task: Task;
-        ledger: unknown;
-        collection: TaskCollectionRef;
-        ctx: BlockContext;
-      }) => unknown | Promise<unknown>;
-    };
-    ledger: unknown;
+    flowPolicy: TaskFlowPolicy;
+    ledger: ObservationLedgerView;
   } | undefined;
 }
 

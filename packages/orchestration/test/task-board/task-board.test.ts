@@ -29,7 +29,7 @@ import {
   getOrCreateTaskCollection,
   type TaskWorker,
 } from "../../src/tasks";
-import { extractTaskItemWindows } from "../../src/tasks/items/extract-window";
+import { attributeItemsToTasks } from "@flow-state-dev/core/items";
 
 import {
   taskBoard,
@@ -2064,7 +2064,7 @@ describe("taskBoard - item attribution (FIX-658)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
 
-    const windows = extractTaskItemWindows(result.items as OutputItem[], "fanout");
+    const windows = attributeItemsToTasks(result.items as OutputItem[], "fanout");
     expect(messagesFor(windows, "discoverer")).toEqual([
       "discoverer step 1",
       "discoverer step 2",
@@ -2102,7 +2102,7 @@ describe("taskBoard - item attribution (FIX-658)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
 
-    const windows = extractTaskItemWindows(result.items as OutputItem[], "seq");
+    const windows = attributeItemsToTasks(result.items as OutputItem[], "seq");
     expect(messagesFor(windows, "t1")).toEqual(["work:t1"]);
     expect(messagesFor(windows, "t2")).toEqual(["work:t2"]);
   });

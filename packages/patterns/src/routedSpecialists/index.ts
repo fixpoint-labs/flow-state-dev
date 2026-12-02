@@ -58,6 +58,7 @@ import {
 } from "./schemas";
 import { createDispatchSpecialist } from "./blocks/dispatch-specialist";
 import { createCheckLoop } from "./blocks/check-loop";
+import { overallInstructions } from "../shared/overall-instructions";
 
 export {
   createWorkspace,
@@ -189,15 +190,7 @@ function buildDefaultController(config: {
     ...(config.context !== undefined ? { context: config.context } : {}),
     ...(config.uses ? { uses: config.uses as any } : {}),
     prompt: async (_input, ctx) => {
-      const resolved = config.instructions
-        ? typeof config.instructions === "function"
-          ? await config.instructions(_input, ctx)
-          : config.instructions
-        : null;
-
-      const instructionsBlock = resolved
-        ? `\n## Overall Instructions\n${resolved}\n`
-        : "";
+      const instructionsBlock = await overallInstructions(config.instructions, _input, ctx);
 
       const collection = await getCollection(ctx, config.collectionId);
       const completed = collection.list({ status: "completed" });

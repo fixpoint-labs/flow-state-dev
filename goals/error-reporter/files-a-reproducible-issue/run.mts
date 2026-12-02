@@ -349,7 +349,7 @@ async function open(options: {
   const handle = await serve(lab.state, { host: "127.0.0.1", port: 0, basePath: "/api/flows", handleSignals: false });
   const baseUrl = `http://127.0.0.1:${handle.port}`;
   const devtool = lab.state.meta.devtool!;
-  const client = connect({ baseUrl, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken! });
+  const client = connect({ baseUrl, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken as string });
   const inboxClient = createInboxClient(client);
   const runtime = await lab.state.getRuntime();
   const intake = runtime.registry.get(ERROR_REPORTER_INTAKE_FLOW) as FlowInstance;

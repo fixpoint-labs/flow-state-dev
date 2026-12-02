@@ -39,7 +39,9 @@ export const CLAUDE_CODE_FILE_OPS = "observed-file-ops" as const;
 export const CLAUDE_CODE_GAPS = "observed-gaps" as const;
 
 /** How a file tool touched a path. */
-export type ClaudeCodeFileOpKind = "created" | "edited";
+export type ClaudeCodeFileOpKind = z.infer<typeof claudeCodeFileOpKindSchema>;
+/** Runtime validator for {@link ClaudeCodeFileOpKind}. */
+const claudeCodeFileOpKindSchema = z.enum(["created", "edited"]);
 
 // BP-023; BP-030.
 /**
@@ -51,7 +53,7 @@ export type ClaudeCodeFileOpKind = "created" | "edited";
  */
 export const claudeCodeFileOpStateSchema = z.object({
   /** How the path was last touched. */
-  lastKind: z.enum(["created", "edited"]).nullable().default(null),
+  lastKind: claudeCodeFileOpKindSchema.nullable().default(null),
   /** How the last touch settled. */
   outcome: observedOutcomeSchema.nullable().default(null),
   /** Epoch millis of the last touch. */
@@ -99,6 +101,9 @@ export const claudeCodeFileOpsCollection = defineResourceCollection({
   },
 });
 
+/** Runtime validator for {@link ObservedGapKind}. */
+const observedGapKindSchema = z.enum(["file", "plan", "run"]);
+
 /**
  * One row per mutation the recorder RECOGNISED and then could not record
  * faithfully — whether it recorded nothing, or recorded it under a key the
@@ -144,7 +149,7 @@ export const claudeCodeGapsCollection = defineResourceCollection({
      * `run` covers a gap that belongs to neither record specifically, such as
      * confirmation arriving for a batch of calls with no way to attribute it.
      */
-    kind: z.enum(["file", "plan", "run"]).nullable().default(null),
+    kind: observedGapKindSchema.nullable().default(null),
     /** What could not be recorded, in framework vocabulary. */
     reason: z.string().nullable().default(null),
     /** The path as the run addressed it, when the gap concerns one. */
@@ -159,7 +164,7 @@ export const claudeCodeGapsCollection = defineResourceCollection({
 });
 
 /** Which record a gap stands in for. See the collection's `kind` field. */
-export type ObservedGapKind = "file" | "plan" | "run";
+export type ObservedGapKind = z.infer<typeof observedGapKindSchema>;
 
 /**
  * The resource map the agent block and the capability both declare when

@@ -27,6 +27,7 @@ import { handler } from "@flow-state-dev/core";
 import {
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
+  harnessAbortRace,
   harnessRunInputSchema,
   harnessRunNamespace,
   observedPullRequestsCollection,
@@ -66,6 +67,7 @@ import {
 import {
   createTranslateState,
   drainUnsettledObservations,
+  tokensOf,
   translateSdkMessage,
 } from "./translate";
 import {
@@ -739,14 +741,6 @@ export function forwardSignalToController(
 }
 
 /**
- * The key namespace for ONE run: `<requestId>/<invocation>`. Core's
- * `harnessRunNamespace`, under the name this package has always exported, so
- * every harness that records into the shared plan record keys its runs the
- * same way.
- */
-export const runNamespace: (ctx: BlockContext) => string = harnessRunNamespace;
-
-/**
  * Open a {@link ClaudeCodeWorkRecorder} against the three collections the block declared,
  * or return `null` with a status note when the two records are not on the
  * context.
@@ -762,7 +756,7 @@ export const runNamespace: (ctx: BlockContext) => string = harnessRunNamespace;
  * degrade to status notes alone. The two records are not optional that way —
  * without them there is nothing to record into.
  *
- * File and gap entries are keyed under {@link runNamespace}, which is what keeps
+ * File and gap entries are keyed under {@link harnessRunNamespace}, which is what keeps
  * a reused child session's runs apart. Plan rows go under the conversation the
  * SDK confirms (`bindConversation`), so a plan lasts as long as its
  * conversation, and the run's marker points there.
@@ -785,7 +779,7 @@ function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecord
     return null;
   }
   return createClaudeCodeWorkRecorder({
-    runId: runNamespace(ctx),
+    runId: harnessRunNamespace(ctx),
     requestId: ctx.request.identity.id,
     files,
     plan,
@@ -799,40 +793,6 @@ function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecord
     // latest-wins slot, so the durable record of a skip is the gap ROW.
     onSkipped: (message) => ctx.emit.status(message, { transient: false }),
   });
-}
-
-// FIX-1301.
-/**
- * Rejects the instant `signal` fires, with a {@link ClaudeCodeAgentAbortedError}
- * holding its reason — abort-like to `@flow-state-dev/core`'s `isAbortLike`
- * whatever the reason — so racing it (via `Promise.race`) against other work settles on THIS
- * signal firing rather than on whatever that other work eventually does
- * (a fired deadline bounds the harness step, not the commands the
- * vendor ran). Already-aborted fires synchronously.
- *
- * Always carries a permanent no-op `.catch`, and `stop()` removes the
- * listener: a signal that fires AFTER the race has already settled on the
- * other side must never surface as an unhandled rejection, and must not fire
- * at all once the caller is done racing against it.
- *
- * Twin of the private `raceAbort` in
- * `packages/engine/src/voice/tts-pipeline.ts` — same listener/reason/
- * already-aborted shape for a different harness. Promote one shared
- * `@flow-state-dev/core` helper once a second harness needs this, not before.
- */
-function rejectOnAbort(signal: AbortSignal): { promise: Promise<never>; stop: () => void } {
-  let onAbort = () => {};
-  const promise = new Promise<never>((_, reject) => {
-    onAbort = () =>
-      reject(new ClaudeCodeAgentAbortedError(null, signal.reason));
-    if (signal.aborted) {
-      onAbort();
-    } else {
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-  });
-  promise.catch(() => {});
-  return { promise, stop: () => signal.removeEventListener("abort", onAbort) };
 }
 
 // FIX-2312.
@@ -1441,11 +1401,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 if (typeof message.model === "string" && message.model !== "") spendModel = message.model;
                 reportSpend();
               } else if (message.type === "assistant" && message.message?.usage != null) {
-                const u = message.message.usage;
-                const tokens = {
-                  inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
-                  outputTokens: u.output_tokens ?? 0,
-                };
+                const tokens = tokensOf(message.message.usage);
                 const id = message.message.id ?? `unnamed-${unnamedMessages++}`;
                 const was = usageByMessage.get(id);
                 usageByMessage.set(id, tokens);
@@ -1547,11 +1503,11 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           // `abortExitGrace.ms`, so a rejection from it can still land with
           // nobody racing it, and must never become an unhandled rejection.
           loop.catch(() => {});
-          const abortRace = rejectOnAbort(ctx.signal);
+          const abortRace = harnessAbortRace(ctx.signal, (reason) => new ClaudeCodeAgentAbortedError(null, reason));
           try {
             await Promise.race([loop, abortRace.promise]);
           } finally {
-            abortRace.stop();
+            abortRace.dispose();
           }
         } catch (err) {
           // Which racer won decides this branch — `ctx.signal.aborted`,
@@ -1790,14 +1746,14 @@ async function resolveMcpTools(
   ctx: HarnessCallbackContext,
 ): Promise<ClaudeCodeMcpTools> {
   const pending = Promise.resolve().then(() => resolve(ctx));
-  const abortRace = rejectOnAbort(ctx.signal);
+  const abortRace = harnessAbortRace(ctx.signal, (reason) => new ClaudeCodeAgentAbortedError(null, reason));
   try {
     return await Promise.race([pending, abortRace.promise]);
   } catch (err) {
     if (ctx.signal.aborted) void pending.then(closeMcpTools, () => {});
     throw err;
   } finally {
-    abortRace.stop();
+    abortRace.dispose();
   }
 }
 

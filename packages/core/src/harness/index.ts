@@ -26,7 +26,9 @@ export {
   harnessRunInputSchema,
   harnessSchema,
   harnessUsageWindowSchema,
+  estimateHarnessCost,
   narrowestAccess,
+  ownLevelAccess,
   reportHarnessSpend,
 } from "../types/harness";
 export type {
@@ -98,12 +100,14 @@ export {
   observedPlanItemStateSchema,
   observedPlanListCollection,
   observedPlanListStateSchema,
+  openHarnessPlanWriter,
   planKeySegment,
   planResourcesPrefix,
   readPlanTarget,
   replacePlanList,
 } from "../types/harness-plan";
 export type {
+  HarnessPlanWriter,
   ObservedOutcome,
   ObservedPlanListStatus,
   PlanListCollection,
@@ -154,7 +158,7 @@ export {
 export type { PullRequestRecorderContext, RecordPullRequestsOptions } from "../helpers/pull-request-recorder";
 
 /** The allowlisted environment for a harness's child process, and the base every harness's list starts from. */
-export { GH_TOKEN_CREDENTIAL_HELPER, gitHubAccountEnv, gitHubAccountFrom, HARNESS_BASE_PASS, harnessEnv } from "../helpers/harness-env";
+export { appendGitConfigEnv, GH_TOKEN_CREDENTIAL_HELPER, gitHubAccountEnv, gitHubAccountFrom, HARNESS_BASE_PASS, harnessEnv } from "../helpers/harness-env";
 export type { GitHubAccount, HarnessEnvOptions } from "../helpers/harness-env";
 /** One flow's live steering: the hook its harness is handed, and the action that hands a line in. */
 export { harnessSteering } from "../helpers/harness-steering";
@@ -163,3 +167,23 @@ export type { HarnessSteerActionOptions, HarnessSteerAnswer, HarnessSteering } f
 export { harnessActivityOf, reportHarnessActivity, reportHarnessEvent } from "../helpers/harness-activity";
 /** A run's duration, formatted the way every harness reports it. */
 export { formatRunDuration } from "../helpers/run-duration";
+/** A harness run's stop: the `AbortError` at the root of its stop errors, and the race against its signal. */
+export { harnessAbortRace, harnessStopCause } from "../helpers/harness-abort";
+/** The capability a harness package exports beside its agent block. */
+export { harnessAgentCapability } from "../helpers/harness-capability";
+/** The item scaffolding every harness emitter shares: provenance, base fields, text items, tool items and the error item. */
+export {
+  appendHarnessText,
+  closeHarnessTextItem,
+  closeHarnessToolItems,
+  emitHarnessError,
+  HARNESS_ITEM_VISIBILITY,
+  harnessItemBase,
+  harnessItemFields,
+  harnessItemProvenance,
+  mintHarnessItemId,
+  openHarnessTextItem,
+  openHarnessToolItem,
+  settleHarnessToolItem,
+} from "../helpers/harness-items";
+export type { HarnessOpenText, HarnessOpenTool } from "../helpers/harness-items";

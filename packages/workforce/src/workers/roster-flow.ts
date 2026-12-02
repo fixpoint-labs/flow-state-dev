@@ -39,7 +39,8 @@ import { defineSessionTurnsView, defineWorkerSessionsView } from "./session-view
 import { defineRosterView } from "./roster-view";
 import { defineInboxView } from "./inbox-view";
 import { defineConversationBoardView } from "./conversation-board-view";
-import { INVENTORY_RESOURCE, inventoryWorkerEntries } from "../inventory/inventory-resource";
+import { workerInventoryResource } from "../inventory/collections";
+import { INVENTORY_RESOURCE } from "../inventory/inventory-resource";
 import { defineWorkerUsageView } from "./worker-usage";
 
 /**
@@ -63,7 +64,7 @@ export function defineWorkerRosterFlow(
       ...installation.resources,
       ...PROJECT_ENTRY_RESOURCES,
       ...workerMessagesResources,
-      [INVENTORY_RESOURCE]: inventoryWorkerEntries,
+      [INVENTORY_RESOURCE]: workerInventoryResource,
       ...((routines?.resources ?? {}) as Record<string, never>)
     },
     ...(routines === undefined ? {} : { schedules: routines.schedules }),

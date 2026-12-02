@@ -56,7 +56,7 @@ export const RAISE_ASK_STEP = "raiseAsk";
  * Where a feature's claim lives in the user's resource state. Outside the
  * board's prefix, so enumerating the board's rows never sees it.
  */
-export const ASK_CLAIM_PREFIX = "devforce-lab-asks/";
+const ASK_CLAIM_PREFIX = "devforce-lab-asks/";
 
 /**
  * Request statuses that mean a user has the ask, or has answered it. Any
@@ -243,7 +243,7 @@ export async function raiseAsk(options: RaiseAskOptions): Promise<RaiseAskResult
     // `runAction`, the entry the action route dispatches into, rather than the
     // route itself: the route answers 202 before the run reaches its gate, and
     // this step's promise is that the ask is pending when it returns.
-    result = (await runAction({
+    result = await runAction({
       flow: emFlow,
       actionName: ASK_ENTRY,
       input: {
@@ -257,7 +257,7 @@ export async function raiseAsk(options: RaiseAskOptions): Promise<RaiseAskResult
       requestId,
       stores,
       runtimeConfig: { ...runtime.runtimeConfig },
-    } as never)) as { requestId?: string; error?: unknown };
+    } as never);
   } catch (error) {
     await release();
     return refuse(messageOf(error));

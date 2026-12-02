@@ -21,7 +21,7 @@ import { createInMemoryTraceStore } from "@flow-state-dev/engine/host";
 import { createPostgresSuspensionStore } from "./suspension-store";
 import { createPostgresLeaseStore } from "./lease-store";
 import { createPostgresWakeStore } from "./wake-store";
-import { createPgPoolTx } from "./tx";
+import { poolExecutor } from "./tx";
 import { postgresStorageSize } from "./storage-size";
 import { createPostgresBus, type PostgresBus } from "./bus";
 
@@ -107,15 +107,7 @@ export async function createPostgresStores(
     if (liveTailPool === undefined) liveTailPool = null;
   } else if ("pool" in options) {
     const pool = options.pool;
-    executor = {
-      async query(text: string, values?: unknown[]) {
-        const result = await pool.query(text, values);
-        return { rows: result.rows as Record<string, unknown>[], rowCount: result.rowCount ?? 0 };
-      },
-      async beginTx() {
-        return createPgPoolTx(pool);
-      }
-    };
+    executor = poolExecutor(pool);
     closePool = async () => {
       await pool.end();
       await closeLiveTailPool();
@@ -166,15 +158,7 @@ export async function createPostgresStores(
     // their own handlers on top of this.
     pool.on("error", () => {});
 
-    executor = {
-      async query(text: string, values?: unknown[]) {
-        const result = await pool.query(text, values);
-        return { rows: result.rows as Record<string, unknown>[], rowCount: result.rowCount ?? 0 };
-      },
-      async beginTx() {
-        return createPgPoolTx(pool);
-      }
-    };
+    executor = poolExecutor(pool);
     closePool = async () => {
       await pool.end();
       await closeLiveTailPool();

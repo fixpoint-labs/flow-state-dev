@@ -12,12 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@flow-state-dev/client";
-import { createInProcessFetch } from "@flow-state-dev/engine";
 import { sqliteScheduleIndex } from "@flow-state-dev/store-sqlite";
 import { scriptedModels } from "../../test-support/contract";
 import { appContextView } from "../flows/lab-context-ref.mts";
 import { GITHUB_NO_TOKEN } from "../flows/lab-context.mts";
-import { openTeammates } from "../host.mts";
+import { openTeammates, operatorFetch } from "../host.mts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -69,7 +68,7 @@ describe("a host with no GitHub token", () => {
     const { data, repo } = dataFolder();
     const flowState = await openApp(data, repo);
     expect(warn).toHaveBeenCalledWith(`teammates: ${GITHUB_NO_TOKEN}`);
-    const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(flowState as never) as unknown as typeof fetch });
+    const client = createClient({ userId: "you", baseUrl: "", fetcher: operatorFetch(flowState as never) as unknown as typeof fetch });
     expect((await client.view(appContextView, {})).value.githubProblem).toBe(GITHUB_NO_TOKEN);
   });
 
@@ -79,7 +78,7 @@ describe("a host with no GitHub token", () => {
     const flowState = await openApp(data, repo, { token: "ghp_test", answers: 200, login: "jhoffner" });
     expect(warn).not.toHaveBeenCalledWith(`teammates: ${GITHUB_NO_TOKEN}`);
     await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("teammates: GitHub token from GITHUB_TOKEN works, as jhoffner"));
-    const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(flowState as never) as unknown as typeof fetch });
+    const client = createClient({ userId: "you", baseUrl: "", fetcher: operatorFetch(flowState as never) as unknown as typeof fetch });
     expect((await client.view(appContextView, {})).value.githubProblem).toBeNull();
   });
 });
@@ -91,7 +90,7 @@ describe("a host whose token GitHub refuses", () => {
     const { data, repo } = dataFolder();
     const flowState = await openApp(data, repo, { token: "ghp_stale", answers: 401 });
     await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringMatching(/GitHub refused the token from GITHUB_TOKEN \(GitHub answered 401/)));
-    const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(flowState as never) as unknown as typeof fetch });
+    const client = createClient({ userId: "you", baseUrl: "", fetcher: operatorFetch(flowState as never) as unknown as typeof fetch });
     expect((await client.view(appContextView, {})).value.githubProblem).toMatch(/GitHub refused the token from GITHUB_TOKEN/);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("ghp_stale");
   });

@@ -223,6 +223,15 @@ describe("rich-text-component flow", () => {
     expect(result.success).toBe(false);
   });
 
+  // The flow declares no resources of its own: the memory capability the
+  // personalize generator uses installs them, user-scoped ones included.
+  it("gets the memory resources from the capability, at their own scopes", () => {
+    const resources = flow.resources ?? {};
+    expect(resources.episodicMemory?.scope).toBe("user");
+    expect(resources.semanticMemory?.scope).toBe("user");
+    expect(resources.workingMemory?.scope).toBe("session");
+  });
+
   it("defaults summarize length to medium when omitted", () => {
     const result = summarizeInputSchema.parse({ text: "x" });
     expect(result.length).toBe("medium");

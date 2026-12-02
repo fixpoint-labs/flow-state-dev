@@ -5,8 +5,10 @@ import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { createFlowState } from "@flow-state-dev/engine";
-import { ASK_MARKER_IGNORED, assertPositiveInt, GOAL_JUDGE_MODEL, scriptedHarness } from "@flow-state-dev/harness-manager";
+import { createFlowState, createInProcessFetch, type FlowState } from "@flow-state-dev/engine";
+import { operatorCredentialOf } from "@flow-state-dev/engine/host";
+import { operatorCredential } from "@flow-state-dev/node";
+import { ASK_MARKER_IGNORED, assertPositiveInt, GOAL_JUDGE_MODEL, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -18,6 +20,7 @@ import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCo
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
+import { withBearer } from "../test-support/with-bearer.mts";
 
 /** What {@link openTeammates} builds the host from; the README's "The host" says what each sets. */
 export interface TeammatesOptions {
@@ -32,6 +35,7 @@ export interface TeammatesOptions {
   harness?: string;
   setup?: WorkspaceSetup;
   checks?: readonly string[];
+  screenshots?: ScreenshotCommand;
   scriptedHarnessStepMs?: number;
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
@@ -55,6 +59,18 @@ export const runTimeout = (value: string | undefined) => (value === undefined ||
 export const setupCommand = (value: string | undefined) => setupCommandFrom(value, "TEAMMATES_SETUP");
 /** `TEAMMATES_CHECKS`: `;`-separated commands, each split into words, run with no shell; `undefined` when blank. @throws On a shell operator or a split that fails. */
 export const checkCommands = (value: string | undefined) => checkCommandsFrom(value, "TEAMMATES_CHECKS");
+/**
+ * `TEAMMATES_SCREENSHOTS` and `TEAMMATES_SCREENSHOT_PATHS`: the command that photographs the working folder's
+ * screens, and the `,`-separated paths (globs) whose change runs it; `undefined` when the command is blank.
+ * @throws On a shell operator in the command, or a command with no paths.
+ */
+export function screenshotCommand(command: string | undefined, paths: string | undefined) {
+  const [named] = checkCommandsFrom(command, "TEAMMATES_SCREENSHOTS") ?? [];
+  if (named === undefined) return undefined;
+  const globs = (paths ?? "").split(",").map((path) => path.trim()).filter((path) => path !== "");
+  if (globs.length === 0) throw new Error("TEAMMATES_SCREENSHOT_PATHS: name the paths whose change runs TEAMMATES_SCREENSHOTS, such as labs/teammates/src/**.");
+  return { command: named, paths: globs };
+}
 /** Where a lab run keeps its store by default: `.fsdev/` beside this file. */
 export const defaultStore = () => fileURLToPath(new URL("./.fsdev/teammates.sqlite", import.meta.url));
 
@@ -106,6 +122,10 @@ export async function openTeammates(options: TeammatesOptions) {
         defaultHarness: harness,
         review: true,
         checks,
+        // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
+        ...(options.screenshots === undefined
+          ? {}
+          : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
         ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
         branchPrefix: "teammates/",
         logReadiness: true,
@@ -118,11 +138,23 @@ export async function openTeammates(options: TeammatesOptions) {
     flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates }))],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
-    dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks }),
+    dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks, ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots] } }) }),
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
-    resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: "teammates-lab" }),
-    devtool: { userId: options.userId },
+    // One user, the operator: a caller holding the credential `fsdev dev` prints is them, and every other caller is refused.
+    // Goals serving two users name the caller with `user` instead.
+    ...(options.user === undefined
+      ? operatorCredential({ userId: options.userId, orgId: "teammates-lab" })
+      : { resolvePrincipal: (context: PrincipalResolutionContext) => ({ userId: options.user!(context) ?? options.userId, orgId: "teammates-lab" }), devtool: { userId: options.userId } }),
     models: { default: options.model, intents: { utility: ["openai/gpt-6-luna"] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
   });
+}
+
+/**
+ * A fetch over `flowState` in this process, as its operator: each request carries the credential the host
+ * declared in its `devtool` block, as the printed link hands it to the page. For the lab's own tests and goals;
+ * a host opened with `user` declares none, and its requests go as given.
+ */
+export function operatorFetch(flowState: FlowState): typeof globalThis.fetch {
+  return withBearer(createInProcessFetch(flowState) as typeof globalThis.fetch, operatorCredentialOf(flowState.meta.devtool)?.secret ?? "");
 }

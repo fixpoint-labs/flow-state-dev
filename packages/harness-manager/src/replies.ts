@@ -11,25 +11,23 @@
  * never read. Each file's first line is the link to the comment it answers;
  * the rest is the reply, as written.
  *
- * **Not read as the ask marker is.** The run writes this
- * folder, and `readFile` follows a link, so a comment could have the run link
- * a draft to `~/.config/gh/hosts.yml` and the poster would post the token. A
- * draft is read only from a run folder whose real path stays under the
- * checkout's `.fsdev/`, and only through `readRegularFileBounded`: a regular
- * file, opened without following a link, no longer than
- * {@link REPLY_MAX_BYTES}. Anything else is refused, and its target is never
- * read.
+ * **Read as the ask marker is** (`./run-files`). The run writes this
+ * folder, and a plain `readFile` follows a link, so a comment could have the
+ * run link a draft to `~/.config/gh/hosts.yml` and the poster would post the
+ * token. A draft is read only from a run folder whose real path stays inside
+ * the checkout, and only through `readRegularFileBounded`: a regular file,
+ * opened without following a link, no longer than {@link RUN_FILE_MAX_BYTES}.
+ * Anything else is refused, and its target is never read.
  */
-import { readdir, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { readRegularFileBounded, type RegularFileRefusal } from "@flow-state-dev/workspace/internal";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 
+import { realFolderInCheckout, RUN_FILE_MAX_BYTES, RUN_FILE_REFUSALS } from "./run-files";
+
 /** The folder, relative to the checkout, a run's reply folders live in. */
 export const REPLY_DIR = join(".fsdev", "replies");
-
-/** The longest reply file read; a longer one is refused whole, never cut. */
-export const REPLY_MAX_BYTES = 32 * 1024;
 
 /** The most reply files one run's folder is read for; the rest are refused. */
 const MAX_DRAFTS = 50;
@@ -55,16 +53,10 @@ export interface ReplyDrafts {
   readonly refused: { readonly file: string; readonly reason: string }[];
 }
 
-/** Whether `path` is under `root`, both real paths. */
-const under = (root: string, path: string) => {
-  const rel = relative(root, path);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-};
-
 /**
  * Read this run's reply drafts. A run that wrote none reads as none. A file
- * that is a link, not a regular file, resolves outside the checkout's
- * `.fsdev/`, or is longer than {@link REPLY_MAX_BYTES} is refused unread.
+ * that is a link, not a regular file, resolves outside the checkout, or is
+ * longer than {@link RUN_FILE_MAX_BYTES} is refused unread.
  */
 export async function readReplyDrafts(workspacePath: string, attempt: number, run: number): Promise<ReplyDrafts> {
   const folder = replyFolderPath(workspacePath, attempt, run);
@@ -79,17 +71,15 @@ export async function readReplyDrafts(workspacePath: string, attempt: number, ru
   const drafts: ReplyDraft[] = [];
   const refused: { file: string; reason: string }[] = [];
   if (names.length === 0) return { drafts, refused };
-  let root: string;
-  let realFolder: string;
+  let realFolder: string | undefined;
   try {
-    root = await realpath(join(workspacePath, ".fsdev"));
-    realFolder = await realpath(folder);
+    realFolder = await realFolderInCheckout(workspacePath, folder);
   } catch {
-    return { drafts, refused: names.map((file) => ({ file, reason: "the checkout's .fsdev folder can't be read" })) };
+    return { drafts, refused: names.map((file) => ({ file, reason: "the run's reply folder can't be read" })) };
   }
-  // The folder itself may be a link: checked once here; the helper refuses a link at each file.
-  if (!under(root, realFolder)) {
-    return { drafts, refused: names.map((file) => ({ file, reason: "it is reached through a link out of the checkout's .fsdev folder, so it was not read" })) };
+  // The folder itself, or one above it, may be a link: checked once here; the helper refuses a link at each file.
+  if (realFolder === undefined) {
+    return { drafts, refused: names.map((file) => ({ file, reason: "it is reached through a link out of the checkout, so it was not read" })) };
   }
   for (const [index, file] of names.entries()) {
     if (index >= MAX_DRAFTS) {
@@ -98,13 +88,13 @@ export async function readReplyDrafts(workspacePath: string, attempt: number, ru
     }
     let read: Buffer | RegularFileRefusal;
     try {
-      read = await readRegularFileBounded(join(realFolder, file), { maxBytes: REPLY_MAX_BYTES });
+      read = await readRegularFileBounded(join(realFolder, file), { maxBytes: RUN_FILE_MAX_BYTES });
     } catch (err) {
       refused.push({ file, reason: `it could not be read (${(err as NodeJS.ErrnoException).code ?? String(err)})` });
       continue;
     }
     if (typeof read === "string") {
-      refused.push({ file, reason: REFUSAL_REASONS[read] });
+      refused.push({ file, reason: RUN_FILE_REFUSALS[read] });
       continue;
     }
     const text = read.toString("utf8");
@@ -115,14 +105,6 @@ export async function readReplyDrafts(workspacePath: string, attempt: number, ru
   }
   return { drafts, refused };
 }
-
-/** Why a draft the helper refused was not read; a `Record`, so a new refusal fails to compile until it has a reason. */
-const REFUSAL_REASONS: Record<RegularFileRefusal, string> = {
-  "not-regular": "it is a link or not a regular file, so it was not read",
-  "too-large": `it is longer than ${REPLY_MAX_BYTES / 1024} KB`,
-  missing: "it was gone by the time it was read",
-  changed: "it changed while it was read",
-};
 
 /**
  * The host's poster for a run's reply drafts (workforce's

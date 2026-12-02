@@ -41,7 +41,7 @@ export function createRecordContribution(opts: {
       const contribRef = ctx.resources[accessor];
       await contribRef.setState({
         entries: [
-          ...(contribRef.state.entries ?? []),
+          ...contribRef.state.entries,
           { round, agentName: opts.agentName, text },
         ],
       });

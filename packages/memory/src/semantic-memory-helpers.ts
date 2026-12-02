@@ -216,7 +216,7 @@ export function query(ref: SemRef, q: string, limit?: number, subject?: string):
 export function knownSubjects(ref: SemRef): Set<NodeRef> {
   const subjects = new Set<NodeRef>()
   for (const fact of ref.state.facts) {
-    subjects.add(canonicalizeSubject(fact.subject ?? 'user'))
+    subjects.add(canonicalizeSubject(fact.subject))
   }
   return subjects
 }

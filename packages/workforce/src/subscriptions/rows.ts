@@ -31,6 +31,7 @@ import {
   SUBSCRIPTIONS_PATTERN,
   SUBSCRIPTIONS_RESOURCE
 } from "./keys";
+import { collectionAt } from "../declared-collection";
 import { routineMakerSchema } from "../routines/listed-routine";
 import { listsTrustedListScreen } from "../service-flows/github/reviewers-document";
 import { ROSTER_FLOW } from "../workers/keys";
@@ -321,11 +322,7 @@ export const subscriptionResources = {
 } as const;
 
 function declared<T extends JsonObject>(ctx: BlockContext, name: string): ResourceCollectionRef<T> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[name];
-  if (ref === undefined) {
-    throw new Error(`The running block doesn't declare "${name}". Spread \`subscriptionResources\` into its resources.`);
-  }
-  return ref as unknown as ResourceCollectionRef<T>;
+  return collectionAt<T>(ctx, name, (accessor) => `The running block doesn't declare "${accessor}". Spread \`subscriptionResources\` into its resources.`);
 }
 
 /** The running user's subscriptions. */

@@ -32,6 +32,7 @@ import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { TaskCapExceededError } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
+import { collectionAt } from "../declared-collection";
 import { retryOnConflict } from "../projects/cas-retry";
 import { isResourceDeleted } from "../projects/store-errors";
 import { TASK_CHAIN_STATE_KEY } from "../workers/keys";
@@ -49,10 +50,10 @@ export const DEFAULT_TASK_CHAIN_LIMIT = 100;
 export const CHAIN_RESERVATION_LEASE_MS = 5 * 60_000;
 
 /** The accessor a flow declares the chain records under. */
-export const TASK_CHAINS_RESOURCE = "workforceTaskChains";
+const TASK_CHAINS_RESOURCE = "workforceTaskChains";
 
 /** Where a chain's top is: the board partition it was filed on, and its id. */
-export const chainTopSchema = z.object({ partition: z.string().min(1), taskId: z.string().min(1) }).strict();
+const chainTopSchema = z.object({ partition: z.string().min(1), taskId: z.string().min(1) }).strict();
 
 export type ChainTop = z.infer<typeof chainTopSchema>;
 
@@ -72,7 +73,7 @@ const chainEntrySchema = z.object({
 });
 
 /** One chain's record: every task filed under its top, by board and id. */
-export const chainRecordSchema = z.object({
+const chainRecordSchema = z.object({
   top: chainTopSchema,
   entries: z.record(chainEntrySchema).default({})
 });
@@ -140,14 +141,13 @@ export function chainEntryKey(partition: string, taskId: string): string {
 }
 
 function chainsOf(ctx: BlockContext): ResourceCollectionRef<ChainRecord> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[TASK_CHAINS_RESOURCE];
-  if (ref === undefined) {
-    throw new Error(
-      `The running flow doesn't declare the task chain records ("${TASK_CHAINS_RESOURCE}"), so a split task's pieces can't be counted. ` +
-        "Spread the filing factory's `resources` into the flow."
-    );
-  }
-  return ref as unknown as ResourceCollectionRef<ChainRecord>;
+  return collectionAt<ChainRecord>(
+    ctx,
+    TASK_CHAINS_RESOURCE,
+    (accessor) =>
+      `The running flow doesn't declare the task chain records ("${accessor}"), so a split task's pieces can't be counted. ` +
+      "Spread the filing factory's `resources` into the flow."
+  );
 }
 
 async function recordOf(ctx: BlockContext, top: ChainTop): Promise<ResourceRef<ChainRecord>> {

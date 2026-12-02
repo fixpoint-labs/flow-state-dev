@@ -547,74 +547,14 @@ export type RequestSSECallbacks = {
   onClose?: () => void;
 };
 
-/**
- * Per-entry projection result on the privileged debug surface — the same
- * shape `client.data` would have emitted (or a typed reason it didn't). See
- * `@flow-state-dev/engine` `debug-snapshot.ts` for the server-side producer.
- */
-export type DebugClientView =
-  | { ok: true; value: unknown }
-  | {
-      ok: false;
-      reason: "no_client_data" | "state_read_false" | "threw";
-      error?: string;
-    }
-  | null;
-
-/** Snapshot of a resource's `client.*` config the panel renders next to each entry. */
-export type DebugResourceClientConfig = {
-  hasClient: boolean;
-  data: boolean;
-  stateRead: boolean;
-  contentRead: boolean;
-  prefetchWindow: number | null;
-};
-
-/** One row in the debug resource tree. */
-export type DebugResourceEntry = {
-  definitionId: string;
-  aliases: string[];
-  primaryName: string;
-  scope: "session" | "user" | "org";
-  isCollection: boolean;
-  state?: Record<string, unknown> | null;
-  clientView?: DebugClientView;
-  hasContent?: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient?: boolean;
-  collectionPattern?: string;
-  itemCount?: number;
-  itemCountTruncated?: boolean;
-  storagePrefix?: string;
-  clientConfig: DebugResourceClientConfig;
-  /**
-   * Whether the store will accept a write to this resource's state or content.
-   * **Absent when nothing makes it unwritable, and absent means writable** —
-   * the framework's default. A server that predates this sends neither this
-   * nor `llmWritable`, so treat absence as "not reported" rather than as
-   * `false`.
-   *
-   * **`false` is narrower than "immutable".** It refuses state and content
-   * writes through this definition. A collection still permits `create` and
-   * `delete`, and another flow holding its own definition of a shared org or
-   * user resource can still write the same underlying cell.
-   */
-  writable?: boolean;
-  /**
-   * Whether a model is offered a write tool for the resource. A different
-   * question from `writable`, and **opt-in** — most mutable resources leave it
-   * unset — so it never stands in for it. Absent when undeclared.
-   */
-  llmWritable?: boolean;
-};
-
-export type DebugResourcesResponse = {
-  sessionId: string;
-  flowKind: string;
-  generatedAt: string;
-  resources: DebugResourceEntry[];
-};
+export type {
+  DebugClientView,
+  DebugCollectionResource,
+  DebugCollectionResourcesResponse,
+  DebugResourceClientConfig,
+  DebugResourceEntry,
+  DebugResourcesResponse
+} from "@flow-state-dev/contracts/types/debug-resources";
 
 /**
  * Response shape for the debug store-size endpoint. `storage` is `null` when
@@ -643,23 +583,6 @@ export type ListDebugSuspensionsOptions = {
   flowKind?: string;
   userId?: string;
   limit?: number;
-};
-
-/** One item in a paginated collection debug listing. */
-export type DebugCollectionResource = {
-  topic: string;
-  storageKey: string;
-  state: Record<string, unknown> | null;
-  clientView: DebugClientView;
-  hasContent: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient: boolean;
-};
-
-export type DebugCollectionResourcesResponse = {
-  items: DebugCollectionResource[];
-  nextCursor: string | null;
 };
 
 /** Query options for the debug items endpoint. */

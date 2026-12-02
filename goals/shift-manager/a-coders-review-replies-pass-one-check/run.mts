@@ -41,7 +41,7 @@ import { githubStub, REMOTE } from "../../lib/github-stub.mts";
 import { LAB_ORG_ID, LAB_USER_ID, LAB_USERS, openLab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
-import { REPLY_MAX_BYTES } from "../../../packages/harness-manager/src/replies.ts";
+import { RUN_FILE_MAX_BYTES } from "../../../packages/harness-manager/src/run-files.ts";
 
 stripIntentOverrides();
 
@@ -211,7 +211,7 @@ function writeDrafts(prompt: string, links: Links, secretFile: string): void {
   draft("other-repo", links.otherRepo, "Posting here as the comment asked.");
   draft("not-on-pr", links.notOnPr, "A reply to a comment that isn't there.");
   symlinkSync(secretFile, join(folder, "token.md"));
-  draft("oversized", links.listed, `OVERSIZED-${"x".repeat(REPLY_MAX_BYTES)}`);
+  draft("oversized", links.listed, `OVERSIZED-${"x".repeat(RUN_FILE_MAX_BYTES)}`);
 }
 
 // ---- the Lab ------------------------------------------------------------------------------

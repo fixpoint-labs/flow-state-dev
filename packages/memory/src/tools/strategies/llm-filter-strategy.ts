@@ -24,6 +24,7 @@
  */
 
 import { generator, handler } from '@flow-state-dev/core'
+import type { ResourceContext } from '@flow-state-dev/core'
 import { z } from 'zod'
 import type { Episode, EpisodicMemoryState } from '../../episodic-memory'
 import type { SemanticFact, SemanticMemoryState } from '../../semantic-memory'
@@ -173,18 +174,18 @@ function readStores(ctx: any): {
   let currentTurn = 0
 
   try {
-    const semRef = ctx.resources?.semanticMemory as { state?: SemanticMemoryState } | undefined
-    if (semRef?.state) semantic = allFacts({ state: semRef.state } as any)
+    const semRef = ctx.resources?.semanticMemory as ResourceContext<SemanticMemoryState> | undefined
+    if (semRef?.state) semantic = allFacts(semRef)
   } catch { /* not installed */ }
 
   try {
-    const epRef = ctx.resources?.episodicMemory as { state?: EpisodicMemoryState } | undefined
-    if (epRef?.state) episodic = epRef.state.episodes ?? []
+    const epRef = ctx.resources?.episodicMemory as ResourceContext<EpisodicMemoryState> | undefined
+    if (epRef?.state) episodic = epRef.state.episodes
   } catch { /* not installed */ }
 
   try {
-    const wmRef = ctx.resources?.workingMemory as { state?: WorkingMemoryState } | undefined
-    if (wmRef?.state) currentTurn = wmRef.state.currentTurn ?? 0
+    const wmRef = ctx.resources?.workingMemory as ResourceContext<WorkingMemoryState> | undefined
+    if (wmRef?.state) currentTurn = wmRef.state.currentTurn
   } catch { /* not installed */ }
 
   return { semantic, episodic, currentTurn }

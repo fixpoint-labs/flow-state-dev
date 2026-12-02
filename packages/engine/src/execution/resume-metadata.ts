@@ -11,7 +11,7 @@
  */
 
 /** Metadata keys stripped before a run starts. */
-export const RESUME_METADATA_KEYS = ["resumeContext", "resumeOf"] as const;
+const RESUME_METADATA_KEYS = ["resumeContext", "resumeOf"] as const;
 
 /** True when `metadata` carries any {@link RESUME_METADATA_KEYS} key. */
 export function hasResumeMetadata(metadata: Record<string, unknown> | undefined): boolean {

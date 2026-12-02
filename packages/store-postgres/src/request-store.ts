@@ -18,8 +18,8 @@
 
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
+import { sleep } from "@flow-state-dev/core/helpers";
 import {
-  abortableSleep,
   endsRequestStream,
   isBatchStillAuthorized,
   isTerminalRequestStatus,
@@ -41,7 +41,7 @@ import { type RequestStatus } from "@flow-state-dev/core/types";
 import type { Pool } from "pg";
 import type { QueryExecutor } from "./types";
 import { openListen, reconnectDelay, type ListenConnection } from "./listen";
-import { createPgRecordStore, nullSafeEqualsClause, type PgCompanionWrite } from "./pg-store";
+import { createPgRecordStore, nullSafeEqualsClause, parseJsonColumn, type PgCompanionWrite } from "./pg-store";
 
 const DEFAULT_LIVENESS_TIMEOUT_MS = 30_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
@@ -57,12 +57,6 @@ const RECONNECT_BACKOFF_MAX_MS = 1_600;
  */
 const MAX_ITEM_ID_LENGTH = 2600;
 
-/** `node-pg` and PGlite auto-parse JSONB; bypass paths may return strings. */
-function parseItemData(data: unknown): RuntimeItem {
-  if (typeof data === "string") return JSON.parse(data) as RuntimeItem;
-  return data as RuntimeItem;
-}
-
 // FIX-1619.
 /**
  * A request row's `request_items`, as one JSONB array in sequence order,
@@ -77,8 +71,8 @@ const ITEMS_COLUMN =
 
 /** The items {@link ITEMS_COLUMN} selected for a row. */
 function parseTableItems(value: unknown): RuntimeItem[] {
-  const list = typeof value === "string" ? JSON.parse(value) : value;
-  return Array.isArray(list) ? list.map(parseItemData) : [];
+  const list = parseJsonColumn(value);
+  return Array.isArray(list) ? list.map((item) => parseJsonColumn<RuntimeItem>(item)) : [];
 }
 
 /**
@@ -289,10 +283,7 @@ export function createPostgresRequestStore(
             "SELECT event_data FROM request_events WHERE request_id = $1 AND sequence_number > $2 ORDER BY sequence_number ASC",
             [requestId, fromSequence]
           );
-    return result.rows.map((row) => {
-      const data = row.event_data;
-      return (typeof data === "string" ? JSON.parse(data) : data) as RequestStreamEvent;
-    });
+    return result.rows.map((row) => parseJsonColumn<RequestStreamEvent>(row.event_data));
   }
 
   // FIX-839.
@@ -897,7 +888,7 @@ async function* subscribeViaListen(
         `Postgres LISTEN connection unrecoverable after ${RECONNECT_BUDGET} attempts`
       );
     }
-    await abortableSleep(
+    await sleep(
       reconnectDelay(attempt, RECONNECT_BACKOFF_MIN_MS, RECONNECT_BACKOFF_MAX_MS),
       options.signal
     );

@@ -179,7 +179,7 @@ const AI_ACTIONS: ReadonlyArray<AIAction> = [
 // Types
 // ---------------------------------------------------------------------------
 
-export type ArtifactDetail = {
+type ArtifactDetail = {
   id: string;
   title: string;
   content: string;

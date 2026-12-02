@@ -16,7 +16,9 @@
  * The report is the review's `report`, read by harness-manager's
  * `reviewDetail`; nothing here reads the answer's Markdown. An answer without
  * the report's headings shows whole as What changed. The checks the harness
- * ran (`review.checks`) are drawn first in the report's Checks.
+ * ran (`review.checks`) are drawn first in the report's Checks. The screens
+ * the run changed, before and after (`review.screenshots`), follow the
+ * report, every pair of them, changed ones first.
  *
  * A failed or not-done check, and each note, offers a next step: a check's
  * puts a request in the compose box, for Request changes; a note's asks the
@@ -31,6 +33,7 @@ import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx
 import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { CommitTimeline } from "./CommitTimeline";
 import { RunChanges, type RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
+import { RunScreenshots, type ReadScreenshot } from "@flow-state-dev/ui/components/run-screenshots.tsx";
 import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "@flow-state-dev/ui/components/run-report.tsx";
 
 /** How sure the judge is, in a word. */
@@ -169,19 +172,22 @@ export function CompactReport({ report, checks, answer }: { report: ReviewDetail
  * task's filer to follow up on a note. Either absent: no button.
  * `loadPatch` reads one changed file's diff, so a file in Files opens to it;
  * absent, the files list their lines and don't open. `filesOpen` starts the
- * Files list open (it was open while the run worked).
+ * Files list open (it was open while the run worked). `readImage` reads a
+ * screenshot's bytes where a plain `<img>` can't authenticate.
  */
 export function ReviewBody({
   review,
   onDraft,
   onFollowUp,
   loadPatch,
+  readImage,
   filesOpen = false,
 }: {
   review: ReviewDetail;
   onDraft?: (text: string) => void;
   onFollowUp?: (note: string) => void;
   loadPatch?: (path: string) => Promise<RunChangesPatch>;
+  readImage?: ReadScreenshot;
   filesOpen?: boolean;
 }) {
   const report = review.report ?? null;
@@ -211,6 +217,11 @@ export function ReviewBody({
           <ReportChecks lines={lines} {...(onRequestFix ? { onRequestFix } : {})} />
         </div>
       )}
+      {review.screenshots != null ? (
+        <Section label="Screenshots">
+          <RunScreenshots screenshots={review.screenshots} {...(readImage ? { readImage } : {})} />
+        </Section>
+      ) : null}
       {/* Files, then the commits and the original request, folded: one group, closer together than the sections above. */}
       <div className="flex flex-col gap-2 empty:hidden">
         {review.files != null || review.fileCount != null ? (

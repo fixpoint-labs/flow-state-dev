@@ -2,6 +2,7 @@ import type { CrawlProviderAdapter, CrawlResult } from "../types";
 import type { FetchResult } from "../../fetch/types";
 import { htmlToMarkdown } from "../../_internal/html-to-markdown";
 import { fetchValidated } from "../../_internal/fetch-validated";
+import { sleep } from "@flow-state-dev/core/helpers";
 
 interface QueueEntry {
   url: string;
@@ -37,7 +38,7 @@ export const builtinCrawlAdapter: CrawlProviderAdapter = {
       try {
         // Rate limit: 1 second between requests
         if (pages.length > 0) {
-          await delay(1000, options.signal);
+          await sleep(1000, options.signal, { onAbort: (reason) => reason });
         }
 
         // Validates the queued URL and every redirect hop. Links come from the
@@ -155,19 +156,4 @@ export function globMatch(path: string, pattern: string): boolean {
     .replace(/\?/g, "[^/]")
     .replace(/\{\{GLOBSTAR\}\}/g, ".*");
   return new RegExp(`^${regex}$`).test(path);
-}
-
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason);
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal!.reason);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }

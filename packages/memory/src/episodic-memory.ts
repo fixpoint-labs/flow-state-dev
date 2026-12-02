@@ -1,6 +1,7 @@
 import { defineResource } from '@flow-state-dev/core'
 import { z } from 'zod'
 import { flowIsolationEntry, type MemoryResourceOptions } from './resource-options'
+import { memoryCategorySchema } from './working-memory'
 
 /** Schema for a single episodic memory record. */
 export const episodeSchema = z.object({
@@ -15,7 +16,7 @@ export const episodeSchema = z.object({
   /** How significant this episode is. Range [0, 1]. */
   significance: z.number().min(0).max(1),
   /** Semantic category of this episode. */
-  category: z.enum(['identity', 'event', 'preference', 'task', 'relationship', 'profession', 'belief', 'attribute', 'pattern']),
+  category: memoryCategorySchema,
   // FIX-703.
   /**
    * Who or what this episode is about. `'user'` for the primary user, a

@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
 import { getPatternPrefix, isParameterizedPattern } from "@flow-state-dev/core/types";
 import type { BlockContext, JsonObject, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import type { HarnessAccess, HarnessResolver } from "@flow-state-dev/core/harness";
+import { harnessRunNamespace, type HarnessAccess, type HarnessResolver } from "@flow-state-dev/core/harness";
 import {
   collectionIdFor,
   createHostPlace,
@@ -28,7 +28,6 @@ import {
 import { z } from "zod";
 import {
   claudeCodeAgent,
-  runNamespace,
   type ClaudeCodeAgentOptions,
 } from "./agent";
 import { claudeCodeAgentHandleSchema } from "./types";
@@ -89,8 +88,8 @@ export interface ClaudeCodeWorkspaceCapabilityOptions
  * Module-level because hydrate and flush are separate blocks in one chain and
  * have nowhere else to meet, and a projection is not serialisable state.
  *
- * **Keyed by an id in SEQUENCER state, not by `runNamespace`.** That was the
- * first shape and it does not work: `runNamespace` identifies one block
+ * **Keyed by an id in SEQUENCER state, not by `harnessRunNamespace`.** That was the
+ * first shape and it does not work: `harnessRunNamespace` identifies one block
  * INVOCATION — its `blockPath` comes from the block tree — so hydrate, the
  * agent, and flush each compute a different key and none of them finds what
  * the previous one left. The chain's own state is the thing all three steps
@@ -258,7 +257,7 @@ export function createClaudeCodeWorkspaceCapability(
         place: createHostPlace(root),
         mounts: discoverMounts(ctx, collections, exclude),
       });
-      const workspaceId = `${runNamespace(ctx)}#${nextWorkspaceId++}`;
+      const workspaceId = `${harnessRunNamespace(ctx)}#${nextWorkspaceId++}`;
       await ctx.sequencer!.patchState({
         workspaceId,
         root,

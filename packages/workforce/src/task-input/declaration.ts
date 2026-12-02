@@ -13,7 +13,7 @@
  * - **`serverOwned`** names fields only the server writes. A filer's value is
  *   dropped and the flow's `fill` writes it. A name may lie outside the
  *   schema: such a name is only dropped.
- * - **The hooks** (`refuse`, `fill`, `check`, `stored`) are the flow's; the
+ * - **The hooks** (`refuse`, `fill`, `check`) are the flow's; the
  *   board calls them and reads no field they name.
  * - **The filer's view** ({@link TaskInputSchema.filerSchema}) is the
  *   schema as JSON Schema draft-07, fully inlined, less the server-owned
@@ -80,12 +80,6 @@ export interface TaskInputSchemaOptions<T extends TaskInputRecord> {
    */
   readonly check?: (input: T, context: TaskInputCheckContext) => T | Promise<T>;
   /**
-   * Read a stored row in a shape the flow no longer files: its old shape
-   * mapped to the current one. Runs only on stored rows: at claim,
-   * and when an edit reads the values it keeps. A write never goes through it.
-   */
-  readonly stored?: (raw: TaskInputRecord) => TaskInputRecord;
-  /**
    * `"required"`: a task for the flow filed with no project to work in is
    * refused `no_project`. Omitted, `"optional"`.
    */
@@ -103,7 +97,6 @@ export interface TaskInputSchema<T extends TaskInputRecord = TaskInputRecord> {
   readonly fill: TaskInputSchemaOptions<T>["fill"];
   readonly refuse: TaskInputSchemaOptions<T>["refuse"];
   readonly check: TaskInputSchemaOptions<T>["check"];
-  readonly stored: TaskInputSchemaOptions<T>["stored"];
   readonly project: "required" | "optional";
   /** What a filer may write, as JSON Schema draft-07, fully inlined: the schema less its server-owned fields. */
   readonly filerSchema: Readonly<Record<string, unknown>>;
@@ -151,7 +144,6 @@ export function taskInputSchema<T extends TaskInputRecord>(
     fill: options.fill,
     refuse: options.refuse,
     check: options.check,
-    stored: options.stored,
     project,
     filerSchema: Object.freeze(withoutFields(full, serverOwned)),
     fingerprint: declarationFingerprint(JSON.stringify({ schema: full, serverOwned: [...serverOwned].sort(), project })),

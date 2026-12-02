@@ -18,14 +18,14 @@
  * Beside the rounds: whether a run session's history is read yet (`historyRead`),
  * and the call a run is in now (`inFlightOf`).
  */
-import type { OutputItem } from "@flow-state-dev/core/items";
+import type { MessageItem, OutputItem } from "@flow-state-dev/core/items";
 import { latestReviewStop, reviewRounds, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { conversationLines, type RendererRegistry } from "@flow-state-dev/react";
 import { toolInFlight } from "@flow-state-dev/ui/components/working-status.ts";
 import { plainLine, waitsFor } from "./task";
 
-const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";
-const textOf = (item: OutputItem) => ((item as { content?: Array<{ text?: unknown }> }).content ?? []).map((part) => (typeof part.text === "string" ? part.text : "")).join("");
+const isReply = (item: OutputItem): item is MessageItem => item.type === "message" && item.role === "assistant";
+const textOf = (item: MessageItem) => item.content.map((part) => ("text" in part ? part.text : "")).join("");
 
 /**
  * Whether a message is the stored answer, plain: equal, or, when both are long enough for a window to

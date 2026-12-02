@@ -2410,9 +2410,6 @@ export function taskToolsForTurn(
 // The task tools as flow actions
 // ---------------------------------------------------------------------------
 
-// The board qualifier lives in a leaf module, so `./inbox` names a board's actions without this runtime.
-export { taskToolSuffix };
-
 /**
  * What {@link taskToolActions} reads off a board handle. Structural, so this
  * module does not import the task-board barrel.

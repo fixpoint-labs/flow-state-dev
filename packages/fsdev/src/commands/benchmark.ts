@@ -179,7 +179,7 @@ export async function loadBenchmarkDefinition(file: string): Promise<BenchmarkDe
  * `--output` or stdout. Returns the report so callers can branch on
  * `budgetExceeded`. Warnings are written to stderr.
  */
-export async function executeBenchmarkCommand(
+async function executeBenchmarkCommand(
   file: string,
   options: BenchmarkCommandOptions,
 ): Promise<BenchmarkReport> {

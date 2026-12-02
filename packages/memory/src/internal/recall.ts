@@ -102,7 +102,7 @@ export function buildRecall(
             content: entry.content,
             source: 'working',
             relevance,
-            category: entry.category ?? 'identity',
+            category: entry.category,
             id: entry.id,
           })
         }

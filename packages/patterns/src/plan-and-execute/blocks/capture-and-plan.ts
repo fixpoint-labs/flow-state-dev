@@ -7,10 +7,8 @@
  */
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import type { TaskCapOptions } from "@flow-state-dev/orchestration/tasks";
-import {
-  createPlanningEntry,
-  type TaskContextSupply,
-} from "../../shared/planning-entry";
+import type { TaskContextSupply } from "@flow-state-dev/orchestration/task-board";
+import { createPlanningEntry } from "../../shared/planning-entry";
 import {
   planAndExecuteInputSchema,
   planAndExecuteStateSchema,

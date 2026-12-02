@@ -235,26 +235,6 @@ function stripPrefix(storageKey: string, pattern: string): string {
   return storageKey.startsWith(prefix) ? storageKey.slice(prefix.length) : storageKey;
 }
 
-/**
- * Compute a `ScheduleIndexEntry` from a freshly persisted schedule state.
- * Returns `null` and logs a warning if the cron expression fails to
- * parse — the write succeeds (the resource is durable), but no index
- * row is mirrored, so a broken row never fires.
- */
-/**
- * Whether the row's stored organization is the one the writing execution was
- * admitted under.
- *
- * The hook observes a write rather than transforming it, so the binding is
- * enforced by refusing to index a row that disagrees — an unindexed schedule
- * never fires. That is the same outcome as rejecting the write for FIRING
- * only: the durable row is still overwritten by the disagreeing execution,
- * because a post-write observer has nothing left to reject.
- *
- * The check is a bare equality, and a legacy row with no organization at all
- * falls out of it rather than being named: `undefined` is never an execution's
- * org, so such a row is refused by construction and needs no clause of its own.
- */
 // BR-19.
 /**
  * The organization to index this row under, or `null` to refuse it.
@@ -297,6 +277,12 @@ function indexOrgFor(
   return null;
 }
 
+/**
+ * Compute a `ScheduleIndexEntry` from a freshly persisted schedule state.
+ * Returns `null` and logs a warning if the cron expression fails to
+ * parse — the write succeeds (the resource is durable), but no index
+ * row is mirrored, so a broken row never fires.
+ */
 function rowFromState(
   cell: string,
   userId: string,

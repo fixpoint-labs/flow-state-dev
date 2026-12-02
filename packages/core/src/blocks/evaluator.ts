@@ -54,6 +54,7 @@ import type {
 } from "../capability/types";
 import { parseModelString } from "../models/providerDetection";
 import { runEvaluation } from "../models/evaluate";
+import { isPlainObject } from "../helpers/deep-equal";
 import { buildBlock } from "./internal/build-block";
 import { resolveCapabilities } from "./internal/resolve-capabilities";
 
@@ -194,12 +195,6 @@ function checkQuestions(blockName: string, questions: unknown): asserts question
         refuse(blockName, `question "${id}" must be built with choice(), score() or boolean().`);
     }
   }
-}
-
-function isPlainObject(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
 }
 
 /** Refuse a state the model cannot read: anything but a string, an array or a plain object. */

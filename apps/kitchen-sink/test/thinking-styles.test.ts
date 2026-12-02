@@ -231,7 +231,7 @@ describe("a message carrying the words that used to steer it", () => {
 
   it("is answered directly, with no classifier call to pay for", async () => {
     const result = await testBlock(resolveThinkingStyle, {
-      input: runInput(steering),
+      input: inputSchema.parse(runInput(steering)),
       flow: testFlow,
       // Nothing on this path may reach a model. A reintroduced classifier is
       // an unmocked generator, and this policy fails the run when one calls.

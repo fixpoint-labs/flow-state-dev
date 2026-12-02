@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { OBSERVED_PULL_REQUESTS, writePullRequests, type PullRequestCollection } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { ALICE, CONVERSATIONS, claimHost, cleanUpHosts } from "./claim-host";
-import { REPLY_MAX_BYTES, type ReviewReplyPoster } from "../src/replies";
+import { type ReviewReplyPoster } from "../src/replies";
+import { RUN_FILE_MAX_BYTES } from "../src/run-files";
 
 afterAll(cleanUpHosts);
 
@@ -80,7 +81,7 @@ describe("a run's replies when its turn ends", () => {
             const secret = join(dir, "..", "..", "..", "..", "hosts.yml");
             writeFileSync(secret, `${LINK}\ngho_SECRET\n`);
             symlinkSync(secret, join(dir, "token.md"));
-            writeFileSync(join(dir, "big.md"), `${LINK}\n${"x".repeat(REPLY_MAX_BYTES)}`);
+            writeFileSync(join(dir, "big.md"), `${LINK}\n${"x".repeat(RUN_FILE_MAX_BYTES)}`);
             writeFileSync(join(dir, "ok.md"), `${LINK}\nFine.\n`);
           },
         },

@@ -19,10 +19,8 @@ import type { BlockContext, InitialSkill } from "@flow-state-dev/core/types";
 import { readActiveSkills } from "./active-skill-state";
 import { resolveSkillsCollection } from "./partition";
 import { renderActiveSkillBody } from "./render-skill-body";
-import {
-  buildRunSkillDescription,
-  listEnabledSkills,
-} from "./run-skill-tool";
+import { buildRunSkillDescription } from "./run-skill-tool";
+import { listEnabledSkills } from "./internal/list-enabled-skills";
 import { ensureSeeded } from "./seeding";
 
 export interface SkillsContextOptions {

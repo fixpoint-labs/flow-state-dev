@@ -43,7 +43,7 @@ import {
 } from "@flow-state-dev/tools/mcp";
 import { isMcpServerName } from "./mcp-server-name";
 import { MCP_CREDENTIALS_RESOURCE, type McpCredential } from "./mcp-credentials";
-import { collectionAt, type MissingCollection } from "./project-address";
+import { collectionAt, type MissingCollection } from "../declared-collection";
 import { runProjectOf, type RunProject } from "./run-project";
 
 /** One MCP server a host offers: its HTTP address, and the variable that seeds the operator's key. */

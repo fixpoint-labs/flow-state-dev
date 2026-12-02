@@ -24,6 +24,7 @@ import {
   type WebhookServiceRoute
 } from "@flow-state-dev/core/types";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { errorText } from "@flow-state-dev/contracts/helpers";
 import { routeServiceEvent } from "../../durability/owner-runs";
 import type { InboundRequestEnvelope, InboundTransportHost, ResolvedPrincipal } from "../types";
 import { PrincipalResolutionError } from "../errors";
@@ -92,7 +93,7 @@ export async function handleWebhook(
     } catch (err) {
       host.logger?.warn?.("webhook `eventType` extractor threw — treating as null", {
         provider,
-        error: errorMessage(err)
+        error: errorText(err)
       });
     }
   }
@@ -103,7 +104,7 @@ export async function handleWebhook(
     } catch (err) {
       host.logger?.warn?.("webhook `deliveryId` extractor threw — omitting", {
         provider,
-        error: errorMessage(err)
+        error: errorText(err)
       });
     }
   }
@@ -127,7 +128,7 @@ export async function handleWebhook(
       host.logger?.warn?.("webhook `acknowledge` threw — skipping handshake", {
         provider,
         eventType,
-        error: errorMessage(err)
+        error: errorText(err)
       });
       ack = null;
     }
@@ -158,7 +159,7 @@ export async function handleWebhook(
     input = await binding.input(event);
     boundSessionId = binding.sessionId ? await binding.sessionId(event) : undefined;
   } catch (err) {
-    return jsonResponse(500, { error: "route_failed", message: errorMessage(err) });
+    return jsonResponse(500, { error: "route_failed", message: errorText(err) });
   }
 
   const metadata = {
@@ -208,7 +209,7 @@ export async function handleWebhook(
   try {
     await host.validateDispatch(envelope);
   } catch (err) {
-    return jsonResponse(403, { error: "dispatch_rejected", message: errorMessage(err) });
+    return jsonResponse(403, { error: "dispatch_rejected", message: errorText(err) });
   }
 
   try {
@@ -232,7 +233,7 @@ export async function handleWebhook(
       provider,
       eventType,
       sessionId,
-      error: errorMessage(err)
+      error: errorText(err)
     });
     return jsonResponse(503, { error: "session_unavailable" });
   }
@@ -247,7 +248,7 @@ export async function handleWebhook(
     // `dispatch` could not become a 503 the provider would retry.
     const refused = concurrencyRefusalResponse(err, "webhook");
     if (refused !== undefined) return refused;
-    return jsonResponse(503, { error: "flow_unregistered", message: errorMessage(err) });
+    return jsonResponse(503, { error: "flow_unregistered", message: errorText(err) });
   }
 
   // Wait for durable request recording (when the runner surfaces it) before
@@ -268,7 +269,7 @@ export async function handleWebhook(
       host.logger?.error?.("webhook dispatch was not durably recorded", {
         provider,
         eventType,
-        error: errorMessage(err)
+        error: errorText(err)
       });
       return jsonResponse(503, { error: "dispatch_not_durable" });
     }
@@ -306,7 +307,7 @@ async function handleServiceRoute(
   try {
     events = route.normalize(event, { received: Date.now() });
   } catch (err) {
-    host.logger?.warn?.("webhook service `normalize` threw — refusing the delivery", { provider, eventType, error: errorMessage(err) });
+    host.logger?.warn?.("webhook service `normalize` threw — refusing the delivery", { provider, eventType, error: errorText(err) });
     return jsonResponse(400, { error: "invalid_payload" });
   }
   if (events.length === 0) return jsonResponse(202, { status: "ignored", provider, eventType });
@@ -337,7 +338,7 @@ async function handleServiceRoute(
     // The event came through the webhook door: the routing and every run it fires carry that origin.
     const routed = await routeServiceEvent(host, { flowKind, entry: route.entry, input, principal: service }, { origin: "webhook" });
     if (routed.error !== undefined) {
-      host.logger?.error?.("webhook service routing failed", { provider, eventType, error: errorMessage(routed.error) });
+      host.logger?.error?.("webhook service routing failed", { provider, eventType, error: errorText(routed.error) });
       return jsonResponse(500, { error: "route_failed" });
     }
     // Stopped before it finished (a shutdown): nothing says who should hear it, so it is retried, never acked.
@@ -381,12 +382,8 @@ function matchBinding(
     logger?.warn?.("webhook `when` predicate threw — treating as non-match", {
       provider: event.provider,
       eventType: event.eventType,
-      error: errorMessage(err)
+      error: errorText(err)
     });
   }
   return null;
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

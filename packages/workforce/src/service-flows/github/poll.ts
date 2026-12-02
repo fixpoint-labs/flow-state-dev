@@ -54,14 +54,11 @@
  */
 import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
 import type { SubscriptionPollCursor, SubscriptionPollResult } from "../../subscriptions/subscribe";
-import { githubHeadedOn, normalizeGitHubEvent, type GitHubNormalizeOptions } from "./normalize";
-
-type Json = Record<string, unknown>;
+import { githubHeadedOn, normalizeGitHubEvent, obj, type GitHubNormalizeOptions, type Json } from "./normalize";
 
 /** One GET as the running user: the response, or `undefined` when there is no token. */
 export type GitHubCall = (ctx: BlockContext, path: string, etag?: string) => Promise<Response | undefined>;
 
-const obj = (value: unknown): Json | undefined => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : undefined);
 const list = (value: unknown): Json[] => (Array.isArray(value) ? value.flatMap((v) => (obj(v) === undefined ? [] : [v as Json])) : []);
 const ms = (value: unknown): number | undefined => (typeof value === "string" ? Date.parse(value) : undefined);
 

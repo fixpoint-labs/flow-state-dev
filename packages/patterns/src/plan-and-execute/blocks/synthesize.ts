@@ -43,6 +43,23 @@ export function normalizeOutputStatus(t: Task): string {
   return t.status;
 }
 
+/** The legacy plan output shape `buildPlanOutput` returns and the default synthesizer reads. */
+export const planOutputSchema = z.object({
+  goal: z.string(),
+  status: z.enum(["completed", "failed"]),
+  tasks: z.array(
+    z.object({
+      id: z.string(),
+      goal: z.string(),
+      status: z.string(),
+      result: z.unknown().optional(),
+      error: z.string().optional(),
+    }),
+  ),
+  completedSteps: z.number(),
+  totalSteps: z.number(),
+});
+
 /**
  * Build the legacy `{ goal, status, tasks, completedSteps, totalSteps }`
  * output shape from the request-scoped collection. Wired both as a
@@ -56,21 +73,7 @@ export function createBuildPlanOutput(options: { name: string }) {
   return handler({
     name: `${name}-build-output`,
     inputSchema: z.unknown(),
-    outputSchema: z.object({
-      goal: z.string(),
-      status: z.enum(["completed", "failed"]),
-      tasks: z.array(
-        z.object({
-          id: z.string(),
-          goal: z.string(),
-          status: z.string(),
-          result: z.unknown().optional(),
-          error: z.string().optional(),
-        }),
-      ),
-      completedSteps: z.number(),
-      totalSteps: z.number(),
-    }),
+    outputSchema: planOutputSchema,
     sequencerStateSchema: planAndExecuteStateSchema,
     execute: async (_input, ctx) => {
       const collection = await getOrCreateTaskCollection({
@@ -137,7 +140,6 @@ export interface CreateSynthesizeOptions {
  */
 export function createSynthesize(options: CreateSynthesizeOptions) {
   const { name, synthesizer } = options;
-  const collectionId = name;
   const buildPlanOutput = createBuildPlanOutput({ name });
 
   if (synthesizer === false) return buildPlanOutput;

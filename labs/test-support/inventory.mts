@@ -141,7 +141,9 @@ type Kind = "config" | "flow" | "ui" | "outside" | "other";
 
 const OUTSIDE = [/^README\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.config\.ts$/, /^index\.html$/, /^test\//,
   // Tooling ER-1 doesn't name, counted outside with it: no logic.
-  /^components\.json$/, /^vitest(\.[a-z]+)?\.config\.ts$/, /^cli\/index\.ts$/];
+  /^components\.json$/, /^vitest(\.[a-z]+)?\.config\.ts$/, /^cli\/index\.ts$/,
+  // The screenshot command a coding run's review runs (`FSD_SCREENSHOTS_DIR`): it boots the app and photographs it.
+  /^screenshots\.mts$/];
 
 function kindOf(rel: string, app: AppInventory): Kind {
   if (OUTSIDE.some((r) => r.test(rel))) return "outside";

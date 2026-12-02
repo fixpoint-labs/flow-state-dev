@@ -18,6 +18,11 @@ its amendment on the no-pick filing; and the epic's modes amendment, [#5612](htt
 > task carrying the marker is refused at claim by name; a write that sends it is still refused.
 > Merging FIX-3066 is the owner's decision to abandon those tasks.
 
+> **Amendment, 2026-12-02: to what shipped.** The plan mark is `Harness.access === "read-only"`
+> (FIX-2900's `HarnessAccess`). The postcheck shipped slim on [#6025](https://github.com/fixpoint-labs/flow-state-dev/pull/6025), per the owner's
+> [architect review](https://github.com/fixpoint-labs/flow-state-dev/pull/6025#issuecomment-7332736460), and the vendor's read-only limit is the boundary ([the decision](#slim-postcheck)).
+> The goal check on [#6077](https://github.com/fixpoint-labs/flow-state-dev/pull/6077) skips the `server-assignee` control.
+
 ## The tree
 
 ```mermaid
@@ -84,6 +89,18 @@ is checked at claim only, as the epic allows, and this card goes.
 
 It comes down to who hears it: claim-only turns a refusal into a failed task later.
 
+<a name="slim-postcheck"></a>
+## Amendment, 2026-12-02 · The vendor's read-only limit is the boundary; the postcheck is slim
+
+The owner's [architect review](https://github.com/fixpoint-labs/flow-state-dev/pull/6025#issuecomment-7332736460) on [#6025](https://github.com/fixpoint-labs/flow-state-dev/pull/6025).
+
+| | |
+|---|---|
+| **Instead of** | A postcheck that also digests the common git dir's settings and hooks, inventories ignored files against a baseline, guards a harness that is no longer read-only mid-run, and checks talk turns for writes |
+| **Because** | Claude Code's plan harness is `access: "read-only"`, which holds it to `Read`, `Grep` and `Glob`, with no shell and no write tools. Reading the shared `config`, `hooks/` and `info/` broke "never reads the common git dir" and invited false positives from other tasks. The claim already refuses `plan: true` on a harness that isn't read-only, at every attempt |
+| **Scope** | After each plan-harness turn, errored ones included, the run's own worktree files against the recorded cut (committed, uncommitted and untracked), then HEAD, the run's own branch and the index. Nothing else: no common-git-dir or settings digest, no ignored-file inventory, no baseline, no read-only guard mid-run, no check on talk turns |
+| **Costs** | A write that changes none of those (an ignored file, the shared config, a bare branch elsewhere) is beyond the check; the vendor limit is what stops it. FIX-3050 tracks a structural alternative |
+
 <a name="follow-up-chain"></a>
 ## Amendment, 2026-11-29 · A follow-up runs on its chain's frozen settings
 
@@ -127,8 +144,8 @@ The owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull
   issue that introduces the choice" and hand the id down "only when the source matches" go too.
 - **A row written before this change** reads as today until its first claim (BP-030); see
   [D2](#d2) for its session.
-- **Plan, until FIX-2599.** A harness with the read-only mark is a plan run whatever `plan`
-  says; `plan: true` on one without it fails the claim by name. `plan` never loosens the id.
+- **Plan, until FIX-2599.** A harness whose `access` is `"read-only"` is a plan run whatever
+  `plan` says; `plan: true` on any other fails the claim by name. `plan` never loosens the id.
 - **The model is checked once, at the first claim:** `models()` must answer `status: "models"`
   and list the whole selection, Cursor's params included. Otherwise the run uses the harness
   default, and the refusal is written on the run row and shown on the coding board row.
@@ -204,12 +221,13 @@ The owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull
   (registered set, `requires`, lock). After the first claim the mode is frozen.
 - **Fixed boards stay.** Their rows keep `harnessTaskInputSchema` at the top of `input` and don't
   run the coder flow; folding them into `codingTaskInput` would change rows this epic doesn't own.
-- **Read-only is a mark on the `Harness` value,** set by Claude Code's plan harness, never an id
-  string. FIX-2599 maps its plan setting onto the same check.
-- **The postcheck sees only its own run,** deterministically: it snapshots the run's own
-  worktree status and the refs at the start, and after the run fails it if that worktree is
-  dirty or a ref the run's worktree created or moved appears. It never reads the common git dir,
-  so a concurrent task's branch, a `fetch` or a `gc` never fails it.
+- **The plan mark is `Harness.access === "read-only"`,** FIX-2900's `HarnessAccess`, not a
+  separate read-only flag. Claude Code's plan harness sets it; it is never an id string. FIX-2599
+  maps its plan setting onto the same check.
+- **The postcheck sees only its own run,** deterministically: after each plan-harness turn it
+  compares the run's own worktree files with the recorded cut, then checks HEAD, the run's own
+  branch and the index, and fails the attempt naming which moved. It never reads the common git
+  dir, so a concurrent task's branch, a `fetch` or a `gc` never fails it ([slim](#slim-postcheck)).
 - **Merge order: FIX-2894 and FIX-2877 ([#5606](https://github.com/fixpoint-labs/flow-state-dev/pull/5606)) first.** FIX-2877 registers the modes
   this issue validates against (`modes`, `defaultMode`, `ModeSpec` and its `requires`). Shift Manager's `coder.mts` imports
   `harnessFeatureOf`, which this issue removes without editing that file, and FIX-2877's
@@ -245,7 +263,7 @@ Two items moved here from FIX-2877. Each is a must-do of its own.
 
 **Filled once per call, and safe to replay (BP-030).** A call's filled settings are decided once and recorded with the call, so a replay stores the settings the first attempt filled. A call recorded before the change is read as it was stored. Its unmarked settings count as absent, as *Decided, not asked* says.
 
-**The check that proves it.** A model that names a non-default coder, or reads text naming one, still runs on the filled default harness. That is the **No-pick** signal. Its `server-assignee` control is redefined: the control adds back a server rewrite of the no-pick filing's worker, so the filing no longer lands on the worker the model named, and No-pick fails. FIX-2883's closure also checks No-pick with a control of its own, the filler skipped: the filing then runs on the worker's own harness, and No-pick fails.
+**The check that proves it.** A model that names a non-default coder, or reads text naming one, still runs on the filled default harness. That is the **No-pick** signal. Its `server-assignee` control is skipped ([#6077](https://github.com/fixpoint-labs/flow-state-dev/pull/6077)): the shipped code never rewrites a no-pick worker, so there is no rewrite to add back. `no-lock` covers No-pick's lock half, and the straight run grades the landing. FIX-2883's closure also checks No-pick with a control of its own, the filler skipped: the filing then runs on the worker's own harness, and No-pick fails.
 
 ### The mode a task runs
 
@@ -278,6 +296,7 @@ Two items moved here from FIX-2877. Each is a must-do of its own.
 | A filer's `doneWhen` or `workspace` on the task | It would widen what a run may do (BP-031) |
 | Reading a stored `harnessFeature` task as the mode its old phase maps to (this spec as amended on 2026-11-23) | Overturned by FIX-3066: the owner abandons those tasks, as FIX-2946's D2 did, rather than keep a dual read for them (BP-043). A stored task is refused at claim by name |
 | Checking plan mode by the id `claude-code-plan` | Puts one vendor's id string in harness-manager |
+| A postcheck over the common git dir's settings, ignored files and a baseline | [The slim postcheck](#slim-postcheck): the vendor limit is the boundary |
 
 ## Notes from review
 
@@ -353,3 +372,7 @@ facts:* four `byHarness` routes and the `harness` action, by `grep` on `coder-fl
 - **Amendment: lock on hire** (2026-11-30, the owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a coder hired on a
   harness is locked to it, so a task that would run elsewhere is refused by name; FIX-2879's
   *Code with* pick restores "runs on <harness>" for these coders ([the amendment](#hire-lock)).
+- **Amendment: to what shipped** (2026-12-02) — the plan mark restated as `Harness.access`
+  (FIX-2900); the postcheck slim per the owner's [architect review](https://github.com/fixpoint-labs/flow-state-dev/pull/6025#issuecomment-7332736460) on [#6025](https://github.com/fixpoint-labs/flow-state-dev/pull/6025)
+  ([the amendment](#slim-postcheck)); the goal's scope on [#6077](https://github.com/fixpoint-labs/flow-state-dev/pull/6077): Freeze graded on the door talk
+  and retries, `server-assignee` skipped.

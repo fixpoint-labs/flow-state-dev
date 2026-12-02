@@ -22,7 +22,6 @@ import { workerMessagesResources } from "../messages/message-log";
 import { PROJECT_STATE_KEY, SET_WORK_PROJECT_ACTION } from "../workers/keys";
 import { defineMcpCredentialsCollection } from "../projects/mcp-credentials";
 import { conversationLedgerAt, conversationLedgerResources } from "../conversation-board/ledger";
-import { reportOwedKey } from "../conversation-board/report-owed";
 import { ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY } from "./keys";
 import { defineErrorHistoryCollection, ERROR_HISTORY_RESOURCE, historyRecords, historyRequestSchema } from "./history-view";
 import { redact, secretsFromEnv } from "./redact";
@@ -35,6 +34,7 @@ import {
   occurrenceSchema,
   readHistory,
   readReport,
+  reportDraftSchema,
   reportsOf,
   sourceInWords,
   statusInWords,
@@ -221,6 +221,9 @@ async function secretsFor(ctx: BlockContext, reporter: ErrorReporter): Promise<s
 function reportUpdater(reporter: ErrorReporter) {
   return (...[reports, id, change]: Parameters<typeof updateStoredReport>) => updateStoredReport(reports, id, change, { log: (m) => reporter.log(m) });
 }
+
+/** An approved draft, with the operator's answer: what `approve` takes and passes on to the filing prompt. */
+const approvedDraftSchema = z.object({ title: z.string(), body: z.string(), instructions: z.string().optional() }).passthrough();
 
 /** A line the reporter writes in its conversation: the words anyone may read, and the operator's own. */
 const lineInputSchema = z.object({ text: z.string(), forOperator: z.string().optional() });
@@ -483,7 +486,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
   /** The preview: an ordinary form in Inbox. Skipped for an error kind the Lab files without asking. */
   const preview = handler({
     name: "error-reporter-preview",
-    inputSchema: z.object({ title: z.string(), body: z.string(), questions: z.array(z.string()) }),
+    inputSchema: reportDraftSchema,
     resources: { ...errorReportsResources },
     execute: async (draft, ctx): Promise<PreviewAnswer & { title: string; body: string }> => {
       const id = reportIdOf(ctx);
@@ -541,7 +544,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
    */
   const approve = handler({
     name: "error-reporter-approve",
-    inputSchema: z.object({ title: z.string(), body: z.string(), instructions: z.string().optional() }).passthrough(),
+    inputSchema: approvedDraftSchema,
     resources: { ...errorReportsResources },
     execute: async (draft, ctx) => {
       const id = reportIdOf(ctx);
@@ -564,7 +567,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
   /** The prompt that files it, with the operator's answer folded in; a storm's list as it is now. */
   const filePrompt = handler({
     name: "error-reporter-file-prompt",
-    inputSchema: z.object({ title: z.string(), body: z.string(), instructions: z.string().optional() }).passthrough(),
+    inputSchema: approvedDraftSchema,
     resources: { ...errorReportsResources },
     execute: async (input, ctx) => {
       const tracker = reporter.tracker;
@@ -889,11 +892,6 @@ export function defineErrorReporterIntakeFlow(options: ErrorReporterIntakeFlowOp
         secrets: await secretsFor(ctx, reporter),
         log: (m) => reporter.log(m)
       });
-      // Taken: the board's owed mark is cleared here, once the report holds it, never on the send alone.
-      if (occurrence.kind === "task" && occurrence.session !== undefined) {
-        const ledger = await conversationLedgerAt(ctx, occurrence.session);
-        await ledger?.patchMetadata(occurrence.taskId, { [reportOwedKey(occurrence.attempt)]: null });
-      }
       reporter.follow(decision);
       return decision;
     }

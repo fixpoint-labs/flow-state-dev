@@ -67,6 +67,7 @@ import type {
 } from "../capability/types";
 
 import { resolveActivePresets, flattenCapabilities, getBaseCapability } from "../capability/merge";
+import type { MaybePromise } from "../schema/common";
 import { buildBlock } from "./internal/build-block";
 import {
   describeFlowConfigMismatch,
@@ -77,6 +78,7 @@ import { sanitizeToolName, computeToolAliases, assertUniqueToolNames } from "../
 import { resolveCapabilities, capabilityMatchesAgent } from "./internal/resolve-capabilities";
 import {
   objectFormHasNestedFunction,
+  type ContextObject,
 } from "./context-aggregator";
 import {
   definePromptFile,
@@ -101,6 +103,7 @@ import {
   buildSystemPrefix,
   asUserMessage,
   type PromptFileConfigMeta,
+  type PromptSlot,
 } from "./internal/message-assembly";
 import { buildToolExecutor } from "./internal/tool-executor";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
@@ -256,30 +259,10 @@ function withHistoryQuery(ctx: BlockContext, query: ItemQuery): BlockContext {
   return narrowed;
 }
 
-type MaybePromise<TValue> = TValue | Promise<TValue>;
-
 type ResolvableString<TInput, TCtx = BlockContext> =
   string | ((input: TInput, ctx: TCtx) => MaybePromise<string>);
 
-/** Single prompt entry: a static string, a resolver function, or null/undefined (filtered out). */
-type PromptSlotEntry<TInput, TCtx = BlockContext> =
-  | string
-  | null
-  | undefined
-  | ((input: TInput, ctx: TCtx) => MaybePromise<string | null | undefined>);
-
-/**
- * Prompt slot — accepts a single entry or an array. Array entries are resolved
- * individually (functions called with input+ctx), nulls filtered, then joined
- * with newlines. This lets patterns compose prompts declaratively:
- *
- * ```ts
- * prompt: [instructions, basePrompt]
- * ```
- */
-export type PromptSlot<TInput = unknown, TCtx = BlockContext> =
-  | PromptSlotEntry<TInput, TCtx>
-  | PromptSlotEntry<TInput, TCtx>[];
+export type { PromptSlot } from "./internal/message-assembly";
 export type ResolvableModel<TInput, TCtx = BlockContext> =
   | string
   | string[]
@@ -300,49 +283,7 @@ export type GeneratorSlotReference<TInput = unknown, TCtx = BlockContext> = (
   ctx: TCtx
 ) => unknown | Promise<unknown>;
 
-/**
- * Object-form context: keys become XML tag names. Values may be strings,
- * nested `ContextObject`s (recursive), functions resolved at render time,
- * heterogeneous arrays of those (strings, functions, nested objects mixed),
- * or `null`/`undefined` placeholders that reserve insertion order but emit
- * nothing if no contributor fills them.
- *
- * Authored keys may be `camelCase`, `snake_case`, or `kebab-case` — all
- * normalize to kebab-case before aggregation, so contributions to the same
- * key from different sources collapse into a single tag.
- *
- * @example
- * generator({
- *   prompt: "You are a research assistant.",
- *   context: {
- *     documents: [docA, docB],
- *     userPreferences: () => loadPrefs(),
- *     memory: { shortTerm: items, longTerm: () => loadLongTerm() },
- *     skills: [catalogContext, activeContext],
- *   },
- * })
- */
-export type ContextObject<TInput = unknown, TCtx = BlockContext> = {
-  [tagName: string]:
-    | string
-    | ContextObject<TInput, TCtx>
-    | ContextValueFn<TInput, TCtx>
-    | Array<
-        | string
-        | ContextObject<TInput, TCtx>
-        | ContextValueFn<TInput, TCtx>
-        | null
-        | undefined
-      >
-    | null
-    | undefined;
-};
-
-/** Function value within a `ContextObject` — resolved at render time. */
-export type ContextValueFn<TInput = unknown, TCtx = BlockContext> = (
-  input: TInput,
-  ctx: TCtx
-) => unknown | Promise<unknown>;
+export type { ContextObject } from "./context-aggregator";
 
 export type GeneratorSlotEntry<TInput = unknown, TCtx = BlockContext> =
   | string
@@ -2107,7 +2048,7 @@ async function runOwnedGenerateLoop(params: {
       // Per-step identity stamping: tools executed after this step attribute
       // their `tool_output` to the model that actually issued the calls.
       identity = step.resolvedIdentity;
-      (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = identity;
+      ctx._currentModelIdentity = identity;
     }
     usage = addGeneratorUsage(usage, step.usage);
     reportStepSpend(ctx, prep.stepModel, step.usage, step.providerMetadata, step.resolvedIdentity);
@@ -2207,7 +2148,7 @@ function createStreamEmissionState(
   // chunk seed lets a tool called on the very first AI SDK turn still stamp
   // an identity on its `tool_output` item.
   const resolvedIdentity: ModelIdentity | undefined = { actual: model.modelId };
-  (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = resolvedIdentity;
+  ctx._currentModelIdentity = resolvedIdentity;
   return {
     emit: itemVisibility !== undefined,
     itemId: `item_msg_${Date.now()}_${Math.random().toString(16).slice(2)}`,
@@ -2253,7 +2194,7 @@ async function handleGeneratorStreamChunk(
   const { emit, itemVisibility, agentName, provenance, ownedBy, taskId } = s;
   if (chunk.resolvedIdentity !== undefined) {
     s.resolvedIdentity = chunk.resolvedIdentity;
-    (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = s.resolvedIdentity;
+    ctx._currentModelIdentity = s.resolvedIdentity;
   }
   if (chunk.type === "reasoning_delta" && chunk.reasoningDelta !== undefined) {
     if (emit) {
@@ -2293,31 +2234,7 @@ async function handleGeneratorStreamChunk(
     }
   } else if (chunk.type === "text_delta" && chunk.textDelta !== undefined) {
     if (!s.messageEmitted) {
-      if (emit && s.reasoningStarted) {
-        await ctx.response.emit({
-          type: "content.done",
-          itemId: s.reasoningItemId,
-          contentIndex: s.reasoningContentIndex,
-          content: { type: "reasoning_text", text: s.reasoningAccumulated }
-        });
-        const completedReasoning = {
-          id: s.reasoningItemId,
-          type: "reasoning" as const,
-          status: "completed" as const,
-          transient: false,
-          requestId: ctx.request.identity.id,
-          itemIndex: getEmitterItemCount(ctx.response),
-          provenance,
-          ts: Date.now(),
-          ownedBy,
-          taskId,
-          itemVisibility,
-          agentName,
-          model: s.resolvedIdentity,
-          summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-        };
-        await ctx.response.emit({ type: "item.done", item: completedReasoning });
-      }
+      if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
 
       if (emit) {
         s.messageItem = {
@@ -2418,6 +2335,36 @@ async function handleGeneratorStreamChunk(
   }
 }
 
+/** Close the streamed reasoning item: `content.done` with its text, then `item.done` as completed. */
+async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
+  const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
+  await ctx.response.emit({
+    type: "content.done",
+    itemId: s.reasoningItemId,
+    contentIndex: s.reasoningContentIndex,
+    content: { type: "reasoning_text", text: s.reasoningAccumulated }
+  });
+  await ctx.response.emit({
+    type: "item.done",
+    item: {
+      id: s.reasoningItemId,
+      type: "reasoning" as const,
+      status: "completed" as const,
+      transient: false,
+      requestId: ctx.request.identity.id,
+      itemIndex: getEmitterItemCount(ctx.response),
+      provenance,
+      ts: Date.now(),
+      ownedBy,
+      taskId,
+      itemVisibility,
+      agentName,
+      model: s.resolvedIdentity,
+      summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
+    }
+  });
+}
+
 // FIX-480.
 /**
  * Post-stream finalization shared by both streaming paths: closes out
@@ -2437,31 +2384,7 @@ async function finalizeStreamedMessage(
   // If no text deltas arrived, still finalize reasoning and emit a message
   // envelope so downstream consumers see a completed assistant turn.
   if (!s.messageEmitted) {
-    if (emit && s.reasoningStarted) {
-      await ctx.response.emit({
-        type: "content.done",
-        itemId: s.reasoningItemId,
-        contentIndex: s.reasoningContentIndex,
-        content: { type: "reasoning_text", text: s.reasoningAccumulated }
-      });
-      const completedReasoning = {
-        id: s.reasoningItemId,
-        type: "reasoning" as const,
-        status: "completed" as const,
-        transient: false,
-        requestId: ctx.request.identity.id,
-        itemIndex: getEmitterItemCount(ctx.response),
-        provenance,
-        ts: Date.now(),
-        ownedBy,
-        taskId,
-        itemVisibility,
-        agentName,
-        model: s.resolvedIdentity,
-        summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-      };
-      await ctx.response.emit({ type: "item.done", item: completedReasoning });
-    }
+    if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
     if (emit) {
       s.messageItem = {
         id: s.itemId,
@@ -3378,7 +3301,7 @@ export function generator<
       // called inside the AI SDK's multi-step loop (before the generate call
       // returns and `resolvedIdentity` is known) still stamp an identity on
       // their `tool_output` items. Refined to the resolved identity below.
-      (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = {
+      ctx._currentModelIdentity = {
         actual: model.modelId,
       };
       // Non-streaming. Step-capable models run the framework-owned per-step
@@ -3441,7 +3364,7 @@ export function generator<
       const candidate = resolveGenerationCandidate(generation);
       const nonStreamingIdentity = generation.resolvedIdentity;
       if (nonStreamingIdentity !== undefined) {
-        (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = nonStreamingIdentity;
+        ctx._currentModelIdentity = nonStreamingIdentity;
       }
       ctx._runtimeHooks?.onGeneratorModelResult?.({
         model: model.modelId,

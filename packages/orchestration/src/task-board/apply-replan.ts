@@ -53,10 +53,6 @@ import { generateId } from "../tasks/generate-id";
  * every gap-task — free, deterministic. `false` leaves context empty. A
  * `BlockDefinition` runs a custom enricher (used on the seed path only; the
  * replan path always uses the deterministic goal-fill — see below).
- *
- * The canonical home for this type: it moves here with the lifted
- * `createApplyReplan`; `@flow-state-dev/patterns` re-exports it so callers that
- * import it from `planning-entry` keep working.
  */
 export type TaskContextSupply = "goal" | false | BlockDefinition<any, any>;
 

@@ -35,15 +35,11 @@ export function toolInputJsonSchema(schema: ZodTypeAny): JsonSchemaObject {
   // Drop `$schema` — MCP clients tolerate it but it's noise.
   delete json.$schema;
 
-  if (json.type !== "object") {
-    return {
-      type: "object",
-      properties: {},
-      additionalProperties: false
-    };
-  }
-
-  if (json.properties === undefined || (typeof json.properties === "object" && Object.keys(json.properties as object).length === 0)) {
+  if (
+    json.type !== "object" ||
+    json.properties === undefined ||
+    (typeof json.properties === "object" && Object.keys(json.properties as object).length === 0)
+  ) {
     return {
       type: "object",
       properties: {},

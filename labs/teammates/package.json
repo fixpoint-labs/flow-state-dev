@@ -14,6 +14,7 @@
   "scripts": {
     "dev": "vite build && tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates",
     "build": "vite build",
+    "screenshots": "pnpm install --frozen-lockfile --prefer-offline && vite build && tsx screenshots.mts",
     "fsdev": "tsx ../../packages/fsdev/bin/fsdev.ts",
     "typecheck": "node ../../scripts/typecheck.mjs",
     "test": "vitest run --root ."
@@ -55,6 +56,7 @@
     "@flow-state-dev/fsdev": "workspace:*",
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",
+    "@flow-state-dev/node": "workspace:*",
     "@flow-state-dev/orchestration": "workspace:*",
     "@flow-state-dev/react": "workspace:*",
     "@flow-state-dev/store-sqlite": "workspace:*",

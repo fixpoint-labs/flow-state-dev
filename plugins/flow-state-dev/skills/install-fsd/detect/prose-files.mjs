@@ -13,7 +13,7 @@ import { SECTION_DELIMITERS } from "./constants.mjs";
 import { readIfPresent } from "./fs-util.mjs";
 
 /** Which delimiter pair a file uses, by extension. Markdown gets HTML comments; the rest get `#`. */
-export function delimitersFor(path) {
+function delimitersFor(path) {
   return path.endsWith(".md") ? SECTION_DELIMITERS.markdown : SECTION_DELIMITERS.hash;
 }
 

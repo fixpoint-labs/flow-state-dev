@@ -17,8 +17,7 @@
  *   stored values.
  * - **Stamp and claim.** A stored whose stamp names another declaration has its
  *   server-owned values filled again at claim (`at: "claim"`); a task that no
- *   longer fits fails its attempt and the block never runs; one the flow's
- *   `stored` maps runs on the mapped input.
+ *   longer fits fails its attempt and the block never runs.
  * - **Open.** A flow that declares nothing stores any object as sent.
  * - **Project.** A declaration that requires a project refuses `no_project`.
  * - **Discover (D3).** `listDelegates` shows the filer's fields as inlined
@@ -87,11 +86,6 @@ const triage = taskInputSchema(triageSchema, {
       await changeDelegates(ctx.session as never, { delegates: [] }, { add: { worker: "ops.intern" } });
     }
     return input;
-  },
-  stored: (stored) => {
-    if (!("ticketId" in stored)) return stored;
-    const { ticketId, ...rest } = stored;
-    return { ...rest, ticket: ticketId };
   }
 });
 
@@ -443,7 +437,7 @@ describe("editing and moving a task", () => {
     const filed = await file(host, id, { assignee: "ops.triager", goal: "g", input: { ticket: "ENG-9" }, held: true });
     const stored = (await host.row("jane", partition, filed.taskId!))!;
     const { [FILLED_FOR]: _stamp, ...metadata } = stored.metadata ?? {};
-    await host.writeRow("jane", partition, { ...stored, metadata, input: { ticketId: "ENG-9", requestedBy: "u_admin" } });
+    await host.writeRow("jane", partition, { ...stored, metadata, input: { ticket: "ENG-9", requestedBy: "u_admin" } });
     expect(await update(host, id, { id: filed.taskId, input: { ticket: "ENG-9", severity: "high" } })).toMatchObject({ ok: true });
     const after = await host.row("jane", partition, filed.taskId!);
     expect(after?.input).toEqual({ ticket: "ENG-9", severity: "high", requestedBy: "u_jane", audit: { by: "filing" } });
@@ -500,12 +494,6 @@ describe("the claim", () => {
       metadata: { ...stored.metadata, [FILLED_FOR]: { flow: "triage", declaration: "an-older-one" } }
     }));
     expect(seen).toEqual([{ flow: "triage", taskId, input: { ticket: "ENG-9", severity: "low", requestedBy: "u_jane", audit: { by: "claim" } } }]);
-  });
-
-  it("runs a task stored in an old shape on what the flow's stored read maps it to", async () => {
-    host = boot();
-    const { taskId } = await claimAfter(host, (stored) => ({ ...stored, input: { ticketId: "ENG-9", requestedBy: "u_jane", audit: { by: "filing" } } }));
-    expect(seen).toEqual([{ flow: "triage", taskId, input: { ticket: "ENG-9", severity: "low", requestedBy: "u_jane", audit: { by: "filing" } } }]);
   });
 
   it("fails the attempt of a task that no longer fits, naming the field, and never runs the block", async () => {
