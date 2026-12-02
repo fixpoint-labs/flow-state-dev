@@ -11,6 +11,7 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createFlowApiRouter, createFlowRegistry, type StoreRegistry } from "../../src";
+import { AttachmentUnavailableError } from "../../src/blobs/attachments";
 import { createMemoryBlobStore } from "../../src/blobs/memory-blob-store";
 import { createInMemoryStores } from "../../src/host";
 
@@ -97,6 +98,23 @@ describe("new files a block keeps in a user's own scope", () => {
     await send("alice", "s_run");
     expect(made.error).toBeInstanceOf(Error);
     expect(made.kept).toEqual([]);
+    for (const id of stored) expect(await blobs.head(id)).toBeUndefined();
+  });
+
+  it("keep nothing, and fail as a copy does, when a new file can't be claimed", async () => {
+    const { made, blobs, stored, send } = setup();
+    // The second file's claim fails: the one ownership protocol says so with one error, and rolls back the first.
+    const claim = blobs.claim.bind(blobs);
+    let claims = 0;
+    blobs.claim = (id, input) => ((claims += 1) === 2 ? Promise.resolve("not-found" as const) : claim(id, input));
+    made.files = [
+      { bytes: PNG, mediaType: "image/png", filename: "a.png" },
+      { bytes: PNG, mediaType: "image/png", filename: "b.png" },
+    ];
+    await send("alice", "s_run");
+    expect(made.error).toBeInstanceOf(AttachmentUnavailableError);
+    expect(made.kept).toEqual([]);
+    expect(stored).toHaveLength(2);
     for (const id of stored) expect(await blobs.head(id)).toBeUndefined();
   });
 
