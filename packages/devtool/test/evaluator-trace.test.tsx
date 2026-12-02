@@ -7,12 +7,12 @@
  */
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import React, { useEffect } from "react";
+import React from "react";
 import type { BlockTraceItem } from "@flow-state-dev/core/items";
 import { buildTraceTree, type TraceNode } from "../src/react/lib/trace-tree";
-import { ItemDetail } from "../src/react/components/detail/item-detail";
+import { BlockNodeDetail } from "../src/react/components/detail/item-detail";
 import { KindIndicator } from "../src/react/components/shared/kind-indicator";
-import { SelectionProvider, useSelection } from "../src/react/context/selection-context";
+import { SelectionProvider } from "../src/react/context/selection-context";
 import { TraceLookupProvider } from "../src/react/context/trace-context";
 import type { RequestGroup } from "../src/react/components/workspace/stream-view";
 
@@ -64,12 +64,6 @@ function findBlock(nodes: TraceNode[], name: string): TraceNode | undefined {
   return undefined;
 }
 
-function SelectAndShow({ node }: { node: TraceNode }) {
-  const { selectBlock } = useSelection();
-  useEffect(() => selectBlock(node), [node, selectBlock]);
-  return <ItemDetail />;
-}
-
 describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
   it("marks the node with the evaluator kind", () => {
     const node = findBlock(buildTraceTree([group([evaluatorRow])]), "triage");
@@ -82,7 +76,7 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     const node = findBlock(buildTraceTree([group([evaluatorRow])]), "triage")!;
     render(
       <SelectionProvider>
-        <SelectAndShow node={node} />
+        <BlockNodeDetail node={node} />
       </SelectionProvider>
     );
 
@@ -107,7 +101,7 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     expect(node.blockKind).toBe("handler");
     render(
       <SelectionProvider>
-        <SelectAndShow node={node} />
+        <BlockNodeDetail node={node} />
       </SelectionProvider>
     );
     expect(screen.queryByText("Evaluator")).toBeNull();
@@ -131,7 +125,7 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     render(
       <TraceLookupProvider requestGroups={groups}>
         <SelectionProvider>
-          <SelectAndShow node={node} />
+          <BlockNodeDetail node={node} />
         </SelectionProvider>
       </TraceLookupProvider>
     );

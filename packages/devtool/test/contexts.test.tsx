@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import React from "react";
 
@@ -18,7 +18,7 @@ describe("SelectionContext", () => {
     const { result } = renderHook(() => useSelection(), { wrapper });
 
     expect(result.current.selectedItemId).toBeNull();
-    expect(result.current.selectedItem).toBeNull();
+    expect(result.current.selectedBlockNode).toBeNull();
   });
 
   it("selects an item", () => {
@@ -28,7 +28,19 @@ describe("SelectionContext", () => {
     act(() => result.current.selectItem("item-1", item));
 
     expect(result.current.selectedItemId).toBe("item-1");
-    expect(result.current.selectedItem).toBe(item);
+  });
+
+  it("calls onSelectOutsideTrace when an item is selected", () => {
+    const onSelectOutsideTrace = vi.fn();
+    const revealWrapper = ({ children }: { children: React.ReactNode }) => (
+      <SelectionProvider onSelectOutsideTrace={onSelectOutsideTrace}>{children}</SelectionProvider>
+    );
+    const { result } = renderHook(() => useSelection(), { wrapper: revealWrapper });
+
+    const item = { id: "item-1", type: "message" } as OutputItem;
+    act(() => result.current.selectItem("item-1", item));
+
+    expect(onSelectOutsideTrace).toHaveBeenCalledTimes(1);
   });
 
   it("clears selection", () => {
@@ -39,7 +51,6 @@ describe("SelectionContext", () => {
     act(() => result.current.clearSelection());
 
     expect(result.current.selectedItemId).toBeNull();
-    expect(result.current.selectedItem).toBeNull();
   });
 
   it("throws when used outside provider", () => {

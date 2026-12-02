@@ -37,7 +37,6 @@ import { ActionBar } from "./components/workspace/action-bar";
 import { LiveSwitch } from "./components/workspace/live-switch";
 import { SessionContextPanel } from "./components/detail/session-context";
 import { TokenUsageSummary } from "./components/detail/token-usage-summary";
-import { ItemDetail } from "./components/detail/item-detail";
 import { FlowStateMark } from "./components/shared/flow-state-mark";
 import { StorageSizeReadout } from "./components/shared/storage-size";
 import { shortSessionId } from "./lib/utils";
@@ -829,12 +828,17 @@ function PanelContent({ className }: { className?: string }) {
   // left behind: the ids come back, the visit does not.
   const workspaceKey = `${activeFlowId ?? "none"}:${effectiveSessionId ?? "none"}:${workspaceToken}`;
 
-  // The open workspace tab, read by the rail: on Trace a block's or item's
-  // detail opens under its row, so the rail leaves it out. The Tabs stay uncontrolled and
-  // remount (back to Stream) with the key; a value recorded under another key
-  // is stale, which the derivation reads as Stream without an effect.
+  // Which workspace tab is open. Selection from Stream (or a ref badge) jumps
+  // to Trace so inline detail is visible; the Tabs remount with the workspace
+  // key, and a tab recorded under another key reads as Stream.
   const [tabVisit, setTabVisit] = useState<{ key: string; tab: string }>({ key: "", tab: "stream" });
   const activeTab = tabVisit.key === workspaceKey ? tabVisit.tab : "stream";
+  const revealSelectionInTrace = useCallback(() => {
+    setTabVisit((prev) => {
+      if (prev.key === workspaceKey && prev.tab === "trace") return prev;
+      return { key: workspaceKey, tab: "trace" };
+    });
+  }, [workspaceKey]);
 
   return (
     <TraceLookupProvider requestGroups={requestGroups}>
@@ -961,12 +965,12 @@ function PanelContent({ className }: { className?: string }) {
           inherits the same gap; if it needs ordering within one identity, it
           needs a fence of its own as well.
         */}
-        <SelectionProvider key={workspaceKey}>
+        <SelectionProvider key={workspaceKey} onSelectOutsideTrace={revealSelectionInTrace}>
         <InventoryProvider sessionId={effectiveSessionId}>
         {/* Main workspace */}
         <main className="flex min-w-0 min-h-0 flex-1 flex-col bg-fs-surface">
           <Tabs
-            defaultValue="stream"
+            value={activeTab}
             onValueChange={(tab) => setTabVisit({ key: workspaceKey, tab })}
             className="flex flex-1 flex-col min-h-0 gap-0"
           >
@@ -1070,7 +1074,6 @@ function PanelContent({ className }: { className?: string }) {
           <div className="flex-1 divide-y divide-fs-ink/20 [&>*]:px-4 [&>*]:py-3.5">
             <TokenUsageSummary requestGroups={requestGroups} />
             <SessionContextPanel sessionId={effectiveSessionId} refreshKey={stateRefreshKey} />
-            <ItemDetail detailInline={activeTab === "trace"} />
           </div>
         </aside>
         </SelectionProvider>

@@ -170,8 +170,8 @@ export function readDebugMode(): boolean {
 }
 
 export function readTraceItemsVisible(): boolean {
-  // Default off — the block-level detail sidebar is the primary surface for
-  // trace data. Users can flip this on to show raw trace item rows.
+  // Default off — inline block detail on the Trace tab is the primary surface.
+  // Users can flip this on to show raw trace item rows.
   if (!hasWindow()) return false;
   return window.localStorage.getItem(TRACE_ITEMS_VISIBLE_KEY) === "true";
 }

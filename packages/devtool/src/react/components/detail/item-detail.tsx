@@ -1,5 +1,5 @@
 /**
- * Contextual detail sidebar for the selected item.
+ * Inline block and item detail for the trace tree.
  *
  * Layout adapts per item type:
  * - Messages: content breakdown, role, token hint.
@@ -29,51 +29,18 @@ type BlockDebugPayload = {
 };
 import type { DevtoolItem } from "../../lib/item-types";
 import { Button } from "../ui/button";
-import { useSelection } from "../../context/selection-context";
 import { StatusBadge } from "../shared/status-badge";
 import { JsonViewer } from "../shared/json-viewer";
 import { BlockValueView, OmittedValueView, ToolOutputView } from "../shared/block-value-view";
-import { EmptyState } from "../shared/empty-state";
 import { SequencerStateSection } from "./sequencer-state-panel";
 import { safeParseJson } from "../../lib/utils";
 import type { TraceNode } from "../../lib/trace-tree";
-
-type ItemDetailProps = {
-  /**
-   * The active tab opens a selected block's or item's detail under its own
-   * row (the Trace tab), so the rail leaves the selection to it.
-   */
-  detailInline?: boolean;
-};
-
-export function ItemDetail({ detailInline = false }: ItemDetailProps = {}) {
-  const { selection, selectedItem, selectedStateSnapshots, selectedBlockNode } = useSelection();
-
-  if (selection === null) {
-    return (
-      <EmptyState message="Select a block or item to inspect." className="h-full" />
-    );
-  }
-
-  if (selection.kind === "block") {
-    if (detailInline || !selectedBlockNode) return null;
-    return <BlockNodeDetail node={selectedBlockNode} />;
-  }
-
-  if (detailInline) return null;
-
-  if (selectedItem) {
-    return <ItemDetailContent item={selectedItem} stateSnapshots={selectedStateSnapshots} />;
-  }
-
-  return null;
-}
 
 /**
  * Block-level detail. Composes every observability surface attached to a
  * block into one panel so users don't hunt through sibling rows for debug
  * payload / state timeline / final output. The Trace tab renders it under the
- * block's row; the rail renders it for a block selected from another tab.
+ * block's row in the Trace tab.
  */
 export function BlockNodeDetail({ node }: { node: TraceNode }) {
   const traceItem = node.traceItem as BlockTraceItem | undefined;
@@ -431,18 +398,11 @@ function DebugPayloadSection({ payload }: { payload: BlockDebugPayload }) {
   );
 }
 
-/**
- * An item's detail: type-specific body, copy button, provenance. The Trace tab
- * renders it under the item's row; the rail renders it for an item selected
- * from another tab.
- */
-export function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem; stateSnapshots: import("../../lib/trace-tree").StateSnapshot[] | null }) {
+/** An item's detail: type-specific body, copy button, provenance. Opens under the item's row on the Trace tab. */
+export function ItemDetailContent({ item }: { item: DevtoolItem }) {
   const handleCopy = () => {
     void navigator.clipboard.writeText(JSON.stringify(item, null, 2));
   };
-
-  const isSequencerBlock =
-    item.type === "block_trace" && item.blockKind === "sequencer";
 
   return (
     <div className="space-y-3 text-xs">
@@ -459,11 +419,6 @@ export function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem;
 
       {/* Type-specific content */}
       <ItemTypeDetail item={item} />
-
-      {/* Sequencer state inspector — shown for sequencer blocks with state */}
-      {isSequencerBlock && stateSnapshots && stateSnapshots.length > 0 && (
-        <SequencerStateSection snapshots={stateSnapshots} />
-      )}
 
       {/* Provenance (collapsible) */}
       <CollapsibleSection title="Provenance" defaultOpen={false}>
