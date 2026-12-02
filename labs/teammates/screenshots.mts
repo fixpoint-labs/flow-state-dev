@@ -15,8 +15,9 @@
  * - `review-card`: that review's card.
  * - `open-review`: the review Open review opens.
  *
- * The page's clock is fixed and its motion reduced, so a screen a run didn't touch differs only where
- * the server's own data does (ids, times it wrote).
+ * The page's clock is fixed and its motion reduced, and what the server writes fresh on every boot (the
+ * run's branch, which carries its id, and the run's time) is masked, so a screen a run didn't touch comes
+ * out byte for byte the same and reads as unchanged.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -76,7 +77,8 @@ try {
   await page.clock.setFixedTime(new Date("2026-01-05T09:00:00Z"));
   page.setDefaultTimeout(60_000);
   await page.goto(lab.origin);
-  const shot = { animations: "disabled", caret: "hide" } as const;
+  // The run's branch (its id) and its time differ on every boot: masked, so they never read as a change.
+  const shot = { animations: "disabled", caret: "hide", mask: [page.locator("[data-review-branch], [data-run-total], [data-land-hint]")] } as const;
 
   const sidebar = page.locator('nav[aria-label="Workers"]');
   await sidebar.waitFor();
