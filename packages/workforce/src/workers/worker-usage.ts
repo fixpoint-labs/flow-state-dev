@@ -38,6 +38,7 @@ import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { addRequestSpendSource, requestSpendSources } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { RequestEndHook, RequestSpend, SessionRequestEndHook } from "@flow-state-dev/core/internal";
+import { taskSpendSourceSchema } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
 import { WORKER_ID_STATE_KEY } from "./keys";
 import type { WorkerInstallation, WorkerTurnContext } from "./installation";
@@ -53,30 +54,15 @@ export const WORKER_USAGE_DEFAULT_DAYS = 7;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** One source's spend: a model, or a harness billed one way. */
-const sourceSpendSchema = z.object({
-  source: z.string(),
-  kind: z.enum(["model", "harness"]),
-  billing: z.enum(["api-key", "subscription"]).nullable().default(null),
-  inputTokens: z.number().default(0),
-  outputTokens: z.number().default(0),
-  /** The billed cost a harness reported on an `api-key` run, summed; `null` when none was. */
-  costUsd: z.number().nullable().default(null),
-  /** Harness runs, or request endings that called the model. */
-  runs: z.number().default(0),
-  /** Runs that reported no tokens. */
-  unreported: z.number().default(0)
-});
-
-/** One source's spend, as a record and a query row carry it. */
-export type WorkerSourceSpend = z.infer<typeof sourceSpendSchema>;
+/** One source's spend, as a record and a query row carry it: the shape a task's spend counts by. */
+export type WorkerSourceSpend = z.infer<typeof taskSpendSourceSchema>;
 
 // BP-023/BP-030.
 /** One worker's record for one UTC day. Every field defaults. */
 export const workerUsageStateSchema = z.object({
   worker: z.string().default(""),
   day: z.string().default(""),
-  sources: z.array(sourceSpendSchema).default([])
+  sources: z.array(taskSpendSourceSchema).default([])
 });
 
 export type WorkerUsageState = z.infer<typeof workerUsageStateSchema>;
