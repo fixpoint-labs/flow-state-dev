@@ -250,22 +250,32 @@ class WorkingTree {
     const found = await this.stat(path);
     if (found === null || found.stat.size > BigInt(MAX_COPIED_BYTES)) return null;
     if (found.stat.isSymbolicLink()) return await readlink(found.full, { encoding: "buffer" });
-    const handle = await openFile(found.full, found.stat);
-    if (handle === null) return null;
-    try {
-      // One byte past the cap tells a file that grew from one that's exactly at it.
-      const into = Buffer.alloc(MAX_COPIED_BYTES + 1);
-      let read = 0;
-      while (read < into.length) {
-        const { bytesRead } = await handle.read(into, read, into.length - read, null);
-        if (bytesRead === 0) break;
-        read += bytesRead;
-      }
-      if (read > MAX_COPIED_BYTES || BigInt(read) !== found.stat.size) return null;
-      return into.subarray(0, read);
-    } finally {
-      await handle.close();
+    return readListedFile(found.full, found.stat, MAX_COPIED_BYTES);
+  }
+}
+
+/**
+ * A regular file's bytes, read without following a link, and only while it is
+ * still the file `stat` listed (same inode, same size): `null` when it was
+ * swapped, grew, shrank, or is over `max`. Never reads past `max`.
+ */
+export async function readListedFile(full: string, stat: BigIntStats, max: number): Promise<Buffer | null> {
+  if (stat.size > BigInt(max)) return null;
+  const handle = await openFile(full, stat);
+  if (handle === null) return null;
+  try {
+    // One byte past the cap tells a file that grew from one that's exactly at it.
+    const into = Buffer.alloc(max + 1);
+    let read = 0;
+    while (read < into.length) {
+      const { bytesRead } = await handle.read(into, read, into.length - read, null);
+      if (bytesRead === 0) break;
+      read += bytesRead;
     }
+    if (read > max || BigInt(read) !== stat.size) return null;
+    return into.subarray(0, read);
+  } finally {
+    await handle.close();
   }
 }
 

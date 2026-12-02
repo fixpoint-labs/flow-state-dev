@@ -21,13 +21,13 @@
  * agent may have edited: the images are evidence for a reviewer, not a
  * grader the agent can't reach.
  */
-import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, readdir, rm } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
-import { isolatedArchive } from "@flow-state-dev/workspace/internal";
+import { isolatedArchive, readListedFile } from "@flow-state-dev/workspace/internal";
 import type { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import picomatch from "picomatch";
 import { z } from "zod";
@@ -112,41 +112,15 @@ function redOf(result: CheckoutCommandResult): string {
   return `exited ${result.exitCode}`;
 }
 
-/** The most PNG bytes one capture reads, both sides together: a command's output is the project's, not bounded by it. */
-const MAX_READ_BYTES = 4 * MAX_SCREENSHOTS * ATTACHMENT_LIMITS.maxFileBytes;
-
-/** The plain PNG files `dir` holds, by file name, with their sizes: nothing is read yet, and a link, pipe or device is no screenshot. */
-async function pngsIn(dir: string): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+/** The plain PNG files `dir` holds, by file name, as listed: nothing is read yet, and a link, pipe or device is no screenshot. */
+async function pngsIn(dir: string): Promise<Map<string, BigIntStats>> {
+  const out = new Map<string, BigIntStats>();
   for (const name of (await readdir(dir).catch(() => [] as string[])).sort()) {
     if (!name.toLowerCase().endsWith(".png")) continue;
-    const info = await lstat(join(dir, name));
-    if (info.isFile()) out.set(name, info.size);
+    const info = await lstat(join(dir, name), { bigint: true });
+    if (info.isFile()) out.set(name, info);
   }
   return out;
-}
-
-/**
- * The file's bytes, read no further than the `size` it was listed at, or
- * `undefined` when it is no longer a plain file of that size (swapped for a
- * link, or still being written).
- */
-async function readListed(path: string, size: number): Promise<Buffer | undefined> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
-  if (handle === undefined) return undefined;
-  try {
-    if (!(await handle.stat()).isFile()) return undefined;
-    const bytes = Buffer.alloc(size + 1);
-    let filled = 0;
-    while (filled < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, filled, bytes.length - filled, filled);
-      if (bytesRead === 0) break;
-      filled += bytesRead;
-    }
-    return filled === size ? bytes.subarray(0, size) : undefined;
-  } finally {
-    await handle.close();
-  }
 }
 
 /**
@@ -227,40 +201,34 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
 /**
  * Pair the PNGs in `beforeDir` and `afterDir` by file name, changed first, and
  * keep the images in the running user's files. A file over the size limit is
- * never read, and reading stops at {@link MAX_READ_BYTES}, spent on the
- * surely changed pairs first.
+ * never read, and at most {@link MAX_SCREENSHOTS} pairs are, the ones whose
+ * sides differ in size (surely changed) first.
  */
 async function keepPairs(
   ctx: object,
   beforeDir: string,
-  beforeSizes: Map<string, number>,
+  before: Map<string, BigIntStats>,
   afterDir: string,
-  afterSizes: Map<string, number>,
+  after: Map<string, BigIntStats>,
 ): Promise<ScreenshotCapture> {
-  const names = [...new Set([...beforeSizes.keys(), ...afterSizes.keys()])].sort();
+  const names = [...new Set([...before.keys(), ...after.keys()])].sort();
   if (names.length === 0) return failed("the command wrote no screenshots");
-  const fit = (size: number | undefined) => (size ?? 0) <= ATTACHMENT_LIMITS.maxFileBytes;
-  const fitting = names.filter((file) => fit(beforeSizes.get(file)) && fit(afterSizes.get(file)));
+  const fit = (stat: BigIntStats | undefined) => (stat?.size ?? 0n) <= BigInt(ATTACHMENT_LIMITS.maxFileBytes);
+  const fitting = names.filter((file) => fit(before.get(file)) && fit(after.get(file)));
   if (fitting.length === 0) return failed("every screenshot was over the size limit");
-  // A pair whose sides differ in size (or that lacks one) has surely changed: it is read first, so the budget can't go on unchanged screens instead.
-  const surelyChanged = (file: string) => beforeSizes.get(file) !== afterSizes.get(file);
-  const order = [...fitting.filter(surelyChanged), ...fitting.filter((file) => !surelyChanged(file))];
-  let budget = MAX_READ_BYTES;
-  const read = (dir: string, file: string, size: number | undefined) => (size === undefined ? Promise.resolve(undefined) : readListed(join(dir, file), size));
+  const surelyChanged = (file: string) => before.get(file)?.size !== after.get(file)?.size;
+  const read = (dir: string, file: string, stat: BigIntStats | undefined) =>
+    stat === undefined ? Promise.resolve(undefined) : readListedFile(join(dir, file), stat, ATTACHMENT_LIMITS.maxFileBytes).catch(() => null);
   const fits: Array<{ file: string; b: Buffer | undefined; a: Buffer | undefined; change: Screenshot["change"] }> = [];
-  for (const file of order) {
-    const [bSize, aSize] = [beforeSizes.get(file), afterSizes.get(file)];
-    const cost = (bSize ?? 0) + (aSize ?? 0);
-    if (cost > budget) continue;
-    budget -= cost;
-    const b = await read(beforeDir, file, bSize);
-    const a = await read(afterDir, file, aSize);
+  for (const file of [...fitting.filter(surelyChanged), ...fitting.filter((file) => !surelyChanged(file))].slice(0, MAX_SCREENSHOTS)) {
+    const b = await read(beforeDir, file, before.get(file));
+    const a = await read(afterDir, file, after.get(file));
     // A side that changed since it was listed is left out with the rest.
-    if ((bSize !== undefined && b === undefined) || (aSize !== undefined && a === undefined)) continue;
+    if (b === null || a === null) continue;
     const change: Screenshot["change"] = b === undefined ? "added" : a === undefined ? "removed" : b.equals(a) ? "unchanged" : "changed";
     fits.push({ file, b, a, change });
   }
-  const shown = [...fits.filter((p) => p.change !== "unchanged"), ...fits.filter((p) => p.change === "unchanged")].slice(0, MAX_SCREENSHOTS);
+  const shown = [...fits.filter((p) => p.change !== "unchanged"), ...fits.filter((p) => p.change === "unchanged")];
   const files: NewUserFile[] = [];
   const add = (bytes: Buffer | undefined, filename: string): number | null => {
     if (bytes === undefined) return null;

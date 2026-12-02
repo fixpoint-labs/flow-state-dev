@@ -18,7 +18,8 @@ export { signalProcessGroup } from "./process-group";
 // The limits are exported so tests can lower them. The base copy a run's
 // screenshots are taken in is archived from the checkout's objects alone.
 export { checkoutGit, isolatedArchive } from "./safe-git";
-export { MAX_COPIED_BYTES, WORKING_TREE_LIMITS, workingTreeChanged } from "./working-tree";
+// A listed file read without following a link and never past its size: the screenshots read the same way.
+export { MAX_COPIED_BYTES, readListedFile, WORKING_TREE_LIMITS, workingTreeChanged } from "./working-tree";
 
 // The branch a run's checkout switched to beside its own, read as a landing
 // reads it: harness-manager's review checks a recorded pull request against it.
