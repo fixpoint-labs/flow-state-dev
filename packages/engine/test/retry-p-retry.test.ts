@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { SuspensionError } from "@flow-state-dev/core";
 import { NetworkError, ValidationError } from "../src/errors/flow-error";
 import { retryWithPolicy } from "../src/execution/retry";
-import { isRetryableError } from "../src/execution/retry";
+import { isRetryableUnderPolicy } from "@flow-state-dev/core/helpers";
 
 describe("retryWithPolicy (p-retry backed)", () => {
   it("does not retry non-retryable FlowErrors (AbortError mapping)", async () => {
@@ -56,7 +56,7 @@ describe("retryWithPolicy (p-retry backed)", () => {
       suspensionId: "susp_2"
     });
     expect(
-      isRetryableError(suspension, {
+      isRetryableUnderPolicy(suspension, {
         maxAttempts: 5,
         baseDelayMs: 0,
         maxDelayMs: 0
@@ -200,13 +200,13 @@ describe("retryWithPolicy (p-retry backed)", () => {
     expect(received?.cause).toBe(fetchErr);
   });
 
-  it("isRetryableError respects FlowError.retryable=false even with no allowlist", () => {
+  it("isRetryableUnderPolicy respects FlowError.retryable=false even with no allowlist", () => {
     const policy = {
       maxAttempts: 3,
       baseDelayMs: 0,
       maxDelayMs: 0
     };
-    expect(isRetryableError(new NetworkError("x"), policy)).toBe(true);
-    expect(isRetryableError(new ValidationError("x"), policy)).toBe(false);
+    expect(isRetryableUnderPolicy(new NetworkError("x"), policy)).toBe(true);
+    expect(isRetryableUnderPolicy(new ValidationError("x"), policy)).toBe(false);
   });
 });

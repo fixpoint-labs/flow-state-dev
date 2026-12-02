@@ -299,7 +299,7 @@ Five separate mechanisms. They do not share a policy, and only the first consult
 **C1. A block's `retry` policy** (`RetryPolicy = { maxAttempts?, baseDelayMs?, maxDelayMs?, retryableErrors? }`, `core/src/types/block.ts:1037-1042`;
 on a block config as `retry`, `:1082`; a generator config as well, `core/src/blocks/generator.ts:633`; a run can pass `retry` too, `engine/src/execution/types.ts:140`).
 - The block's own policy fields override the run's, per field. `rt:38-54`. Defaults: `maxAttempts: 1` (no retry unless set), `baseDelayMs: 0`, `maxDelayMs: 5000`; delay doubles each attempt (`factor: 2`), no random jitter. `rt:23-25`, `:143-149`.
-- An error is retried when: there is a policy, **and** it is not a `SuspensionError`, **and** (if it is a `FlowError`) its `retryable` is `true`, **and** (if `retryableErrors` is set and non-empty) it is an instance of one of those classes. A thrown value that is not a `FlowError` has no `retryable` flag, so it is retried under any policy. `rt:59-90`; `engine/test/retry-p-retry.test.ts:14-30, :203-` **[test]**.
+- An error is retried when: there is a policy, **and** it is not a suspension signal (`SuspensionError`, `SuspensionRejectedError`, `SuspensionTimeoutError`), **and** (if it is a `FlowError`) its `retryable` is `true`, **and** (if `retryableErrors` is set and non-empty) it is an instance of one of those classes. A thrown value that is not a `FlowError` has no `retryable` flag, so it is retried under any policy. The classification and the merge with its defaults are core's `isRetryableUnderPolicy` / `mergeRetryPolicy` (`core/src/helpers/retry-policy.ts`), shared with the tool retry (C2); the loop itself is `rt` (`p-retry`, which also does not retry a non-network `TypeError`). `engine/test/retry-p-retry.test.ts:14-30, :203-` **[test]**.
   **[run]** a block with `retry: { maxAttempts: 3 }` that throws a plain `Error`: `execute` ran 3 times. The same policy on a `FlowError` with `retryable: false`: ran once. With `retryableErrors: [MyErr]` and a thrown plain `Error`: ran once.
 - **A block whose input fails its schema is retried like any plain throw.** **[run]** a block with `retry: { maxAttempts: 3 }` and bad input: the input check ran 3 times (`execute` 0 times) and the request failed with the `Block "..." input validation failed` message. (Pass 8 should decide whether to keep this on the page; it is true and surprising.)
 - A retried `FlowError` that eventually fails is the `FlowError` itself on the item. `engine/test/retry-p-retry.test.ts:67`.
@@ -307,10 +307,10 @@ on a block config as `retry`, `:1082`; a generator config as well, `core/src/blo
 - A `.rescue()` on an action's root block that is not a sequencer runs only after the last attempt, or at once for an error that is not retryable. `eb:332-362` (`eb:336-337` skips sequencers). A sequencer's own `.rescue()` runs on the first failure of a matching step and returns the recovery output, so the retry loop sees no error and does not retry; only an unmatched error, or one the handler throws, is retried. `core/src/blocks/sequencer.ts:1078-1089`.
 - A cancel (`signal` aborted) before, during a backoff wait, or during an attempt ends the loop with `Error("Retry aborted")`. `rt:118-127`, `:160-170`; `engine/test/retry-p-retry.test.ts:137-172` **[test]**.
 
-**C2. A tool's retry** (`defineFlow({ tools: { defaults: { retry } } })`, `core/src/types/flow.ts:92-95`) for tools called by a generator. `te:403-453`. Attempts `maxAttempts` (default 1), `baseDelayMs` default 0, `maxDelayMs` default unbounded, exponential. It
-does **not** read `FlowError.retryable`: only `retryableErrors`, when set, narrows it. **[read]** (the loop's whole body). A `SuspensionError`, `SuspensionRejectedError` or
-`SuspensionTimeoutError` is never retried. `te:421-436`; `core/test/tool-executor-suspension.test.ts:19-60` **[test]**. A block-level retry policy on the action's root block is
-**not** guarded against `SuspensionRejectedError` (it is a plain `Error`; `rt:67-90` guards `SuspensionError` only). **[read]**; pass 5 should run it if the page states it.
+**C2. A tool's retry** (`defineFlow({ tools: { defaults: { retry } } })`, `core/src/types/flow.ts:92-95`) for tools called by a generator. It runs through core's
+`runWithRetryPolicy` (`core/src/helpers/retry-policy.ts`) and means what C1 means: the same defaults (`maxDelayMs` 5000), the same classification (a `FlowError` with
+`retryable: false` and a suspension signal are never retried; `retryableErrors`, when set, narrows it), and the request's `signal` stops it before the next attempt or
+during a backoff, rejecting with the signal's reason. `core/test/blocks/tool-retry-policy.test.ts`, `core/test/tool-executor-suspension.test.ts` **[test]**.
 Observer `onToolErrored` fires once per tool call that ends in a throw, after every retry attempt is used up (the retry loop runs inside the call the hook wraps), not once per attempt. `te:138-141, :187-195`. (The errors page leaves this to R-02.)
 
 **C3. The model call** (`createModelResolver({ retryPolicy })`, or `createFlowState({ models: { retryPolicy } })`): per model in a fallback group, `maxAttemptsPerModel` default 2, `baseDelayMs` 1000,
@@ -334,7 +334,7 @@ only an error that is `retryable: true` (a `FlowError` the thrower marked, or on
 - **Correction to the old wording** "Validation errors, unknown flows and unknown actions skip retries" (the row from the background-jobs page, `docs-revamp/pages/build/background-jobs-bullmq.facts.md:24`): unknown **actions** have no `UnrecoverableError` path in the processor; a `validation_error` result is non-retryable by its flag, which does cover an unknown action's `ValidationError` thrown at `ra:399-404` **[read]**. Say "a failed result marked not retryable".
 - With `retry.deadLetter: true`, a job that fails for good is copied to `<queueName>-dlq`. `packages/bullmq/src/retry.ts:238-271` **[read]**, `bullmq/test/retry.test.ts:45-65` **[test]**; the BullMQ page owns that row.
 
-**C7. The `retryable` flag's reader list** (so the page can say what `retryable` does): the block retry policy (C1), the BullMQ job processor (C4), and `errorCapture` consumers (`event.error.retryable`, D6). The retry route (A9) ignores it; it keys on the request's status and source. The tool retry (C2) ignores it.
+**C7. The `retryable` flag's reader list** (so the page can say what `retryable` does): the block retry policy (C1), the tool retry (C2), the BullMQ job processor (C4), and `errorCapture` consumers (`event.error.retryable`, D6). The retry route (A9) ignores it; it keys on the request's status and source.
 
 ---
 
@@ -476,7 +476,7 @@ A failed request leaves four things. All belong to the request and sit in the re
 
 **Which errors are retried?**
 - Automatically, a block with a `retry` policy retries any thrown value except a `FlowError` with `retryable: false`, a `SuspensionError`, and anything outside `retryableErrors` when that is set; the default is no retries. (C1)
-- A tool under `tools.defaults.retry` retries on `retryableErrors` only, never a suspension error; it ignores `retryable`. (C2)
+- A tool under `tools.defaults.retry` follows the block policy's rules: never a suspension error or a `FlowError` with `retryable: false`, a 5s default delay cap, and it stops on abort. (C2)
 - `generate` and `generateStep` retry each model (`maxAttemptsPerModel`, default 2, with backoff) on 429, 500, 502, 503, network messages or the SDK's own `isRetryable`, and go to the next model at once on a non-retryable or provider-load error. `stream` and `streamStep` try each model once, go to the next on a retryable error and rethrow a non-retryable one. (C3, correction)
 - A queued job is retried only when the failed result is not marked `retryable: false`; a plain throw is marked false, so it is not. Default 3 attempts. (C4, C8)
 - A person or client can re-run a `failed` or `interrupted` request with the retry route, as a new request. (A9, C5)
