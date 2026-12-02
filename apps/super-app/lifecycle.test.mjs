@@ -198,6 +198,38 @@ describe("restarting one app", () => {
   });
 });
 
+// A lab starts coding runs as the same OS user: they can read its environment, so the sign-in secrets stay out of it.
+describe("the environment an app's processes get", () => {
+  const secrets = { SUPER_APP_USERNAME: "ops", SUPER_APP_PASSWORD: "s3cret", SUPER_APP_SECRET: "cookie-key" };
+  const before = {};
+  beforeEach(() => {
+    for (const [k, v] of Object.entries(secrets)) {
+      before[k] = process.env[k];
+      process.env[k] = v;
+    }
+  });
+  afterEach(() => {
+    for (const k of Object.keys(secrets)) {
+      if (before[k] === undefined) delete process.env[k];
+      else process.env[k] = before[k];
+    }
+  });
+
+  it("leaves out the super app's own SUPER_APP_ settings, and keeps what the step sets itself", async () => {
+    const procs = fakeProcesses();
+    const apps = labs();
+    apps[0].run.dev[2].env = { SUPER_APP_SERVER_INPUTS: "/tmp/inputs" };
+    const { lifecycle } = lifecycleOver(apps, procs);
+    void lifecycle.start("one");
+    await until(() => servers(procs, 4001).length === 1, 2000, "the server");
+    for (const child of procs.started) {
+      for (const k of Object.keys(secrets)) assert.equal(child.options.env[k], undefined, `${k} reached ${child.args.join(" ")}`);
+    }
+    assert.equal(servers(procs, 4001)[0].options.env.SUPER_APP_SERVER_INPUTS, "/tmp/inputs");
+    assert.equal(servers(procs, 4001)[0].options.env.PATH, process.env.PATH, "the rest of the environment still goes through");
+  });
+});
+
 // The credential reaches the launcher over the server's own channel, never its output or the environment.
 describe("an app served behind an operator credential", () => {
   it("starts its server with an IPC channel, hands each start's credential on, and leaves other steps without one", async () => {

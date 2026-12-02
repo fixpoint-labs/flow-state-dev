@@ -33,6 +33,16 @@ import { BUILD_INPUTS_FILE, staleBuildInputs } from "../../scripts/build-inputs.
 
 const color = (i) => `\x1b[3${(i % 6) + 1}m`;
 
+/**
+ * This process's environment without the super app's own `SUPER_APP_*`
+ * settings. Those hold the sign-in password and cookie secret, and an app
+ * (Teammates) starts coding runs as the same OS user, which can read its
+ * environment. A step that needs a `SUPER_APP_*` value sets it in `step.env`.
+ */
+function appEnvironment() {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("SUPER_APP_")));
+}
+
 function prefixLines(stream, label, out) {
   let buffered = "";
   stream.on("data", (chunk) => {
@@ -106,7 +116,7 @@ export function createLifecycle({
   function spawnStep(step, label, port, id) {
     const child = spawn(step.cmd, step.args, {
       cwd: step.cwd,
-      env: { ...process.env, ...step.env, ...(step.credentialChannel ? { FSDEV_DEV_CREDENTIAL_CHANNEL: "ipc" } : {}), PORT: String(port), FORCE_COLOR: "1" },
+      env: { ...appEnvironment(), ...step.env, ...(step.credentialChannel ? { FSDEV_DEV_CREDENTIAL_CHANNEL: "ipc" } : {}), PORT: String(port), FORCE_COLOR: "1" },
       stdio: step.credentialChannel ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
       // Its own process group: tsx and next start children of their own.
       detached: true,
