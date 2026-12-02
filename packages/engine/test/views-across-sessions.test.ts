@@ -526,10 +526,10 @@ describe("a plain cursor", () => {
     expect((JSON.parse(onB.body) as Page).output.sessions).toHaveLength(5);
   });
 
-  // Nothing seals the cursor, so what keeps a reader to its own rows is the
+  // Nothing seals the cursor, so what keeps a reader to its own entries is the
   // owner join and the per-session admission: an edited cursor can only move
   // the reader within its own sessions.
-  it("answers a cursor edited to point into another user's session with the caller's own rows only", async () => {
+  it("answers a cursor edited to point into another user's session with the caller's own entries only", async () => {
     await fillIn(host("bob"), "s0-bob", 3);
     const alice = host();
     await fillIn(alice, "s0-own", 3);

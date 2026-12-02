@@ -3,7 +3,7 @@
  * real router: the filter is answered by the index in the store's query only
  * in a session whose index is built. So a session's first write builds its
  * declared indexes, and a session whose index is unbuilt is answered by the
- * re-check of every row.
+ * re-check of every entry.
  */
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";

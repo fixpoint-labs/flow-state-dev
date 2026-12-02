@@ -49,7 +49,7 @@ It comes down to rows read: an in-memory filter reads the owner's whole store fo
 ## Decided, not asked
 
 - **Paging is `userSuspensions`' contract.** The cursor marks the last store row read, not the last
-  row shown, and is sealed (below). A page can be short, even empty, while `next` is set, because per-row admission
+  row shown, and is sealed (below; superseded, plain since FIX-3060). A page can be short, even empty, while `next` is set, because per-row admission
   drops rows after the query. A listing ends only when `next` is absent.
 - **The owner rule is ER-1's, split at the query.** SQL applies tenant, org (with
   `isOrgAttributed`) and user; `ownResolverVerdict` and the owner pin run per row after. One
@@ -63,7 +63,11 @@ It comes down to rows read: an in-memory filter reads the owner's whole store fo
   epic's write-notice seam).
 - **Nothing names a row the per-row check dropped.** Admission runs after the query, so a session
   an own-resolver flow refuses to this caller is in the rows read. The cursor is sealed by the
-  engine, opaque to the caller, so `next` never carries a dropped row's session or task id. A
+  engine, opaque to the caller, so `next` never carries a dropped row's session or task id.
+  *Superseded Dec 2 ([FIX-3060](https://linear.app/fixpoint-labs/issue/FIX-3060)):* the cursor is plain, `[session, key]` with the session's bare id
+  resolved again in the caller's tenant. It can carry a dropped entry's session and key, only ever
+  one of the caller's own sessions (the owner join drops every other owner's first), and an edited
+  cursor can only skip or repeat the caller's entries. Sealing cost a secret on every host process. A
   notice carries no raw session id, so a view re-reads rather than learning which session
   changed. An empty page with `next` set then answers as an unknown id does.
 - **The filesystem store walks the owner's session folders**, sorted as the SQL stores sort, and
@@ -106,5 +110,8 @@ These are inputs, not instructions.
 - **Set review round 2 (Nov 26):** the cursor is sealed and the topic's session key hashed, after
   the Cursor security review found that `userSuspensions`' cursor and a raw session key would name
   a session the per-row check had dropped. Amends ER-8.
+- **FIX-3060 (Dec 2):** the cursor is plain and the read builds no unbuilt session's index (the
+  per-request budget of eight goes). A session written before indexes were built stays on the
+  re-check until a write or an in-session lookup builds it. Amends ER-8 again.
 
 **Open: none.**

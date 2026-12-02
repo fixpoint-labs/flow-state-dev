@@ -7,7 +7,7 @@
  * one call, and must never show a row of a session the caller couldn't name
  * with `ctx.resources.at`: another user's, another org's or tenant's, one an
  * own-resolver flow refuses. A refused session is left out exactly as one that
- * holds nothing: no row of it is handed back.
+ * holds nothing: no entry of it is handed back.
  */
 import { describe, expect, it } from "vitest";
 import { defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
@@ -227,6 +227,19 @@ describe("ctx.resources.acrossSessions()", () => {
       return { malformed, second: second.entries.length };
     });
     expect(out).toEqual({ ok: { malformed: "AcrossSessionsCursorError", second: 5 } });
+  });
+
+  it("hands back a cursor that names the session by its bare id, never the tenant's storage key, and resumes from it", async () => {
+    // A storage key is `tenant:session`, an internal detail no client may see or depend on.
+    const env = await boot();
+    const tenant = { ...env.as("alice"), tenantId: "t1" };
+    await env.seedIn(alpha, "a", Array.from({ length: 55 }, (_, i) => ({ key: `n${String(i).padStart(2, "0")}`, text: "x" })), tenant);
+    const out = await env.reachFrom(async (ctx) => {
+      const first = await ctx.resources.acrossSessions().notes.list();
+      const second = await ctx.resources.acrossSessions().notes.list({ after: first.next });
+      return { cursor: Buffer.from(first.next, "base64url").toString("utf8"), first: first.entries.length, second: second.entries.length };
+    }, tenant);
+    expect(out).toEqual({ ok: { cursor: JSON.stringify(["a", "notes/n49"]), first: 50, second: 5 } });
   });
 
   it("filters by a row's key, one row a session, and by a declared index, re-checked against each row", async () => {

@@ -13,16 +13,17 @@
  *   its size; `next` marks the last row the store returned, never the last
  *   one shown, so a page can be short, even empty, while `next` is set, and a
  *   listing ends only when `next` is absent.
- * - **The cursor is plain.** It is the last row read, `[sessionKey, key]` as
- *   base64url JSON. It needs no seal: every page is joined on the run's own
- *   owner and admitted per session, so an edited cursor can only skip or
- *   repeat the caller's own rows. It can name the session of a row the
+ * - **The cursor is plain.** It is the last entry read, `[session, key]` as
+ *   base64url JSON, the session by its bare id (as an entry names it) and
+ *   resolved again in the caller's own tenant. It needs no seal: every page is
+ *   joined on the run's own owner and admitted per session, so an edited
+ *   cursor can only skip or repeat the caller's own entries. It can name the session of an entry the
  *   admission dropped: a session of the same owner.
  * - **A filter is the row's key or a declared index.** Either is answered in
  *   the store's query; a field with no declared index is refused, never
  *   filtered after the read. Every row an index filter returns is checked
  *   against the index, as `findBy` checks each hit: a session whose index is
- *   not built yet answers every row, and the check keeps the right ones.
+ *   not built yet answers every entry, and the check keeps the right ones.
  * - **The fence.** A turn a webhook delivery started can't call it.
  */
 import {
@@ -76,12 +77,12 @@ export class AcrossSessionsCursorError extends Error {
   }
 }
 
-/** The position a cursor marks: the last stored row a page read. */
-type CursorPosition = { sessionKey: string; key: string };
+/** The position a cursor marks: the last stored entry a page read, its session by bare id. */
+type CursorPosition = { session: string; key: string };
 
-/** `position` as a cursor: base64url JSON `[sessionKey, key]`. */
+/** `position` as a cursor: base64url JSON `[session, key]`. */
 function encodeCursor(position: CursorPosition): string {
-  return Buffer.from(JSON.stringify([position.sessionKey, position.key]), "utf8").toString("base64url");
+  return Buffer.from(JSON.stringify([position.session, position.key]), "utf8").toString("base64url");
 }
 
 /** The position `cursor` marks. */
@@ -94,11 +95,11 @@ function decodeCursor(cursor: unknown): CursorPosition {
     throw new AcrossSessionsCursorError({ cause: error });
   }
   if (!Array.isArray(parsed) || parsed.length !== 2) throw new AcrossSessionsCursorError();
-  const [sessionKey, key] = parsed as [unknown, unknown];
-  if (typeof sessionKey !== "string" || typeof key !== "string") throw new AcrossSessionsCursorError();
+  const [session, key] = parsed as [unknown, unknown];
+  if (typeof session !== "string" || typeof key !== "string") throw new AcrossSessionsCursorError();
   // No stored key holds a NUL, and Postgres refuses one in a text parameter.
-  if (sessionKey.length === 0 || sessionKey.includes("\u0000") || key.includes("\u0000")) throw new AcrossSessionsCursorError();
-  return { sessionKey, key };
+  if (session.length === 0 || session.includes("\u0000") || key.includes("\u0000")) throw new AcrossSessionsCursorError();
+  return { session, key };
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +189,9 @@ async function listPage(
   inputs.record?.(config);
   if (filter.kind === "index" && filter.value === undefined) return { entries: [] };
   const { owner } = inputs;
-  const after = query?.after === undefined ? undefined : decodeCursor(query.after);
+  const cursor = query?.after === undefined ? undefined : decodeCursor(query.after);
+  // Resolved in the caller's own tenant, so a cursor can't point into another's.
+  const after = cursor === undefined ? undefined : { sessionKey: resolveSessionStorageKey(cursor.session, owner.tenantId), key: cursor.key };
   const request: AcrossSessionsQuery = {
     owner,
     keyPrefix,
@@ -228,6 +231,6 @@ async function listPage(
   // so paging neither stalls on dropped rows nor skips the rows after them.
   const last = page.at(-1);
   return stored.length > ACROSS_SESSIONS_PAGE && last !== undefined
-    ? { entries, next: encodeCursor({ sessionKey: last.sessionKey, key: last.key }) }
+    ? { entries, next: encodeCursor({ session: toBareSessionId(last.sessionKey, owner.tenantId), key: last.key }) }
     : { entries };
 }
