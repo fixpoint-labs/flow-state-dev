@@ -157,9 +157,9 @@ describe("assertStrictCompatible", () => {
       throw new Error("expected throw");
     } catch (err) {
       expect(err).toBeInstanceOf(StrictSchemaError);
-      const e = err as StrictSchemaError;
-      expect(e.violations).toHaveLength(1);
-      expect(e.violations[0]).toMatchObject({
+      const violations = (err as StrictSchemaError).violations;
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toMatchObject({
         path: "$.metrics",
         typeName: "ZodRecord",
       });
