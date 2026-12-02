@@ -100,8 +100,8 @@ describe("send", () => {
   it("passes turn fields to a door that takes them, beside the task", async () => {
     const host = bootCoordinatorHost();
     const runtime = await host.state.getRuntime();
-    const row = { ...inventoryEntry("chief", "coordinator", true), doorTakesFields: true };
-    await runtime.stores.resourceState.set("org", "acme", "inventory/workers/chief", row as never, "any");
+    const entry = { ...inventoryEntry("chief", "coordinator", true), doorTakesFields: true };
+    await runtime.stores.resourceState.set("org", "acme", "inventory/workers/chief", entry as never, "any");
     const convo = await host.conversation("alice", "chief");
     const fields = { coder: { harness: "codex" } };
     const { requestId } = await host.client("alice").send(convo, "hello", { taskId: "t-1", fields });

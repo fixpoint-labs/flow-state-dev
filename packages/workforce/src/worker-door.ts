@@ -22,7 +22,7 @@
  *
  * A door may also take an optional `taskId`, the task a line is sent from,
  * through {@link doorTask}; {@link workerDoorOf} says so as `takesTask`. It
- * may take the person's turn fields as `fields` (`doorFields`), which
+ * may take the user's turn fields as `fields` (`doorFields`), which
  * {@link workerDoorOf} says as `takesFields`.
  */
 import type { FlowInstance } from "@flow-state-dev/core";
@@ -41,7 +41,7 @@ export type WorkerDoor = {
    */
   takesTask: boolean;
   /**
-   * Whether the door takes the person's turn fields as an optional `fields`
+   * Whether the door takes the user's turn fields as an optional `fields`
    * (`doorFields`). `false` when the door isn't in order.
    */
   takesFields: boolean;

@@ -135,11 +135,11 @@ export type EditWorkerInput = {
 
 /** What {@link WorkforceClient.send} takes beside the message. */
 export interface WorkforceSendOptions {
-  /** Files the person uploaded for the line. */
+  /** Files the user uploaded for the line. */
   attachments?: readonly FileContent[];
   /** The task the line is sent from, for a door that takes one. */
   taskId?: string;
-  /** The person's turn fields, by name, for a door that takes them. */
+  /** The user's turn fields, by name, for a door that takes them. */
   fields?: Record<string, unknown>;
 }
 
@@ -250,7 +250,7 @@ export interface WorkforceClient {
    * would refuse the key, so it is left out there, and where the inventory
    * can't be read.
    *
-   * `fields`: the person's turn fields (the app's session fields marked
+   * `fields`: the user's turn fields (the app's session fields marked
    * `written: "turn"`), which the server writes on the session when the turn
    * starts. They go only to a door that takes them (the inventory's
    * `doorTakesFields`); to any other door, or where the inventory can't be
@@ -525,10 +525,10 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
         .resource({ scope: "org", pattern: WORKER_INVENTORY_PATTERN })
         .listAll()
         .then((entries) => {
-          const rows = entries
+          const onFlow = entries
             .map((entry) => entry.value as { kind?: unknown; doorTakesTask?: unknown; doorTakesFields?: unknown } | null)
             .filter((value) => value?.kind === flowKind);
-          return { takesTask: rows.some((row) => row?.doorTakesTask === true), takesFields: rows.some((row) => row?.doorTakesFields === true) };
+          return { takesTask: onFlow.some((entry) => entry?.doorTakesTask === true), takesFields: onFlow.some((entry) => entry?.doorTakesFields === true) };
         })
         .catch(() => {
           doors.delete(flowKind);

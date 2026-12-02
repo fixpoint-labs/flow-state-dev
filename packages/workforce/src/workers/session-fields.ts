@@ -16,7 +16,7 @@
  *   is read-only after. A hand-over carries it: a task's session (and a
  *   delegate's ongoing one) is born with its filer's value, as
  *   `filingProjectId` is, however many hops down.
- * - **`"turn"`**: again by each of the person's turns, from the door's
+ * - **`"turn"`**: again by each of the user's turns, from the door's
  *   `fields` ({@link doorFields}), written when the turn starts; and again by
  *   `setSessionFieldsAction`. Never carried at a hand-over: a linked session
  *   holds none, so nothing reads a copy that went stale.
@@ -30,7 +30,7 @@ import { z, type AnyZodObject, type ZodTypeAny } from "zod";
 import { linkedSessionOf } from "../projects/work-project";
 import { WORKER_ID_STATE_KEY } from "./keys";
 
-/** When the server writes a session field: once at open, or again by each of the person's turns. */
+/** When the server writes a session field: once at open, or again by each of the user's turns. */
 export type SessionFieldWritten = "open" | "turn";
 
 /** One session field: the schema its value parses with, and when it is written. */
@@ -164,7 +164,7 @@ export function setSessionFieldsAction(fields: SessionFields) {
 /**
  * The door's `fields`: the turn fields, by name, each a value its schema
  * parses, and nothing else. Checked in the action's input parse, so a refused
- * send fails before the engine stores the person's line. The value is kept as
+ * send fails before the engine stores the user's line. The value is kept as
  * sent; {@link writeSessionFields} parses it once more for what it stores.
  */
 function turnFieldsInput(fields: SessionFields): ZodTypeAny | undefined {
@@ -190,7 +190,7 @@ function turnFieldsInput(fields: SessionFields): ZodTypeAny | undefined {
 }
 
 /**
- * Lets a door take the person's turn fields beside the message. Returns the
+ * Lets a door take the user's turn fields beside the message. Returns the
  * door's input extended with an optional `fields` (a strict input stays
  * strict), and `writing`, which wraps the door's block so the fields are
  * written ({@link writeSessionFields}) when the turn starts, before the block

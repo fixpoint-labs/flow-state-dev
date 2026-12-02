@@ -1531,7 +1531,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     .step(openPost)
     .step(routeByPolicy)
     .tap(finishRouting);
-  // The person's turn fields, beside the message, when the app declares any.
+  // The user's turn fields, beside the message, when the app declares any.
   const turnFields = doorFields(doorInputSchema.strict(), installation.sessionFields);
 
   /**

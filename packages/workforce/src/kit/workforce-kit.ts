@@ -22,9 +22,9 @@
  *   its worker flows. Workforce ships none of its own.
  * - `sessionFields` (keyed by field name): values on every worker session
  *   that only the server writes, each `{ schema, written }`. `written: "open"`
- *   is written once, when the person's conversation opens
+ *   is written once, when the user's conversation opens
  *   (`setSessionFields`), and carried down each hand-over; `written: "turn"`
- *   is written again by each of the person's turns (the door's `fields`) and
+ *   is written again by each of the user's turns (the door's `fields`) and
  *   never carried. A create that seeds one is refused, naming it, and the
  *   client reads it off the session. Every field is visible to the session's
  *   browser: never put a secret here.

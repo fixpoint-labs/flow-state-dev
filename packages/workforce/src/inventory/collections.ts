@@ -88,7 +88,7 @@ export const workerInventoryResourceStateSchema = z.object({
   doorTakesTask: z.boolean().default(false),
   // BP-030.
   /**
-   * Whether the door takes the person's turn fields as `fields` (the app
+   * Whether the door takes the user's turn fields as `fields` (the app
    * declares a session field `written: "turn"`). An app sends the key only
    * when this is `true`. Defaulted so a row written before the field reads as
    * not taking them; the next boot rewrites it.

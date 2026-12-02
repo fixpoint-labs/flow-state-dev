@@ -1475,7 +1475,7 @@ function defineAgentFlowAround(
 
   // Only this door marks a user turn. Task, notice and workstream entries run `run` unmarked.
   const userTurn = sequencer({ name: "agent-user-turn", inputSchema }).tap(markUserTurnStep).step(run);
-  // The person's turn fields, beside the message, when the app declares any.
+  // The user's turn fields, beside the message, when the app declares any.
   const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 
   const flow = defineFlow({

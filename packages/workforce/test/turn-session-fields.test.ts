@@ -1,5 +1,5 @@
 /**
- * A session field marked `written: "turn"` is a choice the person makes again
+ * A session field marked `written: "turn"` is a choice the user makes again
  * on each turn (which coder runs their code changes, say): their `respond`
  * sends it beside the message as `fields`, and the server writes it on their
  * own conversation when the turn starts, before anything in the turn reads
