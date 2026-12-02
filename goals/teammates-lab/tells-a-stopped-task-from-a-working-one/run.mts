@@ -18,10 +18,10 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Page } from "playwright";
 import { goalTmpDir, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { NO_MODEL, runTaskSignals, STALE_THRESHOLD_MS, STEP_MS } from "../../lib/task-signals.mts";
-import { sendCredential, startTeammates, type Lab } from "../lab.mts";
+import { sendCredential, startTeammates, type TeammatesLab } from "../lab.mts";
 
 /** The server running now: a restart replaces it, and its credential. */
-let served: Lab | undefined;
+let served: TeammatesLab | undefined;
 
 const USER = "u_goal";
 /** The teammate whose conversation files the tasks, its name in the list, and the coding worker they go to. */

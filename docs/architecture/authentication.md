@@ -49,7 +49,7 @@ refuses to serve unless every flow resolves callers through it, at start and
 on each later request. A caller without it gets 401, the debug routes
 included; the schedule tick passes with `CRON_SECRET`, as a scheduler, never
 as the operator. Any host whose resolver refuses unknown callers lets its tick
-in the same way: `createSchedulerPrincipalResolver` (engine) answers only on
+in the same way: `createSchedulerPrincipalResolver` (`@flow-state-dev/engine/internal`) answers only on
 the scheduled source and returns `null` elsewhere, after `ensureCronSecret()`
 has made a `CRON_SECRET` for a process started without one. Lambda, Vercel (including bare and Next composition
 handlers), and Next answer 500 with a generic body and log the flow kinds once

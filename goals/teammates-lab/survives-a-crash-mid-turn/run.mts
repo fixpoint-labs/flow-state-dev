@@ -19,7 +19,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { crashAndRestart, goalTmpDir, runGoal, sleep, stopProcessGroup } from "../../lib/index.mts";
 import { readConversation, readCutTurn, readTaskAfterCrash, type CrashedRow } from "../../lib/crash-reads.mts";
-import { startTeammates, type Fsd, type Lab } from "../lab.mts";
+import { startTeammates, type Fsd, type TeammatesLab } from "../lab.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 if (!["", "fresh-store"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: fresh-store`);
@@ -48,7 +48,7 @@ await runGoal(async (failures) => {
   git("add", ".");
   git("commit", "-q", "-m", "Start the README");
   const env = { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS) };
-  const serve = (store?: string): Promise<Lab> =>
+  const serve = (store?: string): Promise<TeammatesLab> =>
     startTeammates(dir, USER, store === undefined ? env : { ...env, TEAMMATES_STORE: store }, workdir);
 
   let lab = await serve();

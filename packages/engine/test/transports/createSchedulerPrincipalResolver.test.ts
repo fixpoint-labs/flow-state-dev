@@ -5,12 +5,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import {
-  createSchedulerPrincipalResolver,
-  ensureCronSecret,
-  PrincipalResolutionError,
-  SCHEDULED_TRANSPORT_SOURCE
-} from "../../src";
+import { PrincipalResolutionError, SCHEDULED_TRANSPORT_SOURCE } from "../../src";
+import { createSchedulerPrincipalResolver, ensureCronSecret } from "../../src/internal";
 
 afterEach(() => {
   vi.unstubAllEnvs();

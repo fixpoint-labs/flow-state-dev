@@ -10,7 +10,8 @@
  * `#` and opens that link, and never writes it into a page.
  */
 import { randomBytes } from "node:crypto";
-import { createBearerSecretPrincipalResolver, createSchedulerPrincipalResolver, ensureCronSecret } from "@flow-state-dev/engine";
+import { createBearerSecretPrincipalResolver } from "@flow-state-dev/engine";
+import { createSchedulerPrincipalResolver, ensureCronSecret } from "@flow-state-dev/engine/internal";
 import type { OperatorCredential, PrincipalResolver } from "@flow-state-dev/engine/host";
 
 /** Options for {@link operatorCredential}. */

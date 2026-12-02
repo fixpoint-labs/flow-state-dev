@@ -41,12 +41,10 @@ export {
 export {
   createBearerSecretPrincipalResolver,
   createHmacVerifier,
-  createSchedulerPrincipalResolver,
   createHs256JwtVerifier,
   createWebhookTransportAdapter,
   createWebhookVerifier,
   defaultBodyUserIdPrincipalResolver,
-  ensureCronSecret,
   extractBearerToken,
   githubWebhookVerifier,
   PrincipalResolutionError,

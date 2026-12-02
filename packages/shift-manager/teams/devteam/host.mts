@@ -44,14 +44,13 @@ import {
   createBearerSecretPrincipalResolver,
   createFlowState,
   createInProcessFetch,
-  createSchedulerPrincipalResolver,
-  ensureCronSecret,
   PrincipalResolutionError,
   resolveUserStorageKey,
   runAction,
   type FlowState
 } from "@flow-state-dev/engine";
 import { ensureSessionRecord, type PrincipalResolver } from "@flow-state-dev/engine/host";
+import { createSchedulerPrincipalResolver, ensureCronSecret } from "@flow-state-dev/engine/internal";
 import { defineCapability, readResourceContentTool, resourceSearchTools } from "@flow-state-dev/core";
 import {
   type FlowInstance,
