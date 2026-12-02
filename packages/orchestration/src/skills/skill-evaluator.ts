@@ -20,9 +20,11 @@ import type {
 } from "@flow-state-dev/core/types";
 import type { EvaluatorDefinition } from "@flow-state-dev/core";
 import { NO_SKILL } from "./skill-activation-types";
+import type { OfferedSkill } from "./skill-catalog";
 import {
   recentMessageSchema,
   recentTurnsConfig,
+  type RecentMessage,
 } from "./skill-evaluator-turns";
 
 export type { RecentMessage } from "./skill-evaluator-turns";
@@ -36,7 +38,11 @@ export type { RecentMessage } from "./skill-evaluator-turns";
  * messages of the earlier turns it asked for, oldest first, read from the
  * session. Any other block is handed `{ message, skills }`.
  */
-export type SkillEvaluatorInput = z.infer<typeof skillEvaluatorInputSchema>;
+export interface SkillEvaluatorInput {
+  message: string;
+  skills: OfferedSkill[];
+  recentMessages?: RecentMessage[];
+}
 
 /** Runtime schema for {@link SkillEvaluatorInput}. */
 export const skillEvaluatorInputSchema = z.object({
