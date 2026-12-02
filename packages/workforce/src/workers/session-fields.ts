@@ -42,6 +42,9 @@ export interface SessionField {
 /** The app's session fields, by name. */
 export type SessionFields = Readonly<Record<string, SessionField>>;
 
+/** The session key that holds when each turn field was last written: the writing request's send time, by field. */
+const TURN_FIELDS_SENT_AT = "sessionFieldsSentAt";
+
 /** A `sessionFields` slot entry, checked when the kit installs. */
 export const sessionFieldSchema = z
   .object({
@@ -69,10 +72,12 @@ export function withSessionFields(session: SessionConfig, fields: SessionFields 
   // where the server writes it (`writeSessionFields`), and a hand-over copies it as is. Parsing
   // it again at each birth would run a `.transform` twice, or refuse a value whose type it changed.
   const declared = Object.fromEntries(names.map((name) => [name, z.unknown()]));
+  // When each turn field was last written, by its writing request's send time: server-only, never shown.
+  const sentAt = { [TURN_FIELDS_SENT_AT]: z.record(z.number()).optional() };
   return {
     ...session,
-    stateSchema: z.object({ ...schema.shape, ...declared }) as never,
-    serverOwned: [...(session.serverOwned ?? []), ...names],
+    stateSchema: z.object({ ...schema.shape, ...declared, ...sentAt }) as never,
+    serverOwned: [...(session.serverOwned ?? []), ...names, TURN_FIELDS_SENT_AT],
     client: { ...session.client, expose: [...(session.client?.expose ?? []), ...names] },
   };
 }
@@ -97,7 +102,7 @@ function refuse(message: string): never {
  * a value its schema parses, in one versioned write. A refusal throws with its
  * reason and writes nothing.
  *
- * @returns What was written, as each schema parsed it.
+ * @returns What was written, as each schema parsed it: a turn field a later-sent request already wrote is left out.
  */
 async function writeSessionFields(ctx: BlockContext, fields: SessionFields, values: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
   const { state } = ctx.session;
@@ -116,15 +121,26 @@ async function writeSessionFields(ctx: BlockContext, fields: SessionFields, valu
     if (!parsed.success) refuse(`"${name}": ${parsed.error.issues.map((issue) => issue.message).join("; ")}.`);
     written[name] = parsed.data;
   }
+  // When this request was sent. A turn field keeps the send time of the request that wrote it, and
+  // a write sent earlier never lands over it: a `setSessionFields` deferred behind a running turn
+  // must not undo a pick a later turn sent. The session's open requests list the running one.
+  const sentAt = (await ctx.session.items.turns()).find((turn) => turn.requestId === ctx.request.identity.id)!.startedAtMs;
   // The absence check and the write are one versioned write, rerun on a conflict against the
   // stored state: of two opens that race, the second finds the first's value and is refused.
   const opens = names.filter((name) => fields[name]!.written === "open");
-  const taken = await withOutcome(ctx.session.atomicState, (current) => {
+  type Outcome = { taken: string | undefined; applied: Record<string, unknown> };
+  const outcome = await withOutcome<Readonly<Record<string, unknown>>, Record<string, unknown>, Outcome>(ctx.session.atomicState, (current) => {
     const existing = opens.find((name) => current[name] !== undefined);
-    return { state: existing === undefined ? written : {}, result: existing };
+    if (existing !== undefined) return { state: {}, result: { taken: existing, applied: {} } };
+    const stamps = { ...((current[TURN_FIELDS_SENT_AT] as Record<string, number> | undefined) ?? {}) };
+    const landing = Object.fromEntries(
+      Object.entries(written).filter(([name]) => fields[name]!.written === "open" || (stamps[name] ?? -Infinity) <= sentAt),
+    );
+    for (const name of Object.keys(landing)) if (fields[name]!.written === "turn") stamps[name] = sentAt;
+    return { state: { ...landing, [TURN_FIELDS_SENT_AT]: stamps }, result: { taken: undefined, applied: landing } };
   });
-  if (taken !== undefined) refuse(`"${taken}" is set when the session opens, and it already has one.`);
-  return written;
+  if (outcome?.taken !== undefined) refuse(`"${outcome.taken}" is set when the session opens, and it already has one.`);
+  return outcome?.applied ?? {};
 }
 
 /**

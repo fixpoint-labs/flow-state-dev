@@ -232,6 +232,40 @@ describe("a session field written on each turn", () => {
     expect((await h.stateOf(session)).coder).toEqual({ harness: "cursor" });
   });
 
+  describe("a write sent while a turn runs, then a second turn", () => {
+    /** Turn A held in flight, `setSessionFields({ coder: cursor })`, then turn B with `bFields`; the gate opens once B is sent. */
+    async function sequence(bFields: Record<string, unknown> | undefined) {
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      let entries = 0;
+      const h = await boot({ gate, entered: () => (entries += 1) });
+      const session = await h.openSession("alice", "probe", { workerId: "prober" });
+      const a = h.act("alice", "probe", session, "respond", { message: "A", fields: { coder: { harness: "codex" } } });
+      while (entries < 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      const write = h.act("alice", "probe", session, SET_SESSION_FIELDS_ACTION, { fields: { coder: { harness: "cursor" } } });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const b = h.act("alice", "probe", session, "respond", { message: "B", ...(bFields === undefined ? {} : { fields: bFields }) });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const startedWhileAHeld = entries;
+      open();
+      await Promise.all([a, write, b]);
+      await h.settled();
+      const seenByB = h.seen.find((_run, index) => index === 1)?.state.coder;
+      return { startedWhileAHeld, seenByB, stored: (await h.stateOf(session)).coder };
+    }
+
+    it("B's own pick wins: the older write never lands over it", { timeout: 30_000 }, async () => {
+      const run = await sequence({ coder: { harness: "claude-code" } });
+      expect(run.seenByB).toEqual({ harness: "claude-code" });
+      expect(run.stored).toEqual({ harness: "claude-code" });
+    });
+
+    it("B with no pick of its own: the write lands, and is not undone", { timeout: 30_000 }, async () => {
+      const run = await sequence(undefined);
+      expect(run.stored).toEqual({ harness: "cursor" });
+    });
+  });
+
   it("is not carried at a hand-over, where the open field is; and a task's session refuses one", { timeout: 30_000 }, async () => {
     const h = await boot();
     const session = await h.openSession("alice", COORDINATOR_FLOW, { workerId: "lead" });
