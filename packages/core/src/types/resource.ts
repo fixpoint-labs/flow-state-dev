@@ -762,9 +762,7 @@ type EdgesField<TConfig> = TConfig extends { edges: true | EdgeSlotConfig }
 
 export type ContextOf<
   T,
-  TKind extends "resource" | "request" | "session" | "user" | "org" = "resource",
-  // Retained for back-compat — resources now live on `ctx.resources` (FIX-435).
-  _TResources extends Record<string, ResourceRef<any>> = Record<string, ResourceRef<any>>
+  TKind extends "resource" | "request" | "session" | "user" | "org" = "resource"
 > = TKind extends "resource"
   ? ResourceContext<AsStateObject<StateOf<T>>>
   : TKind extends "session"
