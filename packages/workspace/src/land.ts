@@ -920,9 +920,10 @@ export async function mergeInCheckout(
 /**
  * Config keys that name a program git would run while it checks, merges or
  * resets a checkout: the fsmonitor hook, content filters, merge drivers and
- * signing programs. Lowercase, as `git config --get-regexp` prints keys.
+ * signing programs (and a filter's `required`, read only under `blankTrusted`).
+ * Lowercase, as `git config --get-regexp` prints keys.
  */
-const PROGRAM_KEYS = /^(core\.fsmonitor|core\.sshcommand|core\.askpass|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|filter\..+\.(clean|smudge|process)|merge\..+\.driver)$/;
+const PROGRAM_KEYS = /^(core\.fsmonitor|core\.sshcommand|core\.askpass|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|filter\..+\.(clean|smudge|process|required)|merge\..+\.driver)$/;
 
 /** The oldest git that reads `GIT_CONFIG_COUNT`, which {@link programsOff} hands its overrides through. */
 const GIT_CONFIG_ENV_SINCE = [2, 31] as const;
@@ -953,8 +954,13 @@ export async function requireGit(git: Git, cwd: string, refuse: (needed: string,
  * conflict, an empty signing program fails the merge. The fsmonitor is off
  * always, as it is for every read the host makes. Appended after any
  * `GIT_CONFIG_COUNT` entries `inherited` already holds, so the host's own stay.
+ *
+ * @param options.blankTrusted Switch every key off whatever scope set it, a
+ *   filter's `required` included (empty is false): for a commit of a run's
+ *   content, whose `.gitattributes` picks the filter, so even the host's own
+ *   (Git LFS among them) would run on it, as the host.
  */
-export async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>): Promise<Record<string, string>> {
+export async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>, options: { blankTrusted?: boolean } = {}): Promise<Record<string, string>> {
   // `-z --show-scope`: `<scope>\0<key>\n<value>\0` per entry.
   const fields = (await git(cwd, ["config", "-z", "--show-scope", "--includes", "--get-regexp", PROGRAM_KEYS.source]).catch(() => "")).split("\0");
   const trusted = new Map<string, string>();
@@ -965,7 +971,8 @@ export async function programsOff(git: Git, cwd: string, inherited: Record<strin
     const newline = entry.indexOf("\n");
     const key = newline < 0 ? entry : entry.slice(0, newline);
     const value = newline < 0 ? "true" : entry.slice(newline + 1);
-    if (scope === "global" || scope === "system" || scope === "command") trusted.set(key, value);
+    if (key.endsWith(".required") && !options.blankTrusted) continue;
+    if (!options.blankTrusted && (scope === "global" || scope === "system" || scope === "command")) trusted.set(key, value);
     else untrusted.add(key);
   }
   const overrides: Array<[string, string]> = [["core.fsmonitor", "false"]];
