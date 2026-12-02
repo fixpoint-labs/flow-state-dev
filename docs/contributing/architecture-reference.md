@@ -115,7 +115,6 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
 | `onCompleted` | Terminal success only |
 | `onErrored` | Terminal failure only |
 | `onFinished` | Always |
-| `onStepErrored` | Non-terminal step/work visibility |
 
 → [Execution and Errors](../architecture/execution-and-errors.md)
 
