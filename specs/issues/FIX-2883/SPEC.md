@@ -97,8 +97,8 @@ line, since the pages follow at release.
 |---|---|---|---|
 | **a** · a person's pick reaches the run | a1–a7 | epic *a* · FIX-2879 *Pick, Reload, Words, No person, Refused* · FIX-2877 *a* · FIX-2878 *Order* · FIX-2894 *Discover* | a2's browser reload |
 | **b** · a run keeps its coder | b1–b9, with b6 split into b6 and b6s | epic *b* · FIX-2878 *Inherit, Freeze, Default, Review, Mode, Resume* · FIX-2879 *Delegated, Filed task* · FIX-2877 *a, c* | b6's steer, b7 a new coder, b9 a plan session |
-| **c** · Shift Manager on the shared flow | c1–c3 | epic *c* · FIX-2877 *b* · FIX-2878 *Legacy feature* | — |
-| **d** · only the server picks, and refusals have names | d1–d12 | epic *d* · FIX-2878 *Plan, Lock, Postcheck, Mode, Mode lock, Legacy feature, Legacy write, Mode update, No-pick, Legacy* · FIX-2894 *Refuse, Own, Stamp, Race, Round trip, Move, Claim, Open, Project* | d1's turn pick, d3 a failed catalog, d6 a filer's `doneWhen`, d8 no root |
+| **c** · Shift Manager on the shared flow | c1–c3 | epic *c* · FIX-2877 *b* · FIX-2878 *Mode* | — |
+| **d** · only the server picks, and refusals have names | d1–d12 | epic *d* · FIX-2878 *Plan, Lock, Postcheck, Mode, Mode lock, Legacy write, Mode update, No-pick, Legacy* · FIX-2894 *Refuse, Own, Stamp, Race, Round trip, Move, Claim, Open, Project* | d1's turn pick, d3 a failed catalog, d6 a filer's `doneWhen`, d8 no root |
 
 Every child spec, FIX-2894's included, is read from `main`. A child spec that is later amended
 and rewords a clause fails the check until the rows follow it.
@@ -312,11 +312,11 @@ red    GOAL_COMMIT=0a9ac03b4: the readiness ids and the coder's differ
 ```
 
 ```text
-c3 · Shift Manager's two modes                                         FIX-2878 Mode · Legacy feature
+c3 · Shift Manager's two modes                                         FIX-2878 Mode
 file   { title: "Why does the export skip archived rows?" }      mode answer; the answers host; nothing kept
 file   { mode: "implement", issue: "ENG-142" }                   a commit the base lacks, on the issue's branch
-seed   { harnessFeature: { issue: "ENG-142" } } (today's shape)  runs implement on ENG-142; frozen mode implement
-fails  drop-feature (the seeded row runs as answer)
+seed   { harnessFeature: { issue: "ENG-142" } } (stored, unstamped) refused at claim with legacy_marker; nothing runs
+       (FIX-3066 retired the legacy read; graded in harness-manager's coding-task-input.spec.ts)
 ```
 
 ### Leg d · only the server picks, and refusals have names
