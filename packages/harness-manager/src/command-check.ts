@@ -24,8 +24,8 @@
  * (`./screenshots`): evidence on the verdict and the review's data, never a
  * reason the run is not done.
  *
- * `harnessSessionFlow`'s `verify` takes the same options, but `screenshots`,
- * and records the results on the turn, without failing it.
+ * `harnessSessionFlow`'s `verify` takes the checks' options only (no
+ * `screenshots`), and records the results on the turn, without failing it.
  */
 import {
   checkoutCommandPassed,
