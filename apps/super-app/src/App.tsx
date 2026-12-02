@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { DevToolPanel, readSessionAddress, readUserId } from "@flow-state-dev/devtool/react";
 
 import { parseInjectedConfig, type InjectedConfig } from "./injected-config.mjs";
+import { keptCredential, takeLinkedCredential } from "./operator-credential.mjs";
 
 /** One app the proxy hosts, as `/devtool/apps.json` lists it. */
 interface HostedApp {
@@ -22,6 +23,7 @@ const OPENED_WITH = {
   app: new URLSearchParams(window.location.search).get("app"),
   session: readSessionAddress(),
 };
+takeLinkedCredential(OPENED_WITH.app);
 
 /**
  * The hosted apps, kept current: `apps` is `undefined` until the first answer,
@@ -136,7 +138,8 @@ export function App() {
             baseUrl={app.prefix}
             // With none declared, the user the panel's own editor last chose.
             userId={connection.userId ?? readUserId()}
-            bearerToken={connection.bearerToken}
+            // An app behind an operator credential declares none in its pages: the one this tab keeps for it.
+            bearerToken={connection.bearerToken ?? keptCredential(app.id)}
             userIdControl={app.userId === undefined ? "internal" : "host"}
             autoRecoverInterrupted
             {...(OPENED_WITH.session !== undefined && app.id === OPENED_WITH.app ? { openSessionId: OPENED_WITH.session } : {})}

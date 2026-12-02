@@ -57,9 +57,9 @@ function fakePage() {
     constructor(callback) { this.callback = callback; }
     observe() { observers.push(() => this.callback([])); }
   }
-  const run = (script, fetch = () => new Promise(() => {})) => {
+  const run = (script, fetch = () => new Promise(() => {}), sessionStorage = { getItem: () => null }) => {
     const body = script.replace(/^<script>/, "").replace(/<\/script>$/, "");
-    new Function("document", "addEventListener", "setTimeout", "MutationObserver", "fetch", body)(document, () => {}, (fn) => fn(), MutationObserver, fetch);
+    new Function("document", "addEventListener", "setTimeout", "MutationObserver", "fetch", "sessionStorage", body)(document, () => {}, (fn) => fn(), MutationObserver, fetch, sessionStorage);
   };
   return { root, observers, run, dispatch };
 }
@@ -205,6 +205,28 @@ describe("buttonScript", () => {
     dispatch("keydown", { key: "Escape" });
     await answer(apps);
     assert.equal(menu.style.display, "none", "a late answer doesn't reopen a dismissed menu");
+  });
+
+  // The DevTool opens in a new tab, which has no copy of this tab's credential: without it, an app served behind
+  // one answers the DevTool with 401 when there is no sign-in to add it.
+  it("hands the DevTool the credential this tab keeps, read when followed", () => {
+    const { root, run } = fakePage();
+    const kept = new Map();
+    run(buttonScript({ id: "teammates", title: "Teammates" }), undefined, { getItem: (k) => kept.get(k) ?? null });
+    const link = root.children.find((c) => c.id === "fsd-super-devtool");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=teammates", "no credential, nothing after the #");
+    kept.set("fsd.devtool.operatorCredential", "min+ted");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=teammates#fsd-token=min%2Bted");
+  });
+
+  it("still opens the DevTool when the page can't read its storage", () => {
+    const { root, run } = fakePage();
+    run(buttonScript({ id: "x", title: "X" }), undefined, { getItem: () => { throw new Error("blocked"); } });
+    const link = root.children.find((c) => c.id === "fsd-super-devtool");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=x");
   });
 
   it("can't be broken out of by an app title", () => {
