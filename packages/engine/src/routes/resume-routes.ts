@@ -24,7 +24,6 @@ import {
   unknownRequestResponse
 } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
-import type { InternalRouteSeams, RequestContext } from "./http-handlers";
 
 /** The resolution actions the resume endpoint accepts on the wire. */
 export const RESUME_ACTIONS: readonly ResumeAction[] = ["approve", "reject", "submit", "skip"];
@@ -88,8 +87,6 @@ type ResumeRouteContext = {
   tenantId?: string;
   /** The authenticated caller, when route-level authentication is active. */
   principal?: ResolvedPrincipal;
-  seams: InternalRouteSeams;
-  requestContext: RequestContext;
 };
 
 export async function handleResumeSuspension(

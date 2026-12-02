@@ -21,7 +21,7 @@ import type { ResourceChange, ResourceContentChange } from "@flow-state-dev/core
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import { createExecutionContext } from "../../src";
 import { createInMemoryStores } from "../../src/host";
-import { createInternalResponseEmitter } from "../../src/streaming/response-emitter";
+import { createResponseEmitter } from "../../src/streaming/response-emitter";
 
 /**
  * Reject after `ms` so a deadlocked write fails the test fast instead of hanging
@@ -51,7 +51,7 @@ async function createCtx(
 ) {
   const stores = createInMemoryStores();
   const items: RuntimeItem[] = [];
-  const response = createInternalResponseEmitter({ requestId: "req_1", internalSeams: undefined });
+  const response = createResponseEmitter({ requestId: "req_1" });
   response.subscribeToItems((item) => items.push(item));
 
   const block = handler({

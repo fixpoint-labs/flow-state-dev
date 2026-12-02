@@ -7,10 +7,9 @@
 import type { RequestStreamEventWithId } from "./response-emitter";
 import { encodeStreamEvent } from "./encode-event";
 import {
-  createInternalResponseEmitter,
+  createResponseEmitter,
   ResponseEmitter
 } from "./response-emitter";
-import type { InternalStreamingSeams } from "./internal/seams";
 import { createClientEventFilter } from "./client-filter";
 import { createSSEStream } from "./sse-stream";
 
@@ -24,7 +23,6 @@ export type LiveRequestStream = {
 export type CreateLiveRequestStreamOptions = {
   requestId: string;
   maxBufferSize?: number;
-  internalSeams?: InternalStreamingSeams;
   /**
    * SSE heartbeat interval in milliseconds. When set to a positive number,
    * the stream emits periodic `: ping\n\n` comment frames so proxies / load
@@ -93,14 +91,13 @@ export function createLiveRequestStream(
     handle.writeRaw(encodeStreamEvent(event));
   };
 
-  const emitter = createInternalResponseEmitter({
+  const emitter = createResponseEmitter({
     requestId,
     maxBufferSize: options.maxBufferSize,
     startSequenceNumber: options.startSequenceNumber,
     startItemIndex: options.startItemIndex,
     maxRecordedValueBytes: options.maxRecordedValueBytes,
-    onEvent,
-    internalSeams: options.internalSeams
+    onEvent
   });
 
   return {

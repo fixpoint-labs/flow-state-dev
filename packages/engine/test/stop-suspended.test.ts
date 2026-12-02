@@ -184,9 +184,7 @@ describe("stop a parked turn", () => {
         host: {} as never,
         registry: h.registry,
         stores: h.stores,
-        durabilityProvider: h.provider,
-        seams: {} as never,
-        requestContext: {} as never
+        durabilityProvider: h.provider
       }
     );
     expect(approve.status).toBe(409);
@@ -1432,9 +1430,7 @@ describe("an approval past its deadline: the turn carries on as if it is no long
         host: { continueRequest: h.cont } as never,
         registry: h.registry,
         stores: h.stores,
-        durabilityProvider: h.provider,
-        seams: {} as never,
-        requestContext: {} as never
+        durabilityProvider: h.provider
       }
     );
     expect(res.status).toBe(202);
@@ -1487,9 +1483,7 @@ describe("an approval past its deadline: the turn carries on as if it is no long
         host: { continueRequest: h.cont } as never,
         registry: h.registry,
         stores: h.stores,
-        durabilityProvider: h.provider,
-        seams: {} as never,
-        requestContext: {} as never
+        durabilityProvider: h.provider
       }
     );
     expect(late.status).toBe(410);

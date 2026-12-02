@@ -549,9 +549,7 @@ describe("wait gate: park, and resume from the waiting turn's own conversation",
         host: {} as never,
         registry: h.registry,
         stores: h.stores,
-        durabilityProvider: h.provider,
-        seams: {} as never,
-        requestContext: {} as never
+        durabilityProvider: h.provider
       }
     );
 

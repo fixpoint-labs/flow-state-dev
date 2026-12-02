@@ -104,9 +104,7 @@ function resumeCtx(
     host: {} as never,
     registry,
     stores,
-    durabilityProvider: provider,
-    seams: {} as never,
-    requestContext: {} as never
+    durabilityProvider: provider
   };
 }
 

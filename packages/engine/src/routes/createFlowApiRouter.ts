@@ -26,10 +26,7 @@ import {
   type RuntimeConfig
 } from "../runtime-config";
 import type { ErrorCaptureHandler } from "../errors/error-capture";
-import {
-  createFlowRouteHandlers,
-  NOOP_INTERNAL_ROUTE_SEAMS
-} from "./http-handlers";
+import { createFlowRouteHandlers } from "./http-handlers";
 import {
   createHttpTransportAdapter,
   HTTP_TRANSPORT_SOURCE
@@ -519,7 +516,6 @@ export function createFlowApiRouter(options: CreateFlowApiRouterOptions): FlowAp
   const handlers = createFlowRouteHandlers({
     ...options,
     runtimeConfig,
-    internalSeams: NOOP_INTERNAL_ROUTE_SEAMS,
     runner: options.runner,
     arbiter: options.arbiter
   });

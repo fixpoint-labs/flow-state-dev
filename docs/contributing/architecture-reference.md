@@ -100,7 +100,8 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
   and the dormant internal seam removed with it (zero consumers).
 - Framework-internal interception flows through `InternalExecutionSeams`
   (`interceptBlockInput` / `interceptBlockOutput` / `interceptNormalizedError`
-  / `onGeneratorLifecycle` / `onActionLifecycle`).
+  / `onGeneratorLifecycle` / `onActionLifecycle`); production runs the no-op
+  set. There are no streaming or route seams.
 - App authors use lifecycle hooks, `.tap()`, capabilities, the trace system, or
   `errorCapture` instead. See
   [`../architecture/internal-execution-seams.md`](../architecture/internal-execution-seams.md).

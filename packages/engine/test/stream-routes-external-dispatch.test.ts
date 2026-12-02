@@ -321,9 +321,7 @@ describe("external dispatch — enqueue failure at the route boundary (FIX-828)"
       host: failingHost,
       registry,
       stores,
-      durabilityProvider: provider,
-      seams: {} as never,
-      requestContext: {} as never
+      durabilityProvider: provider
     };
 
     const request = new Request(
