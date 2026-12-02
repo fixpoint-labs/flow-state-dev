@@ -19,6 +19,10 @@ export { signalProcessGroup } from "./process-group";
 export { checkoutGit } from "./safe-git";
 export { MAX_COPIED_BYTES, WORKING_TREE_LIMITS, workingTreeChanged } from "./working-tree";
 
+// The one read of a file a run wrote: no link at its end, a regular file, a byte cap.
+// Harness-manager reads the files a run leaves for it through this.
+export { readRegularFileBounded, type RegularFileRefusal } from "./regular-file";
+
 // The branch a run's checkout switched to beside its own, read as a landing
 // reads it: harness-manager's review checks a recorded pull request against it.
 export { switchedBranch } from "./land";

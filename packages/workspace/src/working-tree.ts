@@ -29,10 +29,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { constants, type BigIntStats } from "node:fs";
-import { lstat, mkdtemp, mkdir, open, readlink, rm, writeFile } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, mkdtemp, mkdir, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openRegularFile, readRegularFileBounded } from "./regular-file";
 import { checkoutGit, checkoutGitBytes, pathsOf, scratchDiff } from "./safe-git";
 
 /** The largest file a working-tree read copies to count its lines or draw its patch. Past it, the file is listed with no lines. */
@@ -123,17 +124,6 @@ const SEEN_CHECKOUTS = 16;
 
 const stampOf = (stat: BigIntStats) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`;
 
-/** Opens a regular file without following a final link, and checks it's the file `stat` described. */
-async function openFile(full: string, stat: BigIntStats) {
-  const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  const opened = await handle.stat({ bigint: true });
-  if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) {
-    await handle.close();
-    return null;
-  }
-  return handle;
-}
-
 /**
  * What the run's checkout holds at a path, read raw and within one read's
  * {@link Budget}. Every folder on the way must be a real folder, never a
@@ -216,8 +206,9 @@ class WorkingTree {
       const target = await readlink(full, { encoding: "buffer" });
       hash.update(`blob ${target.length}\0`).update(target);
     } else {
-      const handle = await openFile(full, stat);
-      if (handle === null) return null;
+      const opened = await openRegularFile(full, { expectInode: stat });
+      if (typeof opened === "string") return null;
+      const { handle } = opened;
       try {
         hash.update(`blob ${stat.size}\0`);
         const chunk = Buffer.alloc(64 * 1024);
@@ -248,24 +239,10 @@ class WorkingTree {
    */
   async content(path: string): Promise<Buffer | null> {
     const found = await this.stat(path);
-    if (found === null || found.stat.size > BigInt(MAX_COPIED_BYTES)) return null;
+    if (found === null) return null;
     if (found.stat.isSymbolicLink()) return await readlink(found.full, { encoding: "buffer" });
-    const handle = await openFile(found.full, found.stat);
-    if (handle === null) return null;
-    try {
-      // One byte past the cap tells a file that grew from one that's exactly at it.
-      const into = Buffer.alloc(MAX_COPIED_BYTES + 1);
-      let read = 0;
-      while (read < into.length) {
-        const { bytesRead } = await handle.read(into, read, into.length - read, null);
-        if (bytesRead === 0) break;
-        read += bytesRead;
-      }
-      if (read > MAX_COPIED_BYTES || BigInt(read) !== found.stat.size) return null;
-      return into.subarray(0, read);
-    } finally {
-      await handle.close();
-    }
+    const read = await readRegularFileBounded(found.full, { maxBytes: MAX_COPIED_BYTES, expectSize: found.stat.size, expectInode: found.stat });
+    return typeof read === "string" ? null : read;
   }
 }
 
