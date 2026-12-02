@@ -96,6 +96,8 @@ function decodeCursor(cursor: unknown): CursorPosition {
   if (!Array.isArray(parsed) || parsed.length !== 2) throw new AcrossSessionsCursorError();
   const [sessionKey, key] = parsed as [unknown, unknown];
   if (typeof sessionKey !== "string" || typeof key !== "string") throw new AcrossSessionsCursorError();
+  // No stored key holds a NUL, and Postgres refuses one in a text parameter.
+  if (sessionKey.length === 0 || sessionKey.includes("\u0000") || key.includes("\u0000")) throw new AcrossSessionsCursorError();
   return { sessionKey, key };
 }
 

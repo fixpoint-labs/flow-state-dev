@@ -156,7 +156,9 @@ describe("a user view reading across sessions", () => {
   it("answers a cursor it can't open with 400 invalid_cursor, so the client can start the listing again", async () => {
     const env = boot();
     await env.file("s1", "1", "first");
-    for (const after of ["not-a-cursor", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]) {
+    // A NUL no stored key holds: Postgres refuses it in a text parameter, so it must stop here as a 400.
+    const nul = Buffer.from(JSON.stringify(["\u0000", ""]), "utf8").toString("base64url");
+    for (const after of ["not-a-cursor", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", nul]) {
       const res = await env.callBoard({ after });
       expect(res.status, res.body).toBe(400);
       expect(JSON.parse(res.body)).toMatchObject({ error: "invalid_cursor" });
