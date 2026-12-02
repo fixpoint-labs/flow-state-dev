@@ -20,7 +20,7 @@ import type { Git } from "./land";
  * shared hooks directory that the next provision would run outside the
  * sandbox. `/dev/null` holds no hooks and beats `core.hooksPath`.
  */
-export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
+const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
 
 /**
  * The host's own git, the one way this package runs it locally: no repository
