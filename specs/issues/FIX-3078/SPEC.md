@@ -27,7 +27,7 @@ every other request at once.**
 | Is it the right goal? | |
 |---|---|
 | **The real need** | "A page following N sessions holds a constant number of HTTP connections, whatever N is" (FIX-3078). Teammates freezes once six streams are open ([FIX-3038](https://linear.app/fixpoint-labs/issue/FIX-3038)) |
-| **Smaller, and rejected** | "Two hooks on one session share one feed." It removes duplicates only: twelve different sessions still hold twelve streams. **This is what the recommended first slice ships**, so it is the [open fork](DECISIONS.md#open) |
+| **Smaller, and rejected** | "Two hooks on one session share one feed." It removes duplicates only: twelve different sessions still hold twelve streams. Teammates grows by one stream per conversation and per waiting card, each a different session, so sharing alone doesn't touch its freeze (FIX-3038). Whether to ship only this first is the [open fork](DECISIONS.md#open); the recommendation is no |
 | **Bigger, and not this issue's** | "A page holds at most two connections." Request streams (a running task's tool calls, a send's reply) stay SSE ([FIX-2367 D4](../../epics/FIX-2367/DECISIONS.md#d4)); [FIX-2969](https://linear.app/fixpoint-labs/issue/FIX-2969) owns their hook |
 | **Not done if** | The check uses an uncapped fetcher with no six-per-host limit · it passes only with five sessions or fewer · replies show only because the send's own response carried them · a filtered pane misses its newest match |
 
@@ -47,12 +47,10 @@ control the view read must hang, or the check proves nothing.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/realtime/session-feeds-one-connection/` · model n/a · run by the implementer at completion · verdict in the implementation PR. A real `serve()` host; the client's fetcher capped at six connections per origin, as a browser's HTTP/1.1 pool is. A real browser run confirms it where the implementer can |
-| **Signal** | `a:read-answers`: the view read answers under 1000 ms. `b:replies-live`: each of the 12 replies shows in its feed under 2000 ms after it is saved. `c:held`: at most 1 long-lived connection on the host. `d:shared`: two feeds on one session with different filters make one wake subscription, and the filtered one shows its newest match from a 250-item session whose newest 200 items hold none |
+| **Signal** | `a:read-answers`: the view read answers under 1000 ms. `b:replies-live`: each of the 12 replies shows in its feed under 2000 ms after it is saved. `c:held`: at most 1 long-lived connection on the host. `d:shared`: two feeds on one session with different filters make one wake subscription, and the filtered one shows its newest match from a 250-item session whose newest 200 items hold none. `e:handover`: a reply saved between the socket's acknowledgement of a topic and that feed's first read shows exactly once. `f:reconnect`: replies saved while the socket is dropped and while it re-mints show exactly once, and the feed reports `reconnecting`, not `lapsed`, while its timer reads still land. `g:run-ends`: a run that ends with no change to its child session's record leaves `runs` within 2000 ms |
 | **Input** | 12 sessions. Any count above six must pass; 40 must pass too |
-| **Anti-game** | Don't count feed objects or assert on the hub's internals. Don't use an uncapped fetcher. Don't deliver replies through `followResponse` |
-| **Control that must fail** | `GOAL_CONTROL=sse-feeds` (feeds on the session stream, a scratch patch) and today's `main` both FAIL `a:read-answers` and `c:held`; `main` also FAILs `d:shared` |
-
-Under the recommended slice, `d:shared` is FIX-3078's and legs a to c go with the transport half.
+| **Anti-game** | Don't count feed objects or assert on the hub's internals. Don't use an uncapped fetcher. Don't deliver replies through `followResponse`. Legs e and f time their writes off the socket's own frames (a tap that records them, changing nothing), not off sleeps |
+| **Control that must fail** | `GOAL_CONTROL=sse-feeds` (feeds on the session stream, a scratch patch) and today's `main` both FAIL `a:read-answers` and `c:held`; `main` also FAILs `d:shared`. `GOAL_CONTROL=floor-only-runs` (the read ignores the open run ids it is handed) must FAIL `g:run-ends`. `GOAL_CONTROL=read-before-ack` (the first read runs before the acknowledgement) must FAIL `e:handover` |
 
 ## What changes
 
@@ -139,15 +137,17 @@ them; only the last three boxes are new.
 |---|---|---|
 | A per-client map of live follows, counted by session | `push-delivery` · `createPushHub`'s topic count; Shift Manager's registry | The hub counts topics but holds no items; the registry is one app's. Composed: one `client.live` per session over the hub's counted topic |
 | `retry()` on the feed and the hook result | Close and reopen | Once shared, one pane's close no longer reopens anything |
-| One read of the items and runs since a floor | `sessions.state` with `refreshSessionWindow`; `sessions.children` | No floor: every notice would re-read the whole window and every child. The stream's loop already computes this read; it moves, it is not copied |
+| One read of the items and runs since a floor, handed the open runs the caller holds | `sessions.state` with `refreshSessionWindow`; `sessions.children` | No floor: every notice would re-read the whole window and every child. The stream's loop already computes this read; it moves, it is not copied. Its per-connection memory of open runs (`RunTracker`) moves to the caller, as ids the read re-checks by key ([D1](DECISIONS.md#d1)) |
+| An optional callback on `client.subscribe` and `client.live` saying whether push covers the topics | `push-delivery` · the hub's own `covered` (`push-hub.ts:175-176`), which drives its timer | Already computed, never reported. Without it no screen can tell "socket down, reads landing" from "live", so the feed's `reconnecting` state can't exist ([D1](DECISIONS.md#d1)) |
 
 | The debt | |
 |---|---|
-| **Removes** | The session stream route and its held loop; `client.sessions.stream` and its event types; Shift Manager's registry, provider and retry hook, with their goal fakes |
+| **Removes** | The session stream route and its held loop; `client.sessions.stream`; the session stream event types the route alone sends, published from `@flow-state-dev/contracts/items` and re-exported by `@flow-state-dev/core/items`; Shift Manager's registry, provider and retry hook, with their goal fakes |
 | **Adds** | None. The per-client map is the convergence point, permanent by design |
 | **Leaves** | Request streams, one per running request (FIX-2969, FIX-2965). `useSession` keeps its own item store beside the feed ([FIX-2374 D1](../FIX-2374/DECISIONS.md#d1)) |
 
-**Net: down.** A route, a client method and an app registry go; one read and one method come.
+**Net: down.** A route, a client method, its event types and an app registry go; one read, one
+method and one optional callback come.
 
 ## Sign off
 
@@ -155,17 +155,17 @@ them; only the last three boxes are new.
 constant number of connections. If wrong: we ship sharing nobody feels, or hold the issue open
 for request streams it was never meant to move.
 
-**[The debt](#whats-already-here-and-the-debt), net down:** a route, a client method and an
-app registry go; one read and `retry()` come. If wrong: a deleted route someone outside the
-repo was following by hand.
+**[The debt](#whats-already-here-and-the-debt), net down:** a route, a client method, its event
+types and an app registry go; one read, `retry()` and a coverage callback come. If wrong: a
+deleted route someone outside the repo was following by hand.
 
 1. **[D1](DECISIONS.md#d1) · Feeds ride the socket as a notice, then a short read; the session
-   stream goes.** If wrong: we rebuild the socket to carry rows, reopening two signed-off
-   decisions.
+   stream goes; the caller carries its open runs; the live read reports whether push covers it.**
+   If wrong: we rebuild the socket to carry rows, reopening two signed-off decisions.
 2. **[D2](DECISIONS.md#d2) · One live follow per client and session; each filter reads its own
    history; `retry()` is public.** If wrong: a public method we can't take back.
 
-**Open: [which half ships now](DECISIONS.md#open).** It is the one to weigh. Recommended: the
-sharing half under FIX-3078 now, and the transport half as a FIX-2965 child beside FIX-2969.
+**Open: [which half ships now](DECISIONS.md#open).** It is the one to weigh. Recommended: both
+halves under FIX-3078 now, sharing first, and FIX-2965 records session feeds as settled.
 
-Improvement · `engine` + `client` + `react` + `shift-manager` · medium, or small for the sharing half · related to epic FIX-2965
+Improvement · `engine` + `client` + `react` + `contracts` + `core` + `shift-manager` · medium · related to epic FIX-2965
