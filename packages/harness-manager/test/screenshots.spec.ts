@@ -219,6 +219,27 @@ describe("a run that changed a screen is photographed before and after", () => {
     expect(k.text(verdict.screenshots!.screens[0]!.before)).toBe("PNG:red");
   });
 
+  it("reads no link, pipe or device a command left as a screenshot", async () => {
+    const r = repo();
+    r.commit("ui/page.txt", "green\n");
+    // A command can be edited by the run: a link to an endless device, or a pipe nobody writes, must not hang or flood the capture.
+    const odd = join(r.dir, "odd.mjs");
+    writeFileSync(
+      odd,
+      [
+        `import { execFileSync } from "node:child_process";`,
+        `import { symlinkSync, writeFileSync } from "node:fs";`,
+        `const dir = process.env.FSD_SCREENSHOTS_DIR;`,
+        `writeFileSync(dir + "/page.png", "PNG:page");`,
+        `symlinkSync("/dev/zero", dir + "/zero.png");`,
+        `execFileSync("mkfifo", [dir + "/pipe.png"]);`,
+      ].join("\n"),
+    );
+    const verdict = await check(r, { command: `node ${odd}` });
+    expect(verdict.screenshots?.problem).toBeNull();
+    expect(verdict.screenshots!.screens.map((s) => s.name)).toEqual(["page"]);
+  }, 20_000);
+
   it("adds its own time to the check's bound, after the commands'", () => {
     const mode = commandCheck(MODE, { commands: [], timeoutMs: 600_000, screenshots: { commands: [], timeoutMs: 300_000 } });
     expect(mode.doneWhen.timeoutMs).toBe(60_000 + 600_000 + 300_000);
