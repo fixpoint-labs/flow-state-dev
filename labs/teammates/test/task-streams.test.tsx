@@ -61,6 +61,7 @@ describe("the tasks on the board hold no connection each", () => {
   it("follows only the task open in its popup: its run session and its run request, two streams whatever the board holds", async () => {
     const server = board("&task=t3");
     await waitFor(() => expect(taskStreams(server.streamsOpened)).toContain("q3"), { timeout: 5000 });
-    expect(new Set(taskStreams(server.streamsOpened))).toEqual(new Set(["run-3", "q3"]));
+    // Each once: a stream opened twice holds two connections.
+    expect(taskStreams(server.streamsOpened).sort()).toEqual(["q3", "run-3"]);
   }, 20_000);
 });
