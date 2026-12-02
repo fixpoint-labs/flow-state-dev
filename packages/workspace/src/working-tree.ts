@@ -10,13 +10,12 @@
  * lines are counted, and a patch drawn, by {@link scratchDiff} on copies in a
  * directory with no repository.
  *
- * Every read is bounded ({@link WORKING_TREE_LIMITS}): a file whose size
- * differs from its blob's is changed without being read, and the hashing the
- * rest need stops at a count of files, a count of bytes and a deadline,
- * throwing {@link WorkingTreeOverBudget}. A copy is read up to
- * {@link MAX_COPIED_BYTES} and no further. Hashes are kept while a file's
- * stat is unchanged, so a checkout too large for one read is finished over
- * the next ones.
+ * Every read is bounded: a file whose size differs from its blob's is changed
+ * without being read, the hashing the rest need stops at a deadline
+ * ({@link WORKING_TREE_MS}), throwing {@link WorkingTreeOverBudget}, and a
+ * copy is read up to {@link MAX_COPIED_BYTES} and no further. Hashes are
+ * kept while a file's stat is unchanged, so a checkout too large for one read
+ * is finished over the next ones.
  *
  * Raw content is what a run left on disk. A checkout that converts line
  * endings on commit (`core.autocrlf`, an `eol` attribute) reads a file whose
@@ -29,51 +28,24 @@
  */
 
 import { createHash } from "node:crypto";
-import { constants, type BigIntStats } from "node:fs";
-import { lstat, mkdtemp, mkdir, open, readlink, rm, writeFile } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, mkdtemp, mkdir, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openRegularFile, readRegularFileBounded } from "./regular-file";
 import { checkoutGit, checkoutGitBytes, pathsOf, scratchDiff } from "./safe-git";
 
 /** The largest file a working-tree read copies to count its lines or draw its patch. Past it, the file is listed with no lines. */
 export const MAX_COPIED_BYTES = 4 * 1024 * 1024;
 
-/**
- * What one working-tree read may hash before it gives up: files, bytes, and
- * milliseconds from its start. Exported for tests, which lower them.
- */
-export const WORKING_TREE_LIMITS = { files: 50_000, bytes: 512 * 1024 * 1024, ms: 8_000 };
+/** How long one working-tree read may hash, from its start, before it gives up. */
+const WORKING_TREE_MS = 8_000;
 
-/** A working-tree read reached one of {@link WORKING_TREE_LIMITS} before it could tell what changed. */
+/** A working-tree read reached {@link WORKING_TREE_MS} before it could tell what changed. */
 class WorkingTreeOverBudget extends Error {
-  constructor(limit: "files" | "bytes" | "time") {
-    super(`[workspace] reading the run's working tree reached its ${limit} limit; its changes weren't read.`);
+  constructor() {
+    super("[workspace] reading the run's working tree reached its time limit; its changes weren't read.");
     this.name = "WorkingTreeOverBudget";
-  }
-}
-
-/** One read's spending against {@link WORKING_TREE_LIMITS}. */
-class Budget {
-  private files = 0;
-  private bytes = 0;
-  private readonly until = Date.now() + WORKING_TREE_LIMITS.ms;
-
-  /** Throws once the deadline has passed. */
-  tick(): void {
-    if (Date.now() > this.until) throw new WorkingTreeOverBudget("time");
-  }
-
-  /** One more file to hash. */
-  file(): void {
-    this.tick();
-    if (++this.files > WORKING_TREE_LIMITS.files) throw new WorkingTreeOverBudget("files");
-  }
-
-  /** `count` more bytes hashed. */
-  spend(count: number): void {
-    this.tick();
-    this.bytes += count;
-    if (this.bytes > WORKING_TREE_LIMITS.bytes) throw new WorkingTreeOverBudget("bytes");
   }
 }
 
@@ -123,27 +95,16 @@ const SEEN_CHECKOUTS = 16;
 
 const stampOf = (stat: BigIntStats) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`;
 
-/** Opens a regular file without following a final link, and checks it's the file `stat` described. */
-async function openFile(full: string, stat: BigIntStats) {
-  const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  const opened = await handle.stat({ bigint: true });
-  if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) {
-    await handle.close();
-    return null;
-  }
-  return handle;
-}
-
 /**
  * What the run's checkout holds at a path, read raw and within one read's
- * {@link Budget}. Every folder on the way must be a real folder, never a
- * link; a file at the end is read without following a link, and a link is
- * its own name.
+ * deadline. Every folder on the way must be a real folder, never a link; a
+ * file at the end is read without following a link, and a link is its own
+ * name.
  */
 class WorkingTree {
   private readonly folders = new Map<string, boolean>();
   private readonly ids: Map<string, { stamp: string; id: string }>;
-  private readonly budget = new Budget();
+  private readonly until = Date.now() + WORKING_TREE_MS;
 
   constructor(
     readonly root: string,
@@ -157,6 +118,11 @@ class WorkingTree {
     } else seen.delete(key);
     seen.set(key, ids);
     this.ids = ids;
+  }
+
+  /** Throws once the read's deadline has passed. */
+  private tick(): void {
+    if (Date.now() > this.until) throw new WorkingTreeOverBudget();
   }
 
   /** Whether every folder on `path`'s way is a real folder in the checkout. */
@@ -176,7 +142,7 @@ class WorkingTree {
 
   /** The file at `path`, or `null` when there's none there to read as a file (gone, a folder, a link on the way, anything but a file or link). */
   private async stat(path: string): Promise<{ full: string; stat: BigIntStats } | null> {
-    this.budget.tick();
+    this.tick();
     const segments = path.split("/");
     // A name no checkout can hold on disk (a raw tree entry can be anything): nothing there to read.
     if (!segments.every(isSegment) || !(await this.reachable(segments))) return null;
@@ -194,7 +160,7 @@ class WorkingTree {
   /**
    * Whether `path`, as the run left it, differs from `blob` (`null`: none).
    * A size that differs answers without reading; the rest are hashed, within
-   * the budget. A file that changes while it's hashed counts as changed.
+   * the deadline. A file that changes while it's hashed counts as changed.
    */
   async differs(path: string, blob: Blob | null): Promise<boolean> {
     const found = await this.stat(path);
@@ -210,14 +176,14 @@ class WorkingTree {
     const stamp = stampOf(stat);
     const known = this.ids.get(path);
     if (known?.stamp === stamp) return known.id;
-    this.budget.file();
     const hash = createHash(this.format);
     if (stat.isSymbolicLink()) {
       const target = await readlink(full, { encoding: "buffer" });
       hash.update(`blob ${target.length}\0`).update(target);
     } else {
-      const handle = await openFile(full, stat);
-      if (handle === null) return null;
+      const opened = await openRegularFile(full, { expectInode: stat });
+      if (typeof opened === "string") return null;
+      const { handle } = opened;
       try {
         hash.update(`blob ${stat.size}\0`);
         const chunk = Buffer.alloc(64 * 1024);
@@ -225,7 +191,7 @@ class WorkingTree {
         for (;;) {
           const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
           if (bytesRead === 0) break;
-          this.budget.spend(bytesRead);
+          this.tick();
           read += BigInt(bytesRead);
           // Grew past what it was measured at: changed while read.
           if (read > stat.size) return null;
@@ -248,34 +214,10 @@ class WorkingTree {
    */
   async content(path: string): Promise<Buffer | null> {
     const found = await this.stat(path);
-    if (found === null || found.stat.size > BigInt(MAX_COPIED_BYTES)) return null;
+    if (found === null) return null;
     if (found.stat.isSymbolicLink()) return await readlink(found.full, { encoding: "buffer" });
-    return readListedFile(found.full, found.stat, MAX_COPIED_BYTES);
-  }
-}
-
-/**
- * A regular file's bytes, read without following a link, and only while it is
- * still the file `stat` listed (same inode, same size): `null` when it was
- * swapped, grew, shrank, or is over `max`. Never reads past `max`.
- */
-export async function readListedFile(full: string, stat: BigIntStats, max: number): Promise<Buffer | null> {
-  if (stat.size > BigInt(max)) return null;
-  const handle = await openFile(full, stat);
-  if (handle === null) return null;
-  try {
-    // Sized to the listing, never to `max`: one byte past it tells a file that grew since.
-    const into = Buffer.alloc(Number(stat.size) + 1);
-    let read = 0;
-    while (read < into.length) {
-      const { bytesRead } = await handle.read(into, read, into.length - read, null);
-      if (bytesRead === 0) break;
-      read += bytesRead;
-    }
-    if (BigInt(read) !== stat.size) return null;
-    return into.subarray(0, read);
-  } finally {
-    await handle.close();
+    const read = await readRegularFileBounded(found.full, { maxBytes: MAX_COPIED_BYTES, expectSize: found.stat.size, expectInode: found.stat });
+    return typeof read === "string" ? null : read;
   }
 }
 
@@ -315,7 +257,7 @@ async function snapshot(cwd: string): Promise<Snapshot> {
  * The files the run's working tree changed against `start`, sorted by path:
  * committed and not, and new files git doesn't ignore.
  *
- * @throws WorkingTreeOverBudget past {@link WORKING_TREE_LIMITS}.
+ * @throws WorkingTreeOverBudget past {@link WORKING_TREE_MS}.
  */
 export async function workingChanges(cwd: string, start: string): Promise<WorkingChange[]> {
   const [base, at] = await Promise.all([treeOf(cwd, start), snapshot(cwd)]);
@@ -334,7 +276,7 @@ export async function workingChanges(cwd: string, start: string): Promise<Workin
  * file git doesn't ignore, a staged change, or a file whose content isn't
  * HEAD's. What `git status --porcelain` would list, read without its filters.
  *
- * @throws WorkingTreeOverBudget past {@link WORKING_TREE_LIMITS}.
+ * @throws WorkingTreeOverBudget past {@link WORKING_TREE_MS}.
  */
 export async function workingTreeChanged(cwd: string): Promise<boolean> {
   const at = await snapshot(cwd);
@@ -345,6 +287,23 @@ export async function workingTreeChanged(cwd: string): Promise<boolean> {
     if (await at.tree.differs(path, head)) return true;
   }
   return false;
+}
+
+/**
+ * Whether the run's checkout differs from `base`: anything it left
+ * uncommitted ({@link workingTreeChanged}), or a HEAD whose tree isn't
+ * `base`'s. Trees are compared, not commits counted, so a run that moved its
+ * branch back still counts.
+ *
+ * @throws WorkingTreeOverBudget past {@link WORKING_TREE_MS}, or whatever git throws.
+ */
+export async function treeChangedSince(cwd: string, base: string): Promise<boolean> {
+  if (await workingTreeChanged(cwd)) return true;
+  const [was, now] = await Promise.all([
+    checkoutGit(cwd, ["rev-parse", `${base}^{tree}`]),
+    checkoutGit(cwd, ["rev-parse", "HEAD^{tree}"]),
+  ]);
+  return was.trim() !== now.trim();
 }
 
 /** Blob contents by id, read raw (`cat-file --batch`, which runs no filter). */

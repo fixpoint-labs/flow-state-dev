@@ -99,13 +99,10 @@ describe("a coding run's brief", () => {
 });
 
 describe("the kit's one mode", () => {
-  // Its runs' keys end in its name. Runs stored before modes had names ended in
-  // `code`, so that is its former name: a run in flight across the rename is
-  // still found (BP-030; `mode-former-name.spec.ts` proves the read).
-  it("is `default`, formerly `code`, with checks or without", () => {
+  // Its runs' keys end in its name.
+  it("is `default`, with checks or without", () => {
     for (const mode of [codingMode({}), codingMode({ checks: { commands: ["node check.mjs"] } })]) {
       expect(mode.name).toBe("default");
-      expect(mode.formerName).toBe("code");
     }
   });
 });

@@ -9,25 +9,25 @@
  *
  * The commit runs in a checkout a run had a hand in, against a git directory
  * shared with every worktree, whose config a run elsewhere on the host may
- * have written. So every git command here runs with no hook (`NO_HOOKS`,
+ * have written. So every git command here runs with no hook (`hostGit`,
  * `--no-verify`) and `land.ts`'s `programsOff` overrides (no clean or smudge
  * filter, fsmonitor, merge driver or signing program from the checkout's own
- * config), with every filter off whatever scope configured it, after
- * `requireGit`. It is pinned to the git directory recorded when the place was
- * provisioned (`--git-dir`), and refused when the worktree's `.git` file no
- * longer points there: a run can rewrite that file to aim the
- * host's commit at another repository. Submodules are never looked inside
+ * config), with `blankTrusted` so every filter is off whatever scope
+ * configured it, after `requireGit`. It is pinned to the git directory
+ * recorded when the place was provisioned (`--git-dir`), and refused when the
+ * worktree's `.git` file no longer points there: a run can rewrite that file
+ * to aim the host's commit at another repository. Submodules are never looked inside
  * (their `.git` file is in the place too), so a run's changes in one are not
  * committed.
  */
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { childEnv, HOST_GIT_PASS } from "./child-env";
-import { GIT_TIMEOUT_MS, run } from "./exec";
+import { GIT_TIMEOUT_MS } from "./exec";
 import { programsOff, requireGit, type Git } from "./land";
 import type { WorkspacePlace } from "./local-host";
 import { WorkspaceRefusedError } from "./refused";
-import { NO_HOOKS } from "./worktree";
+import { hostGitText } from "./host-git";
 
 /** What {@link commitTurn} is told. */
 export interface CommitTurnOptions {
@@ -75,7 +75,7 @@ export async function commitTurn(place: WorkspacePlace, options: CommitTurnOptio
     ),
   );
   const inherited = childEnv({ pass: HOST_GIT_PASS });
-  const programs = await filtersOff(plain, cwd, await programsOff(plain, cwd, inherited));
+  const programs = await programsOff(plain, cwd, inherited, { blankTrusted: true });
   const git = pinnedGit(gitDir, cwd, deadline, { ...programs, ...(await authorEnv(plain, cwd)) });
   if ((await git(cwd, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"])) === "") return { commit: null };
   await git(cwd, ["add", "--all", "--", ".", ...(await submodulePaths(git, cwd)).map((path) => `:(exclude,literal)${path}`)]);
@@ -122,29 +122,6 @@ function realOrSelf(path: string): string {
 const NO_SUBMODULES = ["-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "submodule.recurse=false"];
 
 /**
- * `env` with every filter program off, whatever scope configured it: the
- * run's `.gitattributes` picks which filter `git add` runs, so a host's own
- * filter (Git LFS among them) would run on what the run chose, as the host.
- * Files are committed as they are; a filter marked required is not required.
- */
-async function filtersOff(git: Git, cwd: string, env: Record<string, string>): Promise<Record<string, string>> {
-  const keys = (await git(cwd, ["config", "-z", "--name-only", "--includes", "--get-regexp", FILTER_KEYS.source]).catch(() => ""))
-    .split("\0")
-    .filter((key) => key !== "");
-  const start = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
-  const out = { ...env };
-  [...new Set(keys)].forEach((key, i) => {
-    out[`GIT_CONFIG_KEY_${start + i}`] = key;
-    out[`GIT_CONFIG_VALUE_${start + i}`] = key.endsWith(".required") ? "false" : "";
-    out.GIT_CONFIG_COUNT = String(start + i + 1);
-  });
-  return out;
-}
-
-/** Every filter's program and its `required` switch. */
-const FILTER_KEYS = /^filter\..+\.(clean|smudge|process|required)$/;
-
-/**
  * The checkout's submodules, as the index lists them. `git add` reads a
  * submodule's status whatever `diff.ignoreSubmodules` says, so they are left
  * out by path. The index is in the git directory, out of a run's reach.
@@ -158,15 +135,8 @@ async function submodulePaths(git: Git, cwd: string): Promise<string[]> {
 
 /** Git pinned to `gitDir` and `workTree`, with no hook, `env` laid over the host's, inside one deadline. */
 function pinnedGit(gitDir: string, workTree: string, deadline: number, env: Record<string, string>): Git {
-  return async (cwd, args, extra = {}) =>
-    (
-      await run("git", [...NO_HOOKS, ...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], {
-        cwd,
-        timeoutMs: Math.max(1, deadline - Date.now()),
-        env: { ...env, ...extra },
-        pass: HOST_GIT_PASS,
-      })
-    ).stdout.trim();
+  const git = hostGitText(() => Math.max(1, deadline - Date.now()), env);
+  return (cwd, args, extra) => git(cwd, [...NO_SUBMODULES, `--git-dir=${gitDir}`, `--work-tree=${workTree}`, ...args], extra);
 }
 
 /** The author and committer when this host's git names none, so the commit doesn't fail for want of one. */

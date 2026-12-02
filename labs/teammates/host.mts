@@ -128,8 +128,6 @@ export async function openTeammates(options: TeammatesOptions) {
         logReadiness: true,
         exposeAccount: options.user === undefined,
         onPullRequestRecorded: reviewers.follow(github),
-        // An open review's base is checked on its own clock, from a third index (one index ticks one flow).
-        reviewLanding: { index: sqliteScheduleIndex({ filename: beside("reviews") }) },
       }),
     ],
     // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.

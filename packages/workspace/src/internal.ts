@@ -13,13 +13,18 @@
 // The group probe local bash uses to forget emptied groups.
 export { signalProcessGroup } from "./process-group";
 
-// Git in a run's checkout that runs none of the checkout's commands, and the
-// working-tree read beside it: harness-manager's run-end check reads both.
-// The limits are exported so tests can lower them. The base copy a run's
-// screenshots are taken in is archived from the checkout's objects alone.
-export { checkoutGit, isolatedArchive } from "./safe-git";
-// A listed file read without following a link and never past its size: the screenshots read the same way.
-export { MAX_COPIED_BYTES, readListedFile, WORKING_TREE_LIMITS, workingTreeChanged } from "./working-tree";
+// The base copy a run's screenshots are taken in is archived from the checkout's objects alone.
+export { isolatedArchive } from "./safe-git";
+
+// Reads of a run's checkout that run none of its commands: harness-manager's
+// run-end and plan-run checks. Each git argument they pass is fixed here, in
+// workspace (see `safe-git.ts`). The copy cap is exported for tests.
+export { branchHead } from "./run-commits";
+export { MAX_COPIED_BYTES, treeChangedSince, workingTreeChanged } from "./working-tree";
+
+// The one read of a file a run wrote: no link at its end, a regular file, a byte cap.
+// Harness-manager reads the files a run leaves for it through this.
+export { readRegularFileBounded, type RegularFileRefusal } from "./regular-file";
 
 // The branch a run's checkout switched to beside its own, read as a landing
 // reads it: harness-manager's review checks a recorded pull request against it.

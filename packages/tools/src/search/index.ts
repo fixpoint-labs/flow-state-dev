@@ -42,7 +42,7 @@ export function search(config: SearchConfig = {}) {
     inputSchema,
     outputSchema: searchOutputSchema,
     execute: async (input: SearchInput & { tier?: SearchTier }): Promise<SearchOutput> => {
-      const tier = config.agentControlsTier ? input.tier ?? defaultTier : defaultTier;
+      const tier = input.tier ?? defaultTier;
       const { adapter, apiKey } = resolveProvider({ ...config, tier });
       return adapter.search(input.query, {
         maxResults: input.maxResults,

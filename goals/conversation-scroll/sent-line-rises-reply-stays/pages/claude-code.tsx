@@ -12,7 +12,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { LabAdapter, LabSession, LabTask, ThreadEntry } from "../adapter";
 import { Entry } from "../components/Entry";
-import { SessionOverlay, SessionOverlayArea, SessionOverlayProvider } from "../components/flow-state/session-overlay";
+import { SessionOverlay, SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { Thread } from "../components/Thread";
 import { ThreadView } from "../components/ThreadView";
 import "../styles.css";

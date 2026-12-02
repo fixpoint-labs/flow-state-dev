@@ -266,7 +266,6 @@ export { followUpChainClaimOrder } from "./follow-up-chain";
 // board is the authority on. A host builds its status surface from
 // `readRunRecord` and the collection; the writes stay internal.
 export {
-  readModeRunRecord,
   readRunRecord,
   runRecordCollection,
   runRecordStateSchema,
@@ -282,7 +281,7 @@ export {
 /**
  * The board segment of a run's identity: the ledger id, plus its board's session on
  * a board read from the claim. `runTopic(runBoardSegment(ledgerId, session),
- * issue, mode)` is that run's record key; `readModeRunRecord` also finds a run stored under its mode's former name.
+ * issue, mode)` is that run's record key.
  */
 export { runBoardSegment } from "./workspace";
 /**

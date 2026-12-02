@@ -23,7 +23,7 @@ vi.mock("../src/app/tasks", async (original) => ({
   useTasks: (sessionId: string | undefined) => ({ value: sessionId === undefined ? undefined : board.tasks, stale: false }),
 }));
 
-import { LineContext } from "../src/components/flow-state/conversation-lines";
+import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { claudeCodeRenderers, WorkLines } from "../src/components/lines";
 
 afterEach(() => {

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CodingBoardTask } from "../src/app";
 import { codingBoardTask } from "./coding-board-task";
 import { RUN, stubServer } from "./stub-server";
-import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
+import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { ThreadCard } from "../src/components/ThreadCard";
 import { ThreadView } from "../src/components/ThreadView";
 import { PULL_REQUEST_HINT, rowNote, statusLine } from "../src/components/ThreadStatus";

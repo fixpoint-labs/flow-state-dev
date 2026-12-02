@@ -48,7 +48,8 @@ import { scratchDir } from "./held-work";
 import { WorkspaceRefusedError } from "./refused";
 import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { KeptFetchPins } from "./repository";
-import { firstLine, NO_HOOKS, remoteCallConfig } from "./worktree";
+import { hostGit, hostGitText, remoteCallConfig } from "./host-git";
+import { firstLine } from "./worktree";
 
 /** How long one landing may take, by default: every command in it shares this one deadline. */
 const LAND_TIMEOUT_MS = 2 * 60_000;
@@ -191,8 +192,7 @@ export interface LandHost {
  * offers nothing.
  */
 export async function landWays(host: LandHost, target: LandTarget): Promise<Array<LandRequest["kind"]>> {
-  const git = async (cwd: string, args: string[]) =>
-    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: host.env, pass: HOST_GIT_PASS })).stdout.trim();
+  const git = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   try {
     const { repo } = await pullRequestPlace(git, host, target.baseRef);
     return repo === undefined ? ["merge"] : ["pull-request", "merge"];
@@ -209,8 +209,7 @@ export async function landWays(host: LandHost, target: LandTarget): Promise<Arra
  * Never throws.
  */
 export async function pullRequestRepository(host: LandHost, target: Pick<LandTarget, "baseRef">): Promise<string | undefined> {
-  const git = async (cwd: string, args: string[]) =>
-    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: host.env, pass: HOST_GIT_PASS })).stdout.trim();
+  const git = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   try {
     return (await pullRequestPlace(git, host, target.baseRef)).repo;
   } catch {
@@ -272,8 +271,7 @@ export async function existingPullRequest(
 ): Promise<ExistingPullRequest | null> {
   const deadline = Date.now() + (options.timeoutMs ?? LAND_TIMEOUT_MS);
   const left = () => Math.max(1, deadline - Date.now());
-  const git = async (cwd: string, args: string[]) =>
-    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS })).stdout.trim();
+  const git = hostGitText(left, host.env);
   const { branch, catchUp } = await branchToLand(git, target).catch((error: unknown) => {
     // A checkout a landing would refuse is no answer here: the pull request is still the branch's.
     if (error instanceof WorkspaceRefusedError && error.reason === "off-branch") return { branch: target.branch, catchUp: undefined };
@@ -324,17 +322,15 @@ export async function existingPullRequest(
 export async function landRun(host: LandHost, target: LandTarget, request: LandRequest): Promise<Landed> {
   const deadline = Date.now() + (request.timeoutMs ?? LAND_TIMEOUT_MS);
   const left = () => Math.max(1, deadline - Date.now());
-  const git = async (cwd: string, args: string[], env: Record<string, string> = {}) =>
-    (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: left(), env: { ...host.env, ...env }, pass: HOST_GIT_PASS })).stdout.trim();
-  const restoreGit = async (cwd: string, args: string[], env: Record<string, string> = {}) =>
-    (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, env: { ...host.env, ...env }, pass: HOST_GIT_PASS })).stdout.trim();
+  const git = hostGitText(left, host.env);
+  const restoreGit = hostGitText(() => RESTORE_TIMEOUT_MS, host.env);
   const { branch, moved, catchUp } = await branchToLand(git, target);
   const landing = { ...target, branch };
   const place = await pullRequestPlace(git, host, target.baseRef);
   if (request.kind === "merge" && moved) await refuseUnrenamed(git, target, branch);
   // `rev-list --verify-objects` says a mismatch on stderr and still exits 0.
   const gitErr = async (cwd: string, args: string[]) =>
-    (await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs: left(), env: { ...host.env }, pass: HOST_GIT_PASS })).stderr.trim();
+    (await hostGit(args, { cwd, timeoutMs: left(), env: { ...host.env } })).stderr.trim();
   // Caught up, the branch holds HEAD's commits over it, so it isn't empty.
   if (catchUp === undefined) await refuseEmpty(git, target, branch);
   // Before anything moves, on what lands: HEAD's commit when the branch is caught up to it.
@@ -445,8 +441,7 @@ interface CatchUp {
  * HEAD or a branch that diverged from it, or the run's branch is gone.
  */
 export async function switchedBranch(target: Pick<LandTarget, "cwd" | "branch" | "baseRef">): Promise<string | null> {
-  const git: Git = async (cwd, args) =>
-    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: RESTORE_TIMEOUT_MS, pass: HOST_GIT_PASS })).stdout.trim();
+  const git = hostGitText(() => RESTORE_TIMEOUT_MS);
   const head = await git(target.cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
   if (head === undefined || head === target.branch) return null;
   const caught = await catchUpTo(git, target, head).catch(() => undefined);
@@ -920,9 +915,10 @@ export async function mergeInCheckout(
 /**
  * Config keys that name a program git would run while it checks, merges or
  * resets a checkout: the fsmonitor hook, content filters, merge drivers and
- * signing programs. Lowercase, as `git config --get-regexp` prints keys.
+ * signing programs, and each filter's `required` switch. Lowercase, as
+ * `git config --get-regexp` prints keys.
  */
-const PROGRAM_KEYS = /^(core\.fsmonitor|core\.sshcommand|core\.askpass|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|filter\..+\.(clean|smudge|process)|merge\..+\.driver)$/;
+const PROGRAM_KEYS = /^(core\.fsmonitor|core\.sshcommand|core\.askpass|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|filter\..+\.(clean|smudge|process|required)|merge\..+\.driver)$/;
 
 /** The oldest git that reads `GIT_CONFIG_COUNT`, which {@link programsOff} hands its overrides through. */
 const GIT_CONFIG_ENV_SINCE = [2, 31] as const;
@@ -950,11 +946,17 @@ export async function requireGit(git: Git, cwd: string, refuse: (needed: string,
  * be. Each key that names a program and is set in the checkout's own config is
  * put back to its last trusted value, or else switched off: an empty filter
  * leaves content as it is, an empty merge driver can't run and so stops on the
- * conflict, an empty signing program fails the merge. The fsmonitor is off
+ * conflict, an empty signing program fails the merge, an empty `required` is
+ * false. The fsmonitor is off
  * always, as it is for every read the host makes. Appended after any
  * `GIT_CONFIG_COUNT` entries `inherited` already holds, so the host's own stay.
+ *
+ * @param options.blankTrusted Switch every key off whatever scope set it: for
+ *   a commit of a run's content, whose `.gitattributes` picks the filter, so
+ *   even the host's own (Git LFS among them) would run on it, as the host. Only
+ *   for a git call that signs, merges and fetches nothing.
  */
-export async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>): Promise<Record<string, string>> {
+export async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>, options: { blankTrusted?: boolean } = {}): Promise<Record<string, string>> {
   // `-z --show-scope`: `<scope>\0<key>\n<value>\0` per entry.
   const fields = (await git(cwd, ["config", "-z", "--show-scope", "--includes", "--get-regexp", PROGRAM_KEYS.source]).catch(() => "")).split("\0");
   const trusted = new Map<string, string>();
@@ -965,7 +967,7 @@ export async function programsOff(git: Git, cwd: string, inherited: Record<strin
     const newline = entry.indexOf("\n");
     const key = newline < 0 ? entry : entry.slice(0, newline);
     const value = newline < 0 ? "true" : entry.slice(newline + 1);
-    if (scope === "global" || scope === "system" || scope === "command") trusted.set(key, value);
+    if (!options.blankTrusted && (scope === "global" || scope === "system" || scope === "command")) trusted.set(key, value);
     else untrusted.add(key);
   }
   const overrides: Array<[string, string]> = [["core.fsmonitor", "false"]];
@@ -1410,7 +1412,7 @@ async function lsRemote(host: LandHost, judged: AllowedRemote, refs: string[], l
   let scratch: string | undefined;
   try {
     scratch = scratchDir();
-    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS });
+    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
     const { stdout } = await run(
       "git",
       [...remoteConfig(host, judged), "ls-remote", "--symref", "--", judged.url, ...refs],
@@ -1494,14 +1496,14 @@ async function remoteBranchHolds(
   try {
     scratch = scratchDir();
     const env = { ...host.env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: cutAt.objects, GIT_ALLOW_PROTOCOL: judged.scheme, GIT_SSH_COMMAND: "ssh" };
-    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS });
-    await run("git", [...NO_HOOKS, "update-ref", "refs/cut", cutAt.commit], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS });
+    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
+    await hostGit(["update-ref", "refs/cut", cutAt.commit], { cwd: scratch, timeoutMs: left(), env });
     await run(
       "git",
       [...remoteConfig(host, judged), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", judged.url, `+refs/heads/${branch}:refs/default`],
       { cwd: scratch, timeoutMs: left(), env, pass: host.remotePass ?? HOST_REMOTE_PASS, gitCredentials: true },
     );
-    return await run("git", [...NO_HOOKS, "merge-base", "--is-ancestor", cutAt.commit, "refs/default"], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS }).then(
+    return await hostGit(["merge-base", "--is-ancestor", cutAt.commit, "refs/default"], { cwd: scratch, timeoutMs: left(), env }).then(
       () => true,
       (error: { code?: unknown }) => (error.code === 1 ? false : undefined),
     );
@@ -1584,7 +1586,7 @@ async function push(
     scratch = scratchDir();
     const objects = join(await git(host.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]), "objects");
     const isolated = { ...host.env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: objects };
-    await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env, pass: HOST_GIT_PASS });
+    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
     await run(
       "git",
       [

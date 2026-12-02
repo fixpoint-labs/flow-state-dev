@@ -370,16 +370,13 @@ export const runRecordStateSchema = z.object({
   frozenModelRefusal: z.string().nullable().default(null),
   // BP-030.
   /**
-   * The follow-up chain the task that last opened the record is of: its root's
-   * id and the root's incarnation, as that task was filed with them
-   * (`Task.followUpOf`, `Task.followUpOfIncarnationId`), or its own for a root.
-   * A follow-up takes a record another task of its chain wrote by these, never
-   * by which tasks are still on the board. `null` on a record stored before
-   * they were written, and on one a task carrying no chain opened: no other
-   * task takes such a record.
+   * The root of the follow-up chain the task that last opened the record is
+   * of: its `Task.followUpOf`, or its own id for a root. A follow-up takes a
+   * record another task of its chain wrote by this, never by which tasks are
+   * still on the board. `null` on a record stored before it was written: no
+   * other task takes such a record.
    */
   chainRoot: z.string().nullable().default(null),
-  chainRootIncarnationId: z.string().nullable().default(null),
   /** The run's closing text, when it got far enough to produce one. */
   finalMessage: z.string().nullable().default(null),
   /**
@@ -759,8 +756,8 @@ export async function openRunRecord(
     landedPullRequests?: string[];
     /** The run settings this attempt froze: only on the attempt that finds them unset. */
     frozen?: FrozenRunSettings;
-    /** The chain the attempt's task is of ({@link runChainOf}); `undefined` for one that carries none. */
-    chain?: RunChain;
+    /** The root of the chain the attempt's task is of ({@link chainRootOf}). */
+    chainRoot: string;
   },
 ): Promise<RunRecordWrite> {
   return writeRunRecord(
@@ -778,8 +775,7 @@ export async function openRunRecord(
             frozenMode: opened.frozen.mode,
             frozenModelRefusal: opened.frozen.modelRefused ?? null,
           }),
-      chainRoot: opened.chain?.root ?? null,
-      chainRootIncarnationId: opened.chain?.rootIncarnationId ?? null,
+      chainRoot: opened.chainRoot,
       workspacePath: opened.workspacePath,
       branch: opened.branch,
       childSessionId: opened.childSessionId,
@@ -792,27 +788,9 @@ export async function openRunRecord(
   );
 }
 
-/** The follow-up chain a task is of: its root's id and that root's incarnation. */
-export interface RunChain {
-  readonly root: string;
-  readonly rootIncarnationId: string;
-}
-
-/**
- * The chain `task` is of, as it was filed: a follow-up's root and the root's
- * incarnation it was filed against, or a root's own id and incarnation.
- * `undefined` for a task stored before it carried them.
- */
-export function runChainOf(task: {
-  readonly id: string;
-  readonly incarnationId?: string | null;
-  readonly followUpOf?: string;
-  readonly followUpOfIncarnationId?: string;
-}): RunChain | undefined {
-  if (task.followUpOf !== undefined) {
-    return task.followUpOfIncarnationId === undefined ? undefined : { root: task.followUpOf, rootIncarnationId: task.followUpOfIncarnationId };
-  }
-  return task.incarnationId == null ? undefined : { root: task.id, rootIncarnationId: task.incarnationId };
+/** The root of the follow-up chain `task` is of, as it was filed: a follow-up's `followUpOf` (its root, by contract), or a root's own id. */
+export function chainRootOf(task: { readonly id: string; readonly followUpOf?: string }): string {
+  return task.followUpOf ?? task.id;
 }
 
 // FIX-2878 D1.
@@ -839,29 +817,26 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  * id (a task deleted and filed again under it), froze none for this one. A
  * record naming no incarnation is taken only by a task that names none either.
  *
- * `task.chain` takes a record another task wrote when the record names the
- * same chain ({@link RunChain}): a follow-up continues its chain's run, so the
+ * `task.chainRoot` takes a record another task wrote when the record names the
+ * same root ({@link chainRootOf}): a follow-up continues its chain's run, so the
  * settings that run froze are the follow-up's. The chain is the one each task
- * was filed with, so a chain task deleted, or a root deleted and filed again
- * under its id, never changes which records a follow-up takes. A task or a
- * record carrying no chain (stored before chains were written) takes, and is
- * taken by, no other task's record: it starts fresh.
+ * was filed with, so a chain task deleted never changes which records a
+ * follow-up takes. A record carrying no chain (stored before chains were
+ * written) is taken by no other task.
  */
 export function frozenRunSettingsOf(
   record: Partial<RunRecordState> | undefined,
   task?: {
     readonly taskId: string;
     readonly incarnationId?: string | null;
-    readonly chain?: RunChain;
+    readonly chainRoot?: string;
   },
 ): FrozenRunSettings | undefined {
   if (record == null || typeof record.frozenHarness !== "string" || typeof record.frozenMode !== "string") return undefined;
   if (task !== undefined) {
     if (record.taskId != null && record.taskId !== task.taskId) {
-      if (task.chain === undefined || record.chainRoot !== task.chain.root || record.chainRootIncarnationId !== task.chain.rootIncarnationId) return undefined;
+      if (task.chainRoot === undefined || record.chainRoot !== task.chainRoot) return undefined;
     } else if (task.incarnationId != null && record.incarnationId !== task.incarnationId) {
-      // A task with an incarnation never takes a record naming none: that record is from a task
-      // stored before incarnation ids, which this one, filed again under its id, is not.
       return undefined;
     }
   }
@@ -887,15 +862,13 @@ export async function readRunRecord(
 // BP-030.
 /**
  * Find one issue's run of a mode: under `<epic>/<issue>/<name>` first, then,
- * when that key is absent and the mode names a `formerName`, under the former
- * key. The segment it was found under is the run's from then on; nothing is
- * copied to the new key. Found under neither, it is a new run, keyed by `name`.
+ * when that key is absent, under `spelled`, the segment as the task itself
+ * spelled it, when that differs from `name` (its folded form). Before the key
+ * folded, that spelling was the key. The segment it was found under is the
+ * run's from then on; nothing is copied to the new key. Found under neither,
+ * it is a new run, keyed by `name`.
  *
- * `spelled` is the segment as the task itself spelled it, when that differs
- * from `name` (its folded form). Before the key folded, that spelling was the
- * key, so it is read after `name` and before the former key.
- *
- * Every key but `name` is this task's only: a record there that names another
+ * The `spelled` key is this task's only: a record there that names another
  * task (`taskId`) is another task's run, so it counts as absent and the task
  * opens a new run under `name`. A record that names no task is read as the
  * task's. Pass the reading task's id whenever it is known, or, for a task whose
@@ -906,23 +879,20 @@ export async function readModeRunRecord(
   ctx: CollectionHoldingContext,
   epic: string,
   issue: string,
-  mode: { readonly name: string; readonly formerName?: string },
+  name: string,
   taskId?: string | ((recordedTaskId: string) => boolean),
   spelled?: string,
 ): Promise<{ segment: string; topic: string; record: RunRecordState | undefined }> {
   const isThisRun = typeof taskId === "string" ? (id: string) => id === taskId : taskId;
-  const topic = runTopic(epic, issue, mode.name);
+  const topic = runTopic(epic, issue, name);
   const record = await readRunRecord(ctx, topic);
-  const fresh = { segment: mode.name, topic, record };
+  const fresh = { segment: name, topic, record };
   if (record !== undefined) return fresh;
-  for (const older of [spelled, mode.formerName]) {
-    if (older === undefined || older === mode.name) continue;
-    const olderTopic = runTopic(epic, issue, older);
-    const found = await readRunRecord(ctx, olderTopic);
-    const anotherTasks = isThisRun !== undefined && found?.taskId != null && !isThisRun(found.taskId);
-    if (found !== undefined && !anotherTasks) return { segment: older, topic: olderTopic, record: found };
-  }
-  return fresh;
+  if (spelled === undefined || spelled === name) return fresh;
+  const olderTopic = runTopic(epic, issue, spelled);
+  const found = await readRunRecord(ctx, olderTopic);
+  const anotherTasks = isThisRun !== undefined && found?.taskId != null && !isThisRun(found.taskId);
+  return found !== undefined && !anotherTasks ? { segment: spelled, topic: olderTopic, record: found } : fresh;
 }
 
 /**

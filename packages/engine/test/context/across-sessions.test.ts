@@ -7,7 +7,7 @@
  * one call, and must never show a row of a session the caller couldn't name
  * with `ctx.resources.at`: another user's, another org's or tenant's, one an
  * own-resolver flow refuses. A refused session is left out exactly as one that
- * holds nothing, and nothing the read hands back (a row, a cursor) names it.
+ * holds nothing: no entry of it is handed back.
  */
 import { describe, expect, it } from "vitest";
 import { defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
@@ -193,7 +193,7 @@ describe("ctx.resources.acrossSessions()", () => {
     expect(across).toMatchObject({ name: "UntrustedReachError" });
   });
 
-  it("pages by the last row read: a page of dropped rows is empty with `next` set, and the cursor names none of them", async () => {
+  it("pages by the last row read: a page of dropped rows is empty with `next` set", async () => {
     const env = await boot();
     // Sixty rows of a session the read refuses (its flow resolves its own callers) sort first.
     await env.seedIn(vault, "a-vault", Array.from({ length: 60 }, (_, i) => ({ key: `secret-${String(i).padStart(2, "0")}`, text: "vaulted" })));
@@ -215,24 +215,31 @@ describe("ctx.resources.acrossSessions()", () => {
     expect(pages[0]).toMatchObject({ entries: 0 });
     expect(pages[0]!.next).toBeTypeOf("string");
     expect(pages.at(-1)!.next).toBeUndefined();
-    for (const page of pages) {
-      if (page.next === undefined) continue;
-      expect(page.next).not.toMatch(/vault|secret|notes/);
-      expect(Buffer.from(page.next, "base64url").toString("latin1")).not.toMatch(/vault|secret|notes/);
-    }
   });
 
-  it("refuses a cursor it didn't hand back, or one handed back for another filter", async () => {
+  it("refuses an `after` that is not a cursor, and resumes from one it handed back", async () => {
     const env = await boot();
     await env.seedIn(alpha, "a", Array.from({ length: 55 }, (_, i) => ({ key: `n${String(i).padStart(2, "0")}`, text: "x" })));
     const out = await env.reachFrom(async (ctx) => {
       const first = await ctx.resources.acrossSessions().notes.list();
-      const reused = await ctx.resources.acrossSessions().notes.list({ after: first.next, where: { index: "byStatus", value: "open" } }).catch((e: Error) => e.name);
-      const forged = await ctx.resources.acrossSessions().notes.list({ after: "not-a-cursor" }).catch((e: Error) => e.name);
+      const malformed = await ctx.resources.acrossSessions().notes.list({ after: "not-a-cursor" }).catch((e: Error) => e.name);
       const second = await ctx.resources.acrossSessions().notes.list({ after: first.next });
-      return { reused, forged, second: second.entries.length };
+      return { malformed, second: second.entries.length };
     });
-    expect(out).toEqual({ ok: { reused: "AcrossSessionsCursorError", forged: "AcrossSessionsCursorError", second: 5 } });
+    expect(out).toEqual({ ok: { malformed: "AcrossSessionsCursorError", second: 5 } });
+  });
+
+  it("hands back a cursor that names the session by its bare id, never the tenant's storage key, and resumes from it", async () => {
+    // A storage key is `tenant:session`, an internal detail no client may see or depend on.
+    const env = await boot();
+    const tenant = { ...env.as("alice"), tenantId: "t1" };
+    await env.seedIn(alpha, "a", Array.from({ length: 55 }, (_, i) => ({ key: `n${String(i).padStart(2, "0")}`, text: "x" })), tenant);
+    const out = await env.reachFrom(async (ctx) => {
+      const first = await ctx.resources.acrossSessions().notes.list();
+      const second = await ctx.resources.acrossSessions().notes.list({ after: first.next });
+      return { cursor: Buffer.from(first.next, "base64url").toString("utf8"), first: first.entries.length, second: second.entries.length };
+    }, tenant);
+    expect(out).toEqual({ ok: { cursor: JSON.stringify(["a", "notes/n49"]), first: 50, second: 5 } });
   });
 
   it("filters by a row's key, one row a session, and by a declared index, re-checked against each row", async () => {
@@ -278,20 +285,6 @@ describe("ctx.resources.acrossSessions()", () => {
     expect(out).toEqual({ ok: { b: ["b b1", "b b2"], bKey: ["b b2"], bDone: ["b b2"], bobs: [], nobody: [] } });
     // Each read named its session to the store.
     expect(reads).toEqual([{ session: "b" }, { session: "b" }, { session: "b" }, { session: "bobs" }, { session: "no-such" }]);
-  });
-
-  it("binds a cursor to the session it filtered by: it opens under no other", async () => {
-    const env = await boot();
-    await env.seedIn(alpha, "a", Array.from({ length: 55 }, (_, i) => ({ key: `n${String(i).padStart(2, "0")}`, text: "x" })));
-    const out = await env.reachFrom(async (ctx) => {
-      const across = ctx.resources.acrossSessions().notes;
-      const first = await across.list({ where: { session: "a" } });
-      const elsewhere = await across.list({ after: first.next, where: { session: "b" } }).catch((e: Error) => e.name);
-      const unfiltered = await across.list({ after: first.next }).catch((e: Error) => e.name);
-      const second = await across.list({ after: first.next, where: { session: "a" } });
-      return { elsewhere, unfiltered, second: second.entries.length };
-    });
-    expect(out).toEqual({ ok: { elsewhere: "AcrossSessionsCursorError", unfiltered: "AcrossSessionsCursorError", second: 5 } });
   });
 
   it("refuses a filter on a field with no declared index, naming it, rather than filtering after the read", async () => {

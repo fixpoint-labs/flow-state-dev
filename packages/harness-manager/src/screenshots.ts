@@ -27,7 +27,7 @@ import { join } from "node:path";
 import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
-import { isolatedArchive, readListedFile } from "@flow-state-dev/workspace/internal";
+import { isolatedArchive, readRegularFileBounded } from "@flow-state-dev/workspace/internal";
 import type { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import picomatch from "picomatch";
 import { z } from "zod";
@@ -218,7 +218,12 @@ async function keepPairs(
   if (fitting.length === 0) return failed("every screenshot was over the size limit");
   const surelyChanged = (file: string) => before.get(file)?.size !== after.get(file)?.size;
   const read = (dir: string, file: string, stat: BigIntStats | undefined) =>
-    stat === undefined ? Promise.resolve(undefined) : readListedFile(join(dir, file), stat, ATTACHMENT_LIMITS.maxFileBytes).catch(() => null);
+    stat === undefined
+      ? Promise.resolve(undefined)
+      : readRegularFileBounded(join(dir, file), { maxBytes: ATTACHMENT_LIMITS.maxFileBytes, expectSize: stat.size, expectInode: stat }).then(
+          (read) => (typeof read === "string" ? null : read),
+          () => null,
+        );
   const fits: Array<{ file: string; b: Buffer | undefined; a: Buffer | undefined; change: Screenshot["change"] }> = [];
   for (const file of [...fitting.filter(surelyChanged), ...fitting.filter((file) => !surelyChanged(file))].slice(0, MAX_SCREENSHOTS)) {
     const b = await read(beforeDir, file, before.get(file));

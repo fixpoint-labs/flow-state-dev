@@ -55,7 +55,6 @@ type Stored = { id: string; status: string; error?: string; input?: Record<strin
  */
 async function boot(
   stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOptions } = {},
-  kitModeOnly = false,
   models: { codex?: Partial<Harness> & { leaks?: true } } = {},
   /** The app started again over an earlier one's stores, folders and conversation, as after a redeploy. */
   restart?: { root: string; primary: ReturnType<typeof inMemoryStores>; conversation: string },
@@ -93,13 +92,8 @@ async function boot(
         workspace: localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }),
         defaultHarness: "codex",
         judge: false,
-        // `kitModeOnly`: the kit's own mode, `default`, whose runs were keyed `code` before it was renamed.
-        ...(kitModeOnly
-          ? {}
-          : {
-              modes: { implement: { instructions: brief("implement"), doneWhen: finished, requires: ["issue"] }, answer: { instructions: brief("answer"), doneWhen: finished } },
-              defaultMode: "answer",
-            }),
+        modes: { implement: { instructions: brief("implement"), doneWhen: finished, requires: ["issue"] }, answer: { instructions: brief("answer"), doneWhen: finished } },
+        defaultMode: "answer",
       }),
       workforce({ directory }),
     ],
@@ -139,13 +133,6 @@ async function boot(
   const rewriteRecord = async (taskId: string, change: (record: Record<string, unknown>) => Record<string, unknown>) => {
     const [[key, record]] = await records(taskId);
     await stores.resourceState.set("user", userKey, key!, change(record!.state as Record<string, unknown>) as never, "any");
-  };
-  /** Move the task's one run record to the key and frozen mode a mode named `mode` wrote, before it was renamed. */
-  const storeUnderFormerMode = async (taskId: string, mode: string) => {
-    const [[key, record]] = await records(taskId);
-    const state = record!.state as Record<string, unknown>;
-    await stores.resourceState.delete("user", userKey, key!, "any");
-    await stores.resourceState.set("user", userKey, key!.replace(/\/[^/]+$/, `/${mode}`), { ...state, frozenMode: mode } as never, "any");
   };
   /** File a no-pick task to core.coder from Lead's conversation, and wait for it to end. */
   const fileAndSettle = async (goal = "Why does the export skip archived rows?") => {
@@ -191,7 +178,7 @@ async function boot(
     const done = await settle(sent.body.request.id);
     return { error: done?.result?.error === undefined ? undefined : JSON.stringify(done.result.error), status: done?.status };
   };
-  return { codex, cursor, repo, fileAndSettle, fileHeld, releaseWith, ended, codingBoard, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, conversation, stores, again: { root, primary, conversation }, state };
+  return { codex, cursor, repo, fileAndSettle, fileHeld, releaseWith, ended, codingBoard, task, records, rewriteRecord, say, userKey, conversation, stores, again: { root, primary, conversation }, state };
 }
 
 describe("a coding task's run settings", () => {
@@ -208,7 +195,7 @@ describe("a coding task's run settings", () => {
   // FIX-2878. Without a frozen model a task runs whatever its harness was built with, so a model
   // named once (by a user, or by the run that filed it) never reaches the run.
   it("freeze the default harness's default model on a no-pick filing, and feed it to the run", async () => {
-    const app = await boot({}, false, { codex: { defaultModel: "gpt-6-luna" } });
+    const app = await boot({}, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await app.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("completed");
     expect(done.input).toMatchObject({ harness: "codex", model: "gpt-6-luna" });
@@ -218,7 +205,7 @@ describe("a coding task's run settings", () => {
   });
 
   it("talk to a finished run on the model its first claim froze", async () => {
-    const app = await boot({}, false, { codex: { defaultModel: "gpt-6-luna" } });
+    const app = await boot({}, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await app.fileAndSettle();
     expect((await app.say(done.run!.sessionId!, "And the deleted rows?")).error).toBeUndefined();
     expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna", "gpt-6-luna"]);
@@ -231,7 +218,7 @@ describe("a coding task's run settings", () => {
     const listing = (id: string): Partial<Harness> => ({
       models: async () => ({ status: "models", models: [{ id, label: id, isDefault: true }, { id: "gpt-old", label: "old", isDefault: false }] }),
     });
-    const before = await boot({}, false, { codex: listing("gpt-6-luna") });
+    const before = await boot({}, { codex: listing("gpt-6-luna") });
     const done = await before.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("completed");
     expect(before.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna"]);
@@ -243,14 +230,14 @@ describe("a coding task's run settings", () => {
     await before.stores.resourceState.set("session", before.conversation, key, { ...rest, status: "pending" } as never, "any");
     // The vendor's default moves on.
     await before.state.dispose();
-    const app = await boot({}, false, { codex: listing("gpt-7") }, before.again);
+    const app = await boot({}, { codex: listing("gpt-7") }, before.again);
     await app.fileAndSettle("Which rows does the nightly export read?");
     expect((await app.ended(done.id)).status).toBe("completed");
     expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
   });
 
   it("keep a task claimed again on the model its first claim froze, though the harness's default changed and the task's model went", async () => {
-    const before = await boot({}, false, { codex: { defaultModel: "gpt-6-luna" } });
+    const before = await boot({}, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await before.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("completed");
     // The task is to run again, and its stored model is gone: only the freeze holds it.
@@ -261,7 +248,7 @@ describe("a coding task's run settings", () => {
     await before.stores.resourceState.set("session", before.conversation, key, { ...rest, input, status: "pending" } as never, "any");
     // The app is redeployed with another default model.
     await before.state.dispose();
-    const app = await boot({}, false, { codex: { defaultModel: "gpt-7" } }, before.again);
+    const app = await boot({}, { codex: { defaultModel: "gpt-7" } }, before.again);
     // Another filing runs the board's pass, which claims the task again.
     await app.fileAndSettle("Which rows does the nightly export read?");
     let again = await app.task(done.id);
@@ -283,7 +270,7 @@ describe("a coding task's run settings", () => {
     });
 
     it("runs the harness's default, and the run record and the coding board say which model was refused", async () => {
-      const app = await boot({}, false, { codex: listing(["gpt-6-luna", "gpt-7"]) });
+      const app = await boot({}, { codex: listing(["gpt-6-luna", "gpt-7"]) });
       const held = await app.fileHeld("Skip archived rows");
       await app.releaseWith(held, (input) => ({ ...input, model: "gpt-gone" }));
       await app.fileAndSettle("Which rows does the nightly export read?");
@@ -298,7 +285,7 @@ describe("a coding task's run settings", () => {
     });
 
     it("runs a model it lists as named, refusing nothing", async () => {
-      const app = await boot({}, false, { codex: listing(["gpt-6-luna", "gpt-7"]) });
+      const app = await boot({}, { codex: listing(["gpt-6-luna", "gpt-7"]) });
       const held = await app.fileHeld("Skip archived rows");
       await app.releaseWith(held, (input) => ({ ...input, model: "gpt-7" }));
       await app.fileAndSettle("Which rows does the nightly export read?");
@@ -309,7 +296,7 @@ describe("a coding task's run settings", () => {
     });
 
     it("runs the default when the harness can't list its models, naming the reason", async () => {
-      const app = await boot({}, false, { codex: { defaultModel: "gpt-6-luna", models: async () => ({ status: "failed", reason: "no answer in time" }) } });
+      const app = await boot({}, { codex: { defaultModel: "gpt-6-luna", models: async () => ({ status: "failed", reason: "no answer in time" }) } });
       const held = await app.fileHeld("Skip archived rows");
       await app.releaseWith(held, (input) => ({ ...input, model: "gpt-7" }));
       await app.fileAndSettle("Which rows does the nightly export read?");
@@ -320,7 +307,7 @@ describe("a coding task's run settings", () => {
     });
 
     it("tells two variants of one model apart by their params", async () => {
-      const app = await boot({}, false, {
+      const app = await boot({}, {
         codex: {
           defaultModel: "grok-5",
           models: async () => ({
@@ -455,32 +442,6 @@ describe("a coding task's run settings", () => {
     for (const run of ranAgain) expect(run.resume).not.toBe(app.codex.runs[0]!.session);
   });
 
-  it("run a task frozen under a mode's former name in the mode it became, on its session: a line and a retry both", async () => {
-    const app = await boot({}, true);
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
-    const session = app.codex.runs[0]!.session;
-    // Its first claim froze mode `code`, under `code`'s key; the app's mode is now `default`, formerly `code`.
-    await app.storeUnderFormerMode(done.id, "code");
-    // A line typed in its session reaches the run, on its session.
-    expect((await app.say(done.run!.sessionId!, "And the deleted rows?")).error).toBeUndefined();
-    expect(app.codex.runs).toHaveLength(2);
-    expect(app.codex.runs[1]!.resume).toBe(session);
-    // A retry of the task runs in the mode `code` became, on its session.
-    const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
-    const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
-    const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    await app.stores.resourceState.set("session", app.conversation, key, { ...rest, status: "pending" } as never, "any");
-    await app.fileAndSettle("Which rows does the nightly export read?");
-    let again = await app.task(done.id);
-    for (let n = 0; n < 500 && !FINISHED.includes(again.status); n++) {
-      await new Promise((r) => setTimeout(r, 20));
-      again = await app.task(done.id);
-    }
-    expect(again.status, JSON.stringify(again)).toBe("completed");
-    expect(app.codex.runs.filter((run) => run.resume === session).length, JSON.stringify(app.codex.runs.map((run) => run.resume))).toBeGreaterThanOrEqual(2);
-  });
-
   it("find a finished run's session by the mode its claim froze, though the task now reads as another mode", async () => {
     const app = await boot();
     const done = await app.fileAndSettle();
@@ -503,10 +464,10 @@ describe("a coding task's run settings", () => {
 describe("a plan run", () => {
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
   /** The read-only default harness, whose vendor limit failed, so its run does what `duringRun` says. */
-  const leaky = (duringRun: HarnessStubOptions["duringRun"]) => [{ codex: { duringRun } }, false, { codex: { access: "read-only" as const, leaks: true as const } }] as const;
+  const leaky = (duringRun: HarnessStubOptions["duringRun"]) => [{ codex: { duringRun } }, { codex: { access: "read-only" as const, leaks: true as const } }] as const;
 
   it("is what a read-only harness runs: its plan setting frozen true, and every run fed read-only", async () => {
-    const app = await boot({}, false, { codex: { access: "read-only" } });
+    const app = await boot({}, { codex: { access: "read-only" } });
     const done = await app.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("completed");
     expect(done.input).toMatchObject({ harness: "codex", plan: true });
@@ -516,7 +477,7 @@ describe("a plan run", () => {
   });
 
   it("is what a read-only harness runs though the task's plan says false", async () => {
-    const app = await boot({}, false, { codex: { access: "read-only" } });
+    const app = await boot({}, { codex: { access: "read-only" } });
     const held = await app.fileHeld("Skip archived rows");
     await app.releaseWith(held, (input) => ({ ...input, plan: false }));
     await app.fileAndSettle("Which rows does the nightly export read?");
@@ -560,7 +521,7 @@ describe("a plan run", () => {
 
   // A turn that writes and then errors would otherwise be retried as an ordinary failure, the write unnamed.
   it("names what an errored turn wrote, beside the harness's own error", async () => {
-    const app = await boot({ codex: { status: "errored", outcome: "failed", finalMessage: "the vendor gave up", duringRun: (run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n") } }, false, {
+    const app = await boot({ codex: { status: "errored", outcome: "failed", finalMessage: "the vendor gave up", duringRun: (run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n") } }, {
       codex: { access: "read-only", leaks: true },
     });
     const done = await app.fileAndSettle();

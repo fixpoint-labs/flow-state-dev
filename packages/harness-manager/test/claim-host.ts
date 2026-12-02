@@ -186,8 +186,6 @@ export interface HostOptions {
   harness?: (feeds: HarnessFeeds) => HarnessBlock;
   /** The mode's name, which keys its runs. Default `PHASE`. */
   modeName?: string;
-  /** The segment the mode's runs were stored under before it took `modeName` (`ModeSpec.formerName`). */
-  formerName?: string;
   /** The mode's done check. Default: always done. */
   isDone?: (run: { answer?: string | null }) => boolean;
   /** Extra manager options (a judge, say). */
@@ -286,7 +284,6 @@ export function claimHost(options: HostOptions) {
     tenant: undefined,
     mode: {
       name: options.modeName ?? PHASE,
-      ...(options.formerName === undefined ? {} : { formerName: options.formerName }),
       instructions: async (run: PromptRunContext) => {
         await options.beforePrompt?.(run.ctx);
         return [

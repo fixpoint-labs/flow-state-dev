@@ -25,7 +25,7 @@ const EPIC = "conductor-tasks-test-epic";
 const TOPIC = runTopic(EPIC, ISSUE, PHASE);
 const TASK = "task_1";
 /** What every run here opens with; these tests read the keys and the fence, not these values. */
-const OPENED = { workspacePath: "/w/a", branch: "b", childSessionId: "sess_run" };
+const OPENED = { workspacePath: "/w/a", branch: "b", childSessionId: "sess_run", chainRoot: "task_a" };
 
 /**
  * A collection that keys and merges the way a real one does.

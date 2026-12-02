@@ -37,9 +37,9 @@ import {
 import { checkoutGitDirs } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
-import { readModeRunRecord, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
+import { readRunRecord, runTopic, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { acquireCheckout, checkoutLeaseFromState, followUpRootId, releaseCheckout, runBoardSegment } from "./workspace";
+import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runBoardSegment } from "./workspace";
 
 /** What the door takes: the line. Shift Manager builds it without knowing the kind. */
 export const sessionDoorInputSchema = z.object({ message: z.string() });
@@ -87,18 +87,16 @@ export class SessionDoorRefused extends Error {
 export interface SessionDoorBoard {
   /** The board's rows, as the managers that ran them read them. */
   readonly tasks: TaskCollectionRef;
-  // BP-030.
   /**
    * The issue and mode a row's run is keyed by, or `undefined` for a row no
-   * manager behind this door runs. A mode's `formerName` finds a run stored
-   * under it before the rename.
+   * manager behind this door runs.
    */
   readonly runOf: (
     row: Task,
   ) =>
-    | { issue: string; mode: { readonly name: string; readonly formerName?: string } }
+    | { issue: string; mode: string }
     | undefined
-    | Promise<{ issue: string; mode: { readonly name: string; readonly formerName?: string } } | undefined>;
+    | Promise<{ issue: string; mode: string } | undefined>;
 }
 
 /** How a host builds a talk turn: the door's options but the steer's. */
@@ -157,18 +155,13 @@ export function sessionTask(tasks: TaskCollectionRef, sessionId: string): Task |
 
 /**
  * The run record of `task`'s run, as a session reads it: keyed by the board's
- * `runOf`. Under a mode's former key, a record any task of `task`'s follow-up
- * chain wrote is this run's, since a follow-up takes its root's record over,
- * so the root and each of its follow-ups read the one run.
+ * `runOf`, so the root and each of its follow-ups read the one run.
  */
 export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoorBoard, task: Task): Promise<RunRecordState | undefined> {
   const identity = await board.runOf(task);
   if (identity === undefined) return undefined;
   const epic = runBoardSegment(board.tasks.collectionId, board.tasks.session);
-  const lookup = (id: string) => board.tasks.get(id);
-  const root = followUpRootId(task, lookup);
-  const ofThisChain = (recorded: string) => followUpRootId({ id: recorded, followUpOf: lookup(recorded)?.followUpOf }, lookup) === root;
-  return (await readModeRunRecord(ctx, epic, identity.issue, identity.mode, ofThisChain)).record;
+  return readRunRecord(ctx, runTopic(epic, identity.issue, identity.mode));
 }
 
 /** The default bound on one talk run. */

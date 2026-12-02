@@ -27,13 +27,12 @@
  *   differs on a locked field is refused by name, an inherited one too; it is
  *   never swapped to fit.
  * - **`harnessFeature`**, the marker a task named feature work with before
- *   modes, is refused on any write. A stored row's is read at claim
- *   ({@link storedCodingInput}): it runs in the registered mode whose old phase
- *   value its `phase` is, on its issue, or is refused by name.
+ *   modes, is refused on any write, and a stored task carrying it is refused at
+ *   its claim, by name: it is never read.
  * - **Only a row this check stamped honours its `mode` and `issue`**
  *   ({@link trustedCodingInput}). On a row stored before, they were whatever a
  *   model wrote, with no meaning: such a row runs the default mode on no
- *   issue, unless it carries the old marker.
+ *   issue.
  */
 import { toolCallOf } from "@flow-state-dev/orchestration/internal";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
@@ -44,9 +43,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { harnessModelLabel, harnessModelSchema, type Harness, type HarnessModel } from "@flow-state-dev/core/harness";
 import { deepEqual } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
-import { HARNESS_FEATURE_KEY, harnessFeatureSchema } from "../manager";
 import { isTrackerIssue, TRACKER_ISSUE_REFUSED } from "../issue-spec";
-import { sameSegment } from "../workspace";
 import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
@@ -57,8 +54,8 @@ const RUN_SETTINGS = ["harness", "model", "plan"] as const;
 /** What a filer may not set on a coding task: the run settings, and a mode's own done check and workspace. */
 const SERVER_OWNED = [...RUN_SETTINGS, "doneWhen", "workspace"] as const;
 
-/** The mode a stored marker with no `phase` ran in before modes, when the app registers it. */
-const LEGACY_FEATURE_MODE = "implement";
+/** The marker a task named feature work with before modes: refused on a write and at a claim, never read. */
+const LEGACY_MARKER = "harnessFeature";
 
 /**
  * A coding task's input. Declared in full, the run settings included, so the
@@ -161,73 +158,25 @@ const nothingFiled = "Nothing was filed.";
 /** Refused at claim, ending as an attempt does. */
 const refusedAtClaim = (code: string, message: string) => new TaskWriteRefusedError(code, `${message} Nothing ran.`);
 
-// BP-030.
-/**
- * A stored coding task's input in the current shape: a row carrying the old
- * `harnessFeature: { issue, phase? }` marker reads as the registered mode
- * whose old phase value its `phase` is (its name, or the name it had before),
- * on its issue. No `phase` means the phase feature work ran in: `implement`
- * where the app registers it, else the default mode. A row with no marker is
- * returned as it is. Read at claim and by every reader of stored input; never
- * on a write, which refuses the marker.
- *
- * @throws TaskWriteRefusedError for a marker beside a `mode`, one with no valid
- *   `issue`, or one whose phase no registered mode keeps: never run in another mode.
- */
-export function storedCodingInput(raw: TaskInputRecord, resolved: ResolvedModes): TaskInputRecord {
-  if (!Object.hasOwn(raw, HARNESS_FEATURE_KEY)) return raw;
-  const { [HARNESS_FEATURE_KEY]: marker, ...rest } = raw;
-  if (Object.hasOwn(raw, "mode")) {
-    throw refusedAtClaim("legacy_marker", `legacy task names both harnessFeature and mode ${JSON.stringify(raw.mode)}, so which work it is can't be told.`);
-  }
-  const parsed = harnessFeatureSchema.safeParse(marker);
-  if (!parsed.success || !isTrackerIssue(parsed.data.issue)) {
-    throw refusedAtClaim("legacy_marker", `legacy task names harnessFeature with no valid issue. ${TRACKER_ISSUE_REFUSED}`);
-  }
-  const { issue, phase } = parsed.data;
-  const mode =
-    phase === undefined
-      ? Object.hasOwn(resolved.modes, LEGACY_FEATURE_MODE)
-        ? LEGACY_FEATURE_MODE
-        : resolved.defaultMode
-      : Object.entries(resolved.modes).find(
-          ([name, { spec }]) => sameSegment(phase, name) || (spec.formerName !== undefined && sameSegment(phase, spec.formerName)),
-        )?.[0];
-  if (mode === undefined) throw refusedAtClaim("legacy_marker", `legacy task names phase ${JSON.stringify(phase)}, which no registered mode keeps.`);
-  return { ...rest, mode, issue };
-}
-
-// BP-030.
-/**
- * A stored row's input in the types the declaration parses, so a row stored
- * before this change never fails its claim on a field it never meant: a
- * `mode` or `issue` that isn't a non-empty string reads as absent. A row the
- * filing check stamped always has them as strings, so this leaves it as is.
- */
-function storedTypes(raw: TaskInputRecord): TaskInputRecord {
-  const bad = (value: unknown) => value !== undefined && (typeof value !== "string" || value === "");
-  if (!bad(raw.mode) && !bad(raw.issue)) return raw;
-  const { mode, issue, ...rest } = raw;
-  return { ...rest, ...(bad(mode) ? {} : { mode }), ...(bad(issue) ? {} : { issue }) };
-}
-
-// BP-030; BP-031.
+// BP-031.
 /**
  * The input a coding route reads, given whether the filing check stamped the
  * row for the coder flow's current declaration. A stamped row's `mode` and
  * `issue` are the checked ones. Any other row's were a filer's free fields, so
- * they are dropped, and it runs the default mode on no issue; a row carrying
- * the old marker is read by {@link storedCodingInput}. Its server-owned values
- * are dropped too, as the claim drops them, so every route reads a row alike.
+ * they are dropped, and it runs the default mode on no issue. Its server-owned
+ * values are dropped too, as the claim drops them, so every route reads a task
+ * alike.
  *
- * @throws TaskWriteRefusedError as {@link storedCodingInput} does.
+ * @throws TaskWriteRefusedError `legacy_marker` for a task carrying the old
+ *   `harnessFeature` marker: it is never run in another mode or on no issue.
  */
-export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean, resolved: ResolvedModes): TaskInputRecord {
-  const typed = storedTypes(raw);
-  if (stamped) return typed;
+export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean): TaskInputRecord {
+  if (stamped) return raw;
+  if (Object.hasOwn(raw, LEGACY_MARKER)) {
+    throw refusedAtClaim("legacy_marker", `${LEGACY_MARKER} is no longer read; file this task again with mode and issue.`);
+  }
   // As the claim's parse drops them: on a row the filler never wrote, a server-owned value is absent.
-  const unfilled = Object.fromEntries(Object.entries(typed).filter(([name]) => !(SERVER_OWNED as readonly string[]).includes(name)));
-  if (Object.hasOwn(unfilled, HARNESS_FEATURE_KEY)) return storedCodingInput(unfilled, resolved);
+  const unfilled = Object.fromEntries(Object.entries(raw).filter(([name]) => !(SERVER_OWNED as readonly string[]).includes(name)));
   const { mode: _mode, issue: _issue, ...rest } = unfilled;
   return rest;
 }
@@ -246,8 +195,7 @@ const STAMPED_AS = (["required", "optional"] as const).map((project) =>
  * Whether the filing check wrote this stored task's input for the coder
  * flow's current declaration, so its `mode` and `issue` are the checked ones.
  * A reader of a stored coding task outside the flow asks this before it reads
- * either: on any other task they were a model's free fields, and only the old
- * `harnessFeature` marker names its work.
+ * either: on any other task they were a model's free fields.
  */
 export function isCheckedCodingTask(task: Pick<Task, "metadata">): boolean {
   return STAMPED_AS.some((declaration) => stampMatches(task, CODER_FLOW, declaration));
@@ -342,13 +290,10 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
 export function taskLockProblem(
   worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> },
   input: TaskInputRecord,
-  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "owned">,
+  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses">,
 ): { code: string; text: string } | undefined {
   const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
-  // A worker of the user's own is locked to the harness it names, its row's lock or not: a coder
-  // hired before hires wrote the lock is held as one hired now (a standard worker's copy is not).
-  const locked = options.owned?.(worker.id) === true ? { ...worker, config: lockedToHarness(worker.config) } : worker;
-  return lockProblem(worker.id, lockOf(locked, schema), {
+  return lockProblem(worker.id, lockOf(worker, schema), {
     harness: taskHarness(input, worker, options.defaultHarness),
     model: input.model as HarnessModel | undefined,
     plan: input.plan === true,
@@ -360,10 +305,9 @@ export function taskLockProblem(
 /**
  * A coder of the user's own's settings with the harness they name locked:
  * `lock: { harness }` beside any other locked field. Written on its hire and
- * each edit, and read so at the lock for a row stored without it. A task's
- * harness is the server's to fill, so without the lock a task for a worker
- * hired on one harness would run on another, untold; with it, the filing is
- * refused, naming the harness.
+ * each edit. A task's harness is the server's to fill, so without the lock a
+ * task for a worker hired on one harness would run on another, untold; with
+ * it, the filing is refused, naming the harness.
  */
 export function lockedToHarness(settings: Readonly<Record<string, unknown>>): Record<string, unknown> {
   if (typeof settings.harness !== "string") return { ...settings };
@@ -400,12 +344,6 @@ export interface CodingTaskInputOptions {
   readonly defaultPlan?: boolean;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
-  /**
-   * Whether a worker is one of the user's own (hired or forked), not a
-   * standard worker or its copy: such a worker is locked to the harness it
-   * names. Absent: none is.
-   */
-  readonly owned?: (workerId: string) => boolean;
 }
 
 /**
@@ -439,8 +377,8 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
       // A silent drop would turn feature work into the default mode; a translation would keep a name that is going.
-      if (Object.hasOwn(sent, HARNESS_FEATURE_KEY)) {
-        throw new TaskWriteRefusedError("legacy_marker", `harnessFeature is no longer accepted; file mode: "implement" with issue instead. ${nothingFiled}`);
+      if (Object.hasOwn(sent, LEGACY_MARKER)) {
+        throw new TaskWriteRefusedError("legacy_marker", `${LEGACY_MARKER} is no longer accepted; file mode: "implement" with issue instead. ${nothingFiled}`);
       }
     },
     // An unmarked value is absent: a claim fills nothing, so the task runs on its worker's harness, then the kit's.
@@ -457,8 +395,6 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       if (locked !== undefined) throw new TaskWriteRefusedError(locked.code, `${locked.text} ${nothingFiled}`);
       return checked;
     },
-    // Types only: which fields a route trusts is decided where the row's stamp is read (`trustedCodingInput`).
-    stored: (raw) => storedTypes(raw),
     ...(options.project === true ? { project: "required" as const } : {}),
   });
 }

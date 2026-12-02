@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CodingBoardTask } from "../src/app";
 import { codingBoardTask } from "./coding-board-task";
 import { ThreadView } from "../src/components/ThreadView";
-import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
+import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { RUN, reviewStop, stubServer, underReview, verdictOf } from "./stub-server";
 
 afterEach(cleanup);

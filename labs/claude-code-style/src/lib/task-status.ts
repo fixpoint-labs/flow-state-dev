@@ -1,5 +1,5 @@
 import type { CodingBoardTask, TaskStatus } from "../app";
-import type { TaskSignalKind, TaskSignalRun, TaskSignalView } from "../components/flow-state/task-signals";
+import type { TaskSignalKind, TaskSignalRun, TaskSignalView } from "@flow-state-dev/ui/components/task-signals.tsx";
 
 /**
  * A coding board row as the registry's `TaskTime` reads it: the view's

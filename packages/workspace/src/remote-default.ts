@@ -7,12 +7,13 @@
  */
 import { rmSync } from "node:fs";
 import { BRANCH_PULL_REQUESTS_TIMEOUT_MS } from "./branch-pull-requests";
-import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
+import { HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { checkRemoteShape } from "./remotes";
 import type { KeptFetchPins } from "./repository";
-import { firstLine, remoteCallConfig } from "./worktree";
+import { hostGit, remoteCallConfig } from "./host-git";
+import { firstLine } from "./worktree";
 
 /**
  * The remote's own `HEAD`, asked with `ls-remote --symref` from the empty
@@ -26,7 +27,7 @@ export async function readRemoteHead(
   timeoutMs: number,
 ): Promise<{ branch: string | undefined; commit: string | undefined }> {
   const env = { GIT_DIR: scratch, GIT_ALLOW_PROTOCOL: shape.scheme, GIT_SSH_COMMAND: "ssh", GIT_TERMINAL_PROMPT: "0" };
-  await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs, env, pass: HOST_GIT_PASS });
+  await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs, env });
   const { stdout } = await run("git", [...remoteCallConfig(shape.scheme, credentialHelpers), "ls-remote", "--symref", "--", shape.url, "HEAD"], {
     cwd: scratch,
     timeoutMs,

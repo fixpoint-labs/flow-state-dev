@@ -12,8 +12,7 @@
  * feature marker is refused on any write, never translated into another mode.
  *
  * Graded on the stored row and the filing tool's refusal, through the router a
- * client files with; the decide-once rule and the legacy read on the hooks they
- * run in.
+ * client files with; the decide-once rule on the hook it runs in.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +30,7 @@ import { seedRepo } from "./fixtures";
 import { harnesses } from "../src/kit";
 import { resolveCoderModes } from "../src/kit/coder-modes";
 import { isCheckedCodingTask } from "../src/kit";
-import { codingTaskInput, noteRunSettings, storedCodingInput, taskLockProblem, trustedCodingInput } from "../src/kit/coding-task-input";
+import { codingTaskInput, noteRunSettings, taskLockProblem, trustedCodingInput } from "../src/kit/coding-task-input";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -378,39 +377,11 @@ describe("the filler", () => {
   });
 });
 
-describe("a task stored before this change", () => {
-  const sm = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
-  const kit = resolveCoderModes({}, { name: "default", formerName: "code", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
-  const refused = (input: Record<string, unknown>, resolved = sm) => {
-    try {
-      storedCodingInput(input, resolved);
-    } catch (error) {
-      return `${(error as { code?: string }).code}: ${(error as Error).message}`;
-    }
-    return "read";
-  };
-
-  it("reads an old feature marker as the mode its old phase maps to, on its issue", () => {
-    const project = { repo: "acme/app" };
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165" }, project }, sm)).toEqual({ mode: "implement", issue: "FIX-2165", project });
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165", phase: "implement" } }, sm)).toEqual({ mode: "implement", issue: "FIX-2165" });
-    // The kit's old phase was `code`: such a row, or one with no phase, runs as `default`.
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165", phase: "code" } }, kit)).toEqual({ mode: "default", issue: "FIX-2165" });
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165" } }, kit)).toEqual({ mode: "default", issue: "FIX-2165" });
-    // A row with no marker reads as stored.
-    expect(storedCodingInput({ description: "Why?" }, sm)).toEqual({ description: "Why?" });
-  });
-
-  it("refuses a marker whose phase no registered mode keeps, one with no valid issue, and one beside a mode, never converting it", () => {
-    expect(refused({ harnessFeature: { issue: "FIX-2165", phase: "review" } })).toBe('legacy_marker: legacy task names phase "review", which no registered mode keeps. Nothing ran.');
-    expect(refused({ harnessFeature: { phase: "implement" } })).toMatch(/^legacy_marker: legacy task names harnessFeature with no valid issue\./);
-    expect(refused({ harnessFeature: { issue: "FIX-2165" }, mode: "answer" })).toMatch(/^legacy_marker: legacy task names both harnessFeature and mode "answer"/);
-    expect(refused({ harnessFeature: { issue: "FIX-2165", phase: "code" } })).toMatch(/which no registered mode keeps/);
-  });
-});
-
 describe("a row stored before this change, at its claim", () => {
-  it("runs a feature marker as implement on its issue, the mode the claim read it in, and keys its run so", async () => {
+  it.each([
+    ["an old feature marker by name: it is never read as a mode or an issue", { harnessFeature: { issue: "FIX-2165" } }, "harnessFeature is no longer read; file this task again with mode and issue. Nothing ran."],
+    ["an issue that isn't a string, as the schema refuses it: it is never coerced", { mode: "implement", issue: null }, `input_refused: this task's input no longer fits what flow "coder" takes: at "issue", expected string, received null. Nothing ran.`],
+  ])("refuses %s, and nothing runs", async (_case, input, refusal) => {
     const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-claim-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -418,21 +389,20 @@ describe("a row stored before this change, at its claim", () => {
     seedRepo(repo);
     const app = await boot("answer", localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }));
     const taskId = filedId(await app.file("core.coder"));
-    // The shape an older build stored: the marker in the filer's input, and no stamp from the filing check.
+    // The shape an older build stored: the filer's input, and no stamp from the filing check.
     await app.restore(taskId, (task) => {
       const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
-      return { ...task, input: { harnessFeature: { issue: "FIX-2165" } }, metadata };
+      return { ...task, input, metadata };
     });
     expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
-    let task = await app.stored(taskId);
+    let task = await app.stored(taskId) as { status: string; error?: string };
     for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
-      task = await app.stored(taskId);
+      task = await app.stored(taskId) as { status: string; error?: string };
     }
-    expect(task.status, JSON.stringify(task)).toBe("completed");
-    const runs = await app.runModes(taskId);
-    expect(runs.map((run) => run.mode)).toEqual(["implement"]);
-    expect(runs[0]!.branch).toContain("fix-2165");
+    expect(task.status).not.toBe("completed");
+    expect(task.error).toContain(refusal);
+    expect(await app.runModes(taskId)).toEqual([]);
   });
 });
 
@@ -495,14 +465,6 @@ describe("a field a model wrote on a row stored before this change", () => {
     expect(task.status, JSON.stringify(task)).toBe("completed");
     expect(runs.map((run) => run.mode)).toEqual(["answer"]);
   });
-
-  it("reads an issue that isn't a string as none, so its claim never fails on it", async () => {
-    for (const issue of [null, { id: 7 }]) {
-      const { task, runs } = await runUnstamped({ issue, description: "Why?" });
-      expect(task.status, `${JSON.stringify(issue)}: ${JSON.stringify(task)}`).toBe("completed");
-      expect(runs.map((run) => run.mode)).toEqual(["answer"]);
-    }
-  });
 });
 
 describe("whether a stored task's fields were checked", () => {
@@ -525,14 +487,10 @@ describe("what a route reads off a row the check didn't stamp", () => {
   // never wrote: both go through this one read, so a late steer is checked as its claim was.
   it("drops every server-owned value as the claim does, so an old harness nobody filled can't trip the lock", () => {
     const stored = { harness: "codex", model: "gpt-6-luna", plan: true, doneWhen: "always", workspace: { host: "/" }, description: "Why?" };
-    const read = trustedCodingInput(stored, false, resolved);
+    const read = trustedCodingInput(stored, false);
     expect(read).toEqual({ description: "Why?" });
     expect(taskLockProblem(planner, read, { modes: resolved, harnesses: ["codex", "cursor"], defaultHarness: "codex" })).toBeUndefined();
     // On a stamped row the filler wrote them, and they stand.
-    expect(trustedCodingInput({ mode: "answer", harness: "codex" }, true, resolved)).toEqual({ mode: "answer", harness: "codex" });
-  });
-
-  it("drops them from an old marker row too", () => {
-    expect(trustedCodingInput({ harnessFeature: { issue: "FIX-2165" }, harness: "codex" }, false, resolved)).toEqual({ mode: "implement", issue: "FIX-2165" });
+    expect(trustedCodingInput({ mode: "answer", harness: "codex" }, true)).toEqual({ mode: "answer", harness: "codex" });
   });
 });

@@ -41,8 +41,9 @@ TELL (`tell.over`), not PASS; so are no reads of the alive card.
 **Run:** `pnpm tsx goals/claude-code-style-lab/tells-a-stopped-task-from-a-working-one/run.mts`
 (about ten minutes; run on `main`, not on every PR).
 
-**Controls** (each planted in the lab's copy of `taskSignal`,
-`src/components/flow-state/task-signals.tsx`, for the build, put back, and the pages rebuilt;
+**Controls** (each planted in the registry's `taskSignal`, which the lab imports,
+`packages/ui/registry/components/task-signals.tsx`, for the build, put back, and the pages rebuilt;
+Shift Manager imports the same file, so the put-back runs however the run ends;
 each runs only the leg it must fail):
 - `GOAL_CONTROL=task-clock`: the clock reads the task's own `startedAt`. Must FAIL clock. (Until
   FIX-2395's task times reach `listTasks` rows the task's `startedAt` is absent, so the card shows

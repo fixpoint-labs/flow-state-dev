@@ -1108,6 +1108,9 @@ importers:
       '@flow-state-dev/store-sqlite':
         specifier: workspace:*
         version: link:../../packages/store-sqlite
+      '@flow-state-dev/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../../packages/workforce
@@ -1761,9 +1764,6 @@ importers:
       '@flow-state-dev/orchestration':
         specifier: workspace:*
         version: link:../orchestration
-      '@flow-state-dev/scheduled':
-        specifier: workspace:*
-        version: link:../scheduled
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../workforce

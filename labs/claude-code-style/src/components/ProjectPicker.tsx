@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { AppHarness, AppProject, RepositoryCheck } from "../app";
 import { PICKER_COPY, repositoryDisclosure } from "../lib/first-run";
 import type { ModeId } from "../modes";
-import { HarnessReadiness } from "./flow-state/harness-readiness";
+import { HarnessReadiness } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 /**
  * *New session*'s question (spec D3): which project the session works in.

@@ -2,7 +2,7 @@ import { useSubmit } from "@flow-state-dev/react";
 import { useState } from "react";
 import { useApp, type CodingBoardTask, type TaskWork } from "../app";
 import { cn } from "../lib/utils";
-import { type LandedWork, landLabel, orderedLands, type ReviewLand } from "./flow-state/review-hold";
+import { type LandedWork, landLabel, orderedLands, type ReviewLand } from "@flow-state-dev/ui/components/review-hold.tsx";
 
 /**
  * A thread's accept, shared by its card and its view. The accept offers the ways its review lists in

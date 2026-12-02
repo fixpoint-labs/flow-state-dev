@@ -42,8 +42,9 @@ import {
 } from "@flow-state-dev/core/harness";
 import { rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
+import { HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
+import { hostGit } from "./host-git";
 import { scratchDir } from "./held-work";
 import { addWorktreePullRequests, type WorktreeCollection } from "./worktrees";
 import { WorkspaceRefusedError } from "./refused";
@@ -239,7 +240,7 @@ export async function recordBranchPullRequests(
 
   const branches = new Set<string>();
   try {
-    const head = (await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: options.cwd, timeoutMs: left(), pass: HOST_GIT_PASS })).stdout.trim();
+    const head = (await hostGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: options.cwd, timeoutMs: left() })).stdout.trim();
     if (head !== "" && head !== "HEAD") branches.add(head);
   } catch (err) {
     return { status: "unavailable", reason: `the checkout's branch can't be read: ${reasonOf(err)}` };

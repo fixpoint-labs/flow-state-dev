@@ -26,7 +26,6 @@ import { requestHostOf, requireRequestHost, type ResumeWaitResult } from "@flow-
 import type { Task } from "../schema/task";
 import { isTerminalStatus } from "../schema/task-status";
 import { openHolds, isSuspensionHold, suspensionHoldOf } from "../collection/holds";
-import type { SuspensionHold } from "../schema/hold";
 import type { CancelOptions, TaskCollectionRef, TaskWriteOutcome } from "../collection/types";
 
 /** Whether `row` owes its parked run a `cancelled` resume: it ended while that run waited for a user. */
@@ -113,21 +112,6 @@ export async function payOwedUserResume(ctx: BlockContext, row: Task): Promise<b
   return false;
 }
 
-// FIX-3022.
-/**
- * The stop `task`'s run is parked on for the user that names `event` among the
- * events that end it (`source.closedBy`), or `undefined` when no open one does:
- * what {@link releaseUserStop} ends, for a caller that checks before reading more.
- */
-export function userStopClosedBy(
-  task: Pick<Task, "status" | "holds" | "steers">,
-  event: { readonly event: string; readonly key: string }
-): SuspensionHold | undefined {
-  return openHolds(task)
-    .filter(isSuspensionHold)
-    .find((hold) => (hold.source.closedBy ?? []).some((r) => r.event === event.event && r.key === event.key));
-}
-
 // FIX-3008.
 /**
  * End the stop `task`'s run is parked on for a person, unanswered, when it names
@@ -149,7 +133,9 @@ export async function releaseUserStop(
   task: Pick<Task, "status" | "holds" | "steers">,
   event: { readonly event: string; readonly key: string }
 ): Promise<"released" | "none" | "busy"> {
-  const stop = userStopClosedBy(task, event);
+  const stop = openHolds(task)
+    .filter(isSuspensionHold)
+    .find((hold) => (hold.source.closedBy ?? []).some((r) => r.event === event.event && r.key === event.key));
   if (stop === undefined) return "none";
   const resumeWait = requestHostOf(ctx)?.resumeWait;
   if (resumeWait === undefined) return "busy";

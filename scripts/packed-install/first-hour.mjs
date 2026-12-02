@@ -58,8 +58,12 @@ import { STUB_ANSWER } from "./fixtures/stub-model.mjs";
 
 const STUB_SCRIPT = fileURLToPath(new URL("./fixtures/stub-model.mjs", import.meta.url));
 
-/** The quick start page, relative to the tree under test. */
-export const QUICKSTART_PAGE = "apps/docs/docs/getting-started/quick-start.md";
+/**
+ * The Start page the first-hour quickstart cell reads, relative to the tree
+ * under test. After the five-section docs cutover (FIX-2705) this is
+ * `start/run-a-starter.md`; `/docs/getting-started/quick-start` redirects there.
+ */
+export const QUICKSTART_PAGE = "apps/docs/docs/start/run-a-starter.md";
 
 /** The README holding the copy-out recipe, relative to the repository. */
 export const EXAMPLES_README = "examples/README.md";

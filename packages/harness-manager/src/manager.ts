@@ -69,7 +69,7 @@ import {
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
 import { withTimeout } from "@flow-state-dev/core/helpers";
-import type { BlockContext, BlockDefinition, DeclaredResourceEntry, JsonObject, ResourceCollectionRef, StateRef } from "@flow-state-dev/core/types";
+import type { BlockContext, BlockDefinition, DeclaredResourceEntry, StateRef } from "@flow-state-dev/core/types";
 import {
   currentLeaseRenewal,
   renderSteers,
@@ -133,7 +133,7 @@ import {
   placeStatusSchema,
   openRunRecord,
   frozenRunSettingsOf,
-  runChainOf,
+  chainRootOf,
   frozenRunSettingsSchema,
   readConfirmedSession,
   readModeRunRecord,
@@ -146,8 +146,7 @@ import {
   type PlaceStatus,
   type RunRecordWrite,
 } from "./run-record";
-import { REVIEWS_OPEN, REVIEW_LANDING_EVERY_MINUTES, WORK_LANDED_EVENT, baseNameOf, openReviewSchedule, openReviewsCollection, workOnBase } from "./review-landing";
-import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
+import { baseNameOf, workLandedSince, workOnBase } from "./work-on-base";
 import {
   failedHeldRecord,
   heldPromptSection,
@@ -240,13 +239,13 @@ export interface ModeRunContext {
    */
   epic: string;
   issue: string;
-  /** The segment the run is keyed by: its mode's name, or the older one it was found under ({@link ModeSpec.formerName}). */
+  /** The segment the run is keyed by: its mode's name, or the spelling a run was found under before the key folded. */
   mode: string;
   /**
    * The tracker issue the task names (`ENG-142`), or `null` when it names
    * none. On a fixed board it is {@link issue}. On a board read from the
-   * claim, `issue` is the row's own id and this is the issue its
-   * `harnessFeature` key names, so a prompt can say what the work is for.
+   * claim, `issue` is the row's own id and this is the issue the host's
+   * `trackerIssueOf` reads off it, so a prompt can say what the work is for.
    */
   trackerIssue: string | null;
   /** Which attempt this is, as the board counted it. */
@@ -484,15 +483,6 @@ export interface ModeDone {
 export interface ModeSpec {
   /** The mode's name: the last segment of its runs' keys (`<epic>/<issue>/<name>`), their branches and checkouts. */
   name: string;
-  // BP-030.
-  /**
-   * The segment this mode's runs were stored under before it took {@link name},
-   * when that differs. A run whose key under {@link name} is absent is looked
-   * up under this one, and a run found there finishes there: its branch,
-   * checkout, retries and session keep that segment. Nothing is copied or
-   * moved. Absent: there is no older key to read.
-   */
-  formerName?: string;
   /** The run's prompt, rebuilt on every wake from current state, never computed when the row was filed. */
   instructions(run: PromptRunContext): string | Promise<string>;
   /** When the run counts as done. */
@@ -685,15 +675,6 @@ export interface ManagerOptions {
    * one does, the task stays open.
    */
   awaitPullRequests?: boolean;
-  // FIX-3022.
-  /**
-   * Check the base of each open review on a clock of its own: while a review
-   * waits, a schedule in `index` fires every `everyMinutes` (default 5) and
-   * ends the review once the run's commits reached its base outside it. The
-   * flow its fires run on declares the same index (`reviewLandingSchedules`).
-   * Omitted, only a delivered `landed` event or a pull request's news ends it.
-   */
-  reviewLanding?: { readonly index: ScheduleIndex; readonly everyMinutes?: number };
   // FIX-2535 D2.
   /**
    * Act on each pull request a run records for the first time, in the
@@ -722,14 +703,13 @@ export interface ManagerOptions {
    * default: the brief is the phase's prompt alone.
    */
   issueSpec?: IssueSpecOption;
-  // FIX-2878; BP-030.
+  // FIX-2878.
   /**
    * On a board read from the claim: the tracker issue a task's `input` names
    * (`ENG-142`), or `undefined` for a task that names none. A task naming one
    * works on that issue's branch, in this manager's mode. A host whose tasks
    * declare their input reads its own field: the harness kit's coding flow
-   * reads its task input's `issue`. Absent: the `harnessFeature` key, read
-   * for a row stored before task input was declared.
+   * reads its task input's `issue`. Absent: no task names one.
    */
   trackerIssueOf?: (input: unknown) => string | undefined;
   // FIX-2389.
@@ -893,48 +873,6 @@ export const harnessTaskInputSchema = z.object({
   /** Which phase of it. */
   phase: z.string(),
 });
-
-/**
- * What a task names under {@link HARNESS_FEATURE_KEY} on a board read from the
- * claim: the issue, and optionally the phase. A key naming only the issue runs
- * as the manager's own phase, so a lead filing "implement ENG-142" names the
- * issue and nothing it would have to know about the manager.
- */
-export const harnessFeatureSchema = z.object({
-  /** The tracker issue the task is for (`ENG-142`). */
-  issue: z.string(),
-  /** Which phase of it. Absent: the manager's own. */
-  phase: z.string().optional(),
-});
-
-// FIX-2282; FIX-2878; BP-030.
-/**
- * The key a task's `input` named feature work under on a board read from the
- * claim, before task input was declared: `{ [HARNESS_FEATURE_KEY]: { issue,
- * phase? } }`. **Internal, and read only as a legacy shape**: a manager given
- * no `trackerIssueOf` reads it, and the harness kit's coding flow maps a
- * stored row's onto its mode and issue. Nothing writes it any more.
- *
- * **Namespaced, because the rest of `input` is the filer's.** A model filing
- * from a conversation picks its own field names, and `issue` ("the problem")
- * is one it picks. Read from the plain fields, such a task was refused as half
- * a feature payload. Nothing but this key makes a task feature
- * work there; a fixed board's rows are feature rows by the board, and carry
- * the payload as {@link harnessTaskInputSchema} at the top of `input`.
- */
-export const HARNESS_FEATURE_KEY = "harnessFeature";
-
-/** True when a task's `input` names feature work, well formed or not. */
-function namesHarnessFeature(input: unknown): boolean {
-  return typeof input === "object" && input !== null && HARNESS_FEATURE_KEY in input;
-}
-
-/** The parse of the key's value, or `undefined` when `input` doesn't name it. */
-function parseHarnessFeature(input: unknown) {
-  return namesHarnessFeature(input)
-    ? harnessFeatureSchema.safeParse((input as Record<string, unknown>)[HARNESS_FEATURE_KEY])
-    : undefined;
-}
 
 // BP-031.
 /**
@@ -1424,13 +1362,9 @@ export function describeTenant(tenantId: string | undefined): string {
  * feature row carries, or `undefined` for a row that names no feature work (a
  * task a conversation filed), whose task id then stands in for the issue.
  *
- * On a board read from the claim, feature work is named by the host's
- * `trackerIssueOf` when it passes one, and otherwise only under
- * {@link HARNESS_FEATURE_KEY}; the rest of `input` is the filer's own, so a
- * plain `issue` or `phase` there says nothing. A row whose key holds anything
- * but both as strings is refused: such a row is never run as a task that
- * names no feature. A refusal, not a failed attempt, because a retry reads the
- * same row.
+ * On a board read from the claim, feature work is named only by the host's
+ * `trackerIssueOf`; the rest of `input` is the filer's own, so a plain
+ * `issue` or `phase` there says nothing.
  *
  * A fixed board's rows are feature rows only, as they always were, with the
  * payload at the top of `input`: one without a usable payload is a failed
@@ -1441,26 +1375,15 @@ function taskPayload(
   fixedBoard: boolean,
   trackerIssueOf: ManagerOptions["trackerIssueOf"],
 ): { issue: string; phase?: string } | undefined {
-  if (!fixedBoard && trackerIssueOf !== undefined) {
-    const issue = trackerIssueOf(input.input);
+  if (!fixedBoard) {
+    const issue = trackerIssueOf?.(input.input);
     return issue === undefined ? undefined : { issue };
   }
-  if (fixedBoard) {
-    const parsed = harnessTaskInputSchema.safeParse(input.input);
-    if (parsed.success) return parsed.data;
-    throw new HarnessAttemptFailed(
-      `[harness-manager] task ${input.taskId} carries no usable issue/phase payload: ` +
-        `${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`,
-    );
-  }
-  const parsed = parseHarnessFeature(input.input);
-  if (parsed === undefined) return undefined;
+  const parsed = harnessTaskInputSchema.safeParse(input.input);
   if (parsed.success) return parsed.data;
-  throw new HarnessRunRefused(
-    `[harness-manager] task ${input.taskId} names only part of a feature payload: ` +
-      `${parsed.error.issues.map((i) => `${HARNESS_FEATURE_KEY}.${i.path.join(".")} ${i.message}`).join("; ")}. ` +
-      `Feature work names an issue, and optionally a phase.`,
-    { taskId: input.taskId, ending: "errored" },
+  throw new HarnessAttemptFailed(
+    `[harness-manager] task ${input.taskId} carries no usable issue/phase payload: ` +
+      `${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`,
   );
 }
 
@@ -1969,8 +1892,6 @@ function createManagerCapability(options: {
   boardCollectionId: string | undefined;
   /** The fixed board's ledger declaration — the same object the board itself registers. */
   boardCollection: DefinedTaskCollection | undefined;
-  /** The index the open reviews' schedules are mirrored into, when the host checks their base. */
-  reviewLandingIndex: ScheduleIndex | undefined;
 }): DefinedCapability<
   string,
   Record<string, never>,
@@ -1984,8 +1905,6 @@ function createManagerCapability(options: {
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
-      // FIX-3022: the user's open reviews, one schedule each, whose fire checks the review's base.
-      [REVIEWS_OPEN]: openReviewsCollection(options.reviewLandingIndex),
       // Where `onUsage` records the subscription windows a run reports, in the
       // run owner's row. The usage flow declares the same definition object.
       [HARNESS_USAGE]: harnessUsageCollection,
@@ -2064,7 +1983,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     reviewChanges = false,
     landAttempts = 3,
     awaitPullRequests = false,
-    reviewLanding,
     onPullRequestRecorded,
     replies,
     issueSpec,
@@ -2194,7 +2112,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   // Merging the manager's entries LAST would prevent all three, and it is the
   // wrong fix: the host's declaration would simply not work, with nothing
   // anywhere saying why. This fails loudly, naming the key.
-  const RESERVED_ACCESSORS = new Set([RUNS, REVIEWS_OPEN, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
+  const RESERVED_ACCESSORS = new Set([RUNS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
 
   /** Refuse a capability set that claims one of the manager's accessors. */
   const assertClaimsNothingReserved = (
@@ -2257,7 +2175,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     name: boardCollectionId ?? `${name}:by-claim`,
     boardCollectionId,
     boardCollection,
-    reviewLandingIndex: reviewLanding?.index,
     ...(onPullRequestRecorded?.resources !== undefined ? { followerResources: onPullRequestRecorded.resources } : {}),
     ...(replies?.resources !== undefined ? { replyResources: replies.resources } : {}),
   });
@@ -2311,11 +2228,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (resolved.collectionId !== claim.collectionId || resolved.session !== session) return undefined;
     return resolved;
   };
-
-  // FIX-3022.
-  /** The user's open reviews, which this manager declares. */
-  const reviewsOpen = (ctx: BlockContext) =>
-    (ctx.resources as Record<string, ResourceCollectionRef<JsonObject> | undefined> | undefined)?.[REVIEWS_OPEN];
 
   // FIX-2086.
   /** The run's row as stored now: a steer is another request's write. */
@@ -2733,7 +2645,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // keeps two rows with one payload out of one tree, as the derived id
       // does on a fixed board.
       const payload = taskPayload(input, claim === null, trackerIssueOf);
-      // A legacy feature payload's own `phase` names the segment its run is keyed by.
+      // A fixed board's payload's own `phase` names the segment its run is keyed by.
       const segment = payload?.phase ?? mode.name;
       // **A follow-up continues its root's run**: the same checkout, branch,
       // run record and coding session, so it works on what the root did. Its
@@ -2838,17 +2750,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // and missing another, which would leave the report partitioned and the
       // overwrite on disk.
       //
-      // BP-030: a run of this mode stored under its former name before the
-      // rename is found there, and finishes there: the segment it was found
-      // under keys its branch, checkout and every later write. Nothing is
-      // copied to the new key.
-      // A payload naming the mode's own name reads it with its fallback; one
-      // naming its former name (a row filed before the rename) is read, and
-      // finishes, under that segment, as its derived id and branch already are.
-      //
       // **The key is folded as the checkout and the task id are**, so `DEFAULT`
       // and `default`, which are one task, one checkout and one branch, are one
-      // run record too. And the former key is read for this task only: a
+      // run record too. And the unfolded key is read for this task only: a
       // record there of another row (another payload of the same issue) is not
       // this run, and is never adopted.
       const keyed = assertSafeSegment("mode", segment);
@@ -2856,9 +2760,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ctx,
         epic,
         issue,
-        sameSegment(segment, mode.name)
-          ? { name: keyed, ...(mode.formerName === undefined ? {} : { formerName: assertSafeSegment("mode", mode.formerName) }) }
-          : { name: keyed },
+        keyed,
         // A follow-up's run is its chain's: a record of an earlier task of the chain is this run.
         (recordedTaskId) => recordedTaskId === input.taskId || rootOf(recordedTaskId) === rootId,
         // BP-030: before the key folded, the payload's own spelling was the key.
@@ -2956,20 +2858,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // attempt starts fresh, once (D2). A follow-up continues its chain's run, so what an earlier task
       // of its chain froze is its own: it neither freezes again nor starts fresh. Its chain is the
       // one it was filed with, never read off which rows are still on the board.
-      const filed = board.get(input.taskId);
-      const chain = runChainOf({
-        id: input.taskId,
-        incarnationId: ticket.incarnationId ?? null,
-        ...(filed?.followUpOf === undefined ? {} : { followUpOf: filed.followUpOf }),
-        ...(filed?.followUpOfIncarnationId === undefined ? {} : { followUpOfIncarnationId: filed.followUpOfIncarnationId }),
-      });
+      const chainRoot = chainRootOf({ id: input.taskId, ...(ticket.followUpOf === undefined ? {} : { followUpOf: ticket.followUpOf }) });
       const freezing =
         input.runSettings !== undefined &&
-        frozenRunSettingsOf(recorded, {
-          taskId: input.taskId,
-          incarnationId: ticket.incarnationId ?? null,
-          ...(chain === undefined ? {} : { chain }),
-        }) === undefined;
+        frozenRunSettingsOf(recorded, { taskId: input.taskId, incarnationId: ticket.incarnationId ?? null, chainRoot }) === undefined;
       const previousSessionId = freezing ? null : (recorded?.sessionId ?? null);
       // **Which run this is**, counted on the record and never reset: the
       // second number of the ask marker, so this run is never pointed at a
@@ -3021,7 +2913,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             landedPullRequests,
             ...(requestIds !== undefined ? { requestIds } : {}),
             ...(freezing ? { frozen: input.runSettings! } : {}),
-            ...(chain === undefined ? {} : { chain }),
+            chainRoot,
           },
         ),
         "the run record was opened",
@@ -4408,8 +4300,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         landing: ManagerState["landing"] = null,
         closed = false,
       ) => {
-        // FIX-3022: no longer open, so its schedule stops.
-        if (reviewLanding !== undefined) await reviewsOpen(ctx)?.delete(state.topic!).catch(() => undefined);
         return ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed, closed }, landing });
       };
 
@@ -4554,41 +4444,25 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         workPullRequest = null;
         lands = ways;
       };
-      // What ends the review unanswered: each of the task's pull requests (recorded, or open from the branch and named),
-      // and the run's work reaching its base.
+      // What ends the review unanswered: each of the task's pull requests (recorded, or open from the branch and named).
       const endedBy = (reviewedOn: TaskPullRequest | null) => {
         const all = [...recorded, ...(reviewedOn === null ? [] : [reviewedOn])].filter((pr) => !closedSince.has(pr.key));
         const prs = all.filter((pr, i) => all.findIndex((other) => other.key === pr.key) === i);
-        return { prs, closedBy: [...prs.map((pr) => ({ event: PULL_REQUEST_EVENT, key: pr.key })), { event: WORK_LANDED_EVENT, key: state.topic! }] };
+        return { prs, closedBy: prs.map((pr) => ({ event: PULL_REQUEST_EVENT, key: pr.key })) };
       };
       // FIX-3022: what had already landed when the review was first asked. The run held the credentials that
       // push and merge, so a landing from before the card may be its own: only one that appears while the card
-      // waits ends it. Read from the run's checkout alone: a pull request's merge time says when it merged.
+      // waits, or that an accept finds, counts. Read from the run's checkout alone: a pull request's merge time says when it merged.
       const readLandedAtAsk = async (): Promise<{ inBase: boolean; askedAt: number }> => {
         const cwd = state.workspacePath;
         const askedAt = Date.now();
         return { inBase: cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null, askedAt };
       };
-      const landedAtAsk =
-        ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk);
-      // FIX-3022: a schedule of its own checks the base, and delivers the landed event the review names; never
-      // for work that was on the base before the card.
-      if (reviewLanding !== undefined && state.workspacePath != null && !landedAtAsk.inBase) {
-        const claim = ctx.sequencer?.state.claim ?? null;
-        const collectionId = claim?.collectionId ?? boardCollectionId;
-        const taskId = managerState(ctx.sequencer?.state).taskId;
-        if (collectionId !== undefined && taskId !== null) {
-          const review = {
-            topic: state.topic!,
-            taskId,
-            collectionId,
-            session: claim?.session ?? null,
-            cwd: state.workspacePath,
-            baseRef: state.baseBranch ?? state.baseRef ?? null,
-          };
-          await reviewsOpen(ctx)?.create(state.topic!, openReviewSchedule(review, reviewLanding.everyMinutes ?? REVIEW_LANDING_EVERY_MINUTES), { replace: true });
-        }
-      }
+      const landedAtAsk = {
+        ...(ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk)),
+        // FIX-3062: the commit the card shows; only it on the base counts as the reviewed work landing, never a checkout moved since.
+        reviewed: changes?.log?.[0]?.sha ?? null,
+      };
       // Whether the work's pull request is still open: one merged or closed holds nothing more.
       const workOpen = () => workPullRequest !== null && workPullRequest.state !== "merged" && workPullRequest.state !== "closed";
       // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
@@ -4665,7 +4539,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           return input;
         }
         if (asked.cancelled) {
-          // FIX-3008; FIX-3022: ended by a pull request's merge or close, or by the work reaching its base,
+          // FIX-3008; FIX-3022: ended by a pull request's merge or close, or with the work found on its base,
           // with the task still this run's.
           const ended = await reviewEnded(ctx, state, round, ends.prs, reviewedOn, landedAtAsk);
           if (ended !== null && "merged" in ended) {
@@ -4716,6 +4590,17 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         askedPerson = true;
         // A person's answer starts the landing's tries over.
         attempts = [];
+        }
+        // FIX-3062: an accept of work that reached its base since the review was asked lands nothing more:
+        // the review settles on the base, whatever way to land the card offered.
+        if (answer.verdict === "accepted") {
+          const readBase = () => workLandedSince(host, state.workspacePath ?? null, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
+          const onBase = ctx.runOnce === undefined ? await readBase() : await ctx.runOnce(`review:accept-base:${state.steerSteps ?? 0}:${round}`, readBase);
+          if (onBase !== null) {
+            ctx.emit.status(`The run's commits are already on ${onBase.base}, so the accept lands nothing more: the work landed there.`, { transient: false });
+            await reviewed(askedPerson ? "accepted" : null, { kind: "in-base", ...onBase }, null, answer.close === true);
+            return input;
+          }
         }
         if (answer.verdict === "accepted" && answer.land === undefined) {
           await reviewed("accepted", null, null, answer.close === true);
@@ -4825,7 +4710,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     round: number,
     prs: readonly TaskPullRequest[],
     reviewedOn: TaskPullRequest | null,
-    landedAtAsk: { readonly inBase: boolean; readonly askedAt: number },
+    landedAtAsk: { readonly inBase: boolean; readonly askedAt: number; readonly reviewed: string | null },
   ): Promise<
     | null
     | { readonly merged: PullRequestRead }
@@ -4868,7 +4753,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               });
         if (holds !== false) return { merged: pr };
       }
-      const onBase = live === null || landedAtAsk.inBase ? null : await workOnBase(host, live, state.baseBranch ?? state.baseRef);
+      const onBase = await workLandedSince(host, live, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
       if (onBase !== null) return { inBase: { kind: "in-base" as const, ...onBase } };
       // Named pull requests read closed without merging, read with or without the checkout.
       const closed = prs.filter((pr) => reads.find((read) => read.key === pr.key)?.state === "closed");
@@ -5588,8 +5473,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 }
 
 /**
- * A feature row's identity checks: the row's segment is the manager's mode, by
- * its name or its former name (a row filed before the rename), and, on a
+ * A feature row's identity checks: the row's segment is the manager's mode,
+ * and, on a
  * fixed board, its id (a follow-up's root's id) is the one its
  * `{ issue, phase }` payload derives. A row with no payload (a task a
  * conversation filed) has neither to check. A row on
@@ -5602,7 +5487,7 @@ function assertFeatureRowIdentity(
   rootId: string,
   issue: string,
   phaseName: string,
-  mode: Pick<ModeSpec, "name" | "formerName">,
+  mode: Pick<ModeSpec, "name">,
   fixedBoard: boolean,
 ): void {
   const configuredPhase = mode.name;
@@ -5625,8 +5510,7 @@ function assertFeatureRowIdentity(
   // different and refused, after `wake` had claimed the row and charged it.
   // Once per wake, until a valid task's budget was gone, for a mismatch its
   // own identity says does not exist.
-  // BP-030: a row filed under the mode's former name is the same mode.
-  if (!sameSegment(phaseName, configuredPhase) && !(mode.formerName !== undefined && sameSegment(phaseName, mode.formerName))) {
+  if (!sameSegment(phaseName, configuredPhase)) {
     throw new HarnessAttemptFailed(
       `[harness-manager] task ${taskId} is a "${phaseName}" task on a manager ` +
         `configured for "${configuredPhase}". Refusing rather than running ` +
