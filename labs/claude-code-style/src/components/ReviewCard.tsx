@@ -1,5 +1,5 @@
 import type { ReviewDetail, CodingBoardTask } from "../app";
-import { ReviewHold } from "./flow-state/review-hold";
+import { ReviewHold } from "@flow-state-dev/ui/components/review-hold.tsx";
 
 /**
  * A thread ready for review, said once, at the end of the sheet's feed, with

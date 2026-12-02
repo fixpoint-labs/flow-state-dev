@@ -1108,6 +1108,9 @@ importers:
       '@flow-state-dev/store-sqlite':
         specifier: workspace:*
         version: link:../../packages/store-sqlite
+      '@flow-state-dev/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../../packages/workforce
@@ -2407,6 +2410,9 @@ importers:
       '@types/react':
         specifier: ^19.2.14
         version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.2.3
+        version: 19.2.3(@types/react@19.2.14)
       '@vitejs/plugin-react':
         specifier: ^4.3.0
         version: 4.7.0(supports-color@8.1.1)(vite@6.4.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0))

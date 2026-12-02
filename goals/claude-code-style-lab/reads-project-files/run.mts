@@ -35,7 +35,7 @@ import { createClient } from "@flow-state-dev/client";
 import { SET_SESSION_FIELDS_ACTION } from "@flow-state-dev/workforce/browser";
 import { goalTmpDir, loadFixture, REPO_ROOT, runGoal, stopProcessGroup } from "../../lib/index.mts";
 import { conversationLines } from "@flow-state-dev/react";
-import { stepRun, stepsOf } from "../../../labs/claude-code-style/src/components/flow-state/conversation-lines.tsx";
+import { stepRun, stepsOf } from "../../../packages/ui/registry/components/conversation-lines.tsx";
 import { git, LAB, labCheckout, startLab } from "../lab.mts";
 
 const fixture = loadFixture<{

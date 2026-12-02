@@ -14,7 +14,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { readsRecordedWork, type CodingBoardTask } from "../src/app";
-import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
+import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { TasksPane } from "../src/components/TasksPane";
 import { ThreadCard } from "../src/components/ThreadCard";
 import { ThreadView } from "../src/components/ThreadView";

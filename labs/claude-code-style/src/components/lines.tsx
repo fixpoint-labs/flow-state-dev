@@ -25,11 +25,11 @@ import { useTasks, type TaskStatus } from "../app/tasks";
 import { TASK_STATUS } from "../lib/task-status";
 import { cn } from "../lib/utils";
 import { Clamp } from "./Clamp";
-import { CompactSteps, conversationLineRenderers, useLineContext } from "./flow-state/conversation-lines";
-import { MessageFiles, MessageResponse } from "./flow-state/message";
-import { useSessionItems } from "./flow-state/session-items-context";
-import { toolSubject } from "./flow-state/tool-naming";
-import { isTaskBrief, withBrief, workforceLineRenderers } from "./flow-state/workforce-lines";
+import { CompactSteps, conversationLineRenderers, useLineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { MessageFiles, MessageResponse } from "@flow-state-dev/ui/components/message.tsx";
+import { useSessionItems } from "@flow-state-dev/ui/components/session-items-context.tsx";
+import { toolSubject } from "@flow-state-dev/ui/components/tool-naming.ts";
+import { isTaskBrief, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
 
 /**
  * Streamdown's own pipeline without `raw`: agent text is Markdown, and any

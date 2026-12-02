@@ -3,8 +3,8 @@ import type { CodingBoardTask, TaskStatus } from "../app";
 import { HarnessLabels } from "../lib/harness-labels";
 import { TASK_STATUS, timeSignalOf, taskSignalTone } from "../lib/task-status";
 import { cn } from "../lib/utils";
-import { Spend } from "./flow-state/spend";
-import { TaskTime } from "./flow-state/task-signals";
+import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
+import { TaskTime } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { harnessLabelOf, pullRequestOpenLine, waitsOnPullRequest } from "./ThreadStatus";
 
 /*

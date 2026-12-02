@@ -13,7 +13,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { conversationLines } from "@flow-state-dev/react";
-import { LineContext } from "../src/components/flow-state/conversation-lines";
+import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { claudeCodeRenderers, WorkLines } from "../src/components/lines";
 import { Thread } from "../src/components/Thread";
 import { closeApps, openTestApp, readUntil, type TestApp } from "./app-host";

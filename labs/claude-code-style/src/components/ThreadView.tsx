@@ -5,13 +5,13 @@ import { useLines, WorkLines } from "./lines";
 import { LoadEarlier } from "./LoadEarlier";
 import { ReviewCard } from "./ReviewCard";
 import { AcceptButtons, useReviewAccept } from "./ReviewAccept";
-import { LandedOutcome } from "./flow-state/review-hold";
-import { SessionOverlay } from "./flow-state/session-overlay";
-import { StreamingIndicator } from "./flow-state/streaming-indicator";
-import { ErrorBody } from "./flow-state/error";
-import { Spend } from "./flow-state/spend";
-import { TaskActions } from "./flow-state/task-actions";
-import { workingStatus } from "./flow-state/working-status";
+import { LandedOutcome } from "@flow-state-dev/ui/components/review-hold.tsx";
+import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
+import { StreamingIndicator } from "@flow-state-dev/ui/components/streaming-indicator.tsx";
+import { ErrorBody } from "@flow-state-dev/ui/components/error.tsx";
+import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
+import { TaskActions } from "@flow-state-dev/ui/components/task-actions.tsx";
+import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { HarnessTag, PULL_REQUEST_HINT, PullRequestOpen, statusColumn, statusLine, ThreadIcon, waitsOnPullRequest } from "./ThreadStatus";
 
 /**
