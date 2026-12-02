@@ -40,11 +40,6 @@ const DEFAULT_BASE_PATH = "/api/flows";
  */
 const INTERNAL_ORIGIN = "http://in-process.invalid";
 
-/** Escape a string for safe use as a literal inside a `RegExp`. */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
  * True for a `Request` from any class: an object carrying a string `url` and
  * `method`. A `URL` or string has no `url` field, so it is never mistaken for one.
@@ -67,9 +62,9 @@ function isRequestLike(input: RequestInfo | URL): input is Request {
  */
 function pathSegments(pathname: string, basePath: string): string[] | null {
   const encodedBase = new URL(basePath, INTERNAL_ORIGIN).pathname.replace(/\/+$/, "");
-  const prefix = new RegExp(`^${escapeRegExp(encodedBase)}(?:/|$)`);
-  if (!prefix.test(pathname)) return null;
-  return decodePathSegments(pathname.replace(prefix, ""));
+  if (pathname === encodedBase) return decodePathSegments("");
+  if (!pathname.startsWith(`${encodedBase}/`)) return null;
+  return decodePathSegments(pathname.slice(encodedBase.length + 1));
 }
 
 /**

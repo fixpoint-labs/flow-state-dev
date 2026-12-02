@@ -2,7 +2,7 @@ import { z, type ZodTypeAny } from "zod";
 import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, GeneratorModelResultPayload, RescueHandlerSpec } from "../types/block";
 import { asRuntime } from "../types/block";
 import type { ModelIdentity } from "../types/model";
-import type { BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
+import type { BlockTraceItem, BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
 import type { RuntimeItem } from "../items/internal";
 import { SuspensionError } from "../errors/suspension-error";
 import { RecordedValueOmittedError } from "../errors/recorded-value-omitted-error";
@@ -255,15 +255,7 @@ type WaitForSideChainOptions = {
   timeoutMs?: number;
 };
 
-type GeneratorModelUsageMeta = {
-  model: string;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  providerMetadata?: Record<string, Record<string, unknown>>;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-};
+type GeneratorModelUsageMeta = NonNullable<BlockTraceItem["modelUsage"]>;
 
 // FIX-401; FIX-406 6H; FIX-2444.
 /**

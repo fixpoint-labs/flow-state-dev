@@ -28,6 +28,7 @@
 import { createHash } from "node:crypto";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { FlowInstance, JsonObject, ResourceConfig } from "@flow-state-dev/core/types";
+import { isProjectedResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
   ConcurrentModificationError,
@@ -47,7 +48,6 @@ import { pinRejectsCaller } from "../context/instance-pin";
 import { parseResourceWriteState } from "./normalize-resource-state";
 import { ownerWriteRefusal } from "./owner-private";
 import { countInstances } from "../context/resource-registry";
-import { isProjectedResourceCollection } from "./internal";
 import { WRITE_SESSION_PREFIX, isWriteSessionId } from "./write-session-id";
 import {
   addressCellId,

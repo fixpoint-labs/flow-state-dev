@@ -3,6 +3,7 @@
  */
 import type { BlockContext, BlockDefinition, BlockOutputHint, GeneratorModelResultPayload, ModelIdentity } from "@flow-state-dev/core/types";
 import { asRuntime } from "@flow-state-dev/core/types";
+import type { BlockTraceItem } from "@flow-state-dev/core/items";
 import type { CapabilityRef } from "@flow-state-dev/core";
 import { SuspensionError } from "@flow-state-dev/core";
 import { getBaseCapability } from "@flow-state-dev/core/capability";
@@ -37,15 +38,7 @@ type ExecuteDispatcherOptions = {
   metadata: ExecutionMetadata;
 };
 
-type GeneratorModelUsageMeta = {
-  model: string;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  providerMetadata?: Record<string, Record<string, unknown>>;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-};
+type GeneratorModelUsageMeta = NonNullable<BlockTraceItem["modelUsage"]>;
 
 /**
  * Dispatches block execution to the runtime for each supported block kind.

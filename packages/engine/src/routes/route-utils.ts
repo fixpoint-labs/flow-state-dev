@@ -282,11 +282,6 @@ export async function loadCheckedSession(
   return session;
 }
 
-// `extractBareTopic` now lives in core alongside `getPatternPrefix` /
-// `resolveCollectionKey` (its inverse). Re-exported here so existing route
-// importers keep resolving it from this module.
-export { extractBareTopic } from "@flow-state-dev/core/types";
-
 export function asObject(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== "object" || value === null) {
     return undefined;

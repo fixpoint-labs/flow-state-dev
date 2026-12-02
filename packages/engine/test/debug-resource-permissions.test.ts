@@ -31,7 +31,7 @@ import {
   handleDebugListResources,
   resolveDebugConfig
 } from "../src/routes/debug-routes";
-import type { DebugResourceEntry } from "../src/routes/debug-snapshot";
+import type { DebugResourceEntry } from "@flow-state-dev/contracts/types/debug-resources";
 
 /** Sealed on both doors — how a `references/` document is minted. */
 const sealed = defineResource({

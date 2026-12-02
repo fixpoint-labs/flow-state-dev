@@ -4,7 +4,7 @@ import { createResponseEmitter } from "../src/host";
 import { createStreamEventId } from "../src/streaming/encode-event";
 import { encodeStreamEvent } from "../src/internal";
 import {
-  parseStartingAfter,
+  parseSequence,
   parseStreamEventId,
   replayRequestEvents,
   resolveRequestReplayCursor
@@ -257,8 +257,8 @@ describe("streaming runtime", () => {
   });
 
   it("parses replay cursors with starting_after precedence and filters replay events", () => {
-    expect(parseStartingAfter("42")).toBe(42);
-    expect(parseStartingAfter(-1)).toBeUndefined();
+    expect(parseSequence("42")).toBe(42);
+    expect(parseSequence(-1)).toBeUndefined();
     expect(parseStreamEventId("req_1:7")).toEqual({
       streamId: "req_1",
       sequenceNumber: 7

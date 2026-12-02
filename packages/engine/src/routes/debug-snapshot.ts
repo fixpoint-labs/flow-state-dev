@@ -23,16 +23,23 @@ import type {
   ResourceCollectionConfig,
   ResourceConfig
 } from "@flow-state-dev/core/types";
-import { getPatternPrefix, matchesPattern } from "@flow-state-dev/core/types";
+import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern } from "@flow-state-dev/core/types";
 import {
   hasClientProjection,
   omitSecretFields,
   resolveClientData
 } from "@flow-state-dev/core/helpers";
+import type {
+  DebugClientView,
+  DebugCollectionResource,
+  DebugCollectionResourcesResponse,
+  DebugResourceClientConfig,
+  DebugResourceEntry,
+  DebugResourcesResponse
+} from "@flow-state-dev/contracts/types/debug-resources";
 import {
   getPersistedData,
   isCollectionConfig,
-  isProjectedResourceCollection,
   type ResolvedResourceScope,
   type ResourceFlowLike,
   type ResourceOwnerFlow,
@@ -43,90 +50,7 @@ import type { SessionRecord } from "../stores/types";
 import { resolveRecordOwner } from "../context/record-owner";
 import { ownerKeyAdmits } from "../resources/owner-private";
 import { isJsonObject } from "../utils/json-helpers";
-import { extractBareTopic, isResourceConfig, loadCheckedSession } from "./route-utils";
-
-/**
- * Per-entry projection result. `null` means "not applicable" (e.g. no state
- * persisted yet, or a content-only resource with no projection function).
- */
-export type ClientView =
-  | { ok: true; value: unknown }
-  | {
-      ok: false;
-      reason: "no_client_data" | "state_read_false" | "threw";
-      error?: string;
-    }
-  | null;
-
-/** A snapshot of the `client.*` config the panel renders next to each entry. */
-export interface DebugResourceClientConfig {
-  hasClient: boolean;
-  data: boolean;
-  stateRead: boolean;
-  contentRead: boolean;
-  prefetchWindow: number | null;
-}
-
-/**
- * One row in the debug tree. Dual-registered aliases collapse into one
- * entry; `aliases` carries every accessor name pointing at the same config.
- */
-export interface DebugResourceEntry {
-  definitionId: string;
-  aliases: string[];
-  primaryName: string;
-  scope: ResolvedResourceScope;
-  isCollection: boolean;
-  // Single resource fields:
-  state?: JsonObject | null;
-  clientView?: ClientView;
-  hasContent?: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient?: boolean;
-  // Collection fields:
-  collectionPattern?: string;
-  itemCount?: number;
-  itemCountTruncated?: boolean;
-  storagePrefix?: string;
-  clientConfig: DebugResourceClientConfig;
-  // BP-030.
-  /**
-   * Whether the store will accept a write to this resource's state or content.
-   * **Omitted when nothing makes it unwritable**, which is the common case.
-   *
-   * Usually this is `config.writable` as the author declared it. The one place
-   * it is not is a projected collection, which has no `writable` field to
-   * declare and is refused every mutator structurally — reported as `false`
-   * because it is, not because anybody said so.
-   *
-   * Absent means writable — the framework's default. Never coerce it to
-   * `false` on the way out: a reader that mistakes an absent setting for a
-   * closed door reports a resource anybody can edit as read-only.
-   *
-   * **`false` is narrower than "immutable".** It refuses state and content
-   * writes *through this definition*. A collection still permits `create`,
-   * `getOrCreate` and `delete`, which consult nothing; and the flag lives on
-   * the config, not the storage cell, so another flow holding its own unsealed
-   * definition of a shared org or user resource can still write the same key.
-   */
-  writable?: boolean;
-  /**
-   * `config.llmWritable` as the author declared it, omitted when they declared
-   * nothing. A different question from {@link writable} — whether a model is
-   * offered a write tool, not whether the write is possible at all — and
-   * **opt-in**, so most mutable resources leave it unset. Reported beside
-   * `writable`, never in place of it.
-   */
-  llmWritable?: boolean;
-}
-
-export interface DebugResourcesResponse {
-  sessionId: string;
-  flowKind: string;
-  generatedAt: string;
-  resources: DebugResourceEntry[];
-}
+import { isResourceConfig, loadCheckedSession } from "./route-utils";
 
 /**
  * Compute the client-view projection for a single resource state, through the
@@ -137,7 +61,7 @@ export interface DebugResourcesResponse {
 export function computeClientView(
   config: ResourceConfig | ResourceCollectionConfig,
   state: JsonObject | null | undefined
-): ClientView {
+): DebugClientView {
   if (state === undefined || state === null) return null;
   if (!config.client) return { ok: false, reason: "no_client_data" };
   // Collections gate state visibility through `client.state.read`. Single
@@ -474,26 +398,6 @@ export async function buildDebugResourceTree(opts: {
     generatedAt: new Date().toISOString(),
     resources: entries
   };
-}
-
-/**
- * One resource in a collection's paginated debug listing.
- */
-export interface DebugCollectionResource {
-  topic: string;
-  storageKey: string;
-  state: JsonObject | null;
-  clientView: ClientView;
-  hasContent: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient: boolean;
-}
-
-/** One page of a collection's debug listing: its resources (under `items`, the wire field) and the next cursor. */
-export interface DebugCollectionResourcesResponse {
-  items: DebugCollectionResource[];
-  nextCursor: string | null;
 }
 
 /** Outcome of `buildDebugCollectionResources` — distinguishes 404 vs 400. */

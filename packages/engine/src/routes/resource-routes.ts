@@ -19,14 +19,13 @@ import type {
   JsonObject,
   ResourceQuery,
 } from "@flow-state-dev/core/types";
-import { getPatternPrefix, matchesPattern, resolveCollectionKey, searchProjectedRecords } from "@flow-state-dev/core/types";
+import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern, resolveCollectionKey, searchProjectedRecords } from "@flow-state-dev/core/types";
 import { resolveClientData } from "@flow-state-dev/core/helpers";
 import { registryHasViews, type FlowRegistry } from "../registry/flow-registry";
 import type { SessionRecord, StoreRegistry } from "../stores/types";
 import { toBareState, toBareStates } from "../stores/resource-state-views";
 import {
   resolveOwnerFlow,
-  extractBareTopic,
   jsonResponse,
   loadCheckedSession,
   unknownSessionResponse,
@@ -47,7 +46,6 @@ import {
   findResourceConfig,
   getPersistedData,
   isCollectionConfig,
-  isProjectedResourceCollection,
   readExternalCollectionState,
   renderContent,
   type ResourceOwnerFlow,

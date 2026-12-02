@@ -1672,6 +1672,9 @@ importers:
       '@cfworker/json-schema':
         specifier: ^4.1.1
         version: 4.1.1
+      '@flow-state-dev/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@flow-state-dev/core':
         specifier: workspace:*
         version: link:../core
@@ -1688,9 +1691,6 @@ importers:
         specifier: ^3.0.0
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@20.14.6)(jiti@2.7.0)(jsdom@27.4.0(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
     devDependencies:
-      '@flow-state-dev/contracts':
-        specifier: workspace:*
-        version: link:../contracts
       '@flow-state-dev/testing':
         specifier: workspace:*
         version: link:../testing

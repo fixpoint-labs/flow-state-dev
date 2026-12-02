@@ -41,8 +41,7 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH,
 } from "./block-instance-id";
-
-type MaybePromise<TValue> = TValue | Promise<TValue>;
+import type { MaybePromise } from "../../schema/common";
 
 export interface ToolExecutorConfig {
   flowTools: ToolsConfig | undefined;

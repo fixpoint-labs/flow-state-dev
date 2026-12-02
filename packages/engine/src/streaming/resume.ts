@@ -24,7 +24,11 @@ export type RequestReplayCursor = {
   sequenceNumber?: number;
 };
 
-function parseSequence(value: number | string | null | undefined): number | undefined {
+/**
+ * Parses a sequence number (`starting_after` query/header input, or the suffix
+ * of a stream event id) into a valid non-negative integer.
+ */
+export function parseSequence(value: number | string | null | undefined): number | undefined {
   if (typeof value === "number") {
     if (!Number.isInteger(value) || value < 0) {
       return undefined;
@@ -48,15 +52,6 @@ function parseSequence(value: number | string | null | undefined): number | unde
   }
 
   return parsed;
-}
-
-/**
- * Parses `starting_after` query/header input into a valid non-negative sequence.
- */
-export function parseStartingAfter(
-  value: number | string | null | undefined
-): number | undefined {
-  return parseSequence(value);
 }
 
 /**
@@ -97,7 +92,7 @@ export function parseStreamEventId(
 export function resolveRequestReplayCursor(
   options: ResolveRequestReplayCursorOptions
 ): RequestReplayCursor {
-  const parsedStartingAfter = parseStartingAfter(options.startingAfter);
+  const parsedStartingAfter = parseSequence(options.startingAfter);
   if (parsedStartingAfter !== undefined) {
     return {
       source: "starting_after",
