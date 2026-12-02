@@ -38,6 +38,8 @@ export { workerMessagesViewRef } from "./messages/worker-messages-view-ref";
 export type { WorkerMessagesView } from "./messages/worker-messages-view";
 export { inboxViewRef } from "./workers/inbox-view-ref";
 export type { InboxSuspensionDetail, InboxBoardTask, InboxView, InboxViewValue } from "./workers/inbox-view";
+export { conversationBoardViewRef } from "./workers/conversation-board-view-ref";
+export type { ConversationBoardView } from "./workers/conversation-board-view";
 export { boardTaskOf } from "./conversation-board/board-task";
 export type { BoardTask } from "./conversation-board/board-task";
 export { TURN_ACTIONS } from "./workers/turn-actions";
@@ -151,3 +153,4 @@ export {
 } from "./conversation-board/delegate-answer";
 // A task's brief, as its session's `user` line marks it: what the session was handed, not the user's words.
 export { taskBriefMetadata, taskBriefOf, type TaskBrief } from "./conversation-board/task-brief";
+export { steerLineMetadata, steerLineOf, type SteerLine, type SteerLineSender } from "@flow-state-dev/orchestration/steer-line";

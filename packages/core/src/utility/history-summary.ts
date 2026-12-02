@@ -160,7 +160,13 @@ export function historySummary(options: HistorySummaryOptions) {
         context: (_input, ctx) => {
           const { state } = ctx.resources[name] as ResourceRef<HistorySummaryState>;
           const window = ctx.session.window;
-          if (window?.startRequestId !== undefined && state.attempts === 0) {
+          // Only a conversation whose fold step never ran. A turn that waited
+          // and resumed keeps its fold's first result, run before the window
+          // filled: it answers with the summary there is, and the next fold
+          // records the turns that left meanwhile as lost. It catches a
+          // conversation that never runs the fold, not one path that skips it.
+          // attempts === 0 covers states stored before foldStepRan, which read it as false.
+          if (window?.startRequestId !== undefined && state.attempts === 0 && !state.foldStepRan) {
             throw new Error(
               `historySummary "${name}": turns have left the history window and no fold has run. ` +
                 `Run its fold step before this generator (\`.tap(${name}.fold)\`, or workforce's \`beforeAnswer\`).`
@@ -187,6 +193,10 @@ export function historySummary(options: HistorySummaryOptions) {
       const window = ctx.session.window;
       if (window === undefined) return null;
       const { state } = ctx.resources[name];
+      // Once per conversation, so a turn that finds nothing due still shows its fold step is wired.
+      if (!state.foldStepRan) {
+        await ctx.resources[name].updateState((stored) => ({ ...HISTORY_SUMMARY_DEFAULT, ...stored, foldStepRan: true }));
+      }
       const quarter = Math.max(1, Math.floor(window.turns / 4));
 
       // Turns that left open earlier: fold the ones that have settled since.

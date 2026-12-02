@@ -47,7 +47,22 @@ function textOnlyHtml(): typeof harden[] {
   return [...Object.values(withoutRaw), hardenAtPage({ allowedImagePrefixes: [], allowDataImages: false })];
 }
 
-/** Streamdown with the registry's plugins and spacing. Re-renders only when its text changes. */
+/**
+ * Whether two draws' props would draw the same: every prop but
+ * `rehypePlugins` compared by identity. The plugins are built per draw (harden
+ * reads the page's base when drawn), so a new array says nothing changed.
+ */
+function sameDraw(prev: MessageResponseProps, next: MessageResponseProps): boolean {
+  const { rehypePlugins: _prevPlugins, ...a } = prev;
+  const { rehypePlugins: _nextPlugins, ...b } = next;
+  const keys = Object.keys(a) as (keyof typeof a)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.is(a[key], b[key]));
+}
+
+/**
+ * Streamdown with the registry's plugins and spacing. Re-renders when its text
+ * or any other prop changes, but not for its rehype plugins alone.
+ */
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => (
     <Streamdown
@@ -62,7 +77,7 @@ export const MessageResponse = memo(
       {...props}
     />
   ),
-  (prevProps, nextProps) => prevProps.children === nextProps.children
+  sameDraw
 );
 
 MessageResponse.displayName = "MessageResponse";

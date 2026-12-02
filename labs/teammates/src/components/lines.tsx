@@ -10,8 +10,9 @@
  * shows as a coding task, under a gear ({@link linesNames}). Outside a
  * conversation (a popup) the lines draw with no action.
  */
-import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
-import type { DataItem, FileContent, MessageItem, SuspensionItem } from "@flow-state-dev/core/items";
+import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
+import { createContext, memo, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import type { DataItem, FileContent, MessageItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { suspendForUserKindOf } from "@flow-state-dev/core/types";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { ItemsRenderer, useFlowContext, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
@@ -28,25 +29,25 @@ import {
 // The provider and not the app's index: the read model draws its lines with this registry.
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
+import { landedLabel, safePullRequestUrl, useTeammatePullRequests } from "../lib/pull-requests";
 import { settingOf, takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
 import { Avatar } from "./Avatar";
 import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "./flow-state/conversation-lines";
 import { MessageFiles } from "./flow-state/message";
 import { MarkdownText } from "./flow-state/message-response";
-import { withBrief, workforceLineRenderers } from "./flow-state/workforce-lines";
+import { FoldTrigger, withBrief, workforceLineRenderers } from "./flow-state/workforce-lines";
 import { TaskCard } from "./TaskCard";
 import { CompactReport } from "./TaskReview";
 import {
   WorkerReplyCollapsibleBody,
-  WorkerReplyExpandTrigger,
   WorkerReplyStaticBody,
   WORKER_REPLY_PREVIEW_FADE,
   fitsWorkerReplyPreview,
   workerReplyTextOf,
 } from "./worker-reply-body";
 import { cn } from "../lib/utils";
-import { Collapsible } from "./ui/collapsible";
+import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 
 /**
  * The names and avatars the lines show: a teammate's own, and the worker
@@ -119,19 +120,34 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   );
 }
 
+/** A line's clock time in its header, or nothing for an item with no time. */
+function LineTime({ ts }: { ts: number }) {
+  const at = clockTime(ts);
+  return at === undefined ? null : (
+    <time dateTime={new Date(ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
+      {at}
+    </time>
+  );
+}
+
 /**
- * A message another teammate sent this one (`workforce:received`), as the
- * lab's report card: a header strip with the sender, what kind of message it
- * is and when, that folds the body away; then the message. The registry's
- * received line is the dashed one-box look; the lab draws its own.
+ * A message another teammate sent this one (`workforce:received`). A reply
+ * to one this teammate sent is a quiet line (`ReplyLine`); any other is the
+ * lab's report card (`ReportCard`): a header strip with the sender, a note
+ * when the message asks for a reply, and its time, that folds the body
+ * away; then the message. The registry's received line is the dashed
+ * one-box look; the lab draws its own.
  */
 function ReportLine({ item }: { item: DataItem }) {
+  return (item.value as Partial<ReceivedMessageValue>).inReplyTo !== undefined ? <ReplyLine item={item} /> : <ReportCard item={item} />;
+}
+
+/** A message a teammate sent unprompted: the report card, its body folded when long. */
+function ReportCard({ item }: { item: DataItem }) {
   const { nameOf = (id: string) => id, avatarOf } = useLineContext();
   const value = item.value as Partial<ReceivedMessageValue>;
   const from = value.from ?? "";
   const text = workerReplyTextOf(value.text);
-  const notes = [value.noAnswer ? "no answer" : value.inReplyTo !== undefined ? "reply" : null, value.replyRequested ? "asks for a reply" : null].filter((n) => n !== null);
-  const at = clockTime(item.ts);
   const collapsed = !fitsWorkerReplyPreview(text);
   const [open, setOpen] = useState(false);
   const sender = nameOf(from);
@@ -145,31 +161,28 @@ function ReportLine({ item }: { item: DataItem }) {
     className: "group/report relative w-full overflow-hidden rounded-lg border border-border bg-card shadow-(--shadow-card)",
   };
 
-  const header = (
-    <div
-      className={cn(
-        "flex items-center gap-2 px-4 py-2.5 text-sm",
-        collapsed ? "border-b border-border group-data-[state=closed]/report:border-b-0" : "border-b border-border",
-      )}
-      data-part="label"
-    >
+  const label = (
+    <>
       {avatarOf?.(from) ?? null}
       <span className="font-semibold text-foreground">{nameOf(from)}</span>
-      {notes.length === 0 ? null : <span className="truncate rounded-full bg-muted px-2 py-px text-xs text-text-2">{notes.join(" · ")}</span>}
+      {value.replyRequested ? <span className="truncate rounded-full bg-muted px-2 py-px text-xs text-text-2">asks for a reply</span> : null}
       <span className="flex-1" />
-      {at === undefined ? null : (
-        <time dateTime={new Date(item.ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
-          {at}
-        </time>
-      )}
-      {collapsed ? (
-        <WorkerReplyExpandTrigger
-          open={open}
-          expandLabel={`Show full message from ${sender}`}
-          collapseLabel={`Collapse message from ${sender}`}
-          group="report"
-        />
-      ) : null}
+      <LineTime ts={item.ts} />
+    </>
+  );
+  const strip = "flex w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left text-sm";
+  // A long message's whole header is its fold's trigger: nothing in it is a control of its own.
+  const header = collapsed ? (
+    <FoldTrigger
+      aria-label={open ? `Collapse message from ${sender}` : `Show full message from ${sender}`}
+      className={cn(strip, "group-data-[state=closed]/report:border-b-0 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}
+      data-part="label"
+    >
+      {label}
+    </FoldTrigger>
+  ) : (
+    <div className={strip} data-part="label">
+      {label}
     </div>
   );
 
@@ -193,10 +206,121 @@ function ReportLine({ item }: { item: DataItem }) {
 }
 
 /**
+ * A reply to a message this teammate sent (`workforce:received` with
+ * `inReplyTo`), as one quiet line: who replied and when. The teammate that
+ * asked sums the reply up in its own words, so the line carries none of it;
+ * the whole line unfolds it, as Markdown, for a reader who wants it.
+ */
+function ReplyLine({ item }: { item: DataItem }) {
+  const { nameOf = (id: string) => id, avatarOf } = useLineContext();
+  const value = item.value as Partial<ReceivedMessageValue>;
+  const from = value.from ?? "";
+  const sender = nameOf(from);
+  const text = workerReplyTextOf(value.text);
+  const [open, setOpen] = useState(false);
+  const opens = text.trim() !== "";
+  const label = (
+    <>
+      {avatarOf?.(from) ?? null}
+      <span className="min-w-0 truncate">
+        <span className="font-medium text-foreground">{sender}</span> {value.noAnswer ? "had no answer" : "replied"}
+      </span>
+      <span className="flex-1" />
+      <LineTime ts={item.ts} />
+    </>
+  );
+  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section
+        aria-label={`Reply from ${sender}`}
+        data-line="received"
+        data-from={from}
+        data-message-id={value.id ?? ""}
+        data-reply="true"
+        className="w-full overflow-hidden rounded-lg border border-dashed border-border"
+      >
+        {opens ? (
+          <FoldTrigger aria-label={open ? `Hide ${sender}'s reply` : `Show ${sender}'s reply`} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
+            {label}
+          </FoldTrigger>
+        ) : (
+          <div className={strip}>{label}</div>
+        )}
+        <CollapsibleContent data-part="body" className="border-t border-border px-4 py-3">
+          <MarkdownText compact text={text} />
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
+  );
+}
+
+/** The finished-task card's chevron, alone at its header's end: padded so the control is more than its glyph. */
+const CHEVRON = "shrink-0 rounded-sm p-1 text-text-3 hover:bg-surface-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+
+/**
+ * A header that holds controls of its own as its fold's toggle: a click
+ * anywhere on it opens or folds the card, except on a control inside it (the
+ * title that opens the task, a pull request's link, the chevron, which
+ * toggles by itself).
+ */
+function toggleOnHeader(setOpen: (update: (open: boolean) => boolean) => void) {
+  return (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as Element).closest("a, button, input, [role=button]") !== null) return;
+    setOpen((open) => !open);
+  };
+}
+
+/**
+ * The conversation's pull requests' states by link, from its tasks' run
+ * session records (kept true by each run's follow), so a finished task's card
+ * names a merge it didn't wait for. Empty outside {@link PullRequestStatesProvider}:
+ * a card then names the state its task's landing was stamped with.
+ */
+const PullRequestStates = createContext<ReadonlyMap<string, string>>(new Map());
+
+/** One read of `tasks`' run session records for every finished-task card under it, not one per card. */
+export function PullRequestStatesProvider({ tasks, children }: { tasks: readonly CodingBoardTask[] | undefined; children: ReactNode }) {
+  const pullRequests = useTeammatePullRequests(tasks ?? NO_TASKS);
+  const states = useMemo(() => new Map((pullRequests ?? []).flatMap((pr) => (pr.url === null ? [] : [[pr.url, pr.state] as const]))), [pullRequests]);
+  return <PullRequestStates.Provider value={states}>{children}</PullRequestStates.Provider>;
+}
+
+/**
+ * Where a finished coding task's work went, as its task card says it: its
+ * pull request as `PR #N · state`, a link, its state the run's record's when
+ * the conversation read it ({@link PullRequestStates}), else the landing's;
+ * *merged into …* or *landed on …*; *no PR* when nothing landed. Nothing for
+ * a plain worker's task, or before the board is read.
+ */
+function TaskLanded({ taskId }: { taskId: string | undefined }) {
+  const { sessionId } = useFlowContext();
+  const { client, pollIntervalMs } = useAppClient();
+  const states = useContext(PullRequestStates);
+  // The board's list (`TaskLine`'s read, so one watch serves both), folded or not.
+  const task = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined }).value?.find((t) => t.id === taskId);
+  if (task === undefined || task.harness == null) return null;
+  const landed = task.landed;
+  if (landed == null) return <span className="shrink-0 text-xs text-text-3" data-task-landed="none">no PR</span>;
+  if (landed.kind !== "pull-request") return <span className="shrink-0 text-xs text-text-2" data-task-landed={landed.kind}>{landedLabel(landed)}</span>;
+  const url = landed.url === undefined ? null : safePullRequestUrl(landed.url);
+  const label = landedLabel(landed, (url === null ? undefined : states.get(url)) ?? landed.state);
+  return url === null ? (
+    <span className="shrink-0 text-sm font-medium text-text-2" data-task-landed="pull-request">{label}</span>
+  ) : (
+    <a href={url} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-medium text-brand underline-offset-2 hover:underline" data-task-landed="pull-request">
+      {label}
+    </a>
+  );
+}
+
+/**
  * A filed task's ending (`workforce:result`), as the lab's card: one line
- * with the worker, how it ended and when. Its title opens the task's popup;
- * its chevron unfolds the worker's reply under it, and folds it again. The
- * reply is read for that task only once unfolded. The item's own text is the
+ * with the worker, how it ended, where a coding task's work went and when.
+ * Its title opens the task's popup; the rest of the line unfolds the
+ * worker's reply under it, and folds it again. The reply is read for that
+ * task only once unfolded. The item's own text is the
  * board's ending message ("Task "…" (task_…) completed"), which is for the
  * model and repeats the title, so the line never draws it.
  */
@@ -210,7 +334,6 @@ function ResultReportLine({ item }: { item: DataItem }) {
   const cancelled = value.ending === "cancelled";
   const said = `${from === "" ? "The task" : nameOf(from)} ${failed ? "couldn't finish" : cancelled ? "was cancelled" : "finished"}: ${value.title ?? ""}`;
   const taskId = value.taskId;
-  const at = clockTime(item.ts);
   const opens = taskId !== undefined && openTask !== undefined ? () => openTask(taskId) : undefined;
   const [open, setOpen] = useState(false);
   const workerName = from === "" ? "the task" : nameOf(from);
@@ -232,7 +355,7 @@ function ResultReportLine({ item }: { item: DataItem }) {
         data-status={failed ? "failed" : cancelled ? "cancelled" : "done"}
         className="group/result relative w-full overflow-hidden rounded-lg border border-dashed border-success/60 bg-success/5 shadow-(--shadow-card)"
       >
-        <div className="flex items-center gap-2 px-4 py-2.5 text-sm group-data-[state=open]/result:border-b group-data-[state=open]/result:border-border" data-part="label">
+        <div className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm group-data-[state=open]/result:border-b group-data-[state=open]/result:border-border" data-part="label" onClick={toggleOnHeader(setOpen)}>
           {from === "" ? null : avatarOf?.(from) ?? null}
           {opens === undefined ? (
             <span className={cn("min-w-0 truncate font-semibold", failed && "text-destructive")}>{said}</span>
@@ -241,13 +364,10 @@ function ResultReportLine({ item }: { item: DataItem }) {
               {said}
             </button>
           )}
+          <TaskLanded taskId={taskId} />
           <span className="flex-1" />
-          {at === undefined ? null : (
-            <time dateTime={new Date(item.ts).toISOString()} className="shrink-0 font-mono text-xs text-text-3">
-              {at}
-            </time>
-          )}
-          <WorkerReplyExpandTrigger open={open} expandLabel={`Show ${whose} result`} collapseLabel={`Hide ${whose} result`} group="result" />
+          <LineTime ts={item.ts} />
+          <FoldTrigger aria-label={open ? `Hide ${whose} result` : `Show ${whose} result`} className={CHEVRON} />
         </div>
         {open ? (
           <div data-part="body" className="px-4 py-3">
@@ -329,7 +449,149 @@ function TaskLine({ item }: { item: DataItem }) {
  */
 function CurrentApprovalLine({ item, line }: { item: SuspensionItem; line?: ItemLine }) {
   const approval = suspendForUserKindOf(item) === "approval";
+  const resolution = line?.kind === "suspension" ? line.resolution : undefined;
+  if (approval && resolution !== undefined) return <AnsweredApprovalLine item={item} resolution={resolution} />;
   return <ApprovalLine item={approval && item.reason !== "user_approval" ? { ...item, reason: "user_approval" } : item} {...(line === undefined ? {} : { line })} />;
+}
+
+/**
+ * The conversation's tool calls, for a line that names one: an answered
+ * approval reads the call it held from here. The conversation provides its
+ * lines' calls; without it a line finds none.
+ */
+const ToolCallsContext = createContext<readonly ToolOutputItem[]>([]);
+
+/** Provides `lines`' tool calls to the lines drawn under it. */
+export function ToolCallsOf({ lines, children }: { lines: readonly ItemLine[]; children: ReactNode }) {
+  const calls = useMemo(
+    () => lines.flatMap((line) => (line.kind === "steps" ? line.items.filter((item): item is ToolOutputItem => item.type === "tool_output") : [])),
+    [lines],
+  );
+  return <ToolCallsContext.Provider value={calls}>{children}</ToolCallsContext.Provider>;
+}
+
+/**
+ * The call a stop holds, named in its block instance id as the engine writes
+ * it (`tool[<name>][<step>:<callId>]`, escaped): the last record of that
+ * call, the one that ran once answered.
+ */
+function heldCall(item: SuspensionItem, calls: readonly ToolOutputItem[]): ToolOutputItem | undefined {
+  const match = [...(item.blockInstanceId ?? "").matchAll(/tool\[[^\]]*\]\[([^\]]*)\]/g)].at(-1);
+  if (match === undefined) return undefined;
+  let held: string;
+  try {
+    held = decodeURIComponent(match[1]!);
+  } catch {
+    return undefined;
+  }
+  return [...calls].reverse().find((c) => held === c.toolCall.callId || held.endsWith(`:${c.toolCall.callId}`));
+}
+
+/** A call's arguments, or none when they don't parse. */
+function argumentsOf(call: ToolOutputItem): Record<string, unknown> {
+  try {
+    const args = JSON.parse(call.toolCall.arguments || "{}") as unknown;
+    return args !== null && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** `instructions` → "Instructions", `allowedTools` → "Allowed tools". */
+const labelOf = (key: string) => {
+  const words = key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/**
+ * An argument's entries as labelled values, an object's own entries one level
+ * in: `settings.tools` reads "Tools", or "Settings tools" when another entry
+ * already reads "Tools". `path` is the entry's own, for a key.
+ */
+function detailsOf(args: Record<string, unknown>): { path: string; label: string; value: unknown }[] {
+  type Entry = { path: string; outer?: string; inner: string; value: unknown };
+  const entries: Entry[] = Object.entries(args).flatMap(([key, value]): Entry[] =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? Object.entries(value as Record<string, unknown>).map(([inner, v]) => ({ path: `${key}.${inner}`, outer: key, inner, value: v }))
+      : [{ path: key, inner: key, value }],
+  );
+  const taken = (inner: string) => entries.filter((e) => e.inner === inner).length > 1;
+  return entries.map(({ path, outer, inner, value }) => ({ path, label: labelOf(outer !== undefined && taken(inner) ? `${outer} ${inner}` : inner), value }));
+}
+
+/** One value: text as Markdown, a list of words comma-joined, anything else as JSON. */
+function DetailValue({ value }: { value: unknown }) {
+  if (typeof value === "string") return <MarkdownText compact text={value} />;
+  if (Array.isArray(value) && value.every((v) => typeof v === "string")) return <span className="font-mono text-xs">{value.join(", ")}</span>;
+  if (typeof value === "number" || typeof value === "boolean") return <span>{String(value)}</span>;
+  return <pre className="overflow-x-auto font-mono text-xs whitespace-pre-wrap">{JSON.stringify(value, null, 2)}</pre>;
+}
+
+const ANSWERED: Partial<Record<string, { said: string; verb: string; Icon: typeof CheckIcon; tone: string }>> = {
+  approved: { said: "You approved", verb: "approved", Icon: CheckIcon, tone: "text-success" },
+  rejected: { said: "You rejected", verb: "rejected", Icon: XIcon, tone: "text-destructive" },
+};
+
+/**
+ * An approval you answered, as one quiet line: how you answered and what
+ * was asked. It unfolds to what the answer let through: the call it held
+ * (its tool, then each argument) when the conversation has it, else the
+ * stop's own details.
+ */
+function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; resolution: string }) {
+  const { who } = useLineContext();
+  const calls = useContext(ToolCallsContext);
+  const [open, setOpen] = useState(false);
+  const answer = ANSWERED[resolution] ?? { said: "Answered", verb: "answered", Icon: MinusIcon, tone: "text-text-3" };
+  const call = heldCall(item, calls);
+  const { approveOptions: _options, ...data } = (item.data ?? {}) as Record<string, unknown>;
+  const details = call !== undefined ? detailsOf(argumentsOf(call)) : detailsOf(data);
+  const opens = call !== undefined || details.length > 0;
+  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
+  const label = (
+    <>
+      <answer.Icon aria-hidden className={cn("size-3.5 shrink-0", answer.tone)} />
+      <span className="shrink-0 font-medium text-foreground">{answer.said}</span>
+      {item.message ? <span className="min-w-0 truncate text-text-3">{item.message}</span> : null}
+      <span className="flex-1" />
+    </>
+  );
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <section
+        aria-label={`${who ?? "The agent"} asks`}
+        data-line="approval"
+        data-resolution={resolution}
+        className="w-full overflow-hidden rounded-lg border border-dashed border-border"
+      >
+        {opens ? (
+          <FoldTrigger aria-label={open ? `Hide what you ${answer.verb}` : `Show what you ${answer.verb}`} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
+            {label}
+          </FoldTrigger>
+        ) : (
+          <div className={strip}>{label}</div>
+        )}
+        <CollapsibleContent asChild>
+          <dl data-part="body" className="flex flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
+            {call === undefined ? null : (
+              <div>
+                <dt className="text-xs text-text-3">Tool</dt>
+                <dd className="font-mono text-xs">{call.toolCall.name}</dd>
+              </div>
+            )}
+            {details.map(({ path, label: name, value }) => (
+              <div key={path}>
+                <dt className="text-xs text-text-3">{name}</dt>
+                <dd>
+                  <DetailValue value={value} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
+  );
 }
 
 /**

@@ -21,10 +21,10 @@ import {
 } from "@flow-state-dev/harness-manager/browser";
 import { teammatesRenderers } from "../components/lines";
 import { useTaskPlan } from "../lib/task-plan";
-import { toolInFlight, type PlanRowNow } from "../components/flow-state/working-status";
+import type { PlanRowNow } from "../components/flow-state/working-status";
 import type { ReviewAnswer } from "../components/flow-state/review-hold";
 import { inboxAnswerOf, rerunOverrides, taskStatus } from "../lib/task";
-import { ownItems, taskFeed, topOf } from "../lib/task-rounds";
+import { historyRead, inFlightOf, ownItems, taskFeed, topOf } from "../lib/task-rounds";
 import { useAppClient } from "./provider";
 
 /** The board a conversation files its tasks on: Workforce's `"tasks"`. */
@@ -55,10 +55,12 @@ export function useTaskDetail(sessionId: string, taskId: string): { value: Codin
  * round's report left for its line (`rounds`), its latest review stop (harness-manager's `reviewDetail`, and as `reviewStop` the id the board's hold for it has), and, while it runs, the call
  * in flight (the run request's own stream, which sends a call as it starts,
  * beside the feed, whose finished copy wins) and the plan its harness recorded.
+ * `loaded` once the run session's history is read (`historyRead`). `listedRunSession`, the run session the
+ * conversation's board read names, starts that read while `task` is still being read.
  */
-export function useTaskWork(task: CodingBoardTask | undefined) {
+export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?: string) {
   const { client } = useAppClient();
-  const runSession = task?.run?.sessionId ?? null;
+  const runSession = task?.run?.sessionId ?? listedRunSession ?? null;
   const requestId = task?.run?.requestId ?? null;
   const running = task !== undefined && taskStatus(task) === "running" && requestId !== null;
   const feed = useSessionFeed(runSession, { client });
@@ -76,19 +78,9 @@ export function useTaskWork(task: CodingBoardTask | undefined) {
       replyStartedAt: running ? stream.startedAt : undefined,
       working: { ...(inFlight === undefined ? {} : { inFlight }), ...(steps === undefined ? {} : { plan: steps }) },
       plan: flowKind === CODER_FLOW ? plan : undefined,
+      loaded: runSession === null || historyRead(feed),
     };
-  }, [feed?.items, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
-}
-
-/**
- * The call a run is in now: the request's own stream, which sends a call as it
- * starts, and the session feed, whose finished copy of a call wins. The feed's
- * own candidates are the run request's only: a reused session keeps the call a
- * crashed earlier request left half-done for good.
- */
-function inFlightOf(streamed: readonly OutputItem[], fed: readonly OutputItem[], requestId: string | null) {
-  const finished = new Set(fed.filter((item) => item.status !== "in_progress").map((item) => item.id));
-  return toolInFlight(streamed.filter((item) => !finished.has(item.id))) ?? toolInFlight(fed.filter((item) => item.requestId === requestId));
+  }, [feed?.items, feed?.state, runSession, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind]);
 }
 
 /**

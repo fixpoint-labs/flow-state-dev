@@ -46,7 +46,10 @@ describe("a verdict's line in a task popup's feed", () => {
     const { rerender, getByRole } = render(view(client, "t1"));
     const popup = getByRole("dialog");
     const card = await within(popup).findByRole("region", { name: "Your review" });
-    fireEvent.click(within(card).getByRole("button", { name: "Done" }));
+    // Done answers only once the run's history is read.
+    const done = within(card).getByRole("button", { name: "Done" }) as HTMLButtonElement;
+    await waitFor(() => expect(done.disabled).toBe(false));
+    fireEvent.click(done);
     await waitFor(() => expect(decisions(popup)).toContain("Accepted"));
 
     rerender(view(client, "t2"));

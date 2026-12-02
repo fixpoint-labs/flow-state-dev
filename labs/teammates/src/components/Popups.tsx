@@ -17,7 +17,7 @@ import {
 import { harnessName } from "../lib/harness";
 import { runPatchReader } from "../lib/run-patch";
 import { settingOf, takesTasks } from "../lib/roster";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptStartedAt, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
 import { useNow } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
@@ -35,7 +35,7 @@ import { SessionOverlay } from "./flow-state/session-overlay";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
-import { CompactReport, Fold, ReviewBody, ReviewFooter, RunMeta, SteerCompose } from "./TaskReview";
+import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, ReviewSkeleton, RunMeta, SteerCompose } from "./TaskReview";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
 import { teammatesRenderers } from "./lines";
@@ -201,16 +201,22 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const anchored = useTaskAnchored(popup.sessionId, popup.taskId);
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
-  // While that read has failed and holds nothing, the conversation's board read draws the task, without its answer. It is the panel's own
-  // watch (same view, same input), so it shares that read and polls nothing more; a working read never enables it.
-  const board = useTasks(detail.value === undefined && detail.stale ? popup.sessionId : undefined);
-  const tasks = detail.value ?? board.value;
+  // Until that read holds the task, the conversation's board read: the panel's own watch (same view, same input), so it
+  // shares that read and, once the popup's own read lands, polls nothing more. Its task names the run session, so the run's
+  // history is read alongside the popup's read rather than after; while that read has failed, it draws the task, without its answer.
+  const board = useTasks(detail.value === undefined ? popup.sessionId : undefined);
+  const listed = board.value?.find((t) => t.id === popup.taskId);
+  const tasks = detail.value ?? (detail.stale ? board.value : undefined);
   const task = tasks?.find((t) => t.id === popup.taskId);
   const missing = tasks !== undefined && task === undefined;
   useEffect(() => {
     if (missing) onMissing?.();
   }, [missing, onMissing]);
-  const work = useTaskWork(task);
+  const work = useTaskWork(task, listed?.run?.sessionId);
+  // A review waits on you, and its body isn't read yet (the task's own read, or its run's history): the review's shape
+  // holds its place, never the hold's prompt, which is for a run whose history holds no review.
+  const known = task ?? listed;
+  const reviewLoading = known !== undefined && waitsFor(known) === "review" && (task === undefined || !work.loaded);
   const { client, pollIntervalMs } = useAppClient();
   // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
   const routines = useView(routinesView, {}, { client, pollIntervalMs, enabled: task !== undefined && waitsOnPullRequest(task) }).value;
@@ -240,7 +246,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       ? detail.stale
         ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
         : "Loading…"
-      : harness !== undefined && coding
+      : task?.run?.sessionId !== undefined && !work.loaded
+        ? "Loading…"
+        : harness !== undefined && coding
         ? `Starting on ${harness}…`
         : task?.run?.sessionId
           ? "Starting…"
@@ -291,10 +299,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   const recordedChecks = task?.run?.requestId !== undefined && work.reviewRequest === task.run.requestId ? (work.review?.checks ?? null) : null;
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
-  // The current attempt's time, including waits; the live line counts only its reply.
+  // The current attempt's time, stopped where it began to wait on you; the live line counts only its reply.
   const now = useNow(undefined, status === "running");
-  const started = task === undefined ? undefined : attemptStartedAt(task);
-  const totalMs = status === "running" && started !== undefined ? now - started : undefined;
+  const totalMs = status === "running" && task !== undefined ? attemptRunningMs(task, now) : undefined;
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
     // What waits on you is the highlighter's pill (`styles.css` reads `data-needs-you`); everything else keeps the overlay's tones.
@@ -313,7 +320,8 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       <ReviewFooter
         key={task.id}
         review={review}
-        {...(review === undefined && hold?.ask.prompt ? { prompt: hold.ask.prompt } : {})}
+        loading={reviewLoading}
+        {...(review === undefined && !reviewLoading && hold?.ask.prompt ? { prompt: hold.ask.prompt } : {})}
         words={words}
         setWords={setWords}
         answer={async (verdict) => {
@@ -432,6 +440,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
         coding ? (
           <RunMeta
             {...(review ? { review } : {})}
+            loading={reviewLoading}
             {...(on === undefined ? {} : { on })}
             {...(spent === undefined ? {} : { tokens: spent })}
             {...(totalMs === undefined ? {} : { total: elapsedText(totalMs) })}
@@ -446,10 +455,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
       onClose={onClose}
       footer={footer}
     >
-      {task && review ? (
+      {reviewLoading ? (
+        <ReviewSkeleton />
+      ) : task && review ? (
         <>
           <ReviewLead key={hold?.id}>
-            <ReviewBody review={review} onDraft={setWords} filesOpen={changesOpen} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
+            <ReviewBody review={review} onDraft={(request) => setWords(appendRequest(words, request))} filesOpen={changesOpen} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
           </ReviewLead>
           <Fold data-run-steps label="How it got there">
             <div className="flex flex-col gap-3">{feed}</div>

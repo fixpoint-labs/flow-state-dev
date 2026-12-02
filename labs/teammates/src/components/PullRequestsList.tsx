@@ -1,15 +1,22 @@
 /**
  * A teammate panel's *Pull Requests* tab: the pull requests its tasks' runs
- * opened (`lib/pull-requests`), open ones first, then merged or closed ones.
- * Each row links to the pull request on GitHub (plain text when its link
- * isn't a github.com address), gives its state as its run
- * last saw it, and names its task, which opens in the task popup.
+ * opened (`lib/pull-requests`), in two collapsible sections, *Open* (open at
+ * first) then *Merged or closed* (closed at first), each headed by its count,
+ * each kept open or closed per teammate as the Tasks sections are. A section
+ * shows ten pull requests, then *Load more* adds the next ten: unlike the Tasks
+ * sections' *Show N more*, which reveals the rest at once, because a teammate's
+ * pull requests only grow, and ten at a time is what was asked for. Each
+ * links to the pull request on GitHub (plain text when its link isn't a
+ * github.com address), gives its state as its run last saw it, and names its
+ * task, which opens in the task popup. {@link PullRequestBadge} draws one on a
+ * task card.
  */
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon } from "lucide-react";
 import { isOpenPullRequest, type TeammatePullRequest } from "../lib/pull-requests";
-import { taskPresentation } from "../lib/task-presentation";
+import { useOpenSections } from "../lib/task-sections";
 import { cn } from "../lib/utils";
+import { PanelSection, panelSectionListId } from "./PanelSection";
 import type { Popup } from "./Popups";
 import { TaskAnchor } from "./task-anchors";
 
@@ -21,31 +28,57 @@ const STATES: Record<string, { icon: typeof GitMergeIcon; tone: string }> = {
   closed: { icon: GitPullRequestClosedIcon, tone: "text-destructive" },
 };
 
-/** The tab's content: `rows` grouped, or the empty line; nothing until the first read settles. */
-export function PullRequestsList({ rows, sessionId, onOpen }: { rows: readonly TeammatePullRequest[] | undefined; sessionId: string; onOpen: (popup: Popup) => void }) {
+/** The two sections, and whether each starts open. */
+const SECTION_DEFAULTS = { open: true, ended: false } as const;
+
+/** The tab's content: `rows` in their two sections, or the empty line; nothing until the first read settles. */
+export function PullRequestsList({ rows, workerId, sessionId, onOpen }: {
+  rows: readonly TeammatePullRequest[] | undefined;
+  /** The teammate whose panel this is: each section's open state is kept for it. */
+  workerId: string;
+  sessionId: string;
+  onOpen: (popup: Popup) => void;
+}) {
+  // Kept apart from the Tasks sections' state: that hook writes back only the ids its own instance holds.
+  const [isOpen, toggle] = useOpenSections(`${workerId}/pull-requests`, SECTION_DEFAULTS);
   if (rows === undefined) return null;
   if (rows.length === 0) return <p className="text-xs text-text-3">No pull requests yet.</p>;
-  const open = rows.filter(isOpenPullRequest);
-  const ended = rows.filter((r) => !isOpenPullRequest(r));
-  const group = (label: string, heading: string, list: readonly TeammatePullRequest[]) =>
+  const section = (id: keyof typeof SECTION_DEFAULTS, label: string, heading: string, list: readonly TeammatePullRequest[]) =>
     list.length === 0 ? null : (
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium text-text-3">{heading}</h3>
-        <ul aria-label={label} className="flex flex-col gap-2">
-          {list.map((pr) => (
-            <Fragment key={`${pr.repository ?? ""}#${pr.number}`}>
-              <TaskAnchor sessionId={sessionId} taskId={pr.task.id} />
-              <PullRequestRow pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
-            </Fragment>
-          ))}
-        </ul>
-      </div>
+      <PanelSection id={`pull-requests-${id}`} label={heading} count={list.length} open={isOpen(id)} onToggle={() => toggle(id)}>
+        <PagedPullRequests id={`pull-requests-${id}`} label={label} list={list} sessionId={sessionId} onOpen={onOpen} />
+      </PanelSection>
     );
   return (
     <div className="flex flex-col gap-4">
-      {group("Open pull requests", "Open", open)}
-      {group("Merged or closed pull requests", "Merged or closed", ended)}
+      {section("open", "Open pull requests", "Open", rows.filter(isOpenPullRequest))}
+      {section("ended", "Merged or closed pull requests", "Merged or closed", rows.filter((r) => !isOpenPullRequest(r)))}
     </div>
+  );
+}
+
+/** How many pull requests a section shows at first, and how many more each *Load more* adds. */
+const PAGE = 10;
+
+/** A section's list: its first {@link PAGE}, then {@link PAGE} more on each *Load more*. */
+function PagedPullRequests({ id, label, list, sessionId, onOpen }: { id: string; label: string; list: readonly TeammatePullRequest[]; sessionId: string; onOpen: (popup: Popup) => void }) {
+  const [shown, setShown] = useState(PAGE);
+  return (
+    <>
+      <ul id={panelSectionListId(id)} aria-label={label} className="flex flex-col gap-2">
+        {list.slice(0, shown).map((pr) => (
+          <Fragment key={`${pr.repository ?? ""}#${pr.number}`}>
+            <TaskAnchor sessionId={sessionId} taskId={pr.task.id} />
+            <PullRequestRow pr={pr} onTask={() => onOpen({ kind: "task", sessionId, taskId: pr.task.id })} />
+          </Fragment>
+        ))}
+      </ul>
+      {list.length > shown ? (
+        <button type="button" aria-label={`Load more ${label.toLowerCase()}`} onClick={() => setShown((n) => n + PAGE)} className="self-start text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline">
+          Load more
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -75,7 +108,6 @@ function PullRequestRow({ pr, onTask }: { pr: TeammatePullRequest; onTask: () =>
         </span>
         {pr.repository === null ? null : <span className="min-w-0 truncate font-mono">{pr.repository}</span>}
         {/* The CI badge goes here, once the checks are read. */}
-        {pr.attention ? <span className={cn("ml-auto shrink-0 rounded-full px-1.5 py-px", taskPresentation(pr.task).pill)}>waiting on you</span> : null}
       </span>
       <button
         type="button"
@@ -86,5 +118,20 @@ function PullRequestRow({ pr, onTask }: { pr: TeammatePullRequest; onTask: () =>
         {pr.task.title}
       </button>
     </li>
+  );
+}
+
+/** A task card's badge for one of its open pull requests: `#N`, linking to it when its link is a GitHub one. */
+export function PullRequestBadge({ pr }: { pr: TeammatePullRequest }) {
+  const look = "shrink-0 rounded-full bg-muted px-1.5 font-mono text-xs leading-4 text-text-2";
+  const name = `Pull request #${pr.number}`;
+  return pr.url === null ? (
+    <span className={look} title={name}>
+      #{pr.number}
+    </span>
+  ) : (
+    <a href={pr.url} target="_blank" rel="noreferrer" aria-label={name} title={pr.title ?? name} className={cn(look, "hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring")}>
+      #{pr.number}
+    </a>
   );
 }

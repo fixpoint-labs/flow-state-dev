@@ -14,6 +14,8 @@
  * - {@link readPullRequestStates}: each read from GitHub through the host's
  *   `gh` (`readPullRequest`), inside one deadline, its live state written
  *   back to the record; unreadable when any one can't be read.
+ * - {@link readClosedPullRequest}: one entry read again when the close of a
+ *   pull request the session follows is heard, its state and title written back.
  * - {@link pullRequestsVerdict}: hold, complete, or cancel.
  */
 import {
@@ -25,6 +27,7 @@ import {
 } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { readPullRequest } from "@flow-state-dev/workspace";
+import { isIP } from "node:net";
 
 /** The reason a task whose pull requests all closed without merging is cancelled with (D2). */
 export const CLOSED_WITHOUT_MERGING = "its pull request was closed without merging";
@@ -151,7 +154,8 @@ export async function waitedPullRequests(ctx: Pick<BlockContext, "resources">, k
  * deadline of `timeoutMs`. Each read state is written back to the record, so a
  * screen shows *merged* once it was read merged. Any one that can't be read
  * makes the whole read `unreadable`: a task never settles on part of its
- * pull requests.
+ * pull requests. One whose host isn't `github.com` or the operator's
+ * `GH_HOST` is never asked, and is unreadable.
  */
 export async function readPullRequestStates(
   ctx: Pick<BlockContext, "resources">,
@@ -162,28 +166,95 @@ export async function readPullRequestStates(
   const read: PullRequestRead[] = [];
   for (const pr of prs) {
     try {
-      const now = await readPullRequest({
-        cwd: options.cwd,
-        number: pr.number,
-        repository: pr.repository,
-        host: pr.host,
-        timeoutMs: Math.max(1, deadline - Date.now()),
-      });
-      read.push({ ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state, head: now.commit, branch: now.branch, base: now.base, mergedAt: now.mergedAt });
+      read.push(await readOne(pr, { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()) }));
     } catch (error) {
-      return { unreadable: error instanceof Error ? error.message : String(error) };
+      return { unreadable: reasonOf(error) };
     }
   }
-  const record = recordOf(ctx);
-  if (record !== undefined) {
-    const refs = read.map((pr) => {
-      const [owner, name] = pr.repository.split("/") as [string, string];
-      return { host: pr.host, owner, name, number: pr.number, url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`, state: pr.state };
-    });
-    // Bookkeeping: a record that fails to take the state never changes what the read decided.
-    await writePullRequests(record, refs, { source: "branch", requestId: null }).catch(() => undefined);
-  }
+  await writeReads(ctx, read);
   return { read };
+}
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * `pr` as GitHub has it now, through the host's `gh`; throws when `gh` can't
+ * say, or when its host isn't one `gh` may be asked (see `askableHost`). Every
+ * read of a recorded pull request goes through here, so none hands an
+ * agent-written host the host's credentials.
+ */
+async function readOne(pr: TaskPullRequest, options: { readonly cwd: string; readonly timeoutMs: number }): Promise<PullRequestRead> {
+  if (!askableHost(pr.host)) throw new Error(`${pr.host} is not GitHub's host, so it isn't asked.`);
+  const now = await readPullRequest({ ...options, number: pr.number, repository: pr.repository, host: pr.host });
+  return { ...pr, url: now.url ?? pr.url, title: now.title ?? pr.title, state: now.merged ? "merged" : now.state, head: now.commit, branch: now.branch, base: now.base, mergedAt: now.mergedAt };
+}
+
+/**
+ * Write each of `read`'s states back to the session's record, in one pass. A
+ * title GitHub named fills an entry recorded without one (from a bare link); the
+ * write path never replaces one already there.
+ */
+async function writeReads(ctx: Pick<BlockContext, "resources">, read: readonly PullRequestRead[]): Promise<void> {
+  const record = recordOf(ctx);
+  if (record === undefined || read.length === 0) return;
+  const refs = read.map((pr) => {
+    const [owner, name] = pr.repository.split("/") as [string, string];
+    return { host: pr.host, owner, name, number: pr.number, url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`, title: pr.title, state: pr.state };
+  });
+  // Bookkeeping: a record that fails to take the state never changes what the read decided.
+  await writePullRequests(record, refs, { source: "branch", requestId: null }).catch(() => undefined);
+}
+
+/**
+ * Whether a recorded entry's `host` may be asked through the host's `gh`, which
+ * carries its GitHub credentials: `github.com`, or exactly the Enterprise host
+ * the operator set as `GH_HOST`; never an address or `localhost`. An entry's host
+ * is whatever link a run's tool output named, so any other host is a server an
+ * agent, or a repository it read, chose.
+ */
+function askableHost(host: string): boolean {
+  const name = host.toLowerCase();
+  if (isIP(name) !== 0 || name === "localhost" || name.endsWith(".localhost")) return false;
+  return name === "github.com" || name === process.env.GH_HOST?.toLowerCase();
+}
+
+// FIX-2990.
+/**
+ * Read the session's recorded pull request `key` from GitHub and write its
+ * state, and its title when the entry has none, back to the record: what a
+ * coding session does with the close of a pull request it follows (heard
+ * through its subscription, on the routines' poll or the webhook), so one
+ * merged or closed after its task ended stops reading open. A key the record
+ * doesn't hold reads nothing, so nothing new is recorded or followed.
+ *
+ * `outcome` is how the close said it ended (`merged` or `closed`), when it
+ * said: a read that fails still writes it, so the record never stays `open`
+ * after its close was heard. Without one, a read that fails throws, and the
+ * record keeps what it had.
+ */
+export async function readClosedPullRequest(
+  ctx: Pick<BlockContext, "resources">,
+  key: string,
+  options: { readonly cwd: string; readonly timeoutMs: number; readonly outcome?: string },
+): Promise<void> {
+  const prs = await waitedPullRequests(ctx, [key]);
+  if (prs.length === 0) return;
+  const read = await readPullRequestStates(ctx, prs, options);
+  if (!("unreadable" in read)) return;
+  const outcome = options.outcome === "merged" || options.outcome === "closed" ? options.outcome : undefined;
+  if (outcome === undefined) throw new Error(read.unreadable);
+  await writeOutcome(ctx, prs[0]!, outcome);
+}
+
+/** `pr`'s state as its close named it, written to the record with nothing GitHub said: no title, no head. */
+async function writeOutcome(ctx: Pick<BlockContext, "resources">, pr: TaskPullRequest, state: "merged" | "closed"): Promise<void> {
+  const record = recordOf(ctx);
+  if (record === undefined) return;
+  const [owner, name] = pr.repository.split("/") as [string, string];
+  await writePullRequests(record, [{ host: pr.host, owner, name, number: pr.number, url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`, state }], {
+    source: "branch",
+    requestId: null,
+  });
 }
 
 // FIX-2578.

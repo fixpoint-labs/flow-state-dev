@@ -45,6 +45,7 @@ import { createProxy } from "./proxy.mjs";
 import { rebuildOnChange } from "./rebuild.mjs";
 import { reclaimPort } from "./reclaim.mjs";
 import { resolveSettings } from "./settings.mjs";
+import { ensureTeammatesWorkdir } from "./workdir.mjs";
 import { installWorkspace } from "./workspace.mjs";
 
 const mode = process.argv[2];
@@ -173,6 +174,16 @@ proxy.listen(port, host, () => {
 });
 
 await ready;
+if (apps.some((a) => a.id === "teammates")) {
+  // The operator names the path (`TEAMMATES_WORKDIR`); we only clone or fetch there.
+  const workdir = await ensureTeammatesWorkdir({
+    log: (line) => process.stdout.write(`[super-app] ${line}\n`),
+    warn: (line) => process.stderr.write(`[super-app] ${line}\n`),
+  });
+  if (workdir.status === "error") {
+    process.stderr.write(`[super-app] Teammates will fail to start: ${workdir.reason}\n`);
+  }
+}
 for (const app of apps) {
   if (lifecycle.stopping || blocked.has(app.id)) continue;
   void lifecycle.start(app.id);

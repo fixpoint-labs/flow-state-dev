@@ -20,6 +20,9 @@
  * - `closes`: the last and narrowest of `threads` closed with this event (a PR
  *   merged or closed); the wider ones stay open. The subscriptions to that
  *   thread end, whether or not it reached them (ER-7 as amended).
+ * - `outcome`: with `closes`, how the thread ended, in the provider's own word
+ *   (GitHub's `merged` or `closed`), so a subscriber can keep it without
+ *   asking the provider again. Absent on an event that doesn't say.
  * - `addressed`: the event asks the app's agent (it mentions, assigns or
  *   requests review from a handle the app names). The provider's judgment
  *   from the raw payload, set by its `normalize`; never model input.
@@ -72,6 +75,8 @@ export const subscriptionEventSchema = z
     deliveryId: z.string().min(1).optional(),
     /** The last and narrowest of `threads` closed with this event. */
     closes: z.literal(true).optional(),
+    /** With `closes`: how the thread ended, in the provider's word (`merged`, `closed`). */
+    outcome: z.string().min(1).max(40).optional(),
     /** The event asks the app's agent: it mentions, assigns or requests review from one of the app's agent handles. */
     addressed: z.literal(true).optional(),
     /** One before the place the publish paid in `chain`: its deliveries land at `hop + 1`. With `chain`, only on a published event. */

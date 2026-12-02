@@ -46,7 +46,7 @@
  */
 import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
 import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources } from "@flow-state-dev/core";
-import type { PullRequestFollower } from "@flow-state-dev/core/harness";
+import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, observedPullRequestsCollection, type PullRequestFollower } from "@flow-state-dev/core/harness";
 import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { assertDispatchEntrySupported } from "@flow-state-dev/orchestration/internal";
@@ -79,6 +79,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
+import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
 import { frozenRunSettingsOf, readModeRunRecord, RUNS, runChainOf, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
@@ -742,6 +743,22 @@ export function coderWorkerFlow(
               installation,
               flowKind: CODER_FLOW,
               hears: "task-sessions",
+              // FIX-2990: the close of a pull request the session follows, heard through its subscription (the
+              // routines' poll, or the webhook), is read once from GitHub and its state and title written to the
+              // record, so one merged or closed after its task ended stops reading open. A task waiting on it
+              // reads it itself.
+              onClosed: {
+                resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
+                // Every entry names its host and repository, so `gh` needs no checkout of it.
+                run: async (ctx, closes) =>
+                  closes.event === PULL_REQUEST_EVENT
+                    ? readClosedPullRequest(ctx, closes.key, {
+                        cwd: process.cwd(),
+                        timeoutMs: NETWORK_CALL_TIMEOUT_MS,
+                        ...(closes.outcome === undefined ? {} : { outcome: closes.outcome }),
+                      })
+                    : undefined,
+              },
               turn: sequencer({ name: `${CODER_FLOW}-message-turn`, inputSchema: messageReceivedSchema }).step(
                 (received: MessageReceived) => ({ message: `Message from ${received.from}, another worker: ${received.text}` }),
                 byHarness(`${CODER_FLOW}-message`, z.object({ message: z.string() }), (b) => b.talk, false),

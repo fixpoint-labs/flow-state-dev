@@ -300,6 +300,8 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
     labels: string[];
     url: string;
     closes?: boolean;
+    /** With `closes`: `merged` or `closed`. */
+    outcome?: "merged" | "closed";
     addressed?: boolean;
     /** Who sent it, when not the delivery's sender (a check run's app). */
     from?: SubscriptionEvent["sender"];
@@ -320,7 +322,7 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
         received: input.received,
         at: parts.version,
         ...(input.deliveryId === undefined ? {} : { deliveryId: input.deliveryId }),
-        ...(parts.closes === true ? { closes: true as const } : {}),
+        ...(parts.closes === true ? { closes: true as const, ...(parts.outcome === undefined ? {} : { outcome: parts.outcome }) } : {}),
         ...(parts.addressed === true ? { addressed: true as const } : {})
       }
     ];
@@ -433,7 +435,8 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
       const version =
         action === "opened" ? msOf(subject.created_at) : action === "closed" ? (msOf(subject.closed_at) ?? msOf(subject.updated_at)) : msOf(subject.updated_at);
       const author = str(obj(subject.user)?.login);
-      const merged = action === "closed" && subject.merged === true;
+      // A pull request read in full says `merged`; one from the issues list says `pull_request.merged_at`.
+      const merged = action === "closed" && (subject.merged === true || typeof obj(subject.pull_request)?.merged_at === "string");
       const what = isPr ? "Pull request" : "Issue";
       const words =
         action === "assigned"
@@ -456,6 +459,7 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
         labels: labelsOf(subject),
         url: str(subject.html_url) ?? "",
         closes: action === "closed",
+        ...(action === "closed" && isPr ? { outcome: merged ? ("merged" as const) : ("closed" as const) } : {}),
         addressed: asks(assignee, reviewer) || (action === "opened" && mentionsAgent(body))
       });
     }

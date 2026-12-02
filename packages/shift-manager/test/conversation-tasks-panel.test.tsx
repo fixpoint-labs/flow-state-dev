@@ -2,7 +2,8 @@
 // FIX-1794 S11; FIX-2623.
 /**
  * TASKS, at Shift Coordinator: the tasks the user's conversation filed,
- * watched through the conversation's own task-list view.
+ * watched through the conversation board view, which reads that one board at
+ * user scope (across the user's sessions, narrowed to the conversation).
  *
  * What it lists is what that view answered: the conversation's own board,
  * never a store or a Lab-wide walk. It listens on the topics the view's
@@ -58,17 +59,18 @@ async function hear(notice: WireNotice | null) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
-board.view = async (ref, _input, options) => {
-  calls.push(`${ref.view} ${ref.flow} ${options?.sessionId}`);
+board.view = async (ref, input, options) => {
+  // The board is read at user scope, naming the conversation in its input: never on that conversation's session.
+  calls.push(`${ref.view} ${ref.flow} ${(input as { sessionId?: string }).sessionId} ${options?.sessionId ?? "no session"}`);
   if (refusal !== null) throw new Error(refusal);
   const listed = [...rows];
-  const answer = { value: listed, topics: answerTopics(options!.sessionId!), keys: listed.map((task) => task.id) };
+  const answer = { value: listed, topics: answerTopics((input as { sessionId: string }).sessionId), keys: listed.map((task) => task.id) };
   // A case holding reads open answers each when it releases it.
   if (holdReads) return new Promise((resolve) => held.push(() => resolve(answer)));
   return answer;
 };
 /** What one mount reads: once, and once more when it listens on the topics the answer named. */
-const MOUNT = ["listTasks_tasks coordinator s1", "listTasks_tasks coordinator s1"];
+const MOUNT = ["conversationBoard workforce-roster s1 no session", "conversationBoard workforce-roster s1 no session"];
 
 let holdReads = false;
 const held: Array<() => void> = [];

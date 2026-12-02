@@ -15,6 +15,19 @@ export function delegatesOf(worker: RosterEntry, workers: readonly RosterEntry[]
   return declared === "all" ? others : others.filter((w) => declared.includes(w.id));
 }
 
+/**
+ * The open sidebar's split: workers with no delegates of their own under
+ * Delegates, and the ones with some in the team list. The rule is "declares
+ * none", not "a lead names it" (`delegatesOf`): FIX-3044 moves every worker
+ * that hands nothing on, a new hire included, whatever a lead's list says.
+ * Nobody moves until some worker declares delegates, or nobody is read yet.
+ */
+export function sidebarGroups(workers: readonly RosterEntry[], context: AppContext | undefined): { delegates: RosterEntry[]; team: RosterEntry[] } {
+  const declared = context?.delegates;
+  if (declared === undefined || !workers.some((w) => declared[w.id] !== undefined)) return { delegates: [], team: [...workers] };
+  return { delegates: workers.filter((w) => declared[w.id] === undefined), team: workers.filter((w) => declared[w.id] !== undefined) };
+}
+
 /** A list as it is said aloud: "a", "a and b", "a, b and c". */
 function spoken(names: readonly string[]): string {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

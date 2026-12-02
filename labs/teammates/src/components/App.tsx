@@ -17,6 +17,7 @@ import { SessionOverlayArea, SessionOverlayProvider } from "./flow-state/session
 import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
+import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 
@@ -195,6 +196,7 @@ export function App() {
   }, [workers]);
   const teammates = workers.filter((w) => !takesTasks(w));
   const coders = useMemo(() => workers.filter(takesTasks), [workers]);
+  const groups = useMemo(() => sidebarGroups(teammates, context), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
   const selectWorker = useCallback((id: string) => {
@@ -331,7 +333,7 @@ export function App() {
             onHire={hire}
             hiring={hiring}
             onHiring={setHiring}
-            workspace={context === undefined ? undefined : { name: context.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? context.folder, path: context.folder }}
+            groups={groups}
             choices={{ models: context?.models }}
             defaults={{ model: context?.model }}
             collapsed={sidebar.collapsed}

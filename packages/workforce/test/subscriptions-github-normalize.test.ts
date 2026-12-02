@@ -259,6 +259,19 @@ describe("normalizeGitHubEvent", () => {
     expect(event!.title).toContain("merged");
   });
 
+  // FIX-2990: a session keeps how its pull request ended without asking GitHub again.
+  it("says how a pull request's close ended: merged, or closed without merging, as the webhook and the issues list each say it", () => {
+    const close = (pullRequest: Record<string, unknown>) =>
+      normalizeGitHubEvent({ eventType: "pull_request", payload: { action: "closed", repository: REPO, sender: member, pull_request: { ...PR, closed_at: "2026-11-05T11:00:00Z", ...pullRequest } }, ...at })[0];
+    expect(close({ merged: true })?.outcome).toBe("merged");
+    expect(close({ merged: false })?.outcome).toBe("closed");
+    // The issues list a repository poll reads names a merge only as `pull_request.merged_at`.
+    expect(close({ pull_request: { merged_at: "2026-11-05T11:00:00Z" } })?.outcome).toBe("merged");
+    const opened = normalizeGitHubEvent({ eventType: "pull_request", payload: { action: "opened", repository: REPO, sender: member, pull_request: { ...PR, created_at: "2026-11-05T10:00:00Z" } }, ...at })[0];
+    expect(opened).toBeDefined();
+    expect(opened?.outcome).toBeUndefined();
+  });
+
   it("normalizes anything else to nothing", () => {
     expect(normalizeGitHubEvent({ eventType: "push", payload: { repository: REPO, sender: member }, ...at })).toEqual([]);
     expect(normalizeGitHubEvent({ eventType: "pull_request", payload: { action: "labeled", repository: REPO, sender: member, pull_request: PR }, ...at })).toEqual([]);
