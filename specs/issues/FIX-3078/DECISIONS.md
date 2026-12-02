@@ -101,15 +101,20 @@ Teammates Alpha its live feeds, or workarounds that get thrown away.
   the floor, the unfinished runs, and the `at` to hand back. It refuses as the stream did: 404
   when the id holds another session, 409 when unattributed. Whether it is its own route or a
   mode of the state read is the implementer's.
-- **The caller carries the open runs; the read keeps no state.** The feed hands back the ids of
-  the runs the last answer named as unfinished. The read checks those by key, as `refresh` did,
-  plus the runs that moved since the floor. Bounded: it takes at most the ids the previous answer
-  returned, under a fixed cap the implementer sets (the mint's 100 topics,
-  `PUSH_MINT_MAX_TOPICS`, is the precedent); past the cap, that read checks every run under
-  the session once, as `readAll` does on open. An id that is not a child of the checked session is
-  dropped without a read. That is caller input, so it only narrows a read already scoped by the
-  session (BP-031). A run ending already publishes a `run` notice on the parent's topic
-  (`publish-writes.ts:448, 476`), so the wake is there; only the read's selection needed this.
+- **The caller carries the open runs; the read keeps no state; only the server can widen it.**
+  The feed hands back the ids of the runs the last answer named as unfinished. The read checks
+  those by key, as `refresh` did, plus the runs that moved since the floor. An id that is not a
+  child of the checked session is dropped without a read. A list longer than a fixed cap (the
+  implementer sets it; the mint's 100 topics, `PUSH_MINT_MAX_TOPICS`, is the precedent) is cut to
+  the cap, **never widened**. The length of what a caller sends never selects a full scan. A full
+  scan of the session's runs happens only on the server's own word. That is a read with no floor
+  (the open, as `readAll` does today), or an **overflow marker** the previous answer issued
+  because the server found more open runs than the cap. The marker is signed and short-lived,
+  with the signing the push ticket already uses (`push/ticket.ts`), and bound to the session and
+  the answer's `at`. A missing, forged or expired marker is ignored, never an error. So caller
+  input only narrows a read already scoped by the session (BP-031). A run ending already
+  publishes a `run` notice on the parent's topic (`publish-writes.ts:448, 476`), so the wake is
+  there; only the read's selection needed this.
 - **The five states keep [FIX-2374 D2](../FIX-2374/DECISIONS.md#d2)'s names and outcomes;
   `reconnecting` is widened.** `connecting` until the first read lands (after the
   acknowledgement where push exists). `live` while reads land and push either covers the topic
@@ -191,7 +196,9 @@ honestly. Teammates can then move its cards and conversations back onto feeds.
   The goal check gained handover, reconnect and run-end legs; the release now names `contracts`
   and `core`. A follow-up folded Gitar's finding that a host without push could never leave
   `connecting`: the coverage callback gained an *unavailable* value, `reconnecting` is now stated
-  as widened from D2, and the goal check gained `h:no-push-live`. The recommendation became both halves now, because FIX-3038 found that sharing
+  as widened from D2, and the goal check gained `h:no-push-live`. A second follow-up folded Codex's finding that an oversized
+  run list could select a full scan: only a signed overflow marker from the server can, and a
+  long list is cut to the cap. The recommendation became both halves now, because FIX-3038 found that sharing
   alone saves Teammates nothing.
 
 **Open: [which half ships now](#open).**
