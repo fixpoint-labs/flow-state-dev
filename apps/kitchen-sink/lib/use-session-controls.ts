@@ -14,17 +14,20 @@
  * never shows one session's controls on another.
  */
 import { useCallback, useState } from "react";
+import type { z } from "zod";
 
 import type { Mode } from "@/components/mode-selector";
 import type { ThinkingStyle } from "@/components/thinking-style-selector";
 import { DEFAULT_FEATURES, type Features } from "@/components/feature-selector";
+import type { featuresSchema } from "@/flows/chat-agent/shared/schemas";
 
 /** What the session last ran with, as the `modeStatus` view answers it. */
 export interface RecordedSessionControls {
   currentMode: Mode;
   /** `null` (or absent) for a session that never chose one. */
   thinkingStyle: ThinkingStyle | null | undefined;
-  features?: Partial<Features>;
+  /** The features as the schema takes them in: any left out are the defaults. */
+  features?: z.input<typeof featuresSchema>;
 }
 
 /** The controls, and a setter for each. */

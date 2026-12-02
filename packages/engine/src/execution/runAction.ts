@@ -4,6 +4,7 @@
 import type { ErrorItem, ItemProvenance, MessageItem, StatusItem } from "@flow-state-dev/core/items";
 import { checkSessionCreate } from "../context/session-birth";
 import { isEphemeralContent } from "@flow-state-dev/core/items";
+import { REQUEST_STOPPED_CODE } from "@flow-state-dev/contracts/items/request-stopped";
 import type {
   ActionCore,
   BlockDefinition,
@@ -1015,7 +1016,7 @@ async function emitAbortedMessage(
     provenance: RUNTIME_PROVENANCE,
     ts: Date.now(),
     message: "Request was stopped.",
-    detail: { code: "system.request_aborted" },
+    detail: { code: REQUEST_STOPPED_CODE },
     ...requestTaskStamp(taskId)
   };
 

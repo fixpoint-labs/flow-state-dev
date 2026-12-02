@@ -4,7 +4,6 @@ import type {
   ContainerItem,
   DataItem,
   MessageItem,
-  OutputItem,
   ToolOutputItem,
 } from "@flow-state-dev/core/items";
 import { useContainerItems } from "@flow-state-dev/react";
@@ -143,7 +142,7 @@ export function Debate({ item }: { item: ContainerItem }) {
   const allItems = useSessionItems();
   const { items: ownedItems } = useContainerItems(item, allItems);
 
-  const requestId = (item as OutputItem & { requestId?: string }).requestId;
+  const requestId = item.requestId;
 
   // Owned items are the canonical source; the request-id fallback exists
   // for the same reason it does on `evented-actors` — ownership doesn't
@@ -160,7 +159,7 @@ export function Debate({ item }: { item: ContainerItem }) {
     return allItems.filter(
       (i) =>
         requestId &&
-        (i as OutputItem & { requestId?: string }).requestId === requestId,
+        i.requestId === requestId,
     );
   }, [ownedItems, allItems, requestId]);
 

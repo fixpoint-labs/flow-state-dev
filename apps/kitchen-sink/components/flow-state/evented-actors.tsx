@@ -3,7 +3,6 @@
 import type {
   ContainerItem,
   DataItem,
-  OutputItem,
 } from "@flow-state-dev/core/items";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
 import { useContainerItems } from "@flow-state-dev/react";
@@ -94,7 +93,7 @@ export function EventedActors({ item }: { item: ContainerItem }) {
   const allItems = useSessionItems();
   const { items: ownedItems } = useContainerItems(item, allItems);
 
-  const requestId = (item as OutputItem & { requestId?: string }).requestId;
+  const requestId = item.requestId;
 
   // Resolve items scoped to this request. Prefer owned items; fall back
   // to request-scoped session items when ownedBy doesn't propagate
@@ -109,7 +108,7 @@ export function EventedActors({ item }: { item: ContainerItem }) {
     return allItems.filter(
       (i) =>
         requestId &&
-        (i as OutputItem & { requestId?: string }).requestId === requestId
+        i.requestId === requestId
     );
   }, [ownedItems, allItems, requestId]);
 

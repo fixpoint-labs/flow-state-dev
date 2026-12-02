@@ -15,8 +15,7 @@ import { defineCapability } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createReportProgress } from "@flow-state-dev/orchestration";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
-import { boardSessionFromBirthState } from "./birth-state-board";
-import { conversationLedgerAt, conversationLedgerResources } from "./ledger";
+import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
 import { PLAN_LEDGER_ID, planLedgerAt, planLedgerResources } from "./plan";
 
 const progress = createReportProgress({
@@ -27,8 +26,7 @@ const progress = createReportProgress({
       return planLedgerAt(ctx, claim.session);
     }
     // A dispatched task: the board this session's task is on (`./birth-state-board`).
-    const filing = boardSessionFromBirthState(ctx);
-    return filing !== undefined ? conversationLedgerAt(ctx, filing) : undefined;
+    return ledgerFromBirthState(ctx);
   }
 });
 

@@ -709,6 +709,8 @@ export const ENTRIES = [
   },
   { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Workforce vocabulary", published: true, retires: [] },
   { term: "Workstream", means: "One area of a shared project, with one owner.", decision: "Workforce vocabulary", published: true, retires: [] },
+  // FIX-2882 D1 coins it for `operatorCredential()` in @flow-state-dev/node.
+  { term: "Operator credential", means: "A bearer a single-operator server mints at each start and keeps in memory; a caller holding it is the operator, every other caller is refused. Handed to a page only through the link `fsdev dev` prints.", decision: "FIX-2882 D1", published: false, retires: [] },
   // FIX-2775 D3 coins it for the keys route's public names; FIX-2645 renames the MCP vocabulary to it and decides what it retires.
   { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
   {

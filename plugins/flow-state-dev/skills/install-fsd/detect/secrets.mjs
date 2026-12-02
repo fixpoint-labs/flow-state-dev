@@ -105,7 +105,7 @@ export function resolveSecrets(writeRoot, host, env = process.env) {
 }
 
 /** The write root's own `.env.local` — the one file both loaders resolve, and the only one we write. */
-export function ownEnvFile(writeRoot) {
+function ownEnvFile(writeRoot) {
   return join(writeRoot, CLI_ENV_FILE);
 }
 

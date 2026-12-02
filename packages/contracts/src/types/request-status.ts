@@ -16,3 +16,15 @@ export type RequestStatus =
   | "interrupted"
   | "aborted"
   | "suspended";
+
+/**
+ * The statuses a request ends on. `in_progress` and `suspended` haven't ended,
+ * though a suspended request's stream closes too.
+ */
+export const ENDED_REQUEST_STATUSES: ReadonlySet<RequestStatus> = new Set<RequestStatus>([
+  "completed",
+  "failed",
+  "incomplete",
+  "interrupted",
+  "aborted",
+]);

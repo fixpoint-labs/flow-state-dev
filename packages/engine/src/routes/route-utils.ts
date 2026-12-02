@@ -392,7 +392,7 @@ export function parseClientDataFilter(value: string | null): ClientDataFilter | 
   return parsed;
 }
 
-export function shouldIncludeClientData(
+function shouldIncludeClientData(
   filter: ClientDataFilter | undefined,
   scope: ClientDataScope,
   name: string
@@ -614,7 +614,7 @@ export function sortItems(items: OutputItem[] | undefined): OutputItem[] {
   return sortItemsChronologically(items);
 }
 
-export function requestStatusEventType(status: RequestRecord["status"]): RequestStatusEvent["type"] {
+function requestStatusEventType(status: RequestRecord["status"]): RequestStatusEvent["type"] {
   if (status === "completed") {
     return "request.completed";
   }

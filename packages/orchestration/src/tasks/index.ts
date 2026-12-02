@@ -22,6 +22,7 @@ export {
 // What a task's runs spent (FIX-2288): the stored shape, and the fold a reader shows.
 export {
   taskSpendSchema,
+  taskSpendSourceSchema,
   taskSpendViewSchema,
   type TaskSpend,
   type TaskSpendView,

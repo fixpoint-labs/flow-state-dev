@@ -185,7 +185,7 @@ export const HELD_FILE_CAP_BYTES = 10 * 1024 * 1024;
  * unchanged tree on an unchanged head gives the same snapshot, and the same
  * key, every time.
  */
-export const SNAPSHOT_IDENTITY: Record<string, string> = {
+const SNAPSHOT_IDENTITY: Record<string, string> = {
   GIT_AUTHOR_NAME: "fsd held work",
   GIT_AUTHOR_EMAIL: "held-work@flow-state.dev",
   GIT_AUTHOR_DATE: "@0 +0000",
@@ -266,7 +266,7 @@ export async function snapshotWorkingTree(
  * The paths in `git status --porcelain=v1 -z` output. A rename or copy
  * carries its source as the next entry, and both are returned.
  */
-export function statusPaths(output: string): string[] {
+function statusPaths(output: string): string[] {
   const entries = output.split("\0");
   const paths: string[] = [];
   for (let i = 0; i < entries.length; i++) {

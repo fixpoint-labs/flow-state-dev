@@ -23,7 +23,6 @@ import { runAction } from "@flow-state-dev/engine";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { callerMetadata } from "../src/conversation-board/ledger";
-import { owedReports } from "../src/conversation-board/report-owed";
 import {
   createErrorReporter,
   defineErrorHistoryCollection,
@@ -1236,8 +1235,8 @@ describe("a task that ended errored", () => {
     await lab.reporter.idle();
     await lab.host.settled();
     const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "errored");
-    // The ledger row's owed mark is cleared once the reporter took it.
-    expect(owedReports(task!)).toEqual([]);
+    // The ledger row carries no owed mark: the report rode the task's ending.
+    expect(Object.keys(task!.metadata ?? {}).filter((key) => key.startsWith("reportOwed:"))).toEqual([]);
     const rows = await lab.rows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ source: "task", status: "previewing", task: { assignee: "eng.tasker" } });
@@ -1440,30 +1439,6 @@ describe("a message the reporter sends", () => {
 });
 
 describe("the ledger's owed report", () => {
-  const legacyTask = { id: "t1", attempts: 2, metadata: {} } as never;
-
-  it("is read off a task stored before FIX-2078 only: nothing writes one now", () => {
-    expect(owedReports(legacyTask)).toEqual([]);
-    const stored = { id: "t1", attempts: 2, metadata: { "reportOwed:2": { attempt: 2, error: "x" } } } as never;
-    expect(owedReports(stored)).toEqual([{ key: "reportOwed:2", marker: { attempt: 2, error: "x" } }]);
-  });
-
-  it("stored before FIX-2078 is sent on the board's next touch and dropped once no reporter will take it", async () => {
-    const host = bootBoardHost();
-    open = host;
-    const conv = await host.conversation("alice");
-    await host.act("alice", conv, "createTask_tasks", { goal: "doomed [fail]", assignee: "eng.tasker" });
-    await host.settled();
-    const filing = await host.filingOf("alice", conv);
-    const [failed] = (await host.rows("alice")).filter((r) => r.status === "errored");
-    const { partition: _p, ...stored } = failed!;
-    await host.writeRow("alice", filing, { ...(stored as never), metadata: { ...(stored.metadata ?? {}), "reportOwed:1": { attempt: 1, error: "x" } } } as never);
-    await host.act("alice", conv, "listTasks_tasks", {});
-    await host.settled();
-    const after = (await host.rows("alice")).find((r) => r.id === failed!.id)!;
-    expect(owedReports(after)).toEqual([]);
-  });
-
   it("can't be forged or cleared by a caller's metadata", () => {
     expect(callerMetadata({ "reportOwed:1": { attempt: 1, error: "x" }, keep: 1 })).toEqual({ keep: 1 });
   });
@@ -1476,6 +1451,6 @@ describe("the ledger's owed report", () => {
     await host.settled();
     const ledger = await host.rows("alice");
     expect(ledger.some((r) => r.status === "errored")).toBe(true);
-    expect(ledger.every((r) => owedReports(r).length === 0)).toBe(true);
+    expect(ledger.every((r) => !Object.keys(r.metadata ?? {}).some((key) => key.startsWith("reportOwed:")))).toBe(true);
   });
 });

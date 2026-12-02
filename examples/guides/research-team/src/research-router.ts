@@ -3,7 +3,7 @@ import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import { z } from "zod";
 import { analyst, synthesizer } from "./workers";
 
-export const researchRequestSchema = z.object({
+const researchRequestSchema = z.object({
   subject: z.string(),
   competitors: z.array(z.string()),
 });

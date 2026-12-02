@@ -21,7 +21,7 @@ import { existsSync, renameSync } from "node:fs";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
 
 /** The org id the lab used before its id became a legal address segment. */
-export const LEGACY_LAB_ORG_ID = "org_devforce_lab";
+const LEGACY_LAB_ORG_ID = "org_devforce_lab";
 
 /**
  * When `file` holds anything under {@link LEGACY_LAB_ORG_ID}, move it (and
@@ -35,9 +35,8 @@ export async function setAsideLegacyOrgStore(file: string): Promise<string | und
   const stores = createSQLiteStores({ filename: file });
   let legacy: boolean;
   try {
-    const sessions = await stores.session.list();
     legacy =
-      sessions.some((session) => (session as { orgId?: string }).orgId === LEGACY_LAB_ORG_ID) ||
+      (await stores.session.list({ orgId: LEGACY_LAB_ORG_ID })).length > 0 ||
       Object.keys(await stores.resourceState.getByPrefix("org", LEGACY_LAB_ORG_ID, "")).length > 0;
   } finally {
     stores.close();

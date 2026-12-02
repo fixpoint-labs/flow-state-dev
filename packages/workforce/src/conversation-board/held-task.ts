@@ -5,17 +5,11 @@
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
-import { TASK_ID_STATE_KEY } from "../workers/keys";
-import { boardSessionFromBirthState } from "./birth-state-board";
+import { boardSessionFromBirthState, sessionTaskOf } from "./birth-state-board";
 import { FILED_PROJECT } from "./board-entries";
 import { filingProjectOf } from "./filing-session";
 import { conversationLedgerAt } from "./ledger";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
-
-function stringAt(ctx: BlockContext, key: string): string | undefined {
-  const value = ctx.session.state[key];
-  return typeof value === "string" ? value : undefined;
-}
 
 // FIX-2077; FIX-2083.
 /**
@@ -53,7 +47,7 @@ export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollect
  * turn there that works no task files plain tasks.
  */
 export async function pieceOwnerOf(ctx: BlockContext): Promise<string | undefined> {
-  return (await claimedTask(ctx))?.row.id ?? (await linkedTaskOf(ctx)) ?? stringAt(ctx, TASK_ID_STATE_KEY);
+  return (await claimedTask(ctx))?.row.id ?? (await linkedTaskOf(ctx)) ?? sessionTaskOf(ctx);
 }
 
 /** The row on the board above whose run link names the running request, in any status. */

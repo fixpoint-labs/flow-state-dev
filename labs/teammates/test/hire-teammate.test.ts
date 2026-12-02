@@ -19,10 +19,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@flow-state-dev/client";
-import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
-import { openTeammates } from "../host.mts";
+import { openTeammates, operatorFetch } from "../host.mts";
 
 const LEAD = "teammates.chief-of-staff";
 const READ_ONLY = ["globProjectSource", "readProjectSource", "grepProjectSource"];
@@ -91,7 +90,7 @@ async function openHost(calls: Record<string, { toolName: string; args: Record<s
     modelResolver: Object.assign(generate, { resolveId: (id: string) => id }) as never
   });
   cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
-  const loopback = createInProcessFetch(flowState as never) as unknown as typeof fetch;
+  const loopback = operatorFetch(flowState as never) as unknown as typeof fetch;
   type Stores = { suspensions: { list(q: { status: string }): Promise<Pending[]> }; request: { get(id: string): Promise<{ status?: string } | undefined> } };
   const runtime = await (flowState as unknown as { getRuntime(): Promise<{ stores: Stores }> }).getRuntime();
   const workforce = createWorkforceClient(createClient({ userId: "alice", baseUrl: "", fetcher: (input, init) => loopback(input, init) }));

@@ -24,7 +24,7 @@
 import { choice, evaluator, generator, sequencer } from "@flow-state-dev/core";
 import type { BlockDefinition, ChoiceAnswer, EvaluationInput, EvaluationModel } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { callFailed as fitCallFailed, failedCallSchema } from "./model-call-failed";
+import { callFailed, failedCallSchema } from "./model-call-failed";
 
 /** What a failed fit call leaves: the reason, as a value. */
 export const failedFitSchema = failedCallSchema;
@@ -98,7 +98,7 @@ export function defineFitCheck<TInput>(options: FitCheckOptions<TInput>) {
     inputSchema,
     state: options.state,
     questions: (input: TInput) => ({ worker: choice(question, candidates(input)) })
-  }).rescue([{ block: fitCallFailed(`${name}-evaluation-failed`) }]);
+  }).rescue([{ block: callFailed(`${name}-evaluation-failed`) }]);
 
   const checked = sequencer({ name: `${name}-check`, inputSchema }).step(evaluate);
   if (typeof model !== "string") return checked;
@@ -123,7 +123,7 @@ export function defineFitCheck<TInput>(options: FitCheckOptions<TInput>) {
   })
     .connectInput((_failed: unknown, ctx) => inputSchema.parse(ctx.parent?.input))
     .connectOutput((asked: { worker: string }) => ({ answers: { worker: { choice: asked.worker } } }))
-    .rescue([{ block: fitCallFailed(`${name}-ask-failed`) }]);
+    .rescue([{ block: callFailed(`${name}-ask-failed`) }]);
 
   return (options.onEvaluationFailed === undefined ? checked : checked.tapIf(isFailedFit, options.onEvaluationFailed)).stepIf(
     isFailedFit,

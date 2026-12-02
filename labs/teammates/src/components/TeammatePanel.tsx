@@ -15,6 +15,7 @@ import { costAmount, tokenCount, tokenTotal } from "@flow-state-dev/ui/component
 import { taskSignal } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
+import { AttentionDot } from "./marks";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
@@ -471,16 +472,6 @@ function elapsedOf(task: CodingBoardTask, now: number, signal: ReturnType<typeof
     return ms === undefined ? undefined : elapsedText(ms);
   }
   return signal?.kind === "ended" ? signal.text : undefined;
-}
-
-/**
- * The one mark of something waiting on you in the panel: a small yellow dot on
- * the *Waiting on You* title and on each card under it. Never a fill or a
- * label: the section's name says it in words, and the conversation's card is
- * where you answer.
- */
-function AttentionDot({ className }: { className?: string }) {
-  return <span aria-hidden data-attention-dot className={cn("size-2 shrink-0 rounded-full bg-attention", className)} />;
 }
 
 /**

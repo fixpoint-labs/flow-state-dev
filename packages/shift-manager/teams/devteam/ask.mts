@@ -56,7 +56,7 @@ export const RAISE_ASK_STEP = "raiseAsk";
  * Where a feature's claim lives in the user's resource state. Outside the
  * board's prefix, so enumerating the board's rows never sees it.
  */
-export const ASK_CLAIM_PREFIX = "devforce-lab-asks/";
+const ASK_CLAIM_PREFIX = "devforce-lab-asks/";
 
 /**
  * Request statuses that mean a user has the ask, or has answered it. Any

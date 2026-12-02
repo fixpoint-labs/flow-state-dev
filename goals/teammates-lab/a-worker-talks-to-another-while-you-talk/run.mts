@@ -58,6 +58,7 @@ import {
   type Tell,
 } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { credentialIn, lab as labOf, type TeammatesLab } from "../lab.mts";
 
 interface Fixture {
   port: number;
@@ -197,7 +198,7 @@ function diskOf(checkout: string) {
 }
 
 /** Start the lab's server, refusing a port something already answers on. */
-async function startLab(env: Record<string, string>, log: string): Promise<{ child: ChildProcess; origin: string }> {
+async function startLab(env: Record<string, string>, log: string): Promise<TeammatesLab> {
   const origin = `http://127.0.0.1:${fixture.port}`;
   await refuseIfAnswering(origin);
   const out: string[] = [];
@@ -215,7 +216,9 @@ async function startLab(env: Record<string, string>, log: string): Promise<{ chi
   for (const until = Date.now() + 120_000; Date.now() < until; ) {
     if (child.exitCode !== null) throw new Error(`the lab exited (${child.exitCode}) before it answered; log: ${log}`);
     try {
-      if ((await fetch(origin, { signal: AbortSignal.timeout(2_000) })).ok) return { child, origin };
+      // Up once it answers and has printed the link carrying its operator credential.
+      const credential = credentialIn(out.join(""));
+      if (credential !== undefined && (await fetch(origin, { signal: AbortSignal.timeout(2_000) })).ok) return labOf(child, origin, credential);
     } catch {
       // not up yet
     }
@@ -426,10 +429,10 @@ await runGoal(async (failures, tell_) => {
   try {
     const lab = await startLab(env, join(dir, "server.log"));
     server = lab.child;
-    const client = createClient({ userId: "you", baseUrl: lab.origin });
+    const client = createClient({ userId: "you", baseUrl: lab.origin, fetcher: lab.fetcher });
     const workforce = createWorkforceClient(client);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.goto(lab.origin);
+    await page.goto(lab.link);
     await page.getByLabel(`Message ${lead}`).waitFor({ timeout: 30_000 });
 
     /** The message log, read through lead's conversation as any client reads it. */

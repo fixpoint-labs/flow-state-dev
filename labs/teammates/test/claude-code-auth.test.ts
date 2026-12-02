@@ -18,7 +18,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import type { Harness } from "@flow-state-dev/core/harness";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { createInProcessFetch } from "@flow-state-dev/engine";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { scriptedModels } from "../../test-support/contract";
 
@@ -49,7 +48,7 @@ vi.mock("@flow-state-dev/cursor", async (importOriginal) => {
   return { ...(await importOriginal<typeof import("@flow-state-dev/cursor")>()), cursorHarness: () => cursor };
 });
 
-const { openTeammates } = await import("../host.mts");
+const { openTeammates, operatorFetch } = await import("../host.mts");
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -73,7 +72,7 @@ async function openHost(user?: (context: PrincipalResolutionContext) => string |
     ...(user === undefined ? {} : { user }),
   });
   cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
-  const inProcess = createInProcessFetch(flowState as never) as unknown as typeof fetch;
+  const inProcess = operatorFetch(flowState as never) as unknown as typeof fetch;
   /** Claude Code's entry in the harnesses list, as `userId` reads it. */
   return async (userId: string) => {
     const client = createClient({

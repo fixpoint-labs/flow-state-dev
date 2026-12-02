@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineResourceCollection, isDefinedResourceCollection, ownerSegment } from "../src/types/resource-collection";
+import { defineResourceCollection, isDefinedResourceCollection } from "../src/types/resource-collection";
 import {
   normalizeResourcePath,
   resolveCollectionKey,
@@ -10,6 +10,7 @@ import {
   isParameterizedPattern,
   isDeepWildcard,
   isSingleWildcard,
+  ownerSegment,
 } from "../src/types/collection-patterns";
 import { defineResource } from "../src/types/resource";
 import { handler, sequencer } from "../src";

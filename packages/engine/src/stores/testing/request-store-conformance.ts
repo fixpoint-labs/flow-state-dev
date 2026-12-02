@@ -84,7 +84,7 @@ export function makeRequestCompletedEvent(
 }
 
 /** Build a `request.suspended` event (a stream terminal unless followed through). */
-export function makeRequestSuspendedEvent(
+function makeRequestSuspendedEvent(
   requestId: string,
   sequenceNumber: number
 ): RequestStreamEvent {

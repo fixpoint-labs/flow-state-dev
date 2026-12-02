@@ -18,8 +18,8 @@
 
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
+import { sleep } from "@flow-state-dev/core/helpers";
 import {
-  abortableSleep,
   endsRequestStream,
   isBatchStillAuthorized,
   isTerminalRequestStatus,
@@ -888,7 +888,7 @@ async function* subscribeViaListen(
         `Postgres LISTEN connection unrecoverable after ${RECONNECT_BUDGET} attempts`
       );
     }
-    await abortableSleep(
+    await sleep(
       reconnectDelay(attempt, RECONNECT_BACKOFF_MIN_MS, RECONNECT_BACKOFF_MAX_MS),
       options.signal
     );

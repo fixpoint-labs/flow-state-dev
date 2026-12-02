@@ -13,15 +13,18 @@
  */
 import { z } from "zod";
 
-/** One source of a request's spend: a model, or a harness billed one way. */
-const taskSpendSourceSchema = z.object({
+/** One source of a request's spend: a model, or a harness billed one way. A worker's usage record counts by it too. */
+export const taskSpendSourceSchema = z.object({
   source: z.string(),
   kind: z.enum(["model", "harness"]),
   billing: z.enum(["api-key", "subscription"]).nullable().default(null),
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
+  /** The billed cost a harness reported on an `api-key` run, summed; `null` when none was. */
   costUsd: z.number().nullable().default(null),
+  /** Harness runs, or request endings that called the model. */
   runs: z.number().default(0),
+  /** Runs that reported no tokens. */
   unreported: z.number().default(0),
 });
 

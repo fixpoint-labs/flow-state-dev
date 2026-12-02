@@ -24,6 +24,9 @@ export default await openTeammates({
   store,
   model: "test/scripted",
   userId: need("TEAMMATES_USER"),
+  // Every call is this one user, as the lab took them before its operator credential: this goal checks what
+  // the screens show, not who may call, and drives the server from more than one process and page.
+  user: () => undefined,
   workdir: need("TEAMMATES_WORKDIR"),
   runsRoot: process.env.TEAMMATES_RUNS ?? join(dirname(store), "teammates-runs"),
   modelResolver: labModels(/You are (Chief of Staff|chief-of-staff)[,.]/i, "teammates.cursor"),

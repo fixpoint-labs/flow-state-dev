@@ -122,7 +122,7 @@ function cacheKey(options: CollectionListOptions | undefined): string {
  * still holds the previous session's snapshot: `useSession` keeps it on a
  * switch until the new session's snapshot is read.
  */
-export function findCollectionEntry(
+function findCollectionEntry(
   session: SessionView,
   ref: string
 ): CollectionSnapshotEntry | undefined {

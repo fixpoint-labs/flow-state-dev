@@ -6,7 +6,8 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bodyCloseInjector, buttonScript, insertBeforeBodyClose } from "./button.mjs";
+import { readFileSync } from "node:fs";
+import { bodyCloseInjector, buttonScript, CREDENTIAL_FRAGMENT, insertBeforeBodyClose, TAB_CREDENTIAL_KEY } from "./button.mjs";
 
 const MARK = "<!--button-->";
 
@@ -57,9 +58,9 @@ function fakePage() {
     constructor(callback) { this.callback = callback; }
     observe() { observers.push(() => this.callback([])); }
   }
-  const run = (script, fetch = () => new Promise(() => {})) => {
+  const run = (script, fetch = () => new Promise(() => {}), sessionStorage = { getItem: () => null }) => {
     const body = script.replace(/^<script>/, "").replace(/<\/script>$/, "");
-    new Function("document", "addEventListener", "setTimeout", "MutationObserver", "fetch", body)(document, () => {}, (fn) => fn(), MutationObserver, fetch);
+    new Function("document", "addEventListener", "setTimeout", "MutationObserver", "fetch", "sessionStorage", body)(document, () => {}, (fn) => fn(), MutationObserver, fetch, sessionStorage);
   };
   return { root, observers, run, dispatch };
 }
@@ -205,6 +206,56 @@ describe("buttonScript", () => {
     dispatch("keydown", { key: "Escape" });
     await answer(apps);
     assert.equal(menu.style.display, "none", "a late answer doesn't reopen a dismissed menu");
+  });
+
+  // The DevTool opens in a new tab, which has no copy of this tab's credential: without it, an app served behind
+  // one answers the DevTool with 401 when there is no sign-in to add it.
+  it("hands the DevTool the credential this tab keeps, read when followed", () => {
+    const { root, run } = fakePage();
+    const kept = new Map();
+    run(buttonScript({ id: "teammates", title: "Teammates", prefix: "/teammates" }, { handsCredential: true }), undefined, { getItem: (k) => kept.get(k) ?? null });
+    const link = root.children.find((c) => c.id === "fsd-super-devtool");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=teammates", "no credential, nothing after the #");
+    kept.set(`${TAB_CREDENTIAL_KEY}:/teammates`, "min+ted");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=teammates#fsd-token=min%2Bted");
+  });
+
+  // Every app's tab shares the origin's storage: a tab switched from Teammates to Kitchen Sink still holds
+  // Teammates' copy, and Kitchen Sink's button must not send it to Kitchen Sink's server.
+  it("hands nothing over for an app that isn't served behind a credential", () => {
+    const { root, run } = fakePage();
+    run(buttonScript({ id: "kitchen-sink", title: "Kitchen Sink" }), undefined, { getItem: () => "teammates-credential" });
+    const link = root.children.find((c) => c.id === "fsd-super-devtool");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=kitchen-sink");
+
+    // Served behind its own credential, it reads only its own copy, never the one Teammates' pages kept.
+    const other = fakePage();
+    const kept = new Map([[`${TAB_CREDENTIAL_KEY}:/teammates`, "teammates-credential"]]);
+    other.run(buttonScript({ id: "kitchen-sink", title: "Kitchen Sink", prefix: "/kitchen-sink" }, { handsCredential: true }), undefined, { getItem: (k) => kept.get(k) ?? null });
+    const own = other.root.children.find((c) => c.id === "fsd-super-devtool");
+    own.onclick();
+    assert.equal(own.href, "/devtool/?app=kitchen-sink");
+  });
+
+  it("still opens the DevTool when the page can't read its storage", () => {
+    const { root, run } = fakePage();
+    run(buttonScript({ id: "x", title: "X" }, { handsCredential: true }), undefined, { getItem: () => { throw new Error("blocked"); } });
+    const link = root.children.find((c) => c.id === "fsd-super-devtool");
+    link.onclick();
+    assert.equal(link.href, "/devtool/?app=x");
+  });
+
+  // A rename on the app pages' side would otherwise show up only as a 401 in the browser.
+  it("reads and hands over under the names the app's own pages use", () => {
+    const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+    const config = source("packages/devtool/src/react/config.ts");
+    assert.match(config, new RegExp(`TAB_CREDENTIAL_KEY = ["']${TAB_CREDENTIAL_KEY.replace(/\./g, "\\.")}["']`));
+    // The app's pages add their base path, which behind the proxy is the app's prefix.
+    assert.match(config, /`\$\{TAB_CREDENTIAL_KEY\}:\$\{readBasePath\(\)\}`/);
+    assert.match(source("packages/core/src/types/auth.ts"), new RegExp(`OPERATOR_CREDENTIAL_FRAGMENT = ["']${CREDENTIAL_FRAGMENT}["']`));
   });
 
   it("can't be broken out of by an app title", () => {

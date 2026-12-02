@@ -37,7 +37,7 @@ import {
 export type RowDispatch = { requestId: string } | { error: string } | undefined;
 
 /** Where to read how to give a flow task actions. */
-export const TASK_ACTIONS_DOCS_URL =
+const TASK_ACTIONS_DOCS_URL =
   "https://flow-state.dev/docs/orchestration/task-board#changing-tasks-from-outside-a-run";
 
 type Props = {

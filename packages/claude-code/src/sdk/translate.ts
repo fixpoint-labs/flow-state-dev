@@ -850,18 +850,9 @@ function translateStreamEvent(
 function translateResult(msg: Extract<ClaudeCodeSdkMessage, { type: "result" }>): TranslatedEvent[] {
   const rawSubtype = msg.subtype;
   const subtype = normalizeSubtype(rawSubtype);
-  // Cached input counts as input: `input_tokens` alone is only the uncached
-  // part, so a run that hit the prompt cache would report a fraction of what
-  // it read while `total_cost_usd` charged for all of it.
   const usage =
     msg.usage && (msg.usage.input_tokens !== undefined || msg.usage.output_tokens !== undefined)
-      ? {
-          inputTokens:
-            (msg.usage.input_tokens ?? 0) +
-            (msg.usage.cache_read_input_tokens ?? 0) +
-            (msg.usage.cache_creation_input_tokens ?? 0),
-          outputTokens: msg.usage.output_tokens ?? 0,
-        }
+      ? tokensOf(msg.usage)
       : null;
   const costUsd = typeof msg.total_cost_usd === "number" ? msg.total_cost_usd : null;
   const spentTokens = spentTokensOf(msg);
@@ -924,6 +915,20 @@ function spentTokensOf(
   }
   const usage = msg.usage;
   if (!usage || (usage.input_tokens === undefined && usage.output_tokens === undefined)) return null;
+  return tokensOf(usage);
+}
+
+/**
+ * An SDK usage block's tokens. Cached input counts as input: `input_tokens`
+ * alone is only the uncached part, so a run that hit the prompt cache would
+ * report a fraction of what it read while `total_cost_usd` charged for all of it.
+ */
+export function tokensOf(usage: {
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+}): { inputTokens: number; outputTokens: number } {
   return {
     inputTokens: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
     outputTokens: usage.output_tokens ?? 0,

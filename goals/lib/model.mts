@@ -25,7 +25,7 @@
 export const DEFAULT_MODEL = "openai/gpt-5.4-mini";
 
 /** The gateway this repo's containers resolve. */
-export const DEFAULT_GATEWAY = "vercel";
+const DEFAULT_GATEWAY = "vercel";
 
 /**
  * Qualify a portable model id with a gateway prefix, for goals that construct

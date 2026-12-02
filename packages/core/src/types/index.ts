@@ -132,7 +132,7 @@ export type {
   ResolvedPrincipal
 } from "./auth";
 
-export { DEFAULT_LOCAL_USER_ID, DEFAULT_ORG_ID, isValidOrgId } from "./auth";
+export { DEFAULT_LOCAL_USER_ID, DEFAULT_ORG_ID, OPERATOR_CREDENTIAL_FRAGMENT, isValidOrgId } from "./auth";
 
 export type {
   ScheduleConfig,
@@ -300,6 +300,8 @@ export type {
 export {
   defineResourceCollection,
   isDefinedResourceCollection,
+} from "./resource-collection";
+export {
   resolveCollectionKey,
   normalizeResourcePath,
   matchesPattern,
@@ -309,7 +311,7 @@ export {
   extractPatternParams,
   encodeUserSegment,
   ownerSegment,
-} from "./resource-collection";
+} from "./collection-patterns";
 
 export type {
   DeclaredResourceIndex,
