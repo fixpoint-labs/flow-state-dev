@@ -911,7 +911,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     description: bashCommandDescription,
     inputSchema: bashCommandInputSchema,
     outputSchema: bashCommandOutputSchema,
-    execute: async (input: z.infer<typeof bashCommandInputSchema>, ctx) => {
+    execute: async (input, ctx) => {
       return runCommand(ctx, async () => {
         const entry = await getOrCreate(ctx);
         const result = await entry.sandbox.executeCommand(cdPrefix + input.command);
@@ -930,7 +930,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     ].join(" "),
     inputSchema: bashReadFileInputSchema,
     outputSchema: bashReadFileOutputSchema,
-    execute: async (input: z.infer<typeof bashReadFileInputSchema>, ctx) => {
+    execute: async (input, ctx) => {
       const entry = await getOrCreate(ctx);
       const fullPath = path.join(destination, input.path);
       const content = await entry.sandbox.readFile(fullPath);

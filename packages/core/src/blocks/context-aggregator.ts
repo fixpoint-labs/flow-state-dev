@@ -60,8 +60,26 @@ export type ContextValueLeaf<TInput = unknown, TCtx = BlockContext> =
   | undefined;
 
 /**
- * Object-form context: keys become XML tag names. Recursive — values can be
- * nested `ContextObject`s for nested tags.
+ * Object-form context: keys become XML tag names. Values may be strings,
+ * nested `ContextObject`s (recursive), functions resolved at render time,
+ * heterogeneous arrays of those (strings, functions, nested objects mixed),
+ * or `null`/`undefined` placeholders that reserve insertion order but emit
+ * nothing if no contributor fills them.
+ *
+ * Authored keys may be `camelCase`, `snake_case`, or `kebab-case` — all
+ * normalize to kebab-case before aggregation, so contributions to the same
+ * key from different sources collapse into a single tag.
+ *
+ * @example
+ * generator({
+ *   prompt: "You are a research assistant.",
+ *   context: {
+ *     documents: [docA, docB],
+ *     userPreferences: () => loadPrefs(),
+ *     memory: { shortTerm: items, longTerm: () => loadLongTerm() },
+ *     skills: [catalogContext, activeContext],
+ *   },
+ * })
  */
 export type ContextObject<TInput = unknown, TCtx = BlockContext> = {
   [tagName: string]: ContextValue<TInput, TCtx>;

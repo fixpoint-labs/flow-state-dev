@@ -43,11 +43,11 @@ import type {
   SessionCreatePath,
   SessionCreatePrincipal
 } from "@flow-state-dev/core/types";
-import { matchesPattern, resolveCollectionKey } from "@flow-state-dev/core/types";
+import { isProjectedResourceCollection, matchesPattern, resolveCollectionKey } from "@flow-state-dev/core/types";
 import type { SessionRecord, StoreRegistry } from "../stores/types";
 import { generateId } from "../utils/generate-id";
 import { sessionBlobOwner } from "../blobs/attachments";
-import { findResourceConfig, isCollectionConfig, isProjectedResourceCollection } from "../resources/internal";
+import { findResourceConfig, isCollectionConfig } from "../resources/internal";
 import { ownerKeyAdmits } from "../resources/owner-private";
 import {
   resolveResourceIsolation,

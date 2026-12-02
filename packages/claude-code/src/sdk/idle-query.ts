@@ -7,6 +7,7 @@
  * (`./model-list`) are both this, with a different question and their own
  * words for each outcome.
  */
+import { errorText } from "@flow-state-dev/core/helpers";
 import { defaultSdkImporter, type ClaudeCodeSdkImporter } from "./sdk-client";
 
 /** What {@link runIdleQuery} got. Never a throw. */
@@ -48,7 +49,7 @@ export async function runIdleQuery<H extends { close?: () => void }, T>(
     if (typeof mod.query !== "function") throw new Error("the module has no `query` export");
     query = mod.query as typeof query;
   } catch (error) {
-    return { status: "sdk-missing", reason: `@anthropic-ai/claude-agent-sdk could not be loaded: ${messageOf(error)}` };
+    return { status: "sdk-missing", reason: `@anthropic-ai/claude-agent-sdk could not be loaded: ${errorText(error)}` };
   }
 
   // The input stays open until the answer is in, then ends, so no message is ever sent.
@@ -73,7 +74,7 @@ export async function runIdleQuery<H extends { close?: () => void }, T>(
     if (value === TIMEOUT) return { status: "timeout" };
     return { status: "answer", value: value as T };
   } catch (error) {
-    return { status: "error", reason: messageOf(error) };
+    return { status: "error", reason: errorText(error) };
   } finally {
     clearTimeout(timer);
     if (onAbort !== undefined) options.signal?.removeEventListener("abort", onAbort);
@@ -87,7 +88,3 @@ export async function runIdleQuery<H extends { close?: () => void }, T>(
 }
 
 const TIMEOUT: unique symbol = Symbol("timeout");
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

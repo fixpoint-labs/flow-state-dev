@@ -125,14 +125,6 @@ export type ClaimResult = {
 };
 
 /**
- * Worker input shape — one object with `TaskWorkerInput`, owned in
- * `../tasks/workers/types.ts` (the type is inferred from this schema).
- * Re-exported here so the existing
- * `@flow-state-dev/orchestration/task-board` import path stays put.
- */
-export { taskWorkerInputSchema } from "../tasks/workers/types";
-
-/**
  * Output of `checkBoard` — drives the worker's `loopBack` predicate.
  */
 export const checkBoardOutputSchema = z.object({

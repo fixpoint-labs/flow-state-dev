@@ -17,6 +17,7 @@
 import { collapseToCanonicalLog, compareItemOrder } from "@flow-state-dev/contracts/items";
 import type { OutputItem, SessionRun } from "@flow-state-dev/core/items";
 import type { SessionsApi } from "../client";
+import { backoffDelay } from "../internal/backoff";
 import { bindStoreToCallbacks } from "../stream-client/bind-store-to-callbacks";
 import { createRequestStreamStore } from "../stream-client/request-stream-store";
 import { createSSEClientFromResponse } from "../stream-client/streams";
@@ -162,7 +163,7 @@ export function sessionFeed(
         return;
       }
       publish({ error });
-      retry = setTimeout(() => void start(), retryMs * 2 ** failures);
+      retry = setTimeout(() => void start(), backoffDelay(failures, retryMs, Infinity));
       failures += 1;
       return;
     }

@@ -686,7 +686,7 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
 
     // Find all user messages in order
     const userMessages = items.filter(
-      (item: any) => item.type === 'message' && (item as any).role === 'user',
+      (item: any) => item.type === 'message' && item.role === 'user',
     )
     if (userMessages.length === 0) return ''
 
@@ -719,7 +719,7 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
     // Assistant response after the current user message
     const lastUserIdx = items.indexOf(lastUser)
     const assistantItems = items.slice(lastUserIdx + 1).filter(
-      (item: any) => item.type === 'message' && (item as any).role === 'assistant',
+      (item: any) => item.type === 'message' && item.role === 'assistant',
     )
 
     if (assistantItems.length > 0) {

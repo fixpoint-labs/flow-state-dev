@@ -1253,7 +1253,7 @@ export function consolidationPersist(config: MemorySystemBlocksConfig) {
       // another's content. Returns undefined when the target id isn't found.
       const storedSubjectOf = (factId: string): string | undefined => {
         const target = semRef.state.facts.find((f) => f.id === factId)
-        return target ? (target.subject ?? 'user').toLowerCase() : undefined
+        return target ? target.subject.toLowerCase() : undefined
       }
 
       for (const fact of input.facts) {

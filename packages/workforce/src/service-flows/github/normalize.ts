@@ -133,9 +133,11 @@ export interface GitHubNormalizeOptions {
   readonly agentHandles?: readonly string[];
 }
 
-type Json = Record<string, unknown>;
+/** A JSON object as GitHub sends it. */
+export type Json = Record<string, unknown>;
 
-const obj = (value: unknown): Json | undefined => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : undefined);
+/** `value` as a JSON object, or `undefined` for anything else (an array, `null`, a primitive). */
+export const obj = (value: unknown): Json | undefined => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : undefined);
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
 const num = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) ? value : undefined);
 

@@ -68,9 +68,6 @@ export interface RunSkillToolOptions {
   initialSkills?: InitialSkill[];
 }
 
-// Re-exported so existing importers of the v1 catalog primitive keep working.
-export { listEnabledSkills } from "./internal/list-enabled-skills";
-
 /**
  * Build the runSkill tool's dynamic description listing available skills.
  * Returns a stable string so the model sees the same enum on every step.

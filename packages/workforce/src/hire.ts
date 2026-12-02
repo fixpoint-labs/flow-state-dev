@@ -35,6 +35,7 @@ import type {
   UserConfig
 } from "@flow-state-dev/core/types";
 import type { DeclaredResources } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import type { ZodTypeAny } from "zod";
 import {
   INSTRUCTIONS_KEY,
@@ -307,7 +308,7 @@ function hireRefusalMessage(refused: number, total: number, problems: readonly s
  * @returns The reasons, or the whole message when it isn't a hire refusal.
  */
 export function hireRefusalReasons(error: unknown, workerId: string): string[] {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorText(error);
   const [head, ...lines] = message.split("\n  - ");
   if (!head?.startsWith("hireWorkforce refused") || lines.length === 0) return [message];
   const prefix = `worker "${workerId}" — `;
@@ -515,10 +516,6 @@ function settingsOf(manifest: WorkerManifest): Record<string, unknown> {
   const settings: Record<string, unknown> = { ...manifest.declared };
   for (const key of RESERVED_KEYS) delete settings[key];
   return settings;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -1017,7 +1014,7 @@ export function mintWorkers(
     } catch (error) {
       // The flow's own refusal, with the worker's id in front of it. The flow
       // already met the contract, so this is about the worker's own settings.
-      refuse(messageOf(error));
+      refuse(errorText(error));
       if (minting) flowRefusedWorkers.add(manifest.id);
     }
   }

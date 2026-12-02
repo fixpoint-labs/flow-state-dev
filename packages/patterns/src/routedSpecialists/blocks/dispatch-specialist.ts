@@ -7,6 +7,7 @@
 import { utility } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { controllerOutputSchema, type ControllerOutput } from "../schemas";
 
 export function createDispatchSpecialist(
   name: string,
@@ -14,14 +15,10 @@ export function createDispatchSpecialist(
 ) {
   return utility.keyedRouter({
     name: `${name}-dispatch`,
-    inputSchema: z.object({
-      specialist: z.string().nullable(),
-      done: z.boolean(),
-      reasoning: z.string(),
-    }),
+    inputSchema: controllerOutputSchema,
     outputSchema: z.any(),
     blocks: specialists,
-    select: (input: { specialist: string | null }) => {
+    select: (input: ControllerOutput) => {
       if (!input.specialist) {
         throw new Error(
           `[routedSpecialists] Controller returned null specialist without done=true in "${name}"`

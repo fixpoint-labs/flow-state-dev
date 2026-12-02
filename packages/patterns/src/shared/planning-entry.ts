@@ -37,19 +37,6 @@ export interface PlanningEntryStateShape {
 }
 
 // FIX-827; FIX-910; BP-034.
-/**
- * How each task's `context` is populated when the planner didn't supply one.
- * `"goal"` (default) copies the (synthesized) goal into every
- * gap-task; `false` leaves context empty; a `BlockDefinition` runs a custom
- * per-task enricher over `{ goal, tasks }`.
- *
- * The canonical definition now lives in
- * `@flow-state-dev/orchestration/task-board` (it moved with the lifted
- * `createApplyReplan`); re-exported here so callers importing it from
- * `planning-entry` keep working.
- */
-export type { TaskContextSupply };
-
 // FIX-827.
 /**
  * Whether to synthesize a self-contained goal from conversation before

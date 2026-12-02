@@ -58,6 +58,7 @@
  * block's `execute`).
  */
 import { handler } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
@@ -176,10 +177,6 @@ export class TaskEndsForGoodError extends Error {
   }
 }
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 // FIX-963.
 /**
  * How a settlement site reports a recorder failure.
@@ -285,7 +282,7 @@ async function writeRethrowingIfNothingSaved(params: {
       taskId: claim.taskId,
       recorder,
       verdict,
-      error: messageOf(err),
+      error: errorText(err),
       ...(runId !== undefined ? { runId } : {}),
     };
   }
@@ -320,7 +317,7 @@ async function releaseRow(
     await advisoryFail(
       collection,
       claim.taskId,
-      `task board could not confirm its own write: ${messageOf(err)}`,
+      `task board could not confirm its own write: ${errorText(err)}`,
       { ifAllowed: true, claim, ...(noRetry ? { noRetry: true } : {}) }
     );
   } catch {
@@ -603,13 +600,13 @@ export async function settleAtRequestEnd(params: {
     });
   } catch (err) {
     // A failure's or a cancel's own error comes back: only a completion has a failure to fall back on.
-    if (params.recorder !== "complete") return err instanceof Error ? err : new Error(messageOf(err));
+    if (params.recorder !== "complete") return err instanceof Error ? err : new Error(errorText(err));
     // Nothing was saved: fail the attempt, the rescue's write.
     try {
-      await advisoryFail(collection, claim.taskId, messageOf(err), { ifAllowed: true, claim });
+      await advisoryFail(collection, claim.taskId, errorText(err), { ifAllowed: true, claim });
       return undefined;
     } catch (failed) {
-      return failed instanceof Error ? failed : new Error(messageOf(failed));
+      return failed instanceof Error ? failed : new Error(errorText(failed));
     }
   }
   if (report === undefined) return undefined;

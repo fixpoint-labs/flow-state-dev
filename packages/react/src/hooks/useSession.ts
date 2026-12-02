@@ -32,7 +32,7 @@ import type {
   StateChangeItem,
   SuspensionItem
 } from "@flow-state-dev/core/items";
-import { followSession, mayReplaceItem, readSessionHistory, liveRead, storageRootsOf } from "@flow-state-dev/client/internal";
+import { backoffDelay, followSession, mayReplaceItem, readSessionHistory, liveRead, storageRootsOf } from "@flow-state-dev/client/internal";
 import { mayHold } from "@flow-state-dev/contracts/types/view-hearing";
 import type { RequestStatus, ResumeAction } from "@flow-state-dev/core/types";
 // Canonical helper from the zero-dependency contracts layer (value-import).
@@ -68,14 +68,6 @@ type SnapshotRead = { arrivalsBefore: number; sequence: number; state: StateRead
 
 /** How many live state and resource changes the view keeps for reads in flight to put back. */
 const KEPT_LIVE_CHANGES = 256;
-
-/**
- * In live mode, how soon a shown request read as not yet ended is read
- * again, first and at most: the wait doubles between the two.
- */
-const RUNNING_STATUS_REREAD_MS = 1_000;
-
-const RUNNING_STATUS_REREAD_MAX_MS = 30_000;
 
 /**
  * Whether a live change can be put back on top of a read that may already
@@ -2493,7 +2485,9 @@ export function useSession(
   const runningRereadCount = runningRereads.id === runningReadId ? runningRereads.count : 0;
   useEffect(() => {
     if (runningReadId === null) return;
-    const wait = Math.min(RUNNING_STATUS_REREAD_MAX_MS, RUNNING_STATUS_REREAD_MS * 2 ** runningRereadCount);
+    // In live mode, a shown request read as not yet ended is read again after
+    // 1 s, doubling, at most 30 s: the client's reconnect backoff.
+    const wait = backoffDelay(runningRereadCount);
     const timer = setTimeout(() => {
       setRunningRereads({ id: runningReadId, count: runningRereadCount + 1 });
       if (shownIsLatest) void refreshLatestRequest();

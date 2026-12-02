@@ -30,7 +30,8 @@ import { filedProjectOf, claimedTask } from "../conversation-board/held-task";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { projectAddressSchema, projectResourceStateSchema, type ProjectAddress, type ProjectResourceState, type ProjectVisibility } from "./collections";
 import { isMember } from "./membership-gate";
-import { projectResourcesAt, workstreamsAt, type MissingCollection } from "./project-address";
+import type { MissingCollection } from "../declared-collection";
+import { projectResourcesAt, workstreamsAt } from "./project-address";
 import { workstreamEntryKey } from "./workstream-collections";
 import { parseProjectRef, parseWorkstreamRef, type WorkstreamAddress } from "./workstream-ref";
 

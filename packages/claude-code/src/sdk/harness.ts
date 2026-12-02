@@ -16,7 +16,7 @@
  * The collections a run records its work into are declared on the agent block
  * (`recordWork`), so the flow that runs it installs them.
  */
-import { harnessEnv, harnessModelId, narrowestAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
+import { harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
 import { claudeCodeAgent } from "./agent";
 import type { ClaudeCodeAuthPreference } from "./auth-preference";
@@ -100,7 +100,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         // FIX-2878: the fed model's id (a task's frozen one); with none fed, Claude Code's own default.
         ...(model === undefined ? {} : { model: async (ctx) => harnessModelId(await model(ctx)) }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
-        ...(own === undefined ? {} : { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }),
+        ...ownLevelAccess(feeds.access, own),
         env: env(),
         ...auth,
         detached: true,

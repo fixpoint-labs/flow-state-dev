@@ -51,6 +51,7 @@ export {
   type UpdateStateRunner,
 } from "./update-state-with";
 export { toError } from "./to-error";
+export { errorText } from "./error-text";
 export { stripAnsi } from "./strip-ansi";
 export { isWindowsReservedName } from "./windows-reserved-name";
 export { ONE_OFF_SESSION_PREFIX, isOneOffSessionId, oneOffSessionId } from "@flow-state-dev/contracts/helpers";

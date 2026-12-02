@@ -35,7 +35,7 @@ const sendWeeklySummary = handler({
   name: "send-weekly-summary",
   inputSchema: z.object({}).passthrough(),
   execute: async (_input, ctx) => {
-    const userId = ctx.user?.identity.userId ?? "<none>";
+    const userId = ctx.user.identity.userId ?? "<none>";
     // eslint-disable-next-line no-console
     console.log(`[weekly-digest] sendWeeklySummary fired for user=${userId}`);
   },
@@ -60,9 +60,6 @@ const scheduleDigest = handler({
   inputSchema: scheduleDigestInputSchema,
   resources,
   execute: async (input, ctx) => {
-    if (!ctx.user) {
-      throw new Error("scheduleDigest requires a user scope");
-    }
     const key = "digest";
     await ctx.resources.schedules.create(key, input, { replace: true });
     return { key };
@@ -81,9 +78,6 @@ const clearSchedules = handler({
   outputSchema: z.object({ cleared: z.number() }),
   resources,
   execute: async (_input, ctx) => {
-    if (!ctx.user) {
-      throw new Error("clearSchedules requires a user scope");
-    }
     const { schedules } = ctx.resources;
     const refs = await schedules.list();
     await Promise.all(refs.map((ref) => schedules.delete(extractBareTopic(schedules.pattern, ref.path))));

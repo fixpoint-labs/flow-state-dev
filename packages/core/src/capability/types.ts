@@ -24,8 +24,7 @@ import type {
 } from "../blocks/generator";
 import type { ItemVisibility } from "../items/types";
 import type { ItemQuery } from "../types/scope";
-
-type MaybePromise<T> = T | Promise<T>;
+import type { MaybePromise } from "../schema/common";
 
 // ---------------------------------------------------------------------------
 // Preset definition

@@ -64,6 +64,8 @@
 import { z } from "zod";
 import type { BlockContext, BlockDefinition, InternalBlockContext } from "./block";
 import type { AnyResourceRef } from "./resource";
+import type { ModelUsageEntry } from "./flow";
+import { findModelEntry, modelPricingEstimator } from "../adapters/model-lookup";
 import { REQUEST_SPEND_SEAM } from "./request-end";
 import type { FileContent } from "../items/content";
 import { attachmentReferenceSchema, type AttachmentAccepts } from "../attachments";
@@ -114,6 +116,17 @@ export type HarnessCostBasis = "reported" | "estimated";
 export interface HarnessRunCost {
   usd: number;
   basis: HarnessCostBasis;
+}
+
+/**
+ * Price a run's token usage from core's model table, or `null`: absent, never
+ * zero, when there is no usage, no model, or no priced row for the model (the
+ * estimator alone would answer `0` there). The basis is always `"estimated"`.
+ */
+export function estimateHarnessCost(usage: ModelUsageEntry | null, model: string | undefined): HarnessRunCost | null {
+  if (usage === null || model === undefined || model === "") return null;
+  if (findModelEntry(model)?.pricing === undefined) return null;
+  return { usd: modelPricingEstimator().estimate(usage, model), basis: "estimated" };
 }
 
 /** What a caller hands a harness for one run. */
@@ -384,6 +397,20 @@ export function narrowestAccess(
     if (level === undefined || HARNESS_ACCESS_LEVELS.indexOf(ask) < HARNESS_ACCESS_LEVELS.indexOf(level)) level = ask;
   }
   return level;
+}
+
+/**
+ * The `access` option a harness value hands its block, as a spread: the fed
+ * resolver narrowed to at most the value's `own` level ({@link narrowestAccess},
+ * which never widens), or the fed resolver as it came when there is no `own`,
+ * or nothing when neither is set.
+ */
+export function ownLevelAccess(
+  fed: HarnessResolver<HarnessAccess | undefined> | undefined,
+  own: HarnessAccess | undefined,
+): { access?: HarnessResolver<HarnessAccess | undefined> } {
+  if (own !== undefined) return { access: async (ctx) => narrowestAccess(await fed?.(ctx), own) };
+  return fed === undefined ? {} : { access: fed };
 }
 
 /**

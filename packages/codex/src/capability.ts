@@ -14,7 +14,7 @@
  * state nobody owns back into a flow through the one door that check is blind
  * to — the asymmetry the Claude Code capability documents at length.
  */
-import { defineCapability } from "@flow-state-dev/core";
+import { harnessAgentCapability } from "@flow-state-dev/core/harness";
 import { codexAgent, type CodexAgentOptions } from "./agent";
 
 /**
@@ -23,17 +23,5 @@ import { codexAgent, type CodexAgentOptions } from "./agent";
  * too rather than at the first run.
  */
 export function createCodexAgentCapability(options: CodexAgentOptions = {}) {
-  const agent = codexAgent(options);
-  // Preset tools do not register their resources on the flow. The built handler has
-  // already resolved its own declarations and statically installed capabilities.
-  const resources = { ...agent.declaredResources };
-
-  return defineCapability({
-    name: "codex-agent",
-    ...(Object.keys(resources).length > 0 ? { resources } : {}),
-    presets: {
-      tools: { tools: [agent] },
-      default: ["tools"],
-    },
-  });
+  return harnessAgentCapability("codex-agent", codexAgent(options));
 }

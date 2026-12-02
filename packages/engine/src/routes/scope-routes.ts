@@ -24,9 +24,9 @@ import type { StoreRegistry } from "../stores/types";
 import type { InboundTransportHost, PrincipalResolver } from "../transports/types";
 import { unknownFlowMessage } from "../context/instance-pin";
 import type { JsonObject, ProjectedResourceCollectionConfig } from "@flow-state-dev/core/types";
-import { searchProjectedRecords } from "@flow-state-dev/core/types";
+import { extractBareTopic, isProjectedResourceCollection, searchProjectedRecords } from "@flow-state-dev/core/types";
 import { compareNewest, COLLECTION_MANIFEST_PAGE, isAfterNewest, sentAtOf } from "@flow-state-dev/contracts/helpers";
-import { getString, jsonResponse, parseJsonBody, extractTenantId, extractBareTopic } from "./route-utils";
+import { getString, jsonResponse, parseJsonBody, extractTenantId } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import {
   admitAddress,
@@ -44,7 +44,6 @@ import { ownerKeyAdmits } from "../resources/owner-private";
 import { applyClientData } from "./resource-routes";
 import {
   buildProjectedResourceContextFromSession,
-  isProjectedResourceCollection,
   readExternalCollectionState
 } from "../resources/internal";
 import { DEFAULT_WRITE_FLOW, writeSessionId } from "../resources/default-write-flow";

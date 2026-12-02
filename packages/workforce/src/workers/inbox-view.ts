@@ -43,7 +43,8 @@ import { inboxItems, taskActionName, type InboxItem } from "@flow-state-dev/orch
 import { z } from "zod";
 import { boardTaskOf, boardTaskSchema, isFinished } from "../conversation-board/board-task";
 import { boardEntriesAcrossSessions, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
-import { INVENTORY_RESOURCE, inventoryWorkerEntries } from "../inventory/inventory-resource";
+import { workerInventoryResource } from "../inventory/collections";
+import { INVENTORY_RESOURCE } from "../inventory/inventory-resource";
 import type { WorkerInstallation } from "./installation";
 import { WORKER_ID_STATE_KEY, WORKSTREAM_STATE_KEY } from "./keys";
 import { readRosterEntries, rosterResources } from "./roster-view";
@@ -136,7 +137,7 @@ export function defineInboxView(installation: WorkerInstallation): InboxView {
       name: "workforce-inbox",
       inputSchema: inboxViewInputSchema,
       outputSchema: inboxViewSchema,
-      resources: { ...rosterResources(installation), ...conversationLedgerResources, [INVENTORY_RESOURCE]: inventoryWorkerEntries },
+      resources: { ...rosterResources(installation), ...conversationLedgerResources, [INVENTORY_RESOURCE]: workerInventoryResource },
       execute: async (input, ctx) => {
         const sessions = sessionsOf(ctx);
         const [inventory, roster] = await Promise.all([

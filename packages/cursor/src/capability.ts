@@ -13,7 +13,7 @@
  * nobody owns back into a flow through the one door that check is blind to — the
  * asymmetry the Claude Code capability documents at length.
  */
-import { defineCapability } from "@flow-state-dev/core";
+import { harnessAgentCapability } from "@flow-state-dev/core/harness";
 import { cursorAgent, type CursorAgentOptions } from "./agent";
 
 /**
@@ -22,17 +22,5 @@ import { cursorAgent, type CursorAgentOptions } from "./agent";
  * too rather than at the first run.
  */
 export function createCursorAgentCapability(options: CursorAgentOptions = {}) {
-  const agent = cursorAgent(options);
-  // Preset tools do not register their resources on the flow. The built handler has
-  // already resolved its own declarations and statically installed capabilities.
-  const resources = { ...agent.declaredResources };
-
-  return defineCapability({
-    name: "cursor-agent",
-    ...(Object.keys(resources).length > 0 ? { resources } : {}),
-    presets: {
-      tools: { tools: [agent] },
-      default: ["tools"],
-    },
-  });
+  return harnessAgentCapability("cursor-agent", cursorAgent(options));
 }

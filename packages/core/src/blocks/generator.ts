@@ -67,6 +67,7 @@ import type {
 } from "../capability/types";
 
 import { resolveActivePresets, flattenCapabilities, getBaseCapability } from "../capability/merge";
+import type { MaybePromise } from "../schema/common";
 import { buildBlock } from "./internal/build-block";
 import {
   describeFlowConfigMismatch,
@@ -77,6 +78,7 @@ import { sanitizeToolName, computeToolAliases, assertUniqueToolNames } from "../
 import { resolveCapabilities, capabilityMatchesAgent } from "./internal/resolve-capabilities";
 import {
   objectFormHasNestedFunction,
+  type ContextObject,
 } from "./context-aggregator";
 import {
   definePromptFile,
@@ -101,6 +103,7 @@ import {
   buildSystemPrefix,
   asUserMessage,
   type PromptFileConfigMeta,
+  type PromptSlot,
 } from "./internal/message-assembly";
 import { buildToolExecutor } from "./internal/tool-executor";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
@@ -256,30 +259,10 @@ function withHistoryQuery(ctx: BlockContext, query: ItemQuery): BlockContext {
   return narrowed;
 }
 
-type MaybePromise<TValue> = TValue | Promise<TValue>;
-
 type ResolvableString<TInput, TCtx = BlockContext> =
   string | ((input: TInput, ctx: TCtx) => MaybePromise<string>);
 
-/** Single prompt entry: a static string, a resolver function, or null/undefined (filtered out). */
-type PromptSlotEntry<TInput, TCtx = BlockContext> =
-  | string
-  | null
-  | undefined
-  | ((input: TInput, ctx: TCtx) => MaybePromise<string | null | undefined>);
-
-/**
- * Prompt slot — accepts a single entry or an array. Array entries are resolved
- * individually (functions called with input+ctx), nulls filtered, then joined
- * with newlines. This lets patterns compose prompts declaratively:
- *
- * ```ts
- * prompt: [instructions, basePrompt]
- * ```
- */
-export type PromptSlot<TInput = unknown, TCtx = BlockContext> =
-  | PromptSlotEntry<TInput, TCtx>
-  | PromptSlotEntry<TInput, TCtx>[];
+export type { PromptSlot } from "./internal/message-assembly";
 export type ResolvableModel<TInput, TCtx = BlockContext> =
   | string
   | string[]
@@ -300,49 +283,7 @@ export type GeneratorSlotReference<TInput = unknown, TCtx = BlockContext> = (
   ctx: TCtx
 ) => unknown | Promise<unknown>;
 
-/**
- * Object-form context: keys become XML tag names. Values may be strings,
- * nested `ContextObject`s (recursive), functions resolved at render time,
- * heterogeneous arrays of those (strings, functions, nested objects mixed),
- * or `null`/`undefined` placeholders that reserve insertion order but emit
- * nothing if no contributor fills them.
- *
- * Authored keys may be `camelCase`, `snake_case`, or `kebab-case` — all
- * normalize to kebab-case before aggregation, so contributions to the same
- * key from different sources collapse into a single tag.
- *
- * @example
- * generator({
- *   prompt: "You are a research assistant.",
- *   context: {
- *     documents: [docA, docB],
- *     userPreferences: () => loadPrefs(),
- *     memory: { shortTerm: items, longTerm: () => loadLongTerm() },
- *     skills: [catalogContext, activeContext],
- *   },
- * })
- */
-export type ContextObject<TInput = unknown, TCtx = BlockContext> = {
-  [tagName: string]:
-    | string
-    | ContextObject<TInput, TCtx>
-    | ContextValueFn<TInput, TCtx>
-    | Array<
-        | string
-        | ContextObject<TInput, TCtx>
-        | ContextValueFn<TInput, TCtx>
-        | null
-        | undefined
-      >
-    | null
-    | undefined;
-};
-
-/** Function value within a `ContextObject` — resolved at render time. */
-export type ContextValueFn<TInput = unknown, TCtx = BlockContext> = (
-  input: TInput,
-  ctx: TCtx
-) => unknown | Promise<unknown>;
+export type { ContextObject } from "./context-aggregator";
 
 export type GeneratorSlotEntry<TInput = unknown, TCtx = BlockContext> =
   | string

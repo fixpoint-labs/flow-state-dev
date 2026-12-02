@@ -9,6 +9,7 @@
  */
 import type { CheckpointStore } from "@flow-state-dev/engine/host";
 import type { SequencerCheckpoint } from "@flow-state-dev/core/types";
+import { parseJsonColumn } from "./pg-store";
 import type { QueryExecutor } from "./types";
 
 export function createPostgresCheckpointStore(executor: QueryExecutor): CheckpointStore {
@@ -43,10 +44,7 @@ export function createPostgresCheckpointStore(executor: QueryExecutor): Checkpoi
       );
       const row = result.rows[0];
       if (row === undefined) return null;
-      const data = row.data;
-      // pg returns JSONB as a parsed object; older drivers / TEXT columns
-      // surface a string. Handle both shapes so the store stays adapter-safe.
-      return typeof data === "string" ? (JSON.parse(data) as SequencerCheckpoint) : (data as SequencerCheckpoint);
+      return parseJsonColumn<SequencerCheckpoint>(row.data);
     },
 
     async delete(requestId: string, blockInstanceId: string): Promise<void> {

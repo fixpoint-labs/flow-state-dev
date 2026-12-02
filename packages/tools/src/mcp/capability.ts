@@ -36,7 +36,7 @@ function applyEnrichment(
     const server = byName.get(meta.mcp.server);
     if (!server) return tool;
     const description = enrichDescription(
-      (tool as any).description ?? "",
+      tool.description ?? "",
       server,
       mode,
     );

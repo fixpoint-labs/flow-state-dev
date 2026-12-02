@@ -4,7 +4,7 @@
  * of `full` narrows nothing, so only the place names `full`.
  */
 import { describe, expect, it } from "vitest";
-import { HARNESS_ACCESS_LEVELS, narrowestAccess } from "../src/harness";
+import { HARNESS_ACCESS_LEVELS, narrowestAccess, ownLevelAccess } from "../src/harness";
 
 describe("narrowestAccess", () => {
   it("feeds nothing when nothing is set, so a harness keeps its own options", () => {
@@ -38,5 +38,24 @@ describe("narrowestAccess", () => {
     expect(narrowestAccess(undefined, "contained")).toBe("contained");
     expect(narrowestAccess(undefined, "contained", "full")).toBe("contained");
     expect(narrowestAccess(undefined, "full", "read-only")).toBe("read-only");
+  });
+});
+
+describe("ownLevelAccess", () => {
+  const ctx = {} as Parameters<NonNullable<ReturnType<typeof ownLevelAccess>["access"]>>[0];
+
+  it("narrows what the runner fed to at most the value's own level, and never widens it", async () => {
+    const { access } = ownLevelAccess(async () => "full" as const, "contained");
+    expect(await access!(ctx)).toBe("contained");
+    const narrower = ownLevelAccess(() => "read-only", "contained");
+    expect(await narrower.access!(ctx)).toBe("read-only");
+    // Nothing fed: the own level stands.
+    expect(await ownLevelAccess(undefined, "read-only").access!(ctx)).toBe("read-only");
+  });
+
+  it("passes the feed through as it came when the value has no level, and sets nothing when neither is set", () => {
+    const fed = async () => "full" as const;
+    expect(ownLevelAccess(fed, undefined)).toEqual({ access: fed });
+    expect(ownLevelAccess(undefined, undefined)).toEqual({});
   });
 });

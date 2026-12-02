@@ -126,8 +126,8 @@ export function filterRelevance<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     name: config.name,
     inputSchema: filterInputSchema,
     outputSchema,
-    execute: (input: z.infer<typeof filterInputSchema>) => {
-      const scored = input.items.map((item: z.infer<typeof scoredItemSchema> | string, index: number) => {
+    execute: (input) => {
+      const scored = input.items.map((item, index) => {
         const normalized = toNormalizedItem(item, index)
         const relevance = computeRelevance(normalized, input.task, criteria)
 
@@ -142,7 +142,7 @@ export function filterRelevance<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
         return {
           mode,
           threshold,
-          items: scored.filter((entry) => entry.passed).map(({ relevance: _relevance, passed: _passed, ...item }: { relevance: { scores: Record<string, number>; composite: number }; passed: boolean; id: string; content: string; scores?: Record<string, number>; composite?: number; metadata?: Record<string, unknown> }) => item),
+          items: scored.filter((entry) => entry.passed).map(({ relevance: _relevance, passed: _passed, ...item }) => item),
           excluded: scored.filter((entry) => !entry.passed).map((entry) => entry.id)
         }
       }
@@ -150,7 +150,7 @@ export function filterRelevance<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
       return {
         mode,
         threshold,
-        items: scored.map(({ passed, relevance, ...item }: { passed: boolean; relevance: { scores: Record<string, number>; composite: number }; id: string; content: string; scores?: Record<string, number>; composite?: number; metadata?: Record<string, unknown> }) => ({
+        items: scored.map(({ passed, relevance, ...item }) => ({
           ...item,
           relevance: {
             ...relevance,

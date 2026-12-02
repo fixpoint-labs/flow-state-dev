@@ -14,7 +14,7 @@
  * (`Record<string, AnyResourceRef>`) refuses.
  */
 
-import type { JsonObject, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
+import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import {
   defineProjectFilesCollection,
   definePrivateProjectFilesCollection,
@@ -29,6 +29,7 @@ import {
   type ProjectResourceState,
   type ProjectVisibility
 } from "./collections";
+import { collectionAt, type MissingCollection } from "../declared-collection";
 import { ProjectRefusedError } from "./project-refusal";
 import { workstreamsAccessor, type WorkstreamEntry } from "./workstream-collections";
 
@@ -57,31 +58,12 @@ export function projectFilesAccessor(visibility: ProjectVisibility): string {
 /** The slice of a block's context the accessors read: the resources it declared. */
 export type ResourcesContext = { readonly resources?: object };
 
-/** The error a missing declaration throws: which collection, and what installs it. */
-export type MissingCollection = (accessor: string) => string;
-
 const spreadProjectResources: MissingCollection = (accessor) =>
   `This block reads projects but does not declare "${accessor}". Spread PROJECT_ENTRY_RESOURCES and ` +
   `PROJECT_FILE_RESOURCES into its \`resources\`.`;
 
 const spreadWorkstreamResources: MissingCollection = (accessor) =>
   `This block reads workstreams but does not declare "${accessor}". Spread WORKSTREAM_RESOURCES into its \`resources\`.`;
-
-/**
- * The collection a block declared under `accessor`, typed by the caller, or a
- * loud error saying what installs it (`missing`). The one place a declared
- * collection is read by name: the registry is keyed by the block's own
- * declarations, so a name chosen at run time is read as `unknown` and typed here.
- */
-export function collectionAt<TState extends JsonObject = JsonObject>(
-  ctx: ResourcesContext,
-  accessor: string,
-  missing: MissingCollection
-): ResourceCollectionRef<TState> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[accessor];
-  if (ref === undefined) throw new Error(missing(accessor));
-  return ref as ResourceCollectionRef<TState>;
-}
 
 /** The project resources at `visibility`, as the calling block declared them. */
 export function projectResourcesAt(

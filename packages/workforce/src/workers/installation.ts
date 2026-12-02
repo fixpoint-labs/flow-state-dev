@@ -85,6 +85,7 @@ import {
 import { parseProjectRef, parseWorkstreamRef } from "../projects/workstream-ref";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
 import { isCopyOf, settingsOfCopy } from "./copy-settings";
+import { collectionAt } from "../declared-collection";
 import { composedInstructions, instructionsOf } from "./worker-instructions";
 import { defineWorkerCollection, parseWorkerResourceState, type WorkerResourceState } from "./worker-row";
 import { grantedAccessOf, markVerifiedWorker, type GrantedAccess } from "./verified-worker";
@@ -904,16 +905,12 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
 
   /** The user's worker collection, as the calling block declared it. */
   const workerCollection = (ctx: WorkerTurnContext, caller: string): ResourceCollectionRef => {
-    const collection = (ctx.resources as Record<string, unknown>)[WORKERS_RESOURCE] as
-      | ResourceCollectionRef
-      | undefined;
-    if (collection === undefined || typeof collection.getOptional !== "function") {
-      throw new Error(
-        `${caller} needs the worker collection: declare \`resources: { ...installation.resources }\` ` +
-          `on the block that calls it.`
-      );
-    }
-    return collection;
+    return collectionAt(
+      ctx,
+      WORKERS_RESOURCE,
+      () => `${caller} needs the worker collection: declare \`resources: { ...installation.resources }\` on the block that calls it.`,
+      "getOptional"
+    );
   };
 
   // FIX-2849.

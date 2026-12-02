@@ -9,6 +9,7 @@ export { deepEqual, looseDeepEqual } from "./deep-equal";
 export { camelToKebab, normalizeTagName } from "./string-case";
 export { mapLimit } from "./concurrency";
 export { toError } from "./to-error";
+export { errorText } from "./error-text";
 export { isWindowsReservedName } from "./windows-reserved-name";
 export { extractBareTopic, getPatternPrefix } from "./pattern-prefix";
 export { isJsonMediaType } from "./json-media-type";

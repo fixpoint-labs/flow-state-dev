@@ -27,14 +27,6 @@ export type SettlementError = { code?: string; message: string };
 export type RecordedOutput = Pick<RequestActionResult, "output" | "outputNotRecorded">;
 
 /**
- * Snapshot an action's return value for its record. See
- * {@link RecordedOutput} for when to call it.
- */
-export function recordOutput(output: unknown): RecordedOutput {
-  return recordableOutput(output);
-}
-
-/**
  * How a request ended, with what its record's `result` is built from.
  *
  * - `completed` / `incomplete` — the action's own return value, recorded when
@@ -98,9 +90,9 @@ export function settledRecordFields(settlement: RequestSettlement): {
  * rides on, or storing a different value. Size is not capped: listings return
  * the output only to a caller that opts in. A `toJSON` result (a `Date`'s ISO string) is the value as stored, and
  * an object key whose value is `undefined` is left out, which reads back the
- * same.
+ * same. See {@link RecordedOutput} for when to call it.
  */
-function recordableOutput(output: unknown): RecordedOutput {
+export function recordOutput(output: unknown): RecordedOutput {
   if (output === undefined) return {};
   let text: string | undefined;
   let lossy = false;

@@ -25,9 +25,8 @@ import {
 } from "@flow-state-dev/store-postgres";
 import {
   createPostgresStores,
-  createPgPoolTx,
-  type PostgresStoreRegistry,
-  type QueryExecutor
+  poolExecutor,
+  type PostgresStoreRegistry
 } from "@flow-state-dev/store-postgres/host";
 import type { Pool, PoolConfig } from "pg";
 import { vercelPgPoolOptions } from "./pg";
@@ -103,19 +102,7 @@ export function vercelPostgresStores(
 
     // Same-pool executor so the schedule index shares connections with the
     // stores rather than opening a second pool.
-    const executor: QueryExecutor = {
-      async query(text: string, values?: unknown[]) {
-        const result = await created.query(text, values);
-        return {
-          rows: result.rows as Record<string, unknown>[],
-          rowCount: result.rowCount ?? 0
-        };
-      },
-      async beginTx() {
-        return createPgPoolTx(created);
-      }
-    };
-    realIndex = createPostgresScheduleIndex(executor);
+    realIndex = createPostgresScheduleIndex(poolExecutor(created));
 
     registry = await createPostgresStores({
       pool: created,

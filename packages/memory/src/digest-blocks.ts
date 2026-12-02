@@ -146,7 +146,7 @@ export function buildDigestContext(input: DigestGuardOutput): string {
     // Split facts into the primary user and everyone/everything else, so the
     // model sees an explicit user-vs-others boundary rather than a flat list of
     // subject-tagged lines it can melt into one persona.
-    const isUser = (subject: string | undefined) => (subject ?? 'user').toLowerCase() === 'user'
+    const isUser = (subject: string) => subject.toLowerCase() === 'user'
     const userFacts = input.facts.filter((f) => isUser(f.subject))
     const otherFacts = input.facts.filter((f) => !isUser(f.subject))
 
@@ -162,7 +162,7 @@ export function buildDigestContext(input: DigestGuardOutput): string {
       // (e.g. "moni", "fixpoint-labs") stays explicitly attributed and can't be
       // read as the user's.
       const otherLines = otherFacts.map(
-        (f) => `- ${f.subject ?? 'user'} (${f.category}, ×${f.reinforcementCount}, conf ${f.confidence.toFixed(2)}): ${f.content}`,
+        (f) => `- ${f.subject} (${f.category}, ×${f.reinforcementCount}, conf ${f.confidence.toFixed(2)}): ${f.content}`,
       )
       factParts.push(`Other people / entities (NOT the user):\n${otherLines.join('\n')}`)
     }
@@ -177,7 +177,7 @@ export function buildDigestContext(input: DigestGuardOutput): string {
     // evidence can't be read as a fact about the primary user.
     const lines = input.episodes.map(
       (e) =>
-        `- (${e.category}, subject=${e.subject ?? 'user'}, sig ${e.significance.toFixed(2)}, turn ${e.occurredAtTurn}) ${e.content}`,
+        `- (${e.category}, subject=${e.subject}, sig ${e.significance.toFixed(2)}, turn ${e.occurredAtTurn}) ${e.content}`,
     )
     parts.push(`Recent significant episodes:\n${lines.join('\n')}`)
   }
@@ -201,20 +201,18 @@ export function digestRegenerateGuard(config: DigestRegenerateConfig) {
   const episodicResource = episodicResourceOf(config)
   const digestResource = digestResourceOf(config)
 
-  const resources: Record<string, any> = {
-    workingMemory: workingMemoryResource,
-    memorySystem: memorySystemResource,
-    digestMemory: digestResource,
-  }
-  if (semanticResource) resources.semanticMemory = semanticResource
-  if (episodicResource) resources.episodicMemory = episodicResource
-
   return handler({
     name: config.name ? `${config.name}/digest/guard` : 'memory/digest/guard',
     inputSchema: digestRegenerateInputSchema,
     outputSchema: digestGuardOutputSchema,
-    resources,
-    execute: async (input, ctx: any): Promise<DigestGuardOutput> => {
+    resources: {
+      workingMemory: workingMemoryResource,
+      memorySystem: memorySystemResource,
+      digestMemory: digestResource,
+      ...(semanticResource ? { semanticMemory: semanticResource } : {}),
+      ...(episodicResource ? { episodicMemory: episodicResource } : {}),
+    },
+    execute: async (input, ctx): Promise<DigestGuardOutput> => {
       const digestRef = ctx.resources.digestMemory
       const semRef = ctx.resources.semanticMemory
       const epRef = ctx.resources.episodicMemory
@@ -225,7 +223,7 @@ export function digestRegenerateGuard(config: DigestRegenerateConfig) {
       }
 
       const previous = digestRef?.state?.digest?.content
-      if (!input?.force && digestRef && !isStale(digestRef, semRef, epRef)) {
+      if (!input?.force && !isStale(digestRef, semRef, epRef)) {
         return { triggered: false, previous, facts: [], episodes: [] }
       }
 
@@ -239,7 +237,7 @@ export function digestRegenerateGuard(config: DigestRegenerateConfig) {
 
       const episodes = epRef
         ? rankEpisodesForDigest(recentEpisodes(epRef), config.digest.topN.episodes).map((e) => ({
-            subject: e.subject ?? 'user',
+            subject: e.subject,
             content: e.content,
             category: e.category,
             significance: e.significance,
@@ -325,24 +323,22 @@ export function digestRegeneratePersist(config: DigestRegenerateConfig) {
   const episodicResource = episodicResourceOf(config)
   const digestResource = digestResourceOf(config)
 
-  const resources: Record<string, any> = {
-    workingMemory: workingMemoryResource,
-    digestMemory: digestResource,
-  }
-  if (semanticResource) resources.semanticMemory = semanticResource
-  if (episodicResource) resources.episodicMemory = episodicResource
-
   return handler({
     name: config.name ? `${config.name}/digest/persist` : 'memory/digest/persist',
     inputSchema: digestOutputSchema,
     outputSchema: z.any(),
-    resources,
-    execute: async (content, ctx: any) => {
+    resources: {
+      workingMemory: workingMemoryResource,
+      digestMemory: digestResource,
+      ...(semanticResource ? { semanticMemory: semanticResource } : {}),
+      ...(episodicResource ? { episodicMemory: episodicResource } : {}),
+    },
+    execute: async (content, ctx) => {
       const digestRef = ctx.resources.digestMemory
       const semRef = ctx.resources.semanticMemory
       const epRef = ctx.resources.episodicMemory
       const wmRef = ctx.resources.workingMemory
-      if (!digestRef || content.trim().length === 0) {
+      if (content.trim().length === 0) {
         return { persisted: false }
       }
 

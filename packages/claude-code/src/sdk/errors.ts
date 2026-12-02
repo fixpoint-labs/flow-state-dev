@@ -4,6 +4,7 @@
  * string-matching messages, mirroring the CLI path's error-class style.
  */
 import type { ClassifiedHarnessError, HarnessFailureKind } from "@flow-state-dev/core/harness";
+import { harnessStopCause } from "@flow-state-dev/core/harness";
 
 /**
  * The optional `@anthropic-ai/claude-agent-sdk` peer dependency is not
@@ -67,16 +68,10 @@ export class ClaudeCodeAgentAbortedError extends Error {
       sessionId === null
         ? "The Claude Code run was aborted before it named a session."
         : `The Claude Code run was aborted. Session ${sessionId} can be resumed.`,
-      { cause: stopCause(reason) },
+      { cause: harnessStopCause(reason) },
     );
     this.name = "ClaudeCodeAgentAbortedError";
   }
-}
-
-/** An `AbortError` carrying a stop's reason as its message: the root of every stop's `cause` chain. */
-function stopCause(reason: unknown): DOMException {
-  const said = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "";
-  return new DOMException(said === "" ? "This operation was aborted." : said, "AbortError");
 }
 
 /**
