@@ -437,7 +437,7 @@ describe("editing and moving a task", () => {
     const filed = await file(host, id, { assignee: "ops.triager", goal: "g", input: { ticket: "ENG-9" }, held: true });
     const stored = (await host.row("jane", partition, filed.taskId!))!;
     const { [FILLED_FOR]: _stamp, ...metadata } = stored.metadata ?? {};
-    await host.writeRow("jane", partition, { ...stored, metadata, input: { ticketId: "ENG-9", requestedBy: "u_admin" } });
+    await host.writeRow("jane", partition, { ...stored, metadata, input: { ticket: "ENG-9", requestedBy: "u_admin" } });
     expect(await update(host, id, { id: filed.taskId, input: { ticket: "ENG-9", severity: "high" } })).toMatchObject({ ok: true });
     const after = await host.row("jane", partition, filed.taskId!);
     expect(after?.input).toEqual({ ticket: "ENG-9", severity: "high", requestedBy: "u_jane", audit: { by: "filing" } });

@@ -25,6 +25,8 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 <a name="d1"></a>
 ## D1 · A task stored before its flow's shape changed still runs, through the flow's `stored` read; only a row that neither fits nor maps fails its next claim by name
 
+> **Superseded (FIX-3071).** BP-034 replaced BP-030: an old record is refused by name, never dual-read. A flow that changes its declared shape fails its old rows at their next claim, naming the field, and the block never runs. There is no `stored` option. The text below is kept as history.
+
 | | |
 |---|---|
 | **Instead of** | The issue's "no backwards compatibility": every row in an old shape is refused at its next claim, and in-flight tasks are drained first |
