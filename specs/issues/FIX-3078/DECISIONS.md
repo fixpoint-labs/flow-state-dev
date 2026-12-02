@@ -107,7 +107,9 @@ Teammates Alpha its live feeds, or workarounds that get thrown away.
   the checked session is dropped without a read, and a list longer than the page is cut to it.
   The page is a fixed cap the implementer sets; the mint's 100 topics, `PUSH_MINT_MAX_TOPICS`,
   is the precedent. When open runs exceed a page, the answer returns a continuation cursor. The
-  client follows it on its next reads until the run set is complete. That includes the open: a
+  client follows it at once, with back-to-back reads of one page each, until the run set is
+  complete. It doesn't wait for a notice or a timer tick, so a quiet session fills `runs` too.
+  That includes the open: a
   read with no floor returns page 1 and a cursor, never every run at once.
   - **A cursor is a position, not an authorisation.** Replaying one costs at most a page per
     request, which rate limits treat like any read.
