@@ -283,7 +283,7 @@ export type GeneratorSlotReference<TInput = unknown, TCtx = BlockContext> = (
   ctx: TCtx
 ) => unknown | Promise<unknown>;
 
-export type { ContextObject, ContextValueFn } from "./context-aggregator";
+export type { ContextObject } from "./context-aggregator";
 
 export type GeneratorSlotEntry<TInput = unknown, TCtx = BlockContext> =
   | string

@@ -273,7 +273,7 @@ function indexOrgFor(
   userId: string,
   key: string
 ): string | null {
-  if (state.orgId === undefined) return executionOrgId;
+  if (state.orgId === undefined || state.orgId === null) return executionOrgId;
   if (state.orgId === executionOrgId) return executionOrgId;
   // eslint-disable-next-line no-console
   console.warn(
