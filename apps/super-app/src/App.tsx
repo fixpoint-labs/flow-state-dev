@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { DevToolPanel, readSessionAddress, readUserId } from "@flow-state-dev/devtool/react";
+import { DevToolPanel, keptCredential, readSessionAddress, readUserId, takeLinkedCredential } from "@flow-state-dev/devtool/react";
 
 import { parseInjectedConfig, type InjectedConfig } from "./injected-config.mjs";
-import { keptCredential, takeLinkedCredential } from "./operator-credential.mjs";
 
 /** One app the proxy hosts, as `/devtool/apps.json` lists it. */
 interface HostedApp {
@@ -23,7 +22,12 @@ const OPENED_WITH = {
   app: new URLSearchParams(window.location.search).get("app"),
   session: readSessionAddress(),
 };
-takeLinkedCredential(OPENED_WITH.app);
+
+/** Where this tab keeps the operator credential handed over for one app: one key per app, so it never reaches another. */
+const credentialKey = (id: string) => `fsd.super.operatorCredential.${id}`;
+// At load, before anything renders: the DevTool button hands an app's credential over after the `#`, and it
+// belongs to the `?app=` the page was opened with. Without one, the `#` is left alone and nothing is kept.
+if (OPENED_WITH.app !== null) takeLinkedCredential(credentialKey(OPENED_WITH.app));
 
 /**
  * The hosted apps, kept current: `apps` is `undefined` until the first answer,
@@ -139,7 +143,7 @@ export function App() {
             // With none declared, the user the panel's own editor last chose.
             userId={connection.userId ?? readUserId()}
             // An app behind an operator credential declares none in its pages: the one this tab keeps for it.
-            bearerToken={connection.bearerToken ?? keptCredential(app.id)}
+            bearerToken={connection.bearerToken ?? keptCredential(credentialKey(app.id))}
             userIdControl={app.userId === undefined ? "internal" : "host"}
             autoRecoverInterrupted
             {...(OPENED_WITH.session !== undefined && app.id === OPENED_WITH.app ? { openSessionId: OPENED_WITH.session } : {})}

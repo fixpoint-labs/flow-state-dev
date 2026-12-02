@@ -13,6 +13,8 @@ import {
   writeLastAction,
   readDebugMode,
   traceHref,
+  takeLinkedCredential,
+  keptCredential,
 } from "../src/react/config";
 
 type WindowWithConfig = Window & {
@@ -164,6 +166,17 @@ describe("config — localStorage helpers", () => {
     it("falls back to the page global when the tab holds no credential", () => {
       setInjected({ bearerToken: "from-the-page" });
       expect(readBearerToken()).toBe("from-the-page");
+    });
+
+    // A page fronting several apps (the super app's DevTool) keeps one copy per app, so a credential handed
+    // over for one app is never sent to another.
+    it("keeps a credential under the key a page names, and nowhere else", () => {
+      history.replaceState(null, "", "/devtool/?app=lab#fsd-token=minted");
+      expect(takeLinkedCredential("per-app.lab")).toBe("minted");
+      expect(location.hash).toBe("");
+      expect(keptCredential("per-app.lab")).toBe("minted");
+      expect(keptCredential("per-app.other")).toBeUndefined();
+      expect(readBearerToken()).toBeUndefined();
     });
 
     it("hands the credential to the DevTool by the link's fragment, never its query", () => {

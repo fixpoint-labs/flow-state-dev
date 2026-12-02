@@ -28,7 +28,6 @@
  */
 import { StringDecoder } from "node:string_decoder";
 import { Transform } from "node:stream";
-import { CREDENTIAL_FRAGMENT, TAB_CREDENTIAL_KEY } from "./src/operator-credential.mjs";
 
 /** Where the DevTool page lives on the proxy. */
 export const DEVTOOL_PATH = "/devtool/";
@@ -44,6 +43,14 @@ const POLL_MS = 3000;
 
 const CLOSE_BODY = /<\/body>/i;
 
+/**
+ * Where an app's pages keep the operator credential for their tab (`TAB_CREDENTIAL_KEY` in
+ * `@flow-state-dev/devtool/react`), and the `#` key a link hands it over in
+ * (`OPERATOR_CREDENTIAL_FRAGMENT` in `@flow-state-dev/core/types`). Plain Node can't load either
+ * package's source, so they are written out here; `button.test.mjs` pins both to it.
+ */
+export const TAB_CREDENTIAL_KEY = "fsd.devtool.operatorCredential";
+export const CREDENTIAL_FRAGMENT = "fsd-token";
 
 /**
  * The `<script>` that adds the button for one app, and the changed pill when it can be restarted.

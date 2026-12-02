@@ -6,7 +6,8 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bodyCloseInjector, buttonScript, insertBeforeBodyClose } from "./button.mjs";
+import { readFileSync } from "node:fs";
+import { bodyCloseInjector, buttonScript, CREDENTIAL_FRAGMENT, insertBeforeBodyClose, TAB_CREDENTIAL_KEY } from "./button.mjs";
 
 const MARK = "<!--button-->";
 
@@ -216,7 +217,7 @@ describe("buttonScript", () => {
     const link = root.children.find((c) => c.id === "fsd-super-devtool");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=teammates", "no credential, nothing after the #");
-    kept.set("fsd.devtool.operatorCredential", "min+ted");
+    kept.set(TAB_CREDENTIAL_KEY, "min+ted");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=teammates#fsd-token=min%2Bted");
   });
@@ -237,6 +238,13 @@ describe("buttonScript", () => {
     const link = root.children.find((c) => c.id === "fsd-super-devtool");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=x");
+  });
+
+  // A rename on the app pages' side would otherwise show up only as a 401 in the browser.
+  it("reads and hands over under the names the app's own pages use", () => {
+    const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+    assert.match(source("packages/devtool/src/react/config.ts"), new RegExp(`TAB_CREDENTIAL_KEY = ["']${TAB_CREDENTIAL_KEY.replace(/\./g, "\\.")}["']`));
+    assert.match(source("packages/core/src/types/auth.ts"), new RegExp(`OPERATOR_CREDENTIAL_FRAGMENT = ["']${CREDENTIAL_FRAGMENT}["']`));
   });
 
   it("can't be broken out of by an app title", () => {
