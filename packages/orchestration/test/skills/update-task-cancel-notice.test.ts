@@ -14,8 +14,8 @@ import type { GeneratorTool } from "@flow-state-dev/core";
 import {
   createTaskToolsCapability,
   taskToolActions,
-  taskToolSuffix,
 } from "../../src/skills/task-tools-capability";
+import { taskToolSuffix } from "../../src/skills/task-tool-suffix";
 import type { TaskCollectionRef } from "../../src/tasks";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createFakeResourceCollection } from "../helpers";

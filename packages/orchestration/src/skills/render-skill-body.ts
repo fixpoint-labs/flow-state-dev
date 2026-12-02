@@ -38,7 +38,7 @@ import path from "node:path";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { skillManifestKey, type SkillsCollectionState } from "./collection";
 import { substitute } from "./skill-md";
-import { stripFrontmatter } from "./internal/strip-frontmatter";
+import { splitFrontmatter } from "../shared/frontmatter";
 
 // FIX-1451.
 /**
@@ -93,7 +93,7 @@ export async function renderActiveSkillBody(
   if (state.disableModelInvocation) return null;
   if ((state.contextMode ?? "inline") !== "inline") return null;
   const raw = (await manifest.readContent()) ?? "";
-  const body = stripFrontmatter(raw);
+  const body = splitFrontmatter(raw).body;
   const substituted = substitute(body, {
     arguments: input,
     skillDir: path.posix.join("/workspace", mountPath, name),

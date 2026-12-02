@@ -7,15 +7,12 @@ import { generator } from "@flow-state-dev/core";
 import type {
   ItemVisibility,
   GeneratorSlot,
+  InstructionsSlot,
   ToolsSlot,
   UsesSlot,
 } from "@flow-state-dev/core";
 import { z, type ZodTypeAny } from "zod";
 import type { RoundRobinFinalShape } from "../schemas";
-
-export type SynthesizerInstructions =
-  | string
-  | ((input: any, ctx: any) => string | Promise<string>);
 
 export interface CreateSynthesizeOptions {
   name: string;
@@ -23,7 +20,7 @@ export interface CreateSynthesizeOptions {
   context?: GeneratorSlot<any, any>;
   uses?: UsesSlot;
   tools?: ToolsSlot;
-  instructions?: SynthesizerInstructions;
+  instructions?: InstructionsSlot<any>;
   model?: string;
   itemVisibility?: ItemVisibility;
 }

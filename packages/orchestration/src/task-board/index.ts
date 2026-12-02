@@ -171,9 +171,7 @@ import { recordBoardResolver } from "./board-resolver";
 // Re-exports
 // ---------------------------------------------------------------------------
 
-export {
-  taskWorkerInputSchema,
-} from "./schemas";
+export { taskWorkerInputSchema } from "../tasks/workers/types";
 export type { TaskBoardClaimOrderInput } from "./shared";
 export {
   createRecordSuccess,

@@ -60,7 +60,7 @@ import { createCaptureAndPlan } from "./blocks/capture-and-plan";
 import { resolveGoalSynthesisStep } from "../shared/planning-entry";
 import { pickTaskCapOverrides } from "../shared/task-caps";
 import { createEvaluateProgress } from "./blocks/evaluate-progress";
-import { createSynthesize, normalizeOutputStatus } from "./blocks/synthesize";
+import { createSynthesize, normalizeOutputStatus, planOutputSchema } from "./blocks/synthesize";
 
 // ---------------------------------------------------------------------------
 // Re-exports (schemas + block factories)
@@ -357,7 +357,7 @@ function createDefaultExecutor(config: PlanAndExecuteConfig<any>) {
     ...(config.search !== undefined ? { search: config.search } : {}),
     ...(config.resources !== undefined ? { resources: config.resources } : {}),
     prompt: [config.instructions, basePrompt, config.executionInstructions],
-    user: (input: { goal: string; context?: string; dependencyResults?: Record<string, unknown> }) => {
+    user: (input) => {
       const parts = [`Task: ${input.goal}`];
       // FIX-827: per-task support text (the request slice this task needs).
       if (typeof input.context === "string" && input.context.length > 0) {
@@ -573,21 +573,7 @@ function createDefaultSynthesizer(config: {
     ...(config.history !== undefined ? { history: config.history } : {}),
     ...(config.tools !== undefined ? { tools: config.tools } : {}),
     ...(config.uses ? { uses: config.uses as any } : {}),
-    inputSchema: z.object({
-      goal: z.string(),
-      status: z.string().optional(),
-      tasks: z.array(
-        z.object({
-          id: z.string(),
-          goal: z.string(),
-          status: z.string(),
-          result: z.unknown().optional(),
-          error: z.string().optional(),
-        }),
-      ),
-      completedSteps: z.number(),
-      totalSteps: z.number(),
-    }),
+    inputSchema: planOutputSchema,
     outputSchema: z.string(),
     prompt: [config.instructions, basePrompt, config.synthesizeInstructions],
     user: buildSynthesizerUserPrompt,

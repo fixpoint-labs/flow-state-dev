@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildRunSkillDescription,
   createRunSkillTool,
-  listEnabledSkills,
 } from "../../src/skills/run-skill-tool";
+import { listEnabledSkills } from "../../src/skills/internal/list-enabled-skills";
 import { createMockSkillsCollection } from "./mocks";
 
 import { runForTest } from "@flow-state-dev/testing";
