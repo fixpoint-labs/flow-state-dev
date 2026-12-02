@@ -5,7 +5,7 @@
  * red until a run writes "ok" into `state.txt`.
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
-import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, describe, expect, it } from "vitest";
 import { heard } from "./heard";
 import { execFileSync } from "node:child_process";
@@ -98,7 +98,7 @@ function stubHarness(script: Step[], seen: SeenStep[], afterStep?: (cwd: string)
     }) as unknown as HarnessBlock;
 }
 
-function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: boolean; durable?: boolean; userDeadlineMs?: number; checks?: string[]; timeoutMs?: number; slowBase?: { delayMs: number; doneTimeoutMs: number }; afterStep?: (cwd: string) => void; onDone?: (run: CompletionRunContext) => void }) {
+function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: boolean; failSave?: boolean; failMergeOnce?: boolean; durable?: boolean; userDeadlineMs?: number; checks?: string[]; timeoutMs?: number; slowBase?: { delayMs: number; doneTimeoutMs: number }; afterStep?: (cwd: string) => void; onDone?: (run: CompletionRunContext) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-review-"));
   dirs.push(dir);
   const sourceRepo = join(dir, "repo");
@@ -145,6 +145,32 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
     },
   };
 
+  /** The checkout host, with a save that always fails (`failSave`) or a local merge that fails once (`failMergeOnce`). */
+  const workspaceOf = (base: WorkspaceHost): WorkspaceHost => {
+    let merges = 0;
+    return {
+      ...base,
+      ...(options.failSave === true
+        ? {
+            // A place with kept files, so completing saves them, and the save fails.
+            provision: async (attempt, request) => ({ ...(await base.provision(attempt, request)), filesDir: join(dir, "files") }),
+            save: async () => {
+              throw new Error("the disk is full");
+            },
+          }
+        : {}),
+      ...(options.failMergeOnce === true
+        ? {
+            landWays: async () => ["merge" as const],
+            land: async (target, request) => {
+              merges += 1;
+              if (merges === 1) throw new Error("the merge conflicts");
+              return base.land!(target, request);
+            },
+          }
+        : {}),
+    };
+  };
   const ledger = defineTaskCollection({ id: BOARD_ID, scope: "org" as const, stateSchema: harnessTaskInputSchema });
   const seen: SeenStep[] = [];
   const manager = harnessManager({
@@ -156,7 +182,8 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
       timeoutMs: options.timeoutMs ?? 20_000,
       ...(options.screenshots === true ? { screenshots: { commands: [{ command: "node shoot.mjs", paths: ["state.txt"] }], timeoutMs: 20_000 } } : {}),
     }),
-    workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
+    workspace: workspaceOf(localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 })),
+    ...(options.failMergeOnce === true ? { landAttempts: 1 } : {}),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
     harness: stubHarness(options.script, seen, (cwd) => options.afterStep?.(cwd)),
@@ -406,6 +433,59 @@ describe("a run is done only when its checks pass", () => {
         await h.act("cancel");
         await h.until((t) => t.status === "cancelled", "the cancel");
         await gone(h, refs);
+      } finally {
+        await h.dispose();
+      }
+    }, 90_000);
+
+    it("keeps them when the review is asked again after a failed landing", async () => {
+      // The one way out of an answer that still waits: the same card, asked again with the error.
+      const h = host({ script: ["fixes"], reviewChanges: true, screenshots: true, failMergeOnce: true });
+      try {
+        await h.start();
+        const first = await h.until(h.waiting, "the review");
+        const refs = await keptRefs(h, first);
+        expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
+        const again = await h.until((t) => h.waiting(t) && h.review(t)!.id !== h.review(first)!.id, "the review asked again");
+        expect(reviewDetail((await h.suspension(h.review(again)!))?.data)?.landFailed).toMatchObject({ land: "merge" });
+        expect(await keptRefs(h, again)).toEqual(refs);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(await Promise.all(refs.map(h.blob))).toEqual(["PNG:none", "PNG:ok"]);
+        // ...and the answer that ends it deletes them.
+        expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
+        await h.until((t) => t.status === "completed", "the merge after the retry");
+        await gone(h, refs);
+      } finally {
+        await h.dispose();
+      }
+    }, 90_000);
+
+    it("deletes them when the review's deadline passes", async () => {
+      const h = host({ script: ["fixes"], reviewChanges: true, screenshots: true, userDeadlineMs: 3_000 });
+      try {
+        await h.start();
+        const refs = await keptRefs(h, await h.until(h.waiting, "the review"));
+        expect(refs).toHaveLength(2);
+        const done = await h.until((t) => t.status === "completed", "the deadline", 30_000);
+        expect(done.output).toMatchObject({ review: "deadline" });
+        await gone(h, refs);
+      } finally {
+        await h.dispose();
+      }
+    }, 90_000);
+
+    it("deletes them when a done run fails before its review could be asked", async () => {
+      // The capture kept them, then the run's kept files could not be saved: the try fails,
+      // before anything recorded the images for a review, and no review will ever show them.
+      const h = host({ script: ["fixes"], reviewChanges: true, screenshots: true, failSave: true });
+      try {
+        await h.start();
+        const failed = await h.until((t) => (t.feedback ?? "").includes("could not be saved"), "the try to fail on its save");
+        expect(h.review(failed)).toBeUndefined();
+        expect(filesUnder(h.checkouts, ".shot").length).toBeGreaterThan(0);
+        const deadline = Date.now() + 10_000;
+        while (filesUnder(h.store, ".bin").length > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(filesUnder(h.store, ".bin")).toEqual([]);
       } finally {
         await h.dispose();
       }

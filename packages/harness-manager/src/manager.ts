@@ -3563,53 +3563,60 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
         }
         const verdict = readVerdict(doneAnswer);
-        // **The checks it ran go on the run record, whatever the verdict**, so
-        // a failed attempt's row says which command was red and how.
-        if (verdict.checks !== undefined) {
-          await fenced(writeRunRecord(ctx, identity, { checks: verdict.checks }), "the checks were recorded");
-        }
-        notDoneReason = verdict.done ? undefined : verdict.reason;
-        if (verdict.done) {
-          // **Not completed on files it could not save.** Completing is the
-          // last save point a run has, so a failed save here would settle the
-          // row with the run's work only on this machine. Failing the attempt
-          // makes the retry the next save point (`lastSave` names why).
-          if (!saved) {
-            throw new HarnessAttemptFailed(
-              `the ${state.phase} phase is done, but the run's kept files could not be saved, ` +
-                `so it is not completed on work that exists only in its workspace`,
-            );
+        // FIX-3074: a done verdict's screenshots are kept already, but on no state until `keep` writes them:
+        // a throw before that (a failed save, work held nowhere) deletes them, as no review will ever show them.
+        try {
+          // **The checks it ran go on the run record, whatever the verdict**, so
+          // a failed attempt's row says which command was red and how.
+          if (verdict.checks !== undefined) {
+            await fenced(writeRunRecord(ctx, identity, { checks: verdict.checks }), "the checks were recorded");
           }
-          // **Nor on work held nowhere** (BR-8): the retry holds it.
-          if (!held) {
-            throw new HarnessAttemptFailed(
-              `the ${state.phase} phase is done, but the run's work could not be held, ` +
-                `so it is not completed on work that exists only on this machine`,
-            );
-          }
-          // Arm 1 returned on every run that asked, so reaching here with a
-          // succeeded verdict means the marker was empty. The row is completed
-          // by `settle`, once the judge (when this
-          // run gets one) has read it: only a board read from the claim, and
-          // only a task with a goal to read the answer against.
-          const commits = await commitsOf();
-          const judged = judge !== undefined && state.claim !== null && (state.goal ?? "").trim() !== "";
-          // The judge reads what the commits changed, read once and kept for the review too.
-          const diff =
-            judged && state.filesOnly !== true && commits.verified
-              ? await readRunDiff(state.workspacePath, state.baseRef, await settleCut())
+          notDoneReason = verdict.done ? undefined : verdict.reason;
+          if (verdict.done) {
+            // **Not completed on files it could not save.** Completing is the
+            // last save point a run has, so a failed save here would settle the
+            // row with the run's work only on this machine. Failing the attempt
+            // makes the retry the next save point (`lastSave` names why).
+            if (!saved) {
+              throw new HarnessAttemptFailed(
+                `the ${state.phase} phase is done, but the run's kept files could not be saved, ` +
+                  `so it is not completed on work that exists only in its workspace`,
+              );
+            }
+            // **Nor on work held nowhere** (BR-8): the retry holds it.
+            if (!held) {
+              throw new HarnessAttemptFailed(
+                `the ${state.phase} phase is done, but the run's work could not be held, ` +
+                  `so it is not completed on work that exists only on this machine`,
+              );
+            }
+            // Arm 1 returned on every run that asked, so reaching here with a
+            // succeeded verdict means the marker was empty. The row is completed
+            // by `settle`, once the judge (when this
+            // run gets one) has read it: only a board read from the claim, and
+            // only a task with a goal to read the answer against.
+            const commits = await commitsOf();
+            const judged = judge !== undefined && state.claim !== null && (state.goal ?? "").trim() !== "";
+            // The judge reads what the commits changed, read once and kept for the review too.
+            const diff =
+              judged && state.filesOnly !== true && commits.verified
+                ? await readRunDiff(state.workspacePath, state.baseRef, await settleCut())
+                : null;
+            const judgeInput = judged
+              ? {
+                  goal: state.goal!,
+                  answer: handle.finalMessage === null ? null : keepReport(handle.finalMessage, MAX_ANSWER_CHARS),
+                  commits: { count: commits.count, subjects: commits.subjects },
+                  diff: diff?.verified === true ? diff : null,
+                }
               : null;
-          const judgeInput = judged
-            ? {
-                goal: state.goal!,
-                answer: handle.finalMessage === null ? null : keepReport(handle.finalMessage, MAX_ANSWER_CHARS),
-                commits: { count: commits.count, subjects: commits.subjects },
-                diff: diff?.verified === true ? diff : null,
-              }
-            : null;
-          // The judge step runs next on exactly this input: the task says so while it reads.
-          if (judgeInput !== null) await notePhase(ctx, "Judge reviewing…");
-          return keep("complete", commits, judgeInput, verdict.checks ?? null, diff, verdict.screenshots ?? null);
+            // The judge step runs next on exactly this input: the task says so while it reads.
+            if (judgeInput !== null) await notePhase(ctx, "Judge reviewing…");
+            return keep("complete", commits, judgeInput, verdict.checks ?? null, diff, verdict.screenshots ?? null);
+          }
+        } catch (error) {
+          await discardScreenshots(ctx, verdict.screenshots);
+          throw error;
         }
       }
 
@@ -4277,426 +4284,415 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.object({ verdict: harnessJudgeVerdictSchema.nullable() }).nullable(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
+    // FIX-3074: a round's kept screenshots live only while its review waits. Every other way out of
+    // this step (an answer, an end, a review not asked, a failure) deletes them; a wait keeps them.
+    onCompleted: (_output, ctx) => discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots),
+    onErrored: (error, ctx) => (error instanceof SuspensionError ? undefined : discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots)),
     execute: async (input, ctx) => {
-      // FIX-3074: a round's kept screenshots live only while its review waits. Every other way out of
-      // this step (an answer, an end, a review not asked, a failed try) deletes them; a wait keeps them.
-      const kept = managerState(ctx.sequencer?.state).decided?.screenshots ?? null;
-      let waits = false;
-      try {
-        return await review();
-      } catch (error) {
-        waits = error instanceof SuspensionError;
-        throw error;
-      } finally {
-        if (!waits) await discardScreenshots(ctx, kept);
+      const state = managerState(ctx.sequencer?.state);
+      const decision = state.decided;
+      if (!reviewChanges || decision?.settle !== "complete") return input;
+      // FIX-2884.
+      // A turn that answered a person after the pull request merged or closed has nothing to review;
+      // the settle reads the pull request again and ends the task.
+      if (state.wakeNews !== null) return input;
+      const read = input?.verdict ?? null;
+      // The judge's not-done fails the try and its ask holds a question, at the settle, as without review.
+      if (read !== null && read.verdict !== "done" && read.confidence >= judge!.floor) return input;
+      const changes = decision.changes;
+      if (changes?.verified === true && changes.count === 0) return input;
+      // Its work already landed (with no review when it went onto an open pull
+      // request unasked): a step run again neither lands it nor says so twice.
+      if (decision.landed != null) return input;
+      // Written only as the step ends, with the landing handed to the run (or
+      // none), so a resume that runs this step again reads the state it started on.
+      const reviewed = async (
+        outcome: "accepted" | "deadline" | "revise" | "cancelled" | null,
+        landed: Landed | z.infer<typeof landedSchema> | null = null,
+        landing: ManagerState["landing"] = null,
+        closed = false,
+      ) => {
+        return ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed, closed }, landing });
+      };
+
+      // The ways this host can land this run, as the host says (`landWays`): none where landing
+      // can't work, and then the review offers the plain accept. Asked once, so a replay offers the same.
+      const probe = async (): Promise<LandHow[]> =>
+        host.land === undefined || host.landWays === undefined || decision.output.branch === null || state.branch == null
+          ? []
+          : await host.landWays({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef }).catch(() => []);
+      const ways: LandHow[] = ctx.runOnce === undefined ? await probe() : await ctx.runOnce(`review:lands:${state.steerSteps ?? 0}`, probe);
+      // **A branch with a pull request open from it lands there, unasked** (FIX-2781): its
+      // commits are pushed to that pull request, which is where a person reviews them, and
+      // neither a second pull request nor a local merge is offered. Only a pull request a
+      // person's accept on this task landed on (`landedPullRequests` on its record): one seen
+      // on the branch or opened by the coding session may be someone else's, and is never
+      // pushed to unasked; the person is asked, and an accept still reuses it. Asked once, as the ways are.
+      type Probed = { open: ExistingPullRequest | null; unread: string | null; notOurs: ExistingPullRequest | null };
+      const probeOpen = async (): Promise<Probed> => {
+        if (host.existingPullRequest === undefined || !ways.includes("pull-request")) return { open: null, unread: null, notOurs: null };
+        try {
+          const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit };
+          const open = await host.existingPullRequest(target);
+          if (open === null) return { open: null, unread: null, notOurs: null };
+          const link = pullRequestRefFromUrl(open.url);
+          const landed = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
+          const ours = link !== null && landed.includes(pullRequestKey(link));
+          return ours ? { open, unread: null, notOurs: null } : { open: null, unread: null, notOurs: open };
+        } catch (error) {
+          return { open: null, unread: error instanceof Error ? error.message : String(error), notOurs: null };
+        }
+      };
+      const probed =
+        ctx.runOnce === undefined ? await probeOpen() : await ctx.runOnce(`review:open-pull-request:${state.steerSteps ?? 0}`, probeOpen);
+      // Not knowing is not "none": the feed says so, and the person is asked as without one.
+      if (probed.unread !== null) {
+        ctx.emit.status(`Couldn't tell whether a pull request is already open from ${state.branch}: ${probed.unread}`, { transient: false });
       }
-
-      async function review() {
-        const state = managerState(ctx.sequencer?.state);
-        const decision = state.decided;
-        if (!reviewChanges || decision?.settle !== "complete") return input;
-        // FIX-2884.
-        // A turn that answered a person after the pull request merged or closed has nothing to review;
-        // the settle reads the pull request again and ends the task.
-        if (state.wakeNews !== null) return input;
-        const read = input?.verdict ?? null;
-        // The judge's not-done fails the try and its ask holds a question, at the settle, as without review.
-        if (read !== null && read.verdict !== "done" && read.confidence >= judge!.floor) return input;
-        const changes = decision.changes;
-        if (changes?.verified === true && changes.count === 0) return input;
-        // Its work already landed (with no review when it went onto an open pull
-        // request unasked): a step run again neither lands it nor says so twice.
-        if (decision.landed != null) return input;
-        // Written only as the step ends, with the landing handed to the run (or
-        // none), so a resume that runs this step again reads the state it started on.
-        const reviewed = async (
-          outcome: "accepted" | "deadline" | "revise" | "cancelled" | null,
-          landed: Landed | z.infer<typeof landedSchema> | null = null,
-          landing: ManagerState["landing"] = null,
-          closed = false,
-        ) => {
-          return ctx.sequencer!.patchState({ decided: { ...decision, reviewed: outcome, landed, closed }, landing });
-        };
-
-        // The ways this host can land this run, as the host says (`landWays`): none where landing
-        // can't work, and then the review offers the plain accept. Asked once, so a replay offers the same.
-        const probe = async (): Promise<LandHow[]> =>
-          host.land === undefined || host.landWays === undefined || decision.output.branch === null || state.branch == null
-            ? []
-            : await host.landWays({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef }).catch(() => []);
-        const ways: LandHow[] = ctx.runOnce === undefined ? await probe() : await ctx.runOnce(`review:lands:${state.steerSteps ?? 0}`, probe);
-        // **A branch with a pull request open from it lands there, unasked** (FIX-2781): its
-        // commits are pushed to that pull request, which is where a person reviews them, and
-        // neither a second pull request nor a local merge is offered. Only a pull request a
-        // person's accept on this task landed on (`landedPullRequests` on its record): one seen
-        // on the branch or opened by the coding session may be someone else's, and is never
-        // pushed to unasked; the person is asked, and an accept still reuses it. Asked once, as the ways are.
-        type Probed = { open: ExistingPullRequest | null; unread: string | null; notOurs: ExistingPullRequest | null };
-        const probeOpen = async (): Promise<Probed> => {
-          if (host.existingPullRequest === undefined || !ways.includes("pull-request")) return { open: null, unread: null, notOurs: null };
-          try {
-            const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit };
-            const open = await host.existingPullRequest(target);
-            if (open === null) return { open: null, unread: null, notOurs: null };
-            const link = pullRequestRefFromUrl(open.url);
-            const landed = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
-            const ours = link !== null && landed.includes(pullRequestKey(link));
-            return ours ? { open, unread: null, notOurs: null } : { open: null, unread: null, notOurs: open };
-          } catch (error) {
-            return { open: null, unread: error instanceof Error ? error.message : String(error), notOurs: null };
-          }
-        };
-        const probed =
-          ctx.runOnce === undefined ? await probeOpen() : await ctx.runOnce(`review:open-pull-request:${state.steerSteps ?? 0}`, probeOpen);
-        // Not knowing is not "none": the feed says so, and the person is asked as without one.
-        if (probed.unread !== null) {
-          ctx.emit.status(`Couldn't tell whether a pull request is already open from ${state.branch}: ${probed.unread}`, { transient: false });
-        }
-        // One the run opened from a branch it switched to is never pushed to, whoever opened it: the prompt says so.
-        if (probed.notOurs !== null && probed.notOurs.unreachable !== true) {
-          ctx.emit.status(
-            `Pull request #${probed.notOurs.number} is open from ${probed.notOurs.branch}, but this task didn't open it, so nothing was pushed to it unasked.`,
-            { transient: false },
-          );
-        }
-        let onPullRequest = probed.open;
-        // The pull request the review names for a user's `pull-request` accept (FIX-2920): it goes only
-        // there, so it never opens a second one the card didn't offer; one closed since is dropped, and asked again.
-        let named = probed.notOurs;
-        // **A pull request that already holds the branch's tip, or has commits it lacks, takes no push.**
-        // The run pushed its work itself, so a push would do nothing; or the head moved on without it, so a
-        // push wouldn't fast-forward. Neither is offered, and nothing is pushed unasked: the person accepts
-        // without landing (the pull request is where the work lands) or asks for changes. A local merge is
-        // not offered either: it would land the work beside the pull request it is under review on.
-        // One open from a branch the run switched to beside its own (`unreachable`) takes no push either:
-        // a landing pushes the run's own branch, and would open a second pull request beside it.
-        const openTip = (onPullRequest ?? named)?.tip ?? null;
-        if (onPullRequest !== null && (openTip === "diverged" || onPullRequest.unreachable === true)) {
-          named = onPullRequest;
-          onPullRequest = null;
-        }
-        const noPush = named !== null && (openTip === "pushed" || openTip === "diverged" || named.unreachable === true);
-        let lands: LandHow[] = onPullRequest !== null ? ["pull-request"] : noPush ? [] : ways;
-        // **Where a person looks at the work** (FIX-2782): the task's recorded pull requests, as the settle
-        // reads them, and the one open from its branch, whoever opened it (FIX-2920); each once. Read once, as the ways are.
-        // Only shown on the card: a failed read shows none rather than failing the review.
-        const readPullRequests = async (): Promise<ReviewPullRequest[]> => {
-          const recorded = await readRunRecord(ctx, state.topic!)
-            .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
-            .catch(() => []);
-          // Each read as a pull request's web link and kept in its normalized form, so a card links only to one.
-          const links = [...recorded.map((pr) => pr.url), (onPullRequest ?? probed.notOurs)?.url ?? null].flatMap((url) => {
-            const ref = url === null ? null : pullRequestRefFromUrl(url);
-            return ref === null ? [] : [{ number: ref.number, url: ref.url }];
+      // One the run opened from a branch it switched to is never pushed to, whoever opened it: the prompt says so.
+      if (probed.notOurs !== null && probed.notOurs.unreachable !== true) {
+        ctx.emit.status(
+          `Pull request #${probed.notOurs.number} is open from ${probed.notOurs.branch}, but this task didn't open it, so nothing was pushed to it unasked.`,
+          { transient: false },
+        );
+      }
+      let onPullRequest = probed.open;
+      // The pull request the review names for a user's `pull-request` accept (FIX-2920): it goes only
+      // there, so it never opens a second one the card didn't offer; one closed since is dropped, and asked again.
+      let named = probed.notOurs;
+      // **A pull request that already holds the branch's tip, or has commits it lacks, takes no push.**
+      // The run pushed its work itself, so a push would do nothing; or the head moved on without it, so a
+      // push wouldn't fast-forward. Neither is offered, and nothing is pushed unasked: the person accepts
+      // without landing (the pull request is where the work lands) or asks for changes. A local merge is
+      // not offered either: it would land the work beside the pull request it is under review on.
+      // One open from a branch the run switched to beside its own (`unreachable`) takes no push either:
+      // a landing pushes the run's own branch, and would open a second pull request beside it.
+      const openTip = (onPullRequest ?? named)?.tip ?? null;
+      if (onPullRequest !== null && (openTip === "diverged" || onPullRequest.unreachable === true)) {
+        named = onPullRequest;
+        onPullRequest = null;
+      }
+      const noPush = named !== null && (openTip === "pushed" || openTip === "diverged" || named.unreachable === true);
+      let lands: LandHow[] = onPullRequest !== null ? ["pull-request"] : noPush ? [] : ways;
+      // **Where a person looks at the work** (FIX-2782): the task's recorded pull requests, as the settle
+      // reads them, and the one open from its branch, whoever opened it (FIX-2920); each once. Read once, as the ways are.
+      // Only shown on the card: a failed read shows none rather than failing the review.
+      const readPullRequests = async (): Promise<ReviewPullRequest[]> => {
+        const recorded = await readRunRecord(ctx, state.topic!)
+          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
+          .catch(() => []);
+        // Each read as a pull request's web link and kept in its normalized form, so a card links only to one.
+        const links = [...recorded.map((pr) => pr.url), (onPullRequest ?? probed.notOurs)?.url ?? null].flatMap((url) => {
+          const ref = url === null ? null : pullRequestRefFromUrl(url);
+          return ref === null ? [] : [{ number: ref.number, url: ref.url }];
+        });
+        return links.filter((pr, i) => links.findIndex((other) => other.url === pr.url) === i);
+      };
+      const pullRequests =
+        ctx.runOnce === undefined ? await readPullRequests() : await ctx.runOnce(`review:pull-requests:${state.steerSteps ?? 0}`, readPullRequests);
+      // A branch-open target is host-verified. A recorded URL is tool output: it cannot choose where
+      // authenticated gh runs, and must match the checkout's PR and branch before it can affect landing.
+      const readWorkPullRequest = async (): Promise<ReviewWorkPullRequest | null> => {
+        const target = onPullRequest ?? named;
+        const on = target ?? pullRequests.at(-1) ?? null;
+        const ref = on === null ? null : pullRequestRefFromUrl(on.url);
+        const branch = target?.branch ?? state.branch;
+        if (ref === null || state.workspacePath == null || branch == null) return null;
+        try {
+          const now = await readPullRequest({
+            cwd: state.workspacePath,
+            number: ref.number,
+            // Only a target the workspace host resolved from its pinned remote may name a repository.
+            ...(target === null ? {} : { repository: `${ref.owner}/${ref.name}`, host: ref.host }),
+            timeoutMs: NETWORK_CALL_TIMEOUT_MS,
           });
-          return links.filter((pr, i) => links.findIndex((other) => other.url === pr.url) === i);
-        };
-        const pullRequests =
-          ctx.runOnce === undefined ? await readPullRequests() : await ctx.runOnce(`review:pull-requests:${state.steerSteps ?? 0}`, readPullRequests);
-        // A branch-open target is host-verified. A recorded URL is tool output: it cannot choose where
-        // authenticated gh runs, and must match the checkout's PR and branch before it can affect landing.
-        const readWorkPullRequest = async (): Promise<ReviewWorkPullRequest | null> => {
-          const target = onPullRequest ?? named;
-          const on = target ?? pullRequests.at(-1) ?? null;
-          const ref = on === null ? null : pullRequestRefFromUrl(on.url);
-          const branch = target?.branch ?? state.branch;
-          if (ref === null || state.workspacePath == null || branch == null) return null;
-          try {
-            const now = await readPullRequest({
-              cwd: state.workspacePath,
-              number: ref.number,
-              // Only a target the workspace host resolved from its pinned remote may name a repository.
-              ...(target === null ? {} : { repository: `${ref.owner}/${ref.name}`, host: ref.host }),
-              timeoutMs: NETWORK_CALL_TIMEOUT_MS,
-            });
-            if (pullRequestRefFromUrl(now.url ?? "")?.url !== ref.url) return null;
-            // A recorded one may be open from the branch the run switched its checkout to beside its own,
-            // as a landing reads it (`switchedBranch`).
-            if (target === null && now.branch !== branch && now.branch !== (await switchedBranch({ cwd: state.workspacePath, branch, baseRef: state.baseRef }))) return null;
-            return { number: ref.number, url: ref.url, state: now.merged ? "merged" : now.state };
-          } catch {
-            return target === null ? null : { number: ref.number, url: ref.url, state: null };
-          }
-        };
-        let workPullRequest =
-          ctx.runOnce === undefined ? await readWorkPullRequest() : await ctx.runOnce(`review:work-pull-request:${state.steerSteps ?? 0}`, readWorkPullRequest);
-        // This round's commits, read by `decide`; `null` when the round is the whole branch, or added
-        // nothing, so the card falls back to the branch's commits rather than an empty list.
-        const thisRound =
-          decision.round?.verified === true && decision.round.count > 0
-            ? { commits: decision.round.count, subjects: decision.round.subjects, ...(decision.round.log ? { log: decision.round.log } : {}) }
+          if (pullRequestRefFromUrl(now.url ?? "")?.url !== ref.url) return null;
+          // A recorded one may be open from the branch the run switched its checkout to beside its own,
+          // as a landing reads it (`switchedBranch`).
+          if (target === null && now.branch !== branch && now.branch !== (await switchedBranch({ cwd: state.workspacePath, branch, baseRef: state.baseRef }))) return null;
+          return { number: ref.number, url: ref.url, state: now.merged ? "merged" : now.state };
+        } catch {
+          return target === null ? null : { number: ref.number, url: ref.url, state: null };
+        }
+      };
+      let workPullRequest =
+        ctx.runOnce === undefined ? await readWorkPullRequest() : await ctx.runOnce(`review:work-pull-request:${state.steerSteps ?? 0}`, readWorkPullRequest);
+      // This round's commits, read by `decide`; `null` when the round is the whole branch, or added
+      // nothing, so the card falls back to the branch's commits rather than an empty list.
+      const thisRound =
+        decision.round?.verified === true && decision.round.count > 0
+          ? { commits: decision.round.count, subjects: decision.round.subjects, ...(decision.round.log ? { log: decision.round.log } : {}) }
+          : null;
+      // A landing the coding session was handed is tried again first, as the
+      // person asked it the first time (FIX-2658).
+      const pending = state.landing ?? null;
+      // Whether a person answered this review (a pending landing is one they
+      // answered): a landing nobody was asked about records no review.
+      let askedPerson = pending !== null;
+      // The last landing that failed, shown on the review asked again, with a retry.
+      let failed: { land: LandHow; message: string } | null = null;
+      let attempts: Array<{ land: LandHow; message: string }> = pending?.attempts ?? [];
+      let again: HarnessReviewAnswer | null =
+        pending !== null
+          ? { verdict: "accepted", land: pending.land, ...(pending.words !== null ? { words: pending.words } : {}) }
+          : onPullRequest !== null
+            ? { verdict: "accepted", land: "pull-request" }
             : null;
-        // A landing the coding session was handed is tried again first, as the
-        // person asked it the first time (FIX-2658).
-        const pending = state.landing ?? null;
-        // Whether a person answered this review (a pending landing is one they
-        // answered): a landing nobody was asked about records no review.
-        let askedPerson = pending !== null;
-        // The last landing that failed, shown on the review asked again, with a retry.
-        let failed: { land: LandHow; message: string } | null = null;
-        let attempts: Array<{ land: LandHow; message: string }> = pending?.attempts ?? [];
-        let again: HarnessReviewAnswer | null =
-          pending !== null
-            ? { verdict: "accepted", land: pending.land, ...(pending.words !== null ? { words: pending.words } : {}) }
-            : onPullRequest !== null
-              ? { verdict: "accepted", land: "pull-request" }
-              : null;
-        // FIX-3008: whether an end of the review already read its pull request still open.
-        let releasedOpen = false;
-        // FIX-3022: the task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
-        const readRecorded = () =>
-          readRunRecord(ctx, state.topic!)
-            .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
-            .catch((): TaskPullRequest[] => []);
-        const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
-        // Pull requests read closed without merging since the review was first asked: no longer named.
-        const closedSince = new Set<string>();
-        // As an accept onto a pull request closed since it was named (FIX-2920): asked again without it, with every way to land the work.
-        const withoutClosed = (number: number) => {
-          ctx.emit.status(`Pull request #${number} was closed without merging, so the review is asked again without it.`, { transient: false });
-          named = null;
-          onPullRequest = null;
-          workPullRequest = null;
-          lands = ways;
-        };
-        // What ends the review unanswered: each of the task's pull requests (recorded, or open from the branch and named).
-        const endedBy = (reviewedOn: TaskPullRequest | null) => {
-          const all = [...recorded, ...(reviewedOn === null ? [] : [reviewedOn])].filter((pr) => !closedSince.has(pr.key));
-          const prs = all.filter((pr, i) => all.findIndex((other) => other.key === pr.key) === i);
-          return { prs, closedBy: prs.map((pr) => ({ event: PULL_REQUEST_EVENT, key: pr.key })) };
-        };
-        // FIX-3022: what had already landed when the review was first asked. The run held the credentials that
-        // push and merge, so a landing from before the card may be its own: only one that appears while the card
-        // waits, or that an accept finds, counts. Read from the run's checkout alone: a pull request's merge time says when it merged.
-        const readLandedAtAsk = async (): Promise<{ inBase: boolean; askedAt: number }> => {
-          const cwd = state.workspacePath;
-          const askedAt = Date.now();
-          return { inBase: cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null, askedAt };
-        };
-        const landedAtAsk = {
-          ...(ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk)),
-          // FIX-3062: the commit the card shows; only it on the base counts as the reviewed work landing, never a checkout moved since.
-          reviewed: changes?.log?.[0]?.sha ?? null,
-        };
-        // Whether the work's pull request is still open: one merged or closed holds nothing more.
-        const workOpen = () => workPullRequest !== null && workPullRequest.state !== "merged" && workPullRequest.state !== "closed";
-        // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
-        // that isn't merged or closed (an unread state keeps it); whether that push adds anything is `openPullRequestTip`'s.
-        const pullRequestOffered = () => workPullRequest === null || ((onPullRequest ?? named)?.url === workPullRequest.url && workOpen());
-        // A local merge only while no pull request holds the work: it would land the work beside that one.
-        const mergeOffered = () => (onPullRequest ?? named) === null && !workOpen();
-        for (let round = 0; ; round++) {
-          let answer: HarnessReviewAnswer;
-          if (again !== null) {
-            answer = again;
-            again = null;
-          } else {
-          let asked: Awaited<ReturnType<BlockContext["suspendForUser"]>>;
-          // FIX-3008: the pull request the review names, whose merge or close ends the review unanswered.
-          const reviewedOn = reviewedPullRequest(onPullRequest ?? named);
-          const ends = endedBy(reviewedOn);
-          try {
-            asked = await ctx.suspendForUser({
-              kind: "review",
-              closedBy: ends.closedBy,
-              title: failed === null ? "Review the run's changes" : "The accepted changes didn't land",
-              prompt:
-                (failed === null ? "" : `${landFailedLine(failed, lands.length > 1)}\n\n`) +
-                (onPullRequest !== null
-                  ? `${onPullRequestLine(onPullRequest)}\n\n`
-                  : named !== null
-                    ? `${openPullRequestLine(named, openTip)}\n\n`
-                    : "") +
-                reviewPrompt(changes, decision.output.branch, read, decision.diff ?? null, decision.checks ?? null, {
-                  goal: state.goal ?? null,
-                  answer: decision.output.answer,
-                  round: thisRound,
-                  pullRequests,
-                }),
-              resumeSchema: harnessReviewAnswerSchema,
-              data: {
-                branch: decision.output.branch,
-                commits: changes?.verified === true ? changes.count : null,
-                subjects: changes?.subjects ?? [],
-                // Each commit as a timeline draws it; `null` on a decision kept before commits carried one.
-                log: changes?.log ?? null,
-                // Each changed file's lines, when they were read (FIX-2384); `null` when they couldn't be.
-                files: decision.diff?.verified === true ? decision.diff.files : null,
-                fileCount: decision.diff?.verified === true ? decision.diff.fileCount : null,
-                added: decision.diff?.verified === true ? decision.diff.added : null,
-                removed: decision.diff?.verified === true ? decision.diff.removed : null,
-                judge: read,
-                checks: decision.checks ?? null,
-                // Before and after, references to the user's kept files only, never bytes (BP-042).
-                screenshots: decision.screenshots ?? null,
-                lands: lands.filter((land) => (land === "merge" ? mergeOffered() : pullRequestOffered())),
-                landFailed: failed,
-                // Every try of the last landing, oldest first (FIX-2658).
-                landAttempts: attempts,
-                // What a person decides on, beside the commits (FIX-2782).
+      // FIX-3008: whether an end of the review already read its pull request still open.
+      let releasedOpen = false;
+      // FIX-3022: the task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
+      const readRecorded = () =>
+        readRunRecord(ctx, state.topic!)
+          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
+          .catch((): TaskPullRequest[] => []);
+      const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
+      // Pull requests read closed without merging since the review was first asked: no longer named.
+      const closedSince = new Set<string>();
+      // As an accept onto a pull request closed since it was named (FIX-2920): asked again without it, with every way to land the work.
+      const withoutClosed = (number: number) => {
+        ctx.emit.status(`Pull request #${number} was closed without merging, so the review is asked again without it.`, { transient: false });
+        named = null;
+        onPullRequest = null;
+        workPullRequest = null;
+        lands = ways;
+      };
+      // What ends the review unanswered: each of the task's pull requests (recorded, or open from the branch and named).
+      const endedBy = (reviewedOn: TaskPullRequest | null) => {
+        const all = [...recorded, ...(reviewedOn === null ? [] : [reviewedOn])].filter((pr) => !closedSince.has(pr.key));
+        const prs = all.filter((pr, i) => all.findIndex((other) => other.key === pr.key) === i);
+        return { prs, closedBy: prs.map((pr) => ({ event: PULL_REQUEST_EVENT, key: pr.key })) };
+      };
+      // FIX-3022: what had already landed when the review was first asked. The run held the credentials that
+      // push and merge, so a landing from before the card may be its own: only one that appears while the card
+      // waits, or that an accept finds, counts. Read from the run's checkout alone: a pull request's merge time says when it merged.
+      const readLandedAtAsk = async (): Promise<{ inBase: boolean; askedAt: number }> => {
+        const cwd = state.workspacePath;
+        const askedAt = Date.now();
+        return { inBase: cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null, askedAt };
+      };
+      const landedAtAsk = {
+        ...(ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk)),
+        // FIX-3062: the commit the card shows; only it on the base counts as the reviewed work landing, never a checkout moved since.
+        reviewed: changes?.log?.[0]?.sha ?? null,
+      };
+      // Whether the work's pull request is still open: one merged or closed holds nothing more.
+      const workOpen = () => workPullRequest !== null && workPullRequest.state !== "merged" && workPullRequest.state !== "closed";
+      // Beside the pull request the work is on, a pull-request land is only a push onto the branch-open one
+      // that isn't merged or closed (an unread state keeps it); whether that push adds anything is `openPullRequestTip`'s.
+      const pullRequestOffered = () => workPullRequest === null || ((onPullRequest ?? named)?.url === workPullRequest.url && workOpen());
+      // A local merge only while no pull request holds the work: it would land the work beside that one.
+      const mergeOffered = () => (onPullRequest ?? named) === null && !workOpen();
+      for (let round = 0; ; round++) {
+        let answer: HarnessReviewAnswer;
+        if (again !== null) {
+          answer = again;
+          again = null;
+        } else {
+        let asked: Awaited<ReturnType<BlockContext["suspendForUser"]>>;
+        // FIX-3008: the pull request the review names, whose merge or close ends the review unanswered.
+        const reviewedOn = reviewedPullRequest(onPullRequest ?? named);
+        const ends = endedBy(reviewedOn);
+        try {
+          asked = await ctx.suspendForUser({
+            kind: "review",
+            closedBy: ends.closedBy,
+            title: failed === null ? "Review the run's changes" : "The accepted changes didn't land",
+            prompt:
+              (failed === null ? "" : `${landFailedLine(failed, lands.length > 1)}\n\n`) +
+              (onPullRequest !== null
+                ? `${onPullRequestLine(onPullRequest)}\n\n`
+                : named !== null
+                  ? `${openPullRequestLine(named, openTip)}\n\n`
+                  : "") +
+              reviewPrompt(changes, decision.output.branch, read, decision.diff ?? null, decision.checks ?? null, {
                 goal: state.goal ?? null,
                 answer: decision.output.answer,
-                pullRequests,
-                // The pull request a `pull-request` accept puts the work on, rather than opening one (FIX-2920).
-                openPullRequest: openPullRequestOf(onPullRequest ?? named),
-                // Whether that pull request already holds the work, so the card offers no push that would do nothing.
-                openPullRequestTip: (onPullRequest ?? named) === null ? null : openTip,
-                // Whether an accept that lands nothing waits on the task's pull requests, so the card offers Close task now only then.
-                awaitsPullRequests: awaitPullRequests,
-                pullRequest: workPullRequest,
                 round: thisRound,
-                // The review card reads these fields through reviewDetail: the type keeps writer and reader in step.
-              } satisfies ReviewDetail & Record<string, unknown>,
-            });
-          } catch (error) {
-            if (!(error instanceof SuspensionTimeoutError)) throw error;
-            await reviewed("deadline");
-            return input;
-          }
-          if (asked.cancelled) {
-            // FIX-3008; FIX-3022: ended by a pull request's merge or close, or with the work found on its base,
-            // with the task still this run's.
-            const ended = await reviewEnded(ctx, state, round, ends.prs, reviewedOn, landedAtAsk);
-            if (ended !== null && "merged" in ended) {
-              ctx.emit.status(`Pull request #${ended.merged.number} was merged, so the review is closed: the work landed there.`, {
-                transient: false,
-              });
-              // Shown as the task's landing: merged in that pull request. Nobody answered, so no accept is recorded.
-              const pr = ended.merged;
-              await reviewed(null, {
-                kind: "pull-request",
-                url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
-                number: pr.number,
-                branch: pr.branch ?? state.branch ?? "",
-                base: pr.base ?? baseNameOf(state.baseBranch ?? state.baseRef),
-                remote: `https://${pr.host}/${pr.repository}`,
-                existing: true,
-                state: "merged",
-              });
-              return input;
-            }
-            if (ended !== null && "inBase" in ended) {
-              ctx.emit.status(`The run's commits are already on ${ended.inBase.base}, so the review is closed: the work landed there.`, {
-                transient: false,
-              });
-              await reviewed(null, ended.inBase);
-              return input;
-            }
-            if (ended !== null && "closed" in ended) {
-              // No longer named, so none of them ends the review again; asking again for them is no spent retry.
-              for (const pr of ended.closed) closedSince.add(pr.key);
-              const closedNamed = reviewedOn === null ? undefined : ended.closed.find((pr) => pr.key === reviewedOn.key);
-              if (closedNamed !== undefined) withoutClosed(closedNamed.number);
-              continue;
-            }
-            // The card asked again is drawn from this read.
-            const work = ended === null || workPullRequest === null ? undefined : ended.reads.find((pr) => pr.url === workPullRequest!.url);
-            if (work !== undefined && workPullRequest !== null) workPullRequest = { ...workPullRequest, state: work.state };
-            // Still open, or unreadable: asked again, once. A second end that reads open is a cancel's
-            // (a stop ended for another reason), so a stop that keeps being ended can't ask forever.
-            if (ended !== null && !releasedOpen) {
-              releasedOpen = true;
-              continue;
-            }
-            await reviewed("cancelled");
-            return input;
-          }
-          answer = harnessReviewAnswerSchema.parse((asked as { answer: unknown }).answer);
-          askedPerson = true;
-          // A person's answer starts the landing's tries over.
-          attempts = [];
-          }
-          // FIX-3062: an accept of work that reached its base since the review was asked lands nothing more:
-          // the review settles on the base, whatever way to land the card offered.
-          if (answer.verdict === "accepted") {
-            const readBase = () => workLandedSince(host, state.workspacePath ?? null, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
-            const onBase = ctx.runOnce === undefined ? await readBase() : await ctx.runOnce(`review:accept-base:${state.steerSteps ?? 0}:${round}`, readBase);
-            if (onBase !== null) {
-              ctx.emit.status(`The run's commits are already on ${onBase.base}, so the accept lands nothing more: the work landed there.`, { transient: false });
-              await reviewed(askedPerson ? "accepted" : null, { kind: "in-base", ...onBase }, null, answer.close === true);
-              return input;
-            }
-          }
-          if (answer.verdict === "accepted" && answer.land === undefined) {
-            await reviewed("accepted", null, null, answer.close === true);
-            return input;
-          }
-          if (answer.verdict === "accepted") {
-            // The landing onto an open pull request nobody was asked about goes
-            // only there: it never opens one, should that pull request be gone.
-            const unasked = !askedPerson;
-            const onNamed = !unasked && answer.land === "pull-request" && named !== null;
-            // Once per round, so a resume that runs this again doesn't push or merge twice.
-            const outcome = await landOnce(ctx, state, decision, read, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
-            if ("error" in outcome) {
-              if ((unasked || onNamed) && outcome.reason === "pull-request-gone") workPullRequest = null;
-              // The pull request the review named closed since: asked again without it, so an accept may open one.
-              if (onNamed && outcome.reason === "pull-request-gone") named = null;
-              // Closed or merged since it was found: the person is offered every way, as without one.
-              if (unasked && outcome.reason === "pull-request-gone") {
-                onPullRequest = null;
-                lands = ways;
-              }
-              failed = { land: answer.land!, message: outcome.error };
-              attempts = [...attempts, failed];
-              ctx.emit.status(`${landFailedLine(failed, lands.length > 1)} (try ${attempts.length} of ${Math.max(1, landAttempts)})`, {
-                transient: false,
-              });
-              // **Handed to the coding session** while tries are left, when a run
-              // could fix it: the same loop "Ask for changes" uses. A landing
-              // nobody was asked about goes to the person instead.
-              if (!unasked && attempts.length < landAttempts && !UNFIXABLE_LANDINGS.has(outcome.reason ?? "")) {
-                const handed = await handLandingToRun(ctx, state, answer.land!, answer.words ?? null, attempts);
-                if (handed !== null) {
-                  // "revise" because the run takes one more step through the steer
-                  // loop; the pending `landing` it carries lands again when that step stops.
-                  await reviewed("revise", null, handed);
-                  return input;
-                }
-              }
-              // Asked again with the error and a retry; the feed says so through the review's prompt.
-              continue;
-            }
-            // Kept on the task's record before the review is written as done, so a
-            // resume (which skips a done review) never loses it.
-            if (outcome.landed.kind === "pull-request") await rememberLandedPullRequest(ctx, state, outcome.landed);
-            await reviewed(askedPerson ? "accepted" : null, outcome.landed);
-            ctx.emit.status(landedLine(outcome.landed), { transient: false });
-            if (outcome.landed.kind === "pull-request") {
-              followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-              await recordLandedPullRequest(ctx, outcome.landed);
-            }
-            return input;
-          }
-
-          // The words, as the user's steer on the row: keyed by this round, so a
-          // resume that runs this again adds it once.
-          const board = await runBoard(ctx);
-          if (board.steer === undefined) {
-            throw new Error(`[harness-manager] the board "${board.collectionId}" keeps no steers, so a review can't ask for changes.`);
-          }
-          const written = await board.steer(state.taskId!, {
-            message: answer.words,
-            from: "user",
-            key: `review:${ctx.request.identity.id}:${state.steerSteps ?? 0}`,
+                pullRequests,
+              }),
+            resumeSchema: harnessReviewAnswerSchema,
+            data: {
+              branch: decision.output.branch,
+              commits: changes?.verified === true ? changes.count : null,
+              subjects: changes?.subjects ?? [],
+              // Each commit as a timeline draws it; `null` on a decision kept before commits carried one.
+              log: changes?.log ?? null,
+              // Each changed file's lines, when they were read (FIX-2384); `null` when they couldn't be.
+              files: decision.diff?.verified === true ? decision.diff.files : null,
+              fileCount: decision.diff?.verified === true ? decision.diff.fileCount : null,
+              added: decision.diff?.verified === true ? decision.diff.added : null,
+              removed: decision.diff?.verified === true ? decision.diff.removed : null,
+              judge: read,
+              checks: decision.checks ?? null,
+              // Before and after, references to the user's kept files only, never bytes (BP-042).
+              screenshots: decision.screenshots ?? null,
+              lands: lands.filter((land) => (land === "merge" ? mergeOffered() : pullRequestOffered())),
+              landFailed: failed,
+              // Every try of the last landing, oldest first (FIX-2658).
+              landAttempts: attempts,
+              // What a person decides on, beside the commits (FIX-2782).
+              goal: state.goal ?? null,
+              answer: decision.output.answer,
+              pullRequests,
+              // The pull request a `pull-request` accept puts the work on, rather than opening one (FIX-2920).
+              openPullRequest: openPullRequestOf(onPullRequest ?? named),
+              // Whether that pull request already holds the work, so the card offers no push that would do nothing.
+              openPullRequestTip: (onPullRequest ?? named) === null ? null : openTip,
+              // Whether an accept that lands nothing waits on the task's pull requests, so the card offers Close task now only then.
+              awaitsPullRequests: awaitPullRequests,
+              pullRequest: workPullRequest,
+              round: thisRound,
+              // The review card reads these fields through reviewDetail: the type keeps writer and reader in step.
+            } satisfies ReviewDetail & Record<string, unknown>,
           });
-          if (written.outcome === "declined") {
-            if (written.reason === "steer-limit") {
-              throw new HarnessAttemptFailed(
-                `the review asked for changes, and the task has taken the most steers it can (${MAX_STEERS})`,
-              );
-            }
-            throw new HarnessAttemptSuperseded("the review's changes were written");
-          }
-          if ((await readConfirmedSession(ctx, state.topic!, state.attempt!)) === null) {
-            throw new HarnessAttemptFailed(
-              `the review asked for changes, and the run's harness confirmed no coding session to continue; ` +
-                `the next try takes them: ${answer.words}`,
-            );
-          }
-          await reviewed("revise");
+        } catch (error) {
+          if (!(error instanceof SuspensionTimeoutError)) throw error;
+          await reviewed("deadline");
           return input;
         }
+        if (asked.cancelled) {
+          // FIX-3008; FIX-3022: ended by a pull request's merge or close, or with the work found on its base,
+          // with the task still this run's.
+          const ended = await reviewEnded(ctx, state, round, ends.prs, reviewedOn, landedAtAsk);
+          if (ended !== null && "merged" in ended) {
+            ctx.emit.status(`Pull request #${ended.merged.number} was merged, so the review is closed: the work landed there.`, {
+              transient: false,
+            });
+            // Shown as the task's landing: merged in that pull request. Nobody answered, so no accept is recorded.
+            const pr = ended.merged;
+            await reviewed(null, {
+              kind: "pull-request",
+              url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
+              number: pr.number,
+              branch: pr.branch ?? state.branch ?? "",
+              base: pr.base ?? baseNameOf(state.baseBranch ?? state.baseRef),
+              remote: `https://${pr.host}/${pr.repository}`,
+              existing: true,
+              state: "merged",
+            });
+            return input;
+          }
+          if (ended !== null && "inBase" in ended) {
+            ctx.emit.status(`The run's commits are already on ${ended.inBase.base}, so the review is closed: the work landed there.`, {
+              transient: false,
+            });
+            await reviewed(null, ended.inBase);
+            return input;
+          }
+          if (ended !== null && "closed" in ended) {
+            // No longer named, so none of them ends the review again; asking again for them is no spent retry.
+            for (const pr of ended.closed) closedSince.add(pr.key);
+            const closedNamed = reviewedOn === null ? undefined : ended.closed.find((pr) => pr.key === reviewedOn.key);
+            if (closedNamed !== undefined) withoutClosed(closedNamed.number);
+            continue;
+          }
+          // The card asked again is drawn from this read.
+          const work = ended === null || workPullRequest === null ? undefined : ended.reads.find((pr) => pr.url === workPullRequest!.url);
+          if (work !== undefined && workPullRequest !== null) workPullRequest = { ...workPullRequest, state: work.state };
+          // Still open, or unreadable: asked again, once. A second end that reads open is a cancel's
+          // (a stop ended for another reason), so a stop that keeps being ended can't ask forever.
+          if (ended !== null && !releasedOpen) {
+            releasedOpen = true;
+            continue;
+          }
+          await reviewed("cancelled");
+          return input;
+        }
+        answer = harnessReviewAnswerSchema.parse((asked as { answer: unknown }).answer);
+        askedPerson = true;
+        // A person's answer starts the landing's tries over.
+        attempts = [];
+        }
+        // FIX-3062: an accept of work that reached its base since the review was asked lands nothing more:
+        // the review settles on the base, whatever way to land the card offered.
+        if (answer.verdict === "accepted") {
+          const readBase = () => workLandedSince(host, state.workspacePath ?? null, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
+          const onBase = ctx.runOnce === undefined ? await readBase() : await ctx.runOnce(`review:accept-base:${state.steerSteps ?? 0}:${round}`, readBase);
+          if (onBase !== null) {
+            ctx.emit.status(`The run's commits are already on ${onBase.base}, so the accept lands nothing more: the work landed there.`, { transient: false });
+            await reviewed(askedPerson ? "accepted" : null, { kind: "in-base", ...onBase }, null, answer.close === true);
+            return input;
+          }
+        }
+        if (answer.verdict === "accepted" && answer.land === undefined) {
+          await reviewed("accepted", null, null, answer.close === true);
+          return input;
+        }
+        if (answer.verdict === "accepted") {
+          // The landing onto an open pull request nobody was asked about goes
+          // only there: it never opens one, should that pull request be gone.
+          const unasked = !askedPerson;
+          const onNamed = !unasked && answer.land === "pull-request" && named !== null;
+          // Once per round, so a resume that runs this again doesn't push or merge twice.
+          const outcome = await landOnce(ctx, state, decision, read, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
+          if ("error" in outcome) {
+            if ((unasked || onNamed) && outcome.reason === "pull-request-gone") workPullRequest = null;
+            // The pull request the review named closed since: asked again without it, so an accept may open one.
+            if (onNamed && outcome.reason === "pull-request-gone") named = null;
+            // Closed or merged since it was found: the person is offered every way, as without one.
+            if (unasked && outcome.reason === "pull-request-gone") {
+              onPullRequest = null;
+              lands = ways;
+            }
+            failed = { land: answer.land!, message: outcome.error };
+            attempts = [...attempts, failed];
+            ctx.emit.status(`${landFailedLine(failed, lands.length > 1)} (try ${attempts.length} of ${Math.max(1, landAttempts)})`, {
+              transient: false,
+            });
+            // **Handed to the coding session** while tries are left, when a run
+            // could fix it: the same loop "Ask for changes" uses. A landing
+            // nobody was asked about goes to the person instead.
+            if (!unasked && attempts.length < landAttempts && !UNFIXABLE_LANDINGS.has(outcome.reason ?? "")) {
+              const handed = await handLandingToRun(ctx, state, answer.land!, answer.words ?? null, attempts);
+              if (handed !== null) {
+                // "revise" because the run takes one more step through the steer
+                // loop; the pending `landing` it carries lands again when that step stops.
+                await reviewed("revise", null, handed);
+                return input;
+              }
+            }
+            // Asked again with the error and a retry; the feed says so through the review's prompt.
+            continue;
+          }
+          // Kept on the task's record before the review is written as done, so a
+          // resume (which skips a done review) never loses it.
+          if (outcome.landed.kind === "pull-request") await rememberLandedPullRequest(ctx, state, outcome.landed);
+          await reviewed(askedPerson ? "accepted" : null, outcome.landed);
+          ctx.emit.status(landedLine(outcome.landed), { transient: false });
+          if (outcome.landed.kind === "pull-request") {
+            followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
+            await recordLandedPullRequest(ctx, outcome.landed);
+          }
+          return input;
+        }
+
+        // The words, as the user's steer on the row: keyed by this round, so a
+        // resume that runs this again adds it once.
+        const board = await runBoard(ctx);
+        if (board.steer === undefined) {
+          throw new Error(`[harness-manager] the board "${board.collectionId}" keeps no steers, so a review can't ask for changes.`);
+        }
+        const written = await board.steer(state.taskId!, {
+          message: answer.words,
+          from: "user",
+          key: `review:${ctx.request.identity.id}:${state.steerSteps ?? 0}`,
+        });
+        if (written.outcome === "declined") {
+          if (written.reason === "steer-limit") {
+            throw new HarnessAttemptFailed(
+              `the review asked for changes, and the task has taken the most steers it can (${MAX_STEERS})`,
+            );
+          }
+          throw new HarnessAttemptSuperseded("the review's changes were written");
+        }
+        if ((await readConfirmedSession(ctx, state.topic!, state.attempt!)) === null) {
+          throw new HarnessAttemptFailed(
+            `the review asked for changes, and the run's harness confirmed no coding session to continue; ` +
+              `the next try takes them: ${answer.words}`,
+          );
+        }
+        await reviewed("revise");
+        return input;
       }
     },
   });

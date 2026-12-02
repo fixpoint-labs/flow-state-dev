@@ -31,7 +31,7 @@
 - `GOAL_CONTROL=swapped`: the base's shots are kept as the after and the head's as the before. *edit* must FAIL alone.
 - `GOAL_CONTROL=every-run`: the path filter is gone. *quiet* must FAIL alone.
 - `GOAL_CONTROL=off`: no capture, as main was before this change. *pair*, *all* and *evidence* must FAIL.
-- `GOAL_CONTROL=keep-images`: the review step keeps its images when it ends. *dropped* must FAIL alone.
+- `GOAL_CONTROL=keep-images`: deleting a review's images does nothing. *dropped* must FAIL alone.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -41,5 +41,5 @@
 | 2026-12-01 | same | same | control `swapped`: *edit* FAIL alone, as required | "the button reads [0,170,0] before and [221,0,0] after" |
 | 2026-12-01 | same | same | control `every-run`: *quiet* FAIL alone, as required | the command ran at the head and the base, and the review showed 3 pairs |
 | 2026-12-01 | same | same | control `off`: *pair*, *all*, *evidence* FAIL as required | the card drew nothing and read no blobs; no "No screenshots" line |
-| 2026-12-02 | e3c093ef + this change, pre-commit | scripted harness | PASS (1 of 1) | *dropped*: the task completed after Accept, and the 3 images the page loaded re-read 404, 404, 404. The other legs read as before |
+| 2026-12-02 | 5187b226 + review round 1, pre-commit | scripted harness | PASS (1 of 1) | *dropped*: the task completed after Accept, and the 3 images the page loaded re-read 404, 404, 404. The other legs read as before |
 | 2026-12-02 | same | same | control `keep-images`: *dropped* FAIL alone, as required | "after Accept the task is completed and the read route answers [200,200,200]" |

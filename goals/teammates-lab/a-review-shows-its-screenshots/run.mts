@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { reviewDetail } from "@flow-state-dev/harness-manager/browser";
-import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
+import { createInboxClient, inboxItems, taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, Locator, Page } from "playwright";
 import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
@@ -55,7 +55,7 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   // No capture at all, as main was before this change.
   off: [{ module: "packages/harness-manager/src/command-check.ts", from: String.raw`const screenshots = options\.screenshots === undefined \? undefined :`, to: "const screenshots = true ? undefined :" }],
   // The review's images kept after it ends, as main was before they were deleted.
-  "keep-images": [{ module: "packages/harness-manager/src/manager.ts", from: String.raw`if \(!waits\) await discardScreenshots\(ctx, kept\);`, to: "" }],
+  "keep-images": [{ module: "packages/harness-manager/src/screenshots.ts", from: String.raw`if \(refs\.length === 0\) return;`, to: "return;" }],
 };
 if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).filter(Boolean).join(", ")}`);
 const PATCHES = CONTROLS[CONTROL]!;
@@ -205,10 +205,10 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer.id });
     const flow = session.flowId ?? session.flowKind;
     await (await fsd.flow(flow).send(taskActionName("createTask", BOARD), { assignee: fixture.coder, ...fixture.task }, { sessionId: session.id })).wait();
-    type TaskState = InboxTaskInput & { status: string; error?: string | null; run?: { sessionId: string } | null };
-    let task: TaskState | undefined;
+    const rows = async () => (await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: session.id })).value;
+    let task: Awaited<ReturnType<typeof rows>>[number] | undefined;
     for (const end = Date.now() + 180_000; Date.now() < end; await sleep(1_000)) {
-      task = ((await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: session.id })).value as TaskState[])[0];
+      task = (await rows())[0];
       if (task?.holds?.some((hold) => hold.ask.kind === "review") || ["completed", "errored", "cancelled"].includes(task?.status ?? "")) break;
     }
     if (!task?.holds?.some((hold) => hold.ask.kind === "review")) throw new Error(`setup (${name}): the task never waited for its review: ${JSON.stringify(task)}`);
@@ -246,7 +246,7 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
       await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
       let status = task.status;
       for (const end = Date.now() + 60_000; Date.now() < end && !["completed", "errored", "cancelled"].includes(status); await sleep(500)) {
-        status = ((await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: session.id })).value as TaskState[])[0]?.status ?? status;
+        status = (await rows())[0]?.status ?? status;
       }
       const reads: number[] = [];
       for (const url of loaded) reads.push((await page.context().request.get(url)).status());
