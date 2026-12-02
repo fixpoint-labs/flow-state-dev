@@ -207,6 +207,9 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
     store = join(dir, "teammates.sqlite");
     clockIndex = join(dir, "teammates-clock.sqlite");
     state = await openTeammates({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);
+    // The lab takes a call only with its operator credential, which its host declares; a call naming the second user carries it too.
+    const token = state.meta.devtool?.bearerToken;
+    if (typeof token === "object") bearer = { [operator]: token.secret, [second]: token.secret };
   } else if (name === "claude-code-style") {
     store = join(dir, "lab.db");
     clockIndex = join(dir, "clock.db");

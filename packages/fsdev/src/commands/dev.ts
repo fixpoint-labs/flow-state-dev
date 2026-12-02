@@ -31,6 +31,7 @@ import {
   type FlowState
 } from "@flow-state-dev/engine";
 import { createModelResolver } from "@flow-state-dev/core";
+import { OPERATOR_CREDENTIAL_FRAGMENT } from "@flow-state-dev/core/types";
 import { type DevToolConnectionConfig, type FlowApiRouter } from "@flow-state-dev/engine/host";
 import {
   createPageHtmlTransform,
@@ -101,6 +102,14 @@ export interface DevCommandOptions {
   /** `--store`: the local store without an app config (default SQLite). */
   store?: LocalStoreKind;
 }
+
+/**
+ * Set to `ipc` by a launcher that starts `fsdev dev` with an IPC channel and
+ * wants the operator credential over it (the super app does): the credential
+ * is then sent as `{ fsdevOperatorCredential }`. Holds no secret itself, and is
+ * removed from the environment once read, so nothing the app starts inherits it.
+ */
+export const CREDENTIAL_CHANNEL_ENV = "FSDEV_DEV_CREDENTIAL_CHANNEL";
 
 /** Name of the meta tag that carries the DevTool's address to an app's pages. */
 export const DEVTOOL_URL_META = "fsdev-devtool-url";
@@ -175,6 +184,9 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
   const cwd = options.cwd ?? process.cwd();
   // Set when this process is a child a `--watch` parent started.
   const watchChild = takeWatchChild();
+  // A `--watch` parent opens the link, so it gets the credential too, over the channel it started this child with.
+  const sendsCredential = process.env[CREDENTIAL_CHANNEL_ENV] === "ipc" || watchChild !== undefined;
+  delete process.env[CREDENTIAL_CHANNEL_ENV];
 
   if (options.watch === true && !loopback) {
     throw new CliError(
@@ -205,8 +217,8 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
       host,
       port,
       devtool,
-      onFirstReady: (url) => {
-        if (options.open !== false) openBrowser(shownUrl(url, host));
+      onFirstReady: (url, credential) => {
+        if (options.open !== false) openBrowser(shownUrl(url, host) + credentialFragment(credential));
       },
     });
     process.stderr.write(
@@ -244,6 +256,7 @@ export async function executeDevCommand(options: DevCommandOptions): Promise<Dev
     // A child's browser opens from the parent, once.
     open: watchChild === undefined && options.open !== false,
     reload,
+    sendsCredential,
   });
   announceReady();
   return server;
@@ -359,7 +372,8 @@ async function resolveDevRuntime(options: DevCommandOptions, host: string, loopb
     if (!loopback) {
       // serve() writes the devtool block into loopback pages only, so a page on
       // this host would open without the bearer the config requires.
-      if ((devtoolConfig?.bearerToken?.trim().length ?? 0) > 0) {
+      const token = devtoolConfig?.bearerToken;
+      if (typeof token === "object" || (token?.trim().length ?? 0) > 0) {
         await resolved.flowState.dispose().catch(() => {});
         throw new CliError(
           `Refusing to bind ${host}: this config hands its page a bearer token, and that token only ever ` +
@@ -463,6 +477,8 @@ interface ListenerOptions extends DevRuntime {
   open: boolean;
   /** Set in a `--watch` child: the pages reload when the next child is up. */
   reload: ReloadSignal | undefined;
+  /** Send the operator credential over this process's IPC channel, to the launcher that asked for it. */
+  sendsCredential: boolean;
 }
 
 /** How long a `--watch` child's servers wait for open requests before a restart closes them. */
@@ -599,13 +615,21 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
 
   const url = `http://${urlHost(host)}:${handle.port}/`;
   const shown = (u: string) => shownUrl(u, host);
+  // An operator credential reaches the page only through this link: after the `#`, which no server or log sees.
+  const credential = typeof o.devtoolConfig?.bearerToken === "object" ? o.devtoolConfig.bearerToken.secret : undefined;
+  const linked = (u: string) => (credential === undefined ? shown(u) : `${shown(u)}/${credentialFragment(credential)}`);
   process.stderr.write("\n");
   if (appPages === undefined) {
-    process.stderr.write(`  DevTool server running at ${shown(url)}\n`);
+    process.stderr.write(`  DevTool server running at ${linked(url)}\n`);
   } else {
     const from = appPages.kind === "built" ? appPages.dir : `${appPages.root}, through Vite`;
-    process.stderr.write(`  App:     ${shown(url)}  (${from})\n`);
-    process.stderr.write(`  DevTool: ${devtoolUrl === undefined ? "not served" : shown(devtoolUrl)}\n`);
+    process.stderr.write(`  App:     ${linked(url)}  (${from})\n`);
+    process.stderr.write(`  DevTool: ${devtoolUrl === undefined ? "not served" : linked(devtoolUrl)}\n`);
+  }
+  if (credential !== undefined) {
+    process.stderr.write("  Every call needs the credential after the #: open the link again for a new tab or after a restart.\n");
+    // A launcher that asked for it (the super app, a --watch parent) gets it over its IPC channel, never from this banner.
+    if (o.sendsCredential) process.send?.({ fsdevOperatorCredential: credential });
   }
   process.stderr.write("\n");
   process.stderr.write(`  Flows:  ${o.flowNames.join(", ")}\n`);
@@ -614,7 +638,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
   process.stderr.write("\n");
 
   if (o.open) {
-    openBrowser(shown(url));
+    openBrowser(linked(url));
   }
 
   // Graceful shutdown. Open reload streams end first, so the pages reconnect
@@ -674,6 +698,11 @@ function shownUrl(url: string, host: string): string {
 /** Whether `host` is an all-interfaces bind address rather than one a browser can reach. */
 function isWildcardHost(host: string): boolean {
   return host === "0.0.0.0" || host === "::" || host === "[::]";
+}
+
+/** The link's `#` part carrying `credential`, or `""` without one. */
+function credentialFragment(credential: string | undefined): string {
+  return credential === undefined ? "" : `#${OPERATOR_CREDENTIAL_FRAGMENT}=${credential}`;
 }
 
 /** `host` as it goes in a URL: an IPv6 address in brackets. */

@@ -1,6 +1,7 @@
 import type { FlowRegistry } from "../registry/flow-registry";
 import type { FlowApiRouter } from "./createFlowApiRouter";
 import type { PrincipalResolver } from "../transports/types";
+import type { OperatorCredential } from "../flowstate/types";
 import {
   defaultBodyUserIdPrincipalResolver,
   isDefaultBodyUserIdPrincipalResolver
@@ -56,6 +57,34 @@ export async function networkAuthenticationError(
     "no authentication configured, so a network-exposed server would accept a caller-supplied userId. " +
     "Configure authentication.resolvePrincipal on the flow, bind a loopback host (--host 127.0.0.1) " +
     "for local-only use, or set allowUnauthenticated: true (--allow-unauthenticated in fsdev) to override.";
+}
+
+/**
+ * The check behind an operator credential (`devtool.bearerToken` set to an
+ * {@link OperatorCredential}): every served flow resolves its caller through
+ * the resolver minted with it, so the printed link and the server's refusal
+ * can't be wired apart. A flow with a resolver of its own, or a router whose
+ * host resolver is another, is named in the message.
+ *
+ * Reads the live registry, so a flow registered after start is caught on the
+ * next call. A hand-written router has no flows to inspect: `undefined`.
+ */
+export function operatorCredentialError(
+  router: FlowApiRouter,
+  credential: OperatorCredential,
+  target: string,
+): string | undefined {
+  const state = (router as unknown as Record<symbol, unknown>)[AUTH_STATE] as NetworkAuthState | undefined;
+  if (state === undefined) return undefined;
+  const kinds = [...new Set(state.registry.list()
+    .filter(flow => pickPrincipalResolver(state.registry, flow.id, state.hostResolver) !== credential.resolvePrincipal)
+    .map(flow => flow.kind))];
+  if (kinds.length === 0) return undefined;
+  const single = kinds.length === 1;
+  return `Refusing to ${target}: ${single ? "flow" : "flows"} ${kinds.map(kind => `"${kind}"`).join(", ")} ` +
+    `${single ? "doesn't" : "don't"} resolve callers through the operator credential's resolver, so the printed link ` +
+    "would not be what lets a caller in. Set the host's resolvePrincipal to the one operatorCredential() returned, " +
+    "and give no flow a resolver of its own.";
 }
 
 /**

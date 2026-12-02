@@ -78,7 +78,7 @@ describe("the fsd profile", () => {
       const client = connect({
         baseUrl: served.baseUrl,
         userId: devtool?.userId ?? "devuser",
-        ...(devtool?.bearerToken === undefined ? {} : { bearerToken: devtool.bearerToken }),
+        ...(typeof devtool?.bearerToken === "string" ? { bearerToken: devtool.bearerToken } : {}),
       });
       // The projects, as the directory reads them (`directory-reads.ts`): both collections read whole.
       const [shared, own] = await Promise.all([client.resource(projectsResource).listAll(), client.resource(privateProjectsResource).listAll()]);

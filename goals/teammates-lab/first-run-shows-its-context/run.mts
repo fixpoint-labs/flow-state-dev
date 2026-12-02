@@ -109,12 +109,12 @@ await runGoal(async (failures, tell) => {
   );
   const browser = await launchChromium();
   try {
-    const fsd = createClient({ userId: USER, baseUrl: lab.origin });
+    const fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     page.setDefaultTimeout(30_000);
     const pageErrors: string[] = [];
     page.on("pageerror", (e) => pageErrors.push(e.message));
-    await page.goto(lab.origin);
+    await page.goto(lab.link);
     await page.locator(`nav[aria-label="Workers"] button[data-worker="${fixture.lead}"]`).click();
     const strip = page.getByRole("region", { name: "Working context" });
 

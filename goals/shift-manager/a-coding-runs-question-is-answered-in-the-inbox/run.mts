@@ -255,7 +255,7 @@ async function open(label: string, goal: string, slot: (feeds: any) => HarnessBl
   } as never);
   const handle = await serve(lab.state, { host: "127.0.0.1", port: 0, basePath: "/api/flows", handleSignals: false });
   const devtool = lab.state.meta.devtool!;
-  const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken! });
+  const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken as string });
   const runtime = await lab.state.getRuntime();
 
   const act: Host["act"] = async (action, input, options = {}) =>

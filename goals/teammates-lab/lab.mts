@@ -8,6 +8,7 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
+import type { Page } from "playwright";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
 
@@ -22,6 +23,10 @@ export type Item = { type: string; role?: string; requestId?: string; blockName?
  * `app` is what `--app` serves (default: the package's built pages), and
  * `port` the port to serve on (default: a random one; pass the last one to
  * serve again where an open page still looks).
+ *
+ * The lab takes a call only with the operator credential its start printed:
+ * `link` is the address that hands it to a page (open it first in a tab),
+ * and `fetcher` sends it on every call, for a client's `fetcher`.
  */
 export async function startTeammates(
   dir: string,
@@ -30,7 +35,7 @@ export async function startTeammates(
   workdir = join(dir, "workdir"),
   app = "@flow-state-dev/teammates",
   port = 46_000 + randomInt(0, 9_000)
-): Promise<{ child: ChildProcess; origin: string }> {
+): Promise<Lab> {
   if (!existsSync(workdir)) {
     mkdirSync(workdir, { recursive: true });
     execFileSync("git", ["init", "-q", workdir]);
@@ -58,11 +63,46 @@ export async function startTeammates(
   child.stderr!.on("data", keep);
   for (const until = Date.now() + 120_000; Date.now() < until; ) {
     if (child.exitCode !== null) throw new Error(`setup: the lab exited (${child.exitCode}); log tail:\n${log.slice(-2000)}`);
-    if (await fetch(origin, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return { child, origin };
+    // The banner's link carries the credential; a host that declares none (a goal's control) prints its flows and no link.
+    const credential = credentialIn(log) ?? (/ Flows: /.test(log) ? "" : undefined);
+    if (credential !== undefined && (await fetch(origin, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false))) return lab(child, origin, credential);
     await sleep(500);
   }
   stopProcessGroup(child);
   throw new Error(`setup: the lab did not answer on ${origin} within 120s; log tail:\n${log.slice(-2000)}`);
+}
+
+/** A started lab: its process, its address, and the operator credential its start printed. */
+export interface Lab {
+  child: ChildProcess;
+  origin: string;
+  /** The operator credential, as the banner's link carries it after the `#`; `""` when the host declares none. */
+  credential: string;
+  /** `origin` with the credential after the `#`: open it first, and the tab keeps it. */
+  link: string;
+  /** A fetch that sends the credential on every call. */
+  fetcher: typeof fetch;
+}
+
+/** The operator credential a start's banner prints after `#fsd-token=`, the last one when the log holds several. */
+export const credentialIn = (log: string): string | undefined => [...log.matchAll(/#fsd-token=([A-Za-z0-9_-]+)/g)].at(-1)?.[1];
+
+/**
+ * Send `credential()` on every API call `page` makes, read at each call: a page left open across a restart
+ * keeps working, as it would once the person opened the restarted server's link.
+ */
+export async function sendCredential(page: Page, credential: () => string): Promise<void> {
+  await page.route(/\/api\/flows\//, (route) => route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${credential()}` } }));
+}
+
+/** {@link Lab} for a started server. */
+export function lab(child: ChildProcess, origin: string, credential: string): Lab {
+  const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (!headers.has("authorization") && credential !== "") headers.set("authorization", `Bearer ${credential}`);
+    return fetch(input, { ...init, headers });
+  }) as typeof fetch;
+  return { child, origin, credential, link: `${origin}/#fsd-token=${credential}`, fetcher };
 }
 
 /**

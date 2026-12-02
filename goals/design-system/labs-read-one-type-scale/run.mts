@@ -506,7 +506,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
   const patch = modulePatchEnv([{ module: "packages/harness-manager/src/scripted-harness.ts", from: String.raw`finalMessage: "A scripted run, no model: it wrote SCRIPTED-RUN\.md\.",`, to: `finalMessage: () => process.getBuiltinModule("node:fs").readFileSync(process.env.GOAL_FINAL_FILE, "utf8"),` }], REPO_ROOT);
   const lab = await startTeammates(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "300", ...NO_MODEL, ...patch, GOAL_FINAL_FILE: final }, workdir, built.pages);
   try {
-    const fsd = createClient({ userId: user, baseUrl: lab.origin });
+    const fsd = createClient({ userId: user, baseUrl: lab.origin, fetcher: lab.fetcher });
     const filer = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: filer.id });
     const flow = session.flowId ?? session.flowKind;
@@ -537,7 +537,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     // A user's line in two conversations, sent from the composer. No model answers; the line stays.
     const page = await browser.newPage();
     page.setDefaultTimeout(20_000);
-    await page.goto(lab.origin);
+    await page.goto(lab.link);
     const roster = page.locator('nav[aria-label="Workers"] button[data-worker]');
     await roster.first().waitFor({ timeout: 30_000 });
     const names = await roster.evaluateAll((els) => els.map((e) => e.getAttribute("data-worker") ?? ""));
@@ -553,7 +553,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     }
     await page.close();
     const conversation = (who: string) => async (page: Page) => {
-      if (!page.url().startsWith(lab.origin)) await page.goto(lab.origin);
+      if (!page.url().startsWith(lab.origin)) await page.goto(lab.link);
       await page.keyboard.press("Escape");
       await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
       await page.locator("[data-entry=user]").first().waitFor();

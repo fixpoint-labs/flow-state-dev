@@ -11,7 +11,7 @@
  * Run:      pnpm tsx goals/teammates-lab/survives-a-crash-mid-turn/run.mts
  * Controls: GOAL_CONTROL=fresh-store (the second serve gets a new store; `conversation` must FAIL)
  */
-import { execFileSync, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
@@ -19,7 +19,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { crashAndRestart, goalTmpDir, runGoal, sleep, stopProcessGroup } from "../../lib/index.mts";
 import { readConversation, readCutTurn, readTaskAfterCrash, type CrashedRow } from "../../lib/crash-reads.mts";
-import { startTeammates, type Fsd } from "../lab.mts";
+import { startTeammates, type Fsd, type Lab } from "../lab.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 if (!["", "fresh-store"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: fresh-store`);
@@ -48,12 +48,12 @@ await runGoal(async (failures) => {
   git("add", ".");
   git("commit", "-q", "-m", "Start the README");
   const env = { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS) };
-  const serve = (store?: string): Promise<{ child: ChildProcess; origin: string }> =>
+  const serve = (store?: string): Promise<Lab> =>
     startTeammates(dir, USER, store === undefined ? env : { ...env, TEAMMATES_STORE: store }, workdir);
 
   let lab = await serve();
   try {
-    let me: Fsd = createClient({ userId: USER, baseUrl: lab.origin });
+    let me: Fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
     const conversation = await createWorkforceClient(me).ensureWorkerSession({ worker: FILER });
     const flow = conversation.flowId ?? conversation.flowKind;
     const said = `Reply with one short line. The code word is heron-${Date.now() % 100_000}.`;
@@ -93,7 +93,7 @@ await runGoal(async (failures) => {
 
     const fresh = CONTROL === "fresh-store" ? join(dir, "fresh.sqlite") : undefined;
     lab = await crashAndRestart(lab.child, () => serve(fresh));
-    me = createClient({ userId: USER, baseUrl: lab.origin });
+    me = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
     say(`served again on ${fresh === undefined ? "the same store" : "a fresh store"}`);
 
     const lost = await readConversation(me, conversation.id, said, [first.id, filed.id]);

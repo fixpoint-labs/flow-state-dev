@@ -16,6 +16,7 @@ import type {
 } from "@flow-state-dev/core";
 import type { CreateFlowApiRouterOptions, FlowApiRouter } from "../routes/createFlowApiRouter";
 import type { FlowRunner } from "../transports/runner";
+import type { PrincipalResolver } from "../transports/types";
 import type { ConcurrencyLeaseBackend } from "../transports/concurrency/lease-backend";
 import type {
   InProcessPrincipal,
@@ -456,11 +457,29 @@ export interface DevToolConnectionConfig {
   userId?: string;
   /**
    * Bearer token DevTool sends as `Authorization: Bearer <token>` on flow
-   * requests — the credential a bearer-gated flow's resolver validates. Read a
-   * secret from the environment here (e.g. `process.env.KH_MCP_SECRET`); it is
-   * exposed only to the loopback DevTool page `fsdev dev` serves.
+   * requests — the credential a bearer-gated flow's resolver validates.
+   *
+   * The value picks how the page gets it. A string is written into the
+   * loopback page `fsdev dev` serves, so any caller that can fetch that page
+   * can read it. An {@link OperatorCredential} (`operatorCredential()` from
+   * `@flow-state-dev/node`) is never written into a page: `fsdev dev` prints
+   * a link that carries it after the `#`, and opens that link.
    */
-  bearerToken?: string;
+  bearerToken?: string | OperatorCredential;
+}
+
+/**
+ * A bearer made for one start of the server, and the resolver made with it
+ * (`operatorCredential()` from `@flow-state-dev/node`). It lives only in the
+ * server's memory: `fsdev dev` hands it to the operator by a printed link, and
+ * refuses to serve a flow that doesn't resolve its caller through
+ * `resolvePrincipal`.
+ */
+export interface OperatorCredential {
+  /** The bearer itself. Never written into a page, a file or the environment. */
+  readonly secret: string;
+  /** The resolver made with it: every served flow must resolve its caller through this one. */
+  readonly resolvePrincipal: PrincipalResolver;
 }
 
 /**

@@ -113,6 +113,7 @@ export { isFlowState } from "./flowstate/createFlowState";
 export {
   type CreateFlowStateOptions,
   type DevToolConnectionConfig,
+  type OperatorCredential,
   type FlowStateModelsConfig,
   type FlowStateRuntime,
   type FlowStateVoiceConfig,
@@ -251,4 +252,4 @@ export { decideClaim, isSweepable } from "./blobs/shared";
 export { createLocalBlobStore } from "./blobs/local-blob-store";
 export { declareEphemeralDisk } from "./blobs/host-disk";
 
-export { networkAuthenticationError, createNetworkAuthGuard } from "./routes/network-auth";
+export { networkAuthenticationError, createNetworkAuthGuard, operatorCredentialError } from "./routes/network-auth";

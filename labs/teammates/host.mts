@@ -5,7 +5,8 @@ import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { createFlowState } from "@flow-state-dev/engine";
+import { createFlowState, createInProcessFetch, type FlowState } from "@flow-state-dev/engine";
+import { operatorCredential } from "@flow-state-dev/node";
 import { ASK_MARKER_IGNORED, assertPositiveInt, GOAL_JUDGE_MODEL, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
@@ -137,9 +138,29 @@ export async function openTeammates(options: TeammatesOptions) {
     durable: true,
     dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks, ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots] } }) }),
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
-    resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: "teammates-lab" }),
-    devtool: { userId: options.userId },
+    // One user, the operator: a caller holding the credential `fsdev dev` prints is them, and every other caller is refused.
+    // Goals serving two users name the caller with `user` instead.
+    ...(options.user === undefined
+      ? operatorCredential({ userId: options.userId, orgId: "teammates-lab" })
+      : { resolvePrincipal: (context: PrincipalResolutionContext) => ({ userId: options.user!(context) ?? options.userId, orgId: "teammates-lab" }), devtool: { userId: options.userId } }),
     models: { default: options.model, intents: { utility: ["openai/gpt-6-luna"] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
   });
+}
+
+/**
+ * A fetch over `flowState` in this process, as its operator: each request carries the credential the host
+ * declared in its `devtool` block, as the printed link hands it to the page. For the lab's own tests and goals;
+ * a host opened with `user` declares none, and its requests go as given.
+ */
+export function operatorFetch(flowState: FlowState): typeof globalThis.fetch {
+  const inProcess = createInProcessFetch(flowState);
+  const token = flowState.meta.devtool?.bearerToken;
+  const bearer = typeof token === "object" ? token.secret : undefined;
+  return ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (bearer === undefined) return inProcess(input, init);
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (!headers.has("authorization")) headers.set("authorization", `Bearer ${bearer}`);
+    return inProcess(input, { ...init, headers });
+  }) as typeof globalThis.fetch;
 }

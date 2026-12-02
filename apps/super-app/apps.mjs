@@ -57,6 +57,7 @@ export const KITCHEN_SINK_ENV = {
  * @property {boolean} [background]  Runs beside the steps after it instead of before them (a watcher). `run.mjs` doesn't wait for it, and its exit doesn't stop the app.
  * @property {string} [rebuildOnChange]  A background build's output folder: `run.mjs` runs the step again whenever a file that folder's last build recorded changes (`rebuild.mjs`), rather than once.
  * @property {string} [serverInputs]  A server step's record folder: the server writes the files it loaded there (`record-server-inputs.mjs`), so the super app can mark it changed and offer to restart it (`lifecycle.mjs`).
+ * @property {boolean} [credentialChannel]  A server step that serves behind an operator credential (`fsdev dev` over an app that declares one): it is started with an IPC channel and sends the credential there, never in its output or the environment (`lifecycle.mjs`).
  *
  * @typedef {object} HostedApp
  * @property {string} id         Log prefix and route name.
@@ -132,7 +133,8 @@ export const APPS = [
     kind: "spa",
     run: (() => {
       const cwd = join(REPO, "labs/teammates");
-      const server = { cmd: TSX, args: [FSDEV, "dev", "--app", "@flow-state-dev/teammates", "--port", "3130", "--no-open"], cwd };
+      // Behind its operator credential: the proxy adds it after a sign-in, and with none prints a link on its own address.
+      const server = { cmd: TSX, args: [FSDEV, "dev", "--app", "@flow-state-dev/teammates", "--port", "3130", "--no-open"], cwd, credentialChannel: true };
       const vite = bin("labs/teammates", "vite");
       return {
         dev: [{ cmd: vite, args: ["build"], cwd }, { cmd: vite, args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") }, recordingServer("teammates", server)],

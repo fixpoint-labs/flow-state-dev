@@ -27,6 +27,7 @@ const fixtures = resolve(import.meta.dirname, "fixtures-config");
 const appConfig = join(fixtures, "app", "fsdev.config.ts");
 const bearerConfig = join(fixtures, "devtool-bearer", "fsdev.config.ts");
 const unauthConfig = join(fixtures, "serve-unauth", "fsdev.config.ts");
+const operatorConfig = join(fixtures, "operator-credential", "fsdev.config.ts");
 
 const PAGE = "<!doctype html><html><head><title>ops</title></head><body>ops console</body></html>";
 
@@ -317,6 +318,58 @@ describe("fsdev dev --host", () => {
     const server = await dev({ config: unauthConfig, app: await pagesDir() });
     const debug = await fetch(`${server.url}api/flows/sessions/s1/debug/resources`);
     expect(await debug.text()).not.toContain("debug_endpoints_disabled");
+  });
+});
+
+// A coding run on this machine can fetch any page and call any route on loopback: only the printed link carries the credential.
+describe("fsdev dev with an operator credential", () => {
+  const credentialIn = (banner: string) => /#fsd-token=([A-Za-z0-9_-]+)/.exec(banner)?.[1];
+  const ping = (url: string, headers: Record<string, string> = {}) =>
+    fetch(`${url}api/flows/ping/actions/ping`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ userId: "owner", sessionId: "one-off:probe", input: {} }),
+    });
+
+  it("prints the app's and the DevTool's links with the credential after the #, and writes it into no page", async () => {
+    const server = await dev({ config: operatorConfig, app: await pagesDir() });
+    const credential = credentialIn(stderr);
+    expect(credential).toBeDefined();
+    expect(stderr).toContain(`App:     http://localhost:${new URL(server.url).port}/#fsd-token=${credential}`);
+    expect(stderr).toContain(`DevTool: http://localhost:${new URL(server.devtoolUrl!).port}/#fsd-token=${credential}`);
+    for (const page of [server.url, server.devtoolUrl!]) {
+      const html = await text(page);
+      expect(html).toContain('"userId":"owner"');
+      expect(html).not.toContain(credential!);
+    }
+  });
+
+  it("refuses a call without the credential, or with a wrong one, and takes the printed one", async () => {
+    const server = await dev({ config: operatorConfig, app: await pagesDir() });
+    const credential = credentialIn(stderr)!;
+    expect((await ping(server.url)).status).toBe(401);
+    expect((await ping(server.url, { authorization: "Bearer wrong" })).status).toBe(401);
+    expect((await ping(server.url, { authorization: `Bearer ${credential}` })).status).toBe(202);
+  });
+
+  it("closes the debug routes to a caller without the credential", async () => {
+    const server = await dev({ config: operatorConfig, app: await pagesDir() });
+    const bearer = { authorization: `Bearer ${credentialIn(stderr)!}` };
+    const created = await fetch(`${server.url}api/flows/ping/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...bearer },
+      body: JSON.stringify({ userId: "owner" }),
+    });
+    const sessionId = ((await created.json()) as { session: { id: string } }).session.id;
+    const debug = `${server.url}api/flows/sessions/${sessionId}/debug/resources`;
+    expect((await fetch(debug)).status).toBe(401);
+    expect((await fetch(debug, { headers: bearer })).status).toBe(200);
+  });
+
+  it("refuses a network host, since the credential only goes to a loopback page", async () => {
+    const err = await refused({ config: operatorConfig, host: "0.0.0.0", allowUnauthenticated: true, app: await pagesDir() });
+    expect(err.exitCode).toBe(EXIT_CONFIG_ERROR);
+    expect(err.message).toContain("bearer token");
   });
 });
 

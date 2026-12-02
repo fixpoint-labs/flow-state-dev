@@ -12,6 +12,7 @@ import {
   readLastAction,
   writeLastAction,
   readDebugMode,
+  traceHref,
 } from "../src/react/config";
 
 type WindowWithConfig = Window & {
@@ -139,6 +140,40 @@ describe("config — localStorage helpers", () => {
       expect(hasInjectedUserId()).toBe(true);
       setInjected({ userId: "  " });
       expect(hasInjectedUserId()).toBe(false);
+    });
+  });
+
+  // A page served on loopback is readable by any caller there; only a link from the terminal is not.
+  describe("operator credential from the link", () => {
+    afterEach(() => {
+      setInjected(undefined);
+      sessionStorage.clear();
+      history.replaceState(null, "", "/");
+    });
+
+    it("reads the link's fragment first, keeps a copy for the tab, and takes it out of the address bar", () => {
+      setInjected({ bearerToken: "from-the-page" });
+      history.replaceState(null, "", "/tasks?x=1#fsd-token=minted");
+      expect(readBearerToken()).toBe("minted");
+      expect(location.hash).toBe("");
+      expect(location.pathname + location.search).toBe("/tasks?x=1");
+      // A reload or a link inside the tab: the tab's copy still wins over the page global.
+      expect(readBearerToken()).toBe("minted");
+    });
+
+    it("falls back to the page global when the tab holds no credential", () => {
+      setInjected({ bearerToken: "from-the-page" });
+      expect(readBearerToken()).toBe("from-the-page");
+    });
+
+    it("hands the credential to the DevTool by the link's fragment, never its query", () => {
+      expect(traceHref("http://127.0.0.1:5555/", "s1")).toBe("http://127.0.0.1:5555/?session=s1");
+      history.replaceState(null, "", "/#fsd-token=minted");
+      readBearerToken();
+      const href = new URL(traceHref("http://127.0.0.1:5555/", "s1"));
+      expect(href.searchParams.get("session")).toBe("s1");
+      expect(href.searchParams.has("fsd-token")).toBe(false);
+      expect(href.hash).toBe("#fsd-token=minted");
     });
   });
 

@@ -413,7 +413,7 @@ async function legB(browser: Browser, pages: string) {
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     refuseDialogs(page, "b");
-    await page.goto(lab.origin);
+    await page.goto(lab.link);
     const rows = page.locator('nav[aria-label="Workers"] button[data-worker]');
     await rows.first().waitFor({ timeout: 30_000 });
     await until(page, () => document.querySelector('nav[aria-label="Workers"] button[aria-current="true"]') !== null, "the lab opened on no teammate");
