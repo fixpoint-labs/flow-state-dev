@@ -146,52 +146,43 @@ function digestFlowIsolation(
 export function resolveMemoryConfigs(config: MemoryTierOptions): ResolvedMemoryConfigs {
   const resolvedWorking = resolveWorkingMemoryConfig(config.working === true ? undefined : config.working)
 
-  const episodicConfig: ResolvedEpisodicConfig | undefined = config.episodic
+  const episodic = config.episodic === true ? {} : config.episodic
+  const episodicConfig: ResolvedEpisodicConfig | undefined = episodic
     ? {
-        scope: (config.episodic === true ? DEFAULT_EPISODIC_CONFIG.scope : config.episodic.scope) ?? DEFAULT_EPISODIC_CONFIG.scope,
-        significanceThreshold: config.episodic === true ? DEFAULT_EPISODIC_CONFIG.significanceThreshold : (config.episodic.significanceThreshold ?? DEFAULT_EPISODIC_CONFIG.significanceThreshold),
-        maxEpisodes: config.episodic === true ? DEFAULT_EPISODIC_CONFIG.maxEpisodes : (config.episodic.maxEpisodes ?? DEFAULT_EPISODIC_CONFIG.maxEpisodes),
-        ...(config.episodic !== true && config.episodic.flowIsolation !== undefined
-          ? { flowIsolation: config.episodic.flowIsolation }
-          : {}),
+        scope: episodic.scope ?? DEFAULT_EPISODIC_CONFIG.scope,
+        significanceThreshold: episodic.significanceThreshold ?? DEFAULT_EPISODIC_CONFIG.significanceThreshold,
+        maxEpisodes: episodic.maxEpisodes ?? DEFAULT_EPISODIC_CONFIG.maxEpisodes,
+        ...(episodic.flowIsolation !== undefined ? { flowIsolation: episodic.flowIsolation } : {}),
       }
     : undefined
 
-  const semanticConfig: ResolvedSemanticConfig | undefined = config.semantic
+  const semantic = config.semantic === true ? {} : config.semantic
+  const semanticConfig: ResolvedSemanticConfig | undefined = semantic
     ? {
-        scope: ((config.semantic === true
-          ? (episodicConfig?.scope ?? DEFAULT_EPISODIC_CONFIG.scope)
-          : config.semantic.scope) ?? (episodicConfig?.scope ?? DEFAULT_EPISODIC_CONFIG.scope)) as 'user' | 'org',
+        scope: semantic.scope ?? episodicConfig?.scope ?? DEFAULT_EPISODIC_CONFIG.scope,
         consolidation: {
-          episodicThreshold: config.semantic === true ? DEFAULT_CONSOLIDATION_CONFIG.episodicThreshold : (config.semantic.consolidation?.episodicThreshold ?? DEFAULT_CONSOLIDATION_CONFIG.episodicThreshold),
-          onEviction: config.semantic === true ? DEFAULT_CONSOLIDATION_CONFIG.onEviction : (config.semantic.consolidation?.onEviction ?? DEFAULT_CONSOLIDATION_CONFIG.onEviction),
-          minInterval: config.semantic === true ? DEFAULT_CONSOLIDATION_CONFIG.minInterval : (config.semantic.consolidation?.minInterval ?? DEFAULT_CONSOLIDATION_CONFIG.minInterval),
+          episodicThreshold: semantic.consolidation?.episodicThreshold ?? DEFAULT_CONSOLIDATION_CONFIG.episodicThreshold,
+          onEviction: semantic.consolidation?.onEviction ?? DEFAULT_CONSOLIDATION_CONFIG.onEviction,
+          minInterval: semantic.consolidation?.minInterval ?? DEFAULT_CONSOLIDATION_CONFIG.minInterval,
         },
-        pruneThreshold: config.semantic === true ? DEFAULT_PRUNE_CONFIG.pruneThreshold : (config.semantic.pruneThreshold ?? DEFAULT_PRUNE_CONFIG.pruneThreshold),
-        relations: resolveRelationsConfig(config.semantic === true ? undefined : config.semantic.relations),
-        ...(config.semantic !== true && config.semantic.flowIsolation !== undefined
-          ? { flowIsolation: config.semantic.flowIsolation }
-          : {}),
+        pruneThreshold: semantic.pruneThreshold ?? DEFAULT_PRUNE_CONFIG.pruneThreshold,
+        relations: resolveRelationsConfig(semantic.relations),
+        ...(semantic.flowIsolation !== undefined ? { flowIsolation: semantic.flowIsolation } : {}),
       }
     : undefined
 
   const digestIsolation = episodicConfig && semanticConfig
     ? digestFlowIsolation(episodicConfig, semanticConfig)
     : undefined
-  const digestConfig: ResolvedDigestConfig | undefined = config.digest && semanticConfig
+  const digest = config.digest === true ? {} : config.digest
+  const digestConfig: ResolvedDigestConfig | undefined = digest && semanticConfig
     ? {
         scope: semanticConfig.scope,
         ...(digestIsolation !== undefined ? { flowIsolation: digestIsolation } : {}),
-        maxTokens: config.digest === true
-          ? DEFAULT_DIGEST_CONFIG.maxTokens
-          : (config.digest.maxTokens ?? DEFAULT_DIGEST_CONFIG.maxTokens),
+        maxTokens: digest.maxTokens ?? DEFAULT_DIGEST_CONFIG.maxTokens,
         topN: {
-          facts: config.digest === true
-            ? DEFAULT_DIGEST_CONFIG.topN.facts
-            : (config.digest.topN?.facts ?? DEFAULT_DIGEST_CONFIG.topN.facts),
-          episodes: config.digest === true
-            ? DEFAULT_DIGEST_CONFIG.topN.episodes
-            : (config.digest.topN?.episodes ?? DEFAULT_DIGEST_CONFIG.topN.episodes),
+          facts: digest.topN?.facts ?? DEFAULT_DIGEST_CONFIG.topN.facts,
+          episodes: digest.topN?.episodes ?? DEFAULT_DIGEST_CONFIG.topN.episodes,
         },
       }
     : undefined

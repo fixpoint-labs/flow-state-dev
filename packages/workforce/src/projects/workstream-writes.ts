@@ -355,6 +355,7 @@ const openStepSchema = z.object({
 type OpenStep = z.infer<typeof openStepSchema>;
 
 const prepareOpenSchema = openWorkstreamInputSchema.extend({
+  due: openWorkstreamInputSchema.shape.due.default(null),
   objectives: openWorkstreamInputSchema.shape.objectives.default([])
 });
 
@@ -487,7 +488,7 @@ export function defineWorkstreamBlocks(options: WorkstreamBlocksOptions): Workst
         lead: input.lead,
         sessionId: null,
         status: "on-track",
-        due: input.due ?? null,
+        due: input.due,
         objectives: input.objectives.map((text) => ({ text, met: false, metAt: null, metBy: null })),
         openedAt: now,
         updatedAt: now

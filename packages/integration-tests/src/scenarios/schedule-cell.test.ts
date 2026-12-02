@@ -14,7 +14,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { DEFAULT_ORG_ID, defineFlow, handler } from "@flow-state-dev/core";
-import type { FlowInstance, InstanceOwnerPin, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import type { FlowInstance, InstanceOwnerPin } from "@flow-state-dev/core/types";
 import {
   createBearerSecretPrincipalResolver,
   createFlowApiRouter,
@@ -54,7 +54,7 @@ const plan = handler({
   outputSchema: z.object({ ok: z.boolean() }),
   resources: { schedules },
   execute: async (input, ctx) => {
-    await (ctx.resources.schedules as unknown as ResourceCollectionRef).create(input.key, {
+    await ctx.resources.schedules.create(input.key, {
       cron: "0 9 * * MON",
       kind: "ping",
       enabled: true,
@@ -73,7 +73,7 @@ const reschedule = handler({
   outputSchema: z.object({ ok: z.boolean() }),
   resources: { schedules },
   execute: async (input, ctx) => {
-    const row = await (ctx.resources.schedules as unknown as ResourceCollectionRef).get(input.key);
+    const row = await ctx.resources.schedules.get(input.key);
     await row.setState({ cron: "30 17 * * FRI", kind: "ping", enabled: true });
     return { ok: true };
   },
@@ -86,7 +86,7 @@ const planInto = handler({
   outputSchema: z.object({ ok: z.boolean() }),
   resources: { schedules },
   execute: async (input, ctx) => {
-    await (ctx.resources.schedules as unknown as ResourceCollectionRef).create(input.key, {
+    await ctx.resources.schedules.create(input.key, {
       orgId: input.orgId,
       cron: "0 9 * * MON",
       kind: "ping",
@@ -103,7 +103,7 @@ const moveInto = handler({
   outputSchema: z.object({ ok: z.boolean() }),
   resources: { schedules },
   execute: async (input, ctx) => {
-    const row = await (ctx.resources.schedules as unknown as ResourceCollectionRef).get(input.key);
+    const row = await ctx.resources.schedules.get(input.key);
     await row.setState({ cron: "30 17 * * FRI", kind: "ping", enabled: true, orgId: input.orgId });
     return { ok: true };
   },
