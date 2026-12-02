@@ -17,6 +17,6 @@ export { createPostgresSuspensionStore } from "./suspension-store";
 export { createPostgresLeaseStore } from "./lease-store";
 export { createPostgresWakeStore } from "./wake-store";
 export { initializeSchema } from "./schema";
-export { createPgPoolTx } from "./tx";
+export { createPgPoolTx, poolExecutor } from "./tx";
 export type { QueryExecutor, TxClient } from "./types";
 export type { PostgresBus } from "./bus";

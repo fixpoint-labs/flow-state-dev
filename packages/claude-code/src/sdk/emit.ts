@@ -14,16 +14,9 @@
  * the message's `parent_tool_use_id`); tools surface as `tool_output` items
  * correlated by SDK tool-use id.
  */
+import type { ItemProvenance } from "@flow-state-dev/core/items";
 import { itemScope, type BlockContext } from "@flow-state-dev/core/types";
 import type { TranslatedEvent } from "./types";
-
-/** Provenance shape derived once per run and stamped on every emitted item. */
-interface EmitProvenance {
-  blockName: string;
-  blockInstanceId: string;
-  parentBlockInstanceId?: string;
-  phase: "main" | "sideChain";
-}
 
 /**
  * Streaming bookkeeping for the emit pass. Tracks the message/reasoning item
@@ -79,17 +72,8 @@ export function createEmitState(): EmitState {
 }
 
 /** Derive the run-stable provenance from the block context identity. */
-function deriveProvenance(ctx: BlockContext, blockName: string): EmitProvenance {
-  const identity = (
-    ctx as {
-      _blockIdentity?: {
-        blockName?: string;
-        blockInstanceId?: string;
-        parentBlockInstanceId?: string;
-        phase?: "main" | "sideChain";
-      };
-    }
-  )._blockIdentity;
+function deriveProvenance(ctx: BlockContext, blockName: string): ItemProvenance {
+  const identity = ctx._blockIdentity;
   return {
     blockName: identity?.blockName ?? blockName,
     blockInstanceId: identity?.blockInstanceId ?? blockName,
@@ -113,7 +97,7 @@ function mintId(kind: string): string {
  */
 function itemFields(
   ctx: BlockContext,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   ownedBy?: string,
   keptIndex?: number,
 ) {
@@ -136,7 +120,7 @@ function itemFields(
  * close that re-read the count would take the index the NEXT item is about to
  * get, and two items would share one.
  */
-function buildBase(ctx: BlockContext, provenance: EmitProvenance, kind: string, ownedBy?: string) {
+function buildBase(ctx: BlockContext, provenance: ItemProvenance, kind: string, ownedBy?: string) {
   return { id: mintId(kind), ...itemFields(ctx, provenance, ownedBy) };
 }
 
@@ -216,7 +200,7 @@ async function emitMessageDelta(
   text: string,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
   if (state.message === null) {
@@ -304,7 +288,7 @@ async function emitMessageComplete(
   text: string,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
   const ownedBy = resolveOwnedBy(ctx, state, parentCallId);
@@ -342,7 +326,7 @@ async function emitReasoningDelta(
   text: string,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
   if (state.reasoning === null) {
@@ -406,7 +390,7 @@ async function emitReasoningComplete(
   text: string,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
   const ownedBy = resolveOwnedBy(ctx, state, parentCallId);
@@ -442,7 +426,7 @@ async function emitToolCall(
   event: Extract<TranslatedEvent, { kind: "tool_call" }>,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   blockName: string,
 ): Promise<void> {
   // A message streaming before a tool call closes here so order is correct.
@@ -480,7 +464,7 @@ async function emitToolResult(
   event: Extract<TranslatedEvent, { kind: "tool_result" }>,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   blockName: string,
 ): Promise<void> {
   const open = state.openTools.get(event.callId);
@@ -523,7 +507,7 @@ async function emitSubagentOpen(
   event: Extract<TranslatedEvent, { kind: "subagent_open" }>,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
 ): Promise<void> {
   await closeStreamingMessage(ctx, state, provenance.blockName);
   await closeStreamingReasoning(ctx, state, provenance.blockName);
@@ -581,7 +565,7 @@ async function emitSubagentClose(
 async function emitError(
   event: Extract<TranslatedEvent, { kind: "error" }>,
   ctx: BlockContext,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
 ): Promise<void> {
   const base = buildBase(ctx, provenance, "error");
   const item = {

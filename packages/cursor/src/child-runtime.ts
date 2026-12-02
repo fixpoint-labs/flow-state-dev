@@ -47,6 +47,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { signalProcessGroup } from "@flow-state-dev/workspace/internal";
 import type {
   CursorAgentLike,
   CursorCreateOptions,
@@ -88,15 +89,6 @@ function rebuildError(data: { name?: string; message?: string; code?: string }):
   if (typeof data.name === "string") err.name = data.name;
   if (typeof data.code === "string") err.code = data.code;
   return err;
-}
-
-/** Send `signal` to process group `pid`. Quiet when the group has already gone. */
-function signalGroup(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // Group already gone.
-  }
 }
 
 /** A live child process and the requests waiting on it. */
@@ -182,13 +174,13 @@ class ChildRuntime {
     const pid = this.child.pid;
     if (OWN_GROUP && this.stopping && pid !== undefined) {
       // Not cleared on the child's exit: what the agent started can outlive it.
-      signalGroup(pid, "SIGTERM");
-      setTimeout(() => signalGroup(pid, "SIGKILL"), CLOSE_GRACE_MS).unref();
+      signalProcessGroup(pid, "SIGTERM");
+      setTimeout(() => signalProcessGroup(pid, "SIGKILL"), CLOSE_GRACE_MS).unref();
       return;
     }
     if (this.child.exitCode === null && this.child.signalCode === null) {
       const timer = setTimeout(() => {
-        if (OWN_GROUP && pid !== undefined) signalGroup(pid, "SIGKILL");
+        if (OWN_GROUP && pid !== undefined) signalProcessGroup(pid, "SIGKILL");
         else this.child.kill("SIGKILL");
       }, CLOSE_GRACE_MS);
       timer.unref();

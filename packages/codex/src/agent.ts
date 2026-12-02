@@ -370,7 +370,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       : {}),
     ...(uses !== undefined ? { uses } : {}),
     execute: async (input, ctx: HarnessCallbackContext): Promise<CodexAgentHandle> => {
-      const prompt = input.prompt?.trim();
+      const prompt = input.prompt.trim();
       if (!prompt) {
         throw new CodexAgentRunError("codexAgent requires a non-empty prompt.");
       }

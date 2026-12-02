@@ -23,7 +23,8 @@ const HOST_RUNTIME_NAMES = [
   "createPostgresSuspensionStore",
   "createPostgresUserStore",
   "createPostgresWakeStore",
-  "initializeSchema"
+  "initializeSchema",
+  "poolExecutor"
 ];
 
 describe("@flow-state-dev/store-postgres entries", () => {

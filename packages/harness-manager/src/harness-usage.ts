@@ -76,6 +76,7 @@ import type {
 } from "@flow-state-dev/core/harness";
 import { harnessUsageWindowSchema } from "@flow-state-dev/core/harness";
 import { z } from "zod";
+import { answerWithin } from "./answer-within";
 import { assertSafeSegment, hashKeySegment } from "./workspace";
 import { HARNESS_USAGE, HARNESS_USAGE_FLOW, HARNESS_USAGE_PATTERN, HARNESS_USAGE_RECHECK, HARNESS_USAGE_VIEW } from "./usage-keys";
 
@@ -484,29 +485,17 @@ async function claimAttempt(ctx: BlockContext, harness: string, now: number): Pr
 /** Run one reader, reading `unavailable` with a plain reason when it is slow or throws. */
 async function readWithin(reader: HarnessUsageReader, harness: string, timeoutMs: number): Promise<HarnessUsageReading> {
   const name = harness.charAt(0).toUpperCase() + harness.slice(1);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<HarnessUsageReading>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve({ status: "unavailable", reason: `${name} did not answer within ${timeoutMs / 1000} s` });
-    }, timeoutMs);
-  });
-  try {
-    const reading = await Promise.race([
-      Promise.resolve()
-        .then(() => reader({ signal: controller.signal }))
-        .catch((): HarnessUsageReading => ({ status: "unavailable", reason: `${name}'s usage could not be read` })),
-      late,
-    ]);
-    // A reader is the host's code: a window outside the contract is never stored.
-    if (reading.status === "windows" && !z.array(harnessUsageWindowSchema).safeParse(reading.windows).success) {
-      return { status: "unavailable", reason: `${name} sent a reading that isn't one` };
-    }
-    return reading;
-  } finally {
-    clearTimeout(timer);
+  const reading = await answerWithin<HarnessUsageReading>(
+    reader,
+    timeoutMs,
+    () => ({ status: "unavailable", reason: `${name} did not answer within ${timeoutMs / 1000} s` }),
+    () => ({ status: "unavailable", reason: `${name}'s usage could not be read` }),
+  );
+  // A reader is the host's code: a window outside the contract is never stored.
+  if (reading.status === "windows" && !z.array(harnessUsageWindowSchema).safeParse(reading.windows).success) {
+    return { status: "unavailable", reason: `${name} sent a reading that isn't one` };
   }
+  return reading;
 }
 
 /** Strip the injected `harness-usage/` prefix a stored path carries. */

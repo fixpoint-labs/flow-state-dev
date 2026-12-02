@@ -35,6 +35,8 @@ import { defineCapability, defineView, handler, type ViewDefinition } from "@flo
 import type { HarnessReadiness, HarnessReadinessCheck } from "@flow-state-dev/core/harness";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { answerWithin } from "./answer-within";
+import { singleFlight } from "./single-flight";
 
 /** How long a check may take before it reads as unanswered: 30 s, a cold Codex start. */
 export const READINESS_CHECK_TIMEOUT_MS = 30_000;
@@ -120,22 +122,17 @@ export function harnessReadiness(
   if (harnesses.length === 0) throw new Error("harnessReadiness: no harness to check.");
   const timeoutMs = options.timeoutMs ?? READINESS_CHECK_TIMEOUT_MS;
   const rows = new Map<string, HarnessReadinessView>();
-  const inFlight = new Map<string, Promise<HarnessReadinessView>>();
+  const once = singleFlight<HarnessReadinessView>();
 
-  const run = (harness: string): Promise<HarnessReadinessView> => {
-    const running = inFlight.get(harness);
-    if (running !== undefined) return running;
-    const slot = slots[harness]!;
-    const started = checkWithin(slot.check, timeoutMs)
-      .then((answer) => {
+  const run = (harness: string): Promise<HarnessReadinessView> =>
+    once(harness, () => {
+      const slot = slots[harness]!;
+      return checkWithin(slot.check, timeoutMs).then((answer) => {
         const row = rowOf(harness, slot.label ?? harness, answer, Date.now());
         rows.set(harness, row);
         return row;
-      })
-      .finally(() => inFlight.delete(harness));
-    inFlight.set(harness, started);
-    return started;
-  };
+      });
+    });
 
   const read: HarnessReadinessRead["read"] = async (asked = {}) => {
     const refresh = asked.refresh;
@@ -180,31 +177,13 @@ function withStop(text: string): string {
 }
 
 /** Run one check, reading a throw, a rejection or a timeout as not ready. */
-async function checkWithin(check: HarnessReadinessCheck, timeoutMs: number): Promise<HarnessReadiness> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<HarnessReadiness>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve({ ready: false, reason: `The check did not answer within ${timeoutMs / 1000} s`, unanswered: true });
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([
-      Promise.resolve()
-        .then(() => check({ signal: controller.signal }))
-        .catch(
-          (error: unknown): HarnessReadiness => ({
-            ready: false,
-            reason: `The check failed: ${messageOf(error)}`,
-            unanswered: true,
-          }),
-        ),
-      timedOut,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+function checkWithin(check: HarnessReadinessCheck, timeoutMs: number): Promise<HarnessReadiness> {
+  return answerWithin<HarnessReadiness>(
+    check,
+    timeoutMs,
+    () => ({ ready: false, reason: `The check did not answer within ${timeoutMs / 1000} s`, unanswered: true }),
+    (error) => ({ ready: false, reason: `The check failed: ${messageOf(error)}`, unanswered: true }),
+  );
 }
 
 /** A row from one check's answer. */

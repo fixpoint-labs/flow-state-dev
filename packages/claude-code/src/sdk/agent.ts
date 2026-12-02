@@ -739,14 +739,6 @@ export function forwardSignalToController(
 }
 
 /**
- * The key namespace for ONE run: `<requestId>/<invocation>`. Core's
- * `harnessRunNamespace`, under the name this package has always exported, so
- * every harness that records into the shared plan record keys its runs the
- * same way.
- */
-export const runNamespace: (ctx: BlockContext) => string = harnessRunNamespace;
-
-/**
  * Open a {@link ClaudeCodeWorkRecorder} against the three collections the block declared,
  * or return `null` with a status note when the two records are not on the
  * context.
@@ -762,7 +754,7 @@ export const runNamespace: (ctx: BlockContext) => string = harnessRunNamespace;
  * degrade to status notes alone. The two records are not optional that way —
  * without them there is nothing to record into.
  *
- * File and gap entries are keyed under {@link runNamespace}, which is what keeps
+ * File and gap entries are keyed under {@link harnessRunNamespace}, which is what keeps
  * a reused child session's runs apart. Plan rows go under the conversation the
  * SDK confirms (`bindConversation`), so a plan lasts as long as its
  * conversation, and the run's marker points there.
@@ -785,7 +777,7 @@ function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecord
     return null;
   }
   return createClaudeCodeWorkRecorder({
-    runId: runNamespace(ctx),
+    runId: harnessRunNamespace(ctx),
     requestId: ctx.request.identity.id,
     files,
     plan,

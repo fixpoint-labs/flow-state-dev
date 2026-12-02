@@ -37,6 +37,7 @@
  */
 import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { handler } from "@flow-state-dev/core";
+import { withTimeout } from "@flow-state-dev/core/helpers";
 import {
   OBSERVED_PLAN,
   OBSERVED_PLAN_LIST,
@@ -507,7 +508,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       : {}),
     ...(uses !== undefined ? { uses } : {}),
     execute: async (input, ctx: HarnessCallbackContext): Promise<CursorAgentHandle> => {
-      const prompt = input.prompt?.trim();
+      const prompt = input.prompt.trim();
       if (!prompt) {
         throw new CursorAgentRunError("cursorAgent requires a non-empty prompt.");
       }
@@ -1218,21 +1219,10 @@ const CANCEL_GRACE_MS = 5_000;
  * not stop on its own, so an unbounded wait here would keep it alive forever.
  */
 async function cancelQuietly(run: CursorRunLike): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const cancelled = Promise.resolve(run.cancel());
-    // Claimed so a cancel that rejects after the grace has run out is not unhandled.
-    cancelled.catch(() => {});
-    await Promise.race([
-      cancelled,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, CANCEL_GRACE_MS);
-      }),
-    ]);
+    await withTimeout(Promise.resolve(run.cancel()), CANCEL_GRACE_MS, "cursor cancel");
   } catch {
-    // Same: cancel is in service of the throw, not a second outcome.
-  } finally {
-    clearTimeout(timer);
+    // Same: a cancel that fails or outlasts the grace is in service of the throw, not a second outcome.
   }
 }
 

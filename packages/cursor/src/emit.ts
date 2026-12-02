@@ -18,16 +18,9 @@
  * between, or when the run ends. The other correlation is the open/settle pair
  * for tool calls.
  */
+import type { ItemProvenance } from "@flow-state-dev/core/items";
 import { itemScope, type BlockContext } from "@flow-state-dev/core/types";
 import type { CursorTranslatedEvent } from "./types";
-
-/** Provenance derived once per run and stamped on every emitted item. */
-interface EmitProvenance {
-  blockName: string;
-  blockInstanceId: string;
-  parentBlockInstanceId?: string;
-  phase: "main" | "sideChain";
-}
 
 /**
  * Emission bookkeeping for one run: the message or reasoning item still taking
@@ -68,17 +61,8 @@ export function createEmitState(): EmitState {
 const CONVERSATIONAL_VISIBILITY = { client: true, history: true } as const;
 
 /** Derive the run-stable provenance from the block context identity. */
-function deriveProvenance(ctx: BlockContext, blockName: string): EmitProvenance {
-  const identity = (
-    ctx as {
-      _blockIdentity?: {
-        blockName?: string;
-        blockInstanceId?: string;
-        parentBlockInstanceId?: string;
-        phase?: "main" | "sideChain";
-      };
-    }
-  )._blockIdentity;
+function deriveProvenance(ctx: BlockContext, blockName: string): ItemProvenance {
+  const identity = ctx._blockIdentity;
   return {
     blockName: identity?.blockName ?? blockName,
     blockInstanceId: identity?.blockInstanceId ?? blockName,
@@ -100,7 +84,7 @@ function mintId(kind: string): string {
  * item belongs to (what puts it in a task's own item list) and the container
  * that owns it (what nests it inside that container), via {@link itemScope}.
  */
-function buildBase(ctx: BlockContext, provenance: EmitProvenance, kind: string) {
+function buildBase(ctx: BlockContext, provenance: ItemProvenance, kind: string) {
   return {
     id: mintId(kind),
     requestId: ctx.request.identity.id,
@@ -178,7 +162,7 @@ async function emitText(
   kind: "message" | "reasoning",
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
 ): Promise<void> {
   if (state.openText !== null && state.openText.kind !== kind) await closeOpenText(ctx, state);
   if (state.openText === null) {
@@ -241,7 +225,7 @@ async function emitToolCall(
   event: Extract<CursorTranslatedEvent, { kind: "tool_call" }>,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   blockName: string,
 ): Promise<void> {
   const base = buildBase(ctx, provenance, "tool");
@@ -279,7 +263,7 @@ async function emitToolResult(
   event: Extract<CursorTranslatedEvent, { kind: "tool_result" }>,
   ctx: BlockContext,
   state: EmitState,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
   blockName: string,
 ): Promise<void> {
   const open = state.openTools.get(event.callId);
@@ -315,7 +299,7 @@ async function emitError(
   message: string,
   code: string | undefined,
   ctx: BlockContext,
-  provenance: EmitProvenance,
+  provenance: ItemProvenance,
 ): Promise<void> {
   const base = buildBase(ctx, provenance, "error");
   const item = {
