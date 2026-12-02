@@ -245,11 +245,11 @@ interface Drawn {
 /** The open conversation's entries in order, as drawn. */
 async function entriesOf(page: Page): Promise<Drawn[]> {
   return await conversation(page)
-    // The lab's own entries, and the registry's lines (a run of steps and a folded brief aside).
-    .locator("[data-entry], [data-line]:not([data-line=steps]):not([data-line=brief])")
+    // The lab's own entries, a review's line, and the registry's lines (a run of steps and a folded brief aside).
+    .locator("[data-entry], [data-review-line], [data-line]:not([data-line=steps]):not([data-line=brief])")
     .evaluateAll((els) =>
       els.map((el) => ({
-        kind: (el as HTMLElement).dataset.entry ?? (el as HTMLElement).dataset.line ?? "",
+        kind: (el as HTMLElement).dataset.entry ?? (el.hasAttribute("data-review-line") ? "review" : undefined) ?? (el as HTMLElement).dataset.line ?? "",
         label: el.getAttribute("aria-label") ?? el.querySelector("[aria-label]")?.getAttribute("aria-label") ?? "",
         // As shown: block breaks between the label and a Markdown body, and the label in its uppercase style.
         text: (el as HTMLElement).innerText,
@@ -535,6 +535,11 @@ await runGoal(async (failures, tell_) => {
     // Only the cards lead files from here on are this step's.
     const earlier = (await entriesOf(page)).filter((e) => e.kind === "task").length;
     const cardsNow = (es: Drawn[]) => es.filter((e) => e.kind === "task").slice(earlier);
+    // A run waiting for your review draws a review line; when nothing came between, the line takes the
+    // task card's place, so the wait reads either as the card's "waiting on you" or as this step's line.
+    const reviews = conversation(page).locator("[data-review-line]");
+    const earlierReviews = await reviews.count();
+    const reviewsNow = (es: Drawn[]) => es.filter((e) => e.kind === "review").slice(earlierReviews);
     const fixAt = (es: Drawn[]) => userAt(es, fixture.fix);
     const ENDED = /^(done|failed)$/;
     const settled = (e: Drawn) => e.status !== undefined && (ENDED.test(e.status) || e.status === "waiting on you");
@@ -571,14 +576,17 @@ await runGoal(async (failures, tell_) => {
       return worktree!.head;
     };
 
-    let ended = await readUntil(page, (es) => cardsNow(es).some(settled), fixture.runWithinMs);
+    let ended = await readUntil(page, (es) => cardsNow(es).some(settled) || reviewsNow(es).length > 0, fixture.runWithinMs);
     // A run that committed waits for your review. The disk is read first, while the work is the
     // run's alone; then you accept it from its popup, as a person would, and it lands in your checkout.
     const waiting = cardsNow(ended.entries).findIndex((e) => e.status === "waiting on you");
+    const reviewLine = reviewsNow(ended.entries).length > 0;
     let reviewed: { commit: string | undefined } | undefined;
-    if (waiting >= 0) {
+    if (waiting >= 0 || reviewLine) {
       reviewed = { commit: runOnDisk() };
-      await tasks.nth(earlier + waiting).click();
+      // The card's Open and the line's Open open the same popup.
+      if (waiting >= 0) await tasks.nth(earlier + waiting).click();
+      else await reviews.nth(earlierReviews).getByRole("button", { name: /^Open review: / }).click();
       const review = page.getByRole("dialog", { name: /^Coding task: / }).getByRole("region", { name: "Your review" });
       // The lab's working folder has no remote, so the one way to land is a merge into it.
       const accept = review.getByRole("button", { name: "Merge locally", exact: true });
