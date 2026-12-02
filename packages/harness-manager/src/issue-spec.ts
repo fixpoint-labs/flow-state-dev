@@ -17,8 +17,9 @@
  * A missing spec is one line, never a failure: an issue filed without a spec
  * is ordinary, and the run still has its goal.
  */
-import { open, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative } from "node:path";
+import { openRegularFile } from "@flow-state-dev/workspace/internal";
 
 import { OWNED_SEGMENT } from "./identity";
 
@@ -67,7 +68,8 @@ export function issueSpecOptions(option: IssueSpecOption | undefined): IssueSpec
  *
  * Read fresh each call, so an attempt sees the spec its checkout has now.
  * Cut at {@link ISSUE_SPEC_MAX_BYTES} with a line saying so. A missing or
- * unreadable file is said in one line. A path that leaves the checkout is
+ * unreadable file is said in one line, and so, in its own line, is one that
+ * is not a regular file or is a link by the time it is opened. A path that leaves the checkout is
  * said the same way and nothing is read.
  *
  * @param cwd The run's checkout, already provisioned.
@@ -98,16 +100,23 @@ export async function readIssueSpecSection(cwd: string, issue: string, options: 
     return missing;
   }
   let text: string;
-  let cut = false;
+  let cut: boolean;
   try {
-    const file = await open(resolved, "r");
+    // Opened without following a link, as a regular file: a FIFO would block the
+    // read, and a link swapped in after the check above would point anywhere.
+    const opened = await openRegularFile(resolved);
+    if (opened === "not-regular") {
+      return `${heading}\n\nIts spec path, ${relativePath}, is not a regular file, so no spec was read.`;
+    }
+    if (typeof opened === "string") return missing;
+    const { handle, stat } = opened;
     try {
-      const buffer = Buffer.alloc(ISSUE_SPEC_MAX_BYTES + 1);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-      cut = bytesRead > ISSUE_SPEC_MAX_BYTES;
-      text = buffer.subarray(0, Math.min(bytesRead, ISSUE_SPEC_MAX_BYTES)).toString("utf8");
+      cut = stat.size > BigInt(ISSUE_SPEC_MAX_BYTES);
+      const buffer = Buffer.alloc(cut ? ISSUE_SPEC_MAX_BYTES : Number(stat.size));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      text = buffer.subarray(0, bytesRead).toString("utf8");
     } finally {
-      await file.close();
+      await handle.close();
     }
   } catch {
     return missing;
