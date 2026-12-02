@@ -137,9 +137,9 @@ export interface WorkerInstallationOptions {
    */
   projectCoordinator?: string;
   /**
-   * The app's session fields, a schema each, by name ({@link SessionFields}):
+   * The app's session fields, a schema and a `written` each, by name ({@link SessionFields}):
    * declared on every worker flow's session through {@link WorkerInstallation.session},
-   * written by the server only, at open and at each hand-over. Omitted, none.
+   * written by the server only: at open, by each turn for a turn field, and at each hand-over for an open one. Omitted, none.
    */
   sessionFields?: SessionFields;
 }
@@ -297,7 +297,7 @@ export interface WorkerInstallation extends WorkerGrants {
   /**
    * The app's session fields ({@link WorkerInstallationOptions.sessionFields}):
    * {@link session} declares them on every worker flow, and each hand-over
-   * carries the filer's values down. Empty when the app declares none.
+   * carries the filer's open values down. Empty when the app declares none.
    */
   readonly sessionFields: SessionFields;
   /** The create check a worker flow declares as `session.createCheck`. */
@@ -733,7 +733,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         };
       }
     }
-    // The app's session fields: written by the server at open, or born with a hand-over. Refused
+    // The app's session fields: written by the server at open or by a turn, or born with a hand-over. Refused
     // here too, not only by `serverOwned`, which a flow that declares its own list replaces.
     for (const key of Object.keys(sessionFields)) {
       if (input.state[key] !== undefined && input.via !== "dispatch") {

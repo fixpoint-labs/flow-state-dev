@@ -1,0 +1,200 @@
+/**
+ * A session field marked `written: "turn"` is a choice the person makes again
+ * on each turn (which coder runs their code changes, say): their `respond`
+ * sends it beside the message as `fields`, and the server writes it on their
+ * own conversation when the turn starts, before anything in the turn reads
+ * the session. `setSessionFields` may write it again too. It is never carried
+ * at a hand-over: a linked session reads the conversation's current value,
+ * never a copy that goes stale. A `written: "open"` field keeps today's rule,
+ * written once at open and carried.
+ *
+ * A send whose `fields` the door can't take (undeclared, open-only, or a value
+ * that doesn't parse) is refused whole: neither the field nor the message is
+ * stored.
+ *
+ * On the real engine and HTTP router, through the built-in coordinator door.
+ */
+import { describe, expect, it } from "vitest";
+import { defineFlow, handler } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { mockGenerator } from "@flow-state-dev/testing";
+import { z } from "zod";
+import { COORDINATOR_FLOW, defineCoordinatorFlow, defineSessionBoard, SET_SESSION_FIELDS_ACTION, workerConfigSchema } from "../src/index";
+import { claimedTask } from "../src/conversation-board/held-task";
+import { workerTaskEntry } from "../src/conversation-board/task-entry";
+import type { WorkerManifest } from "../src/manifest";
+import type { WorkerInstallation } from "../src/workers/installation";
+import { doorFields, setSessionFieldsAction, type SessionFields } from "../src/workers/session-fields";
+import { workerDoorOf } from "../src/worker-door";
+import { bootProjectsHost } from "./projects-harness";
+
+const doorInput = z.object({ message: z.string() });
+
+/** One turn on the probe or a delegate: the session state it ran with. */
+type Seen = { flow: string; goal?: string; sessionId: string; state: Record<string, unknown> };
+
+const FIELDS: SessionFields = {
+  repository: { schema: z.string().min(1), written: "open" },
+  coder: { schema: z.object({ harness: z.string().min(1), model: z.string().optional() }).strict(), written: "turn" },
+};
+
+/** A worker flow whose door takes fields through `doorFields`, and whose turn keeps the state it ran with. */
+function probeFlow(installation: WorkerInstallation, seen: Seen[]) {
+  const turn = handler({
+    name: "probe-turn",
+    inputSchema: doorInput,
+    execute: async (_input, rawCtx) => {
+      const ctx = rawCtx as unknown as BlockContext;
+      seen.push({ flow: "probe", sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) } });
+      return "ran";
+    },
+  });
+  const door = doorFields(doorInput.strict(), installation.sessionFields);
+  return defineFlow({
+    kind: "probe",
+    configSchema: workerConfigSchema(),
+    session: installation.session(),
+    resources: { ...installation.resources },
+    actions: {
+      respond: { inputSchema: door.inputSchema, block: door.writing(turn), userMessage: (i: { message: string }) => i.message },
+      [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields),
+    },
+  } as never);
+}
+
+/** The delegates' flow: a turn keeps the state its task ran with. */
+function takerFlow(installation: WorkerInstallation, seen: Seen[]) {
+  const board = defineSessionBoard({ installation, flowKind: "taker" });
+  const turn = handler({
+    name: "taker-turn",
+    inputSchema: doorInput,
+    resources: { ...installation.resources, ...board.resources },
+    execute: async (_input, rawCtx) => {
+      const ctx = rawCtx as unknown as BlockContext;
+      await installation.resolveWorker(rawCtx, "taker");
+      const held = (await claimedTask(ctx))?.row;
+      if (held === undefined || seen.some((run) => run.goal === held.goal)) return "idle";
+      seen.push({ flow: "taker", goal: held.goal, sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) } });
+      return "done";
+    },
+  });
+  const planned = board.planned(turn);
+  return defineFlow({
+    kind: "taker",
+    configSchema: workerConfigSchema(),
+    session: installation.session(board.sessionStateShape),
+    resources: { ...installation.resources, ...board.resources },
+    actions: {
+      respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message },
+      [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields),
+      ...board.actions,
+    },
+    internal: { actions: board.entries(planned) },
+    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } },
+  } as never);
+}
+
+const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "", skills: [] });
+
+async function boot() {
+  const seen: Seen[] = [];
+  const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
+  const h = await bootProjectsHost({
+    standardWorkers: [
+      worker("lead", { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }),
+      worker("eng.taker", { flow: "taker", description: "Takes tasks." }),
+      worker("prober", { flow: "probe" }),
+    ],
+    sessionFields: FIELDS,
+    lab: () => ({}),
+    flows: (installation) => ({
+      taker: { flow: takerFlow(installation, seen), roles: ["contributor", "manager"] },
+      probe: probeFlow(installation, seen),
+      [COORDINATOR_FLOW]: defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev" }),
+    }),
+    models: { generators: { "coordinator-judgment": judgment } },
+  });
+  const settled = async () => {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const all = await h.runtime.stores.request.list({});
+      if (!all.some((request: { status: string }) => request.status === "in_progress")) return;
+      if (Date.now() > deadline) throw new Error("a request never finished");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  const stateOf = async (sessionId: string) => (await h.runtime.stores.session.get(sessionId))!.state as Record<string, unknown>;
+  /** The user lines stored in `sessionId`, as text. */
+  const userLines = async (sessionId: string) => {
+    const requests = await h.runtime.stores.request.list({ sessionId, withItems: true });
+    return requests
+      .flatMap((request) => request.items ?? [])
+      .filter((item) => item.type === "message" && (item as { role?: string }).role === "user")
+      .map((item) => ((item as unknown as { content: Array<{ text?: string }> }).content[0]?.text ?? ""));
+  };
+  return { ...h, seen, settled, stateOf, userLines };
+}
+
+describe("a session field written on each turn", () => {
+  it("is written from respond's `fields` when the turn starts, before the turn reads the session, and the stored line is what was typed", { timeout: 30_000 }, async () => {
+    const h = await boot();
+    const session = await h.openSession("alice", "probe", { workerId: "prober" });
+    await h.ok("alice", "probe", session, "respond", { message: "fix the login bug", fields: { coder: { harness: "codex", model: "m-1" } } });
+    expect(h.seen.at(-1)!.state.coder).toEqual({ harness: "codex", model: "m-1" });
+    expect(await h.userLines(session)).toEqual(["fix the login bug"]);
+
+    // The next turn may pick again; one with no `fields` keeps the last pick.
+    await h.ok("alice", "probe", session, "respond", { message: "again", fields: { coder: { harness: "cursor" } } });
+    expect(h.seen.at(-1)!.state.coder).toEqual({ harness: "cursor" });
+    await h.ok("alice", "probe", session, "respond", { message: "and again" });
+    expect(h.seen.at(-1)!.state.coder).toEqual({ harness: "cursor" });
+  });
+
+  it("is taken by the built-in coordinator door, and its inventory row says so", { timeout: 30_000 }, async () => {
+    const h = await boot();
+    const session = await h.openSession("alice", COORDINATOR_FLOW, { workerId: "lead" });
+    await h.ok("alice", COORDINATOR_FLOW, session, "respond", { message: "hello", fields: { coder: { harness: "codex" } } });
+    expect((await h.stateOf(session)).coder).toEqual({ harness: "codex" });
+    const coordinator = defineCoordinatorFlow({ installation: h.installation, routeModel: "typesafe-ai/jev" })({ id: COORDINATOR_FLOW });
+    expect(workerDoorOf(coordinator as never)).toMatchObject({ door: "respond", takesFields: true });
+  });
+
+  it("refuses a send whose fields name an open-only or undeclared field, or a value that doesn't parse: neither the field nor the line is stored", { timeout: 30_000 }, async () => {
+    const h = await boot();
+    const session = await h.openSession("alice", "probe", { workerId: "prober" });
+    for (const fields of [{ repository: "repo-a" }, { branch: "main" }, { coder: { harness: "" } }, { coder: { harness: "codex", extra: 1 } }]) {
+      const sent = await h.act("alice", "probe", session, "respond", { message: "sneaky", fields });
+      expect(sent.settled).not.toBe("completed");
+    }
+    const state = await h.stateOf(session);
+    expect(state.repository).toBeUndefined();
+    expect(state.coder).toBeUndefined();
+    expect(await h.userLines(session)).toEqual([]);
+    expect(h.seen).toEqual([]);
+  });
+
+  it("may be written again by `setSessionFields`, while an open field stays write-once", { timeout: 30_000 }, async () => {
+    const h = await boot();
+    const session = await h.openSession("alice", "probe", { workerId: "prober" });
+    await h.ok("alice", "probe", session, SET_SESSION_FIELDS_ACTION, { worker: "prober", fields: { repository: "repo-a", coder: { harness: "codex" } } });
+    await h.ok("alice", "probe", session, SET_SESSION_FIELDS_ACTION, { fields: { coder: { harness: "cursor" } } });
+    const again = await h.act("alice", "probe", session, SET_SESSION_FIELDS_ACTION, { fields: { repository: "repo-b" } });
+    expect(JSON.stringify(again.error)).toContain("already has one");
+    expect(await h.stateOf(session)).toMatchObject({ repository: "repo-a", coder: { harness: "cursor" } });
+  });
+
+  it("is not carried at a hand-over, where the open field is; and a task's session refuses one", { timeout: 30_000 }, async () => {
+    const h = await boot();
+    const session = await h.openSession("alice", COORDINATOR_FLOW, { workerId: "lead" });
+    await h.ok("alice", COORDINATOR_FLOW, session, SET_SESSION_FIELDS_ACTION, { worker: "lead", fields: { repository: "repo-a", coder: { harness: "codex" } } });
+    await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "look", assignee: "eng.taker" });
+    await h.settled();
+    const task = h.seen.find((run) => run.goal === "look")!;
+    expect(task.state.repository).toBe("repo-a");
+    expect(task.state).not.toHaveProperty("coder");
+
+    const write = await h.act("alice", "taker", task.sessionId, SET_SESSION_FIELDS_ACTION, { fields: { coder: { harness: "cursor" } } });
+    expect(JSON.stringify(write.error)).toContain("can't be set");
+    expect(await h.stateOf(task.sessionId)).not.toHaveProperty("coder");
+  });
+});

@@ -109,7 +109,7 @@ import { STANDING_RULES_ACTION, standingRulesAction } from "./standing-rules/rul
 import { setWorkProjectAction } from "./projects/work-project";
 import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION } from "./workers/keys";
 import type { WorkerInstallation } from "./workers/installation";
-import { setSessionFieldsAction } from "./workers/session-fields";
+import { doorFields, setSessionFieldsAction } from "./workers/session-fields";
 import { workerIdentityPrompt } from "./messages/worker-identity";
 import { bringsHistorySummary, skillLoaderOn, workerDefaultLayer, type WorkerDefaults } from "./worker-default-layer";
 import { steerOrTalk } from "./conversation-board/steer";
@@ -1475,6 +1475,8 @@ function defineAgentFlowAround(
 
   // Only this door marks a user turn. Task, notice and workstream entries run `run` unmarked.
   const userTurn = sequencer({ name: "agent-user-turn", inputSchema }).tap(markUserTurnStep).step(run);
+  // The person's turn fields, beside the message, when the app declares any.
+  const door = doorFields(installation !== undefined ? inputSchema.strict() : inputSchema, installation?.sessionFields ?? {});
 
   const flow = defineFlow({
     kind: AGENT_FLOW,
@@ -1496,17 +1498,17 @@ function defineAgentFlowAround(
       // A reply: its notice waits for it to end. In a task session whose task
       // is open, the line steers the task instead (FIX-2086).
       [RESPOND_ACTION]: {
-        ...doorTask(installation !== undefined ? inputSchema.strict() : inputSchema),
-        block: steerOrTalk(userTurn),
+        ...doorTask(door.inputSchema),
+        block: door.writing(steerOrTalk(userTurn)),
         userMessage: (input) => input.message,
         concurrency: REPLY_CONCURRENCY
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
-      // The app's session fields, written once at open, when it declares any.
+      // The app's session fields, when it declares any. It waits for a turn in flight, so it never changes that turn's.
       ...(installation === undefined || Object.keys(installation.sessionFields).length === 0
         ? {}
-        : { [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields) }),
+        : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: REPLY_CONCURRENCY } }),
       // On an installation: the task actions (`updateTask_tasks` and the
       // rest) over this session's board, and the four delegate actions. A
       // session whose delegates take no task answers `no_delegation_board`.

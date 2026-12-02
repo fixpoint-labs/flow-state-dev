@@ -709,6 +709,14 @@ export const ENTRIES = [
   },
   { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Workforce vocabulary", published: true, retires: [] },
   { term: "Workstream", means: "One area of a shared project, with one owner.", decision: "Workforce vocabulary", published: true, retires: [] },
+  {
+    term: "Session field",
+    means:
+      "A value on a worker session that only the server writes, declared in workforce's `sessionFields` slot: once, when the person's conversation opens (`written: \"open\"`), or again by each of the person's turns (`written: \"turn\"`).",
+    decision: "FIX-2879 (epic FIX-2876 Q-C): the kit's config key becomes a keyed slot with a `written` mode",
+    published: false,
+    retires: [],
+  },
   // FIX-2775 D3 coins it for the keys route's public names; FIX-2645 renames the MCP vocabulary to it and decides what it retires.
   { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
   {

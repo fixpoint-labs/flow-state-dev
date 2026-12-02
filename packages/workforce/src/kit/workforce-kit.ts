@@ -20,6 +20,14 @@
  *   installation (an app's projects and workstreams flow, say). Each entry is
  *   a builder handed the installation; the kit serves what it returns beside
  *   its worker flows. Workforce ships none of its own.
+ * - `sessionFields` (keyed by field name): values on every worker session
+ *   that only the server writes, each `{ schema, written }`. `written: "open"`
+ *   is written once, when the person's conversation opens
+ *   (`setSessionFields`), and carried down each hand-over; `written: "turn"`
+ *   is written again by each of the person's turns (the door's `fields`) and
+ *   never carried. A create that seeds one is refused, naming it, and the
+ *   client reads it off the session. Every field is visible to the session's
+ *   browser: never put a secret here.
  *
  * The kit adds three capabilities of workforce's own to those flows, over its
  * installation: consulting another conversation (`consultSessions`), the
@@ -29,8 +37,8 @@
  */
 import { defineKit, slot, type CapabilityRef, type UsesEntry } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
-import { z, type ZodTypeAny } from "zod";
-import type { SessionFields } from "../workers/session-fields";
+import { z } from "zod";
+import { sessionFieldSchema, type SessionField } from "../workers/session-fields";
 import { AGENT_FLOW, defineAgentWorkerFlow, type AgentWorkerFlowOptions } from "../agent-worker-flow";
 import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
 import { defineCoordinatorFlow, type CoordinatorFlowOptions } from "../coordinator/coordinator-flow";
@@ -111,16 +119,6 @@ export interface WorkforceConfig {
   messages?: MessageLimits;
   /** The standard worker each user's project coordinator runs as. */
   projectCoordinator?: string;
-  /**
-   * Session fields the app declares on every worker session, a schema each,
-   * by name. Only the server writes one: once on a user's conversation at
-   * open, through the agent and coordinator flows' `setSessionFields`
-   * action, and on a task's session at each hand-over, from its filer. A
-   * create that seeds one is refused, naming it, and the client reads it off
-   * the session.
-   * Every field is visible to the session's browser. Never put a secret here.
-   */
-  sessionFields?: SessionFields;
 }
 
 /** Accepts any object: what the field holds is checked where it is used. */
@@ -155,7 +153,6 @@ const configSchema: z.ZodType<WorkforceConfig, z.ZodTypeDef, WorkforceConfig> = 
     taskChainLimit: z.number().int().positive().optional(),
     messages: object<MessageLimits>().optional(),
     projectCoordinator: z.string().min(1).optional(),
-    sessionFields: z.record(z.custom<ZodTypeAny>((value) => value instanceof z.ZodType, { message: "a session field is a zod schema" })).optional(),
   })
   .strict();
 
@@ -191,6 +188,7 @@ export const workforce = defineKit({
     workerFlows: slot.keyed(workerFlowEntrySchema),
     uses: slot.list(usesEntrySchema),
     flows: slot.keyed(flowsBuilderSchema),
+    sessionFields: slot.keyed(sessionFieldSchema as z.ZodType<SessionField, z.ZodTypeDef, unknown>),
   },
   directory: { path: "workforce", read: (folder) => readWorkforceFolder(folder) },
   install: ({ config, folder, slots }) => ({
@@ -211,6 +209,7 @@ function installWorkforce(
     readonly workerFlows: Readonly<Record<string, WorkerFlowEntry>>;
     readonly uses: readonly UsesEntry[];
     readonly flows: Readonly<Record<string, WorkforceFlowsBuilder>>;
+    readonly sessionFields: Readonly<Record<string, SessionField>>;
   },
 ): FlowInstance[] {
   const generated = config.generated ?? {};
@@ -224,13 +223,6 @@ function installWorkforce(
   const filled: Record<string, WorkerFlowEntry> = { ...generated.workerFlows, ...slots.workerFlows };
   if (config.agent !== undefined && Object.hasOwn(filled, AGENT_FLOW)) {
     throw new Error(`workforce: \`agent\` is configured, and the app's worker flows hold an "${AGENT_FLOW}" flow too. Keep one.`);
-  }
-  // The kit's `sessionFields` is the one place the app declares session fields: it would overwrite
-  // a nested one, leaving that field open to a seeded create.
-  for (const key of ["agent", "coordinator"] as const) {
-    if (Object.hasOwn(config[key] ?? {}, "sessionFields")) {
-      throw new Error(`workforce: \`${key}.sessionFields\` is not read; declare session fields on the kit's \`sessionFields\`.`);
-    }
   }
   if (config.coordinator !== undefined && Object.hasOwn(filled, COORDINATOR_FLOW)) {
     throw new Error(`workforce: \`coordinator\` is configured, and the app's worker flows hold a "${COORDINATOR_FLOW}" flow too. Keep one.`);
@@ -280,7 +272,7 @@ function installWorkforce(
     documents: { ...resourcesFromDocs([...folder.documents]), ...modules.resources } as never,
     ...(folder.references.length === 0 ? {} : { references: referencesFromDocs([...folder.references]) as never }),
     ...(config.projectCoordinator === undefined ? {} : { projectCoordinator: config.projectCoordinator }),
-    ...(config.sessionFields === undefined ? {} : { sessionFields: config.sessionFields }),
+    sessionFields: slots.sessionFields,
   });
   // Built before the hire: its provider joins routines, and the worker flows the hire builds reach its publish.
   const internal = config.internalEvents === undefined ? undefined : internalServiceFlow({ ...config.internalEvents, installation });

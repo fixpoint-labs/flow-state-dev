@@ -88,6 +88,30 @@ describe("send", () => {
     expect(stored!.input).toEqual({ message: "hello", taskId: "t-1" });
   });
 
+  it("refuses turn fields for a door that doesn't take them, naming it, and sends nothing: a pick is never dropped untold", async () => {
+    const h = workerHost();
+    await h.stores.resourceState.set("org", ORG, `inventory/workers/researcher`, inventoryEntry("researcher", FIXTURE, false) as never, "any");
+    const alice = h.client("alice");
+    const { id } = await alice.startSession("researcher");
+    await expect(alice.send(id, "hello", { fields: { coder: { harness: "codex" } } })).rejects.toThrow(new RegExp(`"${FIXTURE}" takes no \`fields\``));
+    expect(await h.stores.request.list({ sessionId: id })).toEqual([]);
+  });
+
+  it("passes turn fields to a door that takes them, beside the task", async () => {
+    const host = bootCoordinatorHost();
+    const runtime = await host.state.getRuntime();
+    const row = { ...inventoryEntry("chief", "coordinator", true), doorTakesFields: true };
+    await runtime.stores.resourceState.set("org", "acme", "inventory/workers/chief", row as never, "any");
+    const convo = await host.conversation("alice", "chief");
+    const fields = { coder: { harness: "codex" } };
+    const { requestId } = await host.client("alice").send(convo, "hello", { taskId: "t-1", fields });
+    const stored = await until(
+      () => runtime.stores.request.get(requestId),
+      (request) => request !== undefined && request !== null,
+    );
+    expect(stored!.input).toEqual({ message: "hello", taskId: "t-1", fields });
+  });
+
   it("refuses another user's session, as the door does", async () => {
     const h = workerHost();
     const { id } = await h.client("alice").startSession("researcher");

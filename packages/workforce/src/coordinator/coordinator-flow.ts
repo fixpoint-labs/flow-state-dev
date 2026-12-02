@@ -132,7 +132,7 @@ import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { workerRoutineVerbs } from "../routines/routines";
 import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { setSessionFieldsAction } from "../workers/session-fields";
+import { doorFields, setSessionFieldsAction } from "../workers/session-fields";
 import { setWorkProjectAction } from "../projects/work-project";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import {
@@ -1531,6 +1531,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     .step(openPost)
     .step(routeByPolicy)
     .tap(finishRouting);
+  // The person's turn fields, beside the message, when the app declares any.
+  const turnFields = doorFields(doorInputSchema.strict(), installation.sessionFields);
 
   /**
    * Open a round after the user's post: the answers going back out, routed
@@ -1750,17 +1752,17 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       ...sessionBoard.actions,
       // The session names its worker, so a turn whose input carries any other key is refused.
       [RESPOND_ACTION]: {
-        ...doorTask(doorInputSchema.strict()),
-        block: door,
+        ...doorTask(turnFields.inputSchema),
+        block: turnFields.writing(door),
         userMessage: (input: DoorInput) => input.message,
         concurrency: REPLY_CONCURRENCY
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
-      // The app's session fields, written once at open, when it declares any.
+      // The app's session fields, when it declares any. It waits for a turn in flight, so it never changes that turn's.
       ...(Object.keys(installation.sessionFields).length === 0
         ? {}
-        : { [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields) }),
+        : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: REPLY_CONCURRENCY } }),
       ...(routineActions ?? {})
     },
     // The task list as a session view, watched with `useView` (FIX-2623).
