@@ -130,6 +130,11 @@ keeps it off every command line. Under `--app` the DevTool is a second origin wi
   stays silent until [FIX-3043](https://linear.app/fixpoint-labs/issue/FIX-3043) decides how to
   spot an always-one-user resolver.
 - **`openTeammates`'s `user` option**, for goals that serve two users; `fsdev.config.mts` never sets it.
+- **A worker testing the app.** A run that starts its own copy of the app (`fsdev dev` in its
+  worktree) reads that copy's link from its own terminal, so it can drive the copy end to end as a
+  user: self-driving QA works unchanged, against a copy rather than your live data. What the run
+  can't do is drive *your* running instance without a credential you hand it. A deliberate way to
+  hand one over is not in this issue.
 
 ## What's already here, and the debt
 
