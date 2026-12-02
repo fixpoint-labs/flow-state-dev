@@ -4,8 +4,8 @@
  * is one line, like a collapsed task card: `Review: <title>`, the needs-you dot,
  * and under it the pull request the work is on with its state and the checks
  * counted, read from the run's review stop by harness-manager's `reviewDetail`,
- * never from the hold's prompt. Its actions are View PR (a new tab) and Open
- * review, the task's popup, where the review is read and answered: the summary,
+ * never from the hold's prompt. Its actions are View PR (a new tab) and Open,
+ * the task's popup, where the review is read and answered: the summary,
  * What changed, the checks, the screens, the note with Done or Request changes,
  * and Close. The card reads the hold the board's task holds (the coding board
  * view's `asks`, the one Inbox reads) and answers through the Inbox client
@@ -103,7 +103,8 @@ export function WaitingCard({
  * A review on the card, as one line drawn by the task card's own `TaskRow`: the terminal tile, the needs-you
  * dot, `Review: <title>`, and under it, read from the run's latest review stop, the pull request with its state
  * and the checks counted, a failure first in its colour. Its actions are View PR (the pull request, in a new
- * tab) and Open review, each named for its review so stacked lines tell apart. The review itself (the summary,
+ * tab) and Open (the review's popup), as the task card's Open; each is named for its review so stacked lines
+ * tell apart. The review itself (the summary,
  * What changed, the checks, the screens, the note, Done and Request changes, Close) is the popup's. Until the
  * run's history is read the meta line holds a placeholder, never the hold's prompt. The card follows only its
  * run's stops, not its whole feed.
@@ -153,7 +154,7 @@ function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => voi
             </a>
           )}
           <button type="button" onClick={onOpen} aria-label={`Open review: ${task.title}`} className={cn(PRIMARY, "shrink-0")}>
-            Open review
+            Open
           </button>
         </>
       }

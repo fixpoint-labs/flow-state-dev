@@ -160,7 +160,8 @@ describe("a task waiting on you is answered in the conversation", () => {
     const view = within(shown).getByRole("link", { name: "View pull request #6100" });
     expect(view.getAttribute("href")).toBe(pr.url);
     expect(view.getAttribute("target")).toBe("_blank");
-    expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" })).toBeTruthy();
+    // Open, as the task card's: its accessible name says which review it opens.
+    expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" }).textContent).toBe("Open");
     // Nothing of the review itself, and nothing to answer it with: those are the popup's.
     for (const gone of ["SUMMARY-MARK", "CHANGED-MARK", "What changed", "GOAL-MARK", "Review the run's changes", "Asked: "]) expect(text).not.toContain(gone);
     expect(within(shown).queryByRole("textbox")).toBeNull();
