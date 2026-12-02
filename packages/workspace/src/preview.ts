@@ -42,7 +42,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { checkoutCommandPassed, runCheckoutCommands } from "./checkout-commands";
 import { childEnv, HOST_GIT_PASS } from "./child-env";
-import { run, runToEnd } from "./exec";
+import { runToEnd } from "./exec";
 import { checkoutGits, mergeInCheckout, operationsInProgress, type Git } from "./land";
 import type { ListedWorktree, WorkspaceHost } from "./local-host";
 import { HOST_LOCK_BOUNDS, releaseLock, tryAcquireLock, type LockBounds } from "./lock";
@@ -50,7 +50,8 @@ import { worktreeLockPath } from "./occupancy";
 import { privateTempRoot } from "./private-temp";
 import { freePort } from "./processes";
 import { WorkspaceRefusedError } from "./refused";
-import { firstLine, NO_HOOKS } from "./worktree";
+import { hostGitText } from "./host-git";
+import { firstLine } from "./worktree";
 
 /** How long a build's git calls may each take. */
 const PREVIEW_GIT_TIMEOUT_MS = 120_000;
@@ -201,8 +202,7 @@ interface PreviewState {
 export async function buildPreview(options: PreviewOptions): Promise<PreviewReport> {
   const primary = resolve(options.primary);
   const branch = `preview/${options.user}`;
-  const plain = hostGit();
-  const common = await plain(primary, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const common = await previewGit(primary, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const lockPath = join(common, "fsdev-preview", `${options.user}.lock`);
   const lease = tryAcquireLock(lockPath, PREVIEW_LOCK_BOUNDS, { owner: options.holder ?? `pid ${process.pid}` });
   if (lease === undefined) throw busyRefusal(lockPath);
@@ -226,7 +226,7 @@ export async function buildPreview(options: PreviewOptions): Promise<PreviewRepo
 }
 
 async function build(options: PreviewOptions, primary: string, branch: string, common: string): Promise<PreviewReport> {
-  const { checkoutGit: git, restoreGit } = await checkoutGits(hostGit(), hostGit(), primary, childEnv({ pass: HOST_GIT_PASS }), branch);
+  const { checkoutGit: git, restoreGit } = await checkoutGits(previewGit, previewGit, primary, childEnv({ pass: HOST_GIT_PASS }), branch);
   const ok = (args: string[]) => git(primary, args).then(() => true, () => false);
   const busy = await operationsInProgress(git, primary);
   if (busy.length > 0) {
@@ -396,7 +396,7 @@ async function bootsOf(options: PreviewOptions, primary: string): Promise<readon
 export async function previewStatus(options: PreviewOptions): Promise<PreviewStatus> {
   const primary = resolve(options.primary);
   const branch = `preview/${options.user}`;
-  const git = hostGit();
+  const git = previewGit;
   const common = await git(primary, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const state = readState(join(common, "fsdev-preview", `${options.user}.json`));
   const current = await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
@@ -416,11 +416,8 @@ export async function previewStatus(options: PreviewOptions): Promise<PreviewSta
   };
 }
 
-/** The host's own git: no hooks, no fsmonitor program, no credential, each call bounded. */
-function hostGit(): Git {
-  return async (cwd, args, env = {}) =>
-    (await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", ...args], { cwd, timeoutMs: PREVIEW_GIT_TIMEOUT_MS, env, pass: HOST_GIT_PASS })).stdout.trim();
-}
+/** The host's own git (`hostGit`), each call bounded. */
+const previewGit = hostGitText(() => PREVIEW_GIT_TIMEOUT_MS);
 
 /**
  * Whether what git's recorded resolutions staged is the person's: each file

@@ -76,7 +76,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
-import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
+import { HOST_REMOTE_PASS } from "./child-env";
 import { GIT_TIMEOUT_MS, run } from "./exec";
 import {
   asideName,
@@ -134,7 +134,8 @@ import {
 import { WorkspaceRefusedError } from "./refused";
 import { setUpCheckout, type PlaceSetup, type WorkspaceSetup } from "./setup";
 import { hostProcesses, recordDeclaredProcesses, startHostProcess, stopHostProcesses, type HostProcess, type WorkspaceProcess } from "./processes";
-import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, NO_HOOKS, provisionWorktree, remainingBudget, remoteCallConfig, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
+import { hostGit, remoteCallConfig } from "./host-git";
+import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, remainingBudget, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
 
 /** The directory names inside a place. People and agents read them. */
 const CHECKOUT_DIR = "checkout";
@@ -851,22 +852,21 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   let id: string | undefined;
 
   /**
-   * Git as the host runs it: none of the repository's hooks (`NO_HOOKS`), and
-   * this host's environment, with the host's git settings and no credential.
+   * Git as the host runs it (`hostGit`), in this host's environment, with no
+   * credential.
    */
   async function git(cwd: string, args: string[], timeoutMs: number): Promise<string> {
-    const { stdout } = await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs, env, pass: HOST_GIT_PASS });
+    const { stdout } = await hostGit(args, { cwd, timeoutMs, env });
     return stdout.trim();
   }
 
   /** Git for held work: one budget, extra environment and input per call, and no hooks, as `git`. */
   function heldGit(left: () => number): Git {
     return async (cwd, args, extra) => {
-      const { stdout } = await run("git", [...NO_HOOKS, ...args], {
+      const { stdout } = await hostGit(args, {
         cwd,
         timeoutMs: left(),
         env: { ...env, ...extra?.env },
-        pass: HOST_GIT_PASS,
         ...(extra?.input !== undefined ? { input: extra.input } : {}),
       });
       return extra?.raw === true ? stdout : stdout.trim();
@@ -1068,17 +1068,18 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       scratch = scratchDir();
       const helpers = readCredentialHelpers(clone);
       const isolated = { ...env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: join(clone, "objects") };
-      const inScratch = async (args: string[], remoteCall: boolean) =>
+      const scratchRemote = async (args: string[]) =>
         (
-          await run("git", remoteCall ? [...remoteCallConfig(remote.scheme, helpers), ...args] : [...NO_HOOKS, ...args], {
+          await run("git", [...remoteCallConfig(remote.scheme, helpers), ...args], {
             cwd: scratch!,
             timeoutMs: left(),
-            env: remoteCall ? { ...isolated, GIT_ALLOW_PROTOCOL: remote.scheme, GIT_SSH_COMMAND: "ssh" } : isolated,
-            ...(remoteCall ? { pass: remotePass, gitCredentials: true } : { pass: HOST_GIT_PASS }),
+            env: { ...isolated, GIT_ALLOW_PROTOCOL: remote.scheme, GIT_SSH_COMMAND: "ssh" },
+            pass: remotePass,
+            gitCredentials: true,
           })
         ).stdout;
-      await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS });
-      const head = await inScratch(["ls-remote", "--symref", "--upload-pack=git-upload-pack", "--", remote.url, "HEAD"], true);
+      await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env });
+      const head = await scratchRemote(["ls-remote", "--symref", "--upload-pack=git-upload-pack", "--", remote.url, "HEAD"]);
       const match = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(head);
       if (match === null) throw new Error("the remote reports no default branch");
       defaultBranch = match[1]!;
@@ -1092,21 +1093,18 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         );
       const before = await listRefs((args) => git(clone, args, left()));
       const seed = [...before].map(([ref, commit]) => `update ${ref} ${commit}\n`).join("");
-      if (seed !== "") await run("git", [...NO_HOOKS, "update-ref", "--stdin"], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS, input: seed });
-      await inScratch(
-        [
-          "fetch", "--upload-pack=git-upload-pack", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
-          "--no-auto-maintenance", "--no-recurse-submodules", "--", remote.url, "+refs/heads/*:refs/remotes/origin/*",
-        ],
-        true,
-      );
-      const after = await listRefs((args) => inScratch(args, false));
+      if (seed !== "") await hostGit(["update-ref", "--stdin"], { cwd: scratch, timeoutMs: left(), env: isolated, input: seed });
+      await scratchRemote([
+        "fetch", "--upload-pack=git-upload-pack", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
+        "--no-auto-maintenance", "--no-recurse-submodules", "--", remote.url, "+refs/heads/*:refs/remotes/origin/*",
+      ]);
+      const after = await listRefs(async (args) => (await hostGit(args, { cwd: scratch!, timeoutMs: left(), env: isolated })).stdout);
       const moves = [
         ...[...after].filter(([ref, commit]) => before.get(ref) !== commit).map(([ref, commit]) => `update ${ref} ${commit}\n`),
         ...[...before.keys()].filter((ref) => !after.has(ref)).map((ref) => `delete ${ref}\n`),
       ].join("");
       if (moves !== "") {
-        await run("git", [...NO_HOOKS, "update-ref", "--no-deref", "--stdin"], { cwd: clone, timeoutMs: left(), env, pass: HOST_GIT_PASS, input: moves });
+        await hostGit(["update-ref", "--no-deref", "--stdin"], { cwd: clone, timeoutMs: left(), env, input: moves });
       }
       await git(clone, ["symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${defaultBranch}`], left());
     } catch (error) {
@@ -1489,10 +1487,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           scratch = scratchDir();
           const objects = join(await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], left()), "objects");
           const isolated = { ...env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: objects };
-          await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS });
+          await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env });
           // The copy last fetched, so only what is new crosses the wire.
           const previous = await git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], left()).catch(() => "");
-          if (previous !== "") await run("git", ["update-ref", ref, previous], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS });
+          if (previous !== "") await hostGit(["update-ref", ref, previous], { cwd: scratch, timeoutMs: left(), env: isolated });
           await run(
             "git",
             [
@@ -1519,7 +1517,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
               gitCredentials: true,
             },
           );
-          const fetched = (await run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS })).stdout.trim();
+          const fetched = (await hostGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: scratch, timeoutMs: left(), env: isolated })).stdout.trim();
           // Only over the copy this fetch started from: a provision running
           // beside this one may have fetched something newer since. A ref
           // that failed to move for any other reason (a lock) is a failed
@@ -2147,11 +2145,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
 
   /** Git for a read: raw output, a large buffer, and every path handed to it read literally. */
   async function readGit(cwd: string, args: string[], left: () => number): Promise<string> {
-    const { stdout } = await run("git", [...NO_HOOKS, ...args], {
+    const { stdout } = await hostGit(args, {
       cwd,
       timeoutMs: left(),
       env: { ...env, GIT_LITERAL_PATHSPECS: "1" },
-      pass: HOST_GIT_PASS,
       maxBuffer: READ_OUTPUT_MAX_BYTES,
     });
     return stdout;
@@ -2270,11 +2267,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // the rest, so the cut is exact and the output is never held whole.
     const search = async (dialect: GrepDialect): Promise<void> => {
       try {
-        await run("git", [...NO_HOOKS, "grep", "-I", "-n", "-z", "--no-color", "--no-column", dialect === "literal" ? "-F" : "-E", "-e", request.pattern, commit, ...prefix], {
+        await hostGit(["grep", "-I", "-n", "-z", "--no-color", "--no-column", dialect === "literal" ? "-F" : "-E", "-e", request.pattern, commit, ...prefix], {
           cwd: repo,
           timeoutMs: left(),
           env: { ...env, GIT_LITERAL_PATHSPECS: "1" },
-          pass: HOST_GIT_PASS,
           onLine: (record) => {
             // `<commit>:<path>\0<line>\0<text>`
             if (!record.startsWith(`${commit}:`)) return;
@@ -2706,8 +2702,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const how = listed !== undefined ? "worktree" : "clone";
     if (!existsSync(folder)) return { usable: false, problem: `there is no folder at ${folder} on this machine.` };
     const left = () => provisionTimeoutMs;
-    // Nothing the repository's config names is run while it is read: no hooks (`git`), no fsmonitor.
-    const read = (cwd: string, args: string[]) => git(cwd, ["-c", "core.fsmonitor=false", ...args], left());
+    // Nothing the repository's config names is run while it is read (`git`).
+    const read = (cwd: string, args: string[]) => git(cwd, args, left());
     const notRepository = { usable: false, problem: `${folder} is not a git repository. Run \`git init\` there, or name a repository's folder.` } as const;
     let workTree: string | undefined;
     try {
@@ -2775,11 +2771,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const tree = join(scratch, "tree");
     mkdirSync(tree);
     const inScratch = (dir: string) => async (args: string[]) => {
-      const { stdout } = await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", `--git-dir=${dir}`, `--work-tree=${tree}`, ...args], {
+      const { stdout } = await hostGit([`--git-dir=${dir}`, `--work-tree=${tree}`, ...args], {
         cwd: tree,
         timeoutMs: left(),
         env: { ...env, GIT_INDEX_FILE: join(scratch, "index") },
-        pass: HOST_GIT_PASS,
       });
       return stdout.trim();
     };
@@ -2792,7 +2787,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         const [meta, path] = entry.split("\t") as [string, string];
         const [mode, blob] = meta.split(" ") as [string, string];
         if (mode !== "100644" && mode !== "100755") continue;
-        const { stdout } = await run("git", [...NO_HOOKS, `--git-dir=${gitDir}`, "cat-file", "blob", blob], { cwd: tree, timeoutMs: left(), env, pass: HOST_GIT_PASS });
+        const { stdout } = await hostGit([`--git-dir=${gitDir}`, "cat-file", "blob", blob], { cwd: tree, timeoutMs: left(), env });
         mkdirSync(dirname(join(tree, path)), { recursive: true });
         writeFileSync(join(tree, path), stdout);
       }

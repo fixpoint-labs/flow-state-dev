@@ -35,8 +35,8 @@
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { HOST_GIT_PASS } from "./child-env";
-import { CHECKOUT_CLEANUP_TIMEOUT_MS, run } from "./exec";
+import { CHECKOUT_CLEANUP_TIMEOUT_MS } from "./exec";
+import { hostGit } from "./host-git";
 import { WorkspaceRefusedError } from "./refused";
 import { identityFromCommonDir } from "./repository";
 
@@ -62,36 +62,6 @@ export interface IgnoredDirectory {
   guards?: (gitPath: string) => boolean;
   /** One sentence saying what the caller writes there, for the refusal. */
   why: string;
-}
-
-/**
- * No repository hooks, on every git call the host makes. `worktree add` runs
- * post-checkout (a build hook fails in a fresh tree), and cutting, moving or
- * resetting a branch runs reference-transaction. A run can plant a hook in the
- * shared hooks directory that the next provision would run outside the
- * sandbox. `/dev/null` holds no hooks and beats `core.hooksPath`.
- */
-export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
-
-/**
- * The `-c` settings every call that reaches a remote runs under, in an empty
- * repository of its own: no hooks, no askpass, no fsmonitor, ssh as itself,
- * only the judged `scheme`, and only the person's own credential `helpers`
- * (read at start, from outside any repository) after an empty one clears the
- * rest. These calls hold the host's credentials, so nothing in config that
- * starts a program is obeyed.
- */
-export function remoteCallConfig(scheme: string, helpers: ReadonlyArray<readonly [string, string]>): string[] {
-  return [
-    "-c", "core.sshCommand=ssh",
-    "-c", "core.askPass=",
-    ...NO_HOOKS,
-    "-c", "core.fsmonitor=false",
-    "-c", "protocol.allow=never",
-    "-c", `protocol.${scheme}.allow=always`,
-    "-c", "credential.helper=",
-    ...helpers.flatMap(([key, value]) => ["-c", `${key}=${value}`]),
-  ];
 }
 
 /** One worktree to provision. */
@@ -286,12 +256,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   const { repo, repoLabel, checkout, marker, branch, now } = request;
   const left = () => remainingBudget(request.deadline, now);
   const git = async (cwd: string, args: string[], timeoutMs: number): Promise<string> => {
-    const { stdout } = await run("git", [...NO_HOOKS, ...args], {
-      cwd,
-      timeoutMs,
-      ...(request.env !== undefined ? { env: request.env } : {}),
-      pass: HOST_GIT_PASS,
-    });
+    const { stdout } = await hostGit(args, { cwd, timeoutMs, ...(request.env !== undefined ? { env: request.env } : {}) });
     return stdout.trim();
   };
 

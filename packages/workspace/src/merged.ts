@@ -33,7 +33,7 @@
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { BRANCH_PULL_REQUESTS_TIMEOUT_MS, listBranchPullRequests, type ListedPullRequest } from "./branch-pull-requests";
-import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
+import { HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { repoOf } from "./land";
@@ -43,7 +43,8 @@ import { WorkspaceRefusedError } from "./refused";
 import { pinnedDefaultBranch, readRemoteHead } from "./remote-default";
 import { pinFetchSettings } from "./repository";
 import { checkRemoteShape } from "./remotes";
-import { firstLine, isAncestor, isStrictlyInside, NO_HOOKS } from "./worktree";
+import { hostGitText } from "./host-git";
+import { firstLine, isAncestor, isStrictlyInside } from "./worktree";
 
 /** Options for {@link workMerged}. */
 export interface WorkMergedOptions {
@@ -125,8 +126,7 @@ async function reflogCut(git: Git, branch: string): Promise<string | undefined> 
  */
 export async function workMerged(options: WorkMergedOptions): Promise<MergedProof> {
   const timeoutMs = options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS;
-  const git: Git = async (args) =>
-    (await run("git", [...NO_HOOKS, ...args], { cwd: options.repository, timeoutMs, pass: HOST_GIT_PASS })).stdout.trim();
+  const git: Git = (args) => hostGitText(() => timeoutMs)(options.repository, args);
   const ancestor = (a: string, b: string) => isAncestor((_cwd, args) => git(args), options.repository, a, b, timeoutMs);
   const kept = (code: UnmergedCode, reason: string, githubUnread = false): MergedProof => ({ merged: false, code, reason, githubUnread });
   const { branch } = options;
@@ -269,7 +269,7 @@ export async function mergeTarget(
   options: { timeoutMs?: number; gh?: string } = {},
 ): Promise<MergeTarget> {
   const timeoutMs = options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS;
-  const git = async (args: string[]) => (await run("git", [...NO_HOOKS, ...args], { cwd: repository, timeoutMs, pass: HOST_GIT_PASS })).stdout.trim();
+  const git = (args: string[]) => hostGitText(() => timeoutMs)(repository, args);
   const isCommitId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
   const judged = async (commit: string, name: string, github: string | null): Promise<MergeTarget> =>
     (await git(["cat-file", "-e", `${commit}^{commit}`]).then(() => true, () => false))

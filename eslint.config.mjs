@@ -12,6 +12,23 @@ import oneCoalescer, { LIVE_READ_SOURCE } from "./scripts/eslint-rules/one-coale
 import trackerIds, { COPIED_WHOLE, SHIPPED_SOURCE } from "./scripts/eslint-rules/no-tracker-ids.mjs";
 import textSize, { TYPE_SCALE_SOURCE } from "./scripts/eslint-rules/no-hardcoded-text-size.mjs";
 
+/** Selectors that keep a block's ctx passed as it is; shared by every block that sets `no-restricted-syntax`, since a later one replaces it. */
+const CTX_AS_IS = [
+  {
+    selector: "TSAsExpression[expression.name='ctx'] > TSNeverKeyword",
+    message: "Pass ctx as it is; it is a BlockContext.",
+  },
+  {
+    selector: "TSAsExpression[expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
+    message: "Pass ctx as it is; it is a BlockContext.",
+  },
+  {
+    selector:
+      "TSAsExpression[expression.expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
+    message: "Pass ctx as it is; it is a BlockContext.",
+  },
+];
+
 export default defineConfig(
   {
     // ESLint does not read .gitignore. The worktrees entry keeps a run in the
@@ -83,20 +100,23 @@ export default defineConfig(
     // are partial on purpose.
     files: ["packages/*/src/**/*.{ts,tsx,mts,cts}"],
     rules: {
+      "no-restricted-syntax": ["error", ...CTX_AS_IS],
+    },
+  },
+  {
+    // The workspace host runs its own git through `hostGit` (no hooks, no
+    // fsmonitor, no credential). The only other `run("git", …)` is a remote
+    // call, which carries `gitCredentials` under `remoteCallConfig`.
+    // `safe-git.ts` has its own runner for repositories the host doesn't trust.
+    files: ["packages/workspace/src/**/*.ts"],
+    ignores: ["packages/workspace/src/host-git.ts", "packages/workspace/src/safe-git.ts"],
+    rules: {
       "no-restricted-syntax": [
         "error",
+        ...CTX_AS_IS,
         {
-          selector: "TSAsExpression[expression.name='ctx'] > TSNeverKeyword",
-          message: "Pass ctx as it is; it is a BlockContext.",
-        },
-        {
-          selector: "TSAsExpression[expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
-          message: "Pass ctx as it is; it is a BlockContext.",
-        },
-        {
-          selector:
-            "TSAsExpression[expression.expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
-          message: "Pass ctx as it is; it is a BlockContext.",
+          selector: "CallExpression[callee.name='run'][arguments.0.value='git']:not(:has(Property[key.name='gitCredentials']))",
+          message: "Run the host's own git through hostGit (host-git.ts).",
         },
       ],
     },
