@@ -172,8 +172,8 @@ describe("a flow that did not write the rows", () => {
 
     expect(rows.workers).toHaveLength(2);
     expect(byId(rows.workers)).toEqual({
-      "eng.lead": { id: "eng.lead", kind: "agent", door: null, doorTakesTask: false, rules: false, hired: null, incarnation: null, name: null, teamName: null },
-      "eng.analyst": { id: "eng.analyst", kind: "agent", door: null, doorTakesTask: false, rules: false, hired: null, incarnation: null, name: null, teamName: null }
+      "eng.lead": { id: "eng.lead", kind: "agent", door: null, doorTakesTask: false, doorTakesFields: false, rules: false, hired: null, incarnation: null, name: null, teamName: null },
+      "eng.analyst": { id: "eng.analyst", kind: "agent", door: null, doorTakesTask: false, doorTakesFields: false, rules: false, hired: null, incarnation: null, name: null, teamName: null }
     });
   });
 
@@ -219,8 +219,8 @@ describe("a flow that did not write the rows", () => {
     // is the point: that change should be deliberate, not discovered.
     expect(other.workers).toHaveLength(2);
     expect(byId(other.workers)).toEqual({
-      "eng.lead": { id: "eng.lead", kind: "agent", door: null, doorTakesTask: false, rules: false, hired: null, incarnation: null, name: null, teamName: null },
-      "eng.analyst": { id: "eng.analyst", kind: "agent", door: null, doorTakesTask: false, rules: false, hired: null, incarnation: null, name: null, teamName: null }
+      "eng.lead": { id: "eng.lead", kind: "agent", door: null, doorTakesTask: false, doorTakesFields: false, rules: false, hired: null, incarnation: null, name: null, teamName: null },
+      "eng.analyst": { id: "eng.analyst", kind: "agent", door: null, doorTakesTask: false, doorTakesFields: false, rules: false, hired: null, incarnation: null, name: null, teamName: null }
     });
   });
 });
@@ -245,6 +245,7 @@ describe("the row schemas", () => {
       kind: "agent",
       door: null,
       doorTakesTask: false,
+      doorTakesFields: false,
       rules: false,
       hired: null,
       incarnation: null,
