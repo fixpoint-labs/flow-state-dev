@@ -423,8 +423,6 @@ export type { CASOptions, ScopeStateOps, StateContainer } from "./state";
 export type {
   InitialSkill,
   MatchedSkill,
-  RunSkillInput,
-  RunSkillOutput,
   Skill,
   SkillActivationSource,
   SkillContextMode,

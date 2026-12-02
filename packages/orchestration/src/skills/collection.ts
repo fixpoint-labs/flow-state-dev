@@ -27,8 +27,7 @@ import { SKILLS_PARTITION_KEY, type SkillsPartitionFn } from "./partition";
  * rejects a value, the framework's `normalizeResourceState` falls back
  * to the schema's default state and **wipes the entire record**, not
  * just the offending field. A pattern skill persisted under an enum
- * that omits `"pattern"` would lose `patternBinding` entirely, and the
- * runSkill router would then dispatch to inline by default.
+ * that omits `"pattern"` would lose `patternBinding` entirely.
  *
  * `patternBinding` is typed loosely here (a passthrough object). The
  * authoritative shape lives in `@flow-state-dev/core/types/skill.ts`
@@ -147,8 +146,7 @@ export function defineSkillsCollection(
         if (Array.isArray(s.keywords)) out.keywords = s.keywords;
         if (typeof s._seededAt === "string") out.seededAt = s._seededAt;
         // Pattern skills: surface the pattern key + worker count so the
-        // DevTool resources panel reflects what would dispatch on
-        // runSkill rather than just "contextMode: pattern".
+        // DevTool resources panel shows more than just "contextMode: pattern".
         if (s.patternBinding && typeof s.patternBinding === "object") {
           const pb = s.patternBinding as Record<string, unknown>;
           if (typeof pb.pattern === "string") {

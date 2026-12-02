@@ -20,8 +20,7 @@ import { skillActivationSourceSchema } from "./skill-activation-types";
  * Zod schema for a single active-skill array field. Reused by the v2
  * per-generator binding (`skills.config({ activeState })` contributes this
  * as the field schema at the chosen scope, and a block-state default binds it
- * onto the generator's own `stateSchema`) and by the legacy session-state
- * fragment below.
+ * onto the generator's own `stateSchema`, through the fragment below).
  *
  * Parsing normalizes retired `"fork"` and `"pattern"` modes to `"inline"`.
  * The raw storage reader below preserves the original modes.
@@ -49,7 +48,7 @@ export const activeSkillsArraySchema = z
 /** A single active-skill record produced by the schema. */
 export type ActiveSkillEntry = z.infer<typeof activeSkillsArraySchema>[number];
 
-/** Zod schema for the session-state fragment the capability declares. */
+/** Zod schema for the `activeSkills` state fragment a block-state binding declares. */
 export const activeSkillStateSchema = z.object({
   activeSkills: activeSkillsArraySchema,
 });

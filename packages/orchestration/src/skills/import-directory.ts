@@ -3,7 +3,7 @@
  * an existing skills collection. Useful for in-process migrations and tests.
  *
  * For app startup, prefer `readSkillsDirectory` + `initialSkills` on
- * `createSkillsCapability` — that path goes through the idempotent seeding
+ * `createSkillsLibrary` — that path goes through the idempotent seeding
  * mechanism that respects user deletions.
  */
 

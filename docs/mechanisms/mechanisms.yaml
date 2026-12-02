@@ -555,7 +555,7 @@ mechanisms:
     doc: packages/orchestration/README.md
 
   - id: skills
-    job: A catalog of skills a generator can bind. createSkillsLibrary is the surface to build on; createSkillsCapability is still exported and is the legacy entry.
+    job: A catalog of skills a generator can bind. createSkillsLibrary is the one entry point.
     package: "@flow-state-dev/orchestration"
     anchor: createSkillsLibrary
     file: packages/orchestration/src/skills/library.ts

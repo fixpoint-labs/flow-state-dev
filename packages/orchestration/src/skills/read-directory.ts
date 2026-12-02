@@ -3,7 +3,7 @@
  *
  * Walks a filesystem tree, finds every `<name>/SKILL.md` (depth 1 from the
  * root), and returns an `InitialSkill[]` ready to be passed as `initialSkills` to
- * `createSkillsCapability`. Compatible with Claude/Claude-Code skill
+ * `createSkillsLibrary`. Compatible with Claude/Claude-Code skill
  * directories — the format is the same.
  *
  * Symlinks are explicitly NOT followed: a malicious skill bundle could

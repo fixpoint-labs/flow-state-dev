@@ -465,7 +465,7 @@ function yamlValue(value: unknown): string {
 // ---------------------------------------------------------------------------
 
 export interface SubstitutionContext {
-  /** The full argument string passed via `runSkill({ input })`. */
+  /** The full argument string passed with the activation (`loadSkill({ input })`, or a `/skill args` message). */
   arguments?: string;
   /** Absolute path the skill folder is mounted at, e.g. `/workspace/.fsdev/skills/pptx`. */
   skillDir?: string;

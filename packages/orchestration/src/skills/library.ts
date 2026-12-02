@@ -26,9 +26,8 @@
  * binding's first render, so even a static-only binding sees a populated
  * catalog on turn 1.
  *
- * Fork- and pattern-mode skills are dispatch routes, not context injections;
- * they stay on the `runSkill` router (`createSkillsCapability`). This surface
- * is inline-only by construction.
+ * Inline is the only skill mode, so this surface is inline-only by
+ * construction.
  */
 
 import { z } from "zod";
@@ -120,7 +119,10 @@ export interface SkillsLibraryOptions {
   partitionBy?: SkillsPartitionFn;
   /**
    * Restrict this library's bindings to blocks with a matching
-   * `itemVisibility`. See `createSkillsCapability` for the multi-agent rationale.
+   * `itemVisibility`. Set `{ client: true, history: true }` in multi-agent
+   * patterns so only the main agent (planner, supervisor, blackboard
+   * synthesizer) carries skills, and workers don't repeat the bodies in their
+   * context on every step.
    */
   itemVisibility?: ItemVisibility | readonly ItemVisibility[];
 }
@@ -295,8 +297,7 @@ export function createSkillsLibrary(
 
   // Validate a bound skill's declared `allowed-tools` all exist in the catalog.
   // Author feedback only — it does NOT scope what gets registered. Tool
-  // registration is a safe superset (the whole catalog), like the legacy
-  // capability: the reader renders the LIVE manifest, which an admin can edit
+  // registration is a safe superset (the whole catalog): the reader renders the LIVE manifest, which an admin can edit
   // after seeding, so freezing a per-skill tool subset at build time would let
   // the rendered `allowed-tools` note name a tool the generator never
   // registered. On THIS path the declared list never becomes a restriction —

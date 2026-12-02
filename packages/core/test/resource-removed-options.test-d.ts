@@ -12,7 +12,7 @@
  *
  * Every other option removed alongside `dynamic` sits behind a concrete
  * parameter type (`defineFlow`, `generator`, `createFlowApiRouter`,
- * `createRunSkillTool`, `parallelTasks`, `supervisor`), where excess-property
+ * `parallelTasks`, `supervisor`), where excess-property
  * checking already rejects it. No sibling guard is needed.
  *
  * `tsconfig.test-d.json` compiles every `.test-d.ts` file in this package's

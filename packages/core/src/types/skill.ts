@@ -3,8 +3,8 @@
  * Skill type contracts for the Skills System.
  *
  * Skills are user-modifiable folders (SKILL.md + supporting files) stored as
- * resources, invoked by the agent via a `runSkill(name, input?)` tool. The
- * framework does not auto-match skills — the model decides when one applies.
+ * resources and bound per generator. A skill activates when the model loads
+ * it, or when an up-front matcher picks it.
  *
  * These types are exported from `@flow-state-dev/core` so other packages
  * (notably `@flow-state-dev/orchestration`, the runtime implementation) and user
@@ -50,7 +50,7 @@ export interface SkillState {
    */
   name?: string;
 
-  /** Required. Used in the runSkill tool description and (truncated) in `<ActiveSkills>` UI. */
+  /** Required. Used in the skill catalog the model reads and (truncated) in `<ActiveSkills>` UI. */
   description: string;
 
   /** Optional spec `license`: a license name or the name of a bundled license file. */
@@ -78,10 +78,10 @@ export interface SkillState {
   /** From `context:` frontmatter. Defaults to `inline` when omitted. */
   contextMode?: SkillContextMode;
 
-  /** From `disable-model-invocation`. When true, skill is excluded from runSkill tool enum. */
+  /** From `disable-model-invocation`. When true, skill is excluded from the catalog the model can load from. */
   disableModelInvocation?: boolean;
 
-  /** Optional Claude `when_to_use`. Appended to description for runSkill tool surface. */
+  /** Optional Claude `when_to_use`. Appended to the description in the model's catalog. */
   whenToUse?: string;
 
   /** Optional Claude `argument-hint`. Surfaced in tool description; not validated at runtime. */
@@ -129,31 +129,12 @@ export interface Skill {
   contextMode?: SkillContextMode;
   /** From frontmatter `disable-model-invocation`. */
   disableModelInvocation?: boolean;
-  /** From frontmatter `when_to_use`. Appended to runSkill tool description. */
+  /** From frontmatter `when_to_use`. Appended to the description in the model's catalog. */
   whenToUse?: string;
   /** From frontmatter `argument-hint`. */
   argumentHint?: string;
   /** From frontmatter `keywords`. Lowercase tokens for tier-2 intent matching. */
   keywords?: string[];
-}
-
-/** Input the agent passes when invoking the runSkill tool. */
-export interface RunSkillInput {
-  /** Name of the skill to invoke. Must appear in the runSkill tool enum. */
-  name: string;
-  /** Optional argument string. Substituted for `$ARGUMENTS` in the body. */
-  input?: string;
-}
-
-/** Output the runSkill tool returns to the agent. */
-export interface RunSkillOutput {
-  /** The skill name that was invoked. */
-  skill: string;
-  // FIX-918.
-  /** Mode the skill ran in. Always `"inline"`. */
-  mode: SkillContextMode;
-  /** Ack message; the agent should re-read context on the next step. */
-  message?: string;
 }
 
 /** A single supporting file within a skill folder. */
