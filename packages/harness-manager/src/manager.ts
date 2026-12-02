@@ -133,7 +133,7 @@ import {
   placeStatusSchema,
   openRunRecord,
   frozenRunSettingsOf,
-  runChainOf,
+  chainRootOf,
   frozenRunSettingsSchema,
   readConfirmedSession,
   readModeRunRecord,
@@ -2950,20 +2950,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // attempt starts fresh, once (D2). A follow-up continues its chain's run, so what an earlier task
       // of its chain froze is its own: it neither freezes again nor starts fresh. Its chain is the
       // one it was filed with, never read off which rows are still on the board.
-      const filed = board.get(input.taskId);
-      const chain = runChainOf({
-        id: input.taskId,
-        incarnationId: ticket.incarnationId ?? null,
-        ...(filed?.followUpOf === undefined ? {} : { followUpOf: filed.followUpOf }),
-        ...(filed?.followUpOfIncarnationId === undefined ? {} : { followUpOfIncarnationId: filed.followUpOfIncarnationId }),
-      });
+      const chainRoot = chainRootOf({ id: input.taskId, ...(ticket.followUpOf === undefined ? {} : { followUpOf: ticket.followUpOf }) });
       const freezing =
         input.runSettings !== undefined &&
-        frozenRunSettingsOf(recorded, {
-          taskId: input.taskId,
-          incarnationId: ticket.incarnationId ?? null,
-          ...(chain === undefined ? {} : { chain }),
-        }) === undefined;
+        frozenRunSettingsOf(recorded, { taskId: input.taskId, incarnationId: ticket.incarnationId ?? null, chainRoot }) === undefined;
       const previousSessionId = freezing ? null : (recorded?.sessionId ?? null);
       // **Which run this is**, counted on the record and never reset: the
       // second number of the ask marker, so this run is never pointed at a
@@ -3015,7 +3005,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             landedPullRequests,
             ...(requestIds !== undefined ? { requestIds } : {}),
             ...(freezing ? { frozen: input.runSettings! } : {}),
-            ...(chain === undefined ? {} : { chain }),
+            chainRoot,
           },
         ),
         "the run record was opened",

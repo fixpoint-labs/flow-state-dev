@@ -123,7 +123,6 @@ export function buildInitialTask<TInput, TOutput>(
     // A filing can't forge, clear or settle a notice (BP-031).
     metadata: withoutNoticeMarkers(init.metadata),
     ...(init.followUpOf !== undefined ? { followUpOf: init.followUpOf } : {}),
-    ...(init.followUpOf !== undefined && init.followUpOfIncarnationId !== undefined ? { followUpOfIncarnationId: init.followUpOfIncarnationId } : {}),
     ...(init.filedByTask !== undefined ? { filedByTask: init.filedByTask } : {}),
     ...(init.session !== undefined ? { session: init.session } : {}),
     ...(init.resultTo !== undefined ? { resultTo: init.resultTo } : {}),

@@ -55,12 +55,6 @@ export type TaskInit<TInput = unknown> = {
    */
   followUpOf?: string;
   /**
-   * The root's incarnation as the follow-up was filed (see
-   * `Task.followUpOfIncarnationId`). The add writes it from the root's row;
-   * a value given here is replaced.
-   */
-  followUpOfIncarnationId?: string;
-  /**
    * The task whose request filed this one (see `Task.filedByTask`). Set by the
    * filing path from the filer's claim or session, never from model input.
    */

@@ -342,13 +342,10 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
 export function taskLockProblem(
   worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> },
   input: TaskInputRecord,
-  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "owned">,
+  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses">,
 ): { code: string; text: string } | undefined {
   const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
-  // A worker of the user's own is locked to the harness it names, its row's lock or not: a coder
-  // hired before hires wrote the lock is held as one hired now (a standard worker's copy is not).
-  const locked = options.owned?.(worker.id) === true ? { ...worker, config: lockedToHarness(worker.config) } : worker;
-  return lockProblem(worker.id, lockOf(locked, schema), {
+  return lockProblem(worker.id, lockOf(worker, schema), {
     harness: taskHarness(input, worker, options.defaultHarness),
     model: input.model as HarnessModel | undefined,
     plan: input.plan === true,
@@ -360,10 +357,9 @@ export function taskLockProblem(
 /**
  * A coder of the user's own's settings with the harness they name locked:
  * `lock: { harness }` beside any other locked field. Written on its hire and
- * each edit, and read so at the lock for a row stored without it. A task's
- * harness is the server's to fill, so without the lock a task for a worker
- * hired on one harness would run on another, untold; with it, the filing is
- * refused, naming the harness.
+ * each edit. A task's harness is the server's to fill, so without the lock a
+ * task for a worker hired on one harness would run on another, untold; with
+ * it, the filing is refused, naming the harness.
  */
 export function lockedToHarness(settings: Readonly<Record<string, unknown>>): Record<string, unknown> {
   if (typeof settings.harness !== "string") return { ...settings };
@@ -400,12 +396,6 @@ export interface CodingTaskInputOptions {
   readonly defaultPlan?: boolean;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
-  /**
-   * Whether a worker is one of the user's own (hired or forked), not a
-   * standard worker or its copy: such a worker is locked to the harness it
-   * names. Absent: none is.
-   */
-  readonly owned?: (workerId: string) => boolean;
 }
 
 /**
