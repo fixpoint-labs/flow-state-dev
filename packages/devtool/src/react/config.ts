@@ -66,12 +66,13 @@ export function readUserId(): string {
 }
 
 /** Where the tab keeps the operator credential a link brought: this tab, this origin, never `localStorage`. */
-const TAB_CREDENTIAL_KEY = "fsd.devtool.operatorCredential";
+export const TAB_CREDENTIAL_KEY = "fsd.devtool.operatorCredential";
 
 /**
  * The tab's key for the app this page is: one per {@link readBasePath}, so
  * behind a proxy that serves several apps on one origin (and moves a tab
  * between them), one app's credential is never sent to another's server.
+ * The key is `TAB_CREDENTIAL_KEY:<base path>`.
  */
 function tabCredentialKey(): string {
   return `${TAB_CREDENTIAL_KEY}:${readBasePath()}`;
@@ -79,17 +80,22 @@ function tabCredentialKey(): string {
 
 /**
  * The operator credential this tab holds: from the address's `#fsd-token=…`
- * when the page was opened from the link `fsdev dev` printed, else the copy
- * the tab kept from that link for this app (`tabCredentialKey`). Reading the link keeps a copy for the tab and
- * takes the credential out of the address bar. `undefined` with neither.
+ * when the page was opened from a link carrying one (the link `fsdev dev`
+ * printed, a trace link), else the copy the tab kept under `storageKey`
+ * (by default this app's key, `TAB_CREDENTIAL_KEY:<base path>`).
+ * Reading the link keeps a copy under `storageKey` and takes the credential
+ * out of the address bar. `undefined` with neither.
+ *
+ * @param storageKey Where this tab keeps it. A page fronting several apps
+ *   passes one key per app, so one app's credential is never sent to another.
  */
-function readLinkedCredential(): string | undefined {
+export function takeLinkedCredential(storageKey: string = tabCredentialKey()): string | undefined {
   if (!hasWindow()) return undefined;
   const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
   const linked = fragment.get(OPERATOR_CREDENTIAL_FRAGMENT)?.trim();
   if (linked) {
     try {
-      window.sessionStorage.setItem(tabCredentialKey(), linked);
+      window.sessionStorage.setItem(storageKey, linked);
     } catch {
       // A tab that can't keep it still uses it for this load.
     }
@@ -98,8 +104,14 @@ function readLinkedCredential(): string | undefined {
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`);
     return linked;
   }
+  return keptCredential(storageKey);
+}
+
+/** The operator credential this tab kept under `storageKey`, without reading the address. `undefined` with none. */
+export function keptCredential(storageKey: string = tabCredentialKey()): string | undefined {
+  if (!hasWindow()) return undefined;
   try {
-    return window.sessionStorage.getItem(tabCredentialKey())?.trim() || undefined;
+    return window.sessionStorage.getItem(storageKey)?.trim() || undefined;
   } catch {
     return undefined;
   }
@@ -112,7 +124,7 @@ function readLinkedCredential(): string | undefined {
  * written to `localStorage`.
  */
 export function readBearerToken(): string | undefined {
-  const linked = readLinkedCredential();
+  const linked = takeLinkedCredential();
   if (linked !== undefined) return linked;
   const injected = readInjectedConfig().bearerToken;
   return typeof injected === "string" && injected.trim() ? injected : undefined;
@@ -267,7 +279,7 @@ export function readDevtoolUrl(): string | undefined {
  */
 export function traceHref(devtoolUrl: string, sessionId?: string): string {
   // The DevTool is another origin, with no copy of this tab's credential: a link hands it over.
-  const credential = readLinkedCredential();
+  const credential = takeLinkedCredential();
   if (sessionId === undefined && credential === undefined) return devtoolUrl;
   const url = new URL(devtoolUrl);
   if (sessionId !== undefined) url.searchParams.set(SESSION_ADDRESS_PARAM, sessionId);
