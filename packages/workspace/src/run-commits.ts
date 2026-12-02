@@ -65,6 +65,20 @@ export async function headCommit(cwd: string): Promise<string | null> {
 }
 
 /**
+ * Where `cwd`'s checkout stands against its own `branch`: the ref its HEAD
+ * names (`null` when detached or unreadable), and the commit `branch` is at
+ * (`null` when it has none).
+ */
+export async function branchHead(cwd: string, branch: string): Promise<{ head: string | null; tip: string | null }> {
+  const own = `refs/heads/${branch}`;
+  const [head, tip] = await Promise.all([
+    git(cwd, ["symbolic-ref", "--quiet", "HEAD"]).then((out) => out.trim(), () => null),
+    git(cwd, ["rev-parse", "--verify", "--quiet", `${own}^{commit}`]).then((out) => out.trim(), () => null),
+  ]);
+  return { head, tip };
+}
+
+/**
  * The base a run's reads start from: the base branch's tip now (`tip`, as the
  * workspace host fetched it, `WorkspaceHost.baseTip`) when the base came into
  * the run's branch after the recorded cut, else the cut. The base came in when

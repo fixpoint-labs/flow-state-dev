@@ -15,7 +15,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, uti
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { checkoutGit } from "@flow-state-dev/workspace/internal";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, readRunFilePatch } from "@flow-state-dev/workspace";
 import { runChangedFiles } from "../src/kit/coder-flow";
 import type { CompletionRunContext } from "../src/manager";
@@ -243,40 +242,6 @@ describe("a working-tree read through a folder the run swapped for a link", () =
     const patch = JSON.stringify(diff);
     expect(patch).not.toContain("secret");
   }, 60_000);
-});
-
-/**
- * `checkoutGit` is the boundary, so it holds for a caller that passes a new
- * argument, not only for the ones it has today: each command takes only the
- * argument shapes this package uses.
- */
-describe("checkoutGit, given an argument shape no read here uses", () => {
-  const refused: Array<readonly string[]> = [
-    ["ls-files", "-mo", "-z"],
-    ["ls-files", "--mod", "-z"],
-    ["ls-files", "-s", "-z", "--eol"],
-    ["diff", "HEAD"],
-    ["diff", "--numstat", "HEAD"],
-    ["diff", "HEAD", "HEAD~1", "--ext-diff"],
-    ["diff", "--textconv", "HEAD", "HEAD~1"],
-    ["diff", "HEAD", "HEAD~1", "--", "a.txt"],
-    ["log", "--show-signature", "HEAD"],
-    ["log", "-p", "--textconv", "HEAD"],
-    ["cat-file", "--batch", "--filters"],
-    ["cat-file", "-p", "HEAD:a.txt"],
-    ["status"],
-  ];
-  it.each(refused)("refuses git %s", async (...args) => {
-    const { dir } = checkout();
-    await expect(checkoutGit(dir, args)).rejects.toThrow(/isn't run/);
-  });
-
-  it("still runs the shapes the reads here use", async () => {
-    const { dir, cut } = checkout();
-    await expect(checkoutGit(dir, ["ls-files", "-s", "-z"])).resolves.toContain("a.txt");
-    await expect(checkoutGit(dir, ["diff", "--name-only", "--no-renames", "-z", cut, "HEAD"])).resolves.toContain("a.txt");
-    await expect(checkoutGit(dir, ["diff", "--no-renames", "--no-color", cut, "HEAD", "--", ":(literal)a.txt"])).resolves.toContain("+changed");
-  });
 });
 
 /** Settings the checkout's own config can point outside it are pinned: the read takes nothing from a file it names. */

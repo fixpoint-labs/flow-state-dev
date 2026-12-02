@@ -92,7 +92,7 @@ import { CODER_FLOW } from "../coder-flow-name";
 import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
 import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
-import { checkoutGit, workingTreeChanged } from "@flow-state-dev/workspace/internal";
+import { treeChangedSince } from "@flow-state-dev/workspace/internal";
 
 export { CODER_FLOW };
 
@@ -245,17 +245,12 @@ function requireAppSettings<F extends (options?: { id?: string; config?: Record<
  * or anything git can't answer, counts as changed, so the checks run.
  *
  * Read in the server, in the run's checkout, so through workspace's
- * `checkoutGit` and `workingTreeChanged`: no command the run named there runs.
+ * `treeChangedSince`: no command the run named there runs.
  */
 export async function runChangedFiles(run: CompletionRunContext): Promise<boolean> {
   if (run.baseCommit == null) return true;
   try {
-    if (await workingTreeChanged(run.workspacePath)) return true;
-    const [base, head] = await Promise.all([
-      checkoutGit(run.workspacePath, ["rev-parse", `${run.baseCommit}^{tree}`]),
-      checkoutGit(run.workspacePath, ["rev-parse", "HEAD^{tree}"]),
-    ]);
-    return base.trim() !== head.trim();
+    return await treeChangedSince(run.workspacePath, run.baseCommit);
   } catch {
     return true;
   }

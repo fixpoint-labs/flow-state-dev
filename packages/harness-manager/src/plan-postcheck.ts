@@ -18,7 +18,7 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { readRunDiff } from "@flow-state-dev/workspace";
-import { checkoutGit, workingTreeChanged } from "@flow-state-dev/workspace/internal";
+import { branchHead, workingTreeChanged } from "@flow-state-dev/workspace/internal";
 
 /** How many of the files a plan run wrote its refusal names. */
 const NAMED_FILES = 5;
@@ -44,9 +44,8 @@ export async function planRunWrote(run: { readonly workspacePath: string; readon
     return `wrote ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""} in its worktree`;
   }
   const own = `refs/heads/${run.branch}`;
-  const head = await checkoutGit(cwd, ["symbolic-ref", "--quiet", "HEAD"]).then((out) => out.trim(), () => null);
+  const { head, tip: at } = await branchHead(cwd, run.branch);
   if (head !== own) return head === null ? "detached its checkout's HEAD" : `switched its checkout to ${head}`;
-  const at = await checkoutGit(cwd, ["rev-parse", "--verify", "--quiet", `${own}^{commit}`]).then((out) => out.trim(), () => null);
   if (at !== base) return `moved ${own}${at === null ? "" : ` to ${at.slice(0, 12)}`}`;
   // The files match the cut and HEAD is on it, so an index that differs from HEAD holds a staged blob.
   if (await workingTreeChanged(cwd)) return "staged changes in its index that its worktree doesn't show";

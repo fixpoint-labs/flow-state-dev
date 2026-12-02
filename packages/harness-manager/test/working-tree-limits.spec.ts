@@ -1,13 +1,12 @@
 /**
  * A working-tree read is bounded, whatever the run left in its checkout: a
  * file copied for its lines is read up to the cap and no further, and the
- * hashing that finds what changed stops at a count of files, a count of
- * bytes and a deadline. Past a limit, the panel's read says it couldn't tell
+ * hashing that finds what changed stops at a deadline. Past it, the panel's read says it couldn't tell
  * (`verified: false`) and the run-end read says the run changed files, so its
  * checks still run.
  *
  * Red states: a file that grows after it was measured read whole; a checkout
- * of many large files hashed to the end however long it takes.
+ * hashed to the end however long it takes.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -18,6 +17,8 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 /** Opens pass through; a path named here grows by `grow` bytes on its nth open, after it was measured. */
 const growth: { path: string | null; onOpen: number; grow: number; opens: number } = { path: null, onOpen: 0, grow: 0, opens: 0 };
+/** When set, each open moves the clock this many milliseconds on: a read that takes that long per file. */
+const slow: { ms: number } = { ms: 0 };
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof FsPromises>();
@@ -25,6 +26,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...real,
     open: async (...args: Parameters<typeof real.open>) => {
       const handle = await real.open(...args);
+      if (slow.ms > 0) vi.setSystemTime(Date.now() + slow.ms);
       if (growth.path !== null && String(args[0]) === growth.path && ++growth.opens === growth.onOpen) {
         appendFileSync(growth.path, "grown\n".repeat(Math.ceil(growth.grow / 6)));
       }
@@ -35,13 +37,13 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const { readRunDiff, readRunFilePatch } = await import("@flow-state-dev/workspace");
 const { runChangedFiles } = await import("../src/kit/coder-flow");
-const { MAX_COPIED_BYTES, WORKING_TREE_LIMITS } = await import("@flow-state-dev/workspace/internal");
+const { MAX_COPIED_BYTES } = await import("@flow-state-dev/workspace/internal");
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
-const DEFAULTS = { ...WORKING_TREE_LIMITS };
 afterEach(() => {
-  Object.assign(WORKING_TREE_LIMITS, DEFAULTS);
+  slow.ms = 0;
+  vi.useRealTimers();
   growth.path = null;
   growth.opens = 0;
 });
@@ -102,32 +104,18 @@ describe("the hashing that finds what changed", () => {
     return { dir, cut };
   }
 
-  it("stops at its count of files, and says it couldn't tell", async () => {
-    const { dir, cut } = rewritten(12, 10);
-    WORKING_TREE_LIMITS.files = 5;
+  it("stops at its deadline, and says it couldn't tell", async () => {
+    const { dir, cut } = rewritten(40, 10);
+    // Only Date is faked: git and the filesystem still run for real, each file's open taking a "second".
+    vi.useFakeTimers({ toFake: ["Date"] });
+    slow.ms = 1_000;
     expect((await readRunDiff(dir, "main", cut, { uncommitted: true })).verified).toBe(false);
     expect((await readRunFilePatch(dir, "main", cut, "f0.bin", { uncommitted: true })).verified).toBe(false);
     // At the run's end, a read it couldn't finish counts as changed, so the checks run.
     expect(await atRunEnd(dir, cut)).toBe(true);
   }, 60_000);
 
-  it("stops at its count of bytes", async () => {
-    const { dir, cut } = rewritten(4, 64 * 1024);
-    WORKING_TREE_LIMITS.bytes = 100 * 1024;
-    expect((await readRunDiff(dir, "main", cut, { uncommitted: true })).verified).toBe(false);
-    expect(await atRunEnd(dir, cut)).toBe(true);
-  }, 60_000);
-
-  it("stops at its deadline, quickly", async () => {
-    const { dir, cut } = rewritten(40, 256 * 1024);
-    WORKING_TREE_LIMITS.ms = 1;
-    const started = Date.now();
-    expect((await readRunDiff(dir, "main", cut, { uncommitted: true })).verified).toBe(false);
-    expect(await atRunEnd(dir, cut)).toBe(true);
-    expect(Date.now() - started).toBeLessThan(5_000);
-  }, 60_000);
-
-  it("within its limits, still finds a same-size rewrite and a clean tree", async () => {
+  it("within its deadline, still finds a same-size rewrite and a clean tree", async () => {
     const { dir, cut } = rewritten(3, 10);
     const diff = await readRunDiff(dir, "main", cut, { uncommitted: true });
     expect(diff).toMatchObject({ verified: true, fileCount: 3 });
