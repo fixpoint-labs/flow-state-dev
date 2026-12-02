@@ -482,6 +482,10 @@ export interface OperatorCredential {
   readonly resolvePrincipal: PrincipalResolver;
 }
 
+/** The operator credential `config.bearerToken` holds, or `undefined` for a string token or none. */
+export const operatorCredentialOf = (config?: DevToolConnectionConfig): OperatorCredential | undefined =>
+  typeof config?.bearerToken === "object" ? config.bearerToken : undefined;
+
 /**
  * The runtime internals of a {@link FlowState}, resolved alongside the router.
  * Off-transport consumers — background workers, queue processors, scripts —

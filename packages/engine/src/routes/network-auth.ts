@@ -113,3 +113,24 @@ export function createNetworkAuthGuard(
     return Response.json(GENERIC_REFUSAL, { status: 500 });
   };
 }
+
+/**
+ * Request guard for an operator credential: {@link operatorCredentialError}
+ * on every call, against the live registry, so a flow registered after start
+ * is refused. Same shape and refusal as {@link createNetworkAuthGuard}: the
+ * caller gets a generic 500, and the flows it names are logged once.
+ */
+export function createOperatorCredentialGuard(
+  credential: OperatorCredential,
+): (router: FlowApiRouter) => Promise<Response | undefined> {
+  let logged = false;
+  return async (router: FlowApiRouter): Promise<Response | undefined> => {
+    const message = operatorCredentialError(router, credential, "serve");
+    if (message === undefined) return undefined;
+    if (!logged) {
+      logged = true;
+      console.error(message);
+    }
+    return Response.json(GENERIC_REFUSAL, { status: 500 });
+  };
+}

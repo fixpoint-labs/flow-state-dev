@@ -213,11 +213,11 @@ describe("buttonScript", () => {
   it("hands the DevTool the credential this tab keeps, read when followed", () => {
     const { root, run } = fakePage();
     const kept = new Map();
-    run(buttonScript({ id: "teammates", title: "Teammates" }, { handsCredential: true }), undefined, { getItem: (k) => kept.get(k) ?? null });
+    run(buttonScript({ id: "teammates", title: "Teammates", prefix: "/teammates" }, { handsCredential: true }), undefined, { getItem: (k) => kept.get(k) ?? null });
     const link = root.children.find((c) => c.id === "fsd-super-devtool");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=teammates", "no credential, nothing after the #");
-    kept.set(TAB_CREDENTIAL_KEY, "min+ted");
+    kept.set(`${TAB_CREDENTIAL_KEY}:/teammates`, "min+ted");
     link.onclick();
     assert.equal(link.href, "/devtool/?app=teammates#fsd-token=min%2Bted");
   });
@@ -243,7 +243,10 @@ describe("buttonScript", () => {
   // A rename on the app pages' side would otherwise show up only as a 401 in the browser.
   it("reads and hands over under the names the app's own pages use", () => {
     const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-    assert.match(source("packages/devtool/src/react/config.ts"), new RegExp(`TAB_CREDENTIAL_KEY = ["']${TAB_CREDENTIAL_KEY.replace(/\./g, "\\.")}["']`));
+    const config = source("packages/devtool/src/react/config.ts");
+    assert.match(config, new RegExp(`TAB_CREDENTIAL_KEY = ["']${TAB_CREDENTIAL_KEY.replace(/\./g, "\\.")}["']`));
+    // The app's pages add their base path, which behind the proxy is the app's prefix.
+    assert.match(config, /`\$\{TAB_CREDENTIAL_KEY\}:\$\{readBasePath\(\)\}`/);
     assert.match(source("packages/core/src/types/auth.ts"), new RegExp(`OPERATOR_CREDENTIAL_FRAGMENT = ["']${CREDENTIAL_FRAGMENT}["']`));
   });
 

@@ -14,7 +14,8 @@
  *
  * Returns `null` when the header is absent so the host can apply the
  * configured `defaultUserId` fallback (e.g., for unauthenticated
- * heartbeat probes that don't need a principal).
+ * heartbeat probes that don't need a principal), unless `requireBearer`
+ * asks for a 401 there too.
  */
 import { timingSafeEqual } from "node:crypto";
 import { assertSecret } from "./assert-secret";
@@ -43,6 +44,16 @@ export interface CreateBearerSecretPrincipalResolverOptions {
    * is case-insensitive (the underlying `Headers` API normalizes names).
    */
   headerName?: string;
+  /**
+   * The refusal's message, for a wrong bearer and (with `requireBearer`) a
+   * missing one. Default: `"Invalid scheduler secret."`.
+   */
+  message?: string;
+  /**
+   * Refuse a request with no bearer (401) instead of returning `null`, for a
+   * resolver that is the only way in. Default: `false`.
+   */
+  requireBearer?: boolean;
 }
 
 /**
@@ -50,7 +61,8 @@ export interface CreateBearerSecretPrincipalResolverOptions {
  * secret. On match, returns the configured principal. On mismatch,
  * throws `PrincipalResolutionError` with status 401. When the header is
  * absent or the scheme isn't Bearer, returns `null` so the host can
- * apply `defaultUserId` fallback semantics.
+ * apply `defaultUserId` fallback semantics, or throws the same 401 with
+ * `requireBearer`.
  */
 export function createBearerSecretPrincipalResolver(
   options: CreateBearerSecretPrincipalResolverOptions
@@ -67,15 +79,19 @@ export function createBearerSecretPrincipalResolver(
 
   const expected = Buffer.from(options.secret, "utf8");
   const headerName = (options.headerName ?? "authorization").toLowerCase();
+  const message = options.message ?? "Invalid scheduler secret.";
 
   return (context: PrincipalResolutionContext): ResolvedPrincipal | null => {
     const headerValue = readHeader(context, headerName);
     const token = extractBearerToken(headerValue);
-    if (token === null) return null;
+    if (token === null) {
+      if (options.requireBearer === true) throw new PrincipalResolutionError(message, { status: 401 });
+      return null;
+    }
 
     const given = Buffer.from(token, "utf8");
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-      throw new PrincipalResolutionError("Invalid scheduler secret.", {
+      throw new PrincipalResolutionError(message, {
         status: 401
       });
     }

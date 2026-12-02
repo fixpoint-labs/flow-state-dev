@@ -48,7 +48,10 @@ link carrying it after `#fsd-token=`, never writes it into a page, and
 refuses to serve unless every flow resolves callers through it, at start and
 on each later request. A caller without it gets 401, the debug routes
 included; the schedule tick passes with `CRON_SECRET`, as a scheduler, never
-as the operator. Lambda, Vercel (including bare and Next composition
+as the operator. Any host whose resolver refuses unknown callers lets its tick
+in the same way: `createSchedulerPrincipalResolver` (engine) answers only on
+the scheduled source and returns `null` elsewhere, after `ensureCronSecret()`
+has made a `CRON_SECRET` for a process started without one. Lambda, Vercel (including bare and Next composition
 handlers), and Next answer 500 with a generic body and log the flow kinds once
 per handler instance. Host options accept `allowUnauthenticated: true` as an
 explicit override; fsdev passes its `--allow-unauthenticated` flag through to

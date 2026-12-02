@@ -10,11 +10,7 @@
  * `#` and opens that link, and never writes it into a page.
  */
 import { randomBytes } from "node:crypto";
-import {
-  createBearerSecretPrincipalResolver,
-  PrincipalResolutionError,
-  SCHEDULED_TRANSPORT_SOURCE,
-} from "@flow-state-dev/engine";
+import { createBearerSecretPrincipalResolver, createSchedulerPrincipalResolver, ensureCronSecret } from "@flow-state-dev/engine";
 import type { OperatorCredential, PrincipalResolver } from "@flow-state-dev/engine/host";
 
 /** Options for {@link operatorCredential}. */
@@ -33,9 +29,6 @@ export interface OperatorCredentialHost {
   devtool: { userId: string; bearerToken: OperatorCredential };
 }
 
-/** The user the schedule tick is taken as: never the operator. */
-const SCHEDULER_USER_ID = "scheduler";
-
 /**
  * Mint the operator credential for this start, and the resolver that checks it.
  *
@@ -53,21 +46,14 @@ const SCHEDULER_USER_ID = "scheduler";
  */
 export function operatorCredential(options: OperatorCredentialOptions): OperatorCredentialHost {
   const secret = randomBytes(32).toString("base64url");
-  if (process.env.CRON_SECRET === undefined || process.env.CRON_SECRET === "") process.env.CRON_SECRET = randomBytes(32).toString("hex");
-  const operator = createBearerSecretPrincipalResolver({ secret, principal: { userId: options.userId, orgId: options.orgId } });
-  const resolvePrincipal: PrincipalResolver = async (context) => {
-    if (context.source === SCHEDULED_TRANSPORT_SOURCE) {
-      const cron = process.env.CRON_SECRET;
-      const scheduler =
-        cron === undefined || cron === ""
-          ? null
-          : await createBearerSecretPrincipalResolver({ secret: cron, principal: { userId: SCHEDULER_USER_ID, orgId: options.orgId } })(context);
-      if (scheduler === null) throw new PrincipalResolutionError("A scheduled dispatch needs the scheduler's secret.", { status: 401 });
-      return scheduler;
-    }
-    const principal = await operator(context);
-    if (principal === null) throw new PrincipalResolutionError("This server needs the operator credential: open the link it printed.", { status: 401 });
-    return principal;
-  };
+  ensureCronSecret();
+  const scheduler = createSchedulerPrincipalResolver({ orgId: options.orgId });
+  const operator = createBearerSecretPrincipalResolver({
+    secret,
+    principal: { userId: options.userId, orgId: options.orgId },
+    requireBearer: true,
+    message: "This server needs the operator credential: open the link `fsdev dev` printed.",
+  });
+  const resolvePrincipal: PrincipalResolver = async (context) => (await scheduler(context)) ?? operator(context);
   return { resolvePrincipal, devtool: { userId: options.userId, bearerToken: { secret, resolvePrincipal } } };
 }

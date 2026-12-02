@@ -168,6 +168,29 @@ describe("config — localStorage helpers", () => {
       expect(readBearerToken()).toBe("from-the-page");
     });
 
+    // Behind one proxy every app shares the origin, and its switcher moves this tab between them.
+    it("keeps a credential for the app whose link brought it: another app on the origin never reads it", () => {
+      const mount = (href: string) => {
+        document.head.querySelector("base")?.remove();
+        const element = document.createElement("base");
+        element.setAttribute("href", href);
+        document.head.prepend(element);
+      };
+      try {
+        mount("/teammates/");
+        history.replaceState(null, "", "/teammates/#fsd-token=teammates-credential");
+        expect(readBearerToken()).toBe("teammates-credential");
+        mount("/shift-manager/");
+        history.replaceState(null, "", "/shift-manager/");
+        expect(readBearerToken()).toBeUndefined();
+        mount("/teammates/");
+        history.replaceState(null, "", "/teammates/");
+        expect(readBearerToken()).toBe("teammates-credential");
+      } finally {
+        document.head.querySelector("base")?.remove();
+      }
+      });
+
     // A page fronting several apps (the super app's DevTool) keeps one copy per app, so a credential handed
     // over for one app is never sent to another.
     it("keeps a credential under the key a page names, and nowhere else", () => {

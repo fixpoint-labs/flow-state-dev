@@ -45,7 +45,8 @@ const CLOSE_BODY = /<\/body>/i;
 
 /**
  * Where an app's pages keep the operator credential for their tab (`TAB_CREDENTIAL_KEY` in
- * `@flow-state-dev/devtool/react`), and the `#` key a link hands it over in
+ * `@flow-state-dev/devtool/react`, then `:<base path>`, which behind the proxy is the app's prefix),
+ * and the `#` key a link hands it over in
  * (`OPERATOR_CREDENTIAL_FRAGMENT` in `@flow-state-dev/core/types`). Plain Node can't load either
  * package's source, so they are written out here; `button.test.mjs` pins both to it.
  */
@@ -55,7 +56,7 @@ export const CREDENTIAL_FRAGMENT = "fsd-token";
 /**
  * The `<script>` that adds the button for one app, and the changed pill when it can be restarted.
  *
- * @param {{ id: string, title: string }} app
+ * @param {{ id: string, title: string, prefix?: string }} app
  * @param {{ restartable?: boolean, handsCredential?: boolean }} [options]
  */
 export function buttonScript(app, { restartable = false, handsCredential = false } = {}) {
@@ -66,7 +67,7 @@ export function buttonScript(app, { restartable = false, handsCredential = false
     ? { id: app.id, title: app.title, list, url: `${RESTART_PATH}${encodeURIComponent(app.id)}`, header: RESTART_HEADER, every: POLL_MS }
     : undefined;
   // `<` escaped so a title can't close the tag it is written into.
-  const data = JSON.stringify({ id: app.id, href, label, list, restart, ...(handsCredential ? { kept: TAB_CREDENTIAL_KEY, fragment: CREDENTIAL_FRAGMENT } : {}) }).replace(/</g, "\\u003c");
+  const data = JSON.stringify({ id: app.id, href, label, list, restart, ...(handsCredential ? { kept: `${TAB_CREDENTIAL_KEY}:${app.prefix}`, fragment: CREDENTIAL_FRAGMENT } : {}) }).replace(/</g, "\\u003c");
   return `<script>(function(c){
 var ROUND="all:initial;position:fixed;right:16px;z-index:2147483647;box-sizing:border-box;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#1c1b15;color:#e7e5e4;border:1px solid rgba(231,229,228,.3);box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer;opacity:.75;";
 // React drops every child of <html> it didn't render (bar scripts and styles) whenever it renders the document

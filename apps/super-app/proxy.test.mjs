@@ -456,7 +456,7 @@ describe("an app's operator credential", () => {
   // Every app shares the origin's storage, so only the button of the app the credential belongs to may read it.
   it("is handed to the DevTool by the button only of the app holding one, and only with no sign-in", async () => {
     const page = (origin, headers = {}) => fetch(`${origin}/lab/page`, { headers: { accept: "text/html", ...headers } }).then((r) => r.text());
-    await withProxy(undefined, async (origin) => assert.match(await page(origin), /"kept":"fsd\.devtool\.operatorCredential"/));
+    await withProxy(undefined, async (origin) => assert.match(await page(origin), /"kept":"fsd\.devtool\.operatorCredential:\/lab"/));
     const auth = createAuth({ username: "ops", password: "s3cret" });
     await withProxy(auth, async (origin) => {
       const login = await fetch(`${origin}/login`, {

@@ -366,6 +366,28 @@ describe("fsdev dev with an operator credential", () => {
     expect((await fetch(debug, { headers: bearer })).status).toBe(200);
   });
 
+  // The launcher pipes this process's output into its own terminal and logs: the credential goes over IPC only.
+  it("keeps the credential out of the banner when a launcher takes it over IPC", async () => {
+    const sent: unknown[] = [];
+    const hadSend = Object.hasOwn(process, "send");
+    const send = process.send;
+    process.send = ((message: unknown) => (sent.push(message), true)) as typeof process.send;
+    vi.stubEnv("FSDEV_DEV_CREDENTIAL_CHANNEL", "ipc");
+    try {
+      const server = await dev({ config: operatorConfig, app: await pagesDir() });
+      const credential = sent.flatMap((m) => (typeof m === "object" && m !== null && "fsdevOperatorCredential" in m ? [String(m.fsdevOperatorCredential)] : []))[0];
+      expect(credential).toBeDefined();
+      expect(stderr).not.toContain(credential!);
+      expect(stderr).not.toContain("#fsd-token=");
+      expect(stderr).toContain(`App:     http://localhost:${new URL(server.url).port}  (`);
+      expect(stderr).toContain("the launcher that started this server holds the credential");
+    } finally {
+      if (hadSend) process.send = send;
+      else delete (process as { send?: unknown }).send;
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("refuses a network host, since the credential only goes to a loopback page", async () => {
     const err = await refused({ config: operatorConfig, host: "0.0.0.0", allowUnauthenticated: true, app: await pagesDir() });
     expect(err.exitCode).toBe(EXIT_CONFIG_ERROR);

@@ -69,16 +69,27 @@ export function readUserId(): string {
 export const TAB_CREDENTIAL_KEY = "fsd.devtool.operatorCredential";
 
 /**
+ * The tab's key for the app this page is: one per {@link readBasePath}, so
+ * behind a proxy that serves several apps on one origin (and moves a tab
+ * between them), one app's credential is never sent to another's server.
+ * The key is `TAB_CREDENTIAL_KEY:<base path>`.
+ */
+function tabCredentialKey(): string {
+  return `${TAB_CREDENTIAL_KEY}:${readBasePath()}`;
+}
+
+/**
  * The operator credential this tab holds: from the address's `#fsd-token=…`
  * when the page was opened from a link carrying one (the link `fsdev dev`
- * printed, a trace link), else the copy the tab kept under `storageKey`.
+ * printed, a trace link), else the copy the tab kept under `storageKey`
+ * (by default this app's key, `TAB_CREDENTIAL_KEY:<base path>`).
  * Reading the link keeps a copy under `storageKey` and takes the credential
  * out of the address bar. `undefined` with neither.
  *
  * @param storageKey Where this tab keeps it. A page fronting several apps
  *   passes one key per app, so one app's credential is never sent to another.
  */
-export function takeLinkedCredential(storageKey: string = TAB_CREDENTIAL_KEY): string | undefined {
+export function takeLinkedCredential(storageKey: string = tabCredentialKey()): string | undefined {
   if (!hasWindow()) return undefined;
   const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
   const linked = fragment.get(OPERATOR_CREDENTIAL_FRAGMENT)?.trim();
@@ -97,7 +108,7 @@ export function takeLinkedCredential(storageKey: string = TAB_CREDENTIAL_KEY): s
 }
 
 /** The operator credential this tab kept under `storageKey`, without reading the address. `undefined` with none. */
-export function keptCredential(storageKey: string = TAB_CREDENTIAL_KEY): string | undefined {
+export function keptCredential(storageKey: string = tabCredentialKey()): string | undefined {
   if (!hasWindow()) return undefined;
   try {
     return window.sessionStorage.getItem(storageKey)?.trim() || undefined;

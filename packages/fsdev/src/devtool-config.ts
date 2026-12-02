@@ -3,7 +3,7 @@
  * reads as, and the bearer it presents, as an app's `fsdev.config.*` declares
  * them in its `devtool` block.
  */
-import type { DevToolConnectionConfig } from "@flow-state-dev/engine/host";
+import { operatorCredentialOf, type DevToolConnectionConfig } from "@flow-state-dev/engine/host";
 import type { FlowState } from "@flow-state-dev/engine";
 
 /**
@@ -22,6 +22,8 @@ export function declaredDevtoolConfig(flowState: FlowState): DevToolConnectionCo
   const declared = flowState.meta.devtool;
   const token = declared?.bearerToken;
   const hasField =
-    (declared?.userId?.trim().length ?? 0) > 0 || typeof token === "object" || (token?.trim().length ?? 0) > 0;
+    (declared?.userId?.trim().length ?? 0) > 0 ||
+    operatorCredentialOf(declared) !== undefined ||
+    (typeof token === "string" && token.trim().length > 0);
   return hasField ? declared : undefined;
 }
