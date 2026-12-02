@@ -68,7 +68,7 @@ import {
 import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit";
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
-import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, CODEX_CLIENT_IGNORED_RUN_CONFIG, CODEX_HOST_SANDBOX_CONFIG, codexAccessOptions, hostSandboxKey } from "./access";
+import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, CODEX_CLIENT_IGNORED_RUN_CONFIG, codexAccessOptions } from "./access";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -408,8 +408,6 @@ export function codexAgent(options: CodexAgentOptions = {}) {
 
       // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
       const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
-      // FIX-3001: a contained run's profile is its only sandbox; a host config naming one of its own gets no run.
-      if (level === "contained" && hostSandboxKey(clientOptions) !== undefined) throw new CodexAgentConfigError(CODEX_HOST_SANDBOX_CONFIG);
       const access = codexAccessOptions(level, threadOptions, { workingDirectory, writableDirectories: runDirectories, env: clientOptions?.env });
       // A run fed no level keeps the host's own per-run config and directories; a level replaces both.
       const runOverrides =

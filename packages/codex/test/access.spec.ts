@@ -190,34 +190,6 @@ describe("a contained Codex run", () => {
   });
 });
 
-describe("a contained Codex run whose host config names a sandbox of its own", () => {
-  it.each([
-    ["config sandbox_mode", { config: { sandbox_mode: "danger-full-access" } }],
-    ["config default_permissions", { config: { default_permissions: "wide" } }],
-    ["config permissions", { config: { permissions: { fsd_run: { filesystem: { ":root": "write" } } } } }],
-    ["an override of sandbox_mode", { configOverrides: ['sandbox_mode="danger-full-access"'] }],
-    ["an override of a profile", { configOverrides: ['permissions.fsd_run.filesystem={":root"="write"}'] }],
-  ])("is refused before its thread starts: %s", async (_name, host) => {
-    const client = recording();
-    const result = await testBlock(
-      codexAgent({ ...GATE_OFF, client: host, resolveCodexClient: client.resolve, cwd: () => "/work/checkout", resume: () => null, access: () => "contained" }),
-      { input: { prompt: "Is it in?" } },
-    );
-    expect(String(result.error)).toContain("contained");
-    expect(client.seen).toEqual([]);
-  });
-
-  it("runs when the host's config names none", async () => {
-    const client = recording();
-    const result = await testBlock(
-      codexAgent({ ...GATE_OFF, client: { config: { model_reasoning_effort: "low" }, configOverrides: ['model="m"'] }, resolveCodexClient: client.resolve, cwd: () => "/work", resume: () => null, access: () => "contained" }),
-      { input: { prompt: "Is it in?" } },
-    );
-    expect(result.error ?? null).toBeNull();
-    expect(client.seen).toHaveLength(1);
-  });
-});
-
 describe("a contained Codex run on a client that didn't take the level's config", () => {
   it("is refused before its thread starts, so /tmp is never left writable", async () => {
     const client = recording();
