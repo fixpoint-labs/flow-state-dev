@@ -147,21 +147,20 @@ const file = handler({
   }
 });
 
-type BoardAnswer = { rows: string[]; cursors: string[]; pages: number };
-/** The screen: every page of `notes` across the caller's sessions, and each `next` it was handed. */
+type BoardAnswer = { rows: string[]; pages: number };
+/** The screen: every page of `notes` across the caller's sessions. */
 const board = handler({
   name: "across-board",
   inputSchema: z.object({}),
-  outputSchema: z.object({ rows: z.array(z.string()), cursors: z.array(z.string()), pages: z.number() }),
+  outputSchema: z.object({ rows: z.array(z.string()), pages: z.number() }),
   execute: async (_input, ctx) => {
-    const out: BoardAnswer = { rows: [], cursors: [], pages: 0 };
+    const out: BoardAnswer = { rows: [], pages: 0 };
     let after: string | undefined;
     for (;;) {
       const page = await (ctx.resources as any).acrossSessions().notes.list(after === undefined ? {} : { after });
       out.pages += 1;
       for (const entry of page.entries) out.rows.push(`${entry.session} ${entry.key} ${entry.value.text}`);
       if (page.next === undefined) return out;
-      out.cursors.push(page.next);
       after = page.next;
     }
   }
@@ -375,15 +374,15 @@ type GateResult = {
   filteredRows: number;
   /**
    * With the indexes unbuilt: the first request, which reads the first page,
-   * then the whole listing in the same run, and the builds that run began.
+   * then the whole listing in the same run.
    */
-  firstListing?: { firstMs: number; ms: number; pages: number; entries: number; builds: number };
+  firstListing?: { firstMs: number; ms: number; pages: number; entries: number };
 };
 
 /**
  * D1's gate on one SQL store. `built: false` seeds every session's index
- * unbuilt, as a store written before the writer built them holds it: one whole
- * filtered listing builds each session once, then the first page is timed.
+ * unbuilt, as a store written before the writer built them holds it: every
+ * filtered page is answered by the re-check.
  */
 async function gateOn(name: "sqlite" | "postgres", built: boolean): Promise<GateResult> {
   const leg = await openStores(name, "gate");
@@ -462,11 +461,9 @@ async function gateOn(name: "sqlite" | "postgres", built: boolean): Promise<Gate
       } as never);
     let firstListing: GateResult["firstListing"];
     if (!built) {
-      sent.length = 0;
       const drainedRun = await runAs("drain", {});
       if ((drainedRun as { error?: unknown }).error !== undefined) throw new Error(`gate: the first listing failed: ${String((drainedRun as { error: unknown }).error)}`);
-      const builds = sent.filter((sql) => /INSERT INTO resource_index_built/i.test(sql)).length;
-      firstListing = { ...drained, builds };
+      firstListing = { ...drained };
     }
     gateTimes.filtered.length = 0;
     gateTimes.whole.length = 0;
@@ -574,11 +571,10 @@ await runGoal(async (failures, tell) => {
         await sleep(500);
         const fresh = (await screen.view(BOARD, {})).value as BoardAnswer;
         const said = JSON.stringify(fresh) + frames.slice(0).map((f) => f.raw).join("");
-        tell.over(`custom-resolver · ${name} · cursors handed back`, fresh.cursors);
         if (said.includes(VAULT_SESSION) || said.includes(SECRET)) {
-          failures.push(`${tag("custom-resolver-names-nothing")} · a page, a cursor or a frame named ${said.includes(VAULT_SESSION) ? VAULT_SESSION : SECRET}`);
+          failures.push(`${tag("custom-resolver-names-nothing")} · a page or a frame named ${said.includes(VAULT_SESSION) ? VAULT_SESSION : SECRET}`);
         }
-        evidence.push(`${name}: vault's write woke ${frames.slice(beforeVault).filter((f) => f.frame.type === "notice").length} notice(s); ${fresh.cursors.length} sealed cursor(s), none naming it`);
+        evidence.push(`${name}: vault's write woke ${frames.slice(beforeVault).filter((f) => f.frame.type === "notice").length} notice(s), and no page or frame named it`);
 
         // Every other owner's row is absent from a fresh answer.
         for (const [who, , sessionId] of tell.over(`other-owners · ${name} · cases`, OTHERS)) {
@@ -607,17 +603,16 @@ await runGoal(async (failures, tell) => {
         evidence.push(
           `gate ${leg}: ${sessions} sessions, ${rows} rows, ${matching} matching; ` +
             (first !== undefined
-              ? `first request: first page ${first.firstMs.toFixed(1)} ms, whole listing ${first.ms.toFixed(0)} ms (${first.pages} pages, ${first.entries} entries, ${first.builds} builds); then `
+              ? `first request: first page ${first.firstMs.toFixed(1)} ms, whole listing ${first.ms.toFixed(0)} ms (${first.pages} pages, ${first.entries} entries); then `
               : "") +
             `first page of ${page}: filtered p95 ${measured.filteredP95.toFixed(2)} ms (${measured.filteredRows} rows), whole p95 ${measured.wholeP95.toFixed(2)} ms; budget ${budgetMs} ms`
         );
-        // With most sessions still unbuilt, a first page holds the candidates it re-checked away: graded on time only.
+        // With the sessions unbuilt, a first page holds the candidates it re-checked away: graded on time only.
         if (built && measured.filteredRows !== page) failures.push(`gate:${leg} · the filtered first page held ${measured.filteredRows} rows, not ${page}`);
         if (measured.filteredP95 >= budgetMs) failures.push(`gate:${leg} · filtered first page p95 ${measured.filteredP95.toFixed(2)} ms ≥ ${budgetMs} ms`);
         if (measured.wholeP95 >= budgetMs) failures.push(`gate:${leg} · whole first page p95 ${measured.wholeP95.toFixed(2)} ms ≥ ${budgetMs} ms`);
         if (first !== undefined) {
           if (first.entries !== matching) failures.push(`gate:${leg} · the first listing found ${first.entries} of ${matching} matching entries`);
-          if (first.builds === 0 || first.builds > 8) failures.push(`gate:${leg} · one request began ${first.builds} builds: it builds some unbuilt sessions, never more than its budget of 8`);
           if (first.firstMs >= budgetMs) failures.push(`gate:${leg} · the first page of the first request took ${first.firstMs.toFixed(1)} ms ≥ ${budgetMs} ms`);
         }
       }

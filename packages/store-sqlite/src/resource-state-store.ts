@@ -149,11 +149,7 @@ export function createSQLiteResourceStateStore(
     if (statement === undefined) {
       statement = db.prepare(
         "SELECT s.id AS sessionKey, s.flow_kind AS flowKind, s.flow_id AS flowId, s.user_id AS userId, " +
-          "s.org_id AS orgId, s.tenant_id AS tenantId, rs.resource_key AS key, rs.state AS state, rs.version AS version" +
-          (shape.index
-            ? ", EXISTS (SELECT 1 FROM resource_index_built b WHERE b.scope_type = 'session' AND b.scope_id = rs.scope_id " +
-              "AND b.collection = ? AND b.index_name = ? AND b.status = 'built') AS indexBuilt "
-            : " ") +
+          "s.org_id AS orgId, s.tenant_id AS tenantId, rs.resource_key AS key, rs.state AS state, rs.version AS version " +
           "FROM sessions s CROSS JOIN resource_state rs " +
           "WHERE s.user_id = ? AND s.tenant_id IS ? AND s.org_id IS ? " +
           (shape.session ? "AND s.id = ? " : "") +
@@ -560,7 +556,6 @@ export function createSQLiteResourceStateStore(
       });
       // One session of the owner's: the same join, narrowed by the sessions primary key.
       const rows = statement.all(
-        ...(index !== undefined ? [index.collection, index.index] : []),
         query.owner.userId,
         query.owner.tenantId ?? null,
         query.owner.orgId ?? null,
@@ -581,7 +576,6 @@ export function createSQLiteResourceStateStore(
         key: string;
         state: string;
         version: number;
-        indexBuilt?: number;
       }>;
       return rows.map((row) => ({
         sessionKey: row.sessionKey,
@@ -594,8 +588,7 @@ export function createSQLiteResourceStateStore(
         },
         key: row.key,
         state: JSON.parse(row.state) as JsonObject,
-        version: row.version,
-        ...(row.indexBuilt !== undefined ? { indexBuilt: row.indexBuilt === 1 } : {})
+        version: row.version
       }));
     },
 

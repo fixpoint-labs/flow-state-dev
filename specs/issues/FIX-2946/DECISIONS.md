@@ -60,7 +60,7 @@ as the approved D2 described it.
 |---|---|
 | **Instead of** | Letting a view use `ctx.resources.at` to read · keeping these screens on user scope |
 | **Because** | Three screens show one conversation, not all of them: the coding board, the worker sessions view and the Inbox's per-conversation rows. `ctx.resources.at` refuses a view (FIX-2942's rule), and reading every session's board to keep one is a list-then-discard read, which BP-033 rules out |
-| **Locks in** | The filter is a narrowing of FIX-2945's owner join, in the store's query, in every store; each row is still admitted per session, so a session the caller can't reach answers an empty page, never an error. It combines with `key` and `index`, and the sealed cursor binds it. A board reads it as `ctx.cap.<name>.acrossSessions().list({ where: { session } })` |
+| **Locks in** | The filter is a narrowing of FIX-2945's owner join, in the store's query, in every store; each row is still admitted per session, so a session the caller can't reach answers an empty page, never an error. It combines with `key` and `index`, and the sealed cursor binds it (Superseded Dec 2 ([FIX-3060](https://linear.app/fixpoint-labs/issue/FIX-3060)): the cursor is plain and binds no filter). A board reads it as `ctx.cap.<name>.acrossSessions().list({ where: { session } })` |
 
 **What would change my mind:** the predicate needing a query shape other than the join.
 
