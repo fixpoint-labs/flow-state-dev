@@ -1,15 +1,15 @@
 /**
  * The feed's task board. One card per task the turn filed on the conversation's
  * board; status comes from that board, because the feed only holds the task as
- * filed. Any other board is drawn by `TaskPlan` (`flow-state/task-plan.tsx`,
- * byte-equal to the registry, no router).
+ * filed. Any other board is drawn by `TaskPlan` (`@flow-state-dev/ui`'s `task-plan.tsx`,
+ * the registry component, no router).
  */
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { DataItem, OutputItem } from "@flow-state-dev/core/items";
 import { ERROR_REPORTER_FLOW } from "@flow-state-dev/workforce/browser";
-import { SessionItemsProvider, useSessionItems } from "./flow-state/session-items-context";
-import { TaskPlan } from "./flow-state/task-plan";
-import { extractTaskPlanState, TASK_CHANGE_DATA_TYPE } from "./flow-state/task-plan-state";
+import { SessionItemsProvider, useSessionItems } from "@flow-state-dev/ui/components/session-items-context.tsx";
+import { TaskPlan } from "@flow-state-dev/ui/components/task-plan.tsx";
+import { extractTaskPlanState, TASK_CHANGE_DATA_TYPE } from "@flow-state-dev/ui/components/task-plan-state.ts";
 import { STATE_OF_COLUMN, StateSquare } from "./ui";
 import { columnFor } from "../lib/columns";
 import { useConversationSession } from "../lib/conversation";

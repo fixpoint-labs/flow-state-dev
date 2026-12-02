@@ -13,7 +13,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { traceHref } from "@flow-state-dev/devtool/react";
 import { SectionFailure } from "../components/ui";
-import { Spend } from "../components/flow-state/spend";
+import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
 import { workerFor, workerLabel, waited } from "../lib/shift";
 import { useWorkers } from "../lib/directory";
 import { askWord, itemIdHolding, taskAsks, useInbox } from "../lib/inbox";

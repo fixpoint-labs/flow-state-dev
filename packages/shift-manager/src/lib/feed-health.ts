@@ -4,7 +4,7 @@
  * provides the reporter; outside one, reports go nowhere.
  */
 import { createContext, useContext, useEffect, useId } from "react";
-import type { ConnectionFeedStatus } from "../components/flow-state/connection-banner";
+import type { ConnectionFeedStatus } from "@flow-state-dev/ui/components/connection-banner.tsx";
 
 /** Report a feed's state under a key of the caller's; `null` takes it back. */
 export type ReportFeed = (key: string, state: ConnectionFeedStatus | null) => void;

@@ -24,10 +24,10 @@ import { elapsed, isQueued, summaryLine } from "../lib/tasks";
 import { EmptyState, Meta, ScreenTitle, SectionFailure, STATE_OF_COLUMN, StateSquare } from "../components/ui";
 import { RouteLink, isPlainClick } from "../components/RouteLink";
 import { useLab } from "../lib/lab-data";
-import { STALE_CLASS } from "../components/flow-state/connection-banner";
+import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { cn } from "../lib/utils";
-import { costAmount, spendLine } from "../components/flow-state/spend";
-import { ErrorBody } from "../components/flow-state/error";
+import { costAmount, spendLine } from "@flow-state-dev/ui/components/spend.tsx";
+import { ErrorBody } from "@flow-state-dev/ui/components/error.tsx";
 import type { Gaps } from "../gaps";
 
 /** The columns Tasks groups by State, done excluded. */

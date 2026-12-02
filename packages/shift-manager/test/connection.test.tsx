@@ -28,7 +28,7 @@ import { useReportFeedState, worstFeedState } from "../src/lib/feed-health";
 import { LabProvider, useLab } from "../src/lib/lab-data";
 import { useInbox, type InboxViewValue } from "../src/lib/inbox";
 import { toWorker } from "../src/lib/workers";
-import type { ConnectionFeedStatus } from "../src/components/flow-state/connection-banner";
+import type { ConnectionFeedStatus } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import type { DirectoryFixture } from "./helpers/directory";
 import { inboxViewOf } from "./helpers/inbox-view";
 

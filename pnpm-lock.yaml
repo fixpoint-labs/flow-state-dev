@@ -2111,6 +2111,9 @@ importers:
       '@flow-state-dev/tools':
         specifier: workspace:*
         version: link:../tools
+      '@flow-state-dev/ui':
+        specifier: workspace:*
+        version: link:../ui
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../workforce
