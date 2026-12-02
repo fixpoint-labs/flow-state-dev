@@ -228,6 +228,8 @@ export async function scratchDiff(root: string, args: readonly string[], onLine?
  */
 async function isolatedGit(cwd: string, args: readonly string[], options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string> {
   const common = (await checkoutGit(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+  // The empty repository reads the checkout's objects, so it must hash them the same way (sha1 or sha256).
+  const format = (await checkoutGit(cwd, ["rev-parse", "--show-object-format"])).trim();
   const empty = await mkdtemp(join(tmpdir(), "hm-isolated-"));
   const env = {
     ...SAFE_ENV,
@@ -238,7 +240,7 @@ async function isolatedGit(cwd: string, args: readonly string[], options: { time
   const signal = options.signal === undefined ? {} : { signal: options.signal };
   try {
     // No template, so no hooks either.
-    await run("git", ["init", "--bare", "--quiet", "--template=", empty], { cwd: empty, timeoutMs, env, ...signal });
+    await run("git", ["init", "--bare", "--quiet", "--template=", `--object-format=${format}`, empty], { cwd: empty, timeoutMs, env, ...signal });
     return (await run("git", [...TRUE_HISTORY.args, ...NO_COMMANDS.args, ...args], { cwd: empty, timeoutMs, env: { ...env, GIT_DIR: empty }, ...signal }))
       .stdout;
   } finally {

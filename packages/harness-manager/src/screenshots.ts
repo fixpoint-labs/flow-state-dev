@@ -21,7 +21,7 @@
  * agent may have edited: the images are evidence for a reviewer, not a
  * grader the agent can't reach.
  */
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
@@ -111,11 +111,14 @@ function redOf(result: CheckoutCommandResult): string {
   return `exited ${result.exitCode}`;
 }
 
-/** The PNGs `dir` holds, by file name. */
-async function pngsIn(dir: string): Promise<Map<string, Buffer>> {
-  const out = new Map<string, Buffer>();
+/** The most PNG bytes one capture reads, both sides together: a command's output is the project's, not bounded by it. */
+const MAX_READ_BYTES = 4 * MAX_SCREENSHOTS * ATTACHMENT_LIMITS.maxFileBytes;
+
+/** The PNGs `dir` holds, by file name, with their sizes: nothing is read yet. */
+async function pngsIn(dir: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
   for (const name of (await readdir(dir).catch(() => [] as string[])).sort()) {
-    if (name.toLowerCase().endsWith(".png")) out.set(name, await readFile(join(dir, name)));
+    if (name.toLowerCase().endsWith(".png")) out.set(name, (await stat(join(dir, name))).size);
   }
   return out;
 }
@@ -133,16 +136,22 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
   const base = run.baseCommit ?? null;
   if (base === null) return undefined;
   if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(base)) return failed("the run's base is not a commit id");
-  const all = typeof options.commands === "function" ? await options.commands(run) : options.commands;
-  if (all.length === 0) return undefined;
-  const diff = await readRunDiff(run.workspacePath, "HEAD", base, { exactBase: true });
-  if (!diff.verified) return failed("the run's changed files could not be read");
-  // A list cut short can't rule a match out, so it runs the commands.
-  const cut = diff.fileCount > diff.files.length;
-  const commands = all.filter(({ paths }) => {
-    const matches = picomatch([...paths], { dot: true });
-    return cut || diff.files.some((file) => matches(file.path));
-  });
+  let commands: readonly ScreenshotCommand[];
+  try {
+    const all = typeof options.commands === "function" ? await options.commands(run) : options.commands;
+    if (all.length === 0) return undefined;
+    const diff = await readRunDiff(run.workspacePath, "HEAD", base, { exactBase: true });
+    if (!diff.verified) return failed("the run's changed files could not be read");
+    // A list cut short can't rule a match out, so it runs the commands.
+    const cut = diff.fileCount > diff.files.length;
+    commands = all.filter(({ paths }) => {
+      const matches = picomatch([...paths], { dot: true });
+      return cut || diff.files.some((file) => matches(file.path));
+    });
+  } catch (error) {
+    // Choosing the commands is part of the capture: it never fails the verdict either.
+    return failed(error instanceof Error ? error.message : String(error));
+  }
   if (commands.length === 0) return undefined;
 
   const ends = Date.now() + options.timeoutMs;
@@ -178,7 +187,7 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
     const beforeDir = join(work, "before");
     const atBase = await shoot(copy, beforeDir, "base");
     if (atBase !== undefined) return stopped(atBase);
-    return await keepPairs(run.ctx, await pngsIn(beforeDir), await pngsIn(afterDir));
+    return await keepPairs(run.ctx, beforeDir, await pngsIn(beforeDir), afterDir, await pngsIn(afterDir));
   } catch (error) {
     if (run.signal?.aborted === true) return failed(RUN_STOPPED);
     if (signal.aborted) return failed("the capture ran out of time");
@@ -189,18 +198,35 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
 }
 
 
-/** Pair `before` and `after` by file name, changed first, and keep the images in the running user's files. */
-async function keepPairs(ctx: object, before: Map<string, Buffer>, after: Map<string, Buffer>): Promise<ScreenshotCapture> {
-  const names = [...new Set([...before.keys(), ...after.keys()])].sort();
+/**
+ * Pair the PNGs in `beforeDir` and `afterDir` by file name, changed first, and
+ * keep the images in the running user's files. A file over the size limit is
+ * never read, and reading stops at {@link MAX_READ_BYTES}.
+ */
+async function keepPairs(
+  ctx: object,
+  beforeDir: string,
+  beforeSizes: Map<string, number>,
+  afterDir: string,
+  afterSizes: Map<string, number>,
+): Promise<ScreenshotCapture> {
+  const names = [...new Set([...beforeSizes.keys(), ...afterSizes.keys()])].sort();
   if (names.length === 0) return failed("the command wrote no screenshots");
-  const pairs = names.map((file) => {
-    const b = before.get(file);
-    const a = after.get(file);
+  const fit = (size: number | undefined) => (size ?? 0) <= ATTACHMENT_LIMITS.maxFileBytes;
+  const fitting = names.filter((file) => fit(beforeSizes.get(file)) && fit(afterSizes.get(file)));
+  if (fitting.length === 0) return failed("every screenshot was over the size limit");
+  let budget = MAX_READ_BYTES;
+  const read = async (dir: string, file: string, size: number | undefined) => (size === undefined ? undefined : readFile(join(dir, file)));
+  const fits: Array<{ file: string; b: Buffer | undefined; a: Buffer | undefined; change: Screenshot["change"] }> = [];
+  for (const file of fitting) {
+    const cost = (beforeSizes.get(file) ?? 0) + (afterSizes.get(file) ?? 0);
+    if (cost > budget) break;
+    budget -= cost;
+    const b = await read(beforeDir, file, beforeSizes.get(file));
+    const a = await read(afterDir, file, afterSizes.get(file));
     const change: Screenshot["change"] = b === undefined ? "added" : a === undefined ? "removed" : b.equals(a) ? "unchanged" : "changed";
-    return { file, b, a, change };
-  });
-  const fits = pairs.filter(({ a, b }) => (a?.byteLength ?? 0) <= ATTACHMENT_LIMITS.maxFileBytes && (b?.byteLength ?? 0) <= ATTACHMENT_LIMITS.maxFileBytes);
-  if (fits.length === 0) return failed("every screenshot was over the size limit");
+    fits.push({ file, b, a, change });
+  }
   const shown = [...fits.filter((p) => p.change !== "unchanged"), ...fits.filter((p) => p.change === "unchanged")].slice(0, MAX_SCREENSHOTS);
   const files: NewUserFile[] = [];
   const add = (bytes: Buffer | undefined, filename: string): number | null => {
@@ -223,7 +249,7 @@ async function keepPairs(ctx: object, before: Map<string, Buffer>, after: Map<st
       before: beforeAt === null ? null : refs[beforeAt]!,
       after: afterAt === null ? null : refs[afterAt]!,
     })),
-    leftOut: pairs.length - shown.length,
+    leftOut: names.length - shown.length,
     problem: null,
   };
 }

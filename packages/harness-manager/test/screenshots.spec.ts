@@ -35,13 +35,13 @@ const SHOOT = [
   `for (let i = 0; i < Number(process.env.EXTRA ?? 0); i += 1) writeFileSync(dir + "/extra-" + i + ".png", "PNG:" + i + readFileSync("ui/page.txt", "utf8"));`,
 ].join("\n");
 
-function repo() {
+function repo(objectFormat: "sha1" | "sha256" = "sha1") {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-shots-"));
   dirs.push(dir);
   const cwd = join(dir, "checkout");
   mkdirSync(join(cwd, "ui"), { recursive: true });
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
-  git("init", "-q", "-b", "main");
+  git("init", "-q", "-b", "main", `--object-format=${objectFormat}`);
   writeFileSync(join(cwd, "ui", "page.txt"), "red\n");
   writeFileSync(join(cwd, "README.md"), "# Project\n");
   writeFileSync(join(cwd, "shoot.mjs"), SHOOT);
@@ -75,13 +75,23 @@ const MODE: ModeSpec = { name: "default", instructions: () => "", doneWhen: { ch
 
 async function check(
   r: ReturnType<typeof repo>,
-  options: { command?: string; paths?: string[]; checks?: string[]; extra?: number; big?: number; slow?: boolean; ctx?: object; signal?: AbortSignal } = {},
+  options: {
+    command?: string;
+    paths?: string[];
+    checks?: string[];
+    extra?: number;
+    big?: number;
+    slow?: boolean;
+    ctx?: object;
+    signal?: AbortSignal;
+    commands?: () => Promise<Array<{ command: string; paths: string[] }>>;
+  } = {},
 ): Promise<ModeDoneVerdict> {
   const mode = commandCheck(MODE, {
     commands: options.checks ?? [],
     timeoutMs: 30_000,
     screenshots: {
-      commands: [{ command: options.command ?? "node shoot.mjs", paths: options.paths ?? ["ui/**"] }],
+      commands: options.commands ?? [{ command: options.command ?? "node shoot.mjs", paths: options.paths ?? ["ui/**"] }],
       timeoutMs: 30_000,
       env: { SHOT_LOG: r.log, EXTRA: String(options.extra ?? 0), ...(options.big === undefined ? {} : { BIG: String(options.big) }), ...(options.slow === true ? { SLOW: "1" } : {}) },
     },
@@ -189,6 +199,24 @@ describe("a run that changed a screen is photographed before and after", () => {
     setTimeout(() => stop.abort(), 300);
     const verdict = await check(r, { slow: true, signal: stop.signal });
     expect(verdict.screenshots?.problem).toBe("the run was stopped before the capture ended");
+  });
+
+  it("takes a project lookup that fails as the capture's problem, and still passes the run", async () => {
+    const r = repo();
+    r.commit("ui/page.txt", "green\n");
+    // A host answers the commands from its project store; that read can fail like any other.
+    const verdict = await check(r, { commands: async () => Promise.reject(new Error("the project store is down")) });
+    expect(verdict.done).toBe(true);
+    expect(verdict.screenshots).toEqual({ screens: [], leftOut: 0, problem: "the project store is down" });
+  });
+
+  it("photographs the base of a sha256 repository too", async () => {
+    const r = repo("sha256");
+    r.commit("ui/page.txt", "green\n");
+    const k = keeper();
+    const verdict = await check(r, { ctx: k.ctx });
+    expect(verdict.screenshots?.problem).toBeNull();
+    expect(k.text(verdict.screenshots!.screens[0]!.before)).toBe("PNG:red");
   });
 
   it("adds its own time to the check's bound, after the commands'", () => {
