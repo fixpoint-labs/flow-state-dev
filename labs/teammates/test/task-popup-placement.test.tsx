@@ -93,7 +93,7 @@ describe("a task popup's anchor, in the app", () => {
   const placement = () => screen.getByRole("dialog", { name: NAME }).closest("[data-overlay-backdrop]")!.className;
   const openFromConversation = async () => {
     const asked = await screen.findByRole("region", { name: "Asks you" }, { timeout: 3000 });
-    fireEvent.click(within(asked).getByRole("button", { name: "Open review" }));
+    fireEvent.click(within(asked).getByRole("button", { name: /^Open review/ }));
     await screen.findByRole("dialog", { name: NAME }, { timeout: 3000 });
   };
   const waitingToggle = async () => within(await panel()).findByRole("button", { name: /^Waiting on You/ }, { timeout: 3000 });

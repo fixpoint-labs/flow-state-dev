@@ -561,12 +561,13 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     const panel = (page: Page) => page.locator(`aside[aria-label="${filer.name}'s panel"]`);
     const views: View[] = [
       {
-        // The conversation with its Needs you card on the waiting task's review.
+        // The conversation with the waiting task's review line, its pull request and checks read.
         name: "chief-of-staff",
         open: async (page) => {
           await conversation(filer.name)(page);
           await panel(page).getByText(WAITING.title).first().waitFor();
-          await page.locator('section[aria-label="Asks you"]').getByText(WAITING.changed).first().waitFor({ timeout: 30_000 });
+          await page.locator('section[aria-label="Asks you"]').getByText(`Review: ${WAITING.title}`).first().waitFor({ timeout: 30_000 });
+          await page.locator('section[aria-label="Asks you"] [data-review-loading]').waitFor({ state: "detached", timeout: 30_000 });
         },
       },
       {
