@@ -398,18 +398,11 @@ function DebugPayloadSection({ payload }: { payload: BlockDebugPayload }) {
   );
 }
 
-/**
- * An item's detail: type-specific body, copy button, provenance. The Trace tab
- * renders it under the item's row; the rail renders it for an item selected
- * from another tab.
- */
-export function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem; stateSnapshots: import("../../lib/trace-tree").StateSnapshot[] | null }) {
+/** An item's detail: type-specific body, copy button, provenance. Opens under the item's row on the Trace tab. */
+export function ItemDetailContent({ item }: { item: DevtoolItem }) {
   const handleCopy = () => {
     void navigator.clipboard.writeText(JSON.stringify(item, null, 2));
   };
-
-  const isSequencerBlock =
-    item.type === "block_trace" && item.blockKind === "sequencer";
 
   return (
     <div className="space-y-3 text-xs">
@@ -426,11 +419,6 @@ export function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem;
 
       {/* Type-specific content */}
       <ItemTypeDetail item={item} />
-
-      {/* Sequencer state inspector — shown for sequencer blocks with state */}
-      {isSequencerBlock && stateSnapshots && stateSnapshots.length > 0 && (
-        <SequencerStateSection snapshots={stateSnapshots} />
-      )}
 
       {/* Provenance (collapsible) */}
       <CollapsibleSection title="Provenance" defaultOpen={false}>

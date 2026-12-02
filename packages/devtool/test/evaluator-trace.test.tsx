@@ -64,10 +64,6 @@ function findBlock(nodes: TraceNode[], name: string): TraceNode | undefined {
   return undefined;
 }
 
-function ShowBlockDetail({ node }: { node: TraceNode }) {
-  return <BlockNodeDetail node={node} />;
-}
-
 describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
   it("marks the node with the evaluator kind", () => {
     const node = findBlock(buildTraceTree([group([evaluatorRow])]), "triage");
@@ -80,7 +76,7 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     const node = findBlock(buildTraceTree([group([evaluatorRow])]), "triage")!;
     render(
       <SelectionProvider>
-        <ShowBlockDetail node={node} />
+        <BlockNodeDetail node={node} />
       </SelectionProvider>
     );
 
@@ -105,7 +101,7 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     expect(node.blockKind).toBe("handler");
     render(
       <SelectionProvider>
-        <ShowBlockDetail node={node} />
+        <BlockNodeDetail node={node} />
       </SelectionProvider>
     );
     expect(screen.queryByText("Evaluator")).toBeNull();
@@ -129,7 +125,7 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     render(
       <TraceLookupProvider requestGroups={groups}>
         <SelectionProvider>
-          <ShowBlockDetail node={node} />
+          <BlockNodeDetail node={node} />
         </SelectionProvider>
       </TraceLookupProvider>
     );

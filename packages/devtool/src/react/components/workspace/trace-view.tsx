@@ -101,6 +101,7 @@ export function TraceView({ requestGroups }: TraceViewProps) {
     (node: TraceNode): boolean => {
       if (!selectedItemId) return false;
       const search = (n: TraceNode): boolean => {
+        if (n.id === selectedItemId) return true;
         if (n.item?.id === selectedItemId) return true;
         if (n.traceItem?.id === selectedItemId) return true;
         return n.children.some(search);
@@ -674,7 +675,7 @@ function InlineItemDetail({ id, item, depth }: { id: string; item: DevtoolItem; 
   // Aligns with the item's preview text: row padding + indent + glyph and gap.
   return (
     <InlineTraceDetail id={id} paddingLeft={depth * 16 + 30}>
-      <ItemDetailContent item={item} stateSnapshots={null} />
+      <ItemDetailContent item={item} />
     </InlineTraceDetail>
   );
 }
