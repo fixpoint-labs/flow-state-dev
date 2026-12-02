@@ -12,9 +12,13 @@
  * So the rule here depends on no name the run chose:
  *
  * - Only commands that never read a working-tree file's content run in the
- *   checkout: commit and tree reads, listings of the
- *   index and of untracked paths, blob reads. Filters apply only between the
- *   working tree and the object store, so none of these can reach one.
+ *   checkout: commit and tree reads, listings of the index and of untracked
+ *   paths, blob reads. Filters apply only between the working tree and the
+ *   object store, so none of these can reach one. Nothing checks this at run
+ *   time: it holds because every argument is written in this package
+ *   (`checkoutGit` isn't exported past it), and every revision comes from the
+ *   run's record, never from the checkout or a caller, so none is parsed as
+ *   an option.
  * - Every diff and log takes `--no-ext-diff --no-textconv`, so no diff driver
  *   runs whatever the attributes name. `cat-file` runs none without
  *   `--filters` or `--textconv`, which are never passed.
@@ -103,9 +107,8 @@ const NO_DRIVERS = ["--no-ext-diff", "--no-textconv"];
 
 /** The args for one git command under {@link TRUE_HISTORY} and {@link NO_COMMANDS}, a diff or log with {@link NO_DRIVERS}. */
 function argsOf(args: readonly string[]): string[] {
-  const [command, ...rest] = args;
-  const flags = command === "diff" || command === "log" ? NO_DRIVERS : [];
-  return [...TRUE_HISTORY.args, ...NO_COMMANDS.args, ...args.slice(0, 1), ...flags, ...rest];
+  const flags = args[0] === "diff" || args[0] === "log" ? NO_DRIVERS : [];
+  return [...TRUE_HISTORY.args, ...NO_COMMANDS.args, ...args.slice(0, 1), ...flags, ...args.slice(1)];
 }
 
 /** Paths from a `-z` listing. */

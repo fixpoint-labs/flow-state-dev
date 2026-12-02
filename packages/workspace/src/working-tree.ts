@@ -312,6 +312,23 @@ export async function workingTreeChanged(cwd: string): Promise<boolean> {
   return false;
 }
 
+/**
+ * Whether the run's checkout differs from `base`: anything it left
+ * uncommitted ({@link workingTreeChanged}), or a HEAD whose tree isn't
+ * `base`'s. Trees are compared, not commits counted, so a run that moved its
+ * branch back still counts.
+ *
+ * @throws WorkingTreeOverBudget past {@link WORKING_TREE_MS}, or whatever git throws.
+ */
+export async function treeChangedSince(cwd: string, base: string): Promise<boolean> {
+  if (await workingTreeChanged(cwd)) return true;
+  const [was, now] = await Promise.all([
+    checkoutGit(cwd, ["rev-parse", `${base}^{tree}`]),
+    checkoutGit(cwd, ["rev-parse", "HEAD^{tree}"]),
+  ]);
+  return was.trim() !== now.trim();
+}
+
 /** Blob contents by id, read raw (`cat-file --batch`, which runs no filter). */
 async function blobs(cwd: string, ids: readonly string[]): Promise<Map<string, Buffer>> {
   const out = new Map<string, Buffer>();
