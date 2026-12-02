@@ -18,7 +18,7 @@
  * against an admitted session read before anything renders under it — see
  * `context/devtool-context.tsx`.
  */
-import { DEFAULT_LOCAL_USER_ID } from "@flow-state-dev/core/types";
+import { DEFAULT_LOCAL_USER_ID, OPERATOR_CREDENTIAL_FRAGMENT } from "@flow-state-dev/core/types";
 
 const USER_ID_KEY = "fsd.devtool.userId";
 /** The local user `fsdev run` and `fsdev chat` default to as well. */
@@ -65,8 +65,55 @@ export function readUserId(): string {
   return stored?.trim() ? stored : DEFAULT_USER_ID;
 }
 
-/** Bearer token injected from `fsdev.config.ts`, if any. Never persisted. */
+/** Where the tab keeps the operator credential a link brought: this tab, this origin, never `localStorage`. */
+const TAB_CREDENTIAL_KEY = "fsd.devtool.operatorCredential";
+
+/**
+ * The tab's key for the app this page is: one per {@link readBasePath}, so
+ * behind a proxy that serves several apps on one origin (and moves a tab
+ * between them), one app's credential is never sent to another's server.
+ */
+function tabCredentialKey(): string {
+  return `${TAB_CREDENTIAL_KEY}:${readBasePath()}`;
+}
+
+/**
+ * The operator credential this tab holds: from the address's `#fsd-token=…`
+ * when the page was opened from the link `fsdev dev` printed, else the copy
+ * the tab kept from that link for this app (`tabCredentialKey`). Reading the link keeps a copy for the tab and
+ * takes the credential out of the address bar. `undefined` with neither.
+ */
+function readLinkedCredential(): string | undefined {
+  if (!hasWindow()) return undefined;
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const linked = fragment.get(OPERATOR_CREDENTIAL_FRAGMENT)?.trim();
+  if (linked) {
+    try {
+      window.sessionStorage.setItem(tabCredentialKey(), linked);
+    } catch {
+      // A tab that can't keep it still uses it for this load.
+    }
+    fragment.delete(OPERATOR_CREDENTIAL_FRAGMENT);
+    const rest = fragment.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`);
+    return linked;
+  }
+  try {
+    return window.sessionStorage.getItem(tabCredentialKey())?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The bearer this page sends: the link's `#fsd-token=…` first, then the copy
+ * this tab kept from a link, then a token `fsdev dev` wrote into the page from
+ * `fsdev.config.ts`. A link always wins over a token the page carries. Never
+ * written to `localStorage`.
+ */
 export function readBearerToken(): string | undefined {
+  const linked = readLinkedCredential();
+  if (linked !== undefined) return linked;
   const injected = readInjectedConfig().bearerToken;
   return typeof injected === "string" && injected.trim() ? injected : undefined;
 }
@@ -214,12 +261,16 @@ export function readDevtoolUrl(): string | undefined {
  * The DevTool address that opens one session: `devtoolUrl` with
  * `?session=<id>` ({@link SESSION_ADDRESS_PARAM}), which the DevTool follows to
  * the session and the flow copy that owns it. With no session, the DevTool
- * itself. `devtoolUrl` must parse as a URL; {@link readDevtoolUrl} only returns
+ * itself. When this tab holds an operator credential from a link, the address
+ * carries it after the `#` too. `devtoolUrl` must parse as a URL; {@link readDevtoolUrl} only returns
  * one that does.
  */
 export function traceHref(devtoolUrl: string, sessionId?: string): string {
-  if (sessionId === undefined) return devtoolUrl;
+  // The DevTool is another origin, with no copy of this tab's credential: a link hands it over.
+  const credential = readLinkedCredential();
+  if (sessionId === undefined && credential === undefined) return devtoolUrl;
   const url = new URL(devtoolUrl);
-  url.searchParams.set(SESSION_ADDRESS_PARAM, sessionId);
+  if (sessionId !== undefined) url.searchParams.set(SESSION_ADDRESS_PARAM, sessionId);
+  if (credential !== undefined) url.hash = `${OPERATOR_CREDENTIAL_FRAGMENT}=${encodeURIComponent(credential)}`;
   return url.toString();
 }

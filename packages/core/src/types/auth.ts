@@ -47,6 +47,14 @@ export const DEFAULT_ORG_ID = "__fsd_default_org__";
 export const DEFAULT_LOCAL_USER_ID = "devuser";
 
 /**
+ * The key an operator credential rides under after a link's `#`:
+ * `http://127.0.0.1:4200/#fsd-token=<credential>`. `fsdev dev` prints and opens
+ * that link; the page reads it (`readBearerToken` in `@flow-state-dev/devtool/react`).
+ * The part after `#` never reaches a server, a log or a `Referer`.
+ */
+export const OPERATOR_CREDENTIAL_FRAGMENT = "fsd-token";
+
+/**
  * Whether `value` is usable as an organization id.
  *
  * Organization ids are opaque strings: not empty, not whitespace-only, and

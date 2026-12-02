@@ -1,6 +1,7 @@
 import type { FlowRegistry } from "../registry/flow-registry";
 import type { FlowApiRouter } from "./createFlowApiRouter";
 import type { PrincipalResolver } from "../transports/types";
+import type { OperatorCredential } from "../flowstate/types";
 import {
   defaultBodyUserIdPrincipalResolver,
   isDefaultBodyUserIdPrincipalResolver
@@ -59,6 +60,34 @@ export async function networkAuthenticationError(
 }
 
 /**
+ * The check behind an operator credential (`devtool.bearerToken` set to an
+ * {@link OperatorCredential}): every served flow resolves its caller through
+ * the resolver minted with it, so the printed link and the server's refusal
+ * can't be wired apart. A flow with a resolver of its own, or a router whose
+ * host resolver is another, is named in the message.
+ *
+ * Reads the live registry, so a flow registered after start is caught on the
+ * next call. A hand-written router has no flows to inspect: `undefined`.
+ */
+export function operatorCredentialError(
+  router: FlowApiRouter,
+  credential: OperatorCredential,
+  target: string,
+): string | undefined {
+  const state = (router as unknown as Record<symbol, unknown>)[AUTH_STATE] as NetworkAuthState | undefined;
+  if (state === undefined) return undefined;
+  const kinds = [...new Set(state.registry.list()
+    .filter(flow => pickPrincipalResolver(state.registry, flow.id, state.hostResolver) !== credential.resolvePrincipal)
+    .map(flow => flow.kind))];
+  if (kinds.length === 0) return undefined;
+  const single = kinds.length === 1;
+  return `Refusing to ${target}: ${single ? "flow" : "flows"} ${kinds.map(kind => `"${kind}"`).join(", ")} ` +
+    `${single ? "doesn't" : "don't"} resolve callers through the operator credential's resolver, so the printed link ` +
+    "would not be what lets a caller in. Set the host's resolvePrincipal to the one operatorCredential() returned, " +
+    "and give no flow a resolver of its own.";
+}
+
+/**
  * Request guard for a network-exposed host. Refuses an unauthenticated app on
  * every call, independent of `NODE_ENV`: an unset environment is how Lambda
  * serves, and a development flag must not put the default resolver on the
@@ -76,6 +105,27 @@ export function createNetworkAuthGuard(
   return async (router: FlowApiRouter): Promise<Response | undefined> => {
     if (allowUnauthenticated) return undefined;
     const message = await networkAuthenticationError(router, "serve");
+    if (message === undefined) return undefined;
+    if (!logged) {
+      logged = true;
+      console.error(message);
+    }
+    return Response.json(GENERIC_REFUSAL, { status: 500 });
+  };
+}
+
+/**
+ * Request guard for an operator credential: {@link operatorCredentialError}
+ * on every call, against the live registry, so a flow registered after start
+ * is refused. Same shape and refusal as {@link createNetworkAuthGuard}: the
+ * caller gets a generic 500, and the flows it names are logged once.
+ */
+export function createOperatorCredentialGuard(
+  credential: OperatorCredential,
+): (router: FlowApiRouter) => Promise<Response | undefined> {
+  let logged = false;
+  return async (router: FlowApiRouter): Promise<Response | undefined> => {
+    const message = operatorCredentialError(router, credential, "serve");
     if (message === undefined) return undefined;
     if (!logged) {
       logged = true;

@@ -3,7 +3,7 @@ import { defineFlow } from "@flow-state-dev/core";
 import { createFlowApiRouter, disposeFlowApiRouter } from "../src/routes/createFlowApiRouter";
 import { createFlowRegistry } from "../src/registry/flow-registry";
 import { createInMemoryStores } from "../src/stores";
-import { createNetworkAuthGuard, networkAuthenticationError } from "../src/routes/network-auth";
+import { createNetworkAuthGuard, createOperatorCredentialGuard, networkAuthenticationError, operatorCredentialError } from "../src/routes/network-auth";
 import { defaultBodyUserIdPrincipalResolver } from "../src/transports/auth/defaultBodyUserIdPrincipalResolver";
 import type { FlowApiRouter } from "../src/routes/createFlowApiRouter";
 
@@ -115,4 +115,46 @@ it("serves when the operator opts out or every flow has a resolver", async () =>
   routers.push(router);
   expect(await createNetworkAuthGuard()(router)).toBeUndefined();
   expect(log).not.toHaveBeenCalled();
+});
+
+// An operator credential's link only means something when its resolver is the one every flow answers to.
+it("names a flow that resolves its caller anywhere but the operator credential's resolver, read live", () => {
+  const resolvePrincipal = () => ({ userId: "operator", orgId: "org_test" });
+  const credential = { secret: "s", resolvePrincipal };
+  const registry = createFlowRegistry();
+  registry.register(defineFlow({ kind: "hosted", actions: {} })());
+  const router = createFlowApiRouter({ registry, stores: createInMemoryStores(), resolvePrincipal });
+  routers.push(router);
+  expect(operatorCredentialError(router, credential, "serve")).toBeUndefined();
+  // Registered after start, with a resolver of its own: the next check names it.
+  registry.register(defineFlow({ kind: "own", actions: {}, authentication: {
+    resolvePrincipal: () => ({ userId: "anyone", orgId: "org_test" }),
+  } })());
+  const message = operatorCredentialError(router, credential, "serve");
+  expect(message).toContain('flow "own"');
+  expect(message).not.toContain('"hosted"');
+  // A host resolver that isn't the credential's: every flow is named.
+  const other = createFlowApiRouter({ registry, stores: createInMemoryStores(), resolvePrincipal: () => ({ userId: "x", orgId: "o" }) });
+  routers.push(other);
+  expect(operatorCredentialError(other, credential, "serve")).toContain('"hosted", "own"');
+});
+
+it("guards each request with the operator credential's check: a generic 500, the names logged once", async () => {
+  const resolvePrincipal = () => ({ userId: "operator", orgId: "org_test" });
+  const registry = createFlowRegistry();
+  registry.register(defineFlow({ kind: "hosted", actions: {} })());
+  const router = createFlowApiRouter({ registry, stores: createInMemoryStores(), resolvePrincipal });
+  routers.push(router);
+  const guard = createOperatorCredentialGuard({ secret: "s", resolvePrincipal });
+  expect(await guard(router)).toBeUndefined();
+  registry.register(defineFlow({ kind: "own", actions: {}, authentication: {
+    resolvePrincipal: () => ({ userId: "anyone", orgId: "org_test" }),
+  } })());
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  for (const refused of [await guard(router), await guard(router)]) {
+    expect(refused?.status).toBe(500);
+    expect(await refused!.json()).toEqual({ error: "Internal server error" });
+  }
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(log.mock.calls[0]?.[0]).toContain('flow "own"');
 });

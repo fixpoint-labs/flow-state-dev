@@ -77,7 +77,7 @@ await runGoal(async (failures, tell) => {
     workdir,
   );
   try {
-    const fsd = createClient({ userId: USER, baseUrl: lab.origin });
+    const fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer });
     const flow = session.flowId ?? session.flowKind;
     const act = async (action: string, input: unknown): Promise<any> => {

@@ -416,6 +416,49 @@ describe("what reaches the app, and what comes back", () => {
   });
 });
 
+// A coding run on this machine can call the proxy's port: the credential rides only on a signed-in request.
+describe("an app's operator credential", () => {
+  const withProxy = async (auth, fn) => {
+    const app = { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: upstream.address().port, run: { dev: [], serve: [] } };
+    const server = createProxy({ apps: [app], auth, status: () => "running", credential: (id) => (id === "lab" ? "minted" : undefined) });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      await fn(`http://127.0.0.1:${server.address().port}`);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  };
+
+  it("is added only after the sign-in passes, over whatever bearer the caller sent", async () => {
+    const auth = createAuth({ username: "ops", password: "s3cret" });
+    await withProxy(auth, async (origin) => {
+      const before = seen.length;
+      const refused = await fetch(`${origin}/lab/api/flows/x`, { headers: { authorization: "Bearer mine" } });
+      assert.equal(refused.status, 401);
+      assert.equal(seen.length, before, "a signed-out call never reaches the app");
+      const login = await fetch(`${origin}/login`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ username: "ops", password: "s3cret", next: "/lab/" }).toString(),
+      });
+      const cookie = login.headers.get("set-cookie").split(";")[0];
+      await (await fetch(`${origin}/lab/api/flows/x`, { headers: { cookie, authorization: "Bearer mine" } })).text();
+      assert.equal(seen.at(-1).headers.authorization, "Bearer minted");
+    });
+  });
+
+  it("is never added with no sign-in: the caller's own Authorization, or none, reaches the app", async () => {
+    await withProxy(undefined, async (origin) => {
+      await (await fetch(`${origin}/lab/api/flows/x`)).text();
+      assert.equal(seen.at(-1).headers.authorization, undefined);
+      await (await fetch(`${origin}/lab/api/flows/x`, { headers: { authorization: "Bearer from-the-link" } })).text();
+      assert.equal(seen.at(-1).headers.authorization, "Bearer from-the-link");
+    });
+  });
+});
+
 describe("publicLocation", () => {
   const spa = { prefix: "/lab", kind: "spa", port: 3120 };
   const next = { prefix: "/kitchen-sink", kind: "next", port: 3110 };

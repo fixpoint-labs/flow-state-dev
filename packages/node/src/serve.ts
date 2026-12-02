@@ -35,8 +35,11 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import {
   createNetworkAuthGuard,
+  createOperatorCredentialGuard,
   enablePushDelivery,
   isFlowState,
+  operatorCredentialError,
+  operatorCredentialOf,
   type DevToolConnectionConfig,
   type FlowApiRouter,
   type PushDelivery
@@ -65,6 +68,11 @@ export interface ServeOptions {
    * `window.__FSD_DEVTOOL_CONFIG__` (userId / bearer token). Set only by
    * `fsdev dev` from the app's `fsdev.config.ts`; the token is exposed only to
    * the loopback page this dev server serves. Omit for production serving.
+   *
+   * An operator credential (`operatorCredential()`) in `bearerToken` is never
+   * written into a page. Instead `serve` refuses to start, and then answers
+   * 500 to each request, while a served flow resolves its caller through any
+   * resolver but the credential's.
    */
   devtoolConfig?: DevToolConnectionConfig;
   /**
@@ -191,11 +199,20 @@ export async function serve(
   const port = resolvePort(options.port);
   const host = options.host ?? DEFAULT_HOST;
   await assertNetworkBindIsAuthenticated(app, { host, allowUnauthenticated: options.allowUnauthenticated });
-  // Same guard the serverless adapters call. Not installed for loopback or an
-  // explicit opt-out: those are allowed to serve the default resolver.
-  const networkGuard = options.allowUnauthenticated === true || isLoopbackHost(host)
-    ? undefined
-    : createNetworkAuthGuard();
+  // An operator credential is only a fence when every flow answers to its resolver: checked before
+  // listening, and on each request against the live registry, so a flow registered later is refused.
+  const credential = operatorCredentialOf(options.devtoolConfig);
+  const routerOf = async () => (isFlowState(app) ? await app.getRouter() : app);
+  if (credential !== undefined) {
+    const message = operatorCredentialError(await routerOf(), credential, `serve on ${host}`);
+    if (message !== undefined) throw new Error(message);
+  }
+  const guards = [
+    ...(credential === undefined ? [] : [createOperatorCredentialGuard(credential)]),
+    // Same guard the serverless adapters call. Not installed for loopback or an
+    // explicit opt-out: those are allowed to serve the default resolver.
+    ...(options.allowUnauthenticated === true || isLoopbackHost(host) ? [] : [createNetworkAuthGuard()]),
+  ];
   const staticDir = options.staticDir;
   const shutdownGraceMs = options.shutdownGraceMs ?? DEFAULT_SHUTDOWN_GRACE_MS;
   const handleSignals = options.handleSignals ?? true;
@@ -310,9 +327,8 @@ export async function serve(
           if (isLoopbackHost(host) && !isLoopbackAuthority(request.headers.get("host"))) {
             return new Response("Forbidden", { status: 403 });
           }
-          if (networkGuard !== undefined) {
-            const router = isFlowState(app) ? await app.getRouter() : app;
-            const refused = await networkGuard(router);
+          for (const guard of guards) {
+            const refused = await guard(await routerOf());
             if (refused !== undefined) return refused;
           }
           return honoApp.fetch(request, env);

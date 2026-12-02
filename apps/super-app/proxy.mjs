@@ -19,6 +19,10 @@
  * - Without `auth` (loopback `dev` only), a request must be addressed to a
  *   loopback name: a page on another site that rebinds its own domain to
  *   127.0.0.1 is refused, so it can't drive the apps from the user's browser.
+ * - An app served behind an operator credential (`credential`) gets it as the
+ *   request's bearer only with `auth`, after the sign-in passed. Without `auth`
+ *   the proxy adds nothing: the caller's own `Authorization` goes through, so a
+ *   caller without the credential is refused by the app.
  */
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -48,8 +52,9 @@ const CONTENT_TYPES = {
  * @param {(id: string) => boolean} [options.changed]  Whether an app's server code changed since it started. Unset, never.
  * @param {(id: string) => boolean} [options.restartable]  Whether an app's server can be restarted from here. Unset, none can.
  * @param {(id: string) => Promise<import("./lifecycle.mjs").RestartResult>} [options.restart]  Restarts one app's server. Unset, the restart route answers 404.
+ * @param {(id: string) => string | undefined} [options.credential]  The operator credential an app's running server sent its launcher, if any. Added as the bearer only with `auth`.
  */
-export function createProxy({ apps, auth, status, devtoolDir, changed = () => false, restartable = () => false, restart }) {
+export function createProxy({ apps, auth, status, devtoolDir, changed = () => false, restartable = () => false, restart, credential = () => undefined }) {
   /** Whether a request target is a path this server can parse; anything else is refused before it is read. */
   const validTarget = (target) => {
     if (typeof target !== "string" || !target.startsWith("/")) return false;
@@ -179,7 +184,7 @@ export function createProxy({ apps, auth, status, devtoolDir, changed = () => fa
       return;
     }
 
-    const headers = forwardedHeaders(req, auth, { app });
+    const headers = forwardedHeaders(req, auth, { app, credential });
     // An SPA's HTML is rewritten as text, and a response's type isn't known until it arrives, so no SPA
     // request asks for compression. The hop it saves is loopback; the browser hop was never compressed here.
     if (app.kind === "spa") delete headers["accept-encoding"];
@@ -253,7 +258,7 @@ export function createProxy({ apps, auth, status, devtoolDir, changed = () => fa
     const up = connect(target.app.port, "127.0.0.1", () => {
       const lines = [`${req.method} ${target.upstreamPath} HTTP/${req.httpVersion}`];
       // An upgrade keeps its `connection` and `upgrade` headers: they are what it asks for.
-      for (const [name, value] of Object.entries(forwardedHeaders(req, auth, { upgrade: true, app: target.app }))) {
+      for (const [name, value] of Object.entries(forwardedHeaders(req, auth, { upgrade: true, app: target.app, credential }))) {
         for (const v of Array.isArray(value) ? value : [value]) lines.push(`${name}: ${v}`);
       }
       up.write(`${lines.join("\r\n")}\r\n\r\n`);
@@ -310,9 +315,11 @@ export function publicLocation(location, app) {
  * address (`127.0.0.1:<port>`), so a server bound only on loopback (Shift
  * Manager via `serve()`) does not refuse the public hostname with 403
  * Forbidden. `x-forwarded-host` is always this request's `Host`, never a value
- * the client sent.
+ * the client sent. With `auth`, which only lets a signed-in request this far,
+ * an app's operator credential replaces any bearer the caller sent; without
+ * it, the caller's own `Authorization` is passed on as it came.
  */
-function forwardedHeaders(req, auth, { upgrade = false, app } = {}) {
+function forwardedHeaders(req, auth, { upgrade = false, app, credential = () => undefined } = {}) {
   const base = auth === undefined ? { ...req.headers } : auth.strip(req.headers);
   const headers = withoutHopHeaders(base, upgrade ? ["connection", "upgrade"] : []);
   const prior = headers["x-forwarded-for"];
@@ -320,6 +327,8 @@ function forwardedHeaders(req, auth, { upgrade = false, app } = {}) {
   headers["x-forwarded-for"] = prior ? `${prior}, ${ip}` : ip;
   headers["x-forwarded-host"] = req.headers.host ?? "";
   if (app !== undefined) headers.host = `127.0.0.1:${app.port}`;
+  const bearer = auth === undefined || app === undefined ? undefined : credential(app.id);
+  if (bearer !== undefined) headers.authorization = `Bearer ${bearer}`;
   headers["x-forwarded-proto"] ??= "http";
   return headers;
 }
