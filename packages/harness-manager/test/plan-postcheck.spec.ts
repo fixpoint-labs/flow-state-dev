@@ -216,6 +216,39 @@ describe("the plan-run check on what a write changes besides bytes", () => {
   });
 });
 
+// Where git checks links out as plain files (`core.symlinks` false: Windows, some mounts), a link's file
+// holding its target is how git left it: reading that as a change would fail every run there.
+describe("a committed symlink in a checkout", () => {
+  const head = async (dir: string) => (await import("node:child_process")).execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+  /** A repository with `link` committed as a symlink to `tracked.txt`, then on disk as a plain file holding that target. */
+  const linkAsFile = async () => {
+    const { rmSync: remove, symlinkSync } = await import("node:fs");
+    const { execFileSync } = await import("node:child_process");
+    const dir = repo();
+    symlinkSync("tracked.txt", join(dir, "link"));
+    execFileSync("git", ["add", "link"], { cwd: dir });
+    execFileSync("git", ["commit", "-qm", "link"], { cwd: dir });
+    remove(join(dir, "link"));
+    writeFileSync(join(dir, "link"), "tracked.txt");
+    return { dir, git: (...args: string[]) => execFileSync("git", args, { cwd: dir }) };
+  };
+
+  it("reads as unchanged when checked out as a plain file where git keeps no links", async () => {
+    const { workingTreeChanged } = await import("@flow-state-dev/workspace/internal");
+    const { dir, git } = await linkAsFile();
+    git("config", "core.symlinks", "false");
+    const settings = await gitSettingsDigest(dir);
+    expect(await workingTreeChanged(dir)).toBe(false);
+    expect(await planRunWrote({ workspacePath: dir, branch: "main", baseCommit: await head(dir) }, {}, settings)).toBeUndefined();
+  });
+
+  it("reads as changed when replaced by a file where git keeps links", async () => {
+    const { workingTreeChanged } = await import("@flow-state-dev/workspace/internal");
+    const { dir } = await linkAsFile();
+    expect(await workingTreeChanged(dir)).toBe(true);
+  });
+});
+
 describe("the ignored inventory's limits", () => {
   const head = async (dir: string) => (await import("node:child_process")).execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
   /** A repository that ignores `*.bin` and `*.env`, with those files written as `files` gives them (a size, sparse). */
