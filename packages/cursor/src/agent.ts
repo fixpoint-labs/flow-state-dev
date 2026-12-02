@@ -43,16 +43,15 @@ import {
   OBSERVED_PLAN_LIST,
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
-  harnessConversationNamespace,
+  harnessAbortRace,
   harnessRunInputSchema,
-  harnessRunNamespace,
   observedPlanCollection,
   observedPlanListCollection,
   observedPullRequestsCollection,
+  openHarnessPlanWriter,
   promptWithTurnText,
   readHarnessTurnFiles,
   recordPullRequests as startPullRequestRecorder,
-  replacePlanList,
   reportHarnessActivity,
   reportHarnessEvent,
   reportHarnessSpend,
@@ -60,13 +59,12 @@ import {
   type HarnessActivityHook,
   type HarnessCallbackContext,
   type HarnessEventHook,
+  type HarnessPlanWriter,
   type HarnessResolver,
   type HarnessRunOutcome,
   type HarnessSessionHook,
   type HarnessSteer,
   type HarnessSteerHook,
-  type PlanListCollection,
-  type PlanListItem,
 } from "@flow-state-dev/core/harness";
 import { ATTACHMENT_IMAGE_TYPES, type AttachmentAccepts } from "@flow-state-dev/core/attachments";
 import { randomUUID } from "node:crypto";
@@ -345,9 +343,6 @@ const pullRequestResources: Record<string, DeclaredResourceEntry> = {
   [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection,
 };
 
-/** Writes one confirmed list into this invocation's plan record. */
-type PlanWriter = (items: PlanListItem[]) => Promise<void>;
-
 /**
  * Facts accumulated while the stream is being read. `wait()` later overwrites
  * whatever it is authoritative for; these are the fallbacks for a run whose
@@ -528,7 +523,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       if (recordPullRequests) startPullRequestRecorder(ctx);
 
       const emitState = createEmitState();
-      let writePlan: PlanWriter | null = null;
+      let writePlan: HarnessPlanWriter | null = null;
       const dispatchedAt = Date.now();
       let agent: CursorAgentLike | null = null;
       let steering: SteerOffer | null = null;
@@ -564,7 +559,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         });
         sessionId = agent.agentId;
         // Opened once the agent is known: the plan is the agent's conversation's.
-        if (recordPlan) writePlan = await openPlanWriter(ctx, agent.agentId);
+        if (recordPlan) writePlan = await openHarnessPlanWriter(ctx, agent.agentId, "Cursor");
         // An already-fired deadline must not start a run it will immediately
         // have to cancel — the resolvers, the client, create/resume and
         // `onSession` all await before this, and a signal that is already
@@ -654,7 +649,7 @@ async function claimAgent(agentId: string, ctx: HarnessCallbackContext): Promise
       ctx.emit.status(`Cursor agent ${agentId} is finishing a run; this turn starts when it ends.`);
       said = true;
     }
-    const deadline = abortRace(ctx.signal);
+    const deadline = harnessAbortRace(ctx.signal, (reason) => new CursorAgentAbortedError(null, reason));
     try {
       await Promise.race([held, deadline.promise]);
     } finally {
@@ -792,7 +787,7 @@ function offerSteer(
     },
     async answered(signal) {
       if (pending.size === 0) return;
-      const deadline = abortRace(signal);
+      const deadline = harnessAbortRace(signal, (reason) => new CursorAgentAbortedError(null, reason));
       try {
         await Promise.race([Promise.all([...pending]), deadline.promise]);
       } finally {
@@ -882,46 +877,6 @@ async function resumeAgent(
   }
 }
 
-/**
- * The plan writer for this invocation, or `null` when the flow has not
- * registered the plan record's collections.
- *
- * The rows and their marker go under the agent's conversation namespace, so
- * every turn of one agent updates one plan, and a new agent starts with none.
- * The run's own marker gets a pointer to it, written here, before any turn's
- * list: a turn that never touches its to-do list still leads a reader to the
- * plan. Missing collections are a wiring gap a status note names; a write that
- * fails is a status note too. The run goes on unrecorded rather than failing
- * over bookkeeping.
- */
-async function openPlanWriter(ctx: HarnessCallbackContext, agentId: string): Promise<PlanWriter | null> {
-  const plan = ctx.resources?.[OBSERVED_PLAN] as PlanListCollection | undefined;
-  const marker = ctx.resources?.[OBSERVED_PLAN_LIST] as PlanListCollection | undefined;
-  if (typeof plan?.upsert !== "function" || typeof marker?.upsert !== "function") {
-    ctx.emit.status(
-      `Cursor agent is not recording this run's plan: the "${OBSERVED_PLAN}" and ` +
-        `"${OBSERVED_PLAN_LIST}" collections are not registered on this flow.`,
-      { transient: false },
-    );
-    return null;
-  }
-  const namespace = harnessConversationNamespace(agentId);
-  const requestId = ctx.request.identity.id;
-  try {
-    await marker.upsert(harnessRunNamespace(ctx), { conversation: namespace });
-  } catch (err) {
-    ctx.emit.status(
-      `Cursor's plan pointer was not recorded: ${err instanceof Error ? err.message : String(err)}`,
-      { transient: false },
-    );
-  }
-  return async (items) => {
-    const written = await replacePlanList(plan, marker, namespace, items, { requestId });
-    if (written.status === "incomplete") {
-      ctx.emit.status(`Cursor's plan was not recorded in full: ${written.reason}`, { transient: false });
-    }
-  };
-}
 
 /** The entries of `env` that are strings, in a fresh object nothing else holds. */
 function ownStrings(env: Record<string, string>): Record<string, string> {
@@ -976,14 +931,14 @@ async function mirrorRun(
   ctx: HarnessCallbackContext,
   emitState: ReturnType<typeof createEmitState>,
   blockName: string,
-  writePlan: PlanWriter | null,
+  writePlan: HarnessPlanWriter | null,
   spent: RunSpent,
   onActivity: HarnessActivityHook | undefined,
   onEvent: HarnessEventHook | undefined,
 ): Promise<MirrorFacts> {
   const stream = run.stream();
   const iterator = stream[Symbol.asyncIterator]();
-  const deadline = abortRace(ctx.signal);
+  const deadline = harnessAbortRace(ctx.signal, (reason) => new CursorAgentAbortedError(null, reason));
   let usage: CursorRunUsage | null = null;
   let model: string | undefined;
   try {
@@ -1079,7 +1034,7 @@ async function settleRun(
     };
   }
 
-  const deadline = abortRace(signal);
+  const deadline = harnessAbortRace(signal, (reason) => new CursorAgentAbortedError(null, reason));
   const pending = run.wait();
   // Same as the stream race: the losing side still settles once the runtime
   // is cancelled, and nothing is awaiting it then.
@@ -1226,40 +1181,3 @@ async function cancelQuietly(run: CursorRunLike): Promise<void> {
   }
 }
 
-/**
- * A promise that rejects with {@link CursorAgentAbortedError} the moment
- * `signal` fires, and a `dispose` that removes the listener.
- *
- * `dispose` is not tidiness. A request-scoped signal outlives every block under
- * it, so a listener left behind accumulates one per run; and the losing side of
- * the race stays pending forever, which Node reports as an unhandled rejection
- * once nothing is awaiting it.
- */
-function abortRace(signal: AbortSignal | undefined): {
-  promise: Promise<never>;
-  dispose: () => void;
-} {
-  if (signal === undefined) {
-    return { promise: new Promise<never>(() => {}), dispose: () => {} };
-  }
-  // An AbortSignal that is ALREADY aborted never fires `abort` again, so a
-  // listener on its own would wait forever. That is not a hypothetical window:
-  // the two resolvers, the SDK import, create/resume, `onSession` and `send`
-  // all await before this is armed, and a deadline landing anywhere in there
-  // would leave the block waiting on the vendor's stream — the exact hang the
-  // race exists to prevent, arrived at by the one path the race did not cover.
-  if (signal.aborted) {
-    const rejected = Promise.reject(new CursorAgentAbortedError(null, signal.reason));
-    rejected.catch(() => {});
-    return { promise: rejected, dispose: () => {} };
-  }
-  let onAbort: () => void = () => {};
-  const promise = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(new CursorAgentAbortedError(null, signal.reason));
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  // Claimed here so the loser of the race is never an unhandled rejection. The
-  // real handling is at the `await`, which sees the same rejection.
-  promise.catch(() => {});
-  return { promise, dispose: () => signal.removeEventListener("abort", onAbort) };
-}

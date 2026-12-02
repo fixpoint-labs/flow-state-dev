@@ -28,19 +28,15 @@
  * billing has not landed. `0` reads as "this was free"; `null` reads as "nobody
  * knows", which is the truth.
  */
-import { findModelEntry, modelPricingEstimator } from "@flow-state-dev/core";
-import type { HarnessRunCost } from "@flow-state-dev/core/harness";
+import { estimateHarnessCost, type HarnessRunCost } from "@flow-state-dev/core/harness";
 import type { CursorRunUsage } from "./types";
 
 /**
  * Price one run's usage, or return `null`.
  *
- * The presence decision and the arithmetic are deliberately split.
- * `modelPricingEstimator().estimate()` returns **0** for a model it cannot
- * price — the exact opposite of "absent, never zero" — so `findModelEntry` is
- * asked first whether a priced row exists at all, and the estimator is only used
- * once the answer is yes. Reimplementing the arithmetic here instead would fork
- * the cache-rate fallback away from every other caller of the table.
+ * Core's `estimateHarnessCost` makes the presence decision ("absent, never
+ * zero") and does the arithmetic from the one model table, so the cache-rate
+ * fallback is never forked away from every other caller of it.
  *
  * The mapping into the estimator's vocabulary is where Cursor's usage semantics
  * live. The estimator wants a prompt total that INCLUDES the cached tokens and
@@ -60,19 +56,16 @@ export function estimateCursorCost(
   usage: CursorRunUsage | null,
   model: string | undefined,
 ): HarnessRunCost | null {
-  if (usage === null || model === undefined || model === "") return null;
-  const entry = findModelEntry(model);
-  if (entry?.pricing === undefined) return null;
-
-  const usd = modelPricingEstimator().estimate(
-    {
-      prompt: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
-      completion: usage.outputTokens,
-      total: usage.totalTokens,
-      cacheReadTokens: usage.cacheReadTokens,
-      cacheCreationTokens: usage.cacheWriteTokens,
-    },
+  return estimateHarnessCost(
+    usage === null
+      ? null
+      : {
+          prompt: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
+          completion: usage.outputTokens,
+          total: usage.totalTokens,
+          cacheReadTokens: usage.cacheReadTokens,
+          cacheCreationTokens: usage.cacheWriteTokens,
+        },
     model,
   );
-  return { usd, basis: "estimated" };
 }

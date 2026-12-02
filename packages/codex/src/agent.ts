@@ -35,16 +35,15 @@ import {
   OBSERVED_PLAN_LIST,
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
-  harnessConversationNamespace,
+  harnessAbortRace,
   harnessRunInputSchema,
-  harnessRunNamespace,
   observedPlanCollection,
   observedPlanListCollection,
   observedPullRequestsCollection,
+  openHarnessPlanWriter,
   promptWithTurnText,
   readHarnessTurnFiles,
   recordPullRequests as startPullRequestRecorder,
-  replacePlanList,
   reportHarnessActivity,
   reportHarnessEvent,
   reportHarnessSpend,
@@ -53,11 +52,10 @@ import {
   type HarnessBilling,
   type HarnessCallbackContext,
   type HarnessEventHook,
+  type HarnessPlanWriter,
   type HarnessResolver,
   type HarnessRunOutcome,
   type HarnessSessionHook,
-  type PlanListCollection,
-  type PlanListItem,
 } from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
 import {
@@ -263,9 +261,6 @@ const planRecordResources: Record<string, DeclaredResourceEntry> = {
   [OBSERVED_PLAN_LIST]: observedPlanListCollection,
 };
 
-/** Writes one confirmed list into this thread's plan record. */
-type PlanWriter = (items: PlanListItem[]) => Promise<void>;
-
 // BP-031.
 /**
  * Refuse a forwarded option group carrying something the block owns.
@@ -435,7 +430,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           : client.resumeThread(resumeId, threadArgs);
 
       const emitState = createEmitState();
-      let writePlan: PlanWriter | null = null;
+      let writePlan: HarnessPlanWriter | null = null;
       let sessionId: string | null = resumeId;
       let hookFired = false;
       let usage: CodexRunUsage | null = null;
@@ -486,7 +481,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           // closes (POC finding, §9), and a subprocess the CLI spawned can hold
           // that open long past the caller's deadline — at which point the
           // deadline no longer bounds what it promised to.
-          const deadline = abortRace(ctx.signal);
+          const deadline = harnessAbortRace(ctx.signal, (reason) => new CodexAgentAbortedError(null, reason));
           try {
             for (;;) {
               const pending = iterator.next();
@@ -512,7 +507,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
                     hookFired = true;
                     await onSession?.(event.threadId, ctx);
                   }
-                  if (recordPlan) writePlan = await openPlanWriter(ctx, event.threadId);
+                  if (recordPlan) writePlan = await openHarnessPlanWriter(ctx, event.threadId, "Codex");
                   ctx.emit.status(`Codex thread ${event.threadId}`);
                   continue;
                 }
@@ -617,34 +612,6 @@ export function codexAgent(options: CodexAgentOptions = {}) {
   }), { accepts: CODEX_ACCEPTS, enforcesAccess: CODEX_ACCESS });
 }
 
-async function openPlanWriter(ctx: HarnessCallbackContext, threadId: string): Promise<PlanWriter | null> {
-  const plan = ctx.resources?.[OBSERVED_PLAN] as PlanListCollection | undefined;
-  const marker = ctx.resources?.[OBSERVED_PLAN_LIST] as PlanListCollection | undefined;
-  if (typeof plan?.upsert !== "function" || typeof marker?.upsert !== "function") {
-    ctx.emit.status(
-      `Codex agent is not recording this run's plan: the "${OBSERVED_PLAN}" and ` +
-        `"${OBSERVED_PLAN_LIST}" collections are not registered on this flow.`,
-      { transient: false },
-    );
-    return null;
-  }
-  const namespace = harnessConversationNamespace(threadId);
-  const requestId = ctx.request.identity.id;
-  try {
-    await marker.upsert(harnessRunNamespace(ctx), { conversation: namespace });
-  } catch (err) {
-    ctx.emit.status(
-      `Codex's plan pointer was not recorded: ${err instanceof Error ? err.message : String(err)}`,
-      { transient: false },
-    );
-  }
-  return async (items) => {
-    const written = await replacePlanList(plan, marker, namespace, items, { requestId });
-    if (written.status === "incomplete") {
-      ctx.emit.status(`Codex's plan was not recorded in full: ${written.reason}`, { transient: false });
-    }
-  };
-}
 
 /**
  * The error a failed run should throw, given whatever the stream threw.
@@ -724,40 +691,3 @@ async function runStreamed(
   return events;
 }
 
-/**
- * A promise that rejects with {@link CodexAgentAbortedError} the moment `signal`
- * fires, and a `dispose` that removes the listener.
- *
- * `dispose` is not tidiness. A request-scoped signal outlives every block under
- * it, so a listener left behind accumulates one per run; and the losing side of
- * the race stays pending forever, which Node reports as an unhandled rejection
- * once nothing is awaiting it.
- */
-function abortRace(signal: AbortSignal | undefined): {
-  promise: Promise<never>;
-  dispose: () => void;
-} {
-  if (signal === undefined) {
-    return { promise: new Promise<never>(() => {}), dispose: () => {} };
-  }
-  // An AbortSignal that is ALREADY aborted never fires `abort` again, so a
-  // listener on its own would wait forever. That is not a hypothetical window:
-  // the two resolvers, the SDK import, the thread start and `runStreamed` all
-  // await before this is armed, and a deadline landing anywhere in there would
-  // leave the block waiting on the vendor's stream — the exact hang the race
-  // exists to prevent, arrived at by the one path the race did not cover.
-  if (signal.aborted) {
-    const rejected = Promise.reject(new CodexAgentAbortedError(null, signal.reason));
-    rejected.catch(() => {});
-    return { promise: rejected, dispose: () => {} };
-  }
-  let onAbort: () => void = () => {};
-  const promise = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(new CodexAgentAbortedError(null, signal.reason));
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  // Claimed here so the loser of the race is never an unhandled rejection. The
-  // real handling is at the `await`, which sees the same rejection.
-  promise.catch(() => {});
-  return { promise, dispose: () => signal.removeEventListener("abort", onAbort) };
-}

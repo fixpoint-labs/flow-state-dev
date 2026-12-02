@@ -13,8 +13,18 @@
  * streaming item to close at a turn boundary. What remains is the open/settle
  * pair for tool calls, which is the only correlation Codex's stream has.
  */
+import {
+  closeHarnessToolItems,
+  emitHarnessError,
+  HARNESS_ITEM_VISIBILITY,
+  harnessItemBase,
+  harnessItemProvenance,
+  openHarnessToolItem,
+  settleHarnessToolItem,
+  type HarnessOpenTool,
+} from "@flow-state-dev/core/harness";
 import type { ItemProvenance } from "@flow-state-dev/core/items";
-import { itemScope, type BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import type { CodexTranslatedEvent } from "./types";
 
 /**
@@ -36,7 +46,7 @@ export interface EmitState {
    * item the index the NEXT item is about to get, and two items would share
    * one.
    */
-  readonly openTools: Map<string, { id: string; itemIndex: number; name: string; arguments: string }>;
+  readonly openTools: Map<string, HarnessOpenTool>;
   /** The last completed assistant message — the run's `finalMessage`. */
   finalMessage: string | null;
 }
@@ -44,43 +54,6 @@ export interface EmitState {
 /** Create a fresh {@link EmitState} for one run. */
 export function createEmitState(): EmitState {
   return { openTools: new Map(), finalMessage: null };
-}
-
-const CONVERSATIONAL_VISIBILITY = { client: true, history: true } as const;
-
-/** Derive the run-stable provenance from the block context identity. */
-function deriveProvenance(ctx: BlockContext, blockName: string): ItemProvenance {
-  const identity = ctx._blockIdentity;
-  return {
-    blockName: identity?.blockName ?? blockName,
-    blockInstanceId: identity?.blockInstanceId ?? blockName,
-    parentBlockInstanceId: identity?.parentBlockInstanceId,
-    phase: identity?.phase ?? "main",
-  };
-}
-
-/** Mint a unique item id with a kind-specific prefix. */
-function mintId(kind: string): string {
-  return `item_${kind}_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-}
-
-/**
- * Per-item base fields, reading a fresh `itemIndex` each call.
- *
- * Every item this package creates goes through here, so the scope is stamped in
- * one place rather than remembered at six call sites. The scope is the task the
- * item belongs to (what puts it in a task's own item list) and the container
- * that owns it (what nests it inside that container), via {@link itemScope}.
- */
-function buildBase(ctx: BlockContext, provenance: ItemProvenance, kind: string) {
-  return {
-    id: mintId(kind),
-    requestId: ctx.request.identity.id,
-    itemIndex: ctx.response.getItemCount(),
-    provenance,
-    ts: Date.now(),
-    ...itemScope(ctx),
-  };
 }
 
 /**
@@ -96,16 +69,29 @@ export async function emitTranslatedEvent(
   state: EmitState,
   blockName: string,
 ): Promise<void> {
-  const provenance = deriveProvenance(ctx, blockName);
+  const provenance = harnessItemProvenance(ctx, blockName);
   switch (event.kind) {
     case "message":
       return emitText(event.text, "message", ctx, state, provenance);
     case "reasoning":
       return emitText(event.text, "reasoning", ctx, state, provenance);
     case "tool_call":
-      return emitToolCall(event, ctx, state, provenance, blockName);
+      return openHarnessToolItem(ctx, state.openTools, {
+        provenance,
+        blockName,
+        callId: event.callId,
+        name: event.name,
+        arguments: event.arguments,
+      });
     case "tool_result":
-      return emitToolResult(event, ctx, state, provenance, blockName);
+      return settleHarnessToolItem(ctx, state.openTools, {
+        provenance,
+        blockName,
+        callId: event.callId,
+        output: event.output,
+        ...(event.isError ? { error: stringifyOutput(event.output) } : {}),
+        orphan: { name: event.name, arguments: event.arguments },
+      });
     case "status":
     case "stream_error":
       ctx.emit.status(event.message);
@@ -115,7 +101,7 @@ export async function emitTranslatedEvent(
       ctx.emit.status(event.message, { transient: false });
       return;
     case "error":
-      return emitError(event.message, event.code, event.details, ctx, provenance);
+      return emitHarnessError(ctx, provenance, event);
     case "thread_started":
     case "turn_completed":
     case "turn_failed":
@@ -136,7 +122,7 @@ async function emitText(
   state: EmitState,
   provenance: ItemProvenance,
 ): Promise<void> {
-  const base = buildBase(ctx, provenance, kind === "message" ? "msg" : "reason");
+  const base = harnessItemBase(ctx, provenance, kind === "message" ? "msg" : "reason");
   const partType = kind === "message" ? ("output_text" as const) : ("reasoning_text" as const);
   const body = (partText: string) =>
     kind === "message"
@@ -146,7 +132,7 @@ async function emitText(
     ...base,
     type: kind,
     status: "in_progress" as const,
-    itemVisibility: CONVERSATIONAL_VISIBILITY,
+    itemVisibility: HARNESS_ITEM_VISIBILITY,
     ...body(""),
   };
   await ctx.response.emit({ type: "item.added", item: inProgress });
@@ -169,101 +155,6 @@ async function emitText(
   if (kind === "message") state.finalMessage = text;
 }
 
-/** Open a `tool_output` item on a tool call. */
-async function emitToolCall(
-  event: Extract<CodexTranslatedEvent, { kind: "tool_call" }>,
-  ctx: BlockContext,
-  state: EmitState,
-  provenance: ItemProvenance,
-  blockName: string,
-): Promise<void> {
-  const base = buildBase(ctx, provenance, "tool");
-  const item = {
-    ...base,
-    type: "tool_output" as const,
-    status: "in_progress" as const,
-    blockName: event.name,
-    output: null as unknown,
-    toolCall: {
-      callId: event.callId,
-      name: event.name,
-      arguments: event.arguments,
-      generatorBlock: blockName,
-    },
-    itemVisibility: CONVERSATIONAL_VISIBILITY,
-  };
-  await ctx.response.emit({ type: "item.added", item });
-  state.openTools.set(event.callId, {
-    id: base.id,
-    itemIndex: base.itemIndex,
-    name: event.name,
-    arguments: event.arguments,
-  });
-}
-
-/**
- * Settle the open `tool_output` item when its result arrives.
- *
- * A result with no opening call still produces a complete item rather than
- * being dropped: it had no `item.added`, so one is emitted here first, or a
- * consumer tracking added-then-done would reference an item it never saw.
- */
-async function emitToolResult(
-  event: Extract<CodexTranslatedEvent, { kind: "tool_result" }>,
-  ctx: BlockContext,
-  state: EmitState,
-  provenance: ItemProvenance,
-  blockName: string,
-): Promise<void> {
-  const open = state.openTools.get(event.callId);
-  const isOrphan = open === undefined;
-  const item = {
-    id: open?.id ?? mintId("tool"),
-    type: "tool_output" as const,
-    status: event.isError ? ("failed" as const) : ("completed" as const),
-    requestId: ctx.request.identity.id,
-    // The orphan is a NEW item and takes a fresh index; the settled one keeps its own.
-    itemIndex: open?.itemIndex ?? ctx.response.getItemCount(),
-    provenance,
-    ts: Date.now(),
-    ...itemScope(ctx),
-    blockName: open?.name ?? event.name,
-    output: event.output,
-    toolCall: {
-      callId: event.callId,
-      name: open?.name ?? event.name,
-      arguments: open?.arguments ?? event.arguments,
-      generatorBlock: blockName,
-    },
-    itemVisibility: CONVERSATIONAL_VISIBILITY,
-    ...(event.isError ? { error: { message: stringifyOutput(event.output) } } : {}),
-  };
-  if (isOrphan) await ctx.response.emit({ type: "item.added", item });
-  await ctx.response.emit({ type: "item.done", item });
-  state.openTools.delete(event.callId);
-}
-
-/** Emit a self-contained error item. */
-async function emitError(
-  message: string,
-  code: string | undefined,
-  details: Record<string, unknown> | undefined,
-  ctx: BlockContext,
-  provenance: ItemProvenance,
-): Promise<void> {
-  const base = buildBase(ctx, provenance, "error");
-  const item = {
-    ...base,
-    type: "error" as const,
-    status: "failed" as const,
-    message,
-    ...(code ? { code } : {}),
-    ...(details !== undefined ? { details } : {}),
-  };
-  await ctx.response.emit({ type: "item.added", item });
-  await ctx.response.emit({ type: "item.done", item });
-}
-
 /**
  * Close anything still open when the stream ends — a tool call whose result
  * never arrived because the turn failed, the deadline fired, or the CLI died.
@@ -274,32 +165,7 @@ export async function finalizeOpenItems(
   state: EmitState,
   blockName: string,
 ): Promise<void> {
-  const provenance = deriveProvenance(ctx, blockName);
-  for (const [callId, open] of state.openTools) {
-    await ctx.response.emit({
-      type: "item.done",
-      item: {
-        id: open.id,
-        type: "tool_output",
-        status: "incomplete",
-        requestId: ctx.request.identity.id,
-        itemIndex: open.itemIndex,
-        provenance,
-        ts: Date.now(),
-        ...itemScope(ctx),
-        blockName: open.name,
-        output: null,
-        toolCall: {
-          callId,
-          name: open.name,
-          arguments: open.arguments,
-          generatorBlock: blockName,
-        },
-        itemVisibility: CONVERSATIONAL_VISIBILITY,
-      },
-    });
-  }
-  state.openTools.clear();
+  await closeHarnessToolItems(ctx, state.openTools, blockName);
 }
 
 /** A tool result's payload as a message string, without throwing on a cycle. */

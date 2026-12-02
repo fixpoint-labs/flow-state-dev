@@ -19,6 +19,8 @@ import {
   observedPlanListCollection,
   observedPlanListStateSchema,
   harnessConversationNamespace,
+  harnessRunNamespace,
+  openHarnessPlanWriter,
   planKeySegment,
   planResourcesPrefix,
   readPlanTarget,
@@ -351,3 +353,52 @@ describe("readPlanTarget", () => {
 function item3(title: string, status: string): PlanListItem {
   return { title, status };
 }
+
+describe("openHarnessPlanWriter", () => {
+  function ctxWith(resources: Record<string, unknown> | undefined) {
+    const notes: Array<{ text: string; options: unknown }> = [];
+    const ctx = {
+      request: { identity: { id: "req_1" } },
+      resources,
+      emit: { status: (text: string, options: unknown) => notes.push({ text, options }) },
+    } as unknown as Parameters<typeof openHarnessPlanWriter>[0];
+    return { ctx, notes };
+  }
+
+  it("points the run at the conversation's plan, then writes each list there", async () => {
+    const plan = fakeCollection();
+    const marker = fakeCollection();
+    const { ctx, notes } = ctxWith({ [OBSERVED_PLAN]: plan, [OBSERVED_PLAN_LIST]: marker });
+    const write = await openHarnessPlanWriter(ctx, "thread-1", "Codex");
+    const ns = harnessConversationNamespace("thread-1");
+    expect(marker.rows.get(harnessRunNamespace(ctx))).toEqual({ conversation: ns });
+    await write!([item3("a", "pending")]);
+    expect(placesOf(plan, ns).map((r) => [r.title, r.requestId])).toEqual([["a", "req_1"]]);
+    expect(notes).toEqual([]);
+  });
+
+  it("is null, with a kept note naming the gap, when the flow has not registered the collections", async () => {
+    const { ctx, notes } = ctxWith(undefined);
+    expect(await openHarnessPlanWriter(ctx, "thread-1", "Codex")).toBeNull();
+    expect(notes).toEqual([
+      {
+        text: `Codex agent is not recording this run's plan: the "${OBSERVED_PLAN}" and "${OBSERVED_PLAN_LIST}" collections are not registered on this flow.`,
+        options: { transient: false },
+      },
+    ]);
+  });
+
+  it("notes a failed write rather than failing the run", async () => {
+    const pointerFails = ctxWith({ [OBSERVED_PLAN]: fakeCollection(), [OBSERVED_PLAN_LIST]: fakeCollection({ failOnWrite: 1 }) });
+    expect(await openHarnessPlanWriter(pointerFails.ctx, "agent-1", "Cursor")).not.toBeNull();
+    expect(pointerFails.notes).toEqual([
+      { text: "Cursor's plan pointer was not recorded: store unavailable", options: { transient: false } },
+    ]);
+
+    const entryFails = ctxWith({ [OBSERVED_PLAN]: fakeCollection({ failOnWrite: 1 }), [OBSERVED_PLAN_LIST]: fakeCollection() });
+    const write = await openHarnessPlanWriter(entryFails.ctx, "agent-1", "Cursor");
+    await expect(write!([item3("a", "pending")])).resolves.toBeUndefined();
+    expect(entryFails.notes).toHaveLength(1);
+    expect(entryFails.notes[0]!.text).toMatch(/^Cursor's plan was not recorded in full: /);
+  });
+});

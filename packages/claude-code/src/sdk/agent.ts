@@ -27,6 +27,7 @@ import { handler } from "@flow-state-dev/core";
 import {
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
+  harnessAbortRace,
   harnessRunInputSchema,
   harnessRunNamespace,
   observedPullRequestsCollection,
@@ -793,40 +794,6 @@ function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecord
   });
 }
 
-// FIX-1301.
-/**
- * Rejects the instant `signal` fires, with a {@link ClaudeCodeAgentAbortedError}
- * holding its reason — abort-like to `@flow-state-dev/core`'s `isAbortLike`
- * whatever the reason — so racing it (via `Promise.race`) against other work settles on THIS
- * signal firing rather than on whatever that other work eventually does
- * (a fired deadline bounds the harness step, not the commands the
- * vendor ran). Already-aborted fires synchronously.
- *
- * Always carries a permanent no-op `.catch`, and `stop()` removes the
- * listener: a signal that fires AFTER the race has already settled on the
- * other side must never surface as an unhandled rejection, and must not fire
- * at all once the caller is done racing against it.
- *
- * Twin of the private `raceAbort` in
- * `packages/engine/src/voice/tts-pipeline.ts` — same listener/reason/
- * already-aborted shape for a different harness. Promote one shared
- * `@flow-state-dev/core` helper once a second harness needs this, not before.
- */
-function rejectOnAbort(signal: AbortSignal): { promise: Promise<never>; stop: () => void } {
-  let onAbort = () => {};
-  const promise = new Promise<never>((_, reject) => {
-    onAbort = () =>
-      reject(new ClaudeCodeAgentAbortedError(null, signal.reason));
-    if (signal.aborted) {
-      onAbort();
-    } else {
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-  });
-  promise.catch(() => {});
-  return { promise, stop: () => signal.removeEventListener("abort", onAbort) };
-}
-
 // FIX-2312.
 /**
  * How long an aborted run waits for the agent's process to exit before the
@@ -1539,11 +1506,11 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           // `abortExitGrace.ms`, so a rejection from it can still land with
           // nobody racing it, and must never become an unhandled rejection.
           loop.catch(() => {});
-          const abortRace = rejectOnAbort(ctx.signal);
+          const abortRace = harnessAbortRace(ctx.signal, (reason) => new ClaudeCodeAgentAbortedError(null, reason));
           try {
             await Promise.race([loop, abortRace.promise]);
           } finally {
-            abortRace.stop();
+            abortRace.dispose();
           }
         } catch (err) {
           // Which racer won decides this branch — `ctx.signal.aborted`,
@@ -1782,14 +1749,14 @@ async function resolveMcpTools(
   ctx: HarnessCallbackContext,
 ): Promise<ClaudeCodeMcpTools> {
   const pending = Promise.resolve().then(() => resolve(ctx));
-  const abortRace = rejectOnAbort(ctx.signal);
+  const abortRace = harnessAbortRace(ctx.signal, (reason) => new ClaudeCodeAgentAbortedError(null, reason));
   try {
     return await Promise.race([pending, abortRace.promise]);
   } catch (err) {
     if (ctx.signal.aborted) void pending.then(closeMcpTools, () => {});
     throw err;
   } finally {
-    abortRace.stop();
+    abortRace.dispose();
   }
 }
 

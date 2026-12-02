@@ -148,14 +148,33 @@ export function gitHubAccountEnv(account: GitHubAccount): Record<string, string>
     ["url.https://github.com/.insteadOf", "git@github.com:"],
     ["url.https://github.com/.insteadOf", "ssh://git@github.com/"],
   ];
-  return {
-    GH_TOKEN: account.token,
-    GITHUB_TOKEN: account.token,
-    GIT_AUTHOR_NAME: account.name,
-    GIT_AUTHOR_EMAIL: account.email,
-    GIT_COMMITTER_NAME: account.name,
-    GIT_COMMITTER_EMAIL: account.email,
-    GIT_CONFIG_COUNT: String(config.length),
-    ...Object.fromEntries(config.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]])),
-  };
+  return appendGitConfigEnv(
+    {
+      GH_TOKEN: account.token,
+      GITHUB_TOKEN: account.token,
+      GIT_AUTHOR_NAME: account.name,
+      GIT_AUTHOR_EMAIL: account.email,
+      GIT_COMMITTER_NAME: account.name,
+      GIT_COMMITTER_EMAIL: account.email,
+    },
+    config,
+  );
+}
+
+/**
+ * `env` with `config` added as git's `GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_VALUE_<n>`
+ * pairs, numbered after any `GIT_CONFIG_COUNT` already counts, and the count
+ * raised to match. Returns a new object; `env` is not changed.
+ */
+export function appendGitConfigEnv(
+  env: Readonly<Record<string, string>>,
+  config: ReadonlyArray<readonly [string, string]>,
+): Record<string, string> {
+  const at = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10) || 0;
+  const out: Record<string, string> = { ...env, GIT_CONFIG_COUNT: String(at + config.length) };
+  config.forEach(([key, value], i) => {
+    out[`GIT_CONFIG_KEY_${at + i}`] = key;
+    out[`GIT_CONFIG_VALUE_${at + i}`] = value;
+  });
+  return out;
 }

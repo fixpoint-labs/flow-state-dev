@@ -6,7 +6,7 @@
  * that was not named must never reach it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HARNESS_BASE_PASS, harnessEnv } from "../src/harness";
+import { appendGitConfigEnv, HARNESS_BASE_PASS, harnessEnv } from "../src/harness";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -122,5 +122,30 @@ describe("HARNESS_BASE_PASS", () => {
   it("is the pass value for harnessEnv, with a host's own names after it", () => {
     const env = harnessEnv({ pass: [...HARNESS_BASE_PASS, "MY_KEY"], env: { PATH: "/bin", MY_KEY: "k", OTHER: "x" } });
     expect(env).toEqual({ PATH: "/bin", MY_KEY: "k" });
+  });
+});
+
+describe("appendGitConfigEnv", () => {
+  it("numbers its pairs after the ones the environment already counts, so neither set overwrites the other", () => {
+    const env = { PATH: "/bin", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "A" };
+    const out = appendGitConfigEnv(env, [["gc.auto", "0"], ["fetch.unpackLimit", "9"]]);
+    expect(out).toEqual({
+      ...env,
+      GIT_CONFIG_COUNT: "3",
+      GIT_CONFIG_KEY_1: "gc.auto",
+      GIT_CONFIG_VALUE_1: "0",
+      GIT_CONFIG_KEY_2: "fetch.unpackLimit",
+      GIT_CONFIG_VALUE_2: "9",
+    });
+    expect(env.GIT_CONFIG_COUNT).toBe("1");
+  });
+
+  it("starts at zero when nothing is counted, or the count is not a number", () => {
+    expect(appendGitConfigEnv({}, [["gc.auto", "0"]])).toEqual({
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "gc.auto",
+      GIT_CONFIG_VALUE_0: "0",
+    });
+    expect(appendGitConfigEnv({ GIT_CONFIG_COUNT: "x" }, [["gc.auto", "0"]]).GIT_CONFIG_KEY_0).toBe("gc.auto");
   });
 });

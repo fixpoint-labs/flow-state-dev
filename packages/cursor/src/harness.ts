@@ -10,7 +10,7 @@
  * (`cursorCreateOptionsFor`). With `access`, the value's own level, every run
  * is narrowed to at most it.
  */
-import { harnessEnv, narrowestAccess, type Harness, type HarnessAccess, type HarnessModel } from "@flow-state-dev/core/harness";
+import { harnessEnv, ownLevelAccess, type Harness, type HarnessAccess, type HarnessModel } from "@flow-state-dev/core/harness";
 import { cursorAgent, type CursorAgentOptions } from "./agent";
 import { CURSOR_PASS } from "./env-pass";
 import { listCursorModels } from "./model-list";
@@ -96,11 +96,7 @@ export function cursorHarness(options: CursorHarnessOptions = {}): Harness {
         ...(feeds.onActivity === undefined ? {} : { onActivity: feeds.onActivity }),
         ...(feeds.onEvent === undefined ? {} : { onEvent: feeds.onEvent }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
-        ...(own !== undefined
-          ? { access: async (ctx) => narrowestAccess(await feeds.access?.(ctx), own) }
-          : feeds.access === undefined
-            ? {}
-            : { access: feeds.access }),
+        ...ownLevelAccess(feeds.access, own),
       }),
     readiness: () => checkCursorReadiness(env()),
     pass: CURSOR_PASS,
