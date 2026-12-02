@@ -478,13 +478,14 @@ collapsed **How to review this** section.
 |---|---|---|---|---|
 | **Spec PR** (`spec/<ISSUE-ID>`, merges after approval/checks) | Is this the right approach? | The goal's size and its check, the numbered decisions, scope, whether it's worth building | Design-invalidating constraints, missing cases a person sees, the debt section, predecessor rows and experimental isolation | Unpinned names/layout, local structure, test names, pixel-level figures, POC production polish |
 | **Epic PR** (`epic/<name>`, merges after approval/checks) | Is this body of work worth doing — and does the set overbuild? | The goal's size and the closure issue that checks it, set size and cross-cutting decisions | Conflicting decisions, rule ownership in `DECISIONS.md`, missing/unnecessary issues, the docs line, *what's already here* and the set's debt | Single-issue design details and routine status movement since the dated snapshot |
-| **Implementation PR** (`fix/<ISSUE-ID>`, merges) | Is this correct, and does it match the approved direction? | The implementation decisions and their ramifications, what was subtracted, whether the goal was actually *proved*: a PASS on the spec's goal check, after its control was seen to FAIL | Correctness, second paths (BP-035), auth/routing from caller-controllable input (BP-031), legacy-shape tolerance (BP-030), concurrency and null boundaries | Re-litigating a Decision the spec already settled and a human approved; style the codebase has already settled |
+| **Implementation PR** (`fix/<ISSUE-ID>`, merges) | Is this correct, and does it match the approved direction? | The implementation decisions and their ramifications, what was subtracted, whether the goal was actually *proved*: a PASS on the spec's goal check, after its control was seen to FAIL | Correctness on today's inputs; code beyond the goal; a helper that already exists (BP-043); auth/routing from caller-controllable input (BP-031) | Re-litigating a Decision the spec already settled and a human approved; style the codebase has already settled; a guard for a case the spec rules out; a second layer behind a guard that holds |
 
 **The implementation row is the asymmetry worth noticing.** On a spec or epic PR we are
-asking a reviewer to aim *higher* than its default. On an implementation PR we want its
-exhaustiveness — that's exactly the reviewer we'd choose for a second-path sweep. The
-guidance there isn't "aim lower," it's **"here is where the risk is concentrated, and here
-is what was settled upstream so don't reopen it."** A spec PR and an impl PR asking for the
+asking a reviewer to aim *higher* than its default. On an implementation PR the reviewer's
+job is to **subtract**: find what the diff can lose and still meet its goal, and the
+existing helper a new one duplicates. Reviewers do not ask for additions beyond a failure
+on today's inputs (BP-043). The guidance is **"here is where the risk is concentrated, here
+is what could be smaller, and here is what was settled upstream so don't reopen it."** A spec PR and an impl PR asking for the
 same review is the mistake this table exists to prevent.
 
 The [canonical convergence rule](orchestration.md#spec-review-the-bar-and-the-convergence-rule)
@@ -528,10 +529,15 @@ in advance — a pass scoped from the material, or work whose issue was filed af
 > PR, which keeps review history. Follow-up amendment PRs explain later direction changes.
 > Current architecture docs remain the authority for shipped behavior (BP-037).
 >
-> **Most valuable here:** correctness on the second path (the legacy shape, the null
-> boundary, the concurrent case, the cancel path), anything deriving an auth or routing
+> **Most valuable here:** correctness on today's inputs, anything deriving an auth or routing
 > decision from caller-controllable input, and a behaviour the tests assert *around*
 > rather than *on*.
+>
+> Then the smallest change that meets the goal:
+>
+> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
+> - What existing helper or guard already does this? Name its path.
+> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
 >
 > **Already settled upstream:** the approach and every decision in the spec's `DECISIONS.md`
 > (human-approved — if one is wrong, say so as a spec finding and it gets folded back; don't
@@ -546,8 +552,13 @@ in advance — a pass scoped from the material, or work whose issue was filed af
 >
 > **Most valuable here:** the diagnosis chain — does the repro actually reproduce the reported
 > failure, is the named cause the real one, does the fix address that cause rather than the
-> symptom, and does the regression test fail without the fix? Then the second path (the legacy
-> shape, the null boundary, the concurrent case, the cancel path).
+> symptom, and does the regression test fail without the fix?
+>
+> Then the smallest change that meets the goal:
+>
+> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
+> - What existing helper or guard already does this? Name its path.
+> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
 >
 > **In scope to challenge:** where the guard was placed, any behaviour change a user could
 > notice, and whether this should have been a spec'd feature instead of a fix.
@@ -563,8 +574,13 @@ reviewers at a repro that doesn't exist:
 >
 > **Most valuable here:** whether the change is actually as small and local as the brief
 > assumed — a brief-backed change that turns out to touch a contract, add public surface, or
-> need a migration was mis-routed and should have been specced. Then the second path (the
-> legacy shape, the null boundary, the concurrent case, the cancel path).
+> need a migration was mis-routed and should have been specced.
+>
+> Then the smallest change that meets the goal:
+>
+> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
+> - What existing helper or guard already does this? Name its path.
+> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
 >
 > **In scope to challenge:** the approach, the scope, and whether this earned its place at all.
 
@@ -588,8 +604,13 @@ it didn't get.
 >
 > **Most valuable here:** whether the scope is the right scope — a change with nothing
 > upstream constraining it is the one most likely to have grown past what was needed or
-> stopped short of what it implied. Then the second path (the legacy shape, the null
-> boundary, the concurrent case, the cancel path).
+> stopped short of what it implied.
+>
+> Then the smallest change that meets the goal:
+>
+> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
+> - What existing helper or guard already does this? Name its path.
+> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
 >
 > **In scope to challenge:** everything. Nothing here was settled upstream.
 

@@ -358,7 +358,7 @@ coordinate?, status? }` — a named field set, not a `SessionSummary`.
   derived from, and the `<type>:<target>` entry it was dispatched to. They
   route, authorize and identify nothing, and are absent on any session that
   is not dispatched work.
-- Every optional field is `== null`-guarded by consumers (BP-030).
+- Every optional field is `== null`-guarded by consumers.
 
 The client's one piece of filtering is a compatibility check: a row whose
 `parentSessionId` does not match the requested parent is dropped rather than

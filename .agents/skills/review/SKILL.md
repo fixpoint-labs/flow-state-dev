@@ -263,9 +263,11 @@ reviewed revision.
 ```
 Agent tool (superpowers:code-reviewer, model: sonnet):
   Review the change for quality (naming, structure, test coverage) and bugs/logic errors.
-  Run the SECOND-PATH CHECKLIST (BP-035) against the changed surface — treat an unhandled
-  path as must-fix unless explicitly out of scope:
-    - legacy / persisted records (BP-030); null / empty / boundary inputs and guard-clause
+  Run the SECOND-PATH CHECKLIST (BP-035) against the changed surface — only paths the change
+  touches and a test can fail on with today's inputs; a path the spec rules out is out of
+  scope, and a guard for it, or a second layer behind a guard that holds, is itself a finding
+  (BP-043). Treat an unhandled in-scope path as must-fix:
+    - null / empty / boundary inputs and guard-clause
       order; concurrent / duplicate (409) calls; cancel / error paths (ctx.signal, cleanup
       on synchronous throw); second-tenant key scoping (BP-031); cost / observability of any
       new model or tool call; React derived-state / no-op render (BP-010).

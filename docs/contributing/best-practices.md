@@ -32,7 +32,7 @@ Update policy:
 
 - A practice is established by **user review** (see the `distill-lessons`
   skill). Add it in the same change set as the code/docs adopting it.
-- Number sequentially after the last existing BP (currently BP-041). Append;
+- Number sequentially after the last existing BP (currently BP-043). Append;
   never overwrite or renumber.
 - A new **universal** BP goes in this file's Universal section *and* the
   `CLAUDE.md` mirror. A new **situational** BP goes in the matching
@@ -126,15 +126,8 @@ Update policy:
 
 ### BP-030: Tolerate the old shape when you change a persisted or in-flight field
 
-- Status: Active
+- Status: Superseded (2026-12-02) — retired. An old shape is not read: change the shape. A stored record in the old shape is abandoned, or refused once by name in the one place that reads it. No dual-read, no alias, no nullable-for-compat field. Source: the owner rule "one mechanism, no aliases, no back-compat" (FIX-2946 D2). Smallest-change discipline now lives in BP-043.
 - Date: 2026-06-27
-- Scope: Universal — any change to a persisted or in-flight data shape (resource state, request `metadata`, stored records, client-store buffers).
-- Rule:
-  - Dual-read the old shape for the rollout window: `metadata.schedule?.scheduleId ?? metadata.scheduleId` (optional-chain the new path so a legacy record falls back instead of throwing). Never assume every record on disk or in flight already has the new shape.
-  - Renaming or removing a key from a public config object: reject the dead key with an error pointing at the replacement (`"reactTo.updated was renamed to reactTo.stateUpdated"`). Never accept-then-silently-ignore an unknown key.
-  - Adding a nullable field for back-compat: every downstream reader (formatter / renderer / prompt-context builder) must `== null`-guard it.
-  - Pair any transitional dual-read with a cleanup pointer (`TODO(FIX-NNN)` or changeset note) so it doesn't outlive the rollout.
-- Why: A schema change is a contract change for data that already exists; the rollout window — old records, in-flight requests, dead keys — is where these bugs live.
 
 ### BP-031: Never make authorization or control-flow decisions from caller-controllable input
 
@@ -163,8 +156,8 @@ Update policy:
 - Date: 2026-06-27
 - Scope: Universal — review discipline for any change.
 - Rule:
+  - Only a path the change actually touches, and only one a test can fail on with today's inputs. A path the spec rules out is scoped out in one line, not guarded.
   - For the changed surface, handle (or explicitly scope out) each path the change *touches but didn't add code for*:
-    - Legacy / persisted records (BP-030).
     - Null / empty / boundary inputs; `NaN`/`Infinity` through `z.number()` (use `.finite()`); guard-clause order (expiry before validation).
     - Concurrent / duplicate calls (409 windows) — guard re-entrancy in the handler, not only via a disabled button.
     - Cancel / error paths — `ctx.signal` threaded; cleanup on synchronous throw; a record exists before any id is returned.
@@ -187,13 +180,24 @@ Update policy:
   - Same instinct at two altitudes: the spec-time necessity gate (`issue-spec` Step 3.5) and the architecture-deepening pass (`improve-codebase-architecture`) — reach for them.
 - Why: An already-large framework stays maintainable only if new surface earns its keep and superseded surface is removed, not accumulated.
 
+### BP-043: Smallest change that meets the goal; answer a finding by subtracting first
+
+- Status: Active
+- Date: 2026-12-02
+- Scope: Universal — every change, and every answer to a review finding.
+- Rule:
+  - Make the smallest change that meets the spec's goal (or the brief's, or the failure the repro shows). Before adding code, name the existing helper or guard that already does the job, by path.
+  - Answer a review finding in this order: (a) delete or narrow code; (b) point at the guard that already holds, or reply that the case is out of the spec's scope; (c) only then add code, naming the existing helper you checked, for a failure a test reproduces on current inputs.
+  - Reviewers do not ask for a guard for a case the spec rules out, or for a second layer behind a guard that holds.
+- Why: Review findings answered with code grow every PR past its goal (tenet 3); deletion is the cheaper answer whenever it is a correct one.
+
 ---
 
 ## Situational Practices — Index
 
 Full text lives in the category files. Open the file when working in that area.
 
-> **Withdrawn:** BP-032 (a secondary model/tool call inherits its sibling's runtime contract) was cut during review as too framework-internal — app code never hand-calls the model SDK, and the runtime-contract paths it named now live in BP-035. Numbers are not reused; the next new BP is BP-043.
+> **Withdrawn:** BP-032 (a secondary model/tool call inherits its sibling's runtime contract) was cut during review as too framework-internal — app code never hand-calls the model SDK, and the runtime-contract paths it named now live in BP-035. Numbers are not reused; the next new BP is BP-044.
 
 ### [Process & Docs](best-practices/process.md)
 
