@@ -51,8 +51,6 @@ export {
   setMcpServersOutputSchema,
   setRepositoryInputSchema,
   setRepositoryOutputSchema,
-  setScreenshotsInputSchema,
-  setScreenshotsOutputSchema,
   type CreateProjectInput,
   type CreateProjectOutput,
   type CheckRepositoryView,
@@ -63,8 +61,7 @@ export {
   type SetBriefInput,
   type SetChecksInput,
   type SetMcpServersInput,
-  type SetRepositoryInput,
-  type SetScreenshotsInput
+  type SetRepositoryInput
 } from "./project-writes";
 
 export { checkedMcpServers, isMcpServerName } from "./mcp-server-name";

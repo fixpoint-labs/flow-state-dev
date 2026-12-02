@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
-import { ASK_MARKER_IGNORED, assertPositiveInt, GOAL_JUDGE_MODEL, scriptedHarness } from "@flow-state-dev/harness-manager";
+import { ASK_MARKER_IGNORED, assertPositiveInt, GOAL_JUDGE_MODEL, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -32,7 +32,7 @@ export interface TeammatesOptions {
   harness?: string;
   setup?: WorkspaceSetup;
   checks?: readonly string[];
-  screenshots?: { command: string; paths: readonly string[] };
+  screenshots?: ScreenshotCommand;
   scriptedHarnessStepMs?: number;
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;

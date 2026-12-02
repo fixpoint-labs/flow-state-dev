@@ -38,6 +38,14 @@ import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { PROJECTS_FLOW, PROJECTS_PATTERN } from "./project-keys";
 
+/**
+ * One screenshot command a project names: the command, and the paths (globs
+ * from the repository's root) whose change runs it. The one declaration of
+ * the shape: the project writes take it `.strict()`, and harness-manager's
+ * `ScreenshotCommand` is read from it.
+ */
+export const screenshotCommandSchema = z.object({ command: z.string(), paths: z.array(z.string()) });
+
 /** The resource-map ref of the projects collection. Pinned: Shift Manager reads it by this name. */
 export const PROJECTS_RESOURCE = "projects";
 /** The resource-map ref of the project files. */
@@ -145,7 +153,7 @@ export const projectResourceStateSchema = z.object({
    * written before the field existed reads as `[]` through this schema; guard
    * with `== null` when reading a stored project raw.
    */
-  screenshots: z.array(z.object({ command: z.string(), paths: z.array(z.string()) })).default([])
+  screenshots: z.array(screenshotCommandSchema).default([])
 });
 
 /** One stored project. @see projectResourceStateSchema */

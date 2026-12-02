@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
 import { keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
+import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CompletionRunContext } from "./manager";
@@ -33,14 +34,11 @@ import type { CompletionRunContext } from "./manager";
 /** The variable naming the folder a screenshot command writes its PNGs into. */
 export const FSD_SCREENSHOTS_DIR = "FSD_SCREENSHOTS_DIR";
 
-/** The most screens a capture keeps; past it, the capture says how many were left out. */
+/** The most screens a capture keeps; past it, the capture says how many were left out. @internal */
 export const MAX_SCREENSHOTS = 12;
 
-/** One screenshot command: the command, and the paths (globs, from the repository's root) whose change runs it. */
-export interface ScreenshotCommand {
-  command: string;
-  paths: readonly string[];
-}
+/** One screenshot command: the command, and the paths (globs, from the repository's root) whose change runs it. Read from workforce's `screenshotCommandSchema`. */
+export type ScreenshotCommand = z.infer<typeof screenshotCommandSchema>;
 
 /** The screenshot commands: a list, or a resolver the run's context is handed (`projectScreenshots()`). */
 export type ScreenshotCommands<TContext> =
@@ -86,7 +84,7 @@ export const screenshotCaptureSchema = z.object({
 /** @see screenshotCaptureSchema */
 export type ScreenshotCapture = z.infer<typeof screenshotCaptureSchema>;
 /** @see screenshotSchema */
-export type Screenshot = z.infer<typeof screenshotSchema>;
+type Screenshot = z.infer<typeof screenshotSchema>;
 
 /** Check the options once, at construction. @internal */
 export function assertScreenshotOptions(options: ScreenshotOptions<unknown>, who: string): void {

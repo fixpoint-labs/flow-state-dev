@@ -50,6 +50,7 @@ import {
   projectIdProblem,
   projectResourceStateSchema,
   projectVisibilitySchema,
+  screenshotCommandSchema,
   type ProjectAddress,
   type ProjectVisibility
 } from "./collections";
@@ -67,9 +68,6 @@ import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 
 /** What creating a project takes. Closed: nothing in it names the owner. */
-/** One screenshot command a project names: the command, and the paths (globs from the repository's root) whose change runs it. */
-const screenshotCommandSchema = z.object({ command: z.string(), paths: z.array(z.string()) }).strict();
-
 export const createProjectInputSchema = z
   .object({
     /** The project's id: one path segment, never `unassigned`. */
@@ -97,7 +95,7 @@ export const createProjectInputSchema = z
     /** The commands that check the project's code. Omitted: none. Checked like `setChecks`. */
     checks: z.array(z.string()).optional(),
     /** The commands that photograph the project's screens. Omitted: none. Checked like `setScreenshots`. */
-    screenshots: z.array(screenshotCommandSchema).optional()
+    screenshots: z.array(screenshotCommandSchema.strict()).optional()
   })
   .strict();
 
@@ -148,15 +146,12 @@ export const setMcpServersOutputSchema = z.object({ project: projectResourceStat
  * screenshot commands, each with the paths whose change runs it; `[]` names
  * none. No address: the linked project.
  */
-export const setScreenshotsInputSchema = z
-  .object({ project: projectAddressSchema.optional(), screenshots: z.array(screenshotCommandSchema) })
+const setScreenshotsInputSchema = z
+  .object({ project: projectAddressSchema.optional(), screenshots: z.array(screenshotCommandSchema.strict()) })
   .strict();
 
-/** @see setScreenshotsInputSchema */
-export type SetScreenshotsInput = z.infer<typeof setScreenshotsInputSchema>;
-
 /** What setting a project's screenshot commands returns: the project as written. */
-export const setScreenshotsOutputSchema = z.object({ project: projectResourceStateSchema });
+const setScreenshotsOutputSchema = z.object({ project: projectResourceStateSchema });
 
 /** What `setChecks` takes: the address and the whole new list of commands; `[]` names none. No address: the linked project. */
 export const setChecksInputSchema = z

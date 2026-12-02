@@ -22,6 +22,7 @@
  */
 import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardAt, codingBoardResources } from "./coding-boards";
 import { openReviewsCollection, reviewLandingSchedules } from "../review-landing";
@@ -68,7 +69,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
       .optional(),
     screenshots: z
       .object({
-        commands: z.array(z.object({ command: z.string(), paths: z.array(z.string()).readonly() }).strict()).readonly().optional(),
+        commands: z.array(screenshotCommandSchema.strict()).readonly().optional(),
         timeoutMs: z.number().int().positive().optional(),
         env: z.record(z.string(), z.string()).optional(),
       })

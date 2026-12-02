@@ -139,9 +139,7 @@ export {
 } from "./command-check";
 export {
   FSD_SCREENSHOTS_DIR,
-  MAX_SCREENSHOTS,
   screenshotCaptureSchema,
-  type Screenshot,
   type ScreenshotCapture,
   type ScreenshotCommand,
   type ScreenshotCommands,

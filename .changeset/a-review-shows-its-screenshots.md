@@ -15,4 +15,4 @@ A coding run's review shows the screens it changed, before and after (FIX-3045).
 
 Only the user who started the run can load its images. On an organization board, everyone else sees "Couldn't load".
 
-Docs: packages/harness-manager/README.md (the `screenshots` option on `commandCheck`), apps/docs/docs/reference/kits.md (the coder kit's `screenshots` option), apps/docs/docs/reference/workforce.md (a project's `screenshots` setting)
+Docs: packages/harness-manager/README.md (the `screenshots` option on `commandCheck`), packages/workforce/README.md (`projectScreenshots()`, a project's screenshot commands for `commandCheck`), apps/docs/docs/reference/kits.md (the coder kit's `screenshots` option), apps/docs/docs/reference/workforce.md (a project's `screenshots` setting)
