@@ -199,7 +199,7 @@ export function referencesFromDocs(references: ResourceDoc[]): DeclaredResources
  * argument would read as though the sets were interchangeable. Exported for its
  * own spec: this is the guard that holds when the named refusal does not.
  */
-export function passthroughForReference(
+function passthroughForReference(
   declared: Record<string, unknown>,
 ): Record<string, unknown> {
   const passthrough = emptyMap<unknown>();

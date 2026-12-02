@@ -48,7 +48,7 @@ export const workerMessagesCollection = defineResourceCollection({
 export const workerMessagesResource = workerMessagesCollection;
 
 /** Where the chain rows live, one per user's turn whose exchange sent a message. **Pinned**: persisted. */
-export const MESSAGE_CHAINS_PATTERN = "workforce/message-chains/*";
+const MESSAGE_CHAINS_PATTERN = "workforce/message-chains/*";
 
 /** The accessor a flow declares the chain rows under. */
 export const MESSAGE_CHAINS_RESOURCE = "workforceMessageChains";

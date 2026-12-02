@@ -71,7 +71,6 @@ import {
   verifyWorkerReferenceWall
 } from "./worker-references";
 import { heldPackageProblems, resolveHeldPackages } from "./worker-packages";
-import { recordWorkerDescription } from "./worker-description";
 import { CONTRACT_KEYS, undeclaredSettings, workerFlowProblems } from "./worker-flow-contract";
 import { isWorkerFlowBuilder, needsProjectRemoved, type SettingsOnSave, type WorkerFlowBuilder } from "./workers/worker-flow";
 import { builtInRolesOf, type WorkerRole } from "./worker-roles";
@@ -282,14 +281,6 @@ export function standardOnlyReason(flow: string, defaulted: boolean): string {
   );
 }
 
-/**
- * What {@link hireWorkforce} throws when every refusal came from a worker flow's own
- * minter (its `configSchema`), and none from the framework. The message is
- * the ordinary refusal; the type lets a runtime hire say the caller can
- * correct the settings and try again, which no framework refusal allows.
- */
-export class WorkerFlowRefusedHireError extends Error {}
-
 function hireRefusalMessage(refused: number, total: number, problems: readonly string[]): string {
   return (
     `hireWorkforce refused ${refused} of ${total} worker${total === 1 ? "" : "s"}; ` +
@@ -313,27 +304,6 @@ export function hireRefusalReasons(error: unknown, workerId: string): string[] {
   if (!head?.startsWith("hireWorkforce refused") || lines.length === 0) return [message];
   const prefix = `worker "${workerId}" — `;
   return lines.map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : line));
-}
-
-/**
- * What `hireWorkforce` throws for one record whose only fault is a flow it was
- * not passed — the same sentence, built without a hire.
- *
- * The roster's per-row check names a stored worker whose flow is gone before it
- * mints anything, and the boot report it feeds must not change wording because
- * of that. One builder for both is what keeps them saying the same thing.
- *
- * @param manifestId The record's id (a hired worker's address).
- * @param flow The flow it names.
- * @param workerFlows The app's worker flows, as passed to `hireWorkforce`.
- */
-export function missingWorkerFlowRefusal(
-  manifestId: string,
-  flow: string,
-  workerFlows: HireOptions["workerFlows"]
-): string {
-  const available = availableFlows(Object.keys(resolveWorkerFlows(workerFlows)));
-  return hireRefusalMessage(1, 1, [`worker "${manifestId}" — ${missingFlowReason(flow, available)}`]);
 }
 
 export interface HireOptions {
@@ -638,8 +608,6 @@ export function mintWorkers(
   // contribute several reasons — two unresolved grants, two malformed entries —
   // and counting sentences is how `refused 2 of 1 worker` gets printed.
   const refusedWorkers = new Set<string>();
-  // The workers whose one refusal came from their worker flow's own minter.
-  const flowRefusedWorkers = new Set<string>();
   const seen = new Set<string>();
   const workerBlocks = options.workerBlocks ?? {};
   const packageBlocks = options.packageBlocks ?? {};
@@ -955,9 +923,6 @@ export function mintWorkers(
     }
     workerResources = wall.resources;
 
-    // True only while the worker flow's own minter runs, so the catch below can tell
-    // the flow's refusal (its `configSchema`) from a throw after it.
-    let minting = true;
     try {
       // Always a bag, so always admitted. The branch that stood here passed no
       // bag at all for a record that declared nothing — which is admission
@@ -969,7 +934,6 @@ export function mintWorkers(
         config: settings,
         ...(workerResources !== undefined ? { resources: workerResources } : {})
       });
-      minting = false;
 
       // The narrowing is checked on the worker that was BUILT, not on the map it
       // was built from. `defineFlow` merges the blocks' own declarations on top
@@ -1007,15 +971,11 @@ export function mintWorkers(
         continue;
       }
 
-      // Beside the worker, never in its settings: see `worker-description.ts`.
-      const description = manifest.declared.description;
-      if (typeof description === "string") recordWorkerDescription(worker, description);
       workers.push(worker);
     } catch (error) {
       // The flow's own refusal, with the worker's id in front of it. The flow
       // already met the contract, so this is about the worker's own settings.
       refuse(errorText(error));
-      if (minting) flowRefusedWorkers.add(manifest.id);
     }
   }
 
@@ -1034,14 +994,7 @@ export function mintWorkers(
   // which happens in the loop above.
 
   if (problems.length > 0) {
-    const message = hireRefusalMessage(refusedWorkers.size, ordered.length, problems);
-    // Typed only when every refusal is a worker flow's own: one framework refusal in
-    // the roster and the whole error stays the framework's.
-    // A flow-refused worker contributes exactly one problem (the catch is its
-    // last step), so the counts match only when nothing else was refused.
-    throw problems.length === flowRefusedWorkers.size
-      ? new WorkerFlowRefusedHireError(message)
-      : new Error(message);
+    throw new Error(hireRefusalMessage(refusedWorkers.size, ordered.length, problems));
   }
 
   return workers;

@@ -105,18 +105,7 @@ const workerUsageCapability = defineCapability({
 });
 
 /** One worker's usage for a period, as the `workerUsage` view answers it. */
-export interface WorkerUsageView {
-  /** The worker's id. */
-  worker: string;
-  /** `true` when the worker is no longer on the reader's roster. */
-  gone: boolean;
-  /** Tokens across every source. */
-  tokens: { input: number; output: number };
-  /** Billed cost across every source, or `null` when no source reported one. */
-  costUsd: number | null;
-  /** Each source's spend, ordered by source, then billing. */
-  bySource: WorkerSourceSpend[];
-}
+export type WorkerUsageView = z.infer<typeof workerUsageViewSchema>;
 
 /** The UTC day `at` falls on, as `YYYY-MM-DD`. */
 function dayOf(at: number): string {
@@ -262,10 +251,15 @@ const workerSourceSpendSchema = z.object({
 });
 
 const workerUsageViewSchema = z.object({
+  /** The worker's id. */
   worker: z.string(),
+  /** `true` when the worker is no longer on the reader's roster. */
   gone: z.boolean(),
+  /** Tokens across every source. */
   tokens: z.object({ input: z.number(), output: z.number() }),
+  /** Billed cost across every source, or `null` when no source reported one. */
   costUsd: z.number().nullable(),
+  /** Each source's spend, ordered by source, then billing. */
   bySource: z.array(workerSourceSpendSchema)
 });
 
