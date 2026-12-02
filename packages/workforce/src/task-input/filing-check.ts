@@ -364,6 +364,11 @@ function asRecord(value: unknown): TaskInputRecord | undefined {
   return isPlainObject(value) ? value : undefined;
 }
 
+/** The stored row's server-owned values: what an edit within its stamped flow keeps. */
+export function keptValues(declaration: TaskInputSchema, stored: unknown): TaskInputRecord {
+  return pick(asRecord(stored) ?? {}, new Set(declaration.serverOwned));
+}
+
 function pick(record: TaskInputRecord, names: ReadonlySet<string>): TaskInputRecord {
   return Object.fromEntries(Object.entries(record).filter(([name]) => names.has(name)));
 }

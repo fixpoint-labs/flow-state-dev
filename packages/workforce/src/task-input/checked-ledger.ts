@@ -26,7 +26,7 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { TaskWriteRefusedError, type Task, type TaskCollectionRef, type TaskInit, type TaskSettingsPatch, type TaskWriteOutcome } from "@flow-state-dev/orchestration/tasks";
 import type { TaskInputSchema, TaskInputRecord } from "./declaration";
-import { checkFiling, FILLED_FOR, filledForOf, stampMatches, type CheckedInput, type CheckedWorker } from "./filing-check";
+import { checkFiling, FILLED_FOR, filledForOf, keptValues, stampMatches, type CheckedInput, type CheckedWorker } from "./filing-check";
 
 /** What the check reads about workers and flows, bound to one request. */
 export interface InputLookup {
@@ -183,11 +183,6 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
   return { ...patch, input: checked.input, metadata: { ...(patch.metadata ?? {}), [FILLED_FOR]: checked.filledFor }, ifRevision };
 }
 
-/** The stored row's server-owned values. */
-function keptValues(declaration: TaskInputSchema, stored: unknown): TaskInputRecord {
-  const raw = stored !== null && typeof stored === "object" && !Array.isArray(stored) ? (stored as TaskInputRecord) : {};
-  return Object.fromEntries(declaration.serverOwned.filter((name) => Object.hasOwn(raw, name)).map((name) => [name, raw[name]]));
-}
 
 
 /**
