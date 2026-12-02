@@ -21,7 +21,7 @@
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { latestReviewStop, reviewRounds, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { conversationLines, type RendererRegistry } from "@flow-state-dev/react";
-import { toolInFlight } from "../components/flow-state/working-status";
+import { toolInFlight } from "@flow-state-dev/ui/components/working-status.ts";
 import { plainLine, waitsFor } from "./task";
 
 const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";

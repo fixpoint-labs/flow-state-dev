@@ -3,7 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { HARNESS_DOT, harnessName, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
-import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
+import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { shortModelName as shortModel } from "./TeammateForms";
 
 /** A borderless control on the settings line. */

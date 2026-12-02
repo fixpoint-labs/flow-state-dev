@@ -6,7 +6,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { LineContext } from "../src/components/flow-state/conversation-lines";
+import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { Line, PullRequestStatesProvider, teammatesRenderers } from "../src/components/lines";
 import { drawLines, linesOf, message, received, result } from "./lines";
 import { codingTask, stubServer, TestProvider, type StubData } from "./stub-server";

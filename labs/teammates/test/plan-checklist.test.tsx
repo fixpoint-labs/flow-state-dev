@@ -5,7 +5,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PlanChecklist } from "../src/components/PlanChecklist";
-import { currentPlanIndex, planChecklistSummary, planStatusKind, planStatusLabel } from "../src/components/flow-state/plan-checklist";
+import { currentPlanIndex, planChecklistSummary, planStatusKind, planStatusLabel } from "../src/lib/plan-checklist";
 
 afterEach(cleanup);
 

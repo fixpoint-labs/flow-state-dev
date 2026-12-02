@@ -4,7 +4,7 @@ import { attemptRunningMs, harnessOf, isActive, modelOf, taskStatus, workerOf } 
 import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
-import { Spend } from "./flow-state/spend";
+import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
 
 /** "Draft the PM role" as it reads after "Asked writer to". */
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);

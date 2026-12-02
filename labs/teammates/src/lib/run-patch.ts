@@ -6,7 +6,7 @@
  */
 import type { Client } from "@flow-state-dev/client";
 import { CODER_FLOW, runChangesViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import type { RunChangesPatch } from "../components/flow-state/run-changes";
+import type { RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
 
 /**
  * The reader of `task`'s file diffs, or `undefined` for a task with no run

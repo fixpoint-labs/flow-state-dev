@@ -30,9 +30,9 @@ import { codingBoardViewRef, reviewDetail, runReport, type CodingBoardTask } fro
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxHold, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { conversationLines, FlowProvider } from "@flow-state-dev/react";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { LineContext } from "../../../labs/teammates/src/components/flow-state/conversation-lines.tsx";
-import { ReviewSuspension } from "../../../labs/teammates/src/components/flow-state/review-hold.tsx";
-import { SessionOverlayArea, SessionOverlayProvider } from "../../../labs/teammates/src/components/flow-state/session-overlay.tsx";
+import { LineContext } from "../../../packages/ui/registry/components/conversation-lines.tsx";
+import { ReviewSuspension } from "../../../packages/ui/registry/components/review-hold.tsx";
+import { SessionOverlayArea, SessionOverlayProvider } from "../../../packages/ui/registry/components/session-overlay.tsx";
 import { Line, teammatesRenderers } from "../../../labs/teammates/src/components/lines.tsx";
 import { PopupView } from "../../../labs/teammates/src/components/Popups.tsx";
 import { WaitingCard } from "../../../labs/teammates/src/components/WaitingCard.tsx";

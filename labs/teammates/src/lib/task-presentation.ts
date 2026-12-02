@@ -3,7 +3,7 @@
  * the status line both read, so `lib/status` needn't import a component module.
  */
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import type { TaskSignalKind } from "../components/flow-state/task-signals";
+import type { TaskSignalKind } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { isIdle, taskStatus } from "./task";
 
 /** A task's word, the class that colours it as text, and the classes of its pill. */

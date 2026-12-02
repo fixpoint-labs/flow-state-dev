@@ -8,7 +8,7 @@ import { call, failure, filed, linesOf, message, parked, sent, thought } from ".
 import { Conversation } from "../src/components/Conversation";
 import { rosterEntry } from "./scripted-server";
 import { standInFollower, TestProvider } from "./stub-server";
-import { STALE_CLASS } from "../src/components/flow-state/connection-banner";
+import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { answeringStep } from "../src/lib/status";
 import { lookOf } from "../src/lib/looks";
 

@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoutes } from "../flows/lab-context.mts";
 import { Composer } from "../src/components/Composer";
 import { EditForm, HireForm, shortModelName, TeammateDialog, type SettingsChoices } from "../src/components/TeammateForms";
-import type { HarnessReadinessChipRow } from "../src/components/flow-state/harness-readiness";
+import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 afterEach(cleanup);
 

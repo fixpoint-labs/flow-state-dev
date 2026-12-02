@@ -364,12 +364,14 @@ The filters `ItemsRenderer` always applied run first (latest keyed snapshot, sub
 
 All four are client-only (`history: false`): the model reads the call and the board's message. Where a result line says a task's ending, the board's message saying it is the model's only (`{ client: false, history: true }`), so a client draws the ending once. A feed that names its item types (`itemTypes`) still receives such an item, so `conversationLines` drops every item whose `itemVisibility.client` is `false`.
 
-**The lines' look is the UI registry's, configured per screen.** Two registry items (`packages/ui/registry/components/`), installed into an app as byte-equal copies, draw every line kind but the plain `user`/`assistant` ones:
+**The lines' look is the UI registry's, configured per screen.** Two registry items (`packages/ui/registry/components/`), imported from `@flow-state-dev/ui/components/<file>` (or installed as copies by `fsdev ui add`), draw every line kind but the plain `user`/`assistant` ones:
 
 - `conversation-lines`: the `failed` line (Retry when `line.retryable` and the screen gives `retry`), the `stopped` line, the approval card for a `user_approval` suspension, and `CompactSteps`, a compact `toolGroupRenderer`; the default steps look is the `tool` item's `ToolGroup`. One `LineContext` carries what each screen supplies (names, pictures, what a click opens, Retry, whether it can answer), each field optional: outside a provider a line shows ids and opens nothing.
 - `workforce-lines`: `workforceLineRenderers` for the four `dataType`s above, for a registry's `data` slot (`data: { ...workforceLineRenderers, ...appRenderers.data }`), and `withBrief(Message)`, which folds a task's brief to one line.
 
 An app keeps only what is its own in its registry, built once at module level. `workforce/react` holds no line renderers.
+
+**An app that imports the registry components supplies their `@/` imports.** The registry files stay written against a shadcn app's aliases so `fsdev ui add` can install them, so an import of `@flow-state-dev/ui/components/<file>` resolves `@/lib/utils` (`cn`) and `@/components/ui/<name>` through the importing app's `@` alias (Vite `resolve.alias` and tsconfig `paths`), not through `packages/ui`. The app holds whichever of these primitives the components it imports reach: `badge`, `button`, `button-group`, `collapsible`, `command`, `dropdown-menu`, `hover-card`, `input-group`, `scroll-area`, `select`, `spinner`, `tooltip`. A missing one fails the build at the registry file's import, not at the app's. The app's stylesheet also adds `@source` for `packages/ui/registry/components`, since Tailwind scans only the app's own tree. Their package imports (`streamdown`, `lucide-react`, …) are `@flow-state-dev/ui`'s own dependencies.
 
 Each line has an `id` that stays the same as it changes, for a key. The return type is `ItemLine`, not `ConversationLine`: that name is workforce's coordinator line (`coordinator-lines.ts`), a different thing.
 
