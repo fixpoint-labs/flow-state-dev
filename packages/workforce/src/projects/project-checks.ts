@@ -18,6 +18,10 @@
  * A run with no project, or one the lookup refuses, gets `[]`: the run source
  * refuses that run on its own, before anything runs.
  *
+ * `projectScreenshots()` is its twin for the project's screenshot commands,
+ * which `commandCheck`'s `screenshots` takes: read the same way, fresh on
+ * every call.
+ *
  * @example
  *   const mode = commandCheck(codeMode, { commands: projectChecks(), timeoutMs: 10 * 60_000 });
  */
@@ -35,5 +39,16 @@ export function projectChecks(): ProjectChecksResolver {
   return async (run) => {
     const found = await runProjectOf(run.ctx);
     return found.kind === "refused" ? [] : [...found.project.checks];
+  };
+}
+
+/** A resolver answering one run's project's screenshot commands, each with the paths whose change runs it. */
+export type ProjectScreenshotsResolver = (run: { ctx: BlockContext }) => Promise<Array<{ command: string; paths: string[] }>>;
+
+/** The screenshot commands' resolver, read as {@link projectChecks} reads the checks. A project stored before the field reads as none. */
+export function projectScreenshots(): ProjectScreenshotsResolver {
+  return async (run) => {
+    const found = await runProjectOf(run.ctx);
+    return found.kind === "refused" ? [] : (found.project.screenshots ?? []).map(({ command, paths }) => ({ command, paths: [...paths] }));
   };
 }

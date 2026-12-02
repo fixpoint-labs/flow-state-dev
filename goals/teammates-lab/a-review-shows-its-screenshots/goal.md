@@ -1,0 +1,41 @@
+# teammates-lab › a review shows its screenshots
+
+**Issue:** FIX-3045
+
+**Outcome:** A coding task whose run touched a screen waits for your review with that screen before and after. The review's card shows the first changed screen as two pictures, and Open review shows every screen the project's screenshot command took. A run that touched no screenshot path takes none. A command that fails says why on the review, and the review still waits.
+
+**Input:** `fixtures/input.json`: one coding task, filed on the Cursor worker from Chief of Staff's conversation through the board's `createTask`, and the two colours the page's button shows. The fixture repo has `page/index.html` (its button is red until `SCRIPTED-RUN.md` exists, then green), `page/still.html` (never changes) and `shoot.mjs` (serves `page/` and photographs both pages in Chromium into `FSD_SCREENSHOTS_DIR`). **Held out**: nothing in the lab, the kit or harness-manager names the page, the command or the colours.
+
+**Signal:** the lab booted through `goals/teammates-lab/lab.mts` on a fresh store, every coding worker on the scripted harness, driven over HTTP and graded in a real Chromium on what the page loaded: decoded image pixels and digests, and the blob route's status codes. Three legs, each a fresh lab:
+
+- *pair*: with `TEAMMATES_SCREENSHOTS="node shoot.mjs"` and paths `SCRIPTED-RUN.md,page/**`, the review's card draws one pair whose two images load from the read route and differ.
+- *edit*: in that pair the button is red before and green after.
+- *all*: Open review draws `page` and `still`, each side loaded.
+- *quiet*: with paths `page/**`, the command never runs, and the review shows no pair, no "No screenshots" line and no `screenshots` in its data.
+- *evidence*: with the command `node fail.mjs` (exits 1), the review still waits, and both the card and Open review read "No screenshots: `node fail.mjs` exited 1 at the head".
+
+1 run of 1. No model: the scripted harness writes `SCRIPTED-RUN.md` and commits it.
+
+**Anti-game:** graded on pixels decoded in the page and on blob-route reads, never on the review's data alone, so a reference that doesn't serve the image can't pass. The *quiet* leg reads `shots.log`, which the command appends to on every run.
+
+**Not covered here:** the org-board limit. Only the user who started the run can load its images, since they are kept in that user's files; anyone else on an org board sees the "Couldn't load" box. The lab's own `screenshots` command (`labs/teammates/screenshots.mts`) is not graded here.
+
+**Shared:** the lab's boot is `goals/teammates-lab/lab.mts`; Chromium comes through `goals/lib/playwright.mts`.
+
+**Run:** `pnpm tsx goals/teammates-lab/a-review-shows-its-screenshots/run.mts`. It builds the lab's pages first.
+
+**Controls:** on the same command. Each reddens only its own assertion:
+
+- `GOAL_CONTROL=before-at-head`: the before shot is taken in the run's own checkout. *pair* must FAIL (the screen reads unchanged, so the card draws none).
+- `GOAL_CONTROL=swapped`: the base's shots are kept as the after and the head's as the before. *edit* must FAIL alone.
+- `GOAL_CONTROL=every-run`: the path filter is gone. *quiet* must FAIL alone.
+- `GOAL_CONTROL=off`: no capture, as main was before this change. *pair*, *all* and *evidence* must FAIL.
+
+## Verdict log
+| Date | Commit | Model | Verdict | Notes |
+|------|--------|-------|---------|-------|
+| 2026-12-01 | 8a785536 + this change, pre-commit | scripted harness | PASS (1 of 1) | *ui*: card `page` before [221,0,0] after [0,170,0]; Open review page, still; 6 blob reads; command ran 2×. *quiet*: command ran 0×, 0 pairs. *evidence*: the review waits, and the card reads "No screenshots: `node fail.mjs` exited 1 at the head" |
+| 2026-12-01 | same | same | control `before-at-head`: *pair* FAIL as required | "the card draws [], not one pair whose two images loaded" |
+| 2026-12-01 | same | same | control `swapped`: *edit* FAIL alone, as required | "the button reads [0,170,0] before and [221,0,0] after" |
+| 2026-12-01 | same | same | control `every-run`: *quiet* FAIL alone, as required | the command ran at the head and the base, and the review showed 3 pairs |
+| 2026-12-01 | same | same | control `off`: *pair*, *all*, *evidence* FAIL as required | the card drew nothing and read no blobs; no "No screenshots" line |

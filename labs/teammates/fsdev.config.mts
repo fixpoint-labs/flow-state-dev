@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
-import { checkCommands, defaultStore, openTeammates, runTimeout, setupCommand } from "./host.mts";
+import { checkCommands, defaultStore, openTeammates, runTimeout, screenshotCommand, setupCommand } from "./host.mts";
 
 /** The repository this lab lives in: the working folder when `TEAMMATES_WORKDIR` is unset. */
 const PROJECT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -28,6 +28,7 @@ export default await openTeammates({
   runTimeoutMs: runTimeout(process.env.TEAMMATES_RUN_TIMEOUT_MS),
   setup: setupCommand(process.env.TEAMMATES_SETUP),
   checks: checkCommands(process.env.TEAMMATES_CHECKS),
+  screenshots: screenshotCommand(process.env.TEAMMATES_SCREENSHOTS, process.env.TEAMMATES_SCREENSHOT_PATHS),
   github: readOperatorGitHubToken(),
   agentGitHub: gitHubAccountFrom(process.env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
   ...(process.env.TEAMMATES_TREE === undefined ? {} : { tree: process.env.TEAMMATES_TREE }),

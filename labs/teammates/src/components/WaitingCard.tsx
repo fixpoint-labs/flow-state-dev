@@ -4,7 +4,8 @@
  * decide on, read from the run's review stop by harness-manager's
  * `reviewDetail`, never from the hold's prompt, as a receipt: a headline, the
  * pull request the work is on with its state, the run's summary, What changed
- * folded past five lines, and the checks as one count line. Worth knowing, the
+ * folded past five lines, the first screen the run changed before and after
+ * ("+N more" when more did), and the checks as one count line. Worth knowing, the
  * files and the original request stay in the popup's review. A question
  * takes a reply. A review ends in the review note the popup's foot draws: its
  * words go back as Request changes, and while it is empty and nothing is left
@@ -16,7 +17,7 @@
  * from here, the popup or Inbox clears it everywhere. Answered here, it keeps
  * one line saying what you answered.
  */
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { latestReviewStop, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
@@ -29,6 +30,8 @@ import { historyRead, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { ReportChanged, ReportCheckList, reportCheckLines, ReportLead, type ReportCheckLine } from "@flow-state-dev/ui/components/run-report.tsx";
+import { RunScreenshots } from "@flow-state-dev/ui/components/run-screenshots.tsx";
+import { imageReader } from "../lib/files";
 import { checkCounts, CompactReport, Fold, landHint, ReviewNote, reviewChoices } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
@@ -163,10 +166,13 @@ function NeedsYouReview({
 
 /**
  * A review as a receipt: the pull request the work is on with its state, the run's summary, What changed
- * (compact, folded past five lines) and the checks as one count line that opens to their lines. Worth
- * knowing, the files and the original request are the popup's, behind Open review.
+ * (compact, folded past five lines), the first changed screen before and after, and the checks as one count
+ * line that opens to their lines. Worth knowing, the files, every screen and the original request are the
+ * popup's, behind Open review.
  */
 function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
+  const { connection } = useAppClient();
+  const readImage = useMemo(() => imageReader(connection), [connection]);
   const pr = review.pullRequest ?? review.openPullRequest ?? null;
   const state = review.pullRequest?.state ?? null;
   const report = review.report ?? null;
@@ -182,6 +188,7 @@ function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
         {report === null ? <CompactReport report={null} answer={review.answer} /> : null}
         {report?.lead ? <ReportLead text={report.lead} /> : null}
         {report?.changed ? <ReportChanged text={report.changed} density="compact" /> : null}
+        <RunScreenshots screenshots={review.screenshots} changedOnly limit={1} readImage={readImage} />
         <ChecksCount lines={reportCheckLines(report, review.checks)} />
       </div>
     </>

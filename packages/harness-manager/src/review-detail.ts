@@ -4,7 +4,8 @@
  * With `reviewChanges` on, a run that made commits stops with
  * `suspendForUser({ kind: "review" })`, and the stop's `data` holds its
  * branch, commit count, commit subjects, the judge's verdict, the checks
- * the phase ran (`commandCheck`), and the ways an accept can land the work
+ * the phase ran (`commandCheck`) and the screenshots it took, before and
+ * after, and the ways an accept can land the work
  * (with the last landing that failed). Beside them, what a person decides
  * on: the task's goal, the run's own summary, the task's pull requests (and
  * the one open from the branch, which an accept lands on), this
@@ -54,6 +55,14 @@ export interface ReviewDetail {
    * none ran.
    */
   checks: ReviewCheck[] | null;
+  /**
+   * The screens the run changed, before and after, taken by the project's
+   * screenshot command once the checks passed (`commandCheck`'s
+   * `screenshots`). `null` when none were taken: no command, no changed file
+   * its paths match, or a review recorded before screenshots existed.
+   * Optional so a review built by hand needn't.
+   */
+  screenshots?: ReviewScreenshots | null;
   // FIX-2782.
   /**
    * What was asked: the task's goal. The reader always sets this and the
@@ -164,6 +173,21 @@ export interface ReviewCheck {
   tail: string;
 }
 
+/** One screen, before and after: references (`fsd-blob:…`) to the user's kept images, `null` on the side it is missing from. */
+export interface ReviewScreenshot {
+  name: string;
+  change: "changed" | "unchanged" | "added" | "removed";
+  before: string | null;
+  after: string | null;
+}
+
+/** A run's screenshots: the screens, changed ones first; how many were left out; and why there are none, when there are none. */
+export interface ReviewScreenshots {
+  screens: ReviewScreenshot[];
+  leftOut: number;
+  problem: string | null;
+}
+
 /** A way an accept lands a run's work: push and open a pull request, or merge into the person's checkout. */
 export type ReviewLand = "pull-request" | "merge";
 
@@ -199,6 +223,28 @@ function checksOf(value: unknown): ReviewDetail["checks"] {
   if (!Array.isArray(value)) return null;
   const checks = value.map(checkOf).filter((c): c is ReviewCheck => c !== null);
   return checks.length > 0 ? checks : null;
+}
+
+const isChange = (value: unknown): value is ReviewScreenshot["change"] =>
+  value === "changed" || value === "unchanged" || value === "added" || value === "removed";
+const refOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+/** One screen, or `null` when the entry isn't one (no name, no known change, or no image on either side). */
+function screenshotOf(value: unknown): ReviewScreenshot | null {
+  if (!isRecord(value) || typeof value.name !== "string" || !isChange(value.change)) return null;
+  const before = refOf(value.before);
+  const after = refOf(value.after);
+  return before === null && after === null ? null : { name: value.name, change: value.change, before, after };
+}
+
+/** The screenshots, or `null` when none were taken (absent, or not a capture). */
+function screenshotsOf(value: unknown): ReviewScreenshots | null {
+  if (!isRecord(value) || !Array.isArray(value.screens)) return null;
+  return {
+    screens: value.screens.map(screenshotOf).filter((screen): screen is ReviewScreenshot => screen !== null),
+    leftOut: isCount(value.leftOut) ? value.leftOut : 0,
+    problem: typeof value.problem === "string" ? value.problem : null,
+  };
 }
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -271,6 +317,7 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
       ? data.landAttempts.map(landAttemptOf).filter((attempt): attempt is { land: ReviewLand; message: string } => attempt !== null)
       : [],
     checks: checksOf(data.checks),
+    screenshots: screenshotsOf(data.screenshots),
     goal: typeof data.goal === "string" ? data.goal : null,
     answer: typeof data.answer === "string" ? data.answer : null,
     report: typeof data.answer === "string" ? runReport(data.answer) : null,

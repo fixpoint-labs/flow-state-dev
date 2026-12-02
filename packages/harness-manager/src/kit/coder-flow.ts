@@ -30,6 +30,10 @@
  *   pass in its worktree (or, with `project`, its project's checks); a red one
  *   sends it back, its brief naming the command. A run that changed nothing
  *   (a question) skips them.
+ * - **Screenshots.** With `screenshots`, a run whose checks passed and whose
+ *   changed files match a command's paths is photographed before and after
+ *   by the project's own command (or, with `project`, its project's); the
+ *   pairs go on its review, never decide done.
  * - **Projects.** Off unless `project` is set: then a task needs its session's
  *   project, the run works in its checkout, and its checks are the project's.
  * - **Modes.** How a run is told what to do, when it is done and where it
@@ -57,6 +61,7 @@ import {
   messageReceivedEntry,
   messageReceivedSchema,
   projectChecks,
+  projectScreenshots,
   projectWorkspaceCapability,
   startOwedSteerTurn,
   steerTurnEntry,
@@ -73,6 +78,7 @@ import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { codingBrief } from "../coding-brief";
 import { commandCheck, type CommandCheckCommands } from "../command-check";
+import type { ScreenshotCommand, ScreenshotCommands } from "../screenshots";
 import { goalJudge } from "../goal-judge";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
@@ -110,6 +116,9 @@ const SHUTDOWN_RUN_WAIT_MS = 20 * 60_000;
 /** How long a run's checks may take together when the kit names no bound. */
 const CHECKS_TIMEOUT_MS = 10 * 60_000;
 
+/** How long a run's screenshots (both sides, each preparing its own tree) may take when the kit names no bound. */
+const SCREENSHOTS_TIMEOUT_MS = 10 * 60_000;
+
 /** The coding worker flow's policy: the harness kit's config. */
 export interface CoderFlowOptions {
   /** Where each run works. */
@@ -128,6 +137,17 @@ export interface CoderFlowOptions {
   judge?: boolean;
   /** The commands a run that changed files must pass in its worktree, and how long they may take together. */
   checks?: { readonly commands: readonly string[]; readonly timeoutMs?: number };
+  /**
+   * Photograph the screens a run changed, before and after, once its checks
+   * pass: each command runs at the run's head and in a clean copy of its base,
+   * only when a changed file matches its `paths`, and writes one PNG per
+   * screen into `FSD_SCREENSHOTS_DIR`. The pairs go on the review; they never
+   * decide done. With `project`, the commands are the project's own and
+   * `commands` is ignored. `timeoutMs` bounds the whole capture (default 10
+   * minutes) and is added to every run's done check, so name it only on a
+   * host that takes screenshots. `env` is passed to the commands. Absent: none.
+   */
+  screenshots?: { readonly commands?: readonly ScreenshotCommand[]; readonly timeoutMs?: number; readonly env?: Readonly<Record<string, string>> };
   /** A task works in its session's project: it needs one, runs in its checkout, and runs the project's checks. Default false. A mode's own `project` overrides the last two for its runs. */
   project?: boolean;
   /** How long a run's harness may send nothing before the run is stopped and fails. Default 20 minutes. */
@@ -273,14 +293,32 @@ const DEFAULT_MODE: ModeSpec = {
   doneWhen: { check: (run) => run.stopReport === "finished" },
 };
 
-/** `mode` with the kit's checks: on a run that changed files, they must pass too, and the brief names them. */
-function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project">): ModeSpec {
+/**
+ * `mode` with the kit's checks: on a run that changed files, they must pass too, and the brief names them.
+ * With the kit's `screenshots`, a run whose checks passed is then photographed (`commandCheck`'s `screenshots`).
+ */
+function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
     options.project === true ? projectChecks() : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  if (commands === undefined) return mode;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined =
+    options.screenshots === undefined ? undefined : options.project === true ? projectScreenshots() : options.screenshots.commands?.length ? [...options.screenshots.commands] : undefined;
+  if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
-    !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
-  return commandCheck(mode, { commands: onChange, timeoutMs: options.checks?.timeoutMs ?? CHECKS_TIMEOUT_MS, inBrief: true });
+    commands === undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
+  return commandCheck(mode, {
+    commands: onChange,
+    timeoutMs: options.checks?.timeoutMs ?? CHECKS_TIMEOUT_MS,
+    inBrief: true,
+    ...(shots === undefined
+      ? {}
+      : {
+          screenshots: {
+            commands: shots,
+            timeoutMs: options.screenshots?.timeoutMs ?? SCREENSHOTS_TIMEOUT_MS,
+            ...(options.screenshots?.env === undefined ? {} : { env: { ...options.screenshots.env } }),
+          },
+        }),
+  });
 }
 
 /**
@@ -291,7 +329,7 @@ function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "
  *
  * @throws When `checks.timeoutMs` isn't a positive whole number.
  */
-export function codingMode(options: Pick<CoderFlowOptions, "checks" | "project">): ModeSpec {
+export function codingMode(options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   return withChecks(DEFAULT_MODE, options);
 }
 
@@ -300,7 +338,7 @@ export function codingMode(options: Pick<CoderFlowOptions, "checks" | "project">
  *
  * @throws As `resolveCoderModes` does, and as {@link codingMode} does.
  */
-export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project" | "modes" | "defaultMode">): ResolvedModes {
+export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots" | "modes" | "defaultMode">): ResolvedModes {
   const resolved = resolveCoderModes(options, DEFAULT_MODE, CODER_FLOW);
   return {
     defaultMode: resolved.defaultMode,
@@ -371,12 +409,12 @@ export async function claimedCodingTask(
 
 /**
  * How long a shutdown waits for a coding run still going: its run, the
- * ownership wait, the judge and the checks. A host hands it to
+ * ownership wait, the judge, the checks and the screenshots. A host hands it to
  * `createFlowState` as `dispatchDrainTimeoutMs`, in place of the engine's
  * 30 s default, which would cancel the run.
  */
 export function codingDrainBudgetMs(
-  options: Pick<CoderFlowOptions, "checks" | "project" | "judge" | "runTimeoutMs" | "idleTimeoutMs" | "modes" | "defaultMode">,
+  options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots" | "judge" | "runTimeoutMs" | "idleTimeoutMs" | "modes" | "defaultMode">,
 ): number {
   // The longest done check of any mode: a shutdown can't know which one is running.
   const timeouts = Object.values(codingModes(options).modes).map((mode) => mode.spec.doneWhen.timeoutMs);

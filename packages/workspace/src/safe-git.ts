@@ -161,35 +161,52 @@ export async function scratchDiff(root: string, args: readonly string[], onLine?
 }
 
 /**
- * `git merge-tree --write-tree ours theirs`, run against `cwd`'s objects but
- * none of its config, attributes or hooks, nor the person's or the system's
- * config. A run shares its checkout's `.git` and can name a merge driver or a
- * filter there; the merge would run that program, and its output would be the
- * start a turn's diff is read from. Here git sees an empty repository of its
- * own whose objects are the checkout's, so only git's built-in merge runs: a
- * driver an in-tree `.gitattributes` names has no command, and a conflict
- * fails the merge, as it would anyway. The merged tree is written into the
- * checkout's objects, where the diff reads it.
+ * One git command run against `cwd`'s objects but none of its config,
+ * attributes or hooks, nor the person's or the system's config. A run shares
+ * its checkout's `.git` and can name a merge driver, a filter or a lazy
+ * fetch's transport there; here git sees an empty repository of its own whose
+ * objects are the checkout's, so a driver or filter an in-tree
+ * `.gitattributes` names has no command, and no remote exists to fetch from.
  */
-export async function isolatedMergeTree(cwd: string, ours: string, theirs: string): Promise<string> {
+async function isolatedGit(cwd: string, args: readonly string[], options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string> {
   const common = (await checkoutGit(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
-  const empty = await mkdtemp(join(tmpdir(), "hm-merge-tree-"));
+  // The empty repository reads the checkout's objects, so it must hash them the same way (sha1 or sha256).
+  const format = (await checkoutGit(cwd, ["rev-parse", "--show-object-format"])).trim();
+  const empty = await mkdtemp(join(tmpdir(), "hm-isolated-"));
   const env = {
     ...SAFE_ENV,
     GIT_CONFIG_COUNT: "0",
     GIT_OBJECT_DIRECTORY: join(common, "objects"),
   };
+  const timeoutMs = options.timeoutMs ?? GIT_READ_TIMEOUT_MS;
+  const signal = options.signal === undefined ? {} : { signal: options.signal };
   try {
     // No template, so no hooks either.
-    await run("git", ["init", "--bare", "--quiet", "--template=", empty], { cwd: empty, timeoutMs: GIT_READ_TIMEOUT_MS, env });
-    return (
-      await run("git", [...TRUE_HISTORY.args, ...NO_COMMANDS.args, "merge-tree", "--write-tree", ours, theirs], {
-        cwd: empty,
-        timeoutMs: GIT_READ_TIMEOUT_MS,
-        env: { ...env, GIT_DIR: empty },
-      })
-    ).stdout;
+    await run("git", ["init", "--bare", "--quiet", "--template=", `--object-format=${format}`, empty], { cwd: empty, timeoutMs, env, ...signal });
+    return (await run("git", [...TRUE_HISTORY.args, ...NO_COMMANDS.args, ...args], { cwd: empty, timeoutMs, env: { ...env, GIT_DIR: empty }, ...signal }))
+      .stdout;
   } finally {
     await rm(empty, { recursive: true, force: true });
   }
+}
+
+/**
+ * `git merge-tree --write-tree ours theirs` in {@link isolatedGit}: the merge
+ * would run a merge driver or filter the checkout names, and its output would
+ * be the start a turn's diff is read from. Only git's built-in merge runs; a
+ * conflict fails the merge, as it would anyway. The merged tree is written
+ * into the checkout's objects, where the diff reads it.
+ */
+export async function isolatedMergeTree(cwd: string, ours: string, theirs: string): Promise<string> {
+  return isolatedGit(cwd, ["merge-tree", "--write-tree", ours, theirs]);
+}
+
+/**
+ * `git archive --format=tar` of `commit`, from `cwd`'s objects, into the file
+ * `out`, in {@link isolatedGit}: an archive in the checkout would run a smudge
+ * filter its config names, or a partial clone's lazy fetch for a missing
+ * object. `commit` is never read as an option.
+ */
+export async function isolatedArchive(cwd: string, commit: string, out: string, options: { timeoutMs: number; signal?: AbortSignal }): Promise<void> {
+  await isolatedGit(cwd, ["archive", "--format=tar", "-o", out, "--end-of-options", commit], options);
 }

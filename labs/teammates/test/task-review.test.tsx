@@ -55,6 +55,29 @@ const review = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
 });
 
 describe("the review's body", () => {
+  it("shows every screen the run changed, before and after, changed ones first, under Screenshots", () => {
+    const screenshots = {
+      screens: [
+        { name: "sidebar", change: "changed" as const, before: "fsd-blob:b_sidebar01", after: "fsd-blob:b_sidebar02" },
+        { name: "conversation", change: "unchanged" as const, before: "fsd-blob:b_convers01", after: "fsd-blob:b_convers01" },
+      ],
+      leftOut: 0,
+      problem: null,
+    };
+    const { container } = render(<ReviewBody review={review({ screenshots })} />);
+    const section = screen.getByText("Screenshots").closest("section") ?? container;
+    expect([...section.querySelectorAll("[data-screenshot-pair]")].map((pair) => pair.getAttribute("data-screenshot-pair"))).toEqual(["sidebar", "conversation"]);
+    expect(screen.getByRole("img", { name: "sidebar, after" }).getAttribute("src")).toBe("/api/flows/blobs/b_sidebar02");
+  });
+
+  it("says why a run has no screenshots, and says nothing for a run that took none", () => {
+    render(<ReviewBody review={review({ screenshots: { screens: [], leftOut: 0, problem: "the capture ran out of time" } })} />);
+    expect(screen.getByText("No screenshots: the capture ran out of time")).toBeTruthy();
+    cleanup();
+    render(<ReviewBody review={review()} />);
+    expect(screen.queryByText("Screenshots")).toBeNull();
+  });
+
   it("leads with a verdict that names the gap: done, but not everything was checked", () => {
     render(<ReviewBody review={review()} />);
     const verdict = screen.getByRole("region", { name: "Verdict" });

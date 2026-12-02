@@ -1,6 +1,7 @@
 /**
  * How the page reaches the server outside the client, and a stored file's
- * bytes read that way: the thumbnail of a file a line carries. Read with the
+ * bytes read that way: the thumbnail of a file a line carries, and a run's
+ * screenshots on its review. Read with the
  * page's own fetch rather than a plain `<img src>`, which can't carry the
  * bearer token `fsdev dev` may serve the page with.
  */
@@ -23,4 +24,10 @@ export function fileReader({ basePath = "", fetcher = (input, init) => fetch(inp
     if (!response.ok) throw new Error(`${file.filename ?? "The file"} couldn't be read (${response.status}).`);
     return await response.blob();
   };
+}
+
+/** A kept image's bytes by its reference (`fsd-blob:…`), read as {@link fileReader} reads a file: what the registry's `RunScreenshots` takes as `readImage`. */
+export function imageReader(connection: AppConnection) {
+  const read = fileReader(connection);
+  return (ref: string): Promise<Blob> => read({ type: "file", mediaType: "image/png", data: ref });
 }
