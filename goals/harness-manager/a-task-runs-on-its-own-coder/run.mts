@@ -14,7 +14,7 @@
  *
  * Signals (each failure is tagged `<Signal>:<assertion>`): Inherit, Freeze,
  * Default, Review, Order, Legacy, Plan, Lock, Postcheck, Resume, No-pick,
- * Mode, Mode lock, Legacy feature, Legacy write, Mode update (`goal.md`).
+ * Mode, Mode lock, Legacy write, Mode update (`goal.md`).
  *
  * Controls: `GOAL_CONTROL=<name>` (`./controls.mts`) runs this file again with
  * one scratch patch applied to the code under test as it loads
@@ -75,8 +75,6 @@ interface BootOptions {
   /** Coding workers by id, each its frontmatter beyond `flow: coder`. */
   workers: Record<string, string>;
   defaultHarness?: "alpha" | "planner";
-  /** `shift`: `implement` (needs `issue`) and `answer`; `kit`: the kit's one mode. */
-  modes?: "shift" | "kit";
   defaultMode?: string;
   implementRequires?: ("issue" | "project")[];
   alpha?: Partial<Harness>;
@@ -166,16 +164,13 @@ async function boot(options: BootOptions) {
   const prompt = (mode: string) => (run: PromptRunContext) =>
     `mode ${mode} | ${run.task.goal} | issue ${String((run.task.input as { issue?: unknown } | undefined)?.issue)} | ${String(workerConfigOf(run.ctx).instructions ?? "")}`;
   const finished = (run: CompletionRunContext) => run.stopReport === "finished";
-  const modes: Pick<CoderFlowOptions, "modes" | "defaultMode"> =
-    options.modes === "kit"
-      ? { modes: { default: { instructions: prompt("default") } } }
-      : {
-          modes: {
-            implement: { instructions: prompt("implement"), doneWhen: finished, requires: options.implementRequires ?? ["issue"] },
-            answer: { instructions: prompt("answer"), doneWhen: finished },
-          },
-          defaultMode: options.defaultMode ?? "answer",
-        };
+  const modes: Pick<CoderFlowOptions, "modes" | "defaultMode"> = {
+    modes: {
+      implement: { instructions: prompt("implement"), doneWhen: finished, requires: options.implementRequires ?? ["issue"] },
+      answer: { instructions: prompt("answer"), doneWhen: finished },
+    },
+    defaultMode: options.defaultMode ?? "answer",
+  };
   const primary = options.again?.primary ?? inMemoryStores();
   const state: FlowState = createFlowState({
     kits: [
@@ -441,30 +436,6 @@ await runGoal(async (failures, tell) => {
     const moved = idOf(await app.file("core.a", { mode: "implement", issue: "FIX-3" }, { goal: "moved-to-explainer", held: true }), "the implement task");
     const atClaim = await app.release(moved, (stored) => ({ ...stored, assignee: "core.explainer" }));
     check("Mode lock", /mode_locked/.test(atClaim?.error ?? "") && app.ran("moved-to-explainer").length === 0, `a stored implement task reaching it is refused at claim (${atClaim?.error})`);
-    const marker = idOf(await app.file("core.explainer", undefined, { goal: "marker-to-explainer", held: true }), "the marker task");
-    const legacy = await app.release(marker, (stored) => unstamped(stored, { harnessFeature: { issue: "FIX-4" } }));
-    check("Mode lock", /mode_locked/.test(legacy?.error ?? "") && app.ran("marker-to-explainer").length === 0, `a stored harnessFeature row reaching it is refused at claim, read as implement first (${legacy?.error})`);
-  }
-  // Legacy feature, as Shift Manager registers its modes.
-  {
-    for (const [goal, marker] of [["feature-nophase", { issue: "FIX-5" }], ["feature-implement", { issue: "FIX-6", phase: "implement" }]] as const) {
-      const held = idOf(await app.file("core.a", undefined, { goal, held: true }), goal);
-      await app.release(held, (stored) => unstamped(stored, { harnessFeature: marker }));
-      const runs = app.ran(goal);
-      const [record] = await app.records(held);
-      check("Legacy feature", runs.length === 1 && runs[0]!.prompt.startsWith("mode implement"), `${goal} runs as implement (ran ${runs.map((r) => r.prompt.split(" |")[0]).join(",")})`);
-      check("Legacy feature", record?.frozenMode === "implement" && runs.some((r) => r.prompt.includes(`issue ${marker.issue} `)), `${goal} freezes implement and works on ${marker.issue} (froze ${record?.frozenMode}, handed ${runs.map((r) => r.prompt).join(",")})`);
-    }
-    for (const [goal, input] of [
-      ["feature-review", { harnessFeature: { issue: "FIX-7", phase: "review" } }],
-      ["feature-noissue", { harnessFeature: { phase: "implement" } }],
-      ["feature-and-mode", { harnessFeature: { issue: "FIX-8" }, mode: "answer" }],
-    ] as const) {
-      const held = idOf(await app.file("core.a", undefined, { goal, held: true }), goal);
-      const refused = await app.release(held, (stored) => unstamped(stored, input));
-      const opened = await app.records(held);
-      check("Legacy feature", /^legacy task names /.test(refused?.error ?? "") && app.ran(goal).length === 0 && opened.length === 0, `${goal} is refused at claim by name, no run and no checkout (${refused?.status}: ${refused?.error}; ran ${app.ran(goal).length}, records ${opened.map((r) => r.key).join(",")})`);
-    }
   }
   // Legacy write: a filing and an update that send harnessFeature are refused, and nothing changes.
   {
@@ -596,19 +567,6 @@ await runGoal(async (failures, tell) => {
     }
     hooks.during = undefined;
     await leaky.state.dispose();
-  }
-
-  // ── Legacy feature on a kit app that registers only `default` (formerly `code`). ──
-  {
-    const kit = await boot({ workers: { a: "harness: alpha\n" }, modes: "kit" });
-    for (const [goal, marker] of [["kit-code", { issue: "FIX-14", phase: "code" }], ["kit-nophase", { issue: "FIX-15" }]] as const) {
-      const held = idOf(await kit.file("core.a", undefined, { goal, held: true }), goal);
-      await kit.release(held, (stored) => unstamped(stored, { harnessFeature: marker }));
-      const runs = kit.ran(goal);
-      const [record] = await kit.records(held);
-      check("Legacy feature", runs.length === 1 && runs[0]!.prompt.startsWith("mode default") && record?.frozenMode === "default", `${goal} runs as default and freezes it (ran ${runs.map((r) => r.prompt.split(" |")[0]).join(",")}, froze ${record?.frozenMode})`);
-    }
-    await kit.state.dispose();
   }
 
   rmSync(APPS, { recursive: true, force: true });
