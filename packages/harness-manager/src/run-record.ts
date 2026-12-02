@@ -756,8 +756,8 @@ export async function openRunRecord(
     landedPullRequests?: string[];
     /** The run settings this attempt froze: only on the attempt that finds them unset. */
     frozen?: FrozenRunSettings;
-    /** The chain the attempt's task is of ({@link runChainOf}); `undefined` for one that carries none. */
-    chain?: RunChain;
+    /** The root of the chain the attempt's task is of ({@link chainRootOf}). */
+    chainRoot: string;
   },
 ): Promise<RunRecordWrite> {
   return writeRunRecord(
@@ -775,7 +775,7 @@ export async function openRunRecord(
             frozenMode: opened.frozen.mode,
             frozenModelRefusal: opened.frozen.modelRefused ?? null,
           }),
-      chainRoot: opened.chain?.root ?? null,
+      chainRoot: opened.chainRoot,
       workspacePath: opened.workspacePath,
       branch: opened.branch,
       childSessionId: opened.childSessionId,
@@ -788,14 +788,9 @@ export async function openRunRecord(
   );
 }
 
-/** The follow-up chain a task is of: its root's id. */
-export interface RunChain {
-  readonly root: string;
-}
-
-/** The chain `task` is of, as it was filed: a follow-up's root, or a root's own id. */
-export function runChainOf(task: { readonly id: string; readonly followUpOf?: string }): RunChain {
-  return { root: task.followUpOf ?? task.id };
+/** The root of the follow-up chain `task` is of, as it was filed: a follow-up's `followUpOf` (its root, by contract), or a root's own id. */
+export function chainRootOf(task: { readonly id: string; readonly followUpOf?: string }): string {
+  return task.followUpOf ?? task.id;
 }
 
 // FIX-2878 D1.
@@ -822,8 +817,8 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  * id (a task deleted and filed again under it), froze none for this one. A
  * record naming no incarnation is taken only by a task that names none either.
  *
- * `task.chain` takes a record another task wrote when the record names the
- * same chain ({@link RunChain}): a follow-up continues its chain's run, so the
+ * `task.chainRoot` takes a record another task wrote when the record names the
+ * same root ({@link chainRootOf}): a follow-up continues its chain's run, so the
  * settings that run froze are the follow-up's. The chain is the one each task
  * was filed with, so a chain task deleted never changes which records a
  * follow-up takes. A record carrying no chain (stored before chains were
@@ -834,13 +829,13 @@ export function frozenRunSettingsOf(
   task?: {
     readonly taskId: string;
     readonly incarnationId?: string | null;
-    readonly chain?: RunChain;
+    readonly chainRoot?: string;
   },
 ): FrozenRunSettings | undefined {
   if (record == null || typeof record.frozenHarness !== "string" || typeof record.frozenMode !== "string") return undefined;
   if (task !== undefined) {
     if (record.taskId != null && record.taskId !== task.taskId) {
-      if (task.chain === undefined || record.chainRoot !== task.chain.root) return undefined;
+      if (task.chainRoot === undefined || record.chainRoot !== task.chainRoot) return undefined;
     } else if (task.incarnationId != null && record.incarnationId !== task.incarnationId) {
       return undefined;
     }
