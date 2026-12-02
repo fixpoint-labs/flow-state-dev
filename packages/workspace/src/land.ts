@@ -920,8 +920,8 @@ export async function mergeInCheckout(
 /**
  * Config keys that name a program git would run while it checks, merges or
  * resets a checkout: the fsmonitor hook, content filters, merge drivers and
- * signing programs (and a filter's `required`, read only under `blankTrusted`).
- * Lowercase, as `git config --get-regexp` prints keys.
+ * signing programs, and each filter's `required` switch. Lowercase, as
+ * `git config --get-regexp` prints keys.
  */
 const PROGRAM_KEYS = /^(core\.fsmonitor|core\.sshcommand|core\.askpass|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|filter\..+\.(clean|smudge|process|required)|merge\..+\.driver)$/;
 
@@ -951,14 +951,15 @@ export async function requireGit(git: Git, cwd: string, refuse: (needed: string,
  * be. Each key that names a program and is set in the checkout's own config is
  * put back to its last trusted value, or else switched off: an empty filter
  * leaves content as it is, an empty merge driver can't run and so stops on the
- * conflict, an empty signing program fails the merge. The fsmonitor is off
+ * conflict, an empty signing program fails the merge, an empty `required` is
+ * false. The fsmonitor is off
  * always, as it is for every read the host makes. Appended after any
  * `GIT_CONFIG_COUNT` entries `inherited` already holds, so the host's own stay.
  *
- * @param options.blankTrusted Switch every key off whatever scope set it, a
- *   filter's `required` included (empty is false): for a commit of a run's
- *   content, whose `.gitattributes` picks the filter, so even the host's own
- *   (Git LFS among them) would run on it, as the host.
+ * @param options.blankTrusted Switch every key off whatever scope set it: for
+ *   a commit of a run's content, whose `.gitattributes` picks the filter, so
+ *   even the host's own (Git LFS among them) would run on it, as the host. Only
+ *   for a git call that signs, merges and fetches nothing.
  */
 export async function programsOff(git: Git, cwd: string, inherited: Record<string, string | undefined>, options: { blankTrusted?: boolean } = {}): Promise<Record<string, string>> {
   // `-z --show-scope`: `<scope>\0<key>\n<value>\0` per entry.
@@ -971,7 +972,6 @@ export async function programsOff(git: Git, cwd: string, inherited: Record<strin
     const newline = entry.indexOf("\n");
     const key = newline < 0 ? entry : entry.slice(0, newline);
     const value = newline < 0 ? "true" : entry.slice(newline + 1);
-    if (key.endsWith(".required") && !options.blankTrusted) continue;
     if (!options.blankTrusted && (scope === "global" || scope === "system" || scope === "command")) trusted.set(key, value);
     else untrusted.add(key);
   }

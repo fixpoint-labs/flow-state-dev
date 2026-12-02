@@ -13,11 +13,10 @@
  * `--no-verify`) and `land.ts`'s `programsOff` overrides (no clean or smudge
  * filter, fsmonitor, merge driver or signing program from the checkout's own
  * config), with `blankTrusted` so every filter is off whatever scope
- * configured it, after
- * `requireGit`. It is pinned to the git directory recorded when the place was
- * provisioned (`--git-dir`), and refused when the worktree's `.git` file no
- * longer points there: a run can rewrite that file to aim the
- * host's commit at another repository. Submodules are never looked inside
+ * configured it, after `requireGit`. It is pinned to the git directory
+ * recorded when the place was provisioned (`--git-dir`), and refused when the
+ * worktree's `.git` file no longer points there: a run can rewrite that file
+ * to aim the host's commit at another repository. Submodules are never looked inside
  * (their `.git` file is in the place too), so a run's changes in one are not
  * committed.
  */
