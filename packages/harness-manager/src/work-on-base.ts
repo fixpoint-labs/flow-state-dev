@@ -32,3 +32,17 @@ export async function workOnBase(
   const commit = tip === undefined ? null : await headInBase(cwd, tip);
   return commit === null ? null : { base: baseNameOf(baseRef), commit };
 }
+
+/**
+ * The run's work on its base, counted only when it wasn't there when the review
+ * was asked (`atAsk`): the run held the credentials that push and merge, so a
+ * landing from before may be its own. `null` with no checkout to read.
+ */
+export async function workLandedSince(
+  host: Pick<WorkspaceHost, "baseTip">,
+  cwd: string | null,
+  baseRef: string | null,
+  atAsk: { readonly inBase: boolean },
+): Promise<{ readonly base: string; readonly commit: string } | null> {
+  return atAsk.inBase || cwd === null ? null : workOnBase(host, cwd, baseRef);
+}

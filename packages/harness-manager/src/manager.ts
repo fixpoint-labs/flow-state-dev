@@ -146,7 +146,7 @@ import {
   type PlaceStatus,
   type RunRecordWrite,
 } from "./run-record";
-import { baseNameOf, workOnBase } from "./work-on-base";
+import { baseNameOf, workLandedSince, workOnBase } from "./work-on-base";
 import {
   failedHeldRecord,
   heldPromptSection,
@@ -4668,12 +4668,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         }
         // FIX-3062: an accept of work that reached its base since the review was asked lands nothing more:
         // the review settles on the base, whatever way to land the card offered.
-        if (answer.verdict === "accepted" && !landedAtAsk.inBase && state.workspacePath != null) {
-          const cwd = state.workspacePath;
-          const readBase = () => workOnBase(host, cwd, state.baseBranch ?? state.baseRef);
+        if (answer.verdict === "accepted") {
+          const readBase = () => workLandedSince(host, state.workspacePath ?? null, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
           const onBase = ctx.runOnce === undefined ? await readBase() : await ctx.runOnce(`review:accept-base:${state.steerSteps ?? 0}:${round}`, readBase);
           if (onBase !== null) {
-            ctx.emit.status(`The run's commits are already on ${onBase.base}, so the review is closed: the work landed there.`, { transient: false });
+            ctx.emit.status(`The run's commits are already on ${onBase.base}, so the accept lands nothing more: the work landed there.`, { transient: false });
             await reviewed(askedPerson ? "accepted" : null, { kind: "in-base", ...onBase });
             return input;
           }
@@ -4829,7 +4828,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               });
         if (holds !== false) return { merged: pr };
       }
-      const onBase = live === null || landedAtAsk.inBase ? null : await workOnBase(host, live, state.baseBranch ?? state.baseRef);
+      const onBase = await workLandedSince(host, live, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
       if (onBase !== null) return { inBase: { kind: "in-base" as const, ...onBase } };
       // Named pull requests read closed without merging, read with or without the checkout.
       const closed = prs.filter((pr) => reads.find((read) => read.key === pr.key)?.state === "closed");

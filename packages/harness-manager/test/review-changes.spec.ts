@@ -1373,7 +1373,9 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
 
   // FIX-3022; FIX-3062. The run's commit reached main by a push while the review waited, and the card still offered
   // Merge locally: the accept finds it on the base and lands nothing more, whichever way it chose.
-  it("settles an accept as landed on its base, merging nothing, when the run's commits reached the base while it waited", async () => {
+  it.each([{ land: "merge" as const }, { land: "pull-request" as const }, {}])(
+    "settles an accept (%o) as landed on its base, landing nothing, when the run's commits reached the base while it waited",
+    async (way) => {
     const h = host({ script: ["commits"], upstream: true });
     try {
       await h.start();
@@ -1382,17 +1384,21 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
       // Someone pushes the run's commit to the remote's main, outside the review.
       git(h.seen[0]!.cwd, "push", "-q", h.remote, `${commit}:refs/heads/main`);
-      expect((await h.answer({ verdict: "accepted", land: "merge" })).status).toBe(202);
+      const before = ghCalls().length;
+      expect((await h.answer({ verdict: "accepted", ...way })).status).toBe(202);
       const done = await h.until((t) => t.status === "completed", "the review to settle on the landed work", 20_000);
       expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
-      expect(await h.statuses()).toContain("The run's commits are already on main, so the review is closed: the work landed there.");
-      // Nothing was merged into the user's checkout, and no run started.
+      expect(await h.statuses()).toContain("The run's commits are already on main, so the accept lands nothing more: the work landed there.");
+      // Nothing was merged into the user's checkout, no pull request was opened, and no run started.
       expect(isAncestor(h.sourceRepo, commit, "refs/heads/main")).toBe(false);
+      expect(ghCalls().slice(before).filter((call) => call.startsWith("pr create"))).toEqual([]);
       expect(h.seen).toHaveLength(1);
     } finally {
       await h.dispose();
     }
-  }, 60_000);
+    },
+    60_000,
+  );
 
   // A run holds the credentials that push and merge: work it put on the base itself, before the card, is never
   // taken as landed. The accept is the plain accept it always was.
