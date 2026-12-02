@@ -97,7 +97,7 @@ export function childProjects(dir, depth = CONTAINER_SCAN_DEPTH) {
  * first. Both lists are reported, because "your lockfile changed" is different news when the
  * lockfile is two directories above the app the developer was working in.
  */
-export function collectManagerSignals(writeRoot, workspaceRoot) {
+function collectManagerSignals(writeRoot, workspaceRoot) {
   const chain = [];
   for (const dir of ancestorsFrom(writeRoot)) {
     chain.push(dir);

@@ -53,7 +53,7 @@ const MODE_OPTIONS: ModeOption[] = [
   },
 ];
 
-export function getModeOption(value: Mode): ModeOption {
+function getModeOption(value: Mode): ModeOption {
   return MODE_OPTIONS.find((o) => o.value === value) ?? MODE_OPTIONS[0];
 }
 

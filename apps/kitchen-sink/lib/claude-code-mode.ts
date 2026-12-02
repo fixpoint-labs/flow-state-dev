@@ -103,7 +103,7 @@ export function claudeCodeRepoLine(trust: HarnessTrust = harnessTrust()): RepoLi
 }
 
 /** Whether this server runs the scripted Claude Code instead of the SDK. */
-export function claudeCodeIsScripted(env: Record<string, string | undefined> = process.env): boolean {
+function claudeCodeIsScripted(env: Record<string, string | undefined> = process.env): boolean {
   return env.KITCHEN_SINK_TEST_MODE === "1" && env.KITCHEN_SINK_REAL_HARNESS !== "1";
 }
 
@@ -132,7 +132,7 @@ export interface ClaudeCodeSeams {
  * Code's own preset. A plain string there would turn off its planning tool,
  * and the plan panel would never fill.
  */
-export function claudeCodeBlock(feeds: HarnessFeeds, seams: ClaudeCodeSeams = {}): HarnessBlock {
+function claudeCodeBlock(feeds: HarnessFeeds, seams: ClaudeCodeSeams = {}): HarnessBlock {
   const resolveClaudeAgent = seams.resolveClaudeAgent ?? (claudeCodeIsScripted() ? scriptedClaudeCode() : undefined);
   const trust = harnessTrust();
   return claudeCodeAgent({
@@ -239,7 +239,7 @@ export interface ClaudeCodeHostChecks {
 }
 
 /** The host's own answers. */
-export const HOST_CHECKS: ClaudeCodeHostChecks = {
+const HOST_CHECKS: ClaudeCodeHostChecks = {
   isRoot: () => process.getuid?.() === 0 || process.geteuid?.() === 0,
   readiness: (env) => checkClaudeCodeReadiness({ env }),
   makeRoot: (repository) => {

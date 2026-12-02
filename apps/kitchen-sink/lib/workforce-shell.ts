@@ -90,7 +90,7 @@ export function workerAskFor(flow: string): WorkerAsk | undefined {
  * upgrade still holds that session, and it must never be the conversation the
  * page opens by default (BP-030).
  */
-export const LEGACY_WORKER_HIRES_TAG = "worker-hires";
+const LEGACY_WORKER_HIRES_TAG = "worker-hires";
 
 /**
  * The conversation the page opens on: the most recent of the assistant's

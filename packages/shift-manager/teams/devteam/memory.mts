@@ -7,7 +7,7 @@ import { defineCapability } from "@flow-state-dev/core";
 import { system } from "@flow-state-dev/memory";
 
 /** The recall tool's catalog key, the name a `tools:` line lists. */
-export const RECALL_TOOL = "memory/recall";
+const RECALL_TOOL = "memory/recall";
 
 /** What the turn's context says when capture is on. */
 export const CAPTURE_ON =

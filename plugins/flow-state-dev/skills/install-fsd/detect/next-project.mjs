@@ -205,7 +205,7 @@ export function classifySlot(slot, selectedExtension) {
 }
 
 /** The major version a `next` dependency range asks for, or `null` when it is not a readable range. */
-export function nextMajorFrom(range) {
+function nextMajorFrom(range) {
   if (typeof range !== "string") return null;
   // One major per `||` disjunct — not every `\d+\.` in the string, which would read the
   // minor in `^15.4.0` as a second major and refuse every ordinary Next 15 range.
