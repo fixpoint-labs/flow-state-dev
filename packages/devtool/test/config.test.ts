@@ -166,6 +166,29 @@ describe("config — localStorage helpers", () => {
       expect(readBearerToken()).toBe("from-the-page");
     });
 
+    // Behind one proxy every app shares the origin, and its switcher moves this tab between them.
+    it("keeps a credential for the app whose link brought it: another app on the origin never reads it", () => {
+      const mount = (href: string) => {
+        document.head.querySelector("base")?.remove();
+        const element = document.createElement("base");
+        element.setAttribute("href", href);
+        document.head.prepend(element);
+      };
+      try {
+        mount("/teammates/");
+        history.replaceState(null, "", "/teammates/#fsd-token=teammates-credential");
+        expect(readBearerToken()).toBe("teammates-credential");
+        mount("/shift-manager/");
+        history.replaceState(null, "", "/shift-manager/");
+        expect(readBearerToken()).toBeUndefined();
+        mount("/teammates/");
+        history.replaceState(null, "", "/teammates/");
+        expect(readBearerToken()).toBe("teammates-credential");
+      } finally {
+        document.head.querySelector("base")?.remove();
+      }
+    });
+
     it("hands the credential to the DevTool by the link's fragment, never its query", () => {
       expect(traceHref("http://127.0.0.1:5555/", "s1")).toBe("http://127.0.0.1:5555/?session=s1");
       history.replaceState(null, "", "/#fsd-token=minted");

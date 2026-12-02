@@ -69,9 +69,18 @@ export function readUserId(): string {
 const TAB_CREDENTIAL_KEY = "fsd.devtool.operatorCredential";
 
 /**
+ * The tab's key for the app this page is: one per {@link readBasePath}, so
+ * behind a proxy that serves several apps on one origin (and moves a tab
+ * between them), one app's credential is never sent to another's server.
+ */
+function tabCredentialKey(): string {
+  return `${TAB_CREDENTIAL_KEY}:${readBasePath()}`;
+}
+
+/**
  * The operator credential this tab holds: from the address's `#fsd-token=…`
  * when the page was opened from the link `fsdev dev` printed, else the copy
- * the tab kept from that link. Reading the link keeps a copy for the tab and
+ * the tab kept from that link for this app (`tabCredentialKey`). Reading the link keeps a copy for the tab and
  * takes the credential out of the address bar. `undefined` with neither.
  */
 function readLinkedCredential(): string | undefined {
@@ -80,7 +89,7 @@ function readLinkedCredential(): string | undefined {
   const linked = fragment.get(OPERATOR_CREDENTIAL_FRAGMENT)?.trim();
   if (linked) {
     try {
-      window.sessionStorage.setItem(TAB_CREDENTIAL_KEY, linked);
+      window.sessionStorage.setItem(tabCredentialKey(), linked);
     } catch {
       // A tab that can't keep it still uses it for this load.
     }
@@ -90,7 +99,7 @@ function readLinkedCredential(): string | undefined {
     return linked;
   }
   try {
-    return window.sessionStorage.getItem(TAB_CREDENTIAL_KEY)?.trim() || undefined;
+    return window.sessionStorage.getItem(tabCredentialKey())?.trim() || undefined;
   } catch {
     return undefined;
   }
