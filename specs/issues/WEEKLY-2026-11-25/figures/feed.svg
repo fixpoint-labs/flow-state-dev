@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 220" role="img" aria-label="Two task popups. Today the result is on top and the same round's message is still in the steps when the text does not match. After, that message is gone from the steps.">
+  <style>
+    text { font-family: ui-sans-serif, system-ui, sans-serif; fill: #1c1917; }
+    .h { font-size: 13px; font-weight: 650; }
+    .s { font-size: 11px; fill: #57534e; }
+    .box { fill: #fafaf9; stroke: #d6d3d1; }
+    .gone { fill: #f5f5f4; stroke: #e7e5e4; }
+  </style>
+  <text class="h" x="16" y="22">Today</text>
+  <text class="h" x="380" y="22">After</text>
+  <rect class="box" x="16" y="36" width="300" height="36" rx="6"/>
+  <text class="s" x="28" y="58">Result on top · the stored answer</text>
+  <rect class="box" x="16" y="84" width="300" height="36" rx="6"/>
+  <text class="s" x="28" y="106">Steps still include the report message</text>
+  <text class="s" x="28" y="148">Kept because the first and last 80</text>
+  <text class="s" x="28" y="164">characters do not match the answer</text>
+  <rect class="box" x="380" y="36" width="300" height="36" rx="6"/>
+  <text class="s" x="392" y="58">Result on top · the stored answer</text>
+  <rect class="gone" x="380" y="84" width="300" height="36" rx="6"/>
+  <text class="s" x="392" y="106">That message is not in the steps</text>
+  <text class="s" x="392" y="148">Left out because it is the round's</text>
+  <text class="s" x="392" y="164">last message, not because the text matches</text>
+</svg>
