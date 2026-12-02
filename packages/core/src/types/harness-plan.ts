@@ -365,9 +365,7 @@ export async function replacePlanList(
  * {@link planKeySegment} for why that escaping must not be lossy.
  */
 export function harnessRunNamespace(ctx: BlockContext): string {
-  const identity = (
-    ctx as { _blockIdentity?: { blockPath?: string; attempt?: number } }
-  )._blockIdentity;
+  const identity = ctx._blockIdentity;
   const path = identity?.blockPath;
   // A context without a block identity (a direct `execute`, a mock) has exactly
   // one invocation by construction, so a constant is the honest discriminator.
@@ -388,7 +386,7 @@ export function harnessRunNamespace(ctx: BlockContext): string {
   // this had two. Two attempts of one retried run would otherwise share a
   // namespace: paths overwritten, and gap ordinals (which restart at 1 per
   // recorder) clobbering the earlier attempt's outright.
-  const attempt = identity?.attempt ?? (ctx as { attempt?: number }).attempt ?? 0;
+  const attempt = identity?.attempt ?? ctx.attempt ?? 0;
   return `${planKeySegment(ctx.request.identity.id)}/${step}#${attempt}`;
 }
 

@@ -3,7 +3,6 @@ import type {
   BlockConfig,
   BlockContext,
   BlockDefinition,
-  BlockOutputHint,
   ConnectorFn,
   InferBlockResources,
   InferFlowConfigFromSchema,
@@ -327,7 +326,7 @@ export function router<
       // `executeBlock` forwards it onto the scoped child ctx and its
       // `added`-phase trace stamps the right source.
       const routerInputHint =
-        (ctx as { _blockInputHint?: import("../items/types").BlockValueInternal<unknown> })._blockInputHint
+        ctx._blockInputHint
         ?? ({ kind: "inline" as const, value: input });
 
       const selectedPath = extendBlockPath(routerPath, blockPathBranch(selected.name));
@@ -358,7 +357,7 @@ export function router<
         findBlockTraceIdByInstance(ctx, traceLookupInstanceId)
         ?? replayLog?.recordedBlockTraceId(`${requestId}:${selectedPath}`);
       if (traceId !== undefined) {
-        (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = {
+        ctx._blockOutputHint = {
           kind: "ref",
           sourceItemId: traceId
         };
