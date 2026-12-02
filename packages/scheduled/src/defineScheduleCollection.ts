@@ -224,22 +224,14 @@ export async function reassertSchedules(options: ReassertSchedulesOptions): Prom
 }
 
 /**
- * A collection pattern's literal prefix: everything before its first `*` or
- * `[param]`. The index row's key (written here) and the resolver's storage key
- * (rebuilt from it) both derive from this, so they always agree.
- */
-export function collectionPrefix(pattern: string): string {
-  const idx = pattern.search(/[*[]/);
-  return idx === -1 ? pattern : pattern.slice(0, idx);
-}
-
-/**
- * Strip the collection's literal prefix ({@link collectionPrefix}) from a
+ * Strip the collection's literal prefix (everything before `*`) from a
  * full storage key, yielding the collection-relative key the
  * `ScheduleIndex` row carries.
  */
 function stripPrefix(storageKey: string, pattern: string): string {
-  const prefix = collectionPrefix(pattern);
+  const star = pattern.indexOf("*");
+  if (star <= 0) return storageKey;
+  const prefix = pattern.slice(0, star);
   return storageKey.startsWith(prefix) ? storageKey.slice(prefix.length) : storageKey;
 }
 
