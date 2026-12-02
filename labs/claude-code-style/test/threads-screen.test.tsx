@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { App } from "../src/components/App";
-import { shortBranch } from "../src/components/flow-state/review-hold";
+import { shortBranch } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { layOutFeeds } from "./feed-layout";
 import { closeApps, openTestApp, vendorScripts, type TestApp } from "./app-host";
 

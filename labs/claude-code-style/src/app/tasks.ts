@@ -10,7 +10,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import { useRequestStream, useView } from "@flow-state-dev/react";
 import type { BoardActions } from "@flow-state-dev/orchestration/inbox";
 import { codingBoardViewRef, latestReviewStop, recordedWorkViewRef, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
-import { toolInFlight, type PlanRowNow, type ToolCallNow } from "../components/flow-state/working-status";
+import { toolInFlight, type PlanRowNow, type ToolCallNow } from "@flow-state-dev/ui/components/working-status.ts";
 import { useAppContext } from "./provider";
 import { THREAD_ITEMS, useFeed } from "./feed";
 

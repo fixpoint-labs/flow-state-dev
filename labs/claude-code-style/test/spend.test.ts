@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { CodingBoardTask } from "../src/app";
 import { codingBoardTask } from "./coding-board-task";
-import { spendLine } from "../src/components/flow-state/spend";
+import { spendLine } from "@flow-state-dev/ui/components/spend.tsx";
 import { harnessLabelOf } from "../src/components/ThreadStatus";
 
 const task = (spend?: CodingBoardTask["spend"]): CodingBoardTask => codingBoardTask({ title: "t", goal: "g", ...(spend ? { spend } : {}) });

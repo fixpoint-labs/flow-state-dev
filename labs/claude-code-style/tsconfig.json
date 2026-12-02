@@ -8,6 +8,8 @@
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
     "types": ["node", "vite/client"],
+    // The registry components imported from `@flow-state-dev/ui` import `@/…`
+    // (components.json's aliases), resolved to this lab's own.
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src/**/*", "test/**/*", "cli/**/*.ts", "vite.config.ts", "vitest.config.ts", "vitest.layout.config.ts", "fsdev.config.mts", "host.mts", "workforce/**/*.mts"],

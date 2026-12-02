@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { usePullRequestLinks, useTaskWork, type CodingBoardTask } from "../app";
 import { cn } from "../lib/utils";
-import { Spend } from "./flow-state/spend";
-import { LandFailure } from "./flow-state/review-hold";
+import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
+import { LandFailure } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { AcceptButtons, LandedLink, useReviewAccept } from "./ReviewAccept";
 import { HarnessTag, PullRequestOpen, statusColumn, statusLine, ThreadIcon, waitsOnPullRequest } from "./ThreadStatus";
 

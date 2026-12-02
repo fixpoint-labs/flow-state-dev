@@ -13,7 +13,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CodingBoardTask } from "../src/app";
 import { ask, codingBoardTask } from "./coding-board-task";
-import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
+import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { TasksPane } from "../src/components/TasksPane";
 import { ThreadView } from "../src/components/ThreadView";
 import { RUN, stubServer } from "./stub-server";
