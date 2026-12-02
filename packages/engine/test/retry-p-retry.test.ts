@@ -5,7 +5,7 @@
  * propagation, and `onRetry` cause-unwrapping / scheduled-only semantics.
  */
 import { describe, expect, it } from "vitest";
-import { SuspensionError } from "@flow-state-dev/core";
+import { SuspensionError, SuspensionRejectedError, SuspensionTimeoutError } from "@flow-state-dev/core";
 import { NetworkError, ValidationError } from "../src/errors/flow-error";
 import { retryWithPolicy } from "../src/execution/retry";
 import { isRetryableUnderPolicy } from "@flow-state-dev/core/helpers";
@@ -47,6 +47,27 @@ describe("retryWithPolicy (p-retry backed)", () => {
         { maxAttempts: 5, baseDelayMs: 0, maxDelayMs: 0 }
       )
     ).rejects.toBe(suspension);
+    expect(attempts).toBe(1);
+  });
+
+  // A reject, an expired gate or a timeout is a person's answer, not a fault:
+  // retrying the block would ask them again, so each ends on the first attempt.
+  it.each([
+    ["a rejection", () => new SuspensionRejectedError("susp_r", "operator", { note: "no" })],
+    ["a cancel", () => new SuspensionRejectedError("susp_c", undefined, undefined, { cancelled: true })],
+    ["a timeout", () => new SuspensionTimeoutError("susp_t")]
+  ])("never retries %s, and preserves it raw", async (_label, make) => {
+    let attempts = 0;
+    const error = make();
+    await expect(
+      retryWithPolicy(
+        async () => {
+          attempts += 1;
+          throw error;
+        },
+        { maxAttempts: 5, baseDelayMs: 0, maxDelayMs: 0, retryableErrors: [error.constructor as new (...args: never[]) => Error] }
+      )
+    ).rejects.toBe(error);
     expect(attempts).toBe(1);
   });
 
