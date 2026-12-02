@@ -39,15 +39,11 @@ type CtxWithCacheStore = BlockContext & {
 };
 
 /**
- * Well-known slots on `ctx.request.state` used to share the cache
- * store + source-task resolver across the nested execution scopes a
- * Task Board run creates. Wiring code in `patterns/task-board` writes
- * to these slots once per run; this module reads them on every
- * cacheable call. A per-ctx source-task or observation hook, when set,
- * takes precedence over the bag.
- */
-/**
- * Hidden bag attached to `ctx.request` by Task Board wiring. The
+ * Hidden bag attached to `ctx.request` by Task Board wiring: it shares the
+ * cache store and source-task resolver across the nested execution scopes a
+ * board run creates. The board writes it once per run; this module reads it
+ * on every cacheable call. A per-ctx source-task hook, when set, takes
+ * precedence over the bag. The
  * request handle is shared by reference across every nested
  * execution scope, so reading the same bag from a deeply nested
  * worker ctx returns whatever the outer board's install handler
