@@ -67,17 +67,9 @@ interface CoordinatorLine {
  * @param user The name the user's own posts are drawn under.
  */
 function coordinatorLines(items: Session["items"], user: string): CoordinatorLine[] {
-  return items.flatMap((item) => {
-    const message = item as {
-      type: string;
-      id?: string;
-      role?: string;
-      agentName?: string;
-      transient?: boolean;
-      content?: Array<{ text?: string }>;
-    };
-    if (message.type !== "message" || message.transient === true || typeof message.id !== "string") return [];
-    const body = (message.content ?? []).map((part) => part.text ?? "").join("");
+  return items.flatMap((message) => {
+    if (message.type !== "message" || message.transient === true) return [];
+    const body = message.content.map((part) => ("text" in part ? part.text : "")).join("");
     const fromUser = message.agentName === undefined && message.role === "user";
     const label = message.agentName ?? (fromUser ? user : "coordinator");
     return [{ id: message.id, label, body, fromUser }];

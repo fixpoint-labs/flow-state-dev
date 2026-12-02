@@ -27,7 +27,6 @@ import { setSelectedModelHandler, setThinkingEnabledHandler } from "./settings";
 import { taskQueueDemo } from "./task-queue-demo";
 import { approvalGate } from "./approval-gate";
 import { clarifyingQuestion, collectForm, chooseOption } from "./human-input";
-import { mem } from "./run/cognition";
 import { bashCap } from "./shared/capabilities/features";
 import { sessionStateSchema, userStateSchema } from "./shared/schemas";
 import { modeStatusView, preferencesView } from "./views";
@@ -113,12 +112,6 @@ const chatAgentFlow = defineFlow({
 
   // What the page watches: the session's controls and the user's preferences.
   views: { modeStatus: modeStatusView, preferences: preferencesView },
-
-  // FIX-435: resources live in a single flat flow.resources map; their
-  // intrinsic scope routes them to the right storage layer.
-  resources: {
-    ...(mem.userResources ?? {}),
-  },
 
   // Tear down the bash sandbox at request end. Required when the bash
   // provider is MOAT (otherwise containers accumulate across requests);

@@ -102,7 +102,6 @@ const collectFormStep = handler({
   },
 });
 
-export const collectFormInputSchema = collectFormInput;
 export const collectForm = sequencer({
   name: "collect-form-seq",
   inputSchema: collectFormInput,
@@ -131,7 +130,6 @@ const chooseOptionStep = handler({
   },
 });
 
-export const chooseOptionInputSchema = chooseOptionInput;
 export const chooseOption = sequencer({
   name: "choose-option-seq",
   inputSchema: chooseOptionInput,

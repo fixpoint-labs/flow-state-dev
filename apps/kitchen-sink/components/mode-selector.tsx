@@ -13,8 +13,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MessageCircleQuestion, Hammer, Mic, Swords, ChevronDownIcon } from "lucide-react";
+import type { z } from "zod";
+import type { modeSchema } from "@/flows/chat-agent/shared/schemas";
 
-export type Mode = "ask" | "build" | "interview" | "debate";
+/** The assistant modes, as the flow's schema parses them. */
+export type Mode = z.infer<typeof modeSchema>;
 
 interface ModeOption {
   value: Mode;
