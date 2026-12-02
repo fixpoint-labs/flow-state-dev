@@ -172,7 +172,6 @@ import {
 import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
 import { conversationDelivery } from "./delivery";
-import { owedReports, sendLegacyReports } from "./report-owed";
 import { filedProjectOf, filingProjectStampOf, isStamped, pieceOwnerOf } from "./held-task";
 import { PLAN_LEDGER_ID, STEP_ATTEMPTS, definePlanning, planLedgerAt, planLedgerResources, type PlanRequestState } from "./plan";
 import { verifiedWorkerOf } from "../workers/verified-worker";
@@ -924,9 +923,7 @@ function hasPastDue(rows: readonly Task[], now: number): boolean {
     if ((row.resumeOwed === true || row.cancelOwed === true) && row.updatedAt + NOTICE_DUE_MS <= now) return true;
     // A held question past a deadline the host set (FIX-2133): the pass closes it.
     const held = nextHoldDue(row);
-    if (held !== undefined && held <= now) return true;
-    // A report owed by a row stored before FIX-2078: due at once (BP-030).
-    return owedReports(row).length > 0;
+    return held !== undefined && held <= now;
   });
 }
 
@@ -1983,8 +1980,6 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       resend
     });
     const rows = ref.list();
-    // Reports stored before FIX-2078 (BP-030), once each.
-    await sendLegacyReports(ctx, ref, rows, { boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id }, "conversation-board-report");
     let next = debts.nextDue;
     const later = (at: number) => {
       next = next === undefined ? at : Math.min(next, at);

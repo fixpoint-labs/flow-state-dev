@@ -9,37 +9,18 @@
  * A notice nobody can take (its conversation is gone) sends the report where
  * that refusal is handled. A routed task's report goes the same way.
  *
- * **Upgrade.** A row stored by an older version may carry a report-owed
- * marker (`reportOwed:<attempt>`) whose notice is already acknowledged. The
- * filer's pass sends each such marker once as the task occurrence, and drops
- * it once the intake took it ({@link sendLegacyReports}). Nothing writes one now.
+ * An older version kept an owed report as a `reportOwed:<attempt>` marker in
+ * the row's metadata. Nothing writes or reads one now; a caller's metadata
+ * still can't carry one ({@link withoutReportMarkers}).
  */
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
+import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY, INTAKE_SESSION_ID } from "../error-reporter/keys";
 
 // FIX-2078.
 /** The marker an owed report was kept under by an older version, in the row's metadata. */
 const REPORT_OWED_PREFIX = "reportOwed:";
-
-/** The metadata key a stored owed report for `attempt` is kept under. The intake clears it once it holds the report. */
-export function reportOwedKey(attempt: number): string {
-  return `${REPORT_OWED_PREFIX}${attempt}`;
-}
-
-interface ReportMarker {
-  readonly attempt: number;
-  readonly error: string;
-}
-
-// FIX-2078.
-/** The reports a row stored by an older version still owes, by marker key. */
-export function owedReports(row: Task): Array<{ key: string; marker: ReportMarker }> {
-  return Object.entries(row.metadata ?? {})
-    .filter(([key, value]) => key.startsWith(REPORT_OWED_PREFIX) && value !== null && typeof value === "object")
-    .map(([key, value]) => ({ key, marker: value as ReportMarker }));
-}
 
 /** `metadata` without any owed-report marker: a caller can't forge or clear one. */
 export function withoutReportMarkers(metadata: Record<string, unknown>): Record<string, unknown> {
@@ -94,31 +75,4 @@ export async function sendTaskReport(
   } catch {
     return "not-taken";
   }
-}
-
-// FIX-2078.
-/**
- * Send each report a row stored by an older version still owes, once, and drop its
- * marker once the intake took it (or no reporter ever will). Any other outcome
- * leaves the marker for the next pass.
- *
- * @returns How many the reporter took.
- */
-export async function sendLegacyReports(
-  ctx: BlockContext,
-  ref: TaskCollectionRef,
-  rows: readonly Task[],
-  board: { readonly boardId: string; readonly session: string },
-  from: string
-): Promise<number> {
-  let taken = 0;
-  for (const row of rows) {
-    for (const { key, marker } of owedReports(row)) {
-      const outcome = await sendTaskReport(ctx, row, marker, board, from);
-      if (outcome === "not-taken") continue;
-      if (outcome === "taken") taken += 1;
-      await ref.patchMetadata(row.id, { [key]: null });
-    }
-  }
-  return taken;
 }

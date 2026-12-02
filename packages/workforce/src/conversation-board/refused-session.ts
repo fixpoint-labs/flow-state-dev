@@ -45,7 +45,7 @@ import {
 import { DISPATCH_ENTRY } from "./board-entries";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "./ledger";
 import { planLedgerAt } from "./plan";
-import { owedReports, sendLegacyReports, sendTaskReport } from "./report-owed";
+import { sendTaskReport } from "./report-owed";
 import { noteSeen } from "./task-settled";
 
 /** What the refused turn pays beyond its boards: the messages the session owes. When the next falls due, or `undefined` when none is owed. */
@@ -128,10 +128,6 @@ async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: Pay
     const filerOf = taskFiler;
     await settleOwedNotices(ctx, ledger, session, detail, filerOf);
     owe((await payBoardDebts(ctx, ledger, { filerOf, resend: false, leases: false })).nextDue);
-    // Reports stored before FIX-2078 (BP-030), once each; one the intake
-    // didn't take goes again.
-    await sendLegacyReports(ctx, ledger, ledger.list(), { boardId: CONVERSATION_LEDGER_ID, session }, "conversation-board-refused-session");
-    if (ledger.list().some((task) => owedReports(task).length > 0)) owe(Date.now() + NOTICE_DUE_MS);
   }
   const plan = await planLedgerAt(ctx);
   if (plan !== undefined) {
