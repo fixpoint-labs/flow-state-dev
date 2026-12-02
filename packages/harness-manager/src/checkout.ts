@@ -41,13 +41,4 @@ export {
   type RunPrincipal,
 } from "./workspace";
 
-// The one way this package's callers start a child process, and the git
-// budgets, are `@flow-state-dev/workspace`'s: harness-manager runs no git of
-// its own. Re-exported so existing imports keep working.
-export {
-  run,
-  CHECKOUT_CLEANUP_TIMEOUT_MS,
-  GIT_TIMEOUT_MS,
-  type RunOptions,
-} from "@flow-state-dev/workspace";
 export { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";

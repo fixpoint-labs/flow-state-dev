@@ -57,9 +57,7 @@ import { join } from "node:path";
 import {
   type ModeSpec,
 } from "@flow-state-dev/harness-manager";
-import {
-  GIT_TIMEOUT_MS,
-} from "@flow-state-dev/harness-manager/checkout";
+import { GIT_TIMEOUT_MS } from "@flow-state-dev/workspace";
 import {
   harnessGoalFlow,
   positiveIntFromEnv,

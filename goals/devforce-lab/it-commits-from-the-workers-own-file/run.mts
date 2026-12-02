@@ -47,7 +47,7 @@ import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/c
 import { inMemoryStores } from "@flow-state-dev/engine";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { z } from "zod";
-import { GIT_TIMEOUT_MS } from "@flow-state-dev/harness-manager/checkout";
+import { GIT_TIMEOUT_MS } from "@flow-state-dev/workspace";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { CODER_BRANCH_PREFIX, LAB_TREE, openLab } from "../../../packages/shift-manager/teams/devteam/host.mts";

@@ -47,7 +47,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { ASK_MARKER_IGNORE_RULE } from "@flow-state-dev/harness-manager";
-import { GIT_TIMEOUT_MS } from "@flow-state-dev/harness-manager/checkout";
+import { GIT_TIMEOUT_MS } from "@flow-state-dev/workspace";
 
 /** The branch a fresh checkout is cut from, and what `isDone` compares against. */
 export const BASE_REF = "main";
