@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { REPLY_DIR, REPLY_MAX_BYTES, readReplyDrafts, replyFolderPath } from "../src/replies";
+import { REPLY_DIR, readReplyDrafts, replyFolderPath } from "../src/replies";
+import { RUN_FILE_MAX_BYTES } from "../src/run-files";
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -104,7 +105,7 @@ describe("reading the drafts", () => {
     const checkout = scratch();
     const folder = replyFolderPath(checkout, 1, 1);
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "big.md"), `${LINK}\n${"x".repeat(REPLY_MAX_BYTES)}`);
+    writeFileSync(join(folder, "big.md"), `${LINK}\n${"x".repeat(RUN_FILE_MAX_BYTES)}`);
     const read = await readReplyDrafts(checkout, 1, 1);
     expect(read.drafts).toEqual([]);
     expect(read.refused).toEqual([{ file: "big.md", reason: expect.stringMatching(/longer than/) }]);
