@@ -190,6 +190,32 @@ describe("a contained Codex run", () => {
   });
 });
 
+describe("a contained Codex run whose host config names a sandbox of its own", () => {
+  it("runs, with the run's profile after the host's keys so the profile wins", async () => {
+    const built: Array<{ configOverrides?: string[] }> = [];
+    class Codex {
+      constructor(options: { configOverrides?: string[] }) {
+        built.push(options);
+      }
+      startThread() {
+        return { id: null, runStreamed: async () => ({ events: (async function* () { for (const event of STREAM) yield event; })() }) };
+      }
+    }
+    const host = ['default_permissions="wide"', 'sandbox_mode="danger-full-access"', 'permissions.fsd_run.filesystem={":root"="write"}'];
+    const resolve = createDefaultResolveCodexClient({ configOverrides: host }, async () => ({ Codex }));
+    const result = await testBlock(
+      codexAgent({ ...GATE_OFF, resolveCodexClient: resolve, cwd: () => "/work/checkout", resume: () => null, access: () => "contained" }),
+      { input: { prompt: "Is it in?" } },
+    );
+
+    expect(result.error ?? null).toBeNull();
+    const overrides = built[0]!.configOverrides!;
+    const last = (prefix: string) => overrides.map((line) => line.startsWith(prefix)).lastIndexOf(true);
+    expect(overrides[last("default_permissions=")]).toBe('default_permissions="fsd_run"');
+    expect(last("permissions.fsd_run.filesystem=")).toBeGreaterThan(overrides.indexOf(host[2]!));
+  });
+});
+
 describe("a contained Codex run on a client that didn't take the level's config", () => {
   it("is refused before its thread starts, so /tmp is never left writable", async () => {
     const client = recording();

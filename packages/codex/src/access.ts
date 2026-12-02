@@ -13,6 +13,9 @@
  *   added, and reaches GitHub only (github.com, its subdomains, and the
  *   `GH_HOST` its environment names), through Codex's network proxy. A host
  *   that turned network off (`networkAccessEnabled: false`) gets none.
+ *   The profile's overrides go after the host's client config
+ *   (`createDefaultResolveCodexClient`), so a host's `sandbox_mode`,
+ *   `default_permissions` or `permissions` can't widen it.
  *
  *   What it can still write in the repository's git dir: the shared object
  *   store's loose objects (`objects/xx/`), so it can swap the content of one

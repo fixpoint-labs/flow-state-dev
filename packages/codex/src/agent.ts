@@ -408,6 +408,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
 
       // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
       const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
+      // The level's config goes after the host's (createDefaultResolveCodexClient), and a client not built that way is refused below.
       const access = codexAccessOptions(level, threadOptions, { workingDirectory, writableDirectories: runDirectories, env: clientOptions?.env });
       // A run fed no level keeps the host's own per-run config and directories; a level replaces both.
       const runOverrides =
