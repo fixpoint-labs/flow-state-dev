@@ -65,7 +65,6 @@ import { createMemoryContextFormatter } from './formatter'
 import { createRecallTool } from './tools/recall-tool'
 import type { createConnectTool } from './tools/connect-tool'
 import { buildMemoryCapability } from './memory-capability'
-import type { BuiltInStrategyName } from './tools/strategies/index'
 import type { RetrievalStrategy } from './tools/types'
 
 // ---------------------------------------------------------------------------
@@ -345,10 +344,10 @@ export { DEFAULT_HYGIENE_CONFIG } from './janitor'
 /** Configuration for the agent-invocable recall tool. */
 export interface MemoryToolConfig {
   /**
-   * Retrieval strategy. Either a built-in name or a custom `RetrievalStrategy`
-   * object. Default: `'llm-filter'`.
+   * Retrieval strategy: a custom `RetrievalStrategy` object. Default: the
+   * built-in `createLlmFilterStrategy({ model })`.
    */
-  strategy?: BuiltInStrategyName | RetrievalStrategy
+  strategy?: RetrievalStrategy
   /**
    * Model id for the strategy's LLM filter call (when applicable).
    * Defaults to `MemorySystemConfig.model`.
@@ -404,7 +403,7 @@ export interface MemorySystemConfig {
   source?: (input: unknown, ctx: any) => string
   /** Max chars of assistant response to include in captureFromItems. Default: 500. */
   maxAssistantChars?: number
-  /** Recall-tool config. Omit to use defaults (`llm-filter` strategy). */
+  /** Recall-tool config. Omit to use defaults (the `createLlmFilterStrategy` strategy). */
   tool?: MemoryToolConfig
   // FIX-411.
   /**
