@@ -82,7 +82,7 @@ import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, readRunRecord, RUNS, runChainOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { frozenRunSettingsOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
@@ -336,7 +336,7 @@ export type FrozenForTask = { readonly id: string; readonly followUpOf?: string;
  * Keyed as the manager keys the run: a follow-up by its chain's root. A record the task wrote
  * itself wins, under any mode. Only when there is none does a follow-up, which continues its
  * chain's run, take what an earlier task of its chain froze, and then only under its own mode
- * (`ownMode`): a record whose chain is the one the task was filed with ({@link runChainOf}).
+ * (`ownMode`): a record whose chain is the one the task was filed with ({@link chainRootOf}).
  */
 async function frozenRunSettingsFor(
   ctx: CollectionHoldingContext,
@@ -347,13 +347,14 @@ async function frozenRunSettingsFor(
 ): Promise<FrozenRunSettings | undefined> {
   const epic = runBoardSegment(board.collectionId, board.session);
   const { lookup } = board;
+  // The record's segment and the chain it is taken by name one root: `followUpOf` is the root by contract.
   const root = followUpRootId(task, lookup);
-  const chain = runChainOf(task);
+  const chainRoot = chainRootOf(task);
   const read = async ({ spec }: ResolvedModes["modes"][string], chained: boolean) => {
     // A chain's record is told by the chain it names, below.
     const record = await readRunRecord(ctx, runTopic(epic, taskIssueSegment(root), spec.name));
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chain } : {}) });
+    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chainRoot } : {}) });
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);
