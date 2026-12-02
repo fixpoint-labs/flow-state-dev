@@ -106,8 +106,6 @@ export async function readReplyDrafts(workspacePath: string, attempt: number, ru
   return { drafts, refused };
 }
 
-/** Why a draft the helper refused was not read; a `Record`, so a new refusal fails to compile until it has a reason. */
-
 /**
  * The host's poster for a run's reply drafts (workforce's
  * `operatorGitHub(…).reviewReplies`): it checks each draft and posts it, or
