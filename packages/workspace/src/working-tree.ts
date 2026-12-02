@@ -264,15 +264,15 @@ export async function readListedFile(full: string, stat: BigIntStats, max: numbe
   const handle = await openFile(full, stat);
   if (handle === null) return null;
   try {
-    // One byte past the cap tells a file that grew from one that's exactly at it.
-    const into = Buffer.alloc(max + 1);
+    // Sized to the listing, never to `max`: one byte past it tells a file that grew since.
+    const into = Buffer.alloc(Number(stat.size) + 1);
     let read = 0;
     while (read < into.length) {
       const { bytesRead } = await handle.read(into, read, into.length - read, null);
       if (bytesRead === 0) break;
       read += bytesRead;
     }
-    if (read > max || BigInt(read) !== stat.size) return null;
+    if (BigInt(read) !== stat.size) return null;
     return into.subarray(0, read);
   } finally {
     await handle.close();
