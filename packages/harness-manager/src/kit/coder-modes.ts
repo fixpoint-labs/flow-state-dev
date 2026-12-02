@@ -16,7 +16,7 @@ import type { ModeDone, ModeSpec } from "../manager";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { trustedCodingInput } from "./coding-task-input";
 import { quotedList as listed } from "./quoted-list";
-import { assertSafeSegment, sameSegment } from "../workspace";
+import { assertSafeSegment } from "../workspace";
 
 /** The kit's own mode's name: what a task runs when the app registers no modes. */
 export const KIT_MODE = "default";
@@ -77,8 +77,7 @@ export interface ResolvedModes {
  * @throws When a mode's name can't key a run, a mode other than `default` lacks
  *   `instructions` or `doneWhen`, a mode's `workspace` isn't a workspace host,
  *   `requires` names a field a task doesn't
- *   carry, a mode is named as another mode's `formerName`, or `defaultMode`
- *   names a mode that isn't registered.
+ *   carry, or `defaultMode` names a mode that isn't registered.
  */
 export function resolveCoderModes(
   options: { modes?: Readonly<Record<string, Partial<CoderMode>>>; defaultMode?: string },
@@ -113,19 +112,11 @@ export function resolveCoderModes(
       throw new Error(`${who}: mode "${name}" requires ${listed(unknown)}, which a task doesn't carry; a mode can require ${listed(TASK_INPUT_FIELDS)}.`);
     }
     modes[name] = {
-      // The kit's mode keeps its former name, so a run stored under it is still found.
       spec: { ...(base ?? {}), name, instructions, doneWhen },
       ...(mode.workspace === undefined ? {} : { workspace: mode.workspace }),
       requires,
       ...(mode.project === undefined ? {} : { project: mode.project }),
     };
-  }
-  // A run stored or frozen under a mode's former name would be either mode's.
-  for (const [name, { spec }] of Object.entries(modes)) {
-    const clash = names.find((other) => other !== name && spec.formerName !== undefined && sameSegment(other, spec.formerName));
-    if (clash !== undefined) {
-      throw new Error(`${who}: mode "${clash}" is the former name of mode "${name}", whose runs were stored under it; name it something else.`);
-    }
   }
   const defaultMode = options.defaultMode ?? KIT_MODE;
   if (!Object.hasOwn(modes, defaultMode)) {
@@ -140,10 +131,8 @@ export function resolveCoderModes(
 // FIX-2878.
 /**
  * The mode a task runs: the one its checked input names, which the filing
- * check wrote (the app's default when the filer named none) or the claim read
- * from a stored row (`storedCodingInput`). A route hands it the input the
- * claim checked, never the filer's raw `input`: a `harnessFeature` marker
- * there is no mode, and a task carrying only that runs the default mode.
+ * check wrote (the app's default when the filer named none). A route hands it
+ * the input the claim checked, never the filer's raw `input`.
  */
 export function modeOfTask(input: unknown, resolved: ResolvedModes): string {
   const mode = (input as { mode?: unknown } | undefined)?.mode;
@@ -151,26 +140,24 @@ export function modeOfTask(input: unknown, resolved: ResolvedModes): string {
 }
 
 /**
- * The mode a task's run is keyed by, with its former name, for a reader that
+ * The mode a task's run is keyed by, for a reader that
  * finds the run from the stored task (a line typed in its session): the
  * stored input read as the claim reads it, `stamped` saying whether the
  * filing check wrote it. `undefined` for a row no run is keyed by: one the
  * claim refuses, or one in a mode the app no longer has.
  *
- * @throws Any error the legacy read throws that isn't its refusal.
+ * @throws Any error the read throws that isn't its refusal.
  */
-export function runModeOfTask(input: unknown, resolved: ResolvedModes, stamped: boolean): { readonly name: string; readonly formerName?: string } | undefined {
+export function runModeOfTask(input: unknown, resolved: ResolvedModes, stamped: boolean): { readonly name: string } | undefined {
   const raw = input !== null && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
   let read: Record<string, unknown>;
   try {
-    read = trustedCodingInput(raw, stamped, resolved);
+    read = trustedCodingInput(raw, stamped);
   } catch (error) {
-    // Only the legacy read's own refusal means no run is keyed by the row; anything else is a fault, and surfaces.
+    // Only the read's own refusal means no run is keyed by the task; anything else is a fault, and surfaces.
     if (error instanceof TaskWriteRefusedError) return undefined;
     throw error;
   }
   const name = modeOfTask(read, resolved);
-  if (!Object.hasOwn(resolved.modes, name)) return undefined;
-  const { formerName } = resolved.modes[name]!.spec;
-  return formerName === undefined ? { name } : { name, formerName };
+  return Object.hasOwn(resolved.modes, name) ? { name } : undefined;
 }

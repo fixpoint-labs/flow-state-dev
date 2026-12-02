@@ -14,12 +14,13 @@ import { basename, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { runTopic } from "../src";
-// The legacy key a manager given no `trackerIssueOf` reads (BP-030): internal, no longer published.
-import { HARNESS_FEATURE_KEY } from "../src/manager";
 import { runBoardSegment, taskIssueSegment } from "../src/workspace";
 import { CONVERSATIONS, FIXED_BOARD, PHASE, claimHost, cleanUpHosts, messageOf } from "./claim-host";
 
 afterAll(cleanUpHosts);
+
+/** The host's read of a task's issue: its input's `issue`, as the harness kit's coding flow reads it. */
+const trackerIssueOf = (input: unknown) => (input as { issue?: string } | undefined)?.issue;
 
 describe("a manager reading its board from the claim", () => {
   it("runs each conversation's row on its own board, and settles only that row", async () => {
@@ -64,14 +65,14 @@ describe("a manager reading its board from the claim", () => {
   // FIX-2657: the branch was built from three full digests and the board's, so
   // a task filed from a conversation pushed a 262-byte ref and GitHub refused it.
   it("names a conversation's run after its task: a short branch, and a folder of the same name", async () => {
-    const lab = claimHost({ mode: "claim" });
+    const lab = claimHost({ mode: "claim", manager: { trackerIssueOf } });
     await lab.seed({
       ledgerId: CONVERSATIONS,
       partition: "conv-a",
       id: "task_62b5f71c45ac40a8b049",
       title: "Cap Failed at five, and let failed tasks be cleared",
       goal: "the change",
-      input: { [HARNESS_FEATURE_KEY]: { issue: "FIX-2657", phase: PHASE } },
+      input: { issue: "FIX-2657" },
     });
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_62b5f71c45ac40a8b049", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
@@ -144,13 +145,13 @@ describe("a manager reading its board from the claim", () => {
   // ever run, and the commit rule that comes with naming an issue and a phase
   // would be unreachable off the fixed board.
   it("runs a feature row under the id its board minted, keyed by that task id in the row's phase", async () => {
-    const lab = claimHost({ mode: "claim" });
+    const lab = claimHost({ mode: "claim", manager: { trackerIssueOf } });
     await lab.seed({
       ledgerId: CONVERSATIONS,
       partition: "conv-a",
       id: "task_minted",
       goal: "the feature",
-      input: { [HARNESS_FEATURE_KEY]: { issue: "FIX-1", phase: PHASE } },
+      input: { issue: "FIX-1" },
     });
     const { result } = await lab.runAttempt(CONVERSATIONS, "task_minted", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
@@ -163,8 +164,8 @@ describe("a manager reading its board from the claim", () => {
   }, 60_000);
 
   // A model filing from a conversation writes its own field names. `issue` here
-  // means "the problem", not a feature: feature work is named only under
-  // `HARNESS_FEATURE_KEY`, so this row runs as the manager's phase like any ask.
+  // means "the problem", not a feature: feature work is named only by the
+  // host's `trackerIssueOf`, so this row runs as the manager's phase like any ask.
   it("runs a row whose own fields happen to include `issue` as an ask, not as half a feature", async () => {
     const lab = claimHost({ mode: "claim" });
     const input = { file: "README.md", location: "line 1", issue: "Typo in first line", requestedChange: "Fix the typo" };
@@ -193,9 +194,9 @@ describe("a manager reading its board from the claim", () => {
 
   // What the derived-id check guards on a fixed board, held here by the task id.
   it("keeps two feature rows naming one issue in one conversation apart: checkout, branch and run record", async () => {
-    const lab = claimHost({ mode: "claim" });
+    const lab = claimHost({ mode: "claim", manager: { trackerIssueOf } });
     for (const id of ["task_first", "task_second"]) {
-      await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id, goal: "the feature", input: { [HARNESS_FEATURE_KEY]: { issue: "FIX-1", phase: PHASE } } });
+      await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id, goal: "the feature", input: { issue: "FIX-1" } });
       const { result } = await lab.runAttempt(CONVERSATIONS, id, "conv-a");
       expect(result.error, messageOf(result.error)).toBeUndefined();
     }
@@ -205,15 +206,6 @@ describe("a manager reading its board from the claim", () => {
     expect(a!.workspacePath).toBe(lab.seen[0]!.cwd);
     expect(b!.workspacePath).toBe(lab.seen[1]!.cwd);
     expect(a!.branch).not.toBe(b!.branch);
-  }, 60_000);
-
-  it("still refuses a feature row in another phase than the manager's", async () => {
-    const lab = claimHost({ mode: "claim" });
-    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "task_review", goal: "the review", input: { [HARNESS_FEATURE_KEY]: { issue: "FIX-1", phase: "review" } } });
-    const { result } = await lab.runAttempt(CONVERSATIONS, "task_review", "conv-a");
-    expect(lab.seen).toHaveLength(0);
-    const row = await lab.row(CONVERSATIONS, "task_review", "conv-a");
-    expect(`${row.feedback} ${messageOf(result.error)}`).toContain(`is a "review" task on a manager configured for "${PHASE}"`);
   }, 60_000);
 });
 

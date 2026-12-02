@@ -239,13 +239,13 @@ export interface ModeRunContext {
    */
   epic: string;
   issue: string;
-  /** The segment the run is keyed by: its mode's name, or the older one it was found under ({@link ModeSpec.formerName}). */
+  /** The segment the run is keyed by: its mode's name. */
   mode: string;
   /**
    * The tracker issue the task names (`ENG-142`), or `null` when it names
    * none. On a fixed board it is {@link issue}. On a board read from the
-   * claim, `issue` is the row's own id and this is the issue its
-   * `harnessFeature` key names, so a prompt can say what the work is for.
+   * claim, `issue` is the row's own id and this is the issue the host's
+   * `trackerIssueOf` reads off it, so a prompt can say what the work is for.
    */
   trackerIssue: string | null;
   /** Which attempt this is, as the board counted it. */
@@ -481,15 +481,6 @@ export interface ModeDone {
 export interface ModeSpec {
   /** The mode's name: the last segment of its runs' keys (`<epic>/<issue>/<name>`), their branches and checkouts. */
   name: string;
-  // BP-030.
-  /**
-   * The segment this mode's runs were stored under before it took {@link name},
-   * when that differs. A run whose key under {@link name} is absent is looked
-   * up under this one, and a run found there finishes there: its branch,
-   * checkout, retries and session keep that segment. Nothing is copied or
-   * moved. Absent: there is no older key to read.
-   */
-  formerName?: string;
   /** The run's prompt, rebuilt on every wake from current state, never computed when the row was filed. */
   instructions(run: PromptRunContext): string | Promise<string>;
   /** When the run counts as done. */
@@ -719,14 +710,13 @@ export interface ManagerOptions {
    * default: the brief is the phase's prompt alone.
    */
   issueSpec?: IssueSpecOption;
-  // FIX-2878; BP-030.
+  // FIX-2878.
   /**
    * On a board read from the claim: the tracker issue a task's `input` names
    * (`ENG-142`), or `undefined` for a task that names none. A task naming one
    * works on that issue's branch, in this manager's mode. A host whose tasks
    * declare their input reads its own field: the harness kit's coding flow
-   * reads its task input's `issue`. Absent: the `harnessFeature` key, read
-   * for a row stored before task input was declared.
+   * reads its task input's `issue`. Absent: no task names one.
    */
   trackerIssueOf?: (input: unknown) => string | undefined;
   // FIX-2389.
@@ -890,48 +880,6 @@ export const harnessTaskInputSchema = z.object({
   /** Which phase of it. */
   phase: z.string(),
 });
-
-/**
- * What a task names under {@link HARNESS_FEATURE_KEY} on a board read from the
- * claim: the issue, and optionally the phase. A key naming only the issue runs
- * as the manager's own phase, so a lead filing "implement ENG-142" names the
- * issue and nothing it would have to know about the manager.
- */
-export const harnessFeatureSchema = z.object({
-  /** The tracker issue the task is for (`ENG-142`). */
-  issue: z.string(),
-  /** Which phase of it. Absent: the manager's own. */
-  phase: z.string().optional(),
-});
-
-// FIX-2282; FIX-2878; BP-030.
-/**
- * The key a task's `input` named feature work under on a board read from the
- * claim, before task input was declared: `{ [HARNESS_FEATURE_KEY]: { issue,
- * phase? } }`. **Internal, and read only as a legacy shape**: a manager given
- * no `trackerIssueOf` reads it, and the harness kit's coding flow maps a
- * stored row's onto its mode and issue. Nothing writes it any more.
- *
- * **Namespaced, because the rest of `input` is the filer's.** A model filing
- * from a conversation picks its own field names, and `issue` ("the problem")
- * is one it picks. Read from the plain fields, such a task was refused as half
- * a feature payload. Nothing but this key makes a task feature
- * work there; a fixed board's rows are feature rows by the board, and carry
- * the payload as {@link harnessTaskInputSchema} at the top of `input`.
- */
-export const HARNESS_FEATURE_KEY = "harnessFeature";
-
-/** True when a task's `input` names feature work, well formed or not. */
-function namesHarnessFeature(input: unknown): boolean {
-  return typeof input === "object" && input !== null && HARNESS_FEATURE_KEY in input;
-}
-
-/** The parse of the key's value, or `undefined` when `input` doesn't name it. */
-function parseHarnessFeature(input: unknown) {
-  return namesHarnessFeature(input)
-    ? harnessFeatureSchema.safeParse((input as Record<string, unknown>)[HARNESS_FEATURE_KEY])
-    : undefined;
-}
 
 // BP-031.
 /**
@@ -1418,13 +1366,9 @@ export function describeTenant(tenantId: string | undefined): string {
  * feature row carries, or `undefined` for a row that names no feature work (a
  * task a conversation filed), whose task id then stands in for the issue.
  *
- * On a board read from the claim, feature work is named by the host's
- * `trackerIssueOf` when it passes one, and otherwise only under
- * {@link HARNESS_FEATURE_KEY}; the rest of `input` is the filer's own, so a
- * plain `issue` or `phase` there says nothing. A row whose key holds anything
- * but both as strings is refused: such a row is never run as a task that
- * names no feature. A refusal, not a failed attempt, because a retry reads the
- * same row.
+ * On a board read from the claim, feature work is named only by the host's
+ * `trackerIssueOf`; the rest of `input` is the filer's own, so a plain
+ * `issue` or `phase` there says nothing.
  *
  * A fixed board's rows are feature rows only, as they always were, with the
  * payload at the top of `input`: one without a usable payload is a failed
@@ -1435,26 +1379,15 @@ function taskPayload(
   fixedBoard: boolean,
   trackerIssueOf: ManagerOptions["trackerIssueOf"],
 ): { issue: string; phase?: string } | undefined {
-  if (!fixedBoard && trackerIssueOf !== undefined) {
-    const issue = trackerIssueOf(input.input);
+  if (!fixedBoard) {
+    const issue = trackerIssueOf?.(input.input);
     return issue === undefined ? undefined : { issue };
   }
-  if (fixedBoard) {
-    const parsed = harnessTaskInputSchema.safeParse(input.input);
-    if (parsed.success) return parsed.data;
-    throw new HarnessAttemptFailed(
-      `[harness-manager] task ${input.taskId} carries no usable issue/phase payload: ` +
-        `${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`,
-    );
-  }
-  const parsed = parseHarnessFeature(input.input);
-  if (parsed === undefined) return undefined;
+  const parsed = harnessTaskInputSchema.safeParse(input.input);
   if (parsed.success) return parsed.data;
-  throw new HarnessRunRefused(
-    `[harness-manager] task ${input.taskId} names only part of a feature payload: ` +
-      `${parsed.error.issues.map((i) => `${HARNESS_FEATURE_KEY}.${i.path.join(".")} ${i.message}`).join("; ")}. ` +
-      `Feature work names an issue, and optionally a phase.`,
-    { taskId: input.taskId, ending: "errored" },
+  throw new HarnessAttemptFailed(
+    `[harness-manager] task ${input.taskId} carries no usable issue/phase payload: ` +
+      `${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`,
   );
 }
 
@@ -2727,7 +2660,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // keeps two rows with one payload out of one tree, as the derived id
       // does on a fixed board.
       const payload = taskPayload(input, claim === null, trackerIssueOf);
-      // A legacy feature payload's own `phase` names the segment its run is keyed by.
+      // A fixed board's payload's own `phase` names the segment its run is keyed by.
       const segment = payload?.phase ?? mode.name;
       // **A follow-up continues its root's run**: the same checkout, branch,
       // run record and coding session, so it works on what the root did. Its
@@ -2832,17 +2765,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // and missing another, which would leave the report partitioned and the
       // overwrite on disk.
       //
-      // BP-030: a run of this mode stored under its former name before the
-      // rename is found there, and finishes there: the segment it was found
-      // under keys its branch, checkout and every later write. Nothing is
-      // copied to the new key.
-      // A payload naming the mode's own name reads it with its fallback; one
-      // naming its former name (a row filed before the rename) is read, and
-      // finishes, under that segment, as its derived id and branch already are.
-      //
       // **The key is folded as the checkout and the task id are**, so `DEFAULT`
       // and `default`, which are one task, one checkout and one branch, are one
-      // run record too. And the former key is read for this task only: a
+      // run record too. And the unfolded key is read for this task only: a
       // record there of another row (another payload of the same issue) is not
       // this run, and is never adopted.
       const keyed = assertSafeSegment("mode", segment);
@@ -2850,9 +2775,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ctx,
         epic,
         issue,
-        sameSegment(segment, mode.name)
-          ? { name: keyed, ...(mode.formerName === undefined ? {} : { formerName: assertSafeSegment("mode", mode.formerName) }) }
-          : { name: keyed },
+        { name: keyed },
         // A follow-up's run is its chain's: a record of an earlier task of the chain is this run.
         (recordedTaskId) => recordedTaskId === input.taskId || rootOf(recordedTaskId) === rootId,
         // BP-030: before the key folded, the payload's own spelling was the key.
@@ -5570,8 +5493,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 }
 
 /**
- * A feature row's identity checks: the row's segment is the manager's mode, by
- * its name or its former name (a row filed before the rename), and, on a
+ * A feature row's identity checks: the row's segment is the manager's mode,
+ * and, on a
  * fixed board, its id (a follow-up's root's id) is the one its
  * `{ issue, phase }` payload derives. A row with no payload (a task a
  * conversation filed) has neither to check. A row on
@@ -5584,7 +5507,7 @@ function assertFeatureRowIdentity(
   rootId: string,
   issue: string,
   phaseName: string,
-  mode: Pick<ModeSpec, "name" | "formerName">,
+  mode: Pick<ModeSpec, "name">,
   fixedBoard: boolean,
 ): void {
   const configuredPhase = mode.name;
@@ -5607,8 +5530,7 @@ function assertFeatureRowIdentity(
   // different and refused, after `wake` had claimed the row and charged it.
   // Once per wake, until a valid task's budget was gone, for a mismatch its
   // own identity says does not exist.
-  // BP-030: a row filed under the mode's former name is the same mode.
-  if (!sameSegment(phaseName, configuredPhase) && !(mode.formerName !== undefined && sameSegment(phaseName, mode.formerName))) {
+  if (!sameSegment(phaseName, configuredPhase)) {
     throw new HarnessAttemptFailed(
       `[harness-manager] task ${taskId} is a "${phaseName}" task on a manager ` +
         `configured for "${configuredPhase}". Refusing rather than running ` +

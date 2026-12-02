@@ -54,19 +54,18 @@ export function featureInput(issue: string): Record<string, unknown> {
   return { mode: PHASE, issue };
 }
 
-// BP-030; BP-031.
+// BP-031.
 /**
  * The issue a stored row names as feature work, or `undefined` for none: an
- * implement task's `issue` on a row the coder's filing check stamped, or the
- * `harnessFeature` marker of a row stored before modes. Any other row's
- * `mode` and `issue` were a model's free fields, and name no feature.
+ * implement task's `issue` on a row the coder's filing check stamped. Any
+ * other row's `mode` and `issue` were a model's free fields, and name no
+ * feature.
  */
 export function featureIssueOfTask(task: { readonly input?: unknown; readonly metadata?: Record<string, unknown> }): string | undefined {
   const { input } = task;
-  if (typeof input !== "object" || input === null) return undefined;
-  const { mode, issue, harnessFeature } = input as { mode?: unknown; issue?: unknown; harnessFeature?: { issue?: unknown } | null };
-  if (isCheckedCodingTask(task as never)) return mode === PHASE && typeof issue === "string" ? issue : undefined;
-  return mode === undefined && typeof harnessFeature?.issue === "string" ? harnessFeature.issue : undefined;
+  if (typeof input !== "object" || input === null || !isCheckedCodingTask(task as never)) return undefined;
+  const { mode, issue } = input as { mode?: unknown; issue?: unknown };
+  return mode === PHASE && typeof issue === "string" ? issue : undefined;
 }
 
 /**
