@@ -34,8 +34,8 @@ function sinceShort(ms: number): string {
   return `${Math.floor(s / 86_400)}d`;
 }
 
-/** The terminal mark a coding task's tile carries. */
-function TerminalIcon() {
+/** The terminal mark a coding task's tile carries, and a review's line in the conversation. */
+export function TerminalIcon() {
   return (
     <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <polyline points="4 17 10 11 4 5" />

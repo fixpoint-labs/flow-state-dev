@@ -476,10 +476,10 @@ function elapsedOf(task: CodingBoardTask, now: number, signal: ReturnType<typeof
 /**
  * The one mark of something waiting on you in the panel: a small yellow dot on
  * the *Waiting on You* title and on each card under it. Never a fill or a
- * label: the section's name says it in words, and the conversation's card is
- * where you answer.
+ * label: the section's name says it in words. A review's line in the
+ * conversation carries the same dot.
  */
-function AttentionDot({ className }: { className?: string }) {
+export function AttentionDot({ className }: { className?: string }) {
   return <span aria-hidden data-attention-dot className={cn("size-2 shrink-0 rounded-full bg-attention", className)} />;
 }
 

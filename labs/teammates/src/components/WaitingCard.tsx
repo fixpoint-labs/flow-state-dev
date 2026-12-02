@@ -1,38 +1,32 @@
 /**
- * What a task waits on you for, as a card in the conversation: the whole
- * question, Markdown drawn compact, or for a run's review what you need to
- * decide on, read from the run's review stop by harness-manager's
- * `reviewDetail`, never from the hold's prompt, as a receipt: a headline, the
- * pull request the work is on with its state, the run's summary, What changed
- * folded past five lines, the first screen the run changed before and after
- * ("+N more" when more did), and the checks as one count line. Worth knowing, the
- * files and the original request stay in the popup's review. A question
- * takes a reply. A review ends in the review note the popup's foot draws: its
- * words go back as Request changes, and while it is empty and nothing is left
- * to land (the pull request already holds the work, or the host offers no
- * way), its action is Done, as the popup's Done. Open review opens the task's
- * popup, where its verdict, checks and ways to land are. The card reads the
- * hold the board's task holds (the coding board view's `asks`, the one Inbox
- * reads) and answers through the Inbox client (`useTaskActions`), so an answer
- * from here, the popup or Inbox clears it everywhere. Answered here, it keeps
- * one line saying what you answered.
+ * What a task waits on you for, as a card in the conversation. A question is
+ * the whole question, Markdown drawn compact, and takes a reply. A run's review
+ * is one line, like a collapsed task card: `Review: <title>`, the needs-you dot,
+ * and under it the pull request the work is on with its state and the checks
+ * counted, read from the run's review stop by harness-manager's `reviewDetail`,
+ * never from the hold's prompt. Its actions are View PR (a new tab) and Open
+ * review, the task's popup, where the review is read and answered: the summary,
+ * What changed, the checks, the screens, the note with Done or Request changes,
+ * and Close. The card reads the hold the board's task holds (the coding board
+ * view's `asks`, the one Inbox reads) and answers through the Inbox client
+ * (`useTaskActions`), so an answer from here, the popup or Inbox clears it
+ * everywhere. Answered here, it keeps one line saying what you answered.
  */
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useState } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { latestReviewStop, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
+import { latestReviewStop, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useSessionFeed } from "@flow-state-dev/react";
 import { useAppClient, useTaskActions } from "../app";
 import { pullRequestLabel } from "../lib/pull-requests";
-import { REVIEW_HEADLINE } from "../lib/task";
 import { historyRead, ownItems } from "../lib/task-rounds";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
-import { ReportChanged, ReportCheckList, reportCheckLines, ReportLead, type ReportCheckLine } from "@flow-state-dev/ui/components/run-report.tsx";
-import { RunScreenshots } from "@flow-state-dev/ui/components/run-screenshots.tsx";
-import { imageReader } from "../lib/files";
-import { checkCounts, CompactReport, Fold, landHint, ReviewNote, reviewChoices } from "./TaskReview";
+import { reportCheckLines } from "@flow-state-dev/ui/components/run-report.tsx";
+import { TerminalIcon } from "./TaskCard";
+import { AttentionDot } from "./TeammatePanel";
+import { checkCounts, ReviewNote } from "./TaskReview";
 
 /** The one item type a card reads of a run session: its review stops. */
 const REVIEW_STOPS = ["suspension"];
@@ -70,7 +64,8 @@ export function WaitingCard({
   onOpen: () => void;
 }) {
   const kind = hold === undefined ? undefined : hold.ask.kind;
-  const title = kind === "review" ? `Review: ${task.title}` : `${who} asks`;
+  if (answered === undefined && kind === "review") return <ReviewLine task={task} onOpen={onOpen} />;
+  const title = `${who} asks`;
   return (
     <section aria-label="Asks you" data-waiting={answered === undefined ? "open" : "answered"} className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 text-base shadow-(--shadow-card)">
       {answered !== undefined ? (
@@ -85,24 +80,18 @@ export function WaitingCard({
               {title}
             </span>
           </div>
-          {kind === "review" ? (
-            <NeedsYouReview task={task} prompt={hold.ask.prompt} holdId={hold.id} unanswerable={hold.unanswerable} sessionId={sessionId} onAnswered={onAnswered} onOpen={onOpen} />
+          <MarkdownText compact text={hold.ask.prompt} />
+          {hold.unanswerable !== null ? (
+            <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
+          ) : kind === "question" ? (
+            <Answer task={task} holdId={hold.id} sessionId={sessionId} onAnswered={onAnswered} />
           ) : (
-            <>
-              <MarkdownText compact text={hold.ask.prompt} />
-              {hold.unanswerable !== null ? (
-                <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
-              ) : kind === "question" ? (
-                <Answer task={task} holdId={hold.id} sessionId={sessionId} onAnswered={onAnswered} />
-              ) : (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="flex-1">Teammates can't answer this kind of wait yet.</span>
-                  <button type="button" onClick={onOpen} className={BUTTON}>
-                    Open task
-                  </button>
-                </div>
-              )}
-            </>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="flex-1">Teammates can't answer this kind of wait yet.</span>
+              <button type="button" onClick={onOpen} className={BUTTON}>
+                Open task
+              </button>
+            </div>
           )}
         </>
       )}
@@ -111,146 +100,79 @@ export function WaitingCard({
 }
 
 /**
- * A review on the card: the headline, then from the run's latest review stop its receipt
- * ({@link ReviewAtAGlance}); then the answers
- * ({@link Answer}). A hold whose run has no review to read shows its prompt, whole. The card
- * follows only its run's stops, not its whole feed (the popup's `useTaskWork`).
+ * A review on the card, as one line like a collapsed task card: the terminal tile, the needs-you dot (as the
+ * task panel's), `Review: <title>`, and under it, read from the run's latest review stop, the pull request with
+ * its state and the checks counted, a failure first in its colour. Its actions are View PR (the pull request,
+ * in a new tab) and Open review. The review itself (the summary, What changed, the checks, the screens, the note,
+ * Done and Request changes, Close) is the popup's. Until the run's history is read the meta line holds a
+ * placeholder, never the hold's prompt. The card follows only its run's stops, not its whole feed.
  */
-function NeedsYouReview({
-  task,
-  prompt,
-  holdId,
-  unanswerable,
-  sessionId,
-  onAnswered,
-  onOpen,
-}: {
-  task: CodingBoardTask;
-  prompt: string;
-  holdId: string;
-  unanswerable: string | null;
-  sessionId: string;
-  onAnswered: (line: string) => void;
-  onOpen: () => void;
-}) {
+function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => void }) {
   const { client } = useAppClient();
   const stops = useSessionFeed(task.run?.sessionId ?? null, { client, itemTypes: REVIEW_STOPS });
   const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
   const review = latestReviewStop(ownItems((stops?.items ?? []) as readonly OutputItem[], requests))?.review ?? undefined;
+  const pr = review?.pullRequest ?? review?.openPullRequest ?? null;
+  const title = `Review: ${task.title}`;
+  const meta = [
+    ...(pr === null ? [] : [<span key="pr" data-review-pull-request>{pullRequestLabel(pr.number, review?.pullRequest?.state)}</span>]),
+    ...(review === undefined ? [] : checkCounts(reportCheckLines(review.report ?? null, review.checks)).map(([state, part]) => (
+      <span key={state} data-review-checks={state} {...(state === "failed" ? { className: "font-semibold text-destructive" } : {})}>
+        {part}
+      </span>
+    ))),
+  ];
   return (
-    <>
-      <div data-hold-ask className="flex flex-col gap-2">
-        <p data-hold-headline className="text-base font-medium text-foreground">
-          {REVIEW_HEADLINE}
-        </p>
-        {/* Until the run's history is read, "no review" isn't known: a placeholder holds its place, never the hold's prompt. */}
-        {review !== undefined ? (
-          <ReviewAtAGlance review={review} />
-        ) : historyRead(stops) ? (
-          <MarkdownText compact text={prompt} />
-        ) : (
-          <div data-review-loading role="status" aria-label="Loading the review" className="flex flex-col gap-2">
-            <div className="h-3 w-5/6 animate-pulse rounded bg-muted" />
-            <div className="h-3 w-2/3 animate-pulse rounded bg-muted" />
-          </div>
-        )}
-      </div>
-      {unanswerable !== null ? (
-        <p className="text-xs text-muted-foreground">{unanswerable}</p>
-      ) : (
-        <Answer task={task} holdId={holdId} sessionId={sessionId} onAnswered={onAnswered} review={{ detail: review, onOpen }} />
-      )}
-    </>
-  );
-}
-
-/**
- * A review as a receipt: the pull request the work is on with its state, the run's summary, What changed
- * (compact, folded past five lines), the first changed screen before and after, and the checks as one count
- * line that opens to their lines. Worth knowing, the files, every screen and the original request are the
- * popup's, behind Open review.
- */
-function ReviewAtAGlance({ review }: { review: ReviewDetail }) {
-  const { connection } = useAppClient();
-  const readImage = useMemo(() => imageReader(connection), [connection]);
-  const pr = review.pullRequest ?? review.openPullRequest ?? null;
-  const state = review.pullRequest?.state ?? null;
-  const report = review.report ?? null;
-  return (
-    <>
+    <section aria-label="Asks you" data-waiting="open" data-review-line className="flex w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm shadow-(--shadow-card)">
+      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-text-2">
+        <TerminalIcon />
+      </span>
+      <span data-hold-ask className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <AttentionDot />
+          <span className="truncate font-medium text-foreground" title={title}>
+            {title}
+          </span>
+        </span>
+        <span className="flex min-h-4 min-w-0 items-center gap-1.5 truncate font-mono text-xs text-text-3">
+          {review === undefined && !historyRead(stops) ? (
+            <span data-review-loading role="status" aria-label="Loading the review" className="h-3 w-40 animate-pulse rounded bg-muted" />
+          ) : (
+            meta.map((part, i) => (
+              <Fragment key={part.key}>
+                {i === 0 ? null : <span aria-hidden>·</span>}
+                {part}
+              </Fragment>
+            ))
+          )}
+        </span>
+      </span>
       {pr === null ? null : (
-        <a href={pr.url} target="_blank" rel="noreferrer" data-review-pull-request className="inline-flex w-fit items-center gap-0.5 text-sm font-medium text-brand underline-offset-2 hover:underline">
-          {pullRequestLabel(pr.number, state)}
+        <a href={pr.url} target="_blank" rel="noreferrer" className={cn(BUTTON, "inline-flex shrink-0 items-center gap-0.5 leading-8")}>
+          View PR
           <ArrowUpRightIcon aria-hidden className="size-3" />
         </a>
       )}
-      <div data-review-receipt className="flex min-w-0 flex-col gap-3 text-base [overflow-wrap:anywhere]">
-        {report === null ? <CompactReport report={null} answer={review.answer} /> : null}
-        {report?.lead ? <ReportLead text={report.lead} /> : null}
-        {report?.changed ? <ReportChanged text={report.changed} density="compact" /> : null}
-        <RunScreenshots screenshots={review.screenshots} changedOnly limit={1} readImage={readImage} />
-        <ChecksCount lines={reportCheckLines(report, review.checks)} />
-      </div>
-    </>
+      <button type="button" onClick={onOpen} className={cn(PRIMARY, "shrink-0")}>
+        Open review
+      </button>
+    </section>
   );
 }
 
-/** The checks as one folded line, "Checks: 1 failed · 4 passed", a failure in its colour; open, each check's line under that one heading. */
-function ChecksCount({ lines }: { lines: readonly ReportCheckLine[] }) {
-  if (lines.length === 0) return null;
-  const label = (
-    <span>
-      Checks:{" "}
-      {checkCounts(lines).map(([state, part], i) => (
-        <Fragment key={state}>
-          {i === 0 ? null : " · "}
-          <span {...(state === "failed" ? { "data-checks-failed": true, className: "font-semibold text-destructive" } : {})}>{part}</span>
-        </Fragment>
-      ))}
-    </span>
-  );
-  return (
-    <Fold data-review-checks label={label}>
-      <ReportCheckList lines={lines} density="compact" />
-    </Fold>
-  );
-}
-
-/**
- * A hold's answers on the card: the note the popup's foot draws ({@link ReviewNote}). A question's words go
- * back as its reply. A review's go back as **Request changes**, beside **Open review**; while its box is empty
- * the action is **Done** only when the popup's foot leads with Done too (`reviewChoices`), with the same hint.
- * Otherwise where the work lands is the popup's choice, and an empty box has no action here. Words to send lead.
- */
-function Answer({
-  task,
-  holdId,
-  sessionId,
-  onAnswered,
-  review,
-}: {
-  task: CodingBoardTask;
-  holdId: string;
-  sessionId: string;
-  onAnswered: (line: string) => void;
-  /** A review's detail (when read) and how to open its popup; absent for a question. */
-  review?: { detail: ReviewDetail | undefined; onOpen: () => void };
-}) {
+/** A question's reply on the card: the note the popup's foot draws ({@link ReviewNote}); its words go back as the reply. */
+function Answer({ task, holdId, sessionId, onAnswered }: { task: CodingBoardTask; holdId: string; sessionId: string; onAnswered: (line: string) => void }) {
   const actions = useTaskActions(sessionId);
   const [words, setWords] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const detail = review?.detail;
-  const { primary, doneLeads, open, suggestions } = reviewChoices(detail);
-  const settled = detail !== undefined && doneLeads;
-  const sendLeads = review === undefined || settled || words.trim() !== "";
-  const send = async (verdict: Parameters<typeof actions.answer>[1], line: string) => {
+  const send = async (text: string) => {
     if (pending) return;
     setPending(true);
     setError(null);
     try {
-      await actions.answer(task, verdict, holdId);
-      onAnswered(line);
+      await actions.answer(task, { text }, holdId);
+      onAnswered(text);
     } catch (failed) {
       setError(failed instanceof Error ? failed.message : String(failed));
     } finally {
@@ -261,21 +183,13 @@ function Answer({
     <ReviewNote
       words={words}
       setWords={setWords}
-      suggestions={suggestions}
+      suggestions={[]}
       pending={pending}
       error={error}
-      done={settled && detail ? { label: "Done", title: landHint(primary, detail, open), accept: () => void send({ verdict: "accepted" }, "Done") } : null}
-      send={review ? { label: "Request changes", words: (note) => void send({ verdict: "revise", words: note }, `Asked for changes: ${note}`) } : { label: "Send reply", words: (text) => void send({ text }, text) }}
-      actionClass={sendLeads ? PRIMARY : BUTTON}
-      label={review ? "What should change" : "Your reply"}
-      {...(review ? { placeholder: settled ? "What should change? Leave empty for Done" : "What should change? Where the work lands is in Open review" } : {})}
-      before={
-        review && (
-          <button type="button" onClick={review.onOpen} className={sendLeads ? BUTTON : PRIMARY}>
-            Open review
-          </button>
-        )
-      }
+      done={null}
+      send={{ label: "Send reply", words: (text) => void send(text) }}
+      actionClass={PRIMARY}
+      label="Your reply"
     />
   );
 }
