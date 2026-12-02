@@ -210,8 +210,7 @@ export function Conversation({
   // Kept with the conversation they were given in: switching teammates shows none of another's.
   const [given, setGiven] = useState<{ session: string; all: Readonly<Record<string, Answered>> }>({ session: sessionId, all: {} });
   const answers = given.session === sessionId ? given.all : NONE_ANSWERED;
-  const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines), [tasks, answers, lines]);
-  const merged = useMemo(() => new Map(waiting.flatMap((w) => (w.replaces === undefined ? [] : [[w.replaces, w] as const]))), [waiting]);
+  const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines, markAt), [tasks, answers, lines, markAt]);
   const card = (w: Waiting) => (
     <WaitingCard
       key={w.key}
@@ -370,24 +369,31 @@ export function Conversation({
                 </ul>
               </div>
             ) : null}
-            {/* One keyed list, so a card stays mounted (and keeps your draft) when a new line moves it. */}
-            {lines.flatMap((line, i) => [
-              ...waiting.filter((w) => w.at === i && w.replaces === undefined).map(card),
-              <Fragment key={line.id}>
-                {days.get(line.id) === undefined ? null : <Divider label={days.get(line.id)!} data-day="" />}
-                {i === markAt && mark ? (
-                  <Divider label={mark.summarized ? "Earlier turns summarized" : "Earlier turns out of view"} />
-                ) : null}
-                {/* A line its renderer draws nothing for takes no room. A task line its review came straight after is that review. */}
-                <div
-                  className={cn("empty:hidden", i < markAt && "opacity-60")}
-                  data-in-window={markAt < 0 || i >= markAt ? "true" : "false"}
-                  {...(line.kind === "user" ? feed.mine(line.id) : {})}
-                >
-                  {merged.has(line.id) ? card(merged.get(line.id)!) : <Line line={line} />}
-                </div>
-              </Fragment>,
-            ]).concat(waiting.filter((w) => w.at === lines.length && w.replaces === undefined).map(card))}
+            {/* One keyed list, so a card stays mounted (and keeps your draft) when a new line moves it or it takes a line's place. */}
+            {lines.flatMap((line, i) => {
+              // A task line its review came straight after is that review, drawn in its place.
+              const review = waiting.instead.get(line.id);
+              return [
+                ...(waiting.before.get(i) ?? []).map(card),
+                <Fragment key={line.id}>
+                  {days.get(line.id) === undefined ? null : <Divider label={days.get(line.id)!} data-day="" />}
+                  {i === markAt && mark ? (
+                    <Divider label={mark.summarized ? "Earlier turns summarized" : "Earlier turns out of view"} />
+                  ) : null}
+                  {/* A line its renderer draws nothing for takes no room. */}
+                  {review ? null : (
+                    <div
+                      className={cn("empty:hidden", i < markAt && "opacity-60")}
+                      data-in-window={markAt < 0 || i >= markAt ? "true" : "false"}
+                      {...(line.kind === "user" ? feed.mine(line.id) : {})}
+                    >
+                      <Line line={line} />
+                    </div>
+                  )}
+                </Fragment>,
+                ...(review ? [card(review)] : []),
+              ];
+            }).concat((waiting.before.get(lines.length) ?? []).map(card))}
             {answering ? (
               <div role="status" data-chat-activity className={cn("flex w-fit items-center gap-1 text-xs", step?.needsYou && !stale ? "rounded-lg bg-attention px-3 py-2 text-attention-foreground" : (step?.tone ?? "text-muted-foreground"), stale && STALE_CLASS)}>
                 {/* Blue means live: a turn waiting on you gets the highlighter pill and no loader. The loader's stage is wider than its dots; the margins take up the empty sides. */}
@@ -464,41 +470,57 @@ const NONE_ANSWERED: Readonly<Record<string, Answered>> = {};
 /** A card's hold you answered here: the line it keeps, and where it stood. */
 type Answered = { line: string; openedAt: number; task: CodingBoardTask };
 
-/**
- * One card in the conversation: the task, its open hold (none once answered), when it was asked, and the line
- * index it is drawn before; or `replaces`, the id of the task's own line it is drawn in place of.
- */
-type Waiting = { key: string; task: CodingBoardTask; hold: InboxHold | undefined; openedAt: number; at: number; replaces?: string };
+/** One card in the conversation: the task, its open hold (none once answered), and when it was asked. */
+export type Waiting = { key: string; task: CodingBoardTask; hold: InboxHold | undefined; openedAt: number };
+
+/** Where the cards are drawn: before the line at each index (`lines.length` for the end), or in place of a task's own line, by its id. */
+export type WaitingSlots = { before: ReadonlyMap<number, readonly Waiting[]>; instead: ReadonlyMap<string, Waiting> };
 
 /**
  * The cards the conversation draws for what its tasks wait on you for: each
  * open hold of each running task, and each hold answered here, drawn before the
  * first line written after it was asked (at the end when none was). An open
  * review with nothing on screen between it and its task's own line (no drawn
- * line, no other card) takes that line's place: the task's start and end with
- * nothing between are one thing. With something between, both stay, the start
- * and the end of the work.
+ * line, no other card, not the divider drawn before line `markAt`) takes that
+ * line's place: the task's start and end with nothing between are one thing.
+ * With something between, both stay, the start and the end of the work. Each
+ * card is in exactly one slot.
  */
-function waitingCards(tasks: readonly CodingBoardTask[], answers: Readonly<Record<string, Answered>>, lines: readonly ItemLine[]): Waiting[] {
+export function waitingCards(
+  tasks: readonly CodingBoardTask[],
+  answers: Readonly<Record<string, Answered>>,
+  lines: readonly ItemLine[],
+  markAt: number,
+): WaitingSlots {
   const open = tasks.flatMap((task) =>
     taskStatus(task) === "running" ? task.asks.map((hold) => ({ key: `${task.id}:${hold.id}`, task, hold: hold as InboxHold, openedAt: hold.openedAt })) : [],
   );
   const done = Object.entries(answers)
     .filter(([key]) => !open.some((w) => w.key === key))
     .map(([key, a]) => ({ key, task: a.task, hold: undefined, openedAt: a.openedAt }));
-  const placed: Waiting[] = [...open, ...done]
+  const placed = [...open, ...done]
     .map((w) => {
       const at = lines.findIndex((line) => (lineTime(line) ?? 0) > w.openedAt);
       return { ...w, at: at < 0 ? lines.length : at };
     })
     .sort((a, b) => a.openedAt - b.openedAt);
-  return placed.map((w, n) => {
-    if (w.hold?.ask.kind !== "review") return w;
-    const filed = lines.findIndex((line) => line.kind === "data" && line.item.dataType === FILED_TASK_DATA_TYPE && (line.item.value as Partial<FiledTaskValue>)?.taskId === w.task.id);
-    if (filed < 0 || filed >= w.at) return w;
-    const linesBetween = lines.slice(filed + 1, w.at).some(drawsLine);
-    // A card drawn after the task's line and before this one: at a later line, or at this one's and opened first.
-    const cardsBetween = placed.some((other, m) => other !== w && (other.at > filed && other.at < w.at || (other.at === w.at && m < n)));
-    return linesBetween || cardsBetween ? w : { ...w, replaces: lines[filed]!.id };
+  const before = new Map<number, Waiting[]>();
+  const instead = new Map<string, Waiting>();
+  placed.forEach(({ at, ...w }, n) => {
+    const filed =
+      w.hold?.ask.kind === "review"
+        ? lines.findIndex((line) => line.kind === "data" && line.item.dataType === FILED_TASK_DATA_TYPE && (line.item.value as Partial<FiledTaskValue>)?.taskId === w.task.id)
+        : -1;
+    const alone =
+      filed >= 0 &&
+      filed < at &&
+      !lines.slice(filed + 1, at).some(drawsLine) &&
+      // The window's divider, drawn before its first line.
+      !(markAt > filed && markAt < at) &&
+      // A card drawn after the task's line and before this one: at a later line, or at this one's and opened first.
+      !placed.some((other, m) => m !== n && ((other.at > filed && other.at < at) || (other.at === at && m < n)));
+    if (alone) instead.set(lines[filed]!.id, w);
+    else before.set(at, [...(before.get(at) ?? []), w]);
   });
+  return { before, instead };
 }

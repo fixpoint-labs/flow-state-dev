@@ -6,7 +6,7 @@
  * message, another card), both stay. Lines the conversation draws as nothing
  * (a stretch of thinking, a board pass's record) don't count, and a line that
  * lands after the review doesn't split them. In the bookend case both Opens
- * open the same task.
+ * open the same task. Each card is drawn in exactly one place.
  *
  * Red state produced before this was trusted: on `main` the task line and its
  * review line are both drawn whatever sits between them, so the merge cases
@@ -14,7 +14,7 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Conversation } from "../src/components/Conversation";
+import { Conversation, waitingCards } from "../src/components/Conversation";
 import type { Popup } from "../src/components/Popups";
 import type { ConversationView } from "../src/lib/conversation";
 import { lookOf } from "../src/lib/looks";
@@ -98,5 +98,48 @@ describe("a review with something between it and its task", () => {
       { kind: "task", sessionId: "s1", taskId: "t1" },
       { kind: "task", sessionId: "s1", taskId: "t1" },
     ]);
+  });
+});
+
+describe("where each card goes", () => {
+  const task = (id: string, asks: ReturnType<typeof hold>[]) =>
+    codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title: id, status: "in_progress", run: { sessionId: `run-${id}`, requestId: "q1", attempt: 1 }, asks });
+  /** A message after every hold, so each card is placed before a line. */
+  const later = at(300, message("m9", "q1", "user", "Thanks"));
+  const filedFor = (id: string, ts: number) => at(ts, filed(`k-${id}`, "q0", { taskId: id, title: id, assignee: "teammates.cursor" }));
+  /** Each slot as the keys of its cards, so a card counted twice or lost shows. */
+  const slots = (tasks: ReturnType<typeof task>[], items: object[], markAt = -1) => {
+    const lines = linesOf(items);
+    const { before, instead } = waitingCards(tasks, {}, lines, markAt);
+    return {
+      before: Object.fromEntries([...before].map(([i, ws]) => [i, ws.map((w) => w.task.id)])),
+      instead: Object.fromEntries([...instead].map(([id, w]) => [lines.findIndex((line) => line.id === id), w.task.id])),
+    };
+  };
+
+  it("keeps both when another task's card is drawn between, at a later line", () => {
+    // t2's question opens at 150, so its card goes before the thinking at 160, after t1's line and before its review.
+    const tasks = [task("t1", [hold("review", "Review t1", { openedAt: 200 })]), task("t2", [hold("question", "Which branch?", { id: "h2", taskId: "t2", openedAt: 150 })])];
+    expect(slots(tasks, [filedFor("t1", 100), at(160, thought("r1", "q0")), later])).toEqual({ before: { 1: ["t2"], 2: ["t1"] }, instead: {} });
+  });
+
+  it("keeps both when another task's card at the same place was opened first", () => {
+    const tasks = [task("t1", [hold("review", "Review t1", { openedAt: 200 })]), task("t2", [hold("question", "Which branch?", { id: "h2", taskId: "t2", openedAt: 150 })])];
+    expect(slots(tasks, [filedFor("t1", 100), later])).toEqual({ before: { 1: ["t2", "t1"] }, instead: {} });
+  });
+
+  it("takes the line when the other card was opened after it", () => {
+    const tasks = [task("t1", [hold("review", "Review t1", { openedAt: 200 })]), task("t2", [hold("question", "Which branch?", { id: "h2", taskId: "t2", openedAt: 250 })])];
+    expect(slots(tasks, [filedFor("t1", 100), later])).toEqual({ before: { 1: ["t2"] }, instead: { 0: "t1" } });
+  });
+
+  it("keeps both when the window's divider is drawn between", () => {
+    const tasks = [task("t1", [hold("review", "Review t1", { openedAt: 200 })])];
+    const items = [filedFor("t1", 100), at(150, thought("r1", "q0")), later];
+    // The divider goes before the thinking, which draws nothing, between the task's line and its review.
+    expect(slots(tasks, items, 1)).toEqual({ before: { 2: ["t1"] }, instead: {} });
+    // Above the task's line, or under the review (before the message after it), it is not between them.
+    expect(slots(tasks, items, 0)).toEqual({ before: {}, instead: { 0: "t1" } });
+    expect(slots(tasks, items, 2)).toEqual({ before: {}, instead: { 0: "t1" } });
   });
 });
