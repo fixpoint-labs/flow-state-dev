@@ -61,8 +61,7 @@ export {
 
 export {
   createSchedulerPrincipalResolver,
-  ensureCronSecret,
-  type CreateSchedulerPrincipalResolverOptions
+  ensureCronSecret
 } from "./auth/createSchedulerPrincipalResolver";
 
 export {
