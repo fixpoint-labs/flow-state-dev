@@ -19,11 +19,6 @@ export interface GitHubSubscriptionProviderOptions {
   token(ctx: BlockContext): string | undefined | Promise<string | undefined>;
   /** GitHub's REST API root. Default `https://api.github.com` (a GitHub Enterprise host names its own). */
   readonly apiUrl?: string;
-  /**
-   * The GitHub App's bot login, when the app is a GitHub App
-   * (`acme-agent[bot]`): the agent handle `githubServiceFlow` asks by default.
-   */
-  readonly appBotLogin?: string;
   /** The `fetch` it calls. Default the global one. */
   readonly fetch?: typeof fetch;
   /**
@@ -34,11 +29,8 @@ export interface GitHubSubscriptionProviderOptions {
   readonly screens?: SubscriptionScreens;
 }
 
-/** GitHub's provider: a {@link SubscriptionProvider}, with the App's bot login when it has one. */
-export interface GitHubSubscriptionProvider extends SubscriptionProvider {
-  /** The App's bot login as an id (`acme-agent`), when the app is a GitHub App. */
-  readonly agentHandle?: string;
-}
+/** GitHub's provider: a {@link SubscriptionProvider}. */
+export type GitHubSubscriptionProvider = SubscriptionProvider;
 
 /** `owner/repo` from a GitHub thread key (`github:owner/repo` or `…#412`), or `undefined`. */
 export function githubRepositoryOf(thread: string): string | undefined {
@@ -68,13 +60,11 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
       throw safe;
     }
   };
-  const agentHandles = options.appBotLogin === undefined ? [] : [githubLoginId(options.appBotLogin)];
   return {
     // FIX-2536: as the polling user, since the poll schedule's mark.
-    poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, { agentHandles }),
+    poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, {}),
     provider: GITHUB_PROVIDER,
     ...(options.screens === undefined ? {} : { screens: options.screens }),
-    ...(options.appBotLogin === undefined ? {} : { agentHandle: githubLoginId(options.appBotLogin) }),
     async canRead(thread, ctx) {
       const repository = githubRepositoryOf(thread);
       if (repository === undefined) return false;

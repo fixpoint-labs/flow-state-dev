@@ -36,12 +36,6 @@ export interface GitHubServiceFlowOptions {
   readonly kind?: string;
   /** Bot ids the sender screen lets through, without `[bot]` (`github-actions`, `codex`). */
   readonly trustedBots?: readonly string[];
-  /**
-   * The app's agent handles: an event that mentions one (outside quotes and
-   * code), assigns one, or requests its review is `addressed`. Default the
-   * provider's App bot login, when it has one; else none.
-   */
-  readonly agentHandles?: readonly string[];
   /** The most messages one subscription sends in an hour. */
   readonly capPerHour?: number;
   /** The most subscriptions one event is delivered to. */
@@ -61,7 +55,6 @@ export function githubServiceFlow(options: GitHubServiceFlowOptions) {
   if (options.provider.provider !== GITHUB_PROVIDER) {
     throw new Error(`githubServiceFlow: the provider's key is "${options.provider.provider}", not "${GITHUB_PROVIDER}".`);
   }
-  const agentHandles = options.agentHandles ?? (options.provider.agentHandle === undefined ? [] : [options.provider.agentHandle]);
   return defineSubscriptionServiceFlow({
     kind: options.kind ?? GITHUB_SERVICE_FLOW,
     provider: options.provider,
@@ -72,14 +65,11 @@ export function githubServiceFlow(options: GitHubServiceFlowOptions) {
     ...(options.poll === undefined ? {} : { poll: options.poll }),
     ...(options.forwards === undefined ? {} : { forwards: options.forwards }),
     normalize: (event, at) =>
-      normalizeGitHubEvent(
-        {
-          eventType: event.eventType ?? "",
-          payload: event.payload,
-          received: at.received,
-          ...(event.deliveryId === undefined ? {} : { deliveryId: event.deliveryId })
-        },
-        { agentHandles }
-      )
+      normalizeGitHubEvent({
+        eventType: event.eventType ?? "",
+        payload: event.payload,
+        received: at.received,
+        ...(event.deliveryId === undefined ? {} : { deliveryId: event.deliveryId })
+      })
   });
 }
