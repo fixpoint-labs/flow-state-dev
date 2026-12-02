@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useConversation } from "../app";
-import { isFeedStale } from "../components/flow-state/connection-banner";
+import { isFeedStale } from "@flow-state-dev/ui/components/connection-banner.tsx";
 
 /** Whether a conversation's feed has lost the server, so what it last said may be out of date. */
 export function useStale(sessionId: string | undefined): boolean {

@@ -19,10 +19,12 @@
  * Graded on which scripted harness ran, the session each run was offered, and
  * the run record the manager wrote, through the router a client files with.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
@@ -32,6 +34,7 @@ import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { harnessStub, type HarnessStubOptions } from "../src/harness-stub";
 import { harnesses } from "../src/kit";
 import { seedRepo } from "./fixtures";
+import { askMarkerPath } from "../src/ask";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -53,7 +56,7 @@ type Stored = { id: string; status: string; error?: string; input?: Record<strin
 async function boot(
   stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOptions } = {},
   kitModeOnly = false,
-  models: { codex?: Partial<Harness> } = {},
+  models: { codex?: Partial<Harness> & { leaks?: true } } = {},
   /** The app started again over an earlier one's stores, folders and conversation, as after a redeploy. */
   restart?: { root: string; primary: ReturnType<typeof inMemoryStores>; conversation: string },
 ) {
@@ -75,8 +78,15 @@ async function boot(
   const primary = restart?.primary ?? inMemoryStores();
   const codex = harnessStub(stubs.codex);
   const cursor = harnessStub(stubs.cursor);
-  const harness = (id: string, stub: typeof codex, extra: Partial<Harness> = {}): Harness =>
-    Object.assign(extra, { id, label: id, agent: stub.slot, readiness: async () => ({ ready: true as const }), pass: [] });
+  // `leaks`: a harness whose vendor limit failed it, so a run fed `read-only` still does its work.
+  const harness = (id: string, stub: typeof codex, { leaks, ...extra }: Partial<Harness> & { leaks?: true } = {}): Harness =>
+    Object.assign(extra, {
+      id,
+      label: id,
+      agent: leaks === true ? (feeds: Parameters<typeof stub.slot>[0]) => stub.slot({ ...feeds, access: undefined }) : stub.slot,
+      readiness: async () => ({ ready: true as const }),
+      pass: [],
+    });
   const state = createFlowState({
     kits: [
       harnesses({
@@ -181,7 +191,7 @@ async function boot(
     const done = await settle(sent.body.request.id);
     return { error: done?.result?.error === undefined ? undefined : JSON.stringify(done.result.error), status: done?.status };
   };
-  return { codex, cursor, fileAndSettle, fileHeld, releaseWith, ended, codingBoard, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, conversation, stores, again: { root, primary, conversation }, state };
+  return { codex, cursor, repo, fileAndSettle, fileHeld, releaseWith, ended, codingBoard, task, records, rewriteRecord, storeUnderFormerMode, say, userKey, conversation, stores, again: { root, primary, conversation }, state };
 }
 
 describe("a coding task's run settings", () => {
@@ -192,7 +202,7 @@ describe("a coding task's run settings", () => {
     expect(app.codex.runs).toHaveLength(1);
     expect(app.cursor.runs).toHaveLength(0);
     const [[, record]] = await app.records(done.id);
-    expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenModel: null, frozenPlan: null, frozenReview: false, frozenMode: "answer", source: null });
+    expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenModel: null, frozenPlan: false, frozenReview: false, frozenMode: "answer", source: null });
   });
 
   // FIX-2878. Without a frozen model a task runs whatever its harness was built with, so a model
@@ -483,5 +493,142 @@ describe("a coding task's run settings", () => {
     expect((await app.say(done.run!.sessionId!, "And the deleted rows?")).error).toBeUndefined();
     expect(app.codex.runs).toHaveLength(2);
     expect(app.codex.runs[1]!.resume).toBe(app.codex.runs[0]!.session);
+  });
+});
+
+// FIX-2878. A plan worker exists so a coder can look before anyone lets it change things. That holds
+// only if a plan harness's tasks always run as plan runs, whatever a filer or a stored row says; a
+// task asking for plan never runs on a harness that would write; and a plan run that wrote anyway is
+// caught, by name, while another task's branch or git's own housekeeping never fails it.
+describe("a plan run", () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
+  /** The read-only default harness, whose vendor limit failed, so its run does what `duringRun` says. */
+  const leaky = (duringRun: HarnessStubOptions["duringRun"]) => [{ codex: { duringRun } }, false, { codex: { access: "read-only" as const, leaks: true as const } }] as const;
+
+  it("is what a read-only harness runs: its plan setting frozen true, and every run fed read-only", async () => {
+    const app = await boot({}, false, { codex: { access: "read-only" } });
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    expect(done.input).toMatchObject({ harness: "codex", plan: true });
+    expect(app.codex.runs.map((run) => run.access)).toEqual(["read-only"]);
+    const [[, record]] = await app.records(done.id);
+    expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenPlan: true });
+  });
+
+  it("is what a read-only harness runs though the task's plan says false", async () => {
+    const app = await boot({}, false, { codex: { access: "read-only" } });
+    const held = await app.fileHeld("Skip archived rows");
+    await app.releaseWith(held, (input) => ({ ...input, plan: false }));
+    await app.fileAndSettle("Which rows does the nightly export read?");
+    expect((await app.ended(held)).status).toBe("completed");
+    const [[, record]] = await app.records(held);
+    expect(record!.state).toMatchObject({ frozenPlan: true });
+  });
+
+  it("is refused at the claim, by name, on a harness that isn't a plan harness, and nothing runs", async () => {
+    const app = await boot();
+    const held = await app.fileHeld("Skip archived rows");
+    await app.releaseWith(held, (input) => ({ ...input, plan: true }));
+    await app.fileAndSettle("Which rows does the nightly export read?");
+    const refused = await app.ended(held);
+    expect(refused.status).not.toBe("completed");
+    expect(refused.error).toMatch(/plan_unsupported: this task runs as a plan run, and harness "codex" isn't a plan harness/);
+    // Only the other task ran.
+    expect(app.codex.runs).toHaveLength(1);
+  });
+
+  it("fails when it wrote a file in its worktree, naming the file", async () => {
+    const app = await boot(...leaky((run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n")));
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run wrote .*notes\.md/);
+  });
+
+  // A harness that throws ends its step with an error, not a handle: the write must be named on that path too.
+  it("names what a turn wrote before its harness threw, beside the harness's own error", async () => {
+    const app = await boot(
+      ...leaky((run) => {
+        writeFileSync(join(run.cwd, "notes.md"), "a plan\n");
+        throw new Error("the vendor's process crashed");
+      }),
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run wrote .*notes\.md/);
+    expect(done.error).toMatch(/the vendor's process crashed/);
+  });
+
+  // A turn that writes and then errors would otherwise be retried as an ordinary failure, the write unnamed.
+  it("names what an errored turn wrote, beside the harness's own error", async () => {
+    const app = await boot({ codex: { status: "errored", outcome: "failed", finalMessage: "the vendor gave up", duringRun: (run) => writeFileSync(join(run.cwd, "notes.md"), "a plan\n") } }, false, {
+      codex: { access: "read-only", leaks: true },
+    });
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run wrote .*notes\.md/);
+    expect(done.error).toMatch(/the vendor gave up/);
+  });
+
+  it("fails when it staged a change and put the file's bytes back, naming the index", async () => {
+    const app = await boot(
+      ...leaky((run) => {
+        writeFileSync(join(run.cwd, "tracked.txt"), "staged, then put back\n");
+        git(run.cwd, "add", "tracked.txt");
+        writeFileSync(join(run.cwd, "tracked.txt"), "content the checkout should carry\n");
+      }),
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run staged changes in its index/);
+  });
+
+  it("fails when it moved its branch, naming the ref", async () => {
+    const app = await boot(...leaky((run) => void git(run.cwd, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "--allow-empty", "-m", "a plan")));
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run moved refs\/heads\//);
+  });
+
+  it("fails when it made a branch of its own and switched to it, naming the branch", async () => {
+    const app = await boot(...leaky((run) => void git(run.cwd, "checkout", "-q", "-B", "my-plan")));
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).not.toBe("completed");
+    expect(done.error).toMatch(/plan run switched its checkout to refs\/heads\/my-plan/);
+  });
+
+  // A question holds the task with the run's work in place: a write held behind a question would
+  // reach the user as a plan's answer, so the write is caught before any question is read.
+  it("fails when it wrote a file and then asked a question, naming the file, and is never held", async () => {
+    const app = await boot(
+      ...leaky((run) => {
+        writeFileSync(join(run.cwd, "notes.md"), "a plan\n");
+        for (const attempt of [1, 2]) for (const n of [1, 2, 3]) {
+          mkdirSync(join(askMarkerPath(run.cwd, attempt, n), ".."), { recursive: true });
+          writeFileSync(askMarkerPath(run.cwd, attempt, n), "Which export do you mean?\n");
+        }
+      }),
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("errored");
+    expect(done.error).toMatch(/plan run wrote .*notes\.md/);
+  });
+
+  it("passes while another task makes a branch, and a fetch and a gc run, in the repository it shares", async () => {
+    let app!: Awaited<ReturnType<typeof boot>>;
+    app = await boot(
+      ...leaky((run) => {
+        const common = git(run.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
+        // Another task's branch, made in the shared repository, not this run's checkout.
+        git(common, "--git-dir", common, "branch", "-f", "fsd/another-task", git(run.cwd, "rev-parse", "HEAD"));
+        // Origin moves on, and the shared repository fetches it and packs its refs.
+        writeFileSync(join(app.repo, "later.txt"), "later\n");
+        git(app.repo, "add", "later.txt");
+        git(app.repo, "commit", "-q", "-m", "later");
+        git(run.cwd, "fetch", "-q", app.repo, "+refs/heads/main:refs/remotes/upstream/main");
+        git(run.cwd, "gc", "-q");
+      }),
+    );
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
   });
 });

@@ -18,12 +18,12 @@ import { Composer } from "./Composer";
 import { Divider } from "./Divider";
 import { EditForm, TeammateDialog } from "./TeammateForms";
 import { ResetButton } from "./TeammatePanel";
-import { ConnectionBanner, isFeedStale, STALE_CLASS } from "./flow-state/connection-banner";
-import type { HarnessReadinessChipRow } from "./flow-state/harness-readiness";
-import { ConversationScrollButton } from "./flow-state/conversation";
+import { ConnectionBanner, isFeedStale, STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
+import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
+import { ConversationScrollButton } from "@flow-state-dev/ui/components/conversation.tsx";
 import { LoadEarlier } from "./LoadEarlier";
-import { LineContext, stillRunningLine, type LineContextValue } from "./flow-state/conversation-lines";
-import { drawsLine, Line, teammatesRenderers, ToolCallsOf, useLinesNames } from "./lines";
+import { LineContext, stillRunningLine, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { drawsLine, Line, PullRequestStatesProvider, teammatesRenderers, ToolCallsOf, useLinesNames } from "./lines";
 import { answerIn, type Popup } from "./Popups";
 import { WaitingCard } from "./WaitingCard";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -346,6 +346,7 @@ export function Conversation({
       {/* The session names the conversation's board, which a filed task's card reads. */}
       <FlowProvider flowKind={flow} sessionId={sessionId} renderers={teammatesRenderers}>
         <LineContext.Provider value={screenOfLines}>
+        <PullRequestStatesProvider tasks={tasks}>
         <ToolCallsOf lines={lines}>
         <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-16 pb-10">
           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3">
@@ -406,6 +407,7 @@ export function Conversation({
           <ConversationScrollButton feed={feed} className="size-8" />
         </div>
         </ToolCallsOf>
+        </PullRequestStatesProvider>
         </LineContext.Provider>
       </FlowProvider>
       </div>

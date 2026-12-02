@@ -8,7 +8,8 @@
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
     "types": ["node", "vite/client"],
-    // The registry copies import `@/…` (components.json's aliases). Relative to
+    // The registry components imported from `@flow-state-dev/ui` import `@/…`
+    // (components.json's aliases), resolved to this app's own. Relative to
     // this file. Setting `paths` here replaces the base's source mappings, so
     // workspace packages resolve through their package exports instead.
     "paths": { "@/*": ["./src/*"] }

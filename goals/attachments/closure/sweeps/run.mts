@@ -243,9 +243,7 @@ function er1(tell: { over<T>(name: string, values: readonly T[], o?: { emptyIs?:
 /** Each host's folder of registry copies. */
 const COPY_DIRS = [
   "apps/kitchen-sink/components/flow-state",
-  "packages/shift-manager/src/components/flow-state",
   "labs/claude-code-style/src/components/flow-state",
-  "labs/teammates/src/components/flow-state",
 ];
 /** The registry's composer pieces (FIX-2518): what ER-6 says no app writes its own of. */
 const COMPOSER_PIECES = ["attachments.tsx", "prompt-input.tsx", "message.tsx"];

@@ -67,7 +67,7 @@ describe("the themes' tokens", () => {
   });
 
   it("leaves no hard-coded colour in the lab's own components: each is a token", () => {
-    // The registry's copies (`flow-state/`, `ui/`) are byte copies the lab doesn't edit; they read the same tokens.
+    // The registry's `tokens` file (`flow-state/`) and the shadcn primitives (`ui/`) are installed copies the lab doesn't edit.
     const own = filesIn(join(SRC, "components")).filter((file) => !/[\\/](flow-state|ui)[\\/]/.test(file));
     const found = own.flatMap((file) =>
       readFileSync(file, "utf8")

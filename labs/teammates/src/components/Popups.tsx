@@ -25,14 +25,14 @@ import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import type { Look } from "../lib/looks";
 import { Avatar } from "./Avatar";
-import { ErrorBody } from "./flow-state/error";
-import { MarkdownText } from "./flow-state/message-response";
-import { LandedOutcome, type ReviewAnswer } from "./flow-state/review-hold";
-import { Spend } from "./flow-state/spend";
-import { StreamingIndicator } from "./flow-state/streaming-indicator";
-import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "./flow-state/task-actions";
-import { workingStatus } from "./flow-state/working-status";
-import { SessionOverlay } from "./flow-state/session-overlay";
+import { ErrorBody } from "@flow-state-dev/ui/components/error.tsx";
+import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
+import { LandedOutcome, type ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
+import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
+import { StreamingIndicator } from "@flow-state-dev/ui/components/streaming-indicator.tsx";
+import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-state-dev/ui/components/task-actions.tsx";
+import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
+import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { RunningChanges } from "./RunningChanges";
 import { useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
@@ -40,9 +40,9 @@ import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, ReviewSke
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
 import { teammatesRenderers } from "./lines";
-import { stepOf } from "./flow-state/conversation-lines";
-import { durationText, tokenTotal } from "./flow-state/spend";
-import { knownToolVerbs } from "./flow-state/tool-grouping";
+import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { durationText, tokenTotal } from "@flow-state-dev/ui/components/spend.tsx";
+import { knownToolVerbs } from "@flow-state-dev/ui/components/tool-grouping.ts";
 
 /**
  * What a popup shows: a task one conversation filed, or one message a worker sent.

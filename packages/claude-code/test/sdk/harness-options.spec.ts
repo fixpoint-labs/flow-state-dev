@@ -57,6 +57,16 @@ describe("a Claude Code run from claudeCodeHarness()", () => {
     expect(built!.settings).toEqual({ disableAllHooks: true });
   });
 
+  // FIX-2878, FIX-2900: a plan run is a read-only run, so the vendor holds it, not only its prompt.
+  it.each([undefined, "full", "contained"] as const)("feeds a plan run read-only when its place feeds %s, and an edit run what it was fed", async (fed) => {
+    const withAccess = { ...feeds, ...(fed === undefined ? {} : { access: () => fed }) };
+    claudeCodeHarness({ plan: true }).agent(withAccess as never);
+    claudeCodeHarness().agent(withAccess as never);
+    const [plan, edit] = seen.options as Array<{ access?: (ctx: unknown) => Promise<string | undefined> }>;
+    expect(await plan!.access!({})).toBe("read-only");
+    expect(edit!.access === undefined ? undefined : await edit!.access({})).toBe(fed);
+  });
+
   it("keeps only the default tool list when extraAllowedTools is omitted", () => {
     claudeCodeHarness().agent(feeds as never);
     expect(seen.options.at(-1)!.allowedTools).toEqual(["Read", "Write", "Edit", "Bash"]);

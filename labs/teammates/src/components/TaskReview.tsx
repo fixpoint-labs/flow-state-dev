@@ -27,13 +27,14 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
+import { pullRequestLabel } from "../lib/pull-requests";
 import { cn } from "../lib/utils";
-import { MarkdownText } from "./flow-state/message-response";
-import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "./flow-state/review-hold";
+import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
+import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { CommitTimeline } from "./CommitTimeline";
-import { RunChanges, type RunChangesPatch } from "./flow-state/run-changes";
-import { RunScreenshots, type ReadScreenshot } from "./flow-state/run-screenshots";
-import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "./flow-state/run-report";
+import { RunChanges, type RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
+import { RunScreenshots, type ReadScreenshot } from "@flow-state-dev/ui/components/run-screenshots.tsx";
+import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "@flow-state-dev/ui/components/run-report.tsx";
 
 /** How sure the judge is, in a word. */
 const confidenceWord = (confidence: number) => (confidence >= 0.85 ? "high" : confidence >= 0.6 ? "medium" : "low");
@@ -644,7 +645,7 @@ export function ReviewFooter({
           <>
             {" "}
             <a href={linked.url} target="_blank" rel="noreferrer" data-open-pull-request className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline">
-              {on === null ? `View PR #${linked.number}` : `PR #${on.number}${on.state === null ? "" : ` · ${on.state}`}`}
+              {on === null ? `View PR #${linked.number}` : pullRequestLabel(on.number, on.state)}
               <ArrowUpRightIcon aria-hidden className="size-3" />
             </a>
           </>

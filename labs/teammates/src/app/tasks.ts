@@ -21,8 +21,8 @@ import {
 } from "@flow-state-dev/harness-manager/browser";
 import { teammatesRenderers } from "../components/lines";
 import { useTaskPlan } from "../lib/task-plan";
-import type { PlanRowNow } from "../components/flow-state/working-status";
-import type { ReviewAnswer } from "../components/flow-state/review-hold";
+import type { PlanRowNow } from "@flow-state-dev/ui/components/working-status.ts";
+import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { inboxAnswerOf, rerunOverrides, taskStatus } from "../lib/task";
 import { historyRead, inFlightOf, ownItems, taskFeed, topOf } from "../lib/task-rounds";
 import { useAppClient } from "./provider";

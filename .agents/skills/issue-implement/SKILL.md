@@ -122,7 +122,7 @@ Record the discipline; you'll inject it into the implementer prompt at Step 5.
 **On the spec route the build plan is yours.** The spec settles direction; you work out the rest against the code (take 4.3's map first if the area is unfamiliar). Read its goal, decision cards, *Decided, not asked* and debt section, then settle:
 
 - **Order, surfaces and edge cases** — what changes where, in what sequence.
-- **Tests** — at least one check per decision card, plus its second path (BP-035).
+- **Tests** — at least one check per decision card, plus a second path (BP-035) only where the change touches it and a test can fail on today's inputs. Build the smallest change that meets the goal (tenet 3).
 - **Docs destinations** — from `SPEC.md`'s docs line. Step 5C keeps it accurate; `/release-docs` writes the prose.
 - **The debt verdict holds.** Debt you'd add that the spec's debt table doesn't list is a direction finding for the challenger, never a silent addition.
 - **One PR or several.** If more than one, write the PR plan: a small DAG, one row per sub-PR, `id · deliverables · depends_on`. Under a lifecycle, return the table and stop; the coordinator seeds `subPrs` from it and dispatches each slice back here (Step 3's sub-PR form). Standalone, build the slices in its order. An older spec that already carries a PR plan: use that one.
@@ -317,11 +317,11 @@ sweeps on it, put the user-facing hits in the brief's **Targets**, and fix the r
 This is the critical quality gate. **Invoke `review`** on the change (the implementation branch/PR), passing the spec and the Linear category as context. It is the single definition of how we review — the same skill runs standalone — so there is no separate inline panel here. It composes the review lenses as **parallel sub-agents** and returns one deduped, ranked report:
 
 - **Coherence** (`audit-coherence`) — does the solution cohere with `docs/philosophy.md` and the surrounding patterns? The apex lens: it catches the "directionally-right spec but the design feels off" failure the others structurally can't. A coherence break usually means reshaping the approach, not patching lines.
-- **Restraint** (`second-look`) — overbuilt / YAGNI / 80-20 / what can be subtracted (BP-038)?
+- **Restraint** (`second-look`) — overbuilt / YAGNI / 80-20 / what can be subtracted (tenet 3)?
 - **Reuse** (`reuse-review`) — each Adds item against existing blocks and pieces; a second
   mechanism is spec-level. Separate from Restraint. Canonical:
   [`orchestration.md`](../../../docs/contributing/orchestration.md#compose-existing-pieces).
-- **Correctness** — bugs and logic errors + the second-path checklist (BP-035). Changesets (BP-022) are opt-in, so the lens flags a fragment that is present and wrong, never a missing one.
+- **Correctness** — bugs and logic errors on today's inputs + the second-path checklist (BP-035), scoped to paths the change touches; code beyond the goal is a finding (BP-043). Changesets (BP-022) are opt-in, so the lens flags a fragment that is present and wrong, never a missing one.
 - **Completeness** (a spec is in scope) — every spec requirement built and nothing extra, **red demonstrated** (the failing output captured before the fix — and, for a check with no before-state, the blast radius: what was broken, which checks went red, and that nothing else did — per assertion, with every claimed outcome asserted), and the **goal proven** on a real model (or the documented "no goal check applies" justification; for bugs, diagnose's real-path confirmation).
 
 Depth follow-ups (`improve-codebase-architecture`) come back as non-blocking notes. If the area is unfamiliar or large, `review` may run the depth lens too.
@@ -355,7 +355,7 @@ Present the completed work:
 5. **Deviations**: anything that differed from the spec and why
 6. **Test results**: full typecheck and test output, plus the red/green evidence (failing output captured before the fix/implementation, passing output after) for each new behavioural or regression test — per the confirm-red gate. A check with no before-state carries its blast radius instead: what was broken, which checks went red, and that nothing else did. "Tests pass" alone is not evidence.
 7. **Review findings**: notable findings from `review` across its lenses (coherence, restraint, reuse, correctness, completeness) and how the must-fix / should-fix items were resolved
-8. **Restraint & subtraction**: what the restraint lens (`second-look`) flagged as overbuild/YAGNI and what was subtracted (BP-038); separately, what the reuse lens (`reuse-review`) flagged as a second mechanism and what was folded into an existing piece
+8. **Restraint & subtraction**: what the restraint lens (`second-look`) flagged as overbuild/YAGNI and what was subtracted (tenet 3); separately, what the reuse lens (`reuse-review`) flagged as a second mechanism and what was folded into an existing piece
 9. **Follow-ups**: any items for future work (not in scope but worth noting)
 
 Ask the user to review. They may:
@@ -481,7 +481,7 @@ Process each comment in its bucket:
 
 **Actionable code feedback (you agree with the change):**
 
-1. Make the change. Any test added to address the feedback — a regression test for a bug the reviewer found, a new behavioural test for a requested capability — must be demonstrated failing against the un-fixed code first: write the test before the fix, or if the fix is already written, temporarily revert it and run the test to confirm it fails for the right reason. Only then make it pass. Capture both the failing output and the passing output; you need both for the reply. Hold the fix's own change to the same bar: revert each hunk that changes existing behaviour and a test must go red, and close the finding with the smallest change it needs. A refactor, an optimization, or the wider of two options a reviewer offered goes in a change of its own. This is the same discipline the PR was built under (TDD for features → tracer-bullet the test red before green; diagnose for bugs → reproduce the regression first, same red-then-green order) — PR-review fixes don't get a pass on the gate just because they're small.
+1. Answer the finding with the smallest change (BP-043), in this order: (a) delete or narrow code; (b) point at the guard that already holds, or reply that the case is out of scope (the spec's, or the repro's); (c) only then add code, naming the existing helper you checked. Any test added to address the feedback — a regression test for a bug the reviewer found, a new behavioural test for a requested capability — must be demonstrated failing against the un-fixed code first: write the test before the fix, or if the fix is already written, temporarily revert it and run the test to confirm it fails for the right reason. Only then make it pass. Capture both the failing output and the passing output; you need both for the reply. Hold the fix's own change to the same bar: revert each hunk that changes existing behaviour and a test must go red, and close the finding with the smallest change it needs. A refactor, an optimization, or the wider of two options a reviewer offered goes in a change of its own. This is the same discipline the PR was built under (TDD for features → tracer-bullet the test red before green; diagnose for bugs → reproduce the regression first, same red-then-green order) — PR-review fixes don't get a pass on the gate just because they're small.
 2. Run the affected package's typecheck and tests:
    `pnpm --filter <affected-package> typecheck && pnpm --filter <affected-package> test`
 3. Commit with a message that names the feedback being addressed and references the issue:
@@ -563,7 +563,7 @@ The skill exits this loop only when the PR is merged or closed.
 - **Sub-agents get full context.** Never make a sub-agent read files to understand their task. Paste the relevant spec sections directly into the prompt.
 - **Sequential implementation, parallel review.** Tasks execute in order (they often depend on prior tasks). Reviews run in parallel (they're independent).
 - **Fix before presenting.** The user should see clean work, not a list of known issues. Fix everything the reviewers flag before Step 8.
-- **Restraint is not optional.** `review`'s restraint lens (`second-look`) exists because agents tend to over-build. Take its findings seriously — subtraction is part of the change (BP-038).
+- **Restraint is not optional.** `review`'s restraint lens (`second-look`) exists because agents tend to over-build. Take its findings seriously — subtraction is part of the change (tenet 3).
 - **One shot for simple issues.** Don't spin up sub-agents for a 10-line bug fix. The complexity assessment in Step 4 exists to prevent ceremony overhead on simple work.
 - **Keep Linear updated.** Every state change should be reflected. The whole point is traceability.
 - **Acknowledge before you act.** On every PR re-invocation, react to every new comment with `eyes` *before* deciding what to do with any of them. Reviewers should never wonder whether the agent saw their comment.

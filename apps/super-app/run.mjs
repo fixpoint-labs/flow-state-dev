@@ -174,17 +174,20 @@ proxy.listen(port, host, () => {
 });
 
 await ready;
+const start = (id) => {
+  if (!lifecycle.stopping && !blocked.has(id)) void lifecycle.start(id);
+};
+// The workdir clone can take a while. Start every other app first.
+for (const app of apps) if (app.id !== "teammates") start(app.id);
 if (apps.some((a) => a.id === "teammates")) {
-  // The operator names the path (`TEAMMATES_WORKDIR`); we only clone or fetch there.
+  // The operator names the path (`TEAMMATES_WORKDIR`); we only clone or refresh there.
   const workdir = await ensureTeammatesWorkdir({
     log: (line) => process.stdout.write(`[super-app] ${line}\n`),
     warn: (line) => process.stderr.write(`[super-app] ${line}\n`),
   });
   if (workdir.status === "error") {
     process.stderr.write(`[super-app] Teammates will fail to start: ${workdir.reason}\n`);
+  } else {
+    start("teammates");
   }
-}
-for (const app of apps) {
-  if (lifecycle.stopping || blocked.has(app.id)) continue;
-  void lifecycle.start(app.id);
 }

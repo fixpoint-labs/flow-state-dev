@@ -34,11 +34,11 @@ import { TurnComposer } from "../components/TurnComposer";
 import type { Gaps } from "../gaps";
 import { TaskSession } from "./TaskSession";
 import { cn } from "../lib/utils";
-import { STALE_CLASS } from "../components/flow-state/connection-banner";
-import { ErrorBody } from "../components/flow-state/error";
-import { MessageFiles } from "../components/flow-state/message";
+import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
+import { ErrorBody } from "@flow-state-dev/ui/components/error.tsx";
+import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { fileReadBase, readStoredFile } from "../lib/files";
-import { TaskActions } from "../components/flow-state/task-actions";
+import { TaskActions } from "@flow-state-dev/ui/components/task-actions.tsx";
 
 export function TaskFrame({ tab, gaps }: { tab: TaskTab; gaps: Gaps }) {
   const task = useTask();

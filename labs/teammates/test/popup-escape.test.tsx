@@ -8,7 +8,7 @@ import { useInterruptKeys } from "@flow-state-dev/react";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
-import { SessionOverlay } from "../src/components/flow-state/session-overlay";
+import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 
 afterEach(cleanup);
 

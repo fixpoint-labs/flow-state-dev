@@ -44,12 +44,17 @@ Things that differ from a laptop:
   they bind only on loopback and refuse a public `Host` header.
 - The build has no `.git` folder. Set `TEAMMATES_WORKDIR` to a path on the volume (for example
   `/fsdev/flow-state-dev`). On start the super app leaves that variable as you set it, and makes
-  the path a git checkout of this repository: it clones into the folder when it is missing, and
-  fetches when it is already a checkout. A folder that already has files and is not a checkout is
-  left alone. The repository is public, so no token is needed to clone. If it is made private, set
+  the path a shallow checkout of this repository on first start when the folder is missing or empty.
+  Later starts, crash restarts and redeploys keep the existing checkout, including Teammates
+  worktrees, branches and unpushed commits, without running git in it. To get a fresh clone,
+  delete the folder on the volume. A non-empty folder without `.git` is left alone and reported as an error.
+  The other apps start while that clone runs. The runtime image needs `git`; `railpack.json`
+  installs it. In `deploy.aptPackages`, `"..."` [keeps the provider’s packages](https://railpack.com/config/file/#array-extending) and adds `git`.
+  The repository is public, so no token is needed to clone. If it is made private, set
   `GITHUB_TOKEN` to a fine-grained token with Contents: Read on `fixpoint-labs/flow-state-dev`, or
   a classic token with the `repo` scope.
-- Each app keeps its data under `.fsdev/` inside the checkout, which a redeploy replaces. To keep
+- By default, app data lives under `.fsdev/` in the deployed app tree, which is ephemeral;
+  this is separate from the Teammates checkout on the volume. To keep
   it, mount a volume and point each app's data variable at it (`TEAMMATES_STORE`,
   `TEAMMATES_RUNS`, `CLAUDE_CODE_STYLE_DATA`, `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
   A volume that is mounted but that no variable names is never written to.

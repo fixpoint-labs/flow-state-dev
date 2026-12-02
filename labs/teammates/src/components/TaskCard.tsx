@@ -1,9 +1,10 @@
 import { memo, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { attemptRunningMs, harnessOf, isActive, modelOf, taskStatus, workerOf } from "../lib/task";
+import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
-import { Spend } from "./flow-state/spend";
+import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
 
 /** "Draft the PM role" as it reads after "Asked writer to". */
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -105,11 +106,7 @@ export const TaskCard = memo(function TaskCard({
             <>
               {on === undefined && !(coding && task.spend) ? null : <span aria-hidden>·</span>}
               <span data-task-landed={task.landed.kind} className="shrink-0">
-                {task.landed.kind === "pull-request"
-                  ? `PR #${task.landed.number}`
-                  : task.landed.kind === "in-base"
-                    ? `landed on ${task.landed.base}`
-                    : `merged into ${task.landed.branch}`}
+                {landedLabel(task.landed)}
               </span>
             </>
           )}

@@ -8,7 +8,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { SessionScope, TaskBoardMeta } from "../src/components/TaskBoardMeta";
-import { SessionItemsProvider } from "../src/components/flow-state/session-items-context";
+import { SessionItemsProvider } from "@flow-state-dev/ui/components/session-items-context.tsx";
 
 // The Lab's client, whose board read never answers: a card draws the feed's record of its task.
 vi.mock("../src/lib/lab-data", () => {
