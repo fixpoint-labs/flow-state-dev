@@ -268,26 +268,4 @@ describe("the operator's own git hooks", () => {
     expect(worktrees()).toContain(place.cwd);
     expect(existsSync(ran), "the configured post-checkout hook ran while the worktree was cut").toBe(false);
   });
-
-  // A run's checkout shares its repository's config, so a run can name a program there; the next
-  // provision of that checkout, a retry's, runs git as the host and must not start it.
-  it("never start a configured fsmonitor program, on a cut or on a checkout provisioned again", async () => {
-    const ran = join(tempDir("fsmonitor"), "ran");
-    const program = join(tempDir("fsmonitor-program"), "watch");
-    writeFileSync(program, `#!/bin/sh\necho "$PWD" >> '${ran}'\nexit 1\n`);
-    chmodSync(program, 0o755);
-    git(repo, "config", "core.fsmonitor", program);
-    // Control: the program is live. The operator's own `status` runs it.
-    git(repo, "status", "--porcelain");
-    expect(existsSync(ran)).toBe(true);
-    rmSync(ran);
-
-    const h = host();
-    const first = await h.provision(mapped("web"), { place: ["run-1"], branch: "fsd/run-1" });
-    writeFileSync(join(first.cwd, "left.txt"), "a run's file\n");
-    await h.release(first);
-    await h.provision(mapped("web"), { place: ["run-1"], branch: "fsd/run-1" });
-
-    expect(existsSync(ran), "the repository's fsmonitor program ran while a run's worktree was provisioned").toBe(false);
-  });
 });

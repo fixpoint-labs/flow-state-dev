@@ -22,8 +22,7 @@
  */
 import { handler, sequencer, type DefinedCapability } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { harnessModelSchema, type HarnessAccess, type HarnessBlock, type HarnessModel } from "@flow-state-dev/core/harness";
-import { planRunWrote } from "./plan-postcheck";
+import { harnessModelSchema, type HarnessBlock, type HarnessModel } from "@flow-state-dev/core/harness";
 import {
   isTerminalStatus,
   type Task,
@@ -38,7 +37,7 @@ import {
 import { checkoutGitDirs } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
-import { readModeRunRecord, RUNS, runRecordCollection, runRecordStateSchema, type RunRecordState } from "./run-record";
+import { readModeRunRecord, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { acquireCheckout, checkoutLeaseFromState, followUpRootId, releaseCheckout, runBoardSegment } from "./workspace";
 
@@ -120,14 +119,6 @@ export interface HarnessTalkTurnOptions {
    * checkout it runs in. Default 10 minutes.
    */
   readonly talkTimeoutMs?: number;
-  // FIX-2878.
-  /**
-   * The harness value's own level (`Harness.access`). `read-only` is a plan
-   * harness: a talk turn on its kept checkout is checked for writes against
-   * the run record's plan baseline, as the run's turns are, and one that
-   * wrote fails, naming the write.
-   */
-  readonly harnessAccess?: HarnessAccess;
 }
 
 /** How a host builds the door. */
@@ -200,11 +191,6 @@ const talkStateSchema = z.object({
   /** The hold on the checkout the talk runs in, released when it ends. */
   lockPath: z.string().nullable().default(null),
   leaseToken: z.string().nullable().default(null),
-  // FIX-2878: a plan harness's talk is checked against what its run recorded.
-  baseCommit: z.string().nullable().default(null),
-  planBaseline: runRecordStateSchema.shape.planBaseline,
-  /** The run's record froze `plan: true`: a plan run, whatever its harness's level is now. */
-  frozenPlan: z.boolean().default(false),
 });
 
 // FIX-2160.
@@ -261,23 +247,6 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
     },
   });
 
-  // FIX-2878.
-  /**
-   * What a talk turn on a plan harness's kept checkout wrote, as its error, or
-   * `undefined`: checked against the run record's plan baseline, as the run's
-   * own turns are, before the checkout goes. `harnessSaid` is the harness's
-   * own error, kept beside the violation.
-   */
-  const talkWrote = async (state: z.infer<typeof talkStateSchema> | undefined, harnessSaid: string | undefined): Promise<Error | undefined> => {
-    if ((options.harnessAccess !== "read-only" && state?.frozenPlan !== true) || state?.cwd == null || state.branch == null) return undefined;
-    const wrote =
-      state.planBaseline == null
-        ? "has no baseline for its checkout, so what earlier turns wrote there can't be told apart"
-        : await planRunWrote({ workspacePath: state.cwd, branch: state.branch, baseCommit: state.baseCommit }, state.planBaseline.ignored, state.planBaseline.settings);
-    if (wrote === undefined) return undefined;
-    return new Error(`plan run ${wrote}, and a plan run writes nothing.${harnessSaid === undefined ? "" : ` The harness also reported: ${harnessSaid}.`}`);
-  };
-
   const find = handler({
     name: `${name}-talk`,
     inputSchema: harnessTalkInputSchema,
@@ -293,13 +262,6 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       if (!isTerminalStatus(row.status)) throw new SessionDoorRefused("task-running");
       const record = await readSessionRunRecord(ctx, board, row);
       if (record?.sessionId == null || record.workspacePath == null) throw new SessionDoorRefused("cannot-continue");
-      // FIX-2878: a run frozen as a plan run gets no talk on a harness that is no longer a plan harness, as its claim would refuse it.
-      if (record.frozenPlan === true && options.harnessAccess !== "read-only") {
-        throw new Error(
-          `plan_unsupported: this task ran as a plan run, and its harness isn't a plan harness any more, so a talk turn could write. ` +
-            `File a new task for a plan harness, or ask the user. Nothing ran.`,
-        );
-      }
       // The checkout is held for the talk, as for any run, so a follow-up
       // claimed meanwhile waits rather than resume the same session beside it.
       const lease = await acquireCheckout(record.workspacePath, `talk:${row.id}:${ctx.request.identity.id}`, ownership, Date.now, ctx.signal);
@@ -309,9 +271,6 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
         branch: record.branch,
         resume: record.sessionId,
         model: record.frozenModel ?? null,
-        baseCommit: record.baseCommit ?? null,
-        planBaseline: record.planBaseline ?? null,
-        frozenPlan: record.frozenPlan === true,
         taskId: row.id,
         lockPath: lease.lockPath,
         leaseToken: lease.token,
@@ -326,9 +285,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
     outputSchema: harnessTalkOutputSchema,
     sequencerStateSchema: talkStateSchema,
     execute: async (value, ctx) => {
-      const wrote = await talkWrote(ctx.sequencer?.state, undefined);
       releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
-      if (wrote !== undefined) throw wrote;
       const handle = value as { finalMessage?: string | null };
       return { reply: handle.finalMessage ?? null, taskId: ctx.sequencer?.state.taskId ?? "" };
     },
@@ -345,11 +302,9 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
           inputSchema: z.unknown(),
           outputSchema: z.unknown(),
           sequencerStateSchema: talkStateSchema,
-          execute: async (error: unknown, ctx) => {
-            // A talk on a plan harness that wrote and then threw is named, its own error kept beside it.
-            const wrote = await talkWrote(ctx.sequencer?.state, error instanceof Error ? error.message : String(error)).catch(() => undefined);
+          execute: (error: unknown, ctx) => {
             releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
-            throw wrote ?? error;
+            throw error;
           },
         }),
       },

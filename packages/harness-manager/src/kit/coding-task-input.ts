@@ -16,9 +16,9 @@
  *   a replay stores what the first attempt filled. From inside a coding run
  *   they are that run's; otherwise the server's default, the kit's
  *   `defaultHarness`, its default model and the plan setting it implies (on
- *   only for a plan harness, `isPlanHarness`). A plan harness runs every task
- *   as a plan run, and a task asking for plan on another harness is refused at
- *   its claim. The model's choice of worker is honoured: the filler,
+ *   only for a plan harness, {@link isPlanHarness}). A plan harness runs every
+ *   task as a plan run, and a task asking for plan on another harness is
+ *   refused at its claim. The model's choice of worker is honoured: the filler,
  *   not the worker, decides the coder. A claim that finds a row filled under
  *   another declaration fills nothing: an unmarked value is absent.
  * - **`doneWhen` and `workspace`** are a mode's, never a task's: a filer's are
@@ -116,13 +116,13 @@ export function isPlanHarness(harness: Pick<Harness, "access"> | undefined): boo
 }
 
 /**
- * The plan setting a task runs with on `harness`: always on a plan harness
+ * The plan setting a task runs with: always on a plan harness
  * ({@link isPlanHarness}), else the task's own (the server's fill). A task
  * asking for plan on a harness that isn't one keeps `true` here, and its
  * claim refuses it by name.
  */
-export function taskPlan(input: TaskInputRecord, harness: string | undefined, isPlanHarness: ((harness: string) => boolean) | undefined): boolean {
-  return (harness !== undefined && isPlanHarness?.(harness) === true) || input.plan === true;
+export function taskPlan(input: TaskInputRecord, onPlanHarness: boolean): boolean {
+  return onPlanHarness || input.plan === true;
 }
 
 /** The `lock:` a coding worker's file may carry, checked when it is hired. */
@@ -333,8 +333,8 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
  * when the worker's lock takes it. The harness compared is the task's own,
  * then the worker's `harness:`, then the kit's default; the model, the task's
  * (at a claim, the one it runs: its frozen model), compared whole, params
- * included; the plan setting, the one that harness implies ({@link taskPlan});
- * the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
+ * included; the plan setting, the task's (the filler's, or at a claim the one
+ * it runs); the mode, the task's, then the app's default. The filing check and the claim both ask it, so a
  * lock set after a task was filed refuses it at claim.
  *
  * @throws TaskWriteRefusedError `lock_unreadable` for a lock that can't be read.
@@ -342,17 +342,16 @@ function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: R
 export function taskLockProblem(
   worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> },
   input: TaskInputRecord,
-  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "owned" | "isPlanHarness">,
+  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses" | "owned">,
 ): { code: string; text: string } | undefined {
   const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
   // A worker of the user's own is locked to the harness it names, its row's lock or not: a coder
   // hired before hires wrote the lock is held as one hired now (a standard worker's copy is not).
   const locked = options.owned?.(worker.id) === true ? { ...worker, config: lockedToHarness(worker.config) } : worker;
-  const harness = taskHarness(input, worker, options.defaultHarness);
   return lockProblem(worker.id, lockOf(locked, schema), {
-    harness,
+    harness: taskHarness(input, worker, options.defaultHarness),
     model: input.model as HarnessModel | undefined,
-    plan: taskPlan(input, harness, options.isPlanHarness),
+    plan: input.plan === true,
     mode: modeIn(input, options.modes),
   });
 }
@@ -397,12 +396,8 @@ export interface CodingTaskInputOptions {
   readonly defaultModel?: () => HarnessModel | undefined;
   /** The ids the kit was filled with, for the lock. */
   readonly harnesses: readonly string[];
-  /**
-   * Whether the harness filled under an id is a plan harness
-   * ({@link isPlanHarness}): the plan setting a filing outside any coding run
-   * carries beside it, and the one the lock compares. Absent: none is.
-   */
-  readonly isPlanHarness?: (harness: string) => boolean;
+  /** Whether the default harness is a plan harness ({@link isPlanHarness}): the plan setting a filing outside any coding run carries. */
+  readonly defaultPlan?: boolean;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
   /**
@@ -420,7 +415,7 @@ export interface CodingTaskInputOptions {
  */
 async function filledSettings(
   ctx: BlockContext,
-  { defaultHarness, defaultModel, isPlanHarness }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "isPlanHarness">,
+  { defaultHarness, defaultModel, defaultPlan }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "defaultPlan">,
 ): Promise<RunSettings> {
   const decide = async (): Promise<RunSettings> => {
     const run = runSettingsOf(ctx.session as object);
@@ -428,7 +423,7 @@ async function filledSettings(
     if (defaultHarness === undefined) return {};
     const model = defaultModel?.();
     // The plan setting the default harness implies: a filer can't turn plan mode on or off.
-    const plan = isPlanHarness?.(defaultHarness) === true;
+    const plan = defaultPlan === true;
     return model === undefined ? { harness: defaultHarness, plan } : { harness: defaultHarness, model, plan };
   };
   const call = toolCallOf(ctx);

@@ -2,7 +2,6 @@
   "topic": "feature-board/FIX-1/implement",
   "checkout": "checkouts/fix-1-implement-fba6a9",
   "record": {
-    "agentTurnRan": false,
     "attempt": 1,
     "baseBranch": "main",
     "baseCommit": "string",
@@ -28,7 +27,6 @@
     "lastSave": null,
     "outcome": "succeeded",
     "place": null,
-    "planBaseline": null,
     "reason": null,
     "remote": "repo",
     "repository": "repo",

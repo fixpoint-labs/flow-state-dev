@@ -122,7 +122,7 @@ import {
   type WorkspaceHost,
   type WorkspacePlace,
 } from "@flow-state-dev/workspace";
-import { branchCut, commitInPullRequestHead, switchedBranch } from "@flow-state-dev/workspace/internal";
+import { commitInPullRequestHead, switchedBranch } from "@flow-state-dev/workspace/internal";
 import { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";
 import { MAX_TIMER_MS, assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops } from "./run-stops";
@@ -139,7 +139,6 @@ import {
   readModeRunRecord,
   readRunRecord,
   runRecordCollection,
-  runRecordStateSchema,
   runTopic,
   writeRunRecord,
   type AttemptIdentity,
@@ -158,7 +157,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
-import { gitSettingsDigest, ignoredInventory, planRunWrote, remadeWorktreeBaseline } from "./plan-postcheck";
+import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
 import { HeldOnQuestion, askStep } from "./ask-step";
 import {
@@ -797,9 +796,8 @@ export interface ManagerOptions {
    * The harness value's own level (`Harness.access`): every run is narrowed to
    * at most it, whatever its place sets. Composed with the place's level and
    * the turn's ask through `narrowestAccess`; it never widens a place.
-   * Absent: no narrowing. `read-only` makes it a plan harness: each completed
-   * turn is checked for what it wrote in its checkout, before a question is
-   * read, and one that wrote fails its attempt by name (`./plan-postcheck`).
+   * Absent: no narrowing. `read-only` makes it a plan harness: each turn is
+   * checked for what it wrote in its own checkout (`./plan-postcheck`).
    */
   harnessAccess?: HarnessAccess;
   /**
@@ -1168,15 +1166,6 @@ const managerStateSchema = z.object({
    * the harness. `null` with none: the harness's own options pick.
    */
   runModel: harnessModelSchema.nullable().default(null),
-  // FIX-2878; BP-030.
-  /**
-   * The plan setting the task's first claim froze, as the claim hands it on
-   * (`runSettings.plan`), so every turn knows whether it is a plan run without
-   * a store read. `null` when no claim handed one (a fixed board, a record
-   * frozen before plan was resolved, state from before it was kept): the run
-   * record is read instead.
-   */
-  runPlan: z.boolean().nullable().default(null),
   /** The task's goal, as handed to this attempt: what a judge reads the answer against. */
   goal: z.string().nullable().default(null),
   // FIX-2578.
@@ -1313,14 +1302,6 @@ const managerStateSchema = z.object({
    * recorded before it was kept.
    */
   roundStart: z.string().nullable().default(null),
-  // FIX-2878; BP-030.
-  /**
-   * On a plan harness's run (`harnessAccess` `read-only`), the run record's
-   * `planBaseline`: what the checkout ignored and its git settings when it was
-   * made, which the plan-run check compares after the turn. `null` on any
-   * other run, and on state from before it was kept.
-   */
-  planBaseline: runRecordStateSchema.shape.planBaseline,
   /** The run was first provisioned as kept files alone, read off its run record with them. */
   filesOnly: z.boolean().nullable().default(null),
   /**
@@ -2632,21 +2613,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }
   };
 
-  // FIX-2878.
-  /**
-   * A plan run's cut when its first provision made the checkout and failed
-   * before the cut was recorded: the commit its branch was created at, from
-   * the branch's reflog. Read only while the record says no agent turn has run
-   * in the checkout, so nothing of the run's could have written that reflog;
-   * `undefined` otherwise, and the plan check then fails closed on no cut.
-   */
-  const recoveredPlanCut = async (ctx: ManagerContext, cwd: string): Promise<string | undefined> => {
-    if (harnessAccess !== "read-only") return undefined;
-    const state = managerState(ctx.sequencer?.state);
-    if ((await readRunRecord(ctx, identityOf(ctx, state).topic))?.agentTurnRan !== false) return undefined;
-    return branchCut(cwd, state.branch!).catch(() => undefined);
-  };
-
   /**
    * Hold the run's task on `question`, through the ask step (`./ask-step`):
    * the manager's one way to stop for a person. Stops the run when its turn
@@ -3008,7 +2974,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // number, and its marker.
       const runKey = `${ctx.request.identity.id}:${ticket.turn}:${ticket.incarnationId ?? ""}`;
       const run = recorded?.runKey === runKey && recorded.runs != null ? recorded.runs : (recorded?.runs ?? 0) + 1;
-      await ctx.sequencer!.patchState({ previousSessionId, run, runModel: input.runSettings?.model ?? null, runPlan: input.runSettings?.plan ?? null });
+      await ctx.sequencer!.patchState({ previousSessionId, run, runModel: input.runSettings?.model ?? null });
 
       // **Refusal stops the attempt.** The row can be reclaimed between the
       // runner's start gate and this call, and a discarded refusal let the
@@ -3050,8 +3016,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ...(requestIds !== undefined ? { requestIds } : {}),
             ...(freezing ? { frozen: input.runSettings! } : {}),
             ...(chain === undefined ? {} : { chain }),
-            // FIX-2878: a record no attempt opened before has had no agent turn in its checkout.
-            ...(recorded === undefined ? { agentTurnRan: false as const } : {}),
           },
         ),
         "the run record was opened",
@@ -3295,30 +3259,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start (FIX-2782): read before the agent runs, so none of its commits are behind it.
       await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
-      // FIX-2878: what a plan run's checkout ignores and its repository's git settings before it runs,
-      // setup's output included, so only its own writes are named. Taken once per record, while its
-      // `agentTurnRan` says no agent turn has run (a new record, or a first attempt that failed in
-      // setup), and kept: a checkout handed back keeps it whole, and a worktree made again refreshes
-      // only its own part (its ignored files and its own git dir), since the shared repository's
-      // config, info files and hooks outlive it. A record a turn may have run in with none (one stored
-      // before baselines were kept, `agentTurnRan` `null`) gets none: its check fails closed.
-      if (harnessAccess === "read-only" && place.repo !== undefined) {
-        const identity = identityOf(ctx, ctx.sequencer?.state);
-        const record = await readRunRecord(ctx, identity.topic);
-        const recorded = record?.planBaseline ?? null;
-        const made = place.origin !== undefined && place.origin !== "live";
-        const now = async () => ({ ignored: await ignoredInventory(place.cwd), settings: await gitSettingsDigest(place.cwd) });
-        const planBaseline =
-          recorded !== null
-            ? made
-              ? remadeWorktreeBaseline(recorded, await now())
-              : recorded
-            : record?.agentTurnRan === false
-              ? await now()
-              : null;
-        if (planBaseline !== null && planBaseline !== recorded) await fenced(writeRunRecord(ctx, identity, { planBaseline }), "the plan run's baseline was recorded");
-        await ctx.sequencer!.patchState({ planBaseline });
-      }
       // Where the checkout's git lives, for a later talk turn's git dirs.
       // Written once: a retry or a later round finds it already recorded.
       if (place.repo !== undefined) {
@@ -3347,7 +3287,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ? {
                 remote: place.repo.remote,
                 baseRef: place.repo.baseRef ?? null,
-                baseCommit: place.repo.baseCommit ?? (await recoveredPlanCut(ctx, place.cwd)) ?? null,
+                baseCommit: place.repo.baseCommit ?? null,
                 baseBranch: place.repo.baseBranch ?? null,
               }
             : { filesOnly: true };
@@ -3385,14 +3325,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const briefed = specSection === undefined ? withRestored : `${specSection}\n\n${withRestored}`;
       const withSteers = steers.length === 0 ? briefed : `${briefed}\n\n${renderSteers(steers, STEERS_IN_BRIEF)}`;
       const briefPrompt = news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`;
-      // FIX-2878: the last step before the harness starts. From here a turn may write in the
-      // checkout, so a later attempt never takes a fresh plan baseline over it.
-      if (harnessAccess === "read-only" && place.repo !== undefined) {
-        const identity = identityOf(ctx, ctx.sequencer?.state);
-        if ((await readRunRecord(ctx, identity.topic))?.agentTurnRan !== true) {
-          await fenced(writeRunRecord(ctx, identity, { agentTurnRan: true }), "the plan run's turn was recorded as started");
-        }
-      }
       return {
         // A contained run can't commit, and is told so before anything else.
         prompt: level === "contained" ? `${CONTAINED_LEAD}\n\n${briefPrompt}` : briefPrompt,
@@ -5210,45 +5142,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (!watch.stopped) steerWatches.delete(requestId);
   };
 
-  // FIX-2878.
-  /**
-   * Whether this run is a plan run: its harness is a plan harness (its own
-   * level is `read-only`), or its record froze `plan: true`, which a later
-   * deploy of the same harness id at full access doesn't undo.
-   */
-  const isPlanRun = async (ctx: ManagerContext): Promise<boolean> => {
-    if (harnessAccess === "read-only") return true;
-    const state = managerState(ctx.sequencer?.state);
-    if (state.runPlan != null) return state.runPlan;
-    // No plan setting on the run's state: the record's. A read that fails fails the turn, never passes it as no plan run.
-    return state.topic != null && (await readRunRecord(ctx, state.topic))?.frozenPlan === true;
-  };
-
-  /**
-   * **Before every harness turn**, the first, a steer's and an approval's
-   * resume alike: a run frozen as a plan run never runs a turn on a harness
-   * that is no longer a plan harness. Refused by name, as the claim refuses
-   * `plan: true` on one (`plan_unsupported`).
-   */
-  const planHarnessGuard = handler({
-    name: `${name}-plan-guard`,
-    inputSchema: z.unknown(),
-    outputSchema: z.void(),
-    sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
-    execute: async (_input, ctx) => {
-      if (harnessAccess === "read-only" || !(await isPlanRun(ctx))) return;
-      throw new HarnessAttemptFailed(
-        `plan_unsupported: this task runs as a plan run, and harness "${harnessLabel ?? "of this run"}" isn't a plan harness any more, so its run could write. ` +
-          `File it again for a plan harness, or ask the user. Nothing ran.`,
-      );
-    },
-  });
-
   // The harness step, with what a steer's stop does to it: a step stopped for
   // a steer ends with a marker, not an error, so the request goes on.
   const harnessStep = sequencer({ name: `${name}-harness-step`, inputSchema: z.object({ prompt: z.string() }).passthrough() })
-    .tap(planHarnessGuard)
     .step(harnessBlock, {
       // The cancellable-under-a-deadline obligation, met by a primitive core
       // already has: this composes into the block's own signal, which the SDK
@@ -5292,12 +5188,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             // stop's own words. Not the harness's error, whose cause is the
             // abort: such a run was stopped by no one, and must not read as a stop.
             const fired = harnessStops.takeFired(ctx.request.identity.id);
-            // The guard's refusal ran no turn: nothing of the run's to check.
-            const refusedBeforeTurn = error instanceof HarnessAttemptFailed && error.message.startsWith("plan_unsupported:");
-            if (watch?.stopped !== true && !refusedBeforeTurn) {
+            if (watch?.stopped !== true) {
               // FIX-2878: a plan turn that wrote and then threw is named, its own error kept beside it.
-              const reported = fired?.message ?? (error instanceof Error ? error.message : String(error));
-              const failed = await planWriteFailure(ctx as ManagerContext, reported);
+              const failed = await planWriteFailure(ctx as ManagerContext, fired?.message ?? (error instanceof Error ? error.message : String(error)));
               if (failed !== undefined) throw failed;
             }
             if (fired !== undefined && watch?.stopped !== true) throw new HarnessAttemptFailed(fired.message);
@@ -5448,12 +5341,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   // FIX-2878.
   /**
-   * **The plan-run check, after every turn of a plan harness** (one whose own
-   * level is `read-only`): before a held tool call can suspend the run for an
-   * approval, before a steer loops into another turn that could undo a
-   * write, and before the verdict. A turn that wrote fails its attempt, by
-   * name; an errored turn's own words are kept beside it. A reused checkout
-   * with no baseline fails closed. A pass-through on any other harness.
+   * **The plan-run check, after every turn of a plan harness** (its own level
+   * is `read-only`): before a held tool call can suspend the run, a steer can
+   * loop into another turn, or the verdict is read. A turn that wrote fails
+   * its attempt by name; an errored turn's own words are kept beside it.
    */
   const planTurnCheck = handler({
     name: `${name}-plan-check`,
@@ -5474,24 +5365,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
-  /**
-   * What a plan harness's turn wrote, as the attempt's failure, or `undefined`
-   * when it wrote nothing (or this isn't a plan harness). `harnessSaid` is the
-   * turn's own error, kept beside the violation. Run after a turn that
-   * returned ({@link planTurnCheck}) and before a turn that threw rethrows.
-   */
+  /** What a plan harness's turn wrote, as the attempt's failure, or `undefined`. `harnessSaid` is the turn's own error. */
   const planWriteFailure = async (ctx: ManagerContext, harnessSaid: string | undefined): Promise<HarnessAttemptFailed | undefined> => {
-    if (!(await isPlanRun(ctx))) return undefined;
+    if (harnessAccess !== "read-only") return undefined;
     const state = managerState(ctx.sequencer?.state);
     if (state.filesOnly === true || state.branch == null) return undefined;
-    const wrote =
-      state.planBaseline == null
-        ? "has no baseline for a reused checkout, so what earlier turns wrote there can't be told apart"
-        : await planRunWrote(
-            { workspacePath: state.workspacePath, branch: state.branch, baseCommit: state.baseCommit },
-            state.planBaseline.ignored,
-            state.planBaseline.settings,
-          );
+    const wrote = await planRunWrote({ workspacePath: state.workspacePath, branch: state.branch, baseCommit: state.baseCommit });
     if (wrote === undefined) return undefined;
     return new HarnessAttemptFailed(`plan run ${wrote}, and a plan run writes nothing.${harnessSaid === undefined ? "" : ` The harness also reported: ${harnessSaid}.`}`);
   };

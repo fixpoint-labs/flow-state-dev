@@ -7,12 +7,12 @@ import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, describe, expect, it } from "vitest";
 import { heard } from "./heard";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { z } from "zod";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
-import { HARNESS_ACCESS_LEVELS, harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
+import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
@@ -54,10 +54,6 @@ afterAll(() => {
  * work just past one steer poll and finish, or fail at once.
  */
 type Step =
-  /** Writes `notes.md` in its checkout, then works until stopped (a plan harness's leak). */
-  | "writes-until-stopped"
-  /** Removes `notes.md` again, then finishes. */
-  | "reverts"
   | "until-stopped"
   | "finish-later"
   | "finished"
@@ -126,8 +122,6 @@ function stubHarness(
           gitDirs: (await feeds.gitDirs?.(ctx as never)) ?? null,
         });
         if (step === "throws") throw new Error("the harness failed");
-        if (step === "writes-until-stopped") writeFileSync(join(cwd, "notes.md"), "a plan\n");
-        if (step === "reverts") rmSync(join(cwd, "notes.md"), { force: true });
         if (step !== "no-session-later") await feeds.onSession(session, ctx as never);
         started();
         const handle = {
@@ -141,7 +135,7 @@ function stubHarness(
           usage: null,
           cost: null,
         };
-        if (step === "until-stopped" || step === "writes-until-stopped") {
+        if (step === "until-stopped") {
           // Works until its signal fires; its rejection is its process having exited.
           const signal = (ctx as { signal: AbortSignal }).signal;
           await new Promise<void>((resolve) => {
@@ -201,7 +195,7 @@ function stubHarness(
  * `stopsOnAbort` is the manager's option, absent when not given; `declares`
  * is the harness block's own `stopsOnAbort` (FIX-2312), unstamped when not given.
  */
-function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: boolean; live?: Omit<Live, "handed">; plan?: true }) {
+function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: boolean; live?: Omit<Live, "handed"> }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-steer-"));
   dirs.push(dir);
   const sourceRepo = join(dir, "repo");
@@ -235,12 +229,7 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
     ...(options.stopsOnAbort === undefined ? {} : { stopsOnAbort: options.stopsOnAbort }),
-    harness:
-      options.plan === true
-        ? (feeds) => Object.assign(stubHarness(options.script, seen, started, whenStopped, live, options.declares)(feeds), { enforcesAccess: HARNESS_ACCESS_LEVELS })
-        : stubHarness(options.script, seen, started, whenStopped, live, options.declares),
-    // A plan harness: its own level is read-only, and its turns are checked for writes.
-    ...(options.plan === true ? { harnessAccess: "read-only" as const } : {}),
+    harness: stubHarness(options.script, seen, started, whenStopped, live, options.declares),
   });
   const board = taskBoard({
     name: "steer-board",
@@ -439,24 +428,6 @@ describe("a steer reaches a coding run", () => {
       expect(h.seen[1]!.request).toBe(h.seen[0]!.request);
       expect(done).toMatchObject({ attempts: 1 });
       expect(done.steers).toEqual([expect.objectContaining({ takenBy: 1 })]);
-    } finally {
-      await h.dispose();
-    }
-  }, 60_000);
-
-  // FIX-2878. A steer loops into another turn before the verdict: a later turn could undo the first's write.
-  it("fails a plan run whose turn wrote before a steer stopped it, though the next turn put it back", async () => {
-    const h = host({ script: ["writes-until-stopped", "reverts", "reverts", "reverts"], stopsOnAbort: true, plan: true });
-    try {
-      await h.act("seed");
-      const first = h.stepStarted();
-      await h.act("drain");
-      await first;
-      await h.act("steer", { message: "Look at the v2 API too." });
-      // The attempt fails (a retry is owed, and this host drains no more) rather than complete.
-      const ended = await h.until((t) => t.status !== "in_progress", "the attempt to end", 10_000 + STEER_POLL_MS);
-      expect(ended.status, JSON.stringify(ended)).not.toBe("completed");
-      expect(ended.feedback ?? ended.error).toMatch(/plan run wrote .*notes\.md/);
     } finally {
       await h.dispose();
     }

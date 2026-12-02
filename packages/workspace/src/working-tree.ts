@@ -81,31 +81,6 @@ class Budget {
 interface Blob {
   id: string;
   size: number | null;
-  /** Its git mode as listed (`100644`, `100755`, `120000`): an executable bit is a change too. */
-  mode: string;
-}
-
-/**
- * The git mode the file at a path has on disk: a link's, else a file's, by
- * its owner's executable bit, as git records it. On Windows, where git keeps
- * no executable bit (`core.fileMode` off), `undefined`: the mode isn't read there.
- */
-function diskMode(stat: BigIntStats, fileMode: boolean): string | undefined {
-  if (stat.isSymbolicLink()) return "120000";
-  if (!fileMode || process.platform === "win32") return undefined;
-  return (stat.mode & 0o100n) !== 0n ? "100755" : "100644";
-}
-
-/**
- * Whether git keeps a mode setting in this checkout, as git reads it: `true`
- * unless set false. `core.filemode`: an executable bit (on WSL's DrvFs, vfat
- * and NTFS mounts and some shares every file reads as executable).
- * `core.symlinks`: links, which git otherwise checks out as plain files
- * holding their target. Read once per working-tree read.
- */
-async function keeps(cwd: string, key: "core.filemode" | "core.symlinks"): Promise<boolean> {
-  const set = await checkoutGit(cwd, ["config", "--type=bool", "--get", key]).then((out) => out.trim(), () => "");
-  return set !== "false";
 }
 
 /**
@@ -119,7 +94,7 @@ function blobsOf(out: string, idField: number, sizeField: number | null): Map<st
     const fields = record.slice(0, tab).split(" ").filter((field) => field !== "");
     if (fields[0] === "160000") continue;
     const size = sizeField === null ? Number.NaN : Number.parseInt(fields[sizeField] ?? "", 10);
-    blobs.set(record.slice(tab + 1), { id: fields[idField]!, size: Number.isNaN(size) ? null : size, mode: fields[0]! });
+    blobs.set(record.slice(tab + 1), { id: fields[idField]!, size: Number.isNaN(size) ? null : size });
   }
   return blobs;
 }
@@ -173,10 +148,6 @@ class WorkingTree {
   constructor(
     readonly root: string,
     private readonly format: "sha1" | "sha256",
-    /** Whether the checkout's git keeps an executable bit ({@link keeps}): without one, only a link against a file is a mode change. */
-    private readonly fileMode = true,
-    /** Whether it keeps links ({@link keeps}): without them, a link's plain file is compared by its content alone. */
-    private readonly symlinks = true,
   ) {
     const key = `${format}\0${root}`;
     let ids = seen.get(key);
@@ -228,13 +199,6 @@ class WorkingTree {
   async differs(path: string, blob: Blob | null): Promise<boolean> {
     const found = await this.stat(path);
     if (found === null || blob === null) return (found === null) !== (blob === null);
-    // A mode is a change: a file made executable, or a file swapped for a link.
-    // A link where a file was, or a file where a link was, is a change, where git keeps links: without
-    // them git checks a link out as a plain file holding its target, compared below by its content.
-    if (!this.symlinks && blob.mode === "120000" && !found.stat.isSymbolicLink()) return (await this.idOf(found.full, found.stat, path)) !== blob.id;
-    if (found.stat.isSymbolicLink() !== (blob.mode === "120000")) return true;
-    const mode = diskMode(found.stat, this.fileMode);
-    if (mode !== undefined && mode !== blob.mode) return true;
     // A link's lstat size is its name's length, as its blob's is.
     if (blob.size !== null && BigInt(blob.size) !== found.stat.size) return true;
     const id = await this.idOf(found.full, found.stat, path);
@@ -328,13 +292,13 @@ async function formatOf(cwd: string): Promise<"sha1" | "sha256"> {
 }
 
 async function snapshot(cwd: string): Promise<Snapshot> {
-  const [format, fileMode, symlinks] = await Promise.all([formatOf(cwd), keeps(cwd, "core.filemode"), keeps(cwd, "core.symlinks")]);
+  const format = await formatOf(cwd);
   const [head, index, untracked] = await Promise.all([
     treeOf(cwd, "HEAD"),
     checkoutGit(cwd, ["ls-files", "-s", "-z"]).then((out) => blobsOf(out, 1, null)),
     checkoutGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]).then(pathsOf),
   ]);
-  return { tree: new WorkingTree(cwd, format, fileMode, symlinks), head, index, untracked };
+  return { tree: new WorkingTree(cwd, format), head, index, untracked };
 }
 
 /**
@@ -367,8 +331,7 @@ export async function workingTreeChanged(cwd: string): Promise<boolean> {
   if (at.untracked.length > 0) return true;
   for (const path of new Set([...at.head.keys(), ...at.index.keys()])) {
     const head = at.head.get(path) ?? null;
-    const staged = at.index.get(path) ?? null;
-    if ((staged?.id ?? null) !== (head?.id ?? null) || (staged !== null && head !== null && staged.mode !== head.mode)) return true;
+    if ((at.index.get(path)?.id ?? null) !== (head?.id ?? null)) return true;
     if (await at.tree.differs(path, head)) return true;
   }
   return false;

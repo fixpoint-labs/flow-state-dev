@@ -85,7 +85,7 @@ import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } 
 import { frozenRunSettingsOf, readModeRunRecord, RUNS, runChainOf, runRecordCollection, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runBoardSegment, runIssueSegment, sameSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
-import { codingTaskInput, isPlanHarness as isPlanHarnessValue, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
+import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
@@ -439,8 +439,8 @@ export function coderWorkerFlow(
     throw new Error(`${CODER_FLOW}: the default harness "${options.defaultHarness}" is not one of ${ids.join(", ")}.`);
   }
   const resolved = codingModes(options);
-  // FIX-2878: which harnesses are plan harnesses, read off each value (its own level), never its id.
-  const isPlanHarness = (id: string) => isPlanHarnessValue(harnesses[id]);
+  // FIX-2878: which harnesses are plan harnesses, read once off each value (its own level), never its id.
+  const planHarnesses = new Set(ids.filter((id) => isPlanHarness(harnesses[id])));
   const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
   return workerFlow(
     (installation: WorkerInstallation) => {
@@ -452,7 +452,7 @@ export function coderWorkerFlow(
           ? {}
           : { defaultHarness: options.defaultHarness, defaultModel: () => harnesses[options.defaultHarness!]!.defaultModel }),
         harnesses: ids,
-        isPlanHarness,
+        ...(options.defaultHarness === undefined ? {} : { defaultPlan: planHarnesses.has(options.defaultHarness) }),
         ...(options.project === true ? { project: true } : {}),
         owned,
       });
@@ -546,8 +546,8 @@ export function coderWorkerFlow(
           {
             manager: byMode(id, harness, false),
             reviewed: byMode(id, harness, true),
-            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, board, onSteered: startOwedSteerTurn, ...(harness.access === undefined ? {} : { harnessAccess: harness.access }) }),
-            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, board, ...(harness.access === undefined ? {} : { harnessAccess: harness.access }) }),
+            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, board, onSteered: startOwedSteerTurn }),
+            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, board }),
           },
         ]),
       );
@@ -572,7 +572,7 @@ export function coderWorkerFlow(
         return {
           harness,
           model: (input.model as FrozenRunSettings["model"] | undefined) ?? harnesses[harness]?.defaultModel ?? null,
-          plan: taskPlan(input, harness, isPlanHarness),
+          plan: taskPlan(input, planHarnesses.has(harness)),
           review: options.review === true || worker.config.review === true,
           mode: modeOfTask(input, resolved),
         };
@@ -687,7 +687,7 @@ export function coderWorkerFlow(
             const problem = modeProblem(runs, resolved);
             if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
             // A plan run runs only on a plan harness: `plan` never loosens one that would write (FIX-2878).
-            if (runSettings.plan === true && harnesses[runSettings.harness] !== undefined && !isPlanHarness(runSettings.harness)) {
+            if (runSettings.plan === true && harnesses[runSettings.harness] !== undefined && !planHarnesses.has(runSettings.harness)) {
               throw new Error(
                 `plan_unsupported: this task runs as a plan run, and harness "${runSettings.harness}" isn't a plan harness, so its run could write. ` +
                   `File it to a worker on a plan harness, or ask the user. Nothing ran.`,
@@ -697,7 +697,7 @@ export function coderWorkerFlow(
             const locked = taskLockProblem(
               worker,
               { ...runs, harness: runSettings.harness, model: runSettings.model ?? undefined, plan: runSettings.plan === true },
-              { modes: resolved, harnesses: ids, owned, isPlanHarness, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) },
+              { modes: resolved, harnesses: ids, owned, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) },
             );
             if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
             return { ...task, input: runs, runSettings };

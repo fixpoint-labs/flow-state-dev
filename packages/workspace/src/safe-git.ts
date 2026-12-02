@@ -109,29 +109,20 @@ const NO_DRIVERS = ["--no-ext-diff", "--no-textconv"];
  * or later-wins (`--ext-diff`) flag never reaches git. See {@link checkoutGit}.
  */
 const CHECKOUT_READS: Record<string, ReadonlySet<string>> = {
-  "rev-parse": new Set(["--verify", "--quiet", "--show-object-format", "--path-format=absolute", "--git-common-dir", "--git-dir"]),
+  "rev-parse": new Set(["--verify", "--quiet", "--show-object-format", "--path-format=absolute", "--git-common-dir"]),
   "merge-base": new Set(["--is-ancestor"]),
-  // The branch the checkout's own HEAD names: harness-manager's plan-run check reads it. Only
-  // `--quiet HEAD`, never the two-argument form that writes HEAD.
+  // The branch the checkout's own HEAD names, as `--quiet HEAD` only: harness-manager's plan-run check reads it.
   "symbolic-ref": new Set(["--quiet"]),
-  // One config file's entries (`--file <path> -z --list`), read without its includes: the
-  // plan-run check's digest of a repository's git settings; or `--type=bool --get core.filemode`/`core.symlinks`,
-  // whether git keeps an executable bit or links. Never a form that writes.
-  config: new Set(["--file", "-z", "--list", "--type=bool", "--get"]),
   "rev-list": new Set(["--count", "--not"]),
   log: new Set(["--max-count=", "--format=", "--not", "--no-merges", "--no-renames", "--name-only", "-z"]),
   diff: new Set(["--name-only", "--numstat", "--no-renames", "--no-color", "-z"]),
   "ls-tree": new Set(["-r", "-l", "-z", "--full-tree"]),
-  "ls-files": new Set(["-s", "-z", "--others", "--exclude-standard", "--ignored", "--directory"]),
+  "ls-files": new Set(["-s", "-z", "--others", "--exclude-standard"]),
   "cat-file": new Set(["--batch"]),
 };
 
-/**
- * `ls-files` lists the index (`-s -z`), the untracked paths (`--others --exclude-standard -z`),
- * or the ignored ones, a wholly ignored folder as one entry (harness-manager's plan-run check),
- * and nothing else.
- */
-const LS_FILES_SHAPES = ["-s -z", "--others --exclude-standard -z", "--others --ignored --exclude-standard --directory -z"];
+/** `ls-files` lists the index (`-s -z`) or the untracked paths (`--others --exclude-standard -z`), and nothing else. */
+const LS_FILES_SHAPES = ["-s -z", "--others --exclude-standard -z"];
 
 /** Thrown for a read this module doesn't run in a checkout: a command or argument shape not in {@link CHECKOUT_READS}. */
 class UnsafeCheckoutRead extends Error {
@@ -168,13 +159,6 @@ function shapeAllowed(command: string, rest: readonly string[]): boolean {
       return dashes === -1 && before.length === 1;
     case "symbolic-ref":
       return dashes === -1 && before.join(" ") === "--quiet HEAD";
-    case "config":
-      return (
-        dashes === -1 &&
-        ((before.length === 4 && before[0] === "--file" && !before[1]!.startsWith("-") && before[2] === "-z" && before[3] === "--list") ||
-          // Whether git keeps an executable bit, or links: the working-tree read's config questions.
-          ["--type=bool --get core.filemode", "--type=bool --get core.symlinks"].includes(before.join(" ")))
-      );
     default:
       return dashes === -1;
   }

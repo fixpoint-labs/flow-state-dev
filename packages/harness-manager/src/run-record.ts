@@ -347,8 +347,7 @@ export const runRecordStateSchema = z.object({
   /**
    * The run settings the task's first claim froze: the harness, the model
    * (`null` for the harness's default), the plan setting (always `true` on a
-   * plan harness; `null` on a record frozen before plan was resolved, read as
-   * its harness implies),
+   * plan harness; `null` on a record frozen before plan was resolved),
    * the review mode and the task's mode. Written once, by the attempt that
    * finds them unset, and kept across attempts: every later attempt, steer,
    * message and door talk reads them, so a change to a worker's file or an
@@ -369,28 +368,6 @@ export const runRecordStateSchema = z.object({
    * stored before the check.
    */
   frozenModelRefusal: z.string().nullable().default(null),
-  // FIX-2878; BP-030.
-  /**
-   * A plan harness's run: what its checkout ignored and its repository's git
-   * settings when the checkout was made (`ignoredInventory`, `null` past its
-   * cap; `gitSettingsDigest`), which the plan-run check compares after each
-   * turn. Taken once per checkout and kept across attempts, so a write an
-   * earlier attempt left is never taken as the baseline. `null` on any other
-   * run, and on a record from before it was kept, whose next provision takes it.
-   */
-  // FIX-2878; BP-030.
-  /**
-   * Whether an agent turn has run in the record's checkout: `false` when the
-   * record was first opened, `true` once a plan run's turn is about to start.
-   * Only a checkout no turn ran in (or one this provision made) may take a
-   * {@link planBaseline}. `null` on a record from before it was kept, read as
-   * "a turn may have run", so such a record without a baseline fails closed.
-   */
-  agentTurnRan: z.boolean().nullable().default(null),
-  planBaseline: z
-    .object({ ignored: z.record(z.string(), z.string()).nullable(), settings: z.record(z.string(), z.string()).nullable() })
-    .nullable()
-    .default(null),
   // BP-030.
   /**
    * The follow-up chain the task that last opened the record is of: its root's
@@ -784,8 +761,6 @@ export async function openRunRecord(
     frozen?: FrozenRunSettings;
     /** The chain the attempt's task is of ({@link runChainOf}); `undefined` for one that carries none. */
     chain?: RunChain;
-    /** `false` on a record this attempt is the first to open: no agent turn has run in its checkout yet. */
-    agentTurnRan?: false;
   },
 ): Promise<RunRecordWrite> {
   return writeRunRecord(
@@ -803,7 +778,6 @@ export async function openRunRecord(
             frozenMode: opened.frozen.mode,
             frozenModelRefusal: opened.frozen.modelRefused ?? null,
           }),
-      ...(opened.agentTurnRan === undefined ? {} : { agentTurnRan: opened.agentTurnRan }),
       chainRoot: opened.chain?.root ?? null,
       chainRootIncarnationId: opened.chain?.rootIncarnationId ?? null,
       workspacePath: opened.workspacePath,

@@ -20,24 +20,11 @@
  * the run record the manager wrote, through the router a client files with.
  */
 import { execFileSync } from "node:child_process";
-import * as fs from "node:fs";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-/** Run-record reads made from the plan-run question (`isPlanRun`), counted by the call's stack. */
-const recordReads = vi.hoisted(() => ({ forPlanCheck: 0 }));
-vi.mock("../src/run-record", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../src/run-record")>();
-  return {
-    ...real,
-    readRunRecord: (...args: Parameters<typeof real.readRunRecord>) => {
-      if ((new Error().stack ?? "").includes("isPlanRun")) recordReads.forPlanCheck += 1;
-      return real.readRunRecord(...args);
-    },
-  };
-});
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
@@ -48,28 +35,6 @@ import { harnessStub, type HarnessStubOptions } from "../src/harness-stub";
 import { harnesses } from "../src/kit";
 import { seedRepo } from "./fixtures";
 import { askMarkerPath } from "../src/ask";
-import type { WorkspaceHost } from "@flow-state-dev/workspace";
-
-/** `host`, whose first provision makes the checkout and then fails, as a setup that runs out of time does. */
-function failingOnce(host: WorkspaceHost, fail: boolean): WorkspaceHost {
-  if (!fail) return host;
-  let failed = false;
-  return Object.assign(Object.create(host) as WorkspaceHost, {
-    provision: async (...args: Parameters<WorkspaceHost["provision"]>) => {
-      const place = await host.provision(...args);
-      if (failed) return place;
-      failed = true;
-      throw new Error("the worktree's setup ran out of time");
-    },
-  });
-}
-
-/** A setup command that writes `files` (path to content) in the checkout, as an install leaves dependencies and a `.env`. */
-const writes = (files: Record<string, string>): [string, ...string[]] => [
-  process.execPath,
-  "-e",
-  `const fs=require("fs"),p=require("path");for(const [f,c] of Object.entries(${JSON.stringify(files)})){fs.mkdirSync(p.dirname(f),{recursive:true});fs.writeFileSync(f,c)}`,
-];
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -94,8 +59,6 @@ async function boot(
   models: { codex?: Partial<Harness> & { leaks?: true } } = {},
   /** The app started again over an earlier one's stores, folders and conversation, as after a redeploy. */
   restart?: { root: string; primary: ReturnType<typeof inMemoryStores>; conversation: string },
-  /** What the repository ignores beside the fixture's rules, and a setup command the host runs in each checkout it makes. */
-  repository: { ignore?: string; setup?: readonly [string, ...string[]]; failFirstProvision?: true } = {},
 ) {
   const root = restart?.root ?? mkdtempSync(join(tmpdir(), "fsd-run-settings-"));
   const repo = join(root, "repo");
@@ -104,10 +67,6 @@ async function boot(
     dirs.push(root);
     mkdirSync(repo);
     seedRepo(repo);
-    if (repository.ignore !== undefined) {
-      writeFileSync(join(repo, ".gitignore"), `${readFileSync(join(repo, ".gitignore"), "utf8")}${repository.ignore}`);
-      execFileSync("git", ["commit", "-q", "-am", "ignore"], { cwd: repo, stdio: "pipe" });
-    }
     for (const [file, body] of Object.entries({
       "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
       "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
@@ -131,15 +90,7 @@ async function boot(
   const state = createFlowState({
     kits: [
       harnesses({
-        workspace: failingOnce(
-          localWorkspaceHost({
-            root: join(root, "runs"),
-            remotes: { allow: ["file"] },
-            source: () => ({ kind: "repo", repo: `file://${repo}` }),
-            ...(repository.setup === undefined ? {} : { setup: { command: repository.setup } }),
-          }),
-          repository.failFirstProvision === true,
-        ),
+        workspace: localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }),
         defaultHarness: "codex",
         judge: false,
         // `kitModeOnly`: the kit's own mode, `default`, whose runs were keyed `code` before it was renamed.
@@ -593,141 +544,6 @@ describe("a plan run", () => {
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
   });
 
-  // A program named in the repository's config runs as the host on the next git call that reads the
-  // index: a plan run that set one wrote, though no file or ref of its own moved.
-  // A checkout handed back with no baseline on its record may already hold an earlier attempt's
-  // write; a baseline taken now would absorb it, so the check refuses to call that checkout clean.
-  it("fails a turn on a reused checkout whose record has no baseline, naming it, though an earlier attempt's write is on disk", async () => {
-    let app!: Awaited<ReturnType<typeof boot>>;
-    const first = (): boolean => app.codex.runs.length === 1;
-    app = await boot(
-      {
-        codex: {
-          statusOf: (): "errored" | "completed" => (first() ? "errored" : "completed"),
-          duringRun: async (run) => {
-            if (!first()) return;
-            writeFileSync(join(run.cwd, ".env"), "TOKEN=1\n");
-            // The record as a build before baselines were kept left it.
-            for (const [key, entry] of Object.entries(await app.stores.resourceState.getByPrefix("user", app.userKey, "runs/"))) {
-              await app.stores.resourceState.set("user", app.userKey, key, { ...(entry.state as Record<string, unknown>), planBaseline: null } as never, "any");
-            }
-          },
-        },
-      },
-      false,
-      { codex: { access: "read-only", leaks: true } },
-      undefined,
-      { ignore: ".env\n" },
-    );
-    const done = await app.fileAndSettle();
-    expect(app.codex.runs).toHaveLength(2);
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    expect(done.error).toMatch(/plan run has no baseline for a reused checkout/);
-  });
-
-  // No agent turn ran in a checkout whose setup failed, so nothing there is a plan run's write: a
-  // retry must take the baseline, or a plan task whose first setup failed could never pass.
-  it("takes the baseline on a retry after the first attempt failed in setup, before any turn ran, and completes", async () => {
-    const app = await boot({}, false, { codex: { access: "read-only", leaks: true } }, undefined, { failFirstProvision: true });
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
-    expect(app.codex.runs).toHaveLength(1);
-  });
-
-  // The repository's config, info files and hooks outlive a worktree: a tree made again must not make
-  // a fresh settings baseline that takes in what an earlier attempt wrote to them.
-  it("fails a no-op retry in a recreated worktree when an earlier attempt wrote a filter to the shared config", async () => {
-    let app!: Awaited<ReturnType<typeof boot>>;
-    const first = (): boolean => app.codex.runs.length === 1;
-    app = await boot(
-      {
-        codex: {
-          statusOf: (): "errored" | "completed" => (first() ? "errored" : "completed"),
-          duringRun: (run) => {
-            if (!first()) return;
-            git(run.cwd, "config", "filter.x.clean", "/bin/cat");
-            // The worktree goes, so the next attempt makes it again.
-            const common = git(run.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
-            rmSync(run.cwd, { recursive: true, force: true });
-            git(common, "--git-dir", common, "worktree", "prune");
-          },
-        },
-      },
-      false,
-      { codex: { access: "read-only", leaks: true } },
-    );
-    const done = await app.fileAndSettle();
-    expect(app.codex.runs).toHaveLength(2);
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
-  });
-
-  // A settings file read by its link text alone hides an edit to what it points at.
-  it("fails when it edited the target of a symlinked git config, naming the file", async () => {
-    let common = "";
-    const app = await boot(
-      ...leaky((run) => {
-        common = git(run.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
-        writeFileSync(join(common, "config.actual"), `${readFileSync(join(common, "config.actual"), "utf8")}[filter "x"]\n\tclean = /bin/cat\n`);
-      }),
-      undefined,
-      // Setup, run in the checkout before the baseline, moves the shared config behind a link.
-      {
-        setup: [
-          process.execPath,
-          "-e",
-          `const fs=require("fs"),p=require("path"),c=require("child_process");const g=c.execFileSync("git",["rev-parse","--path-format=absolute","--git-common-dir"],{encoding:"utf8"}).trim();if(!fs.lstatSync(p.join(g,"config")).isSymbolicLink()){fs.renameSync(p.join(g,"config"),p.join(g,"config.actual"));fs.symlinkSync("config.actual",p.join(g,"config"))}`,
-        ],
-      },
-    );
-    const done = await app.fileAndSettle();
-    expect(fs.lstatSync(join(common, "config")).isSymbolicLink()).toBe(true);
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
-  });
-
-  // `branch.<name>.mergeOptions` reaches the host's own merge when it lands work: only the upstream keys the host writes are its.
-  it("fails when it set merge options on a branch, though the host's upstream keys under branch are passed over", async () => {
-    const app = await boot(...leaky((run) => void git(run.cwd, "config", "branch.main.mergeOptions", "-s ours")));
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    expect(done.error).toMatch(/plan run changed its repository's git settings \(config\)/);
-  });
-
-  // A line into a finished plan task resumes its harness on the kept checkout: that turn is a plan turn too.
-  it("names what a talk turn on a finished plan task wrote, as the talk's error", async () => {
-    let app!: Awaited<ReturnType<typeof boot>>;
-    app = await boot(...leaky((run) => (app.codex.runs.length > 1 ? writeFileSync(join(run.cwd, "notes.md"), "a plan\n") : undefined)));
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
-    const talked = await app.say(done.run!.sessionId!, "And the deleted rows?");
-    expect(app.codex.runs).toHaveLength(2);
-    expect(talked.error).toMatch(/plan run wrote .*notes\.md/);
-  });
-
-  // Every turn asks whether its run is a plan run; on a full-access run the answer is on the run's state, not in the store.
-  it("reads no run record to tell whether a full-access run is a plan run, on any of its turns", async () => {
-    const app = await boot();
-    recordReads.forPlanCheck = 0;
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
-    expect(app.codex.runs).toHaveLength(1);
-    expect(recordReads.forPlanCheck).toBe(0);
-  });
-
-  // A run frozen as a plan run stays one: a redeploy that turns its harness to full access gets no talk turn there.
-  it("refuses a talk turn on a finished plan task whose harness is no longer read-only, by name", async () => {
-    const before = await boot({}, false, { codex: { access: "read-only" } });
-    const done = await before.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
-    await before.state.dispose();
-    // The app is redeployed with the same harness id at full access.
-    const app = await boot({}, false, {}, before.again);
-    const talked = await app.say(done.run!.sessionId!, "And the deleted rows?");
-    expect(talked.error).toMatch(/plan_unsupported: /);
-    expect(app.codex.runs).toHaveLength(0);
-  });
-
   // A harness that throws ends its step with an error, not a handle: the write must be named on that path too.
   it("names what a turn wrote before its harness threw, beside the harness's own error", async () => {
     const app = await boot(
@@ -751,54 +567,6 @@ describe("a plan run", () => {
     expect(done.status, JSON.stringify(done)).not.toBe("completed");
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
     expect(done.error).toMatch(/the vendor gave up/);
-  });
-
-  // The host writes its own keys to the shared config while a plan run works (a preview build, another
-  // task's upstream); those are not the run's writes. Any other key is.
-  it("passes while the host writes its preview and upstream keys to the shared config, and fails on a filter or core key", async () => {
-    const hostWrites = (cwd: string) => {
-      const common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
-      git(common, "--git-dir", common, "config", "--local", "--add", "preview.branch", "fsd/another-task");
-      git(common, "--git-dir", common, "config", "--local", "rerere.enabled", "true");
-      git(common, "--git-dir", common, "config", "--local", "rerere.autoupdate", "true");
-      git(common, "--git-dir", common, "config", "--local", "branch.fsd/another-task.remote", "origin");
-    };
-    const quiet = await boot(...leaky((run) => hostWrites(run.cwd)));
-    expect((await quiet.fileAndSettle()).status).toBe("completed");
-    for (const key of ["filter.lfs.clean", "core.editor"]) {
-      const app = await boot(...leaky((run) => (hostWrites(run.cwd), void git(run.cwd, "config", key, "/bin/false"))));
-      const done = await app.fileAndSettle();
-      expect(done.status, key).not.toBe("completed");
-      expect(done.error).toMatch(/plan run changed its repository's git settings \(.*config\)/);
-    }
-  });
-
-  it("fails when it set an fsmonitor program in its repository's git config, naming the file", async () => {
-    const app = await boot(...leaky((run) => void git(run.cwd, "config", "core.fsmonitor", "/bin/false")));
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    expect(done.error).toMatch(/plan run changed its repository's git settings \(.*config\)/);
-  });
-
-  // The checkout outlasts an attempt: a baseline taken again at the retry would hold the first
-  // attempt's write, and the retry would pass with it still on disk.
-  it.each([
-    ["an ignored file", (cwd: string): void => writeFileSync(join(cwd, ".env"), "TOKEN=1\n"), /plan run wrote \.env, which git ignores/],
-    ["its git config", (cwd: string): void => void git(cwd, "config", "core.fsmonitor", "/bin/false"), /plan run changed its repository's git settings \(.*config\)/],
-  ] as const)("fails on a retry that wrote nothing when the attempt before it wrote %s and failed", async (_what, write, named) => {
-    let app!: Awaited<ReturnType<typeof boot>>;
-    const first = () => app.codex.runs.length === 1;
-    app = await boot(
-      { codex: { statusOf: () => (first() ? "errored" : "completed"), duringRun: (run) => (first() ? write(run.cwd) : undefined) } },
-      false,
-      { codex: { access: "read-only", leaks: true } },
-      undefined,
-      { ignore: ".env\n" },
-    );
-    const done = await app.fileAndSettle();
-    expect(app.codex.runs).toHaveLength(2);
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    expect(done.error).toMatch(named);
   });
 
   it("fails when it staged a change and put the file's bytes back, naming the index", async () => {
@@ -843,42 +611,6 @@ describe("a plan run", () => {
     const done = await app.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("errored");
     expect(done.error).toMatch(/plan run wrote .*notes\.md/);
-  });
-
-  // A write git ignores (`.env`, a build folder) is still a write; what setup left before the run is not the run's.
-  it("fails when it wrote a file git ignores, naming it", async () => {
-    const app = await boot(...leaky((run) => writeFileSync(join(run.cwd, ".env"), "TOKEN=1\n")), undefined, { ignore: ".env\n" });
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    // The retry finds the first attempt's `.env` in its checkout and writes it again: changed, by then.
-    expect(done.error).toMatch(/plan run (wrote|changed) \.env, which git ignores/);
-  });
-
-  it("fails when it changed an ignored file that was there before it, naming it", async () => {
-    const app = await boot(
-      ...leaky(async (run) => {
-        await new Promise((r) => setTimeout(r, 20));
-        writeFileSync(join(run.cwd, ".env"), "TOKEN=2, longer\n");
-      }),
-      undefined,
-      { ignore: ".env\n", setup: writes({ ".env": "TOKEN=1\n" }) },
-    );
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).not.toBe("completed");
-    expect(done.error).toMatch(/plan run changed .*\.env/);
-  });
-
-  it("passes over ignored files and folders setup made before it, and, unseen, a write deep inside such a folder", async () => {
-    const app = await boot(
-      ...leaky((run) => writeFileSync(join(run.cwd, "node_modules", "pkg", "added.js"), "// the documented blind spot\n")),
-      undefined,
-      {
-        ignore: "node_modules/\n.env\n",
-        setup: writes({ "node_modules/pkg/index.js": "module.exports = 1;\n", ".env": "TOKEN=1\n" }),
-      },
-    );
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("completed");
   });
 
   it("passes while another task makes a branch, and a fetch and a gc run, in the repository it shares", async () => {
