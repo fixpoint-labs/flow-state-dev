@@ -136,7 +136,7 @@ duplicate route?", not "does anything call it?"
 And subtract as you go: a change that supersedes a path deletes it in the same
 change. Old and new side by side is how incoherence starts.
 
-*Derives:* BP-038 (build the least; subtract), BP-004 (public boundary first), the
+*Derives:* BP-038 (build the least; subtract), BP-043 (answer a review finding by subtracting first), BP-004 (public boundary first), the
 necessity gate, the simplification review.
 
 ### 4. The framework absorbs infrastructure, not knowledge

@@ -126,7 +126,7 @@ Update policy:
 
 ### BP-030: Tolerate the old shape when you change a persisted or in-flight field
 
-- Status: Superseded (2026-12-02) — retired. An old shape is not read: change the shape. A stored record in the old shape is abandoned, or refused once by name in the one place that reads it. No dual-read, no alias, no nullable-for-compat field. Source: the owner rule "one mechanism, no aliases, no back-compat" (FIX-2946 D2). Smallest-change discipline now lives in BP-043.
+- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). No dual-read, no alias, no nullable-for-compat field.
 - Date: 2026-06-27
 
 ### BP-031: Never make authorization or control-flow decisions from caller-controllable input
@@ -148,6 +148,7 @@ Update policy:
 - Rule:
   - A move that compiles isn't done. Update what the move invalidated: file-header comments naming the old home, architecture/dependency diagrams, and doc examples / cross-link anchors.
   - Re-export moved public types from every documented import path, including subpath barrels (`@flow-state-dev/core/types`), not just the package root. A moved *published* export breaks: the old path goes with no alias, and the changeset names the new home.
+  - Changing a stored or config shape: no dual-read and no alias. An old record is abandoned, or refused by name where it is read; a dead config key is refused by name, never silently ignored.
 - Why: The compiler verifies the code, not the prose, diagrams, or subpath barrels — those are the move's blind spots.
 
 ### BP-035: Walk the second-path checklist before declaring a change done
@@ -156,8 +157,7 @@ Update policy:
 - Date: 2026-06-27
 - Scope: Universal — review discipline for any change.
 - Rule:
-  - Only a path the change actually touches, and only one a test can fail on with today's inputs. A path the spec rules out is scoped out in one line, not guarded.
-  - For the changed surface, handle (or explicitly scope out) each path the change *touches but didn't add code for*:
+  - For the changed surface, handle each path the change *touches but didn't add code for* and a test can fail on with today's inputs. A path the spec rules out is scoped out in one line, not guarded:
     - Null / empty / boundary inputs; `NaN`/`Infinity` through `z.number()` (use `.finite()`); guard-clause order (expiry before validation).
     - Concurrent / duplicate calls (409 windows) — guard re-entrancy in the handler, not only via a disabled button.
     - Cancel / error paths — `ctx.signal` threaded; cleanup on synchronous throw; a record exists before any id is returned.
@@ -180,16 +180,16 @@ Update policy:
   - Same instinct at two altitudes: the spec-time necessity gate (`issue-spec` Step 3.5) and the architecture-deepening pass (`improve-codebase-architecture`) — reach for them.
 - Why: An already-large framework stays maintainable only if new surface earns its keep and superseded surface is removed, not accumulated.
 
-### BP-043: Smallest change that meets the goal; answer a finding by subtracting first
+### BP-043: Answer a review finding by subtracting first
 
 - Status: Active
 - Date: 2026-12-02
-- Scope: Universal — every change, and every answer to a review finding.
+- Scope: Universal — every answer to a review finding, and every review.
 - Rule:
-  - Make the smallest change that meets the spec's goal (or the brief's, or the failure the repro shows). Before adding code, name the existing helper or guard that already does the job, by path.
-  - Answer a review finding in this order: (a) delete or narrow code; (b) point at the guard that already holds, or reply that the case is out of the spec's scope; (c) only then add code, naming the existing helper you checked, for a failure a test reproduces on current inputs.
+  - Derives from tenet 3. Before adding code, name the existing helper or guard by path.
+  - Answer a finding in this order: (a) delete or narrow code; (b) point at the guard that already holds, or reply that the case is out of scope (the spec's, or the repro's); (c) only then add code, for a failure a test reproduces on current inputs.
   - Reviewers do not ask for a guard for a case the spec rules out, or for a second layer behind a guard that holds.
-- Why: Review findings answered with code grow every PR past its goal (tenet 3); deletion is the cheaper answer whenever it is a correct one.
+- Why: Findings answered with code grow every PR past its goal; deletion is the cheaper answer whenever it is a correct one.
 
 ---
 

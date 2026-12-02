@@ -533,11 +533,11 @@ in advance — a pass scoped from the material, or work whose issue was filed af
 > decision from caller-controllable input, and a behaviour the tests assert *around*
 > rather than *on*.
 >
-> Then the smallest change that meets the goal:
+> Then the smallest change that meets the spec's goal:
 >
-> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
+> - What in this diff goes beyond the spec's goal?
 > - What existing helper or guard already does this? Name its path.
-> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
+> - Is any guard here for a case the spec rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
 >
 > **Already settled upstream:** the approach and every decision in the spec's `DECISIONS.md`
 > (human-approved — if one is wrong, say so as a spec finding and it gets folded back; don't
@@ -554,11 +554,11 @@ in advance — a pass scoped from the material, or work whose issue was filed af
 > failure, is the named cause the real one, does the fix address that cause rather than the
 > symptom, and does the regression test fail without the fix?
 >
-> Then the smallest change that meets the goal:
+> Then the smallest change that meets the failure the repro shows:
 >
-> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
+> - What in this diff goes beyond the failure the repro shows?
 > - What existing helper or guard already does this? Name its path.
-> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
+> - Is any guard here for a case the repro rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
 >
 > **In scope to challenge:** where the guard was placed, any behaviour change a user could
 > notice, and whether this should have been a spec'd feature instead of a fix.
@@ -576,11 +576,11 @@ reviewers at a repro that doesn't exist:
 > assumed — a brief-backed change that turns out to touch a contract, add public surface, or
 > need a migration was mis-routed and should have been specced.
 >
-> Then the smallest change that meets the goal:
+> Then the smallest change that meets the brief's goal:
 >
-> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
+> - What in this diff goes beyond the brief's goal?
 > - What existing helper or guard already does this? Name its path.
-> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
+> - Is any guard here for a case the brief rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
 >
 > **In scope to challenge:** the approach, the scope, and whether this earned its place at all.
 
@@ -604,13 +604,7 @@ it didn't get.
 >
 > **Most valuable here:** whether the scope is the right scope — a change with nothing
 > upstream constraining it is the one most likely to have grown past what was needed or
-> stopped short of what it implied.
->
-> Then the smallest change that meets the goal:
->
-> - What in this diff goes beyond the goal (the spec's, the brief's, or the failure the repro shows)?
-> - What existing helper or guard already does this? Name its path.
-> - Is any guard here for a case the goal rules out, or a second layer behind a guard that holds? Reviewers do not ask for those.
+> stopped short of what it implied, and what in the diff could go with the goal still met.
 >
 > **In scope to challenge:** everything. Nothing here was settled upstream.
 
