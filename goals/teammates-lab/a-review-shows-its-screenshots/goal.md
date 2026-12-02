@@ -1,8 +1,8 @@
 # teammates-lab › a review shows its screenshots
 
-**Issue:** FIX-3045
+**Issue:** FIX-3045, FIX-3074 (*dropped*)
 
-**Outcome:** A coding task whose run touched a screen waits for your review with that screen before and after. The review's card shows the first changed screen as two pictures, and Open review shows every screen the project's screenshot command took. A run that touched no screenshot path takes none. A command that fails says why on the review, and the review still waits.
+**Outcome:** A coding task whose run touched a screen waits for your review with that screen before and after. The review's card shows the first changed screen as two pictures, and Open review shows every screen the project's screenshot command took. A run that touched no screenshot path takes none. A command that fails says why on the review, and the review still waits. Once the review is answered, its images are deleted.
 
 **Input:** `fixtures/input.json`: one coding task, filed on the Cursor worker from Chief of Staff's conversation through the board's `createTask`, and the two colours the page's button shows. The fixture repo has `page/index.html` (its button is red until `SCRIPTED-RUN.md` exists, then green), `page/still.html` (never changes) and `shoot.mjs` (serves `page/` and photographs both pages in Chromium into `FSD_SCREENSHOTS_DIR`). **Held out**: nothing in the lab, the kit or harness-manager names the page, the command or the colours.
 
@@ -11,6 +11,7 @@
 - *pair*: with `TEAMMATES_SCREENSHOTS="node shoot.mjs"` and paths `SCRIPTED-RUN.md,page/**`, the review's card draws one pair whose two images load from the read route and differ.
 - *edit*: in that pair the button is red before and green after.
 - *all*: Open review draws `page` and `still`, each side loaded.
+- *dropped*: after those images loaded, the review is accepted through the Inbox; the task completes, and the read route answers 404 for every image the page loaded.
 - *quiet*: with paths `page/**`, the command never runs, and the review shows no pair, no "No screenshots" line and no `screenshots` in its data.
 - *evidence*: with the command `node fail.mjs` (exits 1), the review still waits, and both the card and Open review read "No screenshots: `node fail.mjs` exited 1 at the head".
 
@@ -30,6 +31,7 @@
 - `GOAL_CONTROL=swapped`: the base's shots are kept as the after and the head's as the before. *edit* must FAIL alone.
 - `GOAL_CONTROL=every-run`: the path filter is gone. *quiet* must FAIL alone.
 - `GOAL_CONTROL=off`: no capture, as main was before this change. *pair*, *all* and *evidence* must FAIL.
+- `GOAL_CONTROL=keep-images`: the review step keeps its images when it ends. *dropped* must FAIL alone.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -39,3 +41,5 @@
 | 2026-12-01 | same | same | control `swapped`: *edit* FAIL alone, as required | "the button reads [0,170,0] before and [221,0,0] after" |
 | 2026-12-01 | same | same | control `every-run`: *quiet* FAIL alone, as required | the command ran at the head and the base, and the review showed 3 pairs |
 | 2026-12-01 | same | same | control `off`: *pair*, *all*, *evidence* FAIL as required | the card drew nothing and read no blobs; no "No screenshots" line |
+| 2026-12-02 | e3c093ef + this change, pre-commit | scripted harness | PASS (1 of 1) | *dropped*: the task completed after Accept, and the 3 images the page loaded re-read 404, 404, 404. The other legs read as before |
+| 2026-12-02 | same | same | control `keep-images`: *dropped* FAIL alone, as required | "after Accept the task is completed and the read route answers [200,200,200]" |

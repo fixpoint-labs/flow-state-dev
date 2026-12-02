@@ -125,8 +125,10 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
   // The project's screenshot command: one screen, drawn from state.txt.
   writeFileSync(
     join(sourceRepo, "shoot.mjs"),
-    `import { existsSync, readFileSync, writeFileSync } from "node:fs";\n` +
-      `writeFileSync(process.env.FSD_SCREENSHOTS_DIR + "/state.png", "PNG:" + (existsSync("state.txt") ? readFileSync("state.txt", "utf8").trim() : "none"));\n`,
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";\n` +
+      `writeFileSync(process.env.FSD_SCREENSHOTS_DIR + "/state.png", "PNG:" + (existsSync("state.txt") ? readFileSync("state.txt", "utf8").trim() : "none"));\n` +
+      // Beside the directory it ran in, so a test can tell the capture ran.
+      `appendFileSync(process.cwd() + ".shot", "ran\\n");\n`,
   );
   execFileSync("git", ["add", "."], { cwd: sourceRepo });
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "checks"], { cwd: sourceRepo });
@@ -285,7 +287,7 @@ function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: 
     const read = await (await runtime()).stores.blobs.read(ref.replace(/^fsd-blob:/, ""));
     return read === undefined ? undefined : Buffer.from(read.bytes).toString();
   };
-  return { act, row, replaceRow, blob, until, review, waiting, answer, start, retry, seen, runRow, suspension, checkouts: join(dir, "checkouts"), dispose: () => state.dispose() };
+  return { act, row, replaceRow, blob, until, review, waiting, answer, start, retry, seen, runRow, suspension, checkouts: join(dir, "checkouts"), store: join(dir, "store"), dispose: () => state.dispose() };
 }
 
 /** Every file under `root` whose name ends with `suffix`. */
@@ -343,6 +345,88 @@ describe("a run is done only when its checks pass", () => {
       await h.dispose();
     }
   }, 90_000);
+
+  // FIX-3074: a kept image lives only while a review that can show it waits.
+  describe("a review's screenshots are deleted once no waiting review can show them", () => {
+    /** The kept images' references of the review the task waits on now. */
+    const keptRefs = async (h: ReturnType<typeof host>, task: Task): Promise<string[]> => {
+      const shots = reviewDetail((await h.suspension(h.review(task)!))?.data)?.screenshots;
+      return (shots?.screens ?? []).flatMap((screen) => [screen.before, screen.after]).filter((ref): ref is string => ref !== null);
+    };
+    /** Wait until every one of `refs` reads as gone from the store. */
+    const gone = async (h: ReturnType<typeof host>, refs: readonly string[]) => {
+      const deadline = Date.now() + 10_000;
+      while ((await Promise.all(refs.map(h.blob))).some((bytes) => bytes !== undefined)) {
+        if (Date.now() > deadline) throw new Error(`kept images still stored: ${refs.join(", ")}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+
+    it("keeps them while the review waits, and deletes them once it is accepted", async () => {
+      const h = host({ script: ["fixes"], reviewChanges: true, screenshots: true });
+      try {
+        await h.start();
+        const refs = await keptRefs(h, await h.until(h.waiting, "the review"));
+        expect(refs).toHaveLength(2);
+        // Still waiting a while later: nothing deleted them under the card.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(await Promise.all(refs.map(h.blob))).toEqual(["PNG:none", "PNG:ok"]);
+        expect((await h.answer({ verdict: "accepted" })).status).toBe(202);
+        await h.until((t) => t.status === "completed", "the accepted task to complete");
+        await gone(h, refs);
+      } finally {
+        await h.dispose();
+      }
+    }, 90_000);
+
+    it("deletes a round's images on Request changes, and keeps the next round's while it waits", async () => {
+      const h = host({ script: ["fixes", "commits"], reviewChanges: true, screenshots: true });
+      try {
+        await h.start();
+        const first = await h.until(h.waiting, "the first review");
+        const firstRefs = await keptRefs(h, first);
+        const firstStop = h.review(first)!.source.suspensionId;
+        expect((await h.answer({ verdict: "revise", words: "One more change." })).status).toBe(202);
+        const second = await h.until((t) => h.waiting(t) && h.review(t)!.source.suspensionId !== firstStop, "the second round's review");
+        await gone(h, firstRefs);
+        const secondRefs = await keptRefs(h, second);
+        expect(secondRefs).toHaveLength(2);
+        expect(secondRefs.some((ref) => firstRefs.includes(ref))).toBe(false);
+        expect(await Promise.all(secondRefs.map(h.blob))).toEqual(["PNG:none", "PNG:ok"]);
+      } finally {
+        await h.dispose();
+      }
+    }, 90_000);
+
+    it("deletes them when the task is cancelled while its review waits", async () => {
+      const h = host({ script: ["fixes"], reviewChanges: true, screenshots: true });
+      try {
+        await h.start();
+        const refs = await keptRefs(h, await h.until(h.waiting, "the review"));
+        await h.act("cancel");
+        await h.until((t) => t.status === "cancelled", "the cancel");
+        await gone(h, refs);
+      } finally {
+        await h.dispose();
+      }
+    }, 90_000);
+
+    it("deletes them at once when no review is asked", async () => {
+      const h = host({ script: ["fixes"], screenshots: true });
+      try {
+        await h.start();
+        await h.until((t) => t.status === "completed", "the run to complete");
+        // The capture ran at the head, so it kept images...
+        expect(filesUnder(h.checkouts, ".shot")).toHaveLength(1);
+        // ...and none of them is left once the step that would have shown them ended.
+        const deadline = Date.now() + 10_000;
+        while (filesUnder(h.store, ".bin").length > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(filesUnder(h.store, ".bin")).toEqual([]);
+      } finally {
+        await h.dispose();
+      }
+    }, 90_000);
+  });
 
   it("keeps a red attempt's checks on the run record", async () => {
     const h = host({ script: ["breaks", "breaks"] });

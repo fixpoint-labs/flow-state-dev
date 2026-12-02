@@ -11,7 +11,8 @@
  * per screen into the folder `FSD_SCREENSHOTS_DIR` names, under the same names
  * at the base and the head. The pairs are matched by file name and the images
  * kept in the running user's own files (core's `keepBytesForUser`); the
- * review's data carries their references only.
+ * review's data carries their references only. They live while that review
+ * waits: the review step deletes them as it ends ({@link discardScreenshots}).
  *
  * Evidence, never a gate: a command that fails, runs out of time or writes
  * nothing gives a capture with a `problem` and no screens. The verdict is
@@ -25,7 +26,7 @@ import type { BigIntStats } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ATTACHMENT_LIMITS } from "@flow-state-dev/core/attachments";
-import { keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
+import { discardAttachmentsForUser, keepBytesForUser, type NewUserFile } from "@flow-state-dev/core/internal";
 import { privateTempRoot, readRunDiff, run as runProcess, runCheckoutCommands, type CheckoutCommandResult } from "@flow-state-dev/workspace";
 import { isolatedArchive, readRegularFileBounded } from "@flow-state-dev/workspace/internal";
 import type { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
@@ -258,4 +259,20 @@ async function keepPairs(
     leftOut: names.length - shown.length,
     problem: null,
   };
+}
+
+/**
+ * Delete the images `capture` kept, once no waiting review can show them.
+ * Only files this flow kept for the running user go (core's
+ * `discardAttachmentsForUser`); one already gone is left alone, so a step
+ * that runs again deletes nothing twice. Never throws: like the capture, its
+ * cleanup is no gate, and a delete that fails leaves the file kept.
+ */
+export async function discardScreenshots(ctx: object, capture: ScreenshotCapture | null | undefined): Promise<void> {
+  const refs = (capture?.screens ?? []).flatMap((screen) => [screen.before, screen.after]).filter((ref): ref is string => ref !== null);
+  if (refs.length === 0) return;
+  await discardAttachmentsForUser(
+    ctx,
+    refs.map((data) => ({ type: "file" as const, mediaType: "image/png", data })),
+  ).catch(() => undefined);
 }
