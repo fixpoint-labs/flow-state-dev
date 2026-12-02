@@ -62,6 +62,7 @@
 
 - `server-assignee` (the spec's No-pick control, a server rewrite of a no-pick filing's worker): the shipped code has no such rewrite and no seam to add one but a new production hook. No-pick's lock half fails under `no-lock`; its landing half (the filer's worker, not rewritten) is graded straight.
 - Freeze's steer and message legs: a message is sent only from a worker's model turn (`sendMessage`, which spends the turn's budget), and a steer turn runs only for a task woken from a pull-request wait; neither has a model-free door. Both read the frozen settings through the same paths a retry (Default, Review, Mode) and a door line already grade.
+- A stored unstamped `harnessFeature` row is refused at claim with `legacy_marker`, so nothing runs. `packages/harness-manager/test/coding-task-input.spec.ts` ("a row stored before this change, at its claim") grades it; this goal grades only the write half (Legacy write).
 - Today's `main` as a baseline: p1–p4 are merged, so the controls are the red state.
 
 ## Verdict log
