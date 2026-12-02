@@ -45,17 +45,6 @@ export interface MemorySystemBlocksConfig {
    * list on retryable provider errors. See `resolveModel` in core.
    */
   model: string | string[]
-  /**
-   * Model override for the consolidation generator. Defaults to `model`.
-   * Consolidation has heavier structured-output demands than the observer,
-   * so a stronger primary with a cheap fallback (e.g.
-   * `['gpt-6.1-sol', 'gpt-6-luna']`) is a common configuration.
-   */
-  consolidationModel?: string | string[]
-  /**
-   * Model override for the prune generator. Defaults to `model`.
-   */
-  pruneModel?: string | string[]
   working: WorkingMemoryHelperConfig
   episodic?: {
     scope: 'user' | 'org'
@@ -1180,7 +1169,7 @@ export function consolidationGenerate(config: MemorySystemBlocksConfig) {
 
   return generator({
     name: config.name ? `${config.name}/consolidate/generate` : 'memory/consolidate/generate',
-    model: config.consolidationModel ?? config.model,
+    model: config.model,
     inputSchema: z.any(),
     outputSchema: relationsOn ? consolidationOutputSchema : consolidationFactsOnlySchema,
     prompt: consolidationPrompt,
@@ -1548,7 +1537,7 @@ export function pruneGenerate(config: MemorySystemBlocksConfig) {
 
   return generator({
     name: config.name ? `${config.name}/prune/generate` : 'memory/prune/generate',
-    model: config.pruneModel ?? config.model,
+    model: config.model,
     inputSchema: z.any(),
     outputSchema: pruneOutputSchema,
     prompt: prunePrompt,

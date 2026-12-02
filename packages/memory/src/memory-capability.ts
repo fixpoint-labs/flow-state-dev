@@ -59,8 +59,7 @@ import type { ResolvedHygieneConfig } from './janitor-blocks'
 /**
  * Options for `createMemoryCapability`. The subset of `MemorySystemConfig`
  * that drives capability construction; lifecycle-side options (`source`,
- * `maxAssistantChars`, `consolidationModel`, `pruneModel`, `name`,
- * `inputSchema`) are intentionally excluded — they belong to `system()`.
+ * `name`, `inputSchema`) are intentionally excluded — they belong to `system()`.
  */
 export interface CreateMemoryCapabilityOptions {
   /** Default model id (or fallback chain) for the recall tool's filter call. Required. */

@@ -371,15 +371,6 @@ export interface MemorySystemConfig {
    * provider errors.
    */
   model: string | string[]
-  /**
-   * Model override for the consolidation generator. Defaults to `model`.
-   * Consolidation has heavier structured-output demands than the observer,
-   * so a stronger primary with a cheap fallback (e.g.
-   * `['gpt-6.1-sol', 'gpt-6-luna']`) is a common configuration.
-   */
-  consolidationModel?: string | string[]
-  /** Model override for the prune generator. Defaults to `model`. */
-  pruneModel?: string | string[]
   /** Working memory config. `true` for defaults. Required. */
   working: WorkingMemorySystemConfig | true
   /** Episodic memory config. `true` for defaults. Omit to disable. */
@@ -401,8 +392,6 @@ export interface MemorySystemConfig {
   inputSchema?: ZodTypeAny
   /** Optional custom source function — overrides reading from ctx.session.items. */
   source?: (input: unknown, ctx: any) => string
-  /** Max chars of assistant response to include in captureFromItems. Default: 500. */
-  maxAssistantChars?: number
   /** Recall-tool config. Omit to use defaults (the `createLlmFilterStrategy` strategy). */
   tool?: MemoryToolConfig
   // FIX-411.
@@ -814,8 +803,6 @@ export function system(config: MemorySystemConfig): MemorySystem {
   const blocksConfig = {
     name: config.name,
     model: config.model,
-    consolidationModel: config.consolidationModel,
-    pruneModel: config.pruneModel,
     working: resolvedWorking,
     episodic: episodicConfig,
     _episodicResource: episodicResource,
@@ -860,8 +847,7 @@ export function system(config: MemorySystemConfig): MemorySystem {
   })
 
   // Create captureFromItems — self-serving variant that reads from session items
-  const maxAssistantChars = config.maxAssistantChars ?? DEFAULT_OBSERVER_CONFIG.maxAssistantChars
-  const captureFromItems = capture.connectInput(buildItemsConnector(maxAssistantChars))
+  const captureFromItems = capture.connectInput(buildItemsConnector(DEFAULT_OBSERVER_CONFIG.maxAssistantChars))
 
   // Assemble the system
   const result: MemorySystem = {
