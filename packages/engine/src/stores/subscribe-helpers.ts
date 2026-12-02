@@ -6,6 +6,7 @@
  * terminal-event predicate and synthesizes the same liveness-timeout
  * sentinel.
  */
+import { sleep as abortableSleep } from "@flow-state-dev/core/helpers";
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type { RequestStatus, SubscribeToEventsOptions } from "./types";
 
@@ -123,21 +124,8 @@ export async function isBatchStillAuthorized(
   }
 }
 
-/** Abort-aware sleep used by polling subscription loops. */
-export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
+/** Abort-aware sleep used by polling subscription loops: core's `sleep`, resolving on abort. */
+export { abortableSleep };
 
 export type ReadEventsFn = (
   requestId: string,

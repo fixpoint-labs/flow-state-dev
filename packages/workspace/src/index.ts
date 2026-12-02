@@ -100,7 +100,7 @@ export {
 } from "./worktrees";
 export type { CheckoutSnapshot } from "./worktrees";
 export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullRequest, WorktreeRecording, WorktreeResourceState, WorktreeStatus } from "./worktrees";
-export { acquireLock, refreshLock, releaseLock, sleep, tryAcquireLock } from "./lock";
+export { acquireLock, refreshLock, releaseLock, tryAcquireLock } from "./lock";
 export { privateTempRoot } from "./private-temp";
 export { stopProcessGroups } from "./process-group";
 export { declaredProcesses } from "./processes";

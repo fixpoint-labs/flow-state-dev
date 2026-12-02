@@ -46,6 +46,7 @@ import type {
   ConcurrencyKeyContext,
   ConcurrencyPolicyName
 } from "@flow-state-dev/core";
+import { sleep } from "@flow-state-dev/core/helpers";
 import { resolveEntry } from "../../execution/resolve-entry";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, type RuntimeLogger } from "../../execution/logging";
 import { ConcurrencyDeferLimitError, ConcurrencyRejectedError } from "../errors";
@@ -248,26 +249,6 @@ type TurnRule = { kind: "has-turn" } | { kind: "waits"; budgetMs: number };
 /** The turn rule `queue` and every other waiting policy uses. */
 const QUEUE_TURN: TurnRule = { kind: "waits", budgetMs: QUEUE_WAIT_TIMEOUT_MS };
 
-/**
- * Sleep `ms`, ending early when `signal` fires. Doesn't keep the event loop
- * alive on its own.
- */
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const wake = (): void => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", wake);
-      resolve();
-    };
-    const timer = setTimeout(wake, Math.max(0, ms));
-    (timer as { unref?: () => void }).unref?.();
-    signal?.addEventListener("abort", wake, { once: true });
-    // Re-read once the listener is in place, so a cancel that fired before it
-    // was added still ends the sleep rather than waiting it out.
-    if (signal?.aborted) wake();
-  });
-}
-
 /** Nothing to hold: the run starts on the caller's own timing. */
 const UNARBITRATED: ConcurrencyAdmission = {
   place: undefined,
@@ -423,7 +404,7 @@ export function createConcurrencyArbiter(
       // the same way and never times out.
       const step = planQueueWait({ key: place.key, waitedMs, attempt, budgetMs });
       if (step.kind === "timeout") throw step.error;
-      await sleep(step.delayMs, signal);
+      await sleep(step.delayMs, signal, { unref: true });
     }
   };
 
@@ -587,7 +568,7 @@ export function createConcurrencyArbiter(
     step: { retryInMs: number; patienceLeftMs: number },
     signal?: AbortSignal
   ): Promise<void> => {
-    if (inMemory === undefined) return sleep(step.retryInMs, signal);
+    if (inMemory === undefined) return sleep(step.retryInMs, signal, { unref: true });
     // Woken when the key empties, or when patience runs out, whichever is first.
     const patience = new AbortController();
     const timer = setTimeout(() => patience.abort(), Math.max(0, step.patienceLeftMs));
