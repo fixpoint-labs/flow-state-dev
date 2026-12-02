@@ -317,7 +317,7 @@ sweeps on it, put the user-facing hits in the brief's **Targets**, and fix the r
 This is the critical quality gate. **Invoke `review`** on the change (the implementation branch/PR), passing the spec and the Linear category as context. It is the single definition of how we review — the same skill runs standalone — so there is no separate inline panel here. It composes the review lenses as **parallel sub-agents** and returns one deduped, ranked report:
 
 - **Coherence** (`audit-coherence`) — does the solution cohere with `docs/philosophy.md` and the surrounding patterns? The apex lens: it catches the "directionally-right spec but the design feels off" failure the others structurally can't. A coherence break usually means reshaping the approach, not patching lines.
-- **Restraint** (`second-look`) — overbuilt / YAGNI / 80-20 / what can be subtracted (BP-038)?
+- **Restraint** (`second-look`) — overbuilt / YAGNI / 80-20 / what can be subtracted (tenet 3)?
 - **Reuse** (`reuse-review`) — each Adds item against existing blocks and pieces; a second
   mechanism is spec-level. Separate from Restraint. Canonical:
   [`orchestration.md`](../../../docs/contributing/orchestration.md#compose-existing-pieces).
@@ -355,7 +355,7 @@ Present the completed work:
 5. **Deviations**: anything that differed from the spec and why
 6. **Test results**: full typecheck and test output, plus the red/green evidence (failing output captured before the fix/implementation, passing output after) for each new behavioural or regression test — per the confirm-red gate. A check with no before-state carries its blast radius instead: what was broken, which checks went red, and that nothing else did. "Tests pass" alone is not evidence.
 7. **Review findings**: notable findings from `review` across its lenses (coherence, restraint, reuse, correctness, completeness) and how the must-fix / should-fix items were resolved
-8. **Restraint & subtraction**: what the restraint lens (`second-look`) flagged as overbuild/YAGNI and what was subtracted (BP-038); separately, what the reuse lens (`reuse-review`) flagged as a second mechanism and what was folded into an existing piece
+8. **Restraint & subtraction**: what the restraint lens (`second-look`) flagged as overbuild/YAGNI and what was subtracted (tenet 3); separately, what the reuse lens (`reuse-review`) flagged as a second mechanism and what was folded into an existing piece
 9. **Follow-ups**: any items for future work (not in scope but worth noting)
 
 Ask the user to review. They may:
@@ -563,7 +563,7 @@ The skill exits this loop only when the PR is merged or closed.
 - **Sub-agents get full context.** Never make a sub-agent read files to understand their task. Paste the relevant spec sections directly into the prompt.
 - **Sequential implementation, parallel review.** Tasks execute in order (they often depend on prior tasks). Reviews run in parallel (they're independent).
 - **Fix before presenting.** The user should see clean work, not a list of known issues. Fix everything the reviewers flag before Step 8.
-- **Restraint is not optional.** `review`'s restraint lens (`second-look`) exists because agents tend to over-build. Take its findings seriously — subtraction is part of the change (BP-038).
+- **Restraint is not optional.** `review`'s restraint lens (`second-look`) exists because agents tend to over-build. Take its findings seriously — subtraction is part of the change (tenet 3).
 - **One shot for simple issues.** Don't spin up sub-agents for a 10-line bug fix. The complexity assessment in Step 4 exists to prevent ceremony overhead on simple work.
 - **Keep Linear updated.** Every state change should be reflected. The whole point is traceability.
 - **Acknowledge before you act.** On every PR re-invocation, react to every new comment with `eyes` *before* deciding what to do with any of them. Reviewers should never wonder whether the agent saw their comment.
