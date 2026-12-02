@@ -109,6 +109,16 @@ describe("a run's changes", () => {
     expect(await screen.findByText(/couldn't be read: no checkout/)).toBeTruthy();
   });
 
+  it("reads a failed patch again on Retry, without closing the file", async () => {
+    const loadPatch = vi.fn().mockRejectedValueOnce(new Error("timed out")).mockResolvedValueOnce({ patch: "@@ -1 +1 @@\n+fixed", truncated: false });
+    render(<RunChanges files={files} loadPatch={loadPatch} defaultOpen />);
+    fireEvent.click(screen.getByRole("button", { name: /src\/a\.ts/ }));
+    expect(await screen.findByText(/couldn't be read: timed out/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("+fixed")).toBeTruthy();
+    expect(loadPatch).toHaveBeenCalledTimes(2);
+  });
+
   it("says the diff is no longer available instead of showing no changes, and reads it again on reopen", async () => {
     const loadPatch = vi.fn(async () => ({ patch: "", truncated: false, verified: false }));
     render(<RunChanges files={files} loadPatch={loadPatch} defaultOpen />);
