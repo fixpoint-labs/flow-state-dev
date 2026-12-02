@@ -14,7 +14,7 @@ export type FilesystemOrgStoreOptions = {
   rootDir: string;
 };
 
-export class FilesystemOrgStore implements OrgStore {
+class FilesystemOrgStore implements OrgStore {
   private readonly store: FilesystemRecordStore<
     OrgRecord,
     OrgListOptions

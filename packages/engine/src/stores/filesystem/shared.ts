@@ -74,7 +74,7 @@ export async function writeRecord<TValue>(
   await rename(tempPath, targetPath);
 }
 
-export async function deleteRecord(rootDir: string, id: string): Promise<void> {
+async function deleteRecord(rootDir: string, id: string): Promise<void> {
   const filePath = toRecordPath(rootDir, id);
 
   try {

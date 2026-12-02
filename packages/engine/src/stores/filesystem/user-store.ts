@@ -14,7 +14,7 @@ export type FilesystemUserStoreOptions = {
   rootDir: string;
 };
 
-export class FilesystemUserStore implements UserStore {
+class FilesystemUserStore implements UserStore {
   private readonly store: FilesystemRecordStore<UserRecord, UserListOptions>;
 
   constructor(options: FilesystemUserStoreOptions) {
