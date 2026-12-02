@@ -3,28 +3,55 @@
  * (Railway) whose build has no `.git` folder.
  *
  * The operator sets the path; this never creates or overwrites the variable.
- * A missing folder is filled with a clone of `SUPER_APP_TEAMMATES_REPO`
- * (default: this repository). An existing checkout is fetched. A folder that
- * already has files but no `.git` is left alone.
+ * A missing folder is filled with a shallow clone of `SUPER_APP_TEAMMATES_REPO`
+ * (default: this repository). An existing checkout is left untouched, including
+ * its branches and worktrees. A folder that already has files but no `.git`
+ * is left alone.
  *
- * `GITHUB_TOKEN`, when set, authenticates the remote. It is never written
- * into the remote URL or into logs.
+ * Git is run with a allowlisted environment, not the service's, so a planted
+ * hook or `core.fsmonitor` in the checkout cannot see `SUPER_APP_PASSWORD` or
+ * a GitHub token. `GITHUB_TOKEN`, when set, authenticates through a
+ * short-lived askpass. It is never written into the remote URL or into logs.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export const DEFAULT_REPO = "https://github.com/fixpoint-labs/flow-state-dev.git";
+const DEFAULT_BRANCH = "main";
+
+const GIT_ENV_ALLOW = [
+  "PATH",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TZ",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "CURL_CA_BUNDLE",
+  "GIT_SSL_CAINFO",
+  "GIT_SSL_CAPATH",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+];
 
 /** The absolute path the operator named, or `undefined` when the variable is unset. */
 export function resolveWorkdir(env = process.env) {
   const value = env.TEAMMATES_WORKDIR?.trim();
-  return value === undefined || value === "" ? undefined : value;
+  return value === undefined || value === "" ? undefined : resolve(value);
 }
 
 function resolveRepo(env = process.env) {
   return env.SUPER_APP_TEAMMATES_REPO?.trim() || DEFAULT_REPO;
+}
+
+function resolveBranch(env = process.env) {
+  return env.SUPER_APP_TEAMMATES_BRANCH?.trim() || DEFAULT_BRANCH;
 }
 
 /**
@@ -33,79 +60,152 @@ function resolveRepo(env = process.env) {
  * @param {(args: string[], opts: { cwd?: string, env?: NodeJS.ProcessEnv }) => Promise<{ code: number, stdout: string, stderr: string }>} [options.run]
  * @param {(line: string) => void} [options.log]
  * @param {(line: string) => void} [options.warn]
- * @returns {Promise<{ status: "cloned"|"fetched"|"skipped"|"error", reason?: string, workdir?: string }>}
+ * @returns {Promise<{ status: "cloned"|"existing"|"skipped"|"error", reason?: string, workdir?: string }>}
  */
 export async function ensureTeammatesWorkdir({ env = process.env, run = runGit, log = () => {}, warn = () => {} } = {}) {
   const workdir = resolveWorkdir(env);
   if (workdir === undefined) return { status: "skipped", reason: "TEAMMATES_WORKDIR is not set" };
-  if (!workdir.startsWith("/")) {
+  if (!env.TEAMMATES_WORKDIR.trim().startsWith("/")) {
     const reason = `TEAMMATES_WORKDIR must be an absolute path, got ${JSON.stringify(workdir)}`;
     warn(reason);
     return { status: "error", reason, workdir };
   }
 
   const repo = resolveRepo(env);
+  const branch = resolveBranch(env);
   const token = env.GITHUB_TOKEN?.trim() || undefined;
 
-  let st;
   try {
-    st = statSync(workdir);
-  } catch {
-    st = undefined;
-  }
+    let st;
+    try {
+      st = statSync(workdir);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      st = undefined;
+    }
 
-  if (st !== undefined && !st.isDirectory()) {
-    const reason = `TEAMMATES_WORKDIR names ${workdir}, which is not a folder`;
-    warn(reason);
-    return { status: "error", reason, workdir };
-  }
-
-  if (st !== undefined && existsSync(join(workdir, ".git"))) {
-    const result = await withAuth(token, (gitEnv) => run(["fetch", "origin"], { cwd: workdir, env: gitEnv }));
-    if (result.code !== 0) {
-      const reason = `git fetch in ${workdir} failed: ${sanitize(result.stderr || result.stdout, token)}`;
+    if (st !== undefined && !st.isDirectory()) {
+      const reason = `TEAMMATES_WORKDIR names ${workdir}, which is not a folder`;
       warn(reason);
       return { status: "error", reason, workdir };
     }
-    log(`fetched origin in ${workdir}`);
-    return { status: "fetched", workdir };
-  }
 
-  if (st !== undefined && readdirSync(workdir).length > 0) {
-    const hint = workdir === "/app" || workdir === process.cwd()
-      ? " Point it at a folder on the volume, for example /fsdev/flow-state-dev, not the deployed tree."
-      : "";
-    const reason = `TEAMMATES_WORKDIR names ${workdir}, which already has files and is not a git checkout; leaving it alone.${hint}`;
+    if (st !== undefined && existsSync(join(workdir, ".git"))) {
+      log(`Teammates workdir ${workdir} already has a checkout; leaving it as is`);
+      return { status: "existing", workdir };
+    }
+
+    if (st !== undefined && readdirSync(workdir).length > 0) {
+      const hint = workdir === "/app" || workdir === process.cwd()
+        ? " Point it at a folder on the volume, for example /fsdev/flow-state-dev, not the deployed tree."
+        : "";
+      const reason = `TEAMMATES_WORKDIR names ${workdir}, which already has files and is not a git checkout; leaving it alone.${hint}`;
+      warn(reason);
+      return { status: "error", reason, workdir };
+    }
+
+    const clone = async (destination) => {
+      const result = await withTrustedGit(env, token, (gitEnv, prefix) =>
+        run([...prefix, "clone", "--depth", "1", "--no-local", "--branch", branch, "--single-branch", "--", repo, destination], { env: gitEnv, cwd: dirname(workdir) }),
+      );
+      if (result.code !== 0) {
+        throw new Error(`git clone into ${workdir} failed: ${failureDetail(result, token)}`);
+      }
+    };
+    // Preserve the destination itself: it may be a mounted volume.
+    const cloneDirectly = async () => {
+      mkdirSync(workdir, { recursive: true });
+      if (readdirSync(workdir).length > 0) {
+        throw new Error(`Teammates workdir ${workdir} is no longer empty; leaving it alone`);
+      }
+      try {
+        await clone(workdir);
+      } catch (error) {
+        for (const entry of readdirSync(workdir)) {
+          rmSync(join(workdir, entry), { recursive: true, force: true });
+        }
+        throw error;
+      }
+    };
+
+    if (st !== undefined) {
+      await cloneDirectly();
+    } else {
+      mkdirSync(dirname(workdir), { recursive: true });
+      const incoming = mkdtempSync(`${workdir}.incoming-`);
+      try {
+        await clone(incoming);
+        try {
+          // Rename replaces only an empty destination directory; never remove user data.
+          renameSync(incoming, workdir);
+        } catch (error) {
+          if (error.code !== "EXDEV" && error.code !== "EBUSY") throw error;
+          await cloneDirectly();
+        }
+      } finally {
+        rmSync(incoming, { recursive: true, force: true });
+      }
+    }
+    log(`cloned ${repo} into ${workdir}`);
+    return { status: "cloned", workdir };
+  } catch (error) {
+    const reason = `Preparing Teammates workdir ${workdir} failed: ${sanitize(error.message, token)}`;
     warn(reason);
     return { status: "error", reason, workdir };
   }
-
-  mkdirSync(dirname(workdir), { recursive: true });
-  const result = await withAuth(token, (gitEnv) => run(["clone", "--", repo, workdir], { env: gitEnv }));
-  if (result.code !== 0) {
-    const hint = /could not read Username|Authentication failed|Repository not found/i.test(result.stderr)
-      ? " Set GITHUB_TOKEN to a token that can read this repository (fine-grained: Contents: Read on fixpoint-labs/flow-state-dev; or a classic token with the repo scope)."
-      : "";
-    const reason = `git clone into ${workdir} failed: ${sanitize(result.stderr || result.stdout, token)}.${hint}`;
-    warn(reason);
-    return { status: "error", reason, workdir };
-  }
-  log(`cloned ${repo} into ${workdir}`);
-  return { status: "cloned", workdir };
 }
 
-/** Run `fn` with git's environment, attaching `token` only through a short-lived askpass. */
-async function withAuth(token, fn) {
-  const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-  if (!token) return fn(gitEnv);
+function failureDetail(result, token) {
+  const text = sanitize(result.stderr || result.stdout, token);
+  if (/spawn git ENOENT/i.test(text)) {
+    return `${text}. The runtime image has no git; railpack.json must install it (deploy.aptPackages).`;
+  }
+  if (/could not read Username|Authentication failed|Repository not found/i.test(text)) {
+    return `${text}. Set GITHUB_TOKEN to a token that can read this repository (fine-grained: Contents: Read on fixpoint-labs/flow-state-dev; or a classic token with the repo scope).`;
+  }
+  return text;
+}
+
+/**
+ * Run `fn` with a allowlisted git environment. The service environment is not
+ * copied. A token is attached only through a short-lived askpass. `prefix` is
+ * `-c` flags that disable hooks and fsmonitor even if a cwd were untrusted.
+ */
+async function withTrustedGit(env, token, fn) {
   const dir = mkdtempSync(join(tmpdir(), "super-app-git-"));
-  const askpass = join(dir, "askpass");
-  writeFileSync(askpass, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_TOKEN"\n', { mode: 0o700 });
   try {
-    return await fn({ ...gitEnv, GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0", SUPER_APP_GIT_TOKEN: token }); // retired-name-refusal: GIT_ASKPASS is git's own variable name
+    const hooks = join(dir, "hooks");
+    mkdirSync(hooks);
+    writeFileSync(join(dir, "gitconfig"), "");
+    const credentialPrompt = token ? join(dir, "askpass") : undefined;
+    const gitEnv = trustedGitEnv(env, { home: dir, token: token || undefined, askpass: credentialPrompt });
+    if (token) writeFileSync(credentialPrompt, '#!/bin/sh\nprintf %s "$SUPER_APP_GIT_TOKEN"\n', { mode: 0o700 });
+    const prefix = [
+      "-c", `core.hooksPath=${hooks}`,
+      "-c", "core.fsmonitor=",
+      "-c", "core.sshCommand=true",
+    ];
+    return await fn(gitEnv, prefix);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function trustedGitEnv(env, { home, token, askpass } = {}) {
+  const out = { GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1" };
+  for (const key of GIT_ENV_ALLOW) {
+    if (env[key]) out[key] = env[key];
+  }
+  if (!out.PATH && process.env.PATH) out.PATH = process.env.PATH;
+  if (home) {
+    out.HOME = home;
+    out.GIT_CONFIG_GLOBAL = join(home, "gitconfig");
+  }
+  if (token && askpass) {
+    out.GIT_ASKPASS = askpass; // retired-name-refusal: GIT_ASKPASS is git's own variable name
+    out.SUPER_APP_GIT_TOKEN = token;
+  }
+  return out;
 }
 
 function sanitize(text, token) {
