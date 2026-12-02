@@ -17,7 +17,7 @@ import { createClient, type Client, type ClientFetch, type SessionConnectionStat
 import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { AppProvider, useAppClient } from "../src/app";
-import { SessionOverlayArea, SessionOverlayProvider } from "../src/components/flow-state/session-overlay";
+import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { ConversationView, WindowMark } from "../src/lib/conversation";
 import type { ScriptedServer } from "./scripted-server";
 

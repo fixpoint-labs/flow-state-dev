@@ -1,4 +1,4 @@
-import type { HarnessReadinessChipRow } from "../components/flow-state/harness-readiness";
+import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 /**
  * A coding harness by the name a worker's `harness:` line and a run's spend

@@ -7,14 +7,14 @@
  * reads them again.
  *
  * Teammates' own drawing of the rows harness-manager's readiness view answers.
- * The registry's chips (`flow-state/harness-readiness.tsx`, a byte copy) stay
+ * The registry's chips (`@flow-state-dev/ui/components/harness-readiness.tsx`) stay
  * as they are; this takes the same rows and the same `recheck`.
  */
 import { RefreshCwIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import { HARNESS_DOT, HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
-import type { HarnessReadinessChipRow, HarnessReadinessProps } from "./flow-state/harness-readiness";
+import type { HarnessReadinessChipRow, HarnessReadinessProps } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 /** The `data-ready` value each state is marked with. */
 const READY_MARK = { ready: "true", "not-ready": "false", unknown: "unknown" } as const;

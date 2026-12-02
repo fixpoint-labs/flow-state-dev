@@ -25,7 +25,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import { runPatchReader } from "../lib/run-patch";
 import { cn } from "../lib/utils";
-import { RunChanges } from "./flow-state/run-changes";
+import { RunChanges } from "@flow-state-dev/ui/components/run-changes.tsx";
 import { CommitTimeline } from "./CommitTimeline";
 import { Fold } from "./TaskReview";
 

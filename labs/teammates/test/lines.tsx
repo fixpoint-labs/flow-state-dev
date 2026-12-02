@@ -8,7 +8,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import { FlowProvider } from "@flow-state-dev/react";
 import { render } from "@testing-library/react";
 import { Line, teammatesRenderers, ToolCallsOf } from "../src/components/lines";
-import { LineContext, type LineContextValue } from "../src/components/flow-state/conversation-lines";
+import { LineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { TestProvider } from "./stub-server";
 import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "@flow-state-dev/workforce/browser";
 

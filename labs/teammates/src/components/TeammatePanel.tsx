@@ -10,9 +10,9 @@ import { attemptRunningMs, elapsedText, holdPrompt, harnessOf, isActive, isIdle,
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
-import { STALE_CLASS } from "./flow-state/connection-banner";
-import { costAmount, tokenCount, tokenTotal } from "./flow-state/spend";
-import { taskSignal } from "./flow-state/task-signals";
+import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
+import { costAmount, tokenCount, tokenTotal } from "@flow-state-dev/ui/components/spend.tsx";
+import { taskSignal } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { PanelSection, panelSectionListId } from "./PanelSection";

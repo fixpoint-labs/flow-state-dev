@@ -191,30 +191,28 @@ describe("a contained Codex run", () => {
 });
 
 describe("a contained Codex run whose host config names a sandbox of its own", () => {
-  it.each([
-    ["config sandbox_mode", { config: { sandbox_mode: "danger-full-access" } }],
-    ["config default_permissions", { config: { default_permissions: "wide" } }],
-    ["config permissions", { config: { permissions: { fsd_run: { filesystem: { ":root": "write" } } } } }],
-    ["an override of sandbox_mode", { configOverrides: ['sandbox_mode="danger-full-access"'] }],
-    ["an override of a profile", { configOverrides: ['permissions.fsd_run.filesystem={":root"="write"}'] }],
-  ])("is refused before its thread starts: %s", async (_name, host) => {
-    const client = recording();
+  it("runs, with the run's profile after the host's keys so the profile wins", async () => {
+    const built: Array<{ configOverrides?: string[] }> = [];
+    class Codex {
+      constructor(options: { configOverrides?: string[] }) {
+        built.push(options);
+      }
+      startThread() {
+        return { id: null, runStreamed: async () => ({ events: (async function* () { for (const event of STREAM) yield event; })() }) };
+      }
+    }
+    const host = ['default_permissions="wide"', 'sandbox_mode="danger-full-access"', 'permissions.fsd_run.filesystem={":root"="write"}'];
+    const resolve = createDefaultResolveCodexClient({ configOverrides: host }, async () => ({ Codex }));
     const result = await testBlock(
-      codexAgent({ ...GATE_OFF, client: host, resolveCodexClient: client.resolve, cwd: () => "/work/checkout", resume: () => null, access: () => "contained" }),
+      codexAgent({ ...GATE_OFF, resolveCodexClient: resolve, cwd: () => "/work/checkout", resume: () => null, access: () => "contained" }),
       { input: { prompt: "Is it in?" } },
     );
-    expect(String(result.error)).toContain("contained");
-    expect(client.seen).toEqual([]);
-  });
 
-  it("runs when the host's config names none", async () => {
-    const client = recording();
-    const result = await testBlock(
-      codexAgent({ ...GATE_OFF, client: { config: { model_reasoning_effort: "low" }, configOverrides: ['model="m"'] }, resolveCodexClient: client.resolve, cwd: () => "/work", resume: () => null, access: () => "contained" }),
-      { input: { prompt: "Is it in?" } },
-    );
     expect(result.error ?? null).toBeNull();
-    expect(client.seen).toHaveLength(1);
+    const overrides = built[0]!.configOverrides!;
+    const last = (prefix: string) => overrides.map((line) => line.startsWith(prefix)).lastIndexOf(true);
+    expect(overrides[last("default_permissions=")]).toBe('default_permissions="fsd_run"');
+    expect(last("permissions.fsd_run.filesystem=")).toBeGreaterThan(overrides.indexOf(host[2]!));
   });
 });
 

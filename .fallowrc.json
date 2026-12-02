@@ -126,26 +126,6 @@
     "labs/teammates/src/components/ui/**",
     "packages/shift-manager/src/components/ui/command.tsx",
     "packages/shift-manager/src/components/ui/dialog.tsx",
-    // The Teammates lab's copy of the registry's tool grouping.
-    "labs/teammates/src/components/flow-state/tool-grouping.ts",
-    // The Teammates lab's byte copy of the registry's spend: its card, popup and panel
-    // draw the line and the totals; the copy's other formatters are for other apps.
-    "labs/teammates/src/components/flow-state/spend.tsx",
-    // and of the registry's review card, which the task popup draws.
-    "labs/teammates/src/components/flow-state/review-hold.tsx",
-    // and of the registry's error, whose `ErrorDisplay` export its task popup doesn't draw.
-    "labs/teammates/src/components/flow-state/error.tsx",
-    // and of the registry's request-recovery, whose interrupted-turn default the failed-turn line doesn't read.
-    "labs/teammates/src/components/flow-state/request-recovery.tsx",
-    // The Teammates lab's byte copy of the registry's connection screen; its
-    // backoff export is for apps that time their own retries.
-    "labs/teammates/src/components/flow-state/connection-screen.tsx",
-    // The Teammates lab's byte copy of the registry's conversation, installed with session-overlay:
-    // the overlay draws its ConversationScrollButton; the rest is for apps that draw a conversation.
-    "labs/teammates/src/components/flow-state/conversation.tsx",
-    // The Teammates lab's byte copy of the registry's session-overlay: it draws the modal only,
-    // so the sheet's provider and area are for apps like the Claude Code-style lab.
-    "labs/teammates/src/components/flow-state/session-overlay.tsx",
     // Kitchen Sink's byte copy of the registry's request-recovery: its failed-turn
     // line draws `RequestRecovery`; `INTERRUPTED_REASON` is for apps that word their own.
     "apps/kitchen-sink/components/flow-state/request-recovery.tsx",
@@ -155,18 +135,9 @@
     // Kitchen Sink's copy of the registry's run-checks, which the registry
     // drift test requires installed; its turn notice imports it later.
     "apps/kitchen-sink/components/flow-state/run-checks.tsx",
-    // The Teammates lab's copy of the registry's run-checks: its
-    // review-hold copy draws RunChecks; `runCheckPassed` is for apps that count apart.
-    "labs/teammates/src/components/flow-state/run-checks.tsx",
     // Kitchen Sink's byte copy of the registry's run report: its review-hold copy draws
     // RunReportView; the parts and `reportCheckLines` are for apps that compose their own card.
     "apps/kitchen-sink/components/flow-state/run-report.tsx",
-    // The Teammates lab's byte copy of the registry's run report: it composes its cards
-    // from the parts, and the rest is for other apps.
-    "labs/teammates/src/components/flow-state/run-report.tsx",
-    // The Teammates lab's byte copy of the registry's harness readiness: it draws the chips;
-    // `readinessChipText` is for apps that word a harness's state on their own.
-    "labs/teammates/src/components/flow-state/harness-readiness.tsx",
     // Kitchen Sink's byte copy of the registry's spend: its harness session draws
     // the line; the copy's other formatters are for apps that show them apart.
     "apps/kitchen-sink/components/flow-state/spend.tsx",
@@ -175,12 +146,6 @@
     // Kitchen Sink's copy of the registry's attachments, which
     // its install list ships with message; a composer draws the strip once a client is passed.
     "apps/kitchen-sink/components/flow-state/attachments.tsx",
-    // The Teammates lab's byte copy of the registry's attachments: its composer draws the
-    // strip and the + button; the downscaling and size helpers are the hook's own.
-    "labs/teammates/src/components/flow-state/attachments.tsx",
-    // The Teammates lab's byte copy of the registry's message: a line of yours draws
-    // its files with MessageFiles; its own markdown answer draws the rest.
-    "labs/teammates/src/components/flow-state/message.tsx",
     // Kitchen Sink's byte copy of the registry's review card:
     // its suspension cards import ReviewSuspension; the card's other exports are
     // for apps that draw holds.
@@ -190,15 +155,6 @@
     // that draw one line on its own.
     "apps/kitchen-sink/components/flow-state/conversation-lines.tsx",
     "apps/kitchen-sink/components/flow-state/workforce-lines.tsx",
-    "labs/teammates/src/components/flow-state/conversation-lines.tsx",
-    "labs/teammates/src/components/flow-state/workforce-lines.tsx",
-    // The Teammates lab's byte copy of the registry's session-items context, installed with
-    // conversation-lines, which reads it; its provider is for apps that pass items down.
-    "labs/teammates/src/components/flow-state/session-items-context.tsx",
-    // The Teammates lab's byte copy of the registry's conversation: it
-    // draw `ConversationScrollButton` on their own feeds; the scrolling element,
-    // its content and the download are for apps that take the whole item.
-    "labs/teammates/src/components/flow-state/conversation.tsx",
     // Kitchen Sink's byte copy of the registry's tool item: its steps line draws ToolGroup; the
     // re-exported label helpers and the parts' prop types are for apps that draw one call on their own.
     "apps/kitchen-sink/components/flow-state/tool.tsx"
@@ -216,27 +172,9 @@
     // the strip and the file row are for its composer once it passes a client.
     { "file": "apps/kitchen-sink/components/flow-state/prompt-input.tsx", "exports": ["PromptInputAttachButton", "PromptInputAttachButtonProps", "PromptInputAttachments", "PromptInputAttachmentsProps"] },
     { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageFiles"] },
-    // The Teammates lab's copy of the registry's task-actions, with its Re-run buttons:
-    // the confirm words and the cancel outcome are exported for tests and goals that read them off the page.
-    { "file": "labs/teammates/src/components/flow-state/task-actions.tsx", "exports": ["CANCEL_CONFIRM", "cancelOutcome"] },
-    // The Teammates lab's byte copy of the registry's task-signals: it draws its own count tiles and
-    // card times, so it reads neither TaskTime nor the counts; the rest is for apps that read a signal apart.
-    { "file": "labs/teammates/src/components/flow-state/task-signals.tsx", "exports": ["agoText", "taskCounts", "TaskTime"] },
-    // The Teammates lab's byte copy of the registry's message-response: its cards draw
-    // `MarkdownText`; `MessageResponse` is what the registry's `message` imports, which the lab doesn't install.
-    { "file": "labs/teammates/src/components/flow-state/message-response.tsx", "exports": ["MessageResponse", "MessageResponseProps"] },
     // Kitchen Sink's byte copy of the registry's message: it re-exports `MessageResponseProps`
     // so installs that typed it from `message` keep compiling; the app itself doesn't name the type.
-    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] },
-    // The Teammates lab's byte copies of the registry's streaming-indicator and shimmer, for a running
-    // task's working line: the line draws `StreamingIndicator`; `WorkedFor` and `TextShimmerProps`
-    // are the registry's for installs that show a finished turn's time or type the shimmer.
-    { "file": "labs/teammates/src/components/flow-state/streaming-indicator.tsx", "exports": ["WorkedFor"] },
-    { "file": "labs/teammates/src/components/flow-state/shimmer.tsx", "exports": ["TextShimmerProps"] },
-    // The Teammates lab's byte copy of the registry's conversation:
-    // it draws only `ConversationScrollButton` from it, and its own `Conversation`
-    // view is a different component that keeps the app's name.
-    { "file": "labs/teammates/src/components/flow-state/conversation.tsx", "exports": ["Conversation"] }
+    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] }
   ],
 
   // Dead code fails `fallow audit` at its default severity. Complexity reports

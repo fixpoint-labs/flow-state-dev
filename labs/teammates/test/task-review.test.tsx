@@ -15,7 +15,7 @@ import { runReport, type ReviewDetail } from "@flow-state-dev/harness-manager/br
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appendRequest, CompactReport, landHint, ReviewBody, ReviewFooter, reviewChoices, verdictOf } from "../src/components/TaskReview";
-import type { ReviewAnswer } from "../src/components/flow-state/review-hold";
+import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 
 afterEach(cleanup);
 
