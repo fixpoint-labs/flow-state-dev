@@ -6,6 +6,7 @@
  * terminal-event predicate and synthesizes the same liveness-timeout
  * sentinel.
  */
+import { ENDED_REQUEST_STATUSES } from "@flow-state-dev/contracts/types/request-status";
 import { sleep as abortableSleep } from "@flow-state-dev/core/helpers";
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type { RequestStatus, SubscribeToEventsOptions } from "./types";
@@ -14,14 +15,7 @@ const DEFAULT_LIVENESS_TIMEOUT_MS = 30_000;
 
 /** Whether a request status is past the in-flight phase. */
 export function isTerminalRequestStatus(status: RequestStatus | undefined): boolean {
-  return (
-    status === "completed" ||
-    status === "failed" ||
-    status === "incomplete" ||
-    status === "interrupted" ||
-    status === "aborted" ||
-    status === "suspended"
-  );
+  return status !== undefined && (ENDED_REQUEST_STATUSES.has(status) || status === "suspended");
 }
 
 /**
