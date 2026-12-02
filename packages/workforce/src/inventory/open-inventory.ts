@@ -21,6 +21,7 @@
  * deletes the row of the hired worker it removes, which it knows exactly.
  */
 
+import { errorText } from "@flow-state-dev/core/helpers";
 import { STANDING_RULES_ACTION } from "../standing-rules/keys";
 import { workerDoorOf } from "../worker-door";
 import { INVENTORY_REGISTER_WORKERS } from "./worker-writer";
@@ -190,10 +191,6 @@ function writtenOf(ran: unknown): number | undefined {
   return read(ran) ?? read((ran as { output?: unknown } | null | undefined)?.output);
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Fill the org's live inventory: one row per hired worker.
  *
@@ -289,7 +286,7 @@ export async function openInventory(
     } catch (error) {
       // Collected, not thrown: the caller is the one that knows whether a
       // workerless inventory is worth refusing to boot over.
-      problems.push(`the worker resources could not be written — ${messageOf(error)}`);
+      problems.push(`the worker resources could not be written — ${errorText(error)}`);
     }
   }
 

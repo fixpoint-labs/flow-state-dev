@@ -3,75 +3,13 @@
  * Tracks in-flight requests with heartbeat timestamps for stale detection.
  */
 
-import type { ActiveRequestEntry, ActiveRequestRegistry } from "@flow-state-dev/engine/host";
+import {
+  type ActiveRequestEntry,
+  type ActiveRequestRegistry,
+  deserializeActiveRequestRow,
+  serializeActiveRequestRow
+} from "@flow-state-dev/engine/host";
 import type { QueryExecutor } from "./types";
-
-function serializeEntry(entry: ActiveRequestEntry): unknown[] {
-  return [
-    entry.requestId,
-    entry.flowKind,
-    entry.flowId ?? null,
-    entry.actionName,
-    entry.sessionId ?? null,
-    entry.userId,
-    entry.orgId ?? null,
-    entry.tenantId ?? null,
-    entry.source,
-    entry.input !== undefined ? JSON.stringify(entry.input) : null,
-    entry.metadata !== undefined ? JSON.stringify(entry.metadata) : null,
-    entry.startedAt,
-    entry.lastHeartbeatAt,
-    entry.queuedAt ?? null
-  ];
-}
-
-function deserializeRow(row: Record<string, unknown>): ActiveRequestEntry {
-  // Pre-FIX-438 rows that haven't been migrated read back without a
-  // `source` column; default to the HTTP transport. The schema migration
-  // adds the column with a NOT NULL DEFAULT, so once a database has been
-  // touched by the new code path this fallback is unreachable.
-  const source =
-    typeof row.source === "string" && row.source.length > 0
-      ? (row.source as string)
-      : "http";
-
-  const entry: ActiveRequestEntry = {
-    requestId: row.request_id as string,
-    flowKind: row.flow_kind as string,
-    actionName: row.action_name as string,
-    userId: row.user_id as string,
-    source,
-    startedAt: Number(row.started_at),
-    lastHeartbeatAt: Number(row.last_heartbeat_at)
-  };
-
-  if (row.flow_id !== null && row.flow_id !== undefined) {
-    entry.flowId = row.flow_id as string;
-  }
-  if (row.session_id !== null) {
-    entry.sessionId = row.session_id as string;
-  }
-  if (row.org_id !== null) {
-    entry.orgId = row.org_id as string;
-  }
-  if (row.tenant_id !== null && row.tenant_id !== undefined) {
-    entry.tenantId = row.tenant_id as string;
-  }
-  if (row.input !== null) {
-    entry.input = JSON.parse(row.input as string);
-  }
-  if (row.metadata !== null) {
-    entry.metadata = JSON.parse(row.metadata as string);
-  }
-  // Pre-FIX-999 rows have no `queued_at`; absent means claimed, which is how
-  // every such row behaved before the field existed. Left undefined rather than
-  // defaulted so the sweeper's `!= null` guard sees the legacy shape unchanged.
-  if (row.queued_at !== null && row.queued_at !== undefined) {
-    entry.queuedAt = Number(row.queued_at);
-  }
-
-  return entry;
-}
 
 export type PostgresActiveRequestRegistryOptions = {
   // FIX-999.
@@ -97,7 +35,7 @@ export function createPostgresActiveRequestRegistry(
     sharedAcrossProcesses: options.sharedAcrossProcesses === true,
 
     async register(entry: ActiveRequestEntry): Promise<void> {
-      const values = serializeEntry(entry);
+      const values = serializeActiveRequestRow(entry);
       await executor.query(
         // `queued_at = EXCLUDED.queued_at` is load-bearing on the conflict
         // path, not boilerplate (FIX-999). The worker's claim IS this upsert
@@ -148,12 +86,12 @@ export function createPostgresActiveRequestRegistry(
         "SELECT * FROM active_requests WHERE last_heartbeat_at < $1",
         [cutoff]
       );
-      return result.rows.map((row) => deserializeRow(row as Record<string, unknown>));
+      return result.rows.map((row) => deserializeActiveRequestRow(row as Record<string, unknown>));
     },
 
     async listAll(): Promise<ActiveRequestEntry[]> {
       const result = await executor.query("SELECT * FROM active_requests");
-      return result.rows.map((row) => deserializeRow(row as Record<string, unknown>));
+      return result.rows.map((row) => deserializeActiveRequestRow(row as Record<string, unknown>));
     },
 
     async get(requestId: string): Promise<ActiveRequestEntry | undefined> {
@@ -162,7 +100,7 @@ export function createPostgresActiveRequestRegistry(
         [requestId]
       );
       if (result.rows.length === 0) return undefined;
-      return deserializeRow(result.rows[0] as Record<string, unknown>);
+      return deserializeActiveRequestRow(result.rows[0] as Record<string, unknown>);
     }
   };
 }

@@ -225,6 +225,7 @@ export {
   type ReadEventsFn,
   synthesizeRequestInterrupted
 } from "./stores/subscribe-helpers";
+export { deserializeActiveRequestRow, serializeActiveRequestRow } from "./stores/shared";
 export {
   OrgBindingMismatchError,
   RequestOwnerMismatchError,
