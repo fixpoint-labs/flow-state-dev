@@ -1123,8 +1123,8 @@ export interface BlockConfig<
    * serves repeat calls from the cache. Errors are never cached. Identical
    * concurrent calls within a request are coalesced (single-flight).
    *
-   * Pass `true` for cache-everything defaults, or an object to tune TTL,
-   * scope, key derivation, and a `cacheIf` predicate.
+   * Pass `true` for cache-everything defaults, or an object to tune TTL
+   * and scope.
    *
    * No effect when the block is used outside a generator's tool slot.
    */
@@ -1159,24 +1159,6 @@ export interface BlockCacheableConfig {
    *   identify the tenant.
    */
   scope?: "run" | "request" | "session";
-
-  /**
-   * Custom key derivation. Receives the tool's input and ctx; returns a
-   * deterministic string. Defaults to `JSON.stringify(canonicalize(args))`
-   * with recursive object-key sorting. Override when args carry
-   * irrelevant fields (timestamps, request ids) that should be excluded
-   * from the key.
-   */
-  keyFn?: (input: unknown, ctx: BlockContext) => string;
-
-  /**
-   * Predicate gating which results are cacheable. Receives the resolved
-   * output; return `true` to store, `false` to skip. Errors are never
-   * cached regardless of this predicate. Useful for tools that return a
-   * structured "no result" envelope that shouldn't poison the cache.
-   * Default: cache every successful result.
-   */
-  cacheIf?: (output: unknown, input: unknown) => boolean;
 }
 
 export type DeclaredResourceEntry =

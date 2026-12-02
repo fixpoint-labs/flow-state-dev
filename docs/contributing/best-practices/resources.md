@@ -51,7 +51,7 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
   - Opt into `cacheable` only for a deterministic read of state that won't move underneath the run, or an expensive idempotent computation whose inputs fully determine its output.
   - Do **not** cache: state-mutating tools (a cached "write succeeded" lies on the second call); time/randomness/external-mutation–dependent reads not captured in the inputs (use a short `ttl` only when staleness has bounded blast radius); tools whose observable side effect on the transcript is the point.
   - Default `scope: "run"`. `"request"` when sibling boards in one request benefit; `"session"` only with a concrete reason.
-  - Pair with a `cacheIf` guard when the same input legitimately yields both cacheable and non-cacheable results (cache only the stable one). Cache is the cost channel; `flowPolicy` (the ledger) is the information-sharing channel — don't conflate them.
+  - Don't cache a tool whose same input legitimately yields both a stable result and a transient one: every successful result is stored. Cache is the cost channel; `flowPolicy` (the ledger) is the information-sharing channel — don't conflate them.
 - Why: A cached mutating or time-sensitive call fails silently on the second hit — caching is a per-tool correctness decision, not a blanket cost optimization.
 
 ### BP-023: Resource state schemas use `.nullable().default(null)` so callers can pass partials

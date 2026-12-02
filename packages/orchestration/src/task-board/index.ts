@@ -536,11 +536,12 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
   /**
    * Per-board tool-result memoization. Enabled
    * automatically when any worker tool declares `cacheable`; pass
-   * `false` to disable, or an object to tune. The cache is bound to a
-   * single board run — it's torn down whether the board completes or
-   * errors, so cross-run leakage stays impossible by construction.
+   * `false` to disable. The cache is bound to a single board run — it's
+   * torn down whether the board completes or errors, so cross-run leakage
+   * stays impossible by construction. Defaults: 5-minute TTL, 5,000
+   * entries, scope `"run"`; a tool tunes its own with `cacheable`.
    */
-  toolCache?: TaskBoardToolCacheConfig | boolean;
+  toolCache?: boolean;
 
   /**
    * Per-board flow policy. Decides which prior-task observations a
@@ -549,21 +550,6 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
    * `planAndExecute` pin richer defaults (`recentTrajectory({ n: 8 })`).
    */
   flowPolicy?: import("../tasks").TaskFlowPolicy;
-}
-
-// FIX-610.
-/**
- * Per-board tool-cache tuning. All fields optional.
- */
-export interface TaskBoardToolCacheConfig {
-  /** Default true when any tool in the board's worker(s) declares `cacheable`. */
-  enabled?: boolean;
-  /** Default TTL (ms) for cacheable tools that don't specify one. */
-  defaultTtl?: number;
-  /** Max entries before LRU eviction. Default 5000. */
-  maxEntries?: number;
-  /** Default scope for tools that don't specify one. Default `"run"`. */
-  defaultScope?: "run" | "request" | "session";
 }
 
 // FIX-910.
