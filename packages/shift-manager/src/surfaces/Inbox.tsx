@@ -41,7 +41,7 @@ import { useInbox, useInboxAnswer, type InboxAsk } from "../lib/inbox";
 import { groupedByWorker, itemAtRoute, sessionOfHold, workerOfHold } from "../lib/inbox-list";
 import { navigate } from "../lib/routes";
 import { RouteLink } from "../components/RouteLink";
-import { useRetrySessionFeed, useSharedSessionFeed } from "../lib/session-feeds";
+import { useLabSessionFeed } from "../lib/session-feed";
 import { TurnNotDelivered, useDeliverLine } from "../lib/deliver";
 import { useWorkforce } from "../lib/workforce";
 import { nothingWaitingSentence } from "../lib/tasks";
@@ -419,14 +419,14 @@ type AskSessionRead =
 // BR-18.
 /**
  * *From the session* and the user's replies, read from the ask's session.
- * Read from the page's one feed for the ask's session, so a reply shows once
+ * Read from the ask's session feed, shared with every pane on it, so a reply shows once
  * the session holds it, with no read of its own. The component is keyed by
  * the ask, so the ask it reads around never changes under it.
  */
 function AskSession({ hold }: { hold: InboxViewHold; reread?: number }) {
   const sessionId = sessionOfHold(hold)!;
-  const feed = useSharedSessionFeed(sessionId);
-  const retry = useRetrySessionFeed(sessionId);
+  const feed = useLabSessionFeed(sessionId);
+  const retry = feed?.retry;
   const items = feed?.items;
   const hasEarlier = feed?.hasEarlier ?? false;
   const error = feed?.error ?? null;
@@ -447,7 +447,7 @@ function AskSession({ hold }: { hold: InboxViewHold; reread?: number }) {
   }
   if (!read.ok) {
     // A feed whose read gave up is opened anew.
-    return <SectionFailure what="The ask's session" failure={read.failure} onRetry={retry} testId="inbox-session-failure" />;
+    return <SectionFailure what="The ask's session" failure={read.failure} onRetry={() => retry?.()} testId="inbox-session-failure" />;
   }
   const found = read.value;
   return (

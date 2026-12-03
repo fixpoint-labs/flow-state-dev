@@ -521,3 +521,48 @@ describe("client.live", () => {
     live.close();
   });
 });
+
+// FIX-3078.
+/**
+ * `pace`: a session follow reads no faster than the session stream it
+ * replaced, once a second after 100 ms of quiet, through the one coalescer.
+ * A burst of notices is one read, and a second burst waits its turn.
+ */
+describe("client.live with a pace", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("gathers a burst into one read after the quiet, and starts the next no sooner than the interval", async () => {
+    const { subscribe, notify } = fakeSubscribe();
+    const reads: Array<WireNotice | null> = [];
+    liveRead(subscribe, [{ scope: "user" }], {
+      read: async (notice) => void reads.push(notice),
+      readNow: false,
+      pace: { quietMs: 100, minIntervalMs: 1000 }
+    });
+    notify(resource("a"));
+    notify(resource("a"));
+    notify(resource("a"));
+    await vi.advanceTimersByTimeAsync(99);
+    expect(reads).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads).toHaveLength(1);
+
+    notify(resource("a"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reads).toHaveLength(2);
+  });
+
+  it("reads as soon as the one before settles when no pace is given", async () => {
+    const { subscribe, notify } = fakeSubscribe();
+    const reads: Array<WireNotice | null> = [];
+    liveRead(subscribe, [{ scope: "user" }], { read: async (notice) => void reads.push(notice), readNow: false });
+    notify(resource("a"));
+    await flush();
+    expect(reads).toHaveLength(1);
+  });
+});

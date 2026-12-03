@@ -56,7 +56,7 @@ import {
 } from "./session-routes";
 import { handleListSessionChildren } from "./child-session-routes";
 import { handleGetSessionState } from "./state-routes";
-import { handleSessionStream } from "./session-stream-routes";
+import { handleSessionChanges } from "./session-changes-routes";
 import {
   handleGetResourceContent,
   handleGetCollectionResourceContent,
@@ -683,8 +683,8 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
         });
       }
 
-      if (route.kind === "session_stream") {
-        return await handleSessionStream(request, route, {
+      if (route.kind === "session_changes") {
+        return await handleSessionChanges(request, route, {
           registry: options.registry,
           stores,
           tenantId,

@@ -19,7 +19,7 @@
  * correct — that behaviour is the defect. What they pin is that the listing
  * itself no longer returns a foreign-flow request.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { defineFlow, handler, DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { z } from "zod";
@@ -33,7 +33,6 @@ import {
 } from "../src/host";
 import type { RequestRecord, SessionRecord } from "../src/host";
 import type { StoreRegistry } from "../src";
-import { SESSION_STREAM_TIMINGS } from "../src/routes/session-stream-routes";
 
 function flow(kind: string, authenticated: boolean) {
   const base = {
@@ -230,23 +229,13 @@ describe("session-requests listing keeps to the session's owner and organization
 
 /**
  * The same rule on the session's other two reads of its requests: the
- * snapshot with items, and the live stream. Admission now refuses a run of
+ * snapshot with items, and the changes read. Admission now refuses a run of
  * another flow into a session, so the mix cannot be written today, but a
  * session written before that check can hold one. These seed exactly that
  * legacy shape (no owning instance on either record) and read it as the
  * caller the session's open flow admits: anyone.
  */
-describe("a session's snapshot and stream conjoin its flow as the listing does", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
-
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
-
-  afterEach(() => {
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
-  });
-
+describe("a session's snapshot and changes read conjoin its flow as the listing does", () => {
   /**
    * An open session holding its own request and, from before admission
    * checked it, a protected one. Same owner and organization as the session,
@@ -279,19 +268,14 @@ describe("a session's snapshot and stream conjoin its flow as the listing does",
     expect(body).not.toContain("protected secret");
   });
 
-  it("keeps a protected flow's items out of an open session's stream", async () => {
+  it("keeps a protected flow's items out of an open session's changes read", async () => {
     const { router, stores } = build();
     await seedMixed(stores);
 
-    const controller = new AbortController();
-    const res = await router.GET(
-      new Request("http://localhost/api/flows/sessions/sess/stream?since=0", {
-        signal: controller.signal
-      }),
-      { params: { path: ["sessions", "sess", "stream"] } }
-    );
+    const res = await router.GET(new Request("http://localhost/api/flows/sessions/sess/changes?since=0"), {
+      params: { path: ["sessions", "sess", "changes"] }
+    });
     expect(res.status).toBe(200);
-    setTimeout(() => controller.abort(), SESSION_STREAM_TIMINGS.intervalMs * 4);
     const body = await res.text();
     expect(body).toContain("our note");
     expect(body).not.toContain("protected secret");

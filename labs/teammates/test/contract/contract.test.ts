@@ -252,6 +252,13 @@ async function realTarget(): Promise<Target> {
   // host, so the turn runs on, and only the request record says so.
   const plug = pluggable(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
+    // The host is called in process: there is no server for a push socket to reach. It is a host without push
+    // here, so every live read (a conversation's follow too) reads on its timer, as on Next or Vercel.
+    if (new URL(url, "http://x").pathname.endsWith("/capabilities")) {
+      const answer = (await (await inProcess(input, init)).json()) as Record<string, unknown>;
+      const { push: _push, ...rest } = answer;
+      return new Response(JSON.stringify(rest), { status: 200, headers: { "content-type": "application/json" } });
+    }
     if (init?.method === "POST" && url.endsWith("/abort")) {
       aborts.push(url);
       if (refuse.next) {
@@ -603,10 +610,16 @@ describe.each([
       await lab.send(id, ASK.meanwhile);
       await pressed;
       // Stopping ends with the stopped turn, while the later line's turn still answers.
-      const after = await view.until((v) => !v.stopping && v.running && v.lines.some((e) => e.kind === "stopped"), 30_000);
+      // The later line is read too: a follow reads its session at its own pace, so it can land a read after the stop's.
+      const after = await view.until((v) => !v.stopping && v.running && v.lines.some((e) => e.kind === "stopped") && v.lines.some((line) => yours(line, ASK.meanwhile)), 30_000);
       expect(after.lines.filter((e) => e.kind === "stopped")).toHaveLength(1);
-      const at = after.lines.findIndex((e) => e.kind === "stopped");
-      expect(after.lines.findIndex((line) => yours(line, ASK.meanwhile))).toBeGreaterThan(at);
+      // The stopped turn is the one answering at the press, never the later line's. Not its place among the lines:
+      // the stop's own item ("Request was stopped.") is kept when the abort lands, which can be after the later line.
+      const turnOf = (line: ItemLine | undefined) => (line as { requestId?: string } | undefined)?.requestId;
+      const stopped = after.lines.find((e) => e.kind === "stopped");
+      const later = after.lines.find((line) => yours(line, ASK.meanwhile));
+      expect(turnOf(stopped)).toBeDefined();
+      expect(turnOf(stopped)).not.toBe(turnOf(later));
       if (target!.aborts !== undefined) expect(target!.aborts).toHaveLength(1);
       // Stopped too, so the host can close.
       await lab.interrupt(id);

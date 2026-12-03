@@ -4,11 +4,13 @@
  * open takes one: past six, every other request on the page waits unsent (a
  * task's detail, a file's patch). So a task on the board costs no stream of
  * its own, however many run at once. Only the one task open in its popup is
- * followed: its run session and, while it runs, its run request's stream for
+ * followed: its run session, live over the client's push socket (no
+ * connection of its own), and, while it runs, its run request's stream for
  * the call in flight.
  *
  * Red state this guards: follow a running task from its row (its run session,
- * or its request's stream) and the first case fails with one stream per task.
+ * or its request's stream) and the first case fails with one follow or stream
+ * per task.
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -44,7 +46,7 @@ function board(query: string) {
   return server;
 }
 
-/** The streams opened for a task's run: its run session's (`run-…`) or its run request's (`q…`). */
+/** What was opened for a task's run: its run session's follow (`run-…`) or its run request's stream (`q…`). */
 const taskStreams = (opened: readonly string[]) => opened.filter((followed) => /^(run-|q)\d/.test(followed));
 
 describe("the tasks on the board hold no connection each", () => {
@@ -56,12 +58,15 @@ describe("the tasks on the board hold no connection each", () => {
     const reads = server.boardReads.length;
     await waitFor(() => expect(server.boardReads.length).toBeGreaterThan(reads + 3), { timeout: 5000 });
     expect(taskStreams(server.streamsOpened)).toEqual([]);
+    expect(taskStreams(server.followsOpened)).toEqual([]);
   }, 20_000);
 
-  it("follows only the task open in its popup: its run session and its run request, two streams whatever the board holds", async () => {
+  it("follows only the task open in its popup: its run session on the socket and its run request's one stream, whatever the board holds", async () => {
     const server = board("&task=t3");
     await waitFor(() => expect(taskStreams(server.streamsOpened)).toContain("q3"), { timeout: 5000 });
-    // Each once: a stream opened twice holds two connections.
-    expect(taskStreams(server.streamsOpened).sort()).toEqual(["q3", "run-3"]);
+    await waitFor(() => expect(taskStreams(server.followsOpened)).toContain("run-3"), { timeout: 5000 });
+    // Each once: a stream opened twice holds two connections, and the run session holds none.
+    expect(taskStreams(server.streamsOpened)).toEqual(["q3"]);
+    expect(taskStreams(server.followsOpened)).toEqual(["run-3"]);
   }, 20_000);
 });

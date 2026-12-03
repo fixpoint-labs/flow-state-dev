@@ -104,10 +104,15 @@ vi.mock("@flow-state-dev/client", async (importOriginal) => {
           connections.push({ url: options.url, callbacks: options as never });
           return { close() {}, get lastEventId() { return undefined; } };
         },
-        sessionStream: () => ({ close() {}, lastAt: undefined, stopped: false }),
       }),
   };
 });
+
+// The live session follow is not under test here: it follows nothing.
+vi.mock("@flow-state-dev/client/internal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@flow-state-dev/client/internal")>()),
+  followSession: () => ({ close() {}, reachBack() {} })
+}));
 
 import { ClientHttpError } from "@flow-state-dev/client";
 import { useSession } from "../src/hooks/useSession";

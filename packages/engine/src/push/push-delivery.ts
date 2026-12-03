@@ -179,9 +179,9 @@ export async function handleMintPush(request: Request, userId: string, ctx: Mint
   for (const wire of topics) {
     const resource = wire.resource !== undefined ? { resource: wire.resource } : {};
     if (wire.scope === "session") {
-      // The check the session stream answers to, on this request. A session
+      // The check the session changes read answers to, on this request. A session
       // the caller may not read is dropped exactly as one that doesn't exist.
-      const checked = await authorizeManagementRoute(request, { kind: "session_stream", sessionId: wire.id }, ctx);
+      const checked = await authorizeManagementRoute(request, { kind: "session_changes", sessionId: wire.id }, ctx);
       if (checked.denied !== undefined || checked.session === null) continue;
       // The session as it is now must be the one the check read, as on every
       // session route: one deleted and created again for someone else while

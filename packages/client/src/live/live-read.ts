@@ -34,8 +34,8 @@
 import { wireTopicKey, type WireNotice, type WireTopic } from "@flow-state-dev/contracts";
 import { backoffDelay } from "../internal/backoff";
 import { ClientHttpError } from "../types";
-import type { SubscribeOptions, Subscription } from "../subscribe/push-hub";
-import { coalesce } from "./coalesce";
+import type { PushCoverage, SubscribeOptions, Subscription } from "../subscribe/push-hub";
+import { coalesce, type ReadPace } from "./coalesce";
 import { hearsNotice, mayHold, type ViewHearing } from "@flow-state-dev/contracts/types/view-hearing";
 
 /** The pace a live read reads at wherever push can miss a change, unless told otherwise. */
@@ -76,6 +76,18 @@ type LiveReadBase<T> = {
   pollIntervalMs?: number | null;
   /** Read once at start. Default `true`; `false` leaves the first read to the subscription's connect. */
   readNow?: boolean;
+  /**
+   * Whether push covers the topics now, on each change (`client.subscribe`'s
+   * `onCoverage`). Nothing is said until the first answer is in.
+   */
+  onCoverage?: (coverage: PushCoverage) => void;
+  /**
+   * Read no faster than this: each read waits `quietMs` after the request
+   * that starts it, gathering the others, and starts no sooner than
+   * `minIntervalMs` after the read before it. Default: a read starts as soon
+   * as the one before it settles.
+   */
+  pace?: ReadPace;
 };
 
 /** Options for `client.live`. `read` gets the notice that woke it, or `null` for several, a connect or a tick. */
@@ -113,7 +125,7 @@ export function liveRead<T>(
   topics: readonly WireTopic[],
   options: LiveReadOptions<T> | LiveReadWithTopicsOptions<T>
 ): LiveRead {
-  const { hear, paths, onValue, onError, onStale, readNow = true } = options;
+  const { hear, paths, onValue, onError, onStale, onCoverage, pace, readNow = true } = options;
   const pollIntervalMs = options.pollIntervalMs === undefined ? LIVE_POLL_MS : options.pollIntervalMs;
   const ended = new AbortController();
   let closed = false;
@@ -189,14 +201,15 @@ export function liveRead<T>(
     } else {
       landed(result as T);
     }
-  });
+  }, pace);
 
   const subscribeTo = (wanted: readonly WireTopic[]): Subscription =>
     subscribe(wanted, {
       onChange: (notice) => {
         if (notice === null || heard(notice)) reads.request(notice);
       },
-      ...(pollIntervalMs !== null ? { pollIntervalMs } : {})
+      ...(pollIntervalMs !== null ? { pollIntervalMs } : {}),
+      ...(onCoverage !== undefined ? { onCoverage: (coverage: PushCoverage) => !closed && onCoverage(coverage) } : {})
     });
 
   let currentKey = topicSetKey(topics);

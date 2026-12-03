@@ -12,8 +12,7 @@
  *
  * The bus is the `bus` slot of a stores profile. `crossesProcesses` says a
  * change made in any process that serves this app reaches this subscriber;
- * while it is `true`, the session stream's once-a-second read is off and a
- * client stops its fallback poll. The in-memory bus, the default, is for an
+ * while it is `true`, a client stops its fallback poll. The in-memory bus, the default, is for an
  * app that runs as one process, and says `true`. An app that writes its stores
  * from several processes uses a bus that carries notices between them (the
  * Postgres bus, which Postgres stores fill by default), which says `true` only

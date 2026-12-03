@@ -21,12 +21,7 @@ import {
   type Transport
 } from "./internal/http";
 import { pause } from "./internal/pause";
-import {
-  openRequestStream,
-  openSessionStream,
-  type SessionStreamOptions,
-  type StreamResumeOptions
-} from "./stream-client/streams";
+import { openRequestStream, type StreamResumeOptions } from "./stream-client/streams";
 import { createPushHub, type SubscribeOptions, type Subscription } from "./subscribe/push-hub";
 import { liveRead, type LiveRead, type LiveReadOptions, type LiveReadWithTopicsOptions } from "./live/live-read";
 import { scopeResourceHandle, type ScopeHandleOf, type ScopeResourceDef } from "./resource-client/scope-resource";
@@ -53,9 +48,9 @@ import type {
   SessionDetail,
   SessionRequestSummary,
   SessionStateSnapshotResponse,
-  SessionStreamHandle,
   SessionSummary
 } from "./types";
+import type { SessionChanges } from "@flow-state-dev/core/items";
 
 // ---------------------------------------------------------------------------
 // Options and shapes
@@ -163,6 +158,42 @@ export type GetSessionStateOptions = {
   itemTypes?: string[];
   offset?: number;
   limit?: number;
+};
+
+/**
+ * What one changes read asks for: the floor and the session from an earlier
+ * answer or snapshot, the open runs the last whole answer named, or the
+ * cursor of a run walk under way.
+ */
+export type SessionChangesOptions = {
+  /**
+   * The `at` of the last answer, or of the snapshot the reads follow on from.
+   * The read reaches a few seconds before it. Omitted, it reaches back about a
+   * minute.
+   */
+  since?: number;
+  /**
+   * The `sessionCreatedAt` the reads follow: once the id holds another
+   * session, the read answers 404.
+   */
+  sessionCreatedAt?: number;
+  /** Answer only these item types. */
+  itemTypes?: string[];
+  /**
+   * The ids of the runs the last whole answer named as unfinished. The read
+   * checks each again by key, so a run that ended with no change to its own
+   * session still leaves `runs`. Omitted, or more than `SESSION_RUNS_PAGE`,
+   * the read walks the session's runs a page at a time instead.
+   */
+  openRuns?: readonly string[];
+  /**
+   * The `cursor` an answer handed back: the next page of a run walk, with no
+   * items. Read it at once; a cursor that has expired starts the walk again
+   * (`restarted`).
+   */
+  cursor?: string;
+  /** Abort the read. */
+  signal?: AbortSignal;
 };
 
 /** What a new session starts with. The flow and user come from the handle and client. */
@@ -504,11 +535,14 @@ export interface SessionsApi {
   updateMetadata(sessionId: string, options: UpdateSessionMetadataOptions): Promise<SessionDetail>;
   delete(sessionId: string): Promise<void>;
   /**
-   * Follow a whole session: every finished item any request in it keeps, and
-   * a notice whenever its unfinished runs change. Reconnects with backoff; a
-   * 401, 403, 404, 409 or 501 stops it for good (`onStop`).
+   * What changed in a session since a floor: the finished items any request in
+   * it kept, and its unfinished runs. One short read; a live follow makes it on
+   * each notice (`client.live`). Copies of an item can come again across
+   * reads: tell them apart by `requestId` and `id`. `runs` is the whole set
+   * unless the answer carries a `cursor`; then read on with it at once, a page
+   * at a time, until one answers without.
    */
-  stream(sessionId: string, options?: SessionStreamOptions): SessionStreamHandle;
+  changes(sessionId: string, options?: SessionChangesOptions): Promise<SessionChanges>;
   /**
    * Privileged reads for the DevTool. The server must opt in
    * (`debugEndpointsEnabled` / `FSDEV_DEBUG_ENDPOINTS=1`); otherwise 403.
@@ -714,10 +748,18 @@ export function createClient(options: CreateClientOptions): Client {
     delete: async (sessionId) => {
       await t.raw(`/api/flows/sessions/${sid(sessionId)}`, { method: "DELETE" });
     },
-    stream: (sessionId, streamOptions = {}) => {
-      const path = `/api/flows/sessions/${sid(sessionId)}/stream`;
-      return openSessionStream({ fetcher: t.fetcher, url: (query) => t.url(path, query) }, streamOptions);
-    },
+    changes: (sessionId, changesOptions = {}) =>
+      t.json<SessionChanges>(
+        `/api/flows/sessions/${sid(sessionId)}/changes`,
+        changesOptions.signal !== undefined ? { signal: changesOptions.signal } : undefined,
+        {
+          since: changesOptions.since,
+          session_created_at: changesOptions.sessionCreatedAt,
+          item_types: joined(changesOptions.itemTypes),
+          open_runs: changesOptions.openRuns !== undefined ? changesOptions.openRuns.join(",") : undefined,
+          cursor: changesOptions.cursor
+        }
+      ),
     debug: {
       listResources: (sessionId) =>
         t.json<DebugResourcesResponse>(`/api/flows/sessions/${sid(sessionId)}/debug/resources`),

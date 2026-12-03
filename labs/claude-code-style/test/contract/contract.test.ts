@@ -481,8 +481,9 @@ describe("the lab's screen reads", () => {
       await screen.calls().interrupt(id);
       await view.until((v) => !v.running && v.entries.some((e) => e.kind === "stopped"));
       // The count is the work still running, whichever turn filed it: the board's running rows.
-      const counted = await view.until((v) => v.backgroundRunning !== null && v.backgroundRunning > 0);
-      // Stop stops the turn only: both tasks it filed still run, until their own end.
+      // Stop stops the turn only: both tasks it filed still run, until their own end. The runs are read on the
+      // session's notices, so a read can land between the two runs' starts and count one first.
+      const counted = await view.until((v) => v.backgroundRunning === 2);
       expect(counted.backgroundRunning).toBe(2);
       target.releaseResearch();
       await view.until((v) => v.backgroundRunning === 0, 20_000);

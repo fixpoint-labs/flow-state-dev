@@ -28,7 +28,7 @@ vi.mock("../src/lib/directory-reads", async () => {
 });
 vi.mock("../src/lib/workforce", () => ({ useWorkforce: () => ({ organization: async () => "org_1", ensureWorkerSession: vi.fn() }) }));
 // The conversation follows its session: its first answer is `read`'s.
-vi.mock("../src/lib/session-feeds", async () => (await import("./helpers/fake-feed")).fakeFeeds([], (sessionId) => read(lab.client, sessionId)));
+vi.mock("@flow-state-dev/react", async (original) => ({ ...(await original<object>()), ...(await import("./helpers/fake-feed")).fakeFeeds([], (sessionId) => read(lab.client, sessionId)) }));
 
 import { SessionView } from "../src/surfaces/SessionView";
 import { DirectoryProvider } from "../src/lib/directory";

@@ -18,7 +18,7 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
 - Stream model: item/content lifecycle; no part-envelope model → [Streaming](../architecture/streaming.md)
 - Request-stream cursor: `${requestId}:${sequence_number}`
 - Request-stream resume paths: both `Last-Event-ID` and `starting_after`
-- Session-stream cursor: the event's `at` (a server time), handed back as `?since=`; no sequence number → [Streaming](../architecture/streaming.md#session-stream)
+- Session-follow floor: the changes read's `at` (a server time), handed back as `?since=`; no sequence number → [Streaming](../architecture/streaming.md#following-a-session)
 - Generator provider boundary: Vercel AI SDK in Phase 1
 - `@flow-state-dev/client` required; `@flow-state-dev/react` wraps client (no transport logic)
 - Inbound transport contract: `InboundTransportAdapter`, `InboundRequestEnvelope`, `RequestRecord.source`

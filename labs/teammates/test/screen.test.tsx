@@ -851,12 +851,15 @@ describe("the teammates screen", () => {
 
     // Lead's turn is held open at its start until both lines have been read: at the tests' pace it runs for 80 ms.
     const release = lab.holdNextTurn("teammates.chief-of-staff");
+    // researcher's turn is held too: a follow reads at most once a second, so a turn shorter than that may never show.
+    const releaseResearcher = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     await waitFor(() => expect(status("Lead")).toBe("Replying to you"), { interval: 5 });
     await waitFor(() => expect(header()).toBe("Replying to you"), { interval: 5 });
     act(() => release());
     // researcher answers the message it was sent, and says whose.
-    await waitFor(() => expect(status("researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 2000 });
+    await waitFor(() => expect(status("researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 3000 });
+    act(() => releaseResearcher());
     await waitFor(() => expect(status("Lead")).toBe("Messaging researcher"), { interval: 5, timeout: 2000 });
     // Once the reply is in and read, nothing is running: idle, and nothing made up.
     await waitFor(() => expect(status("researcher")).toMatch(/^Idle/), { timeout: 3000 });

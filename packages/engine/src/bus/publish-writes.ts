@@ -465,7 +465,7 @@ class Identities {
     toOwner = true
   ): Promise<ChangeNotice[]> {
     if (identity?.sessionId === undefined) return [];
-    // `items` name nothing: the session stream reads from its sequence number.
+    // `items` name nothing: the session changes read reads from its floor.
     if (kind === "items") return [notice(sessionTopic(identity.sessionId, identity.tenantId), kind)];
     // The request on its session's notice, the session on its parent's
     // (FIX-2625); nothing on its owner's user topic, which spans their orgs.

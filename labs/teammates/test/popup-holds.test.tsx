@@ -13,7 +13,7 @@
  * question to the board's `updateTask`, a review to the run's own stop. The
  * stand-in server here plays the board and the run.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { afterEach, describe, expect, it } from "vitest";
@@ -296,7 +296,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
 
 describe("accepting a coding task's review says where its work goes", () => {
   it("offers Open pull request and Merge locally; a merge that conflicts shows the error and a Retry, and a PR after it shows its link and what's next", async () => {
-    const popup = await playRun({ lands: true }).popup;
+    const { popup: opened, server } = playRun({ lands: true });
+    const popup = await opened;
 
     const review = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
     // Two clearly labelled ways to land, and Done beside them, in view: no menu holds it.
@@ -319,6 +320,9 @@ describe("accepting a coding task's review says where its work goes", () => {
     const retry = within(again).getByRole("button", { name: "Retry: Merge locally" });
     fireEvent.click(retry);
     await waitFor(() => expect(within(popup).getByRole("button", { name: "Retry: Merge locally" })).not.toBe(retry), { timeout: 3000 });
+    // The run's newest stop has reached the screen (its follow reads at most once a second): a verdict names that one.
+    await waitFor(() => expect(server.delivered("run-1", "item-stop-3")).toBe(true), { timeout: 3000 });
+    await act(async () => {});
     fireEvent.click(within(popup).getByRole("button", { name: "Open pull request" }));
 
     const result = await within(popup).findByRole("region", { name: "Result" }, { timeout: 3000 });

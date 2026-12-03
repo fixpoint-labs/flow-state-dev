@@ -1,11 +1,10 @@
 /**
  * The Postgres change bus (FIX-2427): when it says it crosses processes, what
  * reaches a subscriber, and what it holds open. Against a fake `LISTEN` /
- * `NOTIFY` network; the real two-process path is the goal check's
- * (`goals/session-stream/wakes-across-processes/`).
+ * `NOTIFY` network.
  *
- * Why these matter: saying "crosses" turns the session stream's once-a-second
- * read off. A wrong "yes" is a view that stops updating with no error, so
+ * Why these matter: saying "crosses" turns a live read's timer off (the push
+ * socket forwards it as a `crossing` frame). A wrong "yes" is a view that stops updating with no error, so
  * every way the path can go quiet must turn the answer back to "no".
  */
 import { afterEach, describe, expect, it, vi } from "vitest";

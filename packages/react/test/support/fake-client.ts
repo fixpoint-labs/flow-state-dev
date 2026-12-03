@@ -7,18 +7,16 @@
  * answer made with `stream: true` reaches its mock without the flag, so a test
  * asserts on what the hook asked for. The streams a hook opens are handed to
  * (`request.continue` alone gets its options as given, so a test tells a
- * streaming continue from a JSON one.) The streams a hook opens are handed to
- * `requestStream` and `sessionStream` with the route a real client would use
- * (`url`, `sessionId`), so a test can capture and drive them.
+ * streaming continue from a JSON one.) The request streams a hook opens are
+ * handed to `requestStream` with the route a real client would use (`url`),
+ * so a test can capture and drive them.
  */
 import { liveRead } from "@flow-state-dev/client/internal";
 import type {
   Client,
   RequestHandle,
   RequestStreamHandle,
-  RequestStreamOptions,
-  SessionStreamHandle,
-  SessionStreamOptions
+  RequestStreamOptions
 } from "@flow-state-dev/client";
 
 type Fn = (...args: never[]) => unknown;
@@ -27,7 +25,7 @@ type AnyFn = (...args: any[]) => any; // eslint-disable-line @typescript-eslint/
 export type FakeClientParts = {
   userId?: string;
   flows?: AnyFn;
-  sessions?: Partial<Record<"list" | "get" | "requests" | "children" | "state" | "updateMetadata" | "delete", AnyFn>>;
+  sessions?: Partial<Record<"list" | "get" | "requests" | "children" | "state" | "changes" | "updateMetadata" | "delete", AnyFn>>;
   /** Flow-level calls; `send` gets `(action, input, options)` without `stream`, `abort` gets the request id. */
   flow?: Partial<Record<"send" | "abort" | "createSession" | "read", AnyFn>>;
   /** Request-level calls, each given the request id first (and the flow address last). */
@@ -37,7 +35,6 @@ export type FakeClientParts = {
   resource?: AnyFn;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each test types its own capture
   requestStream?: (options: RequestStreamOptions & { url: string } & Record<string, any>) => RequestStreamHandle;
-  sessionStream?: (options: SessionStreamOptions & { sessionId: string }) => SessionStreamHandle;
   subscribe?: Client["subscribe"];
 };
 
@@ -114,8 +111,7 @@ export function fakeClient(parts: FakeClientParts): Client {
       state: async (...args) => call(parts.sessions?.state, "sessions.state", ...args),
       updateMetadata: async (...args) => call(parts.sessions?.updateMetadata, "sessions.updateMetadata", ...args),
       delete: async (...args) => call(parts.sessions?.delete, "sessions.delete", ...args),
-      stream: (sessionId, options = {}) =>
-        parts.sessionStream?.({ sessionId, ...options }) ?? { close() {}, lastAt: undefined, stopped: false },
+      changes: async (...args) => call(parts.sessions?.changes, "sessions.changes", ...args),
       debug: new Proxy({} as Client["sessions"]["debug"], { get: (_t, name) => () => missing(`debug.${String(name)}`) })
     },
     resources: new Proxy({} as Client["resources"], {

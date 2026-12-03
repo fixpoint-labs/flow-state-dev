@@ -26,6 +26,9 @@ afterEach(() => {
 });
 
 const STALE = "opacity-60";
+// A lapse or a stop shows once a read fails, and a recovery once one lands: each read is paced (a second apart).
+const READ = { timeout: 3_000 };
+const LEAD = "conversation:teammates.chief-of-staff";
 // The lab's first draw is render work with no fixture timer: ~150 ms alone, past findBy's 1 s default under CI load.
 const FIRST_DRAW = { timeout: 3_000 };
 const headerStatus = () => document.querySelector<HTMLElement>("[data-header-status]")!;
@@ -44,8 +47,10 @@ describe("the server going away", () => {
     const bot = () => document.querySelector<HTMLElement>("header [data-avatar]")!.dataset.state;
     await waitFor(() => expect([headerStatus().dataset.state, bot()]).toEqual(["running", "running"]), { interval: 5 });
 
+    // A feed lapses once a read fails after one landed; until then it is still connecting.
+    await waitFor(() => expect(lab.followed(LEAD)).toBe(true), READ);
     act(() => lab.setConnection("lapsed"));
-    expect([headerStatus().dataset.state, bot()]).toEqual(["idle", "idle"]);
+    await waitFor(() => expect([headerStatus().dataset.state, bot()]).toEqual(["idle", "idle"]), READ);
     expect(headerStatus().className).toContain(STALE);
     act(() => release());
   });
@@ -54,18 +59,19 @@ describe("the server going away", () => {
     const lab = scriptedServer({ speed: 0.05 });
     render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
     await screen.findByLabelText("Message Lead", undefined, FIRST_DRAW);
+    await waitFor(() => expect(lab.followed(LEAD)).toBe(true), READ);
 
     act(() => lab.setConnection("reconnecting"));
     expect(screen.queryByTestId("connection-banner")).toBeNull();
     expect(headerStatus().className).not.toContain(STALE);
 
     act(() => lab.setConnection("lapsed"));
-    expect(screen.getByTestId("connection-banner").textContent).toContain("Lost the server");
+    await waitFor(() => expect(screen.getByTestId("connection-banner").textContent).toContain("Lost the server"), READ);
     expect(headerStatus().className).toContain(STALE);
     expect(rowStatus("Lead").className).toContain(STALE);
 
     act(() => lab.setConnection("live"));
-    expect(screen.queryByTestId("connection-banner")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("connection-banner")).toBeNull(), READ);
     expect(headerStatus().className).not.toContain(STALE);
     expect(rowStatus("Lead").className).not.toContain(STALE);
   });
@@ -78,14 +84,15 @@ describe("the server going away", () => {
     const row = () => panel.querySelector<HTMLElement>("[data-task=running]")!;
     await waitFor(() => expect(row()).not.toBeNull(), POPUP_READ);
     expect(row().className).not.toContain(STALE);
+    await waitFor(() => expect(lab.followed(LEAD)).toBe(true), READ);
 
     act(() => lab.setConnection("lapsed"));
     // The whole card greys, so STALE_CLASS's pulse suppression reaches everything inside it (a running card's now line).
-    expect(row().className).toContain(STALE);
+    await waitFor(() => expect(row().className).toContain(STALE), READ);
     expect(row().className).toContain("[&_.animate-pulse]:animate-none");
 
     act(() => lab.setConnection("live"));
-    expect(row().className).not.toContain(STALE);
+    await waitFor(() => expect(row().className).not.toContain(STALE), READ);
   });
 
   it("says a stopped feed has ended and offers Retry", async () => {
@@ -93,7 +100,7 @@ describe("the server going away", () => {
     render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
     await screen.findByLabelText("Message Lead", undefined, FIRST_DRAW);
     act(() => lab.setConnection("stopped"));
-    expect(screen.getByTestId("connection-banner").textContent).toContain("The server stopped this feed");
+    await waitFor(() => expect(screen.getByTestId("connection-banner").textContent).toContain("The server stopped this feed"), READ);
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 

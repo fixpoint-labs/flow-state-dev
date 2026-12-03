@@ -18,14 +18,14 @@ let value: InboxViewValue = { items: [], tasks: [] };
 vi.mock("@flow-state-dev/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@flow-state-dev/react")>()),
   useView: () => ({ value, stale: false, refresh: () => undefined }),
+  // The ask's session and its reply box read feeds this test doesn't serve.
+  useSessionFeed: () => undefined,
 }));
 vi.mock("../src/lib/lab-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/lab-data")>()),
   useLab: () => ({ client: {} }),
 }));
 
-// The ask's session and its reply box read feeds this test doesn't serve.
-vi.mock("../src/lib/session-feeds", () => ({ useSharedSessionFeed: () => undefined, useRetrySessionFeed: () => () => undefined }));
 vi.mock("../src/lib/workforce", () => ({ useWorkforce: () => ({}) }));
 vi.mock("../src/lib/deliver", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/deliver")>()), useDeliverLine: () => async () => undefined }));
 

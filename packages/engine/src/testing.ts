@@ -53,12 +53,12 @@ export {
   type CreateWakeStoreConformanceTestsOptions
 } from "./stores/testing/wake-store-conformance";
 export {
-  createSessionStreamConformanceTests,
-  type CreateSessionStreamConformanceTestsOptions
-} from "./stores/testing/session-stream-conformance";
-// The session stream's two repeated reads, as it sends them: what an adapter's
-// index tests measure.
-export { sessionStreamReads } from "./routes/session-stream-routes";
+  createSessionChangesConformanceTests,
+  type CreateSessionChangesConformanceTestsOptions
+} from "./stores/testing/session-changes-conformance";
+// The session changes read's two ordered reads, as it sends them: what an
+// adapter's index tests measure.
+export { sessionChangesReads } from "./routes/session-changes-routes";
 export {
   gateNextStateRead,
   StateReadGateTimeoutError,

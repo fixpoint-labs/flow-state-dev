@@ -1,9 +1,9 @@
 /**
- * The cost of the two ordered reads the session stream repeats about once a
- * second per open view: a page of one session's requests, and a page of one
+ * The cost of the two ordered reads the session changes read makes on each
+ * notice, at most once a second per screen: a page of one session's requests, and a page of one
  * parent's runs, each newest-updated first.
  *
- * The stream promises each read costs what changed, not the session's
+ * The read promises each read costs what changed, not the session's
  * history. That holds only if the database walks the followed session's own
  * rows in update order and stops at the page limit. Otherwise it either sorts
  * the session's whole history, or walks the global update-time index through
@@ -23,14 +23,14 @@
  * owner never made is refused but kept, so rows under the id that the reads
  * exclude can be many, and newer than every row they return.
  *
- * Measured through the store, on the SQL it emits for the options the stream
- * itself sends (`sessionStreamReads`), as `list-option-widenings.test.ts`
+ * Measured through the store, on the SQL it emits for the options the read
+ * itself sends (`sessionChangesReads`), as `list-option-widenings.test.ts`
  * measures the child listing.
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionRecord } from "@flow-state-dev/engine/host";
-import { sessionStreamReads } from "@flow-state-dev/engine/testing";
+import { sessionChangesReads } from "@flow-state-dev/engine/testing";
 import { freshPglite } from "./shared-pglite";
 import { createPostgresStores, initializeSchema, type PostgresStoreRegistry } from "../src/host";
 import type { QueryExecutor } from "../src/host";
@@ -56,7 +56,7 @@ function walk(node: PlanNode, acc: Measurement): Measurement {
   return acc;
 }
 
-/** A session the stream follows, as the route read it: alice's, in org `org_a`. */
+/** A session the changes read reads, as the route read it: alice's, in org `org_a`. */
 function followed(id: string, tenantId: string | undefined): SessionRecord {
   return {
     id: tenantId === undefined ? id : `${tenantId}:${id}`,
@@ -73,20 +73,20 @@ function followed(id: string, tenantId: string | undefined): SessionRecord {
 }
 
 /**
- * The two reads, as the stream sends them: for `target`, followed by a caller
+ * The two reads, as the changes read sends them: for `target`, followed by a caller
  * bound to no tenant, and for `bound`, followed by a caller bound to `acme`.
- * The route refuses a session without an org before streaming, so both name
+ * The route refuses a session without an org before reading, so both name
  * one.
  */
 const SHAPES = {
   recentRequests: (store: PostgresStoreRegistry) =>
-    store.request.list(sessionStreamReads.recentRequests("target", followed("target", undefined), undefined, 20)),
+    store.request.list(sessionChangesReads.recentRequests("target", followed("target", undefined), undefined, 20)),
   recentRuns: (store: PostgresStoreRegistry) =>
-    store.session.list(sessionStreamReads.recentRuns("target", followed("target", undefined), undefined, 20)),
+    store.session.list(sessionChangesReads.recentRuns("target", followed("target", undefined), undefined, 20)),
   recentRequestsBound: (store: PostgresStoreRegistry) =>
-    store.request.list(sessionStreamReads.recentRequests("bound", followed("bound", "acme"), "acme", 20)),
+    store.request.list(sessionChangesReads.recentRequests("bound", followed("bound", "acme"), "acme", 20)),
   recentRunsBound: (store: PostgresStoreRegistry) =>
-    store.session.list(sessionStreamReads.recentRuns("bound", followed("bound", "acme"), "acme", 20))
+    store.session.list(sessionChangesReads.recentRuns("bound", followed("bound", "acme"), "acme", 20))
 } as const;
 
 type ShapeName = keyof typeof SHAPES;

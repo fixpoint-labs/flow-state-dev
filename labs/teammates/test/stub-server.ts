@@ -4,7 +4,8 @@
  * as harness-manager's view answers it (a task's `detail`, its answer read as
  * the run's `report` and its `requests` only on the task the read's `taskId`
  * names, as the view fills them), each session's stored items
- * and a stream the test can push an item on, each run's recorded plan, files
+ * and the items the test pushes on it after (its follow hears a notice and
+ * reads them, as on a host with push), each run's recorded plan, files
  * and pull requests, and a session's flow. Every other POST is recorded and
  * answered done, or as `answer` says. The screen still reads through
  * `src/app/` and the real client; only the host behind them is stood in for.
@@ -13,7 +14,7 @@
  * a task's sheet draws over.
  */
 import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { createClient, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
+import { createClient, type Client, type ClientFetch, type SessionConnectionStatus, type WireTopic } from "@flow-state-dev/client";
 import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { AppProvider, useAppClient } from "../src/app";
@@ -128,17 +129,24 @@ export const hold = (
     unanswerable,
   }) as InboxHold;
 
-/** A client over the stand-in, every POST made, each board read's input, and `push` for a new item on a session's stream. */
+/** A client over the stand-in, every POST made, each board read's input, and `push` for a new item a session keeps. */
 export function stubServer(data: StubData = {}) {
   const board = data.board ?? {};
   const posts: Posted[] = [];
   const boardReads: { sessionId: string; taskId?: string }[] = [];
   const planReads: string[] = [];
   const historyReads: { sessionId: string; itemTypes: string | null }[] = [];
-  // Every open stream of each session: a popup and a card can follow the same run session, as on a real host.
-  const streams = new Map<string, Set<(frame: string) => void>>();
-  // Every stream the screen opened, by the session or request it follows: each holds one of the browser's few connections to the host.
+  // Each session's live follows, by the notice that wakes them: a popup and a card can follow the same run session.
+  const follows = new Map<string, Set<() => void>>();
+  // The items each session kept after its history read, with the time each was kept (`at`), for the changes read.
+  const pushed = new Map<string, { at: number; item: unknown }[]>();
+  // The ids of the items a changes read has answered, by session: what a follow has read.
+  const delivered = new Map<string, Set<string>>();
+  let at = 100;
+  // Every request stream the screen opened, by request: each holds one of the browser's few connections to the host.
   const streamsOpened: string[] = [];
+  // Every live follow the screen started, by session: it rides the socket, so it holds no connection of its own.
+  const followsOpened: string[] = [];
   let requests = 0;
   const outputs = new Map<string, unknown>();
   const fetcher = (async (url: string, init?: RequestInit) => {
@@ -178,31 +186,33 @@ export function stubServer(data: StubData = {}) {
       }
       return json({ request: { id, flowId: path.split("/")[3], status: "completed" }, requestId: id, id, status: "completed", output: outputs.get(id) });
     }
-    if (path.endsWith("/stream")) {
-      const sessionId = path.split("/").at(-2)!;
-      streamsOpened.push(sessionId);
+    if (path.endsWith("/stream") && path.includes("/requests/")) {
+      const requestId = path.split("/").at(-2)!;
+      streamsOpened.push(requestId);
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
-          const startedAt = data.requestStarts?.[sessionId];
-          if (path.includes("/requests/") && startedAt !== undefined) {
-            const event = { stream: "request", type: "request.created", requestId: sessionId, sequence_number: 1, status: "in_progress", ts: startedAt };
+          const startedAt = data.requestStarts?.[requestId];
+          if (startedAt !== undefined) {
+            const event = { stream: "request", type: "request.created", requestId, sequence_number: 1, status: "in_progress", ts: startedAt };
             controller.enqueue(new TextEncoder().encode(`event: request.created\ndata: ${JSON.stringify(event)}\n\n`));
           }
-          const send = (frame: string) => {
-            // A stream the screen already closed takes nothing more.
-            try {
-              controller.enqueue(new TextEncoder().encode(frame));
-            } catch {}
-          };
-          streams.set(sessionId, (streams.get(sessionId) ?? new Set()).add(send));
-          init?.signal?.addEventListener("abort", () => {
-            streams.get(sessionId)?.delete(send);
-            if (streams.get(sessionId)?.size === 0) streams.delete(sessionId);
-            controller.error(new DOMException("aborted", "AbortError"));
-          });
+          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
         },
       });
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    // A session's changes since a floor: the items pushed since then (the floor's overlap is the feed's to drop).
+    const changes = /^\/api\/flows\/sessions\/([^/]+)\/changes$/.exec(path);
+    if (changes !== null) {
+      const sessionId = decodeURIComponent(changes[1]!);
+      const since = Number(parsed.searchParams.get("since") ?? 0);
+      const types = parsed.searchParams.get("item_types")?.split(",");
+      const items = (pushed.get(sessionId) ?? [])
+        .filter((kept) => kept.at >= since)
+        .map((kept) => kept.item)
+        .filter((item) => types === undefined || types.includes((item as { type: string }).type));
+      for (const item of items) delivered.set(sessionId, (delivered.get(sessionId) ?? new Set()).add((item as { id: string }).id));
+      return json({ at, sessionCreatedAt: 1, items, runs: [] });
     }
     if (path.endsWith("/state")) {
       const sessionId = path.split("/").at(-2)!;
@@ -242,8 +252,30 @@ export function stubServer(data: StubData = {}) {
     if (path.startsWith("/api/flows/sessions/")) return json({ session: { id: path.split("/").at(-1), flowKind: "agent", updatedAt: 1, state: {} } });
     return json({});
   }) as ClientFetch;
-  const client = createClient({ userId: "u", baseUrl: "", fetcher });
-  let at = 100;
+  const base = createClient({ userId: "u", baseUrl: "", fetcher });
+  // A session's live follow rides a socket double: push covers its topic, the socket's acknowledgement reads once,
+  // and each pushed item is a notice on it. Every other subscription (the views') is the real client's, on its timer.
+  const followSubscribe = (topics: readonly WireTopic[], options: { onChange: (notice: null) => void; onCoverage?: (coverage: "covered") => void }) => {
+    const sessionId = (topics[0] as { id: string }).id;
+    const wake = () => void setTimeout(() => options.onChange(null), 0);
+    followsOpened.push(sessionId);
+    follows.set(sessionId, (follows.get(sessionId) ?? new Set()).add(wake));
+    queueMicrotask(() => {
+      options.onCoverage?.("covered");
+      wake();
+    });
+    return {
+      close: () => {
+        follows.get(sessionId)?.delete(wake);
+        if (follows.get(sessionId)?.size === 0) follows.delete(sessionId);
+      },
+    };
+  };
+  const client: Client = {
+    ...base,
+    subscribe: ((topics: readonly WireTopic[], options: never) =>
+      topics.length === 1 && topics[0]!.scope === "session" ? followSubscribe(topics, options) : base.subscribe(topics, options)) as Client["subscribe"],
+  };
   return {
     client,
     posts,
@@ -253,14 +285,19 @@ export function stubServer(data: StubData = {}) {
     historyReads,
     /** Each recorded work view read, by the run request it named. */
     planReads,
-    /** Every stream the screen opened, in order: the session (or request) each follows. */
+    /** Every request stream the screen opened, in order: the request each follows. */
     streamsOpened,
-    /** Whether a feed has session `sessionId`'s stream open, so an item pushed now reaches it. */
-    streaming: (sessionId: string) => streams.has(sessionId),
-    /** Sends `item` on session `sessionId`'s stream, as the host does when it stores one. */
+    /** Every live follow the screen started, in order: the session each follows. */
+    followsOpened,
+    /** Whether a feed follows session `sessionId` live, so an item pushed now reaches it. */
+    streaming: (sessionId: string) => follows.has(sessionId),
+    /** Whether a follow's read of session `sessionId` has answered item `itemId`. */
+    delivered: (sessionId: string, itemId: string) => delivered.get(sessionId)?.has(itemId) === true,
+    /** Session `sessionId` keeps `item`: its live follows hear the notice and read it, as on a host with push. */
     push: (sessionId: string, item: { requestId?: string }) => {
       at += 1;
-      for (const send of streams.get(sessionId) ?? []) send(`event: session.item\ndata: ${JSON.stringify({ stream: "session", sessionId, at, type: "session.item", requestId: item.requestId, item })}\n\n`);
+      pushed.set(sessionId, [...(pushed.get(sessionId) ?? []), { at, item }]);
+      for (const wake of follows.get(sessionId) ?? []) wake();
     },
   };
 }
@@ -326,8 +363,11 @@ function mergedClient(server: ScriptedServer, stand: Client): Client {
     ...own,
     view: (ref: { view: string }, input: unknown, options?: unknown) =>
       (ref.view === "codingBoard" || ref.view === "recordedWork" ? stand : own).view(ref as never, input as never, options as never),
-    // Both: the scripted server's notices wake a read at once, and the stand-in, a host with no push socket, has each read on its pace too.
-    subscribe: (topics: unknown, options: unknown) => {
+    // A session's live follow is its server's. Any other subscription rides both: the scripted server's notices
+    // wake a read at once, and the stand-in, a host with no push socket, has each read on its pace too.
+    subscribe: (topics: readonly WireTopic[], options: unknown) => {
+      const only = topics.length === 1 ? topics[0]! : undefined;
+      if (only?.scope === "session") return (ofScripted(only.id) ? own : stand).subscribe(topics as never, options as never);
       const subscriptions = [own.subscribe(topics as never, options as never), stand.subscribe(topics as never, options as never)];
       return { close: () => subscriptions.forEach((subscription) => subscription.close()) };
     },

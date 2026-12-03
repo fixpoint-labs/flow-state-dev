@@ -17,8 +17,8 @@
  *   a load balancer drops goes quiet without an error. So the bus pings itself
  *   every 2 s the way a notice travels, and says it crosses processes only
  *   while it hears its own ping come back. Unheard for 3 s, or the connection
- *   lost, it says it does not, and the session stream goes back to its
- *   once-a-second read; it reconnects, sends every subscriber a `resync`, and
+ *   lost, it says it does not, and a client's live reads go back to their
+ *   timer; it reconnects, sends every subscriber a `resync`, and
  *   says it crosses again on the next ping it hears. It never gives up. The
  *   first connection sends the `resync` too: a notice sent between a view's
  *   first read and the `LISTEN` taking effect was heard by nobody.

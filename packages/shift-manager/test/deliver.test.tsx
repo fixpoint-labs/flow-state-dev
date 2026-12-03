@@ -27,9 +27,9 @@ const lab = {
 const workforce = { send };
 vi.mock("../src/lib/lab-data", () => ({ useLab: () => lab }));
 vi.mock("../src/lib/workforce", () => ({ useWorkforce: () => workforce }));
-vi.mock("../src/lib/session-feeds", () => ({ useSharedSessionFeed: (id: string | null) => (id === null ? undefined : feed) }));
 vi.mock("@flow-state-dev/react", async (original) => ({
   ...(await original<typeof import("@flow-state-dev/react")>()),
+  useSessionFeed: (id: string | null) => (id === null ? undefined : feed),
   useView: (_ref: unknown, _input: unknown, options: { enabled?: boolean }) => ({ value: options.enabled === false ? undefined : turns, stale: false }),
 }));
 

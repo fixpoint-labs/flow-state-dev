@@ -38,7 +38,7 @@ vi.mock("../src/lib/task", () => ({ useTask: () => task }));
 type Follower = import("./helpers/fake-feed").FakeFeed;
 const { feeds } = vi.hoisted(() => ({ feeds: [] as Follower[] }));
 const readTaskClaims = vi.fn();
-vi.mock("../src/lib/session-feeds", async () => (await import("./helpers/fake-feed")).fakeFeeds(feeds));
+vi.mock("@flow-state-dev/react", async (original) => ({ ...(await original<object>()), ...(await import("./helpers/fake-feed")).fakeFeeds(feeds) }));
 vi.mock("../src/lib/task-items", async (original) => ({
   ...(await original<typeof import("../src/lib/task-items")>()),
   readTaskClaims: (...args: unknown[]) => readTaskClaims(...args),

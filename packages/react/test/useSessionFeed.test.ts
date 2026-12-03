@@ -14,6 +14,7 @@ type Fake = {
   sessionId: string;
   options: { itemTypes?: string[] };
   closed: boolean;
+  retried: number;
   followed: Response[];
   push(snapshot: Partial<SessionFeedSnapshot>): void;
 };
@@ -31,6 +32,7 @@ vi.mock("@flow-state-dev/client", async (importOriginal) => {
         sessionId,
         options,
         closed: false,
+        retried: 0,
         followed: [],
         push(next) {
           snapshot = { ...snapshot, ...next };
@@ -48,6 +50,9 @@ vi.mock("@flow-state-dev/client", async (importOriginal) => {
           fake.followed.push(response);
         },
         loadEarlier: async () => {},
+        retry() {
+          fake.retried += 1;
+        },
         close() {
           fake.closed = true;
         },
@@ -81,7 +86,7 @@ describe("useSessionFeed", () => {
     expect(result.current).toMatchObject({ items: [{ id: "m1" }], state: "live", runs: [] });
   });
 
-  it("shows an empty session as empty once its history is read, while the stream is still connecting", () => {
+  it("shows an empty session as empty once its history is read, while the follow is still connecting", () => {
     const { result } = renderHook(() => useSessionFeed("s1", { client }));
     expect(result.current?.items).toBeUndefined();
     act(() => feeds[0]!.push({ historyLoaded: true }));
@@ -93,6 +98,14 @@ describe("useSessionFeed", () => {
     const response = new Response("");
     result.current!.followResponse(response);
     expect(feeds[0]!.followed).toEqual([response]);
+  });
+
+  // FIX-3078: once feeds share one follow, closing one pane reopens nothing, so a Retry needs its own method.
+  it("hands Retry to the feed, which starts it over for every pane that shares it", () => {
+    const { result } = renderHook(() => useSessionFeed("s1", { client }));
+    result.current!.retry();
+    expect(feeds[0]!.retried).toBe(1);
+    expect(feeds[0]!.closed).toBe(false);
   });
 
   it("closes the old feed and opens one for a new session; an equal type list keeps it", () => {

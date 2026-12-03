@@ -24,6 +24,13 @@
  *   every subscription with a topic that covers it: the same scope and
  *   session, and the same resource unless the subscription's topic names
  *   none.
+ * - **`onCoverage`** says whether push covers a subscription's topics now:
+ *   `covered` (the socket hears every topic, and its process hears the
+ *   others), `unavailable` (no push on this host, or a bus that has not yet
+ *   crossed: the timer is the plan, not a fallback), or `lost` (push covered
+ *   or was coming, and has stopped: the socket is down, a topic was refused,
+ *   or the bus stopped crossing). Nothing is said while the first answer is
+ *   on its way; after that, each change once.
  */
 import {
   PUSH_CLOSE_CODES,
@@ -54,7 +61,25 @@ export type SubscribeOptions = {
    * Omitted: no timer; reads happen on a notice, a connect and a reconnect.
    */
   pollIntervalMs?: number;
+  /**
+   * Called when whether push covers these topics changes. See
+   * {@link PushCoverage}. Nothing is said until the first answer is in.
+   */
+  onCoverage?: (coverage: PushCoverage) => void;
 };
+
+/**
+ * Whether push covers a subscription's topics.
+ *
+ * - `covered`: the socket hears every topic and its process hears every
+ *   other: a change reaches the subscription as a notice.
+ * - `unavailable`: push can't cover them on this host (no push, or a bus
+ *   that does not cross processes); the timer reads instead, as planned.
+ * - `lost`: push covered them, or was on its way, and has stopped: the
+ *   socket is down or reconnecting, a topic was refused, or the bus stopped
+ *   crossing. The timer reads meanwhile.
+ */
+export type PushCoverage = "covered" | "lost" | "unavailable";
 
 /** A live subscription. */
 export type Subscription = {
@@ -67,7 +92,10 @@ type Handle = {
   readonly keys: readonly string[];
   readonly onChange: (notice: WireNotice | null) => void;
   readonly pollIntervalMs?: number;
+  readonly onCoverage?: (coverage: PushCoverage) => void;
   timer?: ReturnType<typeof setInterval>;
+  /** What `onCoverage` last said; absent until it has said anything. */
+  coverage?: PushCoverage;
 };
 
 /** How long a socket may take to open before the connect counts as failed. */
@@ -174,6 +202,46 @@ export function createPushHub(deps: {
 
   const covered = (handle: Handle): boolean =>
     state === "open" && crosses && handle.keys.every((key) => granted.has(key));
+  /** What `onCoverage` says for `handle` now, or `undefined` while there is nothing to say yet. */
+  const coverageOf = (handle: Handle): PushCoverage | undefined => {
+    if (mode === "none") return "unavailable";
+    const answered = state === "open" && !firstCrossingFrame;
+    if (answered && handle.keys.every((key) => granted.has(key))) {
+      if (crosses) return "covered";
+      // A bus that stopped crossing has lost what it covered; one that never has is the plan.
+      return handle.coverage === undefined || handle.coverage === "unavailable" ? "unavailable" : "lost";
+    }
+    if (lapsed || handle.coverage !== undefined) return "lost";
+    if (answered && handle.keys.some((key) => refused.has(key))) return "lost";
+    return undefined;
+  };
+  /**
+   * A coverage report is due at the end of this turn. Not a read queue (the
+   * one coalescer is `client.live`'s): it holds back one callback until the
+   * hub's state settles, so a transition made in several steps is said once.
+   */
+  let reportDue = false;
+  /** Tell each handle whose coverage changed, once the current turn is over. */
+  const reportCoverage = (): void => {
+    if (reportDue) return;
+    reportDue = true;
+    queueMicrotask(() => {
+      reportDue = false;
+      for (const handle of [...handles]) {
+        if (handle.onCoverage === undefined || !handles.has(handle)) continue;
+        const now = coverageOf(handle);
+        if (now === undefined || now === handle.coverage) continue;
+        handle.coverage = now;
+        try {
+          handle.onCoverage(now);
+        } catch (error) {
+          if (warnedHandler) continue;
+          warnedHandler = true;
+          console.error("[flow-state] a client.subscribe onCoverage threw; later failures are not logged.", error);
+        }
+      }
+    });
+  };
   /** A first answer is on its way (capabilities, or a connect): no timer yet. */
   const waiting = (): boolean => (mode === "checking" || state === "connecting") && !lapsed;
 
@@ -194,6 +262,7 @@ export function createPushHub(deps: {
         handle.timer = undefined;
       }
     }
+    reportCoverage();
   };
 
   const allTopics = (): WireTopic[] => [...counts.values()].map((entry) => entry.topic);
@@ -540,7 +609,8 @@ export function createPushHub(deps: {
         topics: [...topics],
         keys: [...new Set(topics.map(wireTopicKey))],
         onChange: options.onChange,
-        ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {})
+        ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
+        ...(options.onCoverage !== undefined ? { onCoverage: options.onCoverage } : {})
       };
       const fresh: string[] = [];
       handles.add(handle);

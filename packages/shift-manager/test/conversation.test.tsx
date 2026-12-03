@@ -10,7 +10,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SessionSummary } from "@flow-state-dev/client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GAPS } from "../src/gaps";
 import type { Worker } from "../src/lib/workers";
@@ -32,52 +32,52 @@ vi.mock("@flow-state-dev/react", async (original) => {
   const real = await original<typeof import("@flow-state-dev/react")>();
   const turnsView = (await import("@flow-state-dev/workforce/browser")).sessionTurnsViewRef().view;
   type Rest = Parameters<typeof real.useView> extends [unknown, ...infer R] ? R : never;
-  return { ...real, useView: (ref: { view: string }, ...rest: Rest) => (ref.view === turnsView ? { value: turns } : real.useView(ref as never, ...rest)) };
+  return {
+    ...real,
+    useSessionFeed: fakeSessionFeed,
+    useView: (ref: { view: string }, ...rest: Rest) => (ref.view === turnsView ? { value: turns } : real.useView(ref as never, ...rest)),
+  };
 });
 /**
  * Each follow a mounted conversation opened: the session, where its items go, and whether it
- * stopped. The follow's first answer is `read`'s; a case pushes what the session stream brings.
+ * stopped. The follow's first answer is `read`'s; a case pushes what the follow reads.
  */
 type Follower = { onRead(read: { items: unknown[]; truncated: boolean; loadEarlier?: () => Promise<void> }): void; onFailure(failure: { message: string }): void };
 const follows: Array<{ sessionId: string; to: Follower; closed: boolean }> = [];
 /** Each mounted feed's restart, as the page's Retry calls it. */
 const restarts = new Set<() => void>();
-// The page's one feed for a session (`useSharedSessionFeed`), stood in for: its first answer is `read`'s,
-// and a case pushes what the session stream brings. A failure after items landed keeps them, as the feed does.
-vi.mock("../src/lib/session-feeds", async () => {
-  const { useEffect, useState } = await import("react");
-  return {
-    // Retry opens the session's feed anew: here, a new follow whose first answer is `read`'s again.
-    useRetrySessionFeed: () => () => {
-      for (const restart of [...restarts]) restart();
-    },
-    useSharedSessionFeed: (sessionId: string | null) => {
-      const [generation, setGeneration] = useState(0);
-      useEffect(() => {
-        const restart = () => setGeneration((n) => n + 1);
-        restarts.add(restart);
-        return () => void restarts.delete(restart);
-      }, []);
-      const [held, setHeld] = useState<{ sessionId: string; items?: unknown[]; hasEarlier: boolean; loadEarlier: () => Promise<void>; error: Error | null } | undefined>();
-      useEffect(() => {
-        if (sessionId === null) return;
-        const to: Follower = {
-          onRead: (got) => setHeld({ sessionId, items: got.items, hasEarlier: got.truncated, loadEarlier: got.loadEarlier ?? (async () => {}), error: null }),
-          onFailure: (why) => setHeld((was) => (was?.items !== undefined ? was : { sessionId, hasEarlier: false, loadEarlier: async () => {}, error: new Error(why.message) })),
-        };
-        const entry = { sessionId, to, closed: false };
-        follows.push(entry);
-        Promise.resolve(read(lab.client, sessionId)).then(
-          (got) => !entry.closed && to.onRead(got),
-          (error: unknown) => !entry.closed && to.onFailure({ message: error instanceof Error ? error.message : String(error) }),
-        );
-        return () => void (entry.closed = true);
-      }, [sessionId, generation]);
-      return held === undefined || held.sessionId !== sessionId ? undefined : { ...held, state: "live", runs: null, followResponse: () => {} };
-    },
-  };
-});
-/** What the session stream brings to the open follow. */
+/** Retry starts the session's feed over: here, a new follow whose first answer is `read`'s again. */
+function retryFeeds() {
+  for (const restart of [...restarts]) restart();
+}
+// The session's feed (`useSessionFeed`), stood in for: its first answer is `read`'s, and a case
+// pushes what the follow reads. A failure after items landed keeps them, as the feed does.
+// A declaration, so the hoisted `vi.mock` above can name it.
+function fakeSessionFeed(sessionId: string | null) {
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    const restart = () => setGeneration((n) => n + 1);
+    restarts.add(restart);
+    return () => void restarts.delete(restart);
+  }, []);
+  const [held, setHeld] = useState<{ sessionId: string; items?: unknown[]; hasEarlier: boolean; loadEarlier: () => Promise<void>; error: Error | null } | undefined>();
+  useEffect(() => {
+    if (sessionId === null) return;
+    const to: Follower = {
+      onRead: (got) => setHeld({ sessionId, items: got.items, hasEarlier: got.truncated, loadEarlier: got.loadEarlier ?? (async () => {}), error: null }),
+      onFailure: (why) => setHeld((was) => (was?.items !== undefined ? was : { sessionId, hasEarlier: false, loadEarlier: async () => {}, error: new Error(why.message) })),
+    };
+    const entry = { sessionId, to, closed: false };
+    follows.push(entry);
+    Promise.resolve(read(lab.client, sessionId)).then(
+      (got) => !entry.closed && to.onRead(got),
+      (error: unknown) => !entry.closed && to.onFailure({ message: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => void (entry.closed = true);
+  }, [sessionId, generation]);
+  return held === undefined || held.sessionId !== sessionId ? undefined : { ...held, state: "live", runs: null, followResponse: () => {}, retry: retryFeeds };
+}
+/** What the follow reads, handed to the open feed. */
 const streamed = (items: unknown[]) => act(async () => follows.filter((f) => !f.closed).at(-1)!.to.onRead({ items, truncated: false }));
 // The one send path (`useDeliverLine`), stood in for: `sendTurn(client, target, message, options)`.
 vi.mock("../src/lib/deliver", async (original) => ({

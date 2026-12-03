@@ -152,7 +152,7 @@ const SWAPPED: Record<string, string[]> = {
   "wrong-board": ["src", "lib", "inbox.ts"],
   // The stop goes through workforce's client (FIX-2776 D3); the Session's items through the page's feed.
   "optimistic-interrupt": ["src", "lib", "workforce.ts"],
-  "worker-session": ["src", "lib", "session-feeds.tsx"],
+  "worker-session": ["src", "lib", "session-feed.ts"],
   "no-error-body": ["..", "ui", "registry", "components", "error.tsx"],
 };
 
