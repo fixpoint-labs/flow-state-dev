@@ -64,8 +64,8 @@ export interface SuperviseOptions {
   port: number;
   /** Fix a port for the DevTool beside an app too. */
   devtool: boolean;
-  /** Called with the pages' address once, when the first child is up, and the operator credential it sent, if any. */
-  onFirstReady(url: string, credential: string | undefined): void;
+  /** Called with the pages' address once, when the first child is up. */
+  onFirstReady(url: string): void;
 }
 
 /** The supervising parent, as `executeDevCommand` returns it. */
@@ -103,8 +103,6 @@ export async function superviseDev(options: SuperviseOptions): Promise<Superviso
   const host = options.host.includes(":") ? `[${options.host}]` : options.host;
   const url = `http://${host}:${port}/`;
   let ready = false;
-  /** The operator credential the running child sent: each start mints its own. */
-  let credential: string | undefined;
   let closing = false;
   let restarting = false;
   let watcher: ChildProcess;
@@ -124,10 +122,9 @@ export async function superviseDev(options: SuperviseOptions): Promise<Superviso
     exited = new Promise<void>((resolve) => watcher.once("exit", () => resolve()));
     watcher.on("message", (message) => {
       if (typeof message !== "object" || message === null) return;
-      if ("fsdevOperatorCredential" in message && typeof message.fsdevOperatorCredential === "string") credential = message.fsdevOperatorCredential;
       if (!ready && "fsdevDevReady" in message) {
         ready = true;
-        options.onFirstReady(url, credential);
+        options.onFirstReady(url);
       }
       // A file appeared that `node --watch` can't know of: start it over, on the same ports.
       if ("fsdevDevRestart" in message && !restarting && !closing) {

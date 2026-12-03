@@ -217,7 +217,7 @@ await runGoal(async (failures, tell) => {
   const lab = await startTeammates(scratch, USER, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS) }, workdir, pages);
   const browser = await launchChromium();
   try {
-    const fsd: Fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+    const fsd: Fsd = createClient({ userId: USER, baseUrl: lab.origin });
     const workforce = createWorkforceClient(fsd);
     const boardOf = async (worker: string): Promise<Board> => {
       const session = await workforce.ensureWorkerSession({ worker });
@@ -254,7 +254,7 @@ await runGoal(async (failures, tell) => {
 
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     page.setDefaultTimeout(30_000);
-    await page.goto(lab.link);
+    await page.goto(lab.origin);
     await page.locator(`nav[aria-label="Workers"] button[data-worker="Chief of Staff"]`).click();
     const panel = page.locator(`aside[aria-label="Chief of Staff's panel"]`);
     await panel.locator(`button[aria-label^="Coding task: ${fixture.task.title}, on Cursor"]`).click();

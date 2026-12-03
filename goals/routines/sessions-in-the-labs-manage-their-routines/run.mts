@@ -6,7 +6,6 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { createClient, type Client, type ClientFetch } from "@flow-state-dev/client";
-import { operatorCredentialOf } from "@flow-state-dev/engine/host";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { LIST_ROUTINES_ACTION, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
@@ -208,9 +207,6 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
     store = join(dir, "teammates.sqlite");
     clockIndex = join(dir, "teammates-clock.sqlite");
     state = await openTeammates({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);
-    // The lab takes a call only with its operator credential, which its host declares; a call naming the second user carries it too.
-    const credential = operatorCredentialOf(state.meta.devtool);
-    if (credential !== undefined) bearer = { [operator]: credential.secret, [second]: credential.secret };
   } else if (name === "claude-code-style") {
     store = join(dir, "lab.db");
     clockIndex = join(dir, "clock.db");

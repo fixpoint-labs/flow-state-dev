@@ -195,7 +195,7 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
   );
   let page: Page | undefined;
   try {
-    const fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+    const fsd = createClient({ userId: USER, baseUrl: lab.origin });
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer.id });
     const flow = session.flowId ?? session.flowKind;
     await (await fsd.flow(flow).send(taskActionName("createTask", BOARD), { assignee: fixture.coder, ...fixture.task }, { sessionId: session.id })).wait();
@@ -218,7 +218,7 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     page.on("response", (response) => {
       if (new URL(response.url()).pathname.startsWith("/api/flows/blobs/")) blobs.push(response.status());
     });
-    await page.goto(lab.link);
+    await page.goto(lab.origin);
     await page.locator(`nav[aria-label="Workers"] button[data-worker="${fixture.filer.name}"]`).click();
     const card = page.locator('section[aria-label="Asks you"][data-waiting="open"]').first();
     await card.getByRole("button", { name: "Open review" }).click();

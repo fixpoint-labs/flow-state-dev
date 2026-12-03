@@ -36,8 +36,9 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import type { ModelResolver } from "@flow-state-dev/core/types";
+import { createInProcessFetch } from "@flow-state-dev/engine";
 import { pluggable, scriptedModels, waitFor } from "../../../test-support/contract";
-import { openTeammates, operatorFetch } from "../../host.mts";
+import { openTeammates } from "../../host.mts";
 import { AppProvider, ConversationFollower, useAppClient, useConversationCalls } from "../../src/app";
 import type { ItemLine } from "@flow-state-dev/react";
 import type { MessageItem } from "@flow-state-dev/core/items";
@@ -244,7 +245,7 @@ async function realTarget(): Promise<Target> {
     scriptedHarnessStepMs: 50,
     modelResolver: appScript(failing),
   });
-  const inProcess = operatorFetch(flowState as never) as unknown as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  const inProcess = createInProcessFetch(flowState as never) as unknown as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   const aborts: string[] = [];
   const refuse = { next: false };
   // Every call goes to the host as it is; an abort is noted on the way. A refused one is the

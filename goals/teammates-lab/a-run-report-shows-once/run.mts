@@ -185,7 +185,7 @@ await runGoal(async (failures, tell) => {
     drawn.push(view);
     return view;
   };
-  const fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+  const fsd = createClient({ userId: USER, baseUrl: lab.origin });
   try {
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer });
     const flow = session.flowId ?? session.flowKind;

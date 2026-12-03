@@ -59,7 +59,6 @@ function prefixLines(stream, label, out) {
  * @param {number} [options.probeMs]   How often a starting app's port is tried.
  * @param {number} [options.graceMs]   How long a stopped server has to exit before SIGKILL.
  * @param {number} [options.changedTtlMs]  How long one answer to `changed` is reused (it re-hashes every recorded file). Longer than the pages' poll (`button.mjs`), so polls from open tabs share one answer.
- * @param {(id: string, credential: string) => void} [options.onCredential]  Called with the operator credential a server step that asks for the channel (`credentialChannel`) sends over IPC: on each start, a new one.
  */
 export function createLifecycle({
   apps,
@@ -75,7 +74,6 @@ export function createLifecycle({
   probeMs = 1000,
   graceMs = 5000,
   changedTtlMs = 5000,
-  onCredential = () => {},
 }) {
   /** Every process running, so a shutdown reaches each one's whole group. */
   const children = new Set();
@@ -99,23 +97,15 @@ export function createLifecycle({
   const labelOf = (i, app) => `${color(i)}[${app.id}]\x1b[0m`;
   const serverStep = (app) => app.run[mode].filter((s) => !s.background).at(-1);
 
-  /**
-   * Starts one step with `port` as its `PORT`. `done` resolves with its exit code. A step with
-   * `credentialChannel` gets an IPC channel, the one way its operator credential reaches this process.
-   */
-  function spawnStep(step, label, port, id) {
+  /** Starts one step with `port` as its `PORT`. `done` resolves with its exit code. */
+  function spawnStep(step, label, port) {
     const child = spawn(step.cmd, step.args, {
       cwd: step.cwd,
-      env: { ...process.env, ...step.env, ...(step.credentialChannel ? { FSDEV_DEV_CREDENTIAL_CHANNEL: "ipc" } : {}), PORT: String(port), FORCE_COLOR: "1" },
-      stdio: step.credentialChannel ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...step.env, PORT: String(port), FORCE_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
       // Its own process group: tsx and next start children of their own.
       detached: true,
     });
-    if (step.credentialChannel) {
-      child.on("message", (message) => {
-        if (typeof message?.fsdevOperatorCredential === "string") onCredential(id, message.fsdevOperatorCredential);
-      });
-    }
     children.add(child);
     prefixLines(child.stdout, label, stdout);
     prefixLines(child.stderr, label, stderr);
@@ -167,7 +157,7 @@ export function createLifecycle({
   async function runServer(app, i, step) {
     const gen = generation.get(app.id);
     const label = labelOf(i, app);
-    const { child, done } = spawnStep(step, label, app.port, app.id);
+    const { child, done } = spawnStep(step, label, app.port);
     servers.set(app.id, child);
     const code = await done;
     if (servers.get(app.id) === child) servers.delete(app.id);

@@ -126,7 +126,7 @@ await runGoal(async (failures, tell) => {
       ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}),
     }, workdir);
     try {
-      const me = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+      const me = createClient({ userId: USER, baseUrl: lab.origin });
       const session = await createWorkforceClient(me).ensureWorkerSession({ worker: fixture.filer });
       const flow = session.flowId ?? session.flowKind;
       const out = (await act(me, flow, session.id, CREATE_TASK, { assignee: fixture.coder, ...fixture.task })) as { ok?: boolean; taskId?: string; error?: string } | undefined;

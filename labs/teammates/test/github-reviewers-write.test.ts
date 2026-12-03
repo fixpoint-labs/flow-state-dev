@@ -25,10 +25,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createClient } from "@flow-state-dev/client";
+import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument, githubTrustedReviewers } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { openTeammates, operatorFetch } from "../host.mts";
+import { openTeammates } from "../host.mts";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 
 const ORG = "teammates-lab";
@@ -101,7 +102,7 @@ async function openHost(options: { offered?: Offered; calls?: Calls; results?: s
   vi.unstubAllEnvs();
   cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
   if (options.plant === "public-save-action") (flowState as unknown as { register(flow: FlowInstance): void }).register(publicSaveAction());
-  const loopback = operatorFetch(flowState as never) as unknown as typeof fetch;
+  const loopback = createInProcessFetch(flowState as never) as unknown as typeof fetch;
   type Stores = { content: { get(...a: string[]): Promise<string | undefined> }; request: { get(id: string): Promise<{ status?: string } | undefined> } };
   const runtime = await (flowState as unknown as { getRuntime(): Promise<{ stores: Stores }> }).getRuntime();
   /** The list as stored: `undefined` until something writes it. */

@@ -150,7 +150,7 @@ await runGoal(async (failures, tell) => {
   const notes: string[] = [];
   try {
     const devtool = lab.state.meta.devtool!;
-    const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken as string });
+    const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken! });
     const runtime = await lab.state.getRuntime();
     const conversation = `s-goal-pr-wait-${RUN_STAMP}`;
     const act = async (action: string, input: unknown) =>
