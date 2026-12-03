@@ -250,8 +250,8 @@ async function recordedIn(records: AcrossSessionsCollection, session: string): P
   do {
     const page = await records.list({ where: { session }, ...(after !== undefined ? { after } : {}) });
     for (const entry of page.entries) {
-      const row = sessionPullRequestOf(entry.value);
-      if (row !== undefined) found.push(row);
+      const pullRequest = sessionPullRequestOf(entry.value);
+      if (pullRequest !== undefined) found.push(pullRequest);
     }
     after = page.next;
   } while (after !== undefined && found.length < SESSION_PULL_REQUESTS_PAGE);

@@ -63,12 +63,12 @@ export const SESSION_PULL_REQUESTS_PAGE = 200;
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 
 /**
- * One record row as a line draws it, or `undefined` for a row with no number
+ * One record entry as a line draws it, or `undefined` for one with no number
  * or no link: the one mapping {@link readSessionPullRequests} and the coding
  * board view share.
  */
-export function sessionPullRequestOf(row: unknown): SessionPullRequest | undefined {
-  const data = (row ?? {}) as Record<string, unknown>;
+export function sessionPullRequestOf(value: unknown): SessionPullRequest | undefined {
+  const data = (value ?? {}) as Record<string, unknown>;
   const url = text(data.url);
   if (typeof data.number !== "number" || !Number.isInteger(data.number) || url === null) return undefined;
   return { host: text(data.host), repository: text(data.repository), number: data.number, url, title: text(data.title), state: text(data.state) };

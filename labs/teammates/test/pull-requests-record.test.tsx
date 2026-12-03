@@ -3,7 +3,7 @@
  * A pull request merged or closed after its coding task ended reads as it is
  * now. The run session's follow hears the merge (on the routines' poll, or the
  * webhook) and writes it to the session's record; the coding board carries
- * that record on the task's row and its read hears the write, so the panel's
+ * that record on the task and its read hears the write, so the panel's
  * *PRs* tab moves it under *Merged or closed* with its real title, without a
  * task's status changing.
  *
