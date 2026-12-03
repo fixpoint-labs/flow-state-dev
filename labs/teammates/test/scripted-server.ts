@@ -689,7 +689,9 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     },
     // Every change the stand-in makes is a notice to every live read, one per turn of the event loop however many
     // changes it holds, as a socket delivers them. Push covers every topic until a test says the socket went
-    // (`setConnection`), and the socket's acknowledgement of a topic reads once, as a host's does.
+    // (`setConnection`). A read that asks whether push covers it (a session follow, whose first read waits for the
+    // socket) reads once on the socket's acknowledgement, as on a host. Any other reads once on its own at start, and
+    // no more: a test that fails the first read (`unreachableReads`) has the screen wait for its Retry.
     subscribe(_topics: unknown, subscribeOptions: { onChange: (notice: null) => void; onCoverage?: (coverage: "covered" | "lost") => void }) {
       let due = false;
       const heard = () => {
@@ -704,9 +706,12 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       const covers = subscribeOptions.onCoverage;
       if (covers !== undefined) {
         coverageListeners.add(covers);
-        queueMicrotask(() => coverageListeners.has(covers) && covers("covered"));
+        queueMicrotask(() => {
+          if (!coverageListeners.has(covers)) return;
+          covers("covered");
+          heard();
+        });
       }
-      queueMicrotask(() => listeners.has(heard) && heard());
       return {
         close: () => {
           listeners.delete(heard);

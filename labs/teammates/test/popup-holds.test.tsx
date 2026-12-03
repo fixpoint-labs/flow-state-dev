@@ -124,9 +124,21 @@ function playRun({ asks = false, review = true, lands = false, says = 'The typo 
   return { popup: screen.findByRole("dialog", { name: TASK }, POPUP_READ), server };
 }
 
+/**
+ * The popup's review card, once the run's own read has the review it stopped for (`item-stop-<stop>`). The board's
+ * hold can reach the popup first, since a follow reads at most once a second, and until the read lands the card shows
+ * the hold's prompt, not the review.
+ */
+async function reviewCard(popup: HTMLElement, server: ReturnType<typeof stubServer>, stop: number): Promise<HTMLElement> {
+  await waitFor(() => expect(server.delivered("run-1", `item-stop-${stop}`)).toBe(true), { timeout: 3000 });
+  await act(async () => {});
+  return within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+}
+
 describe("a coding task's popup answers what its run waits on you for", () => {
   it("answers the run's question, then reviews its commits: Ask for changes runs it again, Done completes it", async () => {
-    const popup = await playRun({ asks: true }).popup;
+    const { popup: opened, server } = playRun({ asks: true });
+    const popup = await opened;
 
     const asked = await within(popup).findByRole("region", { name: "Waiting on you" }, { timeout: 2000 });
     expect(asked.textContent).toMatch(/Should I fix only line 1, or every typo\?/);
@@ -146,7 +158,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     await waitFor(() => expect(popup.querySelector("[data-review-commit-count]")?.textContent).toBe("2 commits"), { timeout: 3000 });
     expect(popup.textContent).toMatch(/Revising: Keep the old wording\./);
 
-    fireEvent.click(within(await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 })).getByRole("button", { name: "Done" }));
+    fireEvent.click(within(await reviewCard(popup, server, 2)).getByRole("button", { name: "Done" }));
     expect(await within(popup).findByRole("region", { name: "Result" }, { timeout: 2000 })).toBeTruthy();
     await waitFor(() => expect(within(popup).queryByRole("region", { name: "Your review" })).toBeNull());
   });
@@ -171,7 +183,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   it("refuses, out loud, a verdict on a review round the run has moved past: it never lands on the newer one", async () => {
     const { popup: opened, server } = playRun();
     const popup = await opened;
-    const review = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    const review = await reviewCard(popup, server, 1);
     // Between the draw and the click, the round was answered elsewhere and the run stopped for a newer one.
     server.board[BOARD]![0] = { ...server.board[BOARD]![0]!, asks: [hold("review", "2 commits on fix/readme-typo", { id: "stop-2" })] };
     fireEvent.click(within(review).getByRole("button", { name: "Done" }));
@@ -187,7 +199,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   it("refuses a verdict when the board has reached a newer round than the review on screen: nothing is sent", async () => {
     const { popup: opened, server } = playRun();
     const popup = await opened;
-    await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    await reviewCard(popup, server, 1);
     // The run stopped for round 2, and the board's read has it, but the run's feed still draws round 1's changes.
     // Accepting now would approve round 2's work, which nobody on this screen has seen.
     server.board[BOARD]![0] = { ...server.board[BOARD]![0]!, asks: [hold("review", "2 commits on fix/readme-typo", { id: "stop-2" })] };
@@ -205,7 +217,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   // what you must act on sits outside the scrolling feed, below it, and the header says you're on.
   // A review's own body leads the feed, the run's steps folded under it.
   it("a pending question or review's answer sits below the scrolling feed, the header says so, and your verdict stays in the log", async () => {
-    const popup = await playRun({ asks: true }).popup;
+    const { popup: opened, server } = playRun({ asks: true });
+    const popup = await opened;
     const status = () => popup.querySelector("[data-overlay-status]")?.textContent;
     // The run's steps: the harness line leads them.
     const feedOf = () => popup.querySelector('[data-step="harness"]')!.parentElement!;
@@ -223,7 +236,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     fireEvent.click(within(asked).getByRole("button", { name: "Answer" }));
     await waitFor(() => expect(within(popup).queryByRole("region", { name: "Waiting on you" })).toBeNull());
 
-    const review = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    const review = await reviewCard(popup, server, 1);
     belowFeed(review);
     expect(status()).toBe("Needs your review");
     // The review leads the body, before the steps it was given over.
@@ -240,7 +253,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     const decision = feedOf().querySelector('[data-step="decision"]')!;
     expect(decision.compareDocumentPosition(revising) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    const again = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    const again = await reviewCard(popup, server, 2);
     belowFeed(again);
     fireEvent.click(within(again).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(within(popup).queryByRole("region", { name: "Your review" })).toBeNull());
@@ -258,8 +271,9 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   // FIX-3032: the foot's chips added a check's request under what was typed, but the body's Request check replaced the
   // box, wiping the note. Both add the same way now.
   it("adds the body's Request check under what you typed, as the foot's chips do: nothing in the box is lost", async () => {
-    const popup = await playRun({ says: "Fixed line 1.\n\n## Checks\n- not done: visual check — not opened in a browser" }).popup;
-    const review = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    const { popup: opened, server } = playRun({ says: "Fixed line 1.\n\n## Checks\n- not done: visual check — not opened in a browser" });
+    const popup = await opened;
+    const review = await reviewCard(popup, server, 1);
     const box = within(review).getByLabelText("Note for the run") as HTMLTextAreaElement;
     expect(box.value).toBe("");
     fireEvent.change(box, { target: { value: "Keep the old wording." } });
@@ -275,8 +289,9 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   // FIX-3023: Cancel sat at the top of the scrolling body and scrolled out of view, and Done hid in a menu. Every
   // action now sits in the pinned foot or the header's menu: none in the body that scrolls.
   it("a review's actions are all out of the scrolling body: Done in the foot, Abandon task… in the header's menu", async () => {
-    const popup = await playRun().popup;
-    const review = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    const { popup: opened, server } = playRun();
+    const popup = await opened;
+    const review = await reviewCard(popup, server, 1);
     expect(review.closest("footer")).not.toBeNull();
     expect(within(review).getByRole("button", { name: "Done" })).toBeTruthy();
     const body = within(popup).getByRole("region", { name: "Verdict" }).closest(".overflow-y-auto") as HTMLElement;
@@ -299,7 +314,7 @@ describe("accepting a coding task's review says where its work goes", () => {
     const { popup: opened, server } = playRun({ lands: true });
     const popup = await opened;
 
-    const review = await within(popup).findByRole("region", { name: "Your review" }, { timeout: 3000 });
+    const review = await reviewCard(popup, server, 1);
     // Two clearly labelled ways to land, and Done beside them, in view: no menu holds it.
     expect(await within(review).findByRole("button", { name: "Open pull request" })).toBeTruthy();
     expect(within(review).getByRole("button", { name: "Done (keep branch)" })).toBeTruthy();
