@@ -45,7 +45,7 @@ const harness = (id: string, label: string): Harness => ({ id, label, agent: scr
 const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-default-coder-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
 
 /** The context Lead's first model call is handed, on an app whose kit has `defaultHarness`. */
-async function leadContext(defaultHarness?: string): Promise<string> {
+async function leadContext(defaultHarness?: string, fields?: Record<string, unknown>): Promise<string> {
   const answer = mockGenerator({ name: "agent-answer", script: [{ text: "Hello." }] });
   const state = createFlowState({
     kits: [harnesses({ workspace, ...(defaultHarness === undefined ? {} : { defaultHarness }) }), workforce({ directory: team() })],
@@ -65,7 +65,7 @@ async function leadContext(defaultHarness?: string): Promise<string> {
   };
   const created = await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const sent = await post(["agent", created.body.session.id, "actions", "respond"], { userId: "alice", input: { message: "Hi." } });
+  const sent = await post(["agent", created.body.session.id, "actions", "respond"], { userId: "alice", input: { message: "Hi.", ...(fields === undefined ? {} : { fields }) } });
   expect(sent.status, JSON.stringify(sent.body)).toBe(202);
   const stores = (await state.getRuntime()).stores;
   for (let n = 0; n < 300 && (await stores.request.get(sent.body.request.id))?.status === "in_progress"; n++) await new Promise((r) => setTimeout(r, 10));
@@ -82,6 +82,19 @@ describe("the harness kit's default coder in the coordinator's context", () => {
   it("is named by no line when the kit has no default", async () => {
     const context = await leadContext();
     expect(context).toContain("Coding harnesses on this machine:");
+    expect(context).not.toContain("default coder");
+  });
+});
+
+// FIX-2879 D1.
+describe("the conversation's Code with pick in the coordinator's context", () => {
+  it("is named by its harness's label in place of the default, and a coder named in words is pointed to Code with", async () => {
+    const context = await leadContext("codex", { codeWith: { harness: "cursor" } });
+    expect(context).toContain(
+      "Coding work in this conversation runs on Cursor, the coder the user picked in Code with. Don't ask which coder, and don't pick another: " +
+        "a coding task you file runs there. If the user names another coder in words, tell them to pick it in Code with. " +
+        "If Cursor is marked ✗, file nothing: say what to run, or ask them to pick a ready one.",
+    );
     expect(context).not.toContain("default coder");
   });
 });

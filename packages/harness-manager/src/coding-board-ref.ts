@@ -8,12 +8,15 @@ import { viewRef } from "@flow-state-dev/client";
 import { CODER_FLOW } from "./coder-flow-name";
 import type { CodingBoardView } from "./kit/coding-board";
 import type { RecordedWorkView } from "./recorded-work-view";
+import type { HarnessModelsViewDefinition } from "./kit/code-with";
 import type { harnessRunChangesView } from "./run-changes";
 
 /** The flow the harness kit serves its views on. */
 export const HARNESSES_FLOW = "harnesses";
 /** The coding board view's name on {@link HARNESSES_FLOW}. */
 export const CODING_BOARD_VIEW = "codingBoard";
+/** The models view's name on {@link HARNESSES_FLOW}. */
+export const MODELS_VIEW = "models";
 /** The recorded work view's name on the coding worker flow. */
 export const RECORDED_WORK_VIEW = "recordedWork";
 /** The run changes view's name on the coding worker flow. */
@@ -21,6 +24,10 @@ export const RUN_CHANGES_VIEW = "changes";
 
 /** A conversation's coding board: `useView(codingBoardViewRef(), { sessionId })`, at user scope. */
 export const codingBoardViewRef = () => viewRef<CodingBoardView>(HARNESSES_FLOW, CODING_BOARD_VIEW);
+
+// FIX-2879.
+/** One harness's models, for a picker: `client.view(harnessModelsViewRef(), { harness })`, at user scope. */
+export const harnessModelsViewRef = () => viewRef<HarnessModelsViewDefinition>(HARNESSES_FLOW, MODELS_VIEW);
 
 /** A run's plan and pull requests, a session view on the coding worker flow: `useView(recordedWorkViewRef(), { requestId }, { sessionId })`. */
 export const recordedWorkViewRef = (flow: string = CODER_FLOW) => viewRef<RecordedWorkView>(flow, RECORDED_WORK_VIEW);
