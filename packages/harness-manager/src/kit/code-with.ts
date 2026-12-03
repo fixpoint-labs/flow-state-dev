@@ -1,8 +1,8 @@
 // FIX-2879; epic FIX-2876 ER-5.
 /**
- * *Code with*: the coder a person picks for their conversation's coding work,
+ * *Code with*: the coder a user picks for their conversation's coding work,
  * held on the conversation as the harness kit's `codeWith` session field
- * (workforce's `sessionFields` slot, `written: "turn"`). Each of the person's
+ * (workforce's `sessionFields` slot, `written: "turn"`). Each of the user's
  * turns may write it beside the message; `setSessionFields` writes it too. It
  * is never carried to another session: a session the conversation's work
  * opened reads the conversation's current pick.
@@ -49,7 +49,7 @@ export type CodeWith = z.infer<typeof codeWithSchema>;
 
 /**
  * The *Code with* pick a filing outside any coding run reads: the current
- * pick of the person's conversation the filing session's work traces to
+ * pick of the user's conversation the filing session's work traces to
  * (`conversationOf`), the session itself when it is that conversation. Never
  * a copy: nothing carries `codeWith` down. `undefined` for no pick, or a
  * stored value that no longer parses, and the filing takes the

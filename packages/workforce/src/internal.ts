@@ -17,7 +17,7 @@ export { readRosterEntries, rosterResources } from "./workers/roster-view";
 export { stampMatches } from "./task-input/filing-check";
 // FIX-3045: the one screenshot command shape, which harness-manager's `ScreenshotCommand` and kit config read.
 export { screenshotCommandSchema } from "./projects/collections";
-// FIX-2879 D3: the person's conversation a session's work traces to, which the harness kit's
+// FIX-2879 D3: the user's conversation a session's work traces to, which the harness kit's
 // filler reads the conversation's current pick from, and the field naming a task session's flow.
 export { conversationOf, type ConversationTrace } from "./conversation-board/root-conversation";
 export { TASK_FLOW_STATE_KEY } from "./workers/keys";

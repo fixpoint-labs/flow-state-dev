@@ -1,17 +1,17 @@
 // FIX-2879 D3; epic FIX-2876 ER-5, ER-10.
 /**
- * *Code with*: the person's pick of coder and model, held on their
+ * *Code with*: the user's pick of coder and model, held on their
  * conversation as the harness kit's `codeWith` session field, and the one
  * source of a coding task's run settings outside a coding run.
  *
- * Why it matters: the pick is the person's, so only their own request writes
+ * Why it matters: the pick is the user's, so only their own request writes
  * it, and only a coder the app has and a model that coder lists; a task filed
  * from the conversation, or from a session that conversation's work opened,
  * runs on the conversation's current pick, whatever the filer's tool call
- * names. A pick that can't be traced to a person's conversation files nothing.
+ * names. A pick that can't be traced to a user's conversation files nothing.
  *
- * Graded on the stored session and task rows, through the router a client
- * uses, and on the filler's own seam for sessions a person never writes to.
+ * Graded on the stored session and tasks, through the router a client
+ * uses, and on the filler's own seam for sessions a user never writes to.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,7 +118,7 @@ const filedId = (filed: Filed): string => {
   return (filed as { taskId: string }).taskId;
 };
 
-describe("a coding task filed from the person's conversation", () => {
+describe("a coding task filed from the user's conversation", () => {
   it("runs on the conversation's Code with pick, harness and model, whatever the filer's input names", async () => {
     const app = await boot();
     expect((await app.pick({ harness: "cursor", model: "grok-5" })).record?.status).toBe("completed");
@@ -161,7 +161,7 @@ describe("a pick, where it is written", () => {
   });
 });
 
-describe("a coding task filed from a session no person writes to", () => {
+describe("a coding task filed from a session no user writes to", () => {
   const resolved = resolveCoderModes({}, { name: "default", instructions: () => "kit", doneWhen: { check: () => true } }, "coder");
   const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], defaultPlan: false });
   type Peer = { state: Record<string, unknown>; lineageId: string; shown?: Record<string, unknown> };

@@ -318,7 +318,7 @@ describe("an update before the first claim", () => {
 describe("the filler", () => {
   const resolved = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
   const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"] });
-  /** A filing request's context: its session (a person's own conversation, with no pick), and a runOnce that records by key as a durable request does. */
+  /** A filing request's context: its session (a user's own conversation, with no pick), and a runOnce that records by key as a durable request does. */
   const filing = (session: object, recorded: Map<string, unknown>): BlockContext =>
     ({
       session,

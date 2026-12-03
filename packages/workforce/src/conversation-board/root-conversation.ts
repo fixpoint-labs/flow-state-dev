@@ -1,6 +1,6 @@
 // FIX-2879 D3; BP-031.
 /**
- * The person's own conversation a session's work traces to: the session
+ * The user's own conversation a session's work traces to: the session
  * itself when it is one, else the conversation reached by walking the filing
  * links (`filingSessionId`) up from a task's or a delegate's session, one
  * session at a time. The links are server-written at each hand-over, and each
@@ -8,7 +8,7 @@
  * conversation deleted and made again under its id is not the one the work
  * was filed from.
  *
- * Read for a value the person writes on their conversation and nothing
+ * Read for a value the user writes on their conversation and nothing
  * carries down (a session field marked `written: "turn"`): a session their
  * conversation's work opened reads the conversation's current value.
  */
@@ -21,7 +21,7 @@ import { filingSessionIdOf, sessionIdOfFiling } from "./filing-session";
 /** Where a session's work traces to. */
 export type ConversationTrace =
   /**
-   * The person's own conversation: its state, as the session list shows it
+   * The user's own conversation: its state, as the session list shows it
    * (its exposed fields and its readonly ones), and the state of each
    * session walked through on the way, the filing session's first; empty
    * when the session is the conversation.
