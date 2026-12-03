@@ -52,7 +52,7 @@ export type CodeWith = z.infer<typeof codeWithSchema>;
  * pick of the person's conversation the filing session's work traces to
  * (`conversationOf`), the session itself when it is that conversation. Never
  * a copy: nothing carries `codeWith` down. `undefined` for no pick, or a
- * stored value that no longer parses (BP-030), and the filing takes the
+ * stored value that no longer parses, and the filing takes the
  * server's default.
  *
  * Two kinds of session still take the default, as they did before a pick
