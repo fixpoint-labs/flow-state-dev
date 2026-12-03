@@ -4,7 +4,10 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { resolveSettings } from "./settings.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { resolveSettings, settingsFromFile } from "./settings.mjs";
 
 const creds = { SUPER_APP_USERNAME: "ops", SUPER_APP_PASSWORD: "s3cret" };
 
@@ -90,5 +93,43 @@ describe("SUPER_APP_ONLY", () => {
 
   it("refuses a name that isn't hosted", () => {
     assert.equal(resolveSettings("dev", { SUPER_APP_ONLY: "nope" }).exitCode, 2);
+  });
+});
+
+// The sign-in settings can live in the root `.env.local`; the apps load the rest of that file themselves.
+describe("settings from the root .env.local", () => {
+  const withFile = (text, use) => {
+    const dir = mkdtempSync(join(tmpdir(), "super-app-settings-"));
+    try {
+      writeFileSync(join(dir, ".env.local"), text);
+      return use(join(dir, ".env.local"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("reads only the SUPER_APP_ settings, and writes nothing to process.env", () => {
+    const keys = ["SUPER_APP_USERNAME", "SUPER_APP_PASSWORD", "FSD_SETTINGS_PROBE", "PORT"];
+    const before = keys.map((k) => process.env[k]);
+    const file = withFile('SUPER_APP_USERNAME=ops\nSUPER_APP_PASSWORD="s3cret"\nFSD_SETTINGS_PROBE=app\nPORT=9999\n', settingsFromFile);
+    assert.deepEqual(file, { SUPER_APP_USERNAME: "ops", SUPER_APP_PASSWORD: "s3cret" });
+    assert.deepEqual(keys.map((k) => process.env[k]), before, "process.env is left as it was");
+  });
+
+  it("turns the sign-in on from the file, and the shell's value wins over it", () => {
+    const file = withFile("SUPER_APP_USERNAME=ops\nSUPER_APP_PASSWORD=from-file\n", settingsFromFile);
+    assert.deepEqual(resolveSettings("dev", { ...file }).credentials, { username: "ops", password: "from-file" });
+    assert.equal(resolveSettings("dev", { ...file, SUPER_APP_PASSWORD: "from-shell" }).credentials.password, "from-shell");
+  });
+
+  it("is empty when there is no file", () => {
+    assert.deepEqual(settingsFromFile(join(tmpdir(), "no-such-dir-super-app", ".env.local")), {});
+  });
+});
+
+describe("the Secure cookie flag", () => {
+  it("is on only for SUPER_APP_SECURE_COOKIE=1, so auth never reads the environment itself", () => {
+    assert.equal(resolveSettings("serve", { ...creds, SUPER_APP_SECURE_COOKIE: "1" }).secureCookie, true);
+    assert.equal(resolveSettings("dev", {}).secureCookie, false);
   });
 });

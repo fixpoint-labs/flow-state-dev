@@ -172,6 +172,35 @@ describe("guessing the password", () => {
   });
 });
 
+describe("the session cookie's Secure flag", () => {
+  it("follows the secureCookie option, not the environment", async () => {
+    const signIn = async (auth) => {
+      const server = createProxy({ apps: [], auth, status: () => "running" });
+      await new Promise((r) => server.listen(0, "127.0.0.1", r));
+      try {
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/login`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ username: "ops", password: "s3cret" }).toString(),
+        });
+        return res.headers.get("set-cookie") ?? "";
+      } finally {
+        server.close();
+      }
+    };
+    const before = process.env.SUPER_APP_SECURE_COOKIE;
+    process.env.SUPER_APP_SECURE_COOKIE = "1";
+    try {
+      assert.doesNotMatch(await signIn(createAuth({ username: "ops", password: "s3cret" })), /; Secure/);
+      assert.match(await signIn(createAuth({ username: "ops", password: "s3cret", secureCookie: true })), /; Secure/);
+    } finally {
+      if (before === undefined) delete process.env.SUPER_APP_SECURE_COOKIE;
+      else process.env.SUPER_APP_SECURE_COOKIE = before;
+    }
+  });
+});
+
 describe("with no sign-in (loopback dev)", () => {
   it("answers only requests addressed to a loopback name, so a rebound domain can't reach the apps", async () => {
     const server = createProxy({ apps: [], status: () => "running" });

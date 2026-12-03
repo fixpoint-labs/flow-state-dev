@@ -156,6 +156,11 @@ Files a server reads without importing them (a `WORKER.md`) aren't recorded.
 | `SUPER_APP_ALLOW_HTTP` | off | `1` serves plain HTTP off loopback anyway. Use it only on a network you trust: the password and cookie cross it unencrypted. |
 | `SUPER_APP_ONLY` | all | Comma-separated app ids to start, e.g. `teammates,shift-manager`. |
 
+The `SUPER_APP_*` settings can also go in the repo's root `.env.local`; a value
+set in the shell wins. Only those keys are read from it. The apps get each
+`SUPER_APP_*` setting as an empty value, so none of them, or a coding run they
+start, can read the sign-in password or cookie secret from its environment.
+
 Each app also reads its own settings (models, data folders, harness sign-ins);
 see its README. They load `.env.local` the way they do standalone.
 

@@ -22,6 +22,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { BUILD_INPUTS_FILE, staleBuildInputs } from "../../scripts/build-inputs.mjs";
+import { SETTING_KEYS } from "./settings.mjs";
 
 /** @typedef {"starting"|"running"|"stopped"} AppState */
 
@@ -32,6 +33,22 @@ import { BUILD_INPUTS_FILE, staleBuildInputs } from "../../scripts/build-inputs.
  */
 
 const color = (i) => `\x1b[3${(i % 6) + 1}m`;
+
+/**
+ * This process's environment with every `SUPER_APP_*` value set to `""`. Those
+ * hold the sign-in password and cookie secret, and an app (Teammates) starts
+ * coding runs as the same OS user, which can read its environment. Blank, not
+ * removed: `fsdev dev` loads each `.env.local` from its folder up to the root
+ * and fills only keys that are unset, so a removed key comes back from the
+ * root file. A step that needs a `SUPER_APP_*` value sets it in `step.env`.
+ */
+function appEnvironment() {
+  const env = { ...process.env };
+  for (const key of [...Object.keys(env), ...SETTING_KEYS]) {
+    if (key.startsWith("SUPER_APP_")) env[key] = "";
+  }
+  return env;
+}
 
 function prefixLines(stream, label, out) {
   let buffered = "";
@@ -106,7 +123,7 @@ export function createLifecycle({
   function spawnStep(step, label, port, id) {
     const child = spawn(step.cmd, step.args, {
       cwd: step.cwd,
-      env: { ...process.env, ...step.env, ...(step.credentialChannel ? { FSDEV_DEV_CREDENTIAL_CHANNEL: "ipc" } : {}), PORT: String(port), FORCE_COLOR: "1" },
+      env: { ...appEnvironment(), ...step.env, ...(step.credentialChannel ? { FSDEV_DEV_CREDENTIAL_CHANNEL: "ipc" } : {}), PORT: String(port), FORCE_COLOR: "1" },
       stdio: step.credentialChannel ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
       // Its own process group: tsx and next start children of their own.
       detached: true,
