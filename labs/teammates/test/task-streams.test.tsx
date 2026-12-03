@@ -82,7 +82,7 @@ function waitingBoard() {
     board: {
       [BOARD]: [
         ...Array.from({ length: WAITING }, (_, i) =>
-          codingTask({ id: `t${i}`, assignee: "teammates.cursor", harness: "cursor", title: `Waiting ${i}`, status: "in_progress", run: run(i), runFlow: "coder", asks: [hold("review", "Review the run's changes", { id: `stop-${i}`, taskId: `t${i}` })] }),
+          codingTask({ id: `t${i}`, assignee: "teammates.cursor", harness: "cursor", title: `Waiting ${i}`, status: "in_progress", run: run(i), runFlow: "coder", asks: [hold("review", "Review the run's changes", { id: `stop-${i}`, taskId: `t${i}`, requestId: `q${i}` })] }),
         ),
         ...Array.from({ length: ENDED }, (_, at) => WAITING + at).map((i) => codingTask({ id: `t${i}`, assignee: "teammates.cursor", harness: "cursor", title: `Failed ${i}`, status: "failed", run: run(i) })),
       ],
