@@ -11,8 +11,10 @@ import {
   snapshotTrace
 } from "../src";
 
+// The engine parses an action's input asynchronously; a block's own input, synchronously.
 const passthroughSchema = {
-  safeParse: (input: unknown) => ({ success: true as const, data: input })
+  safeParse: (input: unknown) => ({ success: true as const, data: input }),
+  safeParseAsync: async (input: unknown) => ({ success: true as const, data: input })
 };
 
 describe("testing utilities", () => {
