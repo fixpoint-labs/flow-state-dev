@@ -56,7 +56,10 @@ function verdictOf(posted: Posted): Record<string, unknown> | undefined {
   return find(posted.body);
 }
 
-/** Lead's conversation with one coding task that waits on you for `kind`, its run session holding `items`; answering clears the board's hold, as the board does. */
+/** The stop the board's review hold is for: a run session's suspension item is that stop when it carries this id (and request `q1`). */
+const STOP = "s1";
+
+/** Lead's conversation with one coding task that waits on you for `kind` (a review: of stop {@link STOP}), its run session holding `items`; answering clears the board's hold, as the board does. */
 function leadWith(kind: "question" | "review", items: unknown[] = [], prompt?: string) {
   const set = (fields: Partial<CodingBoardTask>) => (server.board[BOARD]![0] = { ...server.board[BOARD]![0]!, ...fields });
   const server = stubServer({
@@ -69,7 +72,7 @@ function leadWith(kind: "question" | "review", items: unknown[] = [], prompt?: s
           title: "Let the lead hire a teammate",
           status: "in_progress",
           run: { sessionId: "run-1", requestId: "q1", attempt: 1 },
-          asks: [hold(kind, prompt ?? (kind === "question" ? QUESTION : "Asked: let the lead hire a teammate\n\n2 commits on teammates/t1--hire"))],
+          asks: [hold(kind, prompt ?? (kind === "question" ? QUESTION : "Asked: let the lead hire a teammate\n\n2 commits on teammates/t1--hire"), kind === "review" ? { id: STOP } : {})],
         }),
       ],
     },
@@ -145,7 +148,7 @@ describe("a task waiting on you is answered in the conversation", () => {
       openPullRequestTip: "pushed",
       pullRequest: { ...pr, state: "open" },
     };
-    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data };
+    const stop = { id: "stop", type: "suspension", suspensionId: STOP, kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data };
     leadWith("review", [stop]);
     const shown = await card();
     await waitFor(() => expect(shown.textContent).toContain("PR #6100 · open"), { timeout: 3000 });
@@ -173,7 +176,7 @@ describe("a task waiting on you is answered in the conversation", () => {
   // A failed check is never hidden on the line: it is counted first, in the failure's colour.
   it("counts a failed check first on the review's line, in the failure's colour", async () => {
     const answer = "Lets the lead hire.\n\n## Checks\n- passed: pnpm test\n- failed: pnpm lint — 2 errors\n- not done: e2e";
-    const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer } };
+    const stop = { id: "stop", type: "suspension", suspensionId: STOP, kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer } };
     leadWith("review", [stop]);
     const shown = await card();
     await waitFor(() => expect(shown.querySelector("[data-review-checks]")).not.toBeNull(), { timeout: 3000 });
@@ -191,6 +194,22 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(shown.textContent).not.toContain("2 commits on");
     expect(within(shown).queryByRole("link", { name: /View pull request/ })).toBeNull();
     expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" })).toBeTruthy();
+  });
+
+  // A run sent back for changes stops again under a new hold, and the board can show that hold before the run
+  // session's read holds its stop. The line then has no review to draw: the round before's pull request and
+  // checks under the new round's line would be read as this round's. Red when the card takes the task's latest stop.
+  it("draws no review for a hold whose stop isn't readable yet, never the round before's", async () => {
+    const pr = { number: 6100, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/6100" };
+    const before = { id: "stop", type: "suspension", suspensionId: "s0", kind: "review", status: "completed", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer: "Lets the lead hire.\n\n## Checks\n- passed: pnpm test", pullRequests: [pr], openPullRequest: pr, pullRequest: { ...pr, state: "open" } } };
+    const server = leadWith("review", [before]);
+    const shown = await card();
+    await waitFor(() => expect(server.historyReads.map((read) => read.sessionId)).toContain("run-1"), { timeout: 3000 });
+    await waitFor(() => expect(shown.querySelector("[data-review-loading]")).toBeNull(), { timeout: 3000 });
+    expect(shown.textContent).toContain("Review: Let the lead hire a teammate");
+    expect(shown.textContent).not.toContain("PR #6100");
+    expect(shown.querySelector("[data-review-checks], [data-review-pull-request]")).toBeNull();
+    expect(within(shown).queryByRole("link", { name: /View pull request/ })).toBeNull();
   });
 
   // Accepting picks where the work lands, which the popup's review lays out: the card leads there.
@@ -246,7 +265,7 @@ describe("a task waiting on you for more than one thing", () => {
 describe("several reviews waiting on you", () => {
   it("stack as one line each, each opening its own review", async () => {
     const review = (id: string, title: string, run: string) =>
-      codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title, status: "in_progress", run: { sessionId: run, requestId: `q-${id}`, attempt: 1 }, asks: [hold("review", "Asked: something", { id: `hold-${id}` })] });
+      codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title, status: "in_progress", run: { sessionId: run, requestId: `q-${id}`, attempt: 1 }, asks: [hold("review", "Asked: something", { id: `hold-${id}`, requestId: `q-${id}` })] });
     const server = stubServer({ board: { [BOARD]: [review("t1", "Use one errorText", "run-1"), review("t2", "Fix the JSDoc", "run-2")] }, answer: () => ({ ok: true }) });
     window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}`);
     render(

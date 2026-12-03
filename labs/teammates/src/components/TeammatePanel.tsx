@@ -21,7 +21,7 @@ import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
 import { TaskAnchor } from "./task-anchors";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
-import { isOpenPullRequest, openPullRequestsByTask, useTeammatePullRequests } from "../lib/pull-requests";
+import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
 import { waitsOnYou } from "../lib/status";
 
 /**
@@ -168,7 +168,7 @@ export function TeammatePanel({
   const name = displayName(worker);
   // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
   const panelTabs = useRef<Record<PanelTab, HTMLButtonElement | null>>({ tasks: null, routines: null, "pull-requests": null });
-  const pullRequests = useTeammatePullRequests(useMemo(() => newestFirst(tasks), [tasks]));
+  const pullRequests = useMemo(() => (board.value === undefined ? undefined : teammatePullRequests(newestFirst(board.value))), [board.value]);
   // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines always shows.
   const visibleTabs = PANEL_TABS.filter((id) =>
     id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,

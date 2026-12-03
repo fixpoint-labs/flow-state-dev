@@ -55,7 +55,7 @@ export const teammates: AppInventory = {
     "src/lib/pull-requests.ts": [
       {
         name: "TeammatePullRequest",
-        reason: "What the panel works out from two reads: each run session's pull-request record (harness-manager's `readSessionPullRequests`) joined to the coding board row of the task whose run recorded it.",
+        reason: "What the panel works out from the coding board's rows: each pull request a run session's record holds (the row's `recordedPullRequests`), once, joined to the newest task whose run recorded it.",
       },
     ],
     "src/lib/status.ts": ["StatusInputs", "Status", "Need"],

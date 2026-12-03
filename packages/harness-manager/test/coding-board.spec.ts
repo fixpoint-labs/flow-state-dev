@@ -184,6 +184,40 @@ describe("the coding board view", () => {
     await stores.resourceState.set("session", conversation, key, runIn("sess_gone") as never, "any");
     expect((await board("alice", conversation)).output[0]).toMatchObject({ runFlow: null });
   });
+
+  it("carries each task's pull requests from its run session's record, heard when that record changes, so a screen reads none per run session", async () => {
+    const { post, board, stores } = await boot();
+    const conversation = (await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } })).body.session.id as string;
+    const run = (await post(["coder", "sessions"], { userId: "alice", state: { workerId: "core.codex" } })).body.session.id as string;
+    for (const goal of ["Fix the build", "Write the notes"]) {
+      const filed = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal, assignee: "core.codex", held: true } });
+      for (let i = 0; i < 100 && (await stores.request.get(filed.body.request.id))?.status === "in_progress"; i += 1) await new Promise((r) => setTimeout(r, 10));
+    }
+    const stored = Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/"));
+    const [key, record] = stored.find(([, value]) => (value.state as { goal?: string }).goal === "Fix the build")!;
+    await stores.resourceState.set("session", conversation, key, { ...(record.state as object), status: "errored", run: { sessionId: run, requestId: "req_1", attempt: 1 } } as never, "any");
+    const recorded = (number: number, state: string | null, title: string | null) => ({ host: "github.com", repository: "acme/app", number, url: `https://github.com/acme/app/pull/${number}`, title, state, branch: null, requestId: "req_1", source: "tool", firstSeenAt: number });
+    await stores.resourceState.set("session", run, "observed-pull-requests/github.com/acme/app/7", recorded(7, "open", null) as never, "any");
+    // A row a line can't draw (no link) is left out, as the direct read leaves it out.
+    await stores.resourceState.set("session", run, "observed-pull-requests/github.com/acme/app/8", { ...recorded(8, "open", null), url: null } as never, "any");
+
+    const read = await board("alice", conversation);
+    const byGoal = (goal: string) => read.output.find((task) => task.goal === goal);
+    expect(byGoal("Fix the build").recordedPullRequests).toEqual([{ host: "github.com", repository: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7", title: null, state: "open" }]);
+    // A task with no run recorded none.
+    expect(byGoal("Write the notes").recordedPullRequests).toEqual([]);
+    // Heard on the owner's change topic for the records: a merge its follow writes later wakes this read, with no poll.
+    expect(read.hears.some((hearing) => typeof hearing.topic.resource === "string" && hearing.topic.resource.startsWith("/sessions/") && hearing.topic.resource.endsWith("/observed-pull-requests/**"))).toBe(true);
+
+    // The follow hears the merge and writes it: the next read says so, though the task's status never changed.
+    await stores.resourceState.set("session", run, "observed-pull-requests/github.com/acme/app/7", recorded(7, "merged", "Fix the build") as never, "any");
+    expect((await board("alice", conversation)).output.find((task) => task.goal === "Fix the build").recordedPullRequests).toEqual([
+      { host: "github.com", repository: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7", title: "Fix the build", state: "merged" },
+    ]);
+
+    // Another user's read of the conversation carries nothing of the run session's record.
+    expect((await board("bob", conversation)).output).toEqual([]);
+  });
 });
 
 describe("the coding board view, for one open task", () => {

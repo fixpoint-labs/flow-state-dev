@@ -10,11 +10,11 @@
  * Red state this guards: follow a running task from its row (its run session,
  * or its request's stream) and the first case fails with one stream per task.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
 import { scriptedServer } from "./scripted-server";
-import { codingTask, stubServer, TestProvider } from "./stub-server";
+import { codingTask, hold, stubServer, TestProvider } from "./stub-server";
 
 afterEach(() => {
   cleanup();
@@ -63,5 +63,73 @@ describe("the tasks on the board hold no connection each", () => {
     await waitFor(() => expect(taskStreams(server.streamsOpened)).toContain("q3"), { timeout: 5000 });
     // Each once: a stream opened twice holds two connections.
     expect(taskStreams(server.streamsOpened).sort()).toEqual(["q3", "run-3"]);
+  }, 20_000);
+});
+
+const WAITING = 6;
+const ENDED = 6;
+const prOf = (n: number) => ({ number: 100 + n, url: `https://github.com/acme/app/pull/${100 + n}` });
+
+/**
+ * Lead's board as it froze the page: {@link WAITING} coding tasks waiting on your review, each on an
+ * open pull request in its own run session, and {@link ENDED} failed ones whose run sessions each
+ * recorded an open pull request too.
+ */
+function waitingBoard() {
+  const review = (i: number) => ({ branch: `teammates/t${i}`, commits: 1, subjects: ["fix"], judge: null, checks: null, lands: [], answer: "Done.", pullRequests: [prOf(i)], openPullRequest: prOf(i), pullRequest: { ...prOf(i), state: "open" } });
+  const run = (i: number) => ({ sessionId: `run-${i}`, requestId: `q${i}`, attempt: 1 });
+  const server = stubServer({
+    board: {
+      [BOARD]: [
+        ...Array.from({ length: WAITING }, (_, i) =>
+          codingTask({ id: `t${i}`, assignee: "teammates.cursor", harness: "cursor", title: `Waiting ${i}`, status: "in_progress", run: run(i), runFlow: "coder", asks: [hold("review", "Review the run's changes", { id: `stop-${i}`, taskId: `t${i}`, requestId: `q${i}` })] }),
+        ),
+        ...Array.from({ length: ENDED }, (_, at) => WAITING + at).map((i) => codingTask({ id: `t${i}`, assignee: "teammates.cursor", harness: "cursor", title: `Failed ${i}`, status: "failed", run: run(i) })),
+      ],
+    },
+    items: Object.fromEntries(Array.from({ length: WAITING }, (_, i) => [`run-${i}`, [{ id: `item-${i}`, type: "suspension", suspensionId: `stop-${i}`, kind: "review", status: "in_progress", requestId: `q${i}`, itemIndex: 0, ts: 1, data: review(i) }]])),
+    recorded: Object.fromEntries(Array.from({ length: WAITING + ENDED }, (_, i) => [`run-${i}`, { pullRequests: [{ ...prOf(i), title: `PR of ${i}`, state: "open" }] }])),
+  });
+  window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}`);
+  render(
+    <TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}>
+      <App />
+    </TestProvider>,
+  );
+  return server;
+}
+
+/** Waits until the board was read `more` times again: a per-task stream, or a read on a timer, would have happened by then. */
+async function boardReadsOn(server: ReturnType<typeof stubServer>, more: number) {
+  const reads = server.boardReads.length;
+  await waitFor(() => expect(server.boardReads.length).toBeGreaterThan(reads + more), { timeout: 5000 });
+}
+
+/**
+ * The page froze once tasks waited: each Waiting card held a stream on its run session, and each run
+ * session's pull-request record was read by two components and again every poll while one stayed
+ * open. Both grew with the board. Red before this: the first case opened {@link WAITING} streams, and
+ * the second counted record reads of all twelve run sessions, more on every poll.
+ */
+describe("the tasks waiting on you, and the board's pull requests, cost no connection or read each", () => {
+  it("draws every Waiting card's review from one read of its run's stops, and opens no stream for any", async () => {
+    const server = waitingBoard();
+    // Every card drew its review's pull request, so every card's read of its stops landed.
+    await waitFor(() => expect([...document.querySelectorAll("[data-review-line] [data-review-pull-request]")].map((el) => el.textContent).sort()).toEqual(Array.from({ length: WAITING }, (_, i) => `PR #${100 + i} · open`)), { timeout: 5000 });
+    await boardReadsOn(server, 3);
+    expect(taskStreams(server.streamsOpened)).toEqual([]);
+    // One read a card, of its stops alone, and none again while its hold stays the same.
+    const stopReads = server.historyReads.filter((read) => /^run-\d/.test(read.sessionId));
+    expect(stopReads.map((read) => read.sessionId).sort()).toEqual(Array.from({ length: WAITING }, (_, i) => `run-${i}`));
+    expect(new Set(stopReads.map((read) => read.itemTypes))).toEqual(new Set(["suspension"]));
+  }, 20_000);
+
+  it("reads every task's pull requests with the board: no read of a run session's record, from any component or on a timer", async () => {
+    const server = waitingBoard();
+    // The panel counts them, so they were read: every task's open pull request, the ended tasks' too.
+    const tab = () => within(screen.getByRole("tablist", { name: "Panel" })).getByRole("tab", { name: /^Pull requests/ });
+    await waitFor(() => expect(tab().getAttribute("aria-label")).toMatch(new RegExp(`^Pull requests ${WAITING + ENDED}\\b`)), { timeout: 5000 });
+    await boardReadsOn(server, 5);
+    expect(server.recordReads).toEqual([]);
   }, 20_000);
 });
