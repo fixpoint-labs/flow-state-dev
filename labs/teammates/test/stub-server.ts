@@ -41,7 +41,8 @@ export interface StubData {
   /**
    * Each run session's recorded files (a path, or a path and how many of its edits landed) and pull
    * requests, as harness-manager's direct reads read them. A section left out is one the run's
-   * harness records none of.
+   * harness records none of. The coding board carries a run session's pull requests on each of
+   * its tasks too (`recordedPullRequests`), as the view reads them from the same record.
    */
   recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null; state?: string | null }[] }>;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
@@ -110,19 +111,20 @@ export class Refused extends Error {
 
 /**
  * A hold as the board's read hands it over. A review is the run's stop, and its id is the Inbox's for a
- * suspension (`suspensionHoldId`, request `q1`): `id` names the stop, as the run's suspension item does.
+ * suspension (`suspensionHoldId`): `id` names the stop and `requestId` the request it stopped in, as the
+ * run's suspension item does, so the hold and a stop item with the same two are one stop.
  */
 export const hold = (
   kind: "question" | "review",
   prompt: string,
-  { id = `hold-${kind}`, taskId = "t1", unanswerable = null as string | null, openedAt = 1 } = {},
+  { id = `hold-${kind}`, taskId = "t1", requestId = "q1", unanswerable = null as string | null, openedAt = 1 } = {},
 ): InboxHold =>
   ({
-    id: kind === "question" ? id : suspensionHoldId("q1", id),
+    id: kind === "question" ? id : suspensionHoldId(requestId, id),
     source:
       kind === "question"
         ? { kind: "task", flowId: "agent", sessionId: "conversation:teammates.chief-of-staff", action: "updateTask_tasks", taskId }
-        : { kind: "suspension", flowId: "coder", sessionId: "run-1", requestId: "q1", suspensionId: id },
+        : { kind: "suspension", flowId: "coder", sessionId: "run-1", requestId, suspensionId: id },
     ask: { kind, prompt },
     openedAt,
     answerable: unanswerable === null,
@@ -136,6 +138,7 @@ export function stubServer(data: StubData = {}) {
   const boardReads: { sessionId: string; taskId?: string }[] = [];
   const planReads: string[] = [];
   const historyReads: { sessionId: string; itemTypes: string | null }[] = [];
+  const recordReads: string[] = [];
   // Each session's live follows, by the notice that wakes them: a popup and a card can follow the same run session.
   const follows = new Map<string, Set<() => void>>();
   // The items each session kept after its history read, with the time each was kept (`at`), for the changes read.
@@ -162,7 +165,8 @@ export function stubServer(data: StubData = {}) {
         const tasks = (board[input.sessionId] ?? []).map((task) => {
           const named = task.id === input.taskId;
           const detail = named ? (task.detail ?? { answer: null, answerCut: false }) : null;
-          return { ...task, detail, report: named ? runReport(detail?.answer) : null, requests: named ? (task.requests ?? null) : null };
+          const recordedPullRequests = task.recordedPullRequests ?? (data.recorded?.[task.run?.sessionId ?? ""]?.pullRequests ?? []).map((pr) => ({ host: "github.com", repository: null, ...pr, state: pr.state ?? null }));
+          return { ...task, recordedPullRequests, detail, report: named ? runReport(detail?.answer) : null, requests: named ? (task.requests ?? null) : null };
         });
         return json({ output: tasks, topics: [] });
       }
@@ -228,6 +232,7 @@ export function stubServer(data: StubData = {}) {
     // A session's resources, as harness-manager's direct reads list them: a run's files and pull requests.
     const manifest = /^\/api\/flows\/sessions\/([^/]+)\/manifest$/.exec(path);
     if (manifest !== null) {
+      recordReads.push(decodeURIComponent(manifest[1]!));
       const run = data.recorded?.[decodeURIComponent(manifest[1]!)];
       const collection = (ref: string, pattern: string) => ({ kind: "collection", ref, pattern, client: { state: { read: true } } });
       return json({
@@ -236,6 +241,7 @@ export function stubServer(data: StubData = {}) {
     }
     const listed = /^\/api\/flows\/sessions\/([^/]+)\/resources\/(files|prs)$/.exec(path);
     if (listed !== null) {
+      recordReads.push(decodeURIComponent(listed[1]!));
       const run = data.recorded?.[decodeURIComponent(listed[1]!)];
       const items =
         listed[2] === "files"
@@ -283,6 +289,8 @@ export function stubServer(data: StubData = {}) {
     boardReads,
     /** Each session history read: the session it named, and the item types it kept (`null`: every type). */
     historyReads,
+    /** Each direct read of a session's resources (its manifest, or a recorded collection's list), by the session it named. */
+    recordReads,
     /** Each recorded work view read, by the run request it named. */
     planReads,
     /** Every request stream the screen opened, in order: the request each follows. */

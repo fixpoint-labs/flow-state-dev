@@ -10,7 +10,10 @@
  * each `key` the session's pull-request record's key (`pullRequestKey`).
  * {@link pullRequestWait} reads that wait back with the record's rows, so a
  * card or a thread draws one line: *PR open · #7*, with the link.
- * {@link readSessionPullRequests} reads those rows off the run session.
+ * {@link readSessionPullRequests} reads those rows off the run session, one
+ * session a read. A screen that lists a conversation's tasks reads them with
+ * the coding board instead (`recordedPullRequests` on each task), so it makes
+ * no read per run session.
  *
  * Browser-safe: no Node built-in on this module's graph (`./browser`).
  */
@@ -55,7 +58,21 @@ export interface SessionPullRequest extends PullRequestRecordResourceState {
 }
 
 /** Rows per read: one page. A session's record holds one row per pull request, far fewer than this. */
-const SESSION_PULL_REQUESTS_PAGE = 200;
+export const SESSION_PULL_REQUESTS_PAGE = 200;
+
+const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+
+/**
+ * One record entry as a line draws it, or `undefined` for one with no number
+ * or no link: the one mapping {@link readSessionPullRequests} and the coding
+ * board view share.
+ */
+export function sessionPullRequestOf(value: unknown): SessionPullRequest | undefined {
+  const data = (value ?? {}) as Record<string, unknown>;
+  const url = text(data.url);
+  if (typeof data.number !== "number" || !Number.isInteger(data.number) || url === null) return undefined;
+  return { host: text(data.host), repository: text(data.repository), number: data.number, url, title: text(data.title), state: text(data.state) };
+}
 
 /**
  * The pull requests run session `runSessionId` records (`observed-pull-requests`),
@@ -83,13 +100,7 @@ export async function readSessionPullRequests(client: RecordedWorkClient, runSes
     limit: SESSION_PULL_REQUESTS_PAGE,
     topicPrefix: `${OBSERVED_PULL_REQUESTS}/`,
   });
-  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
-  return page.items.flatMap((item) => {
-    const data = (item.clientData ?? {}) as Record<string, unknown>;
-    const url = text(data.url);
-    if (typeof data.number !== "number" || !Number.isInteger(data.number) || url === null) return [];
-    return [{ host: text(data.host), repository: text(data.repository), number: data.number, url, title: text(data.title), state: text(data.state) }];
-  });
+  return page.items.flatMap((item) => sessionPullRequestOf(item.clientData) ?? []);
 }
 
 /** One pull request a task waits on. */

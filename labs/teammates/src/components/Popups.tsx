@@ -7,7 +7,6 @@ import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
 import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import {
   useAppClient,
-  usePullRequestLinks,
   useRecordedFiles,
   useTaskActions,
   useTaskDetail,
@@ -282,11 +281,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, coders, followUp, onClose,
   // What waits on you is held below the feed, which opens on the latest step, so it can't scroll out of view.
   const pinned = task && waiting === "question" ? <QuestionPopup task={task} answer={actions.answer} /> : null;
   const pullRequestOpen = task !== undefined && waitsOnPullRequest(task);
-  // The task's pull requests, each with its address once its run session's record is read: the meta line links them.
+  // The task's pull requests, each with its address from its run session's record, which the board's row carries: the meta line links them.
   // While its run waits on one (PR open, in the status), the compose at the foot wakes it to check for a merge.
   const prNumbers = (task?.pullRequests ?? []).flatMap((n) => (n === null ? [] : [n]));
-  // No pull request, no read of the run session's record.
-  const prLinks = usePullRequestLinks(prNumbers.length === 0 ? undefined : task?.run?.sessionId, prNumbers.join(","));
+  const prLinks = new Map((task?.recordedPullRequests ?? []).map((pr) => [pr.number, pr.url]));
   const pullRequests = prNumbers.map((n) => ({ number: n, ...(prLinks.has(n) ? { url: prLinks.get(n)! } : {}) }));
   const answer = task?.detail?.answer ?? undefined;
   // The compose box's words, kept per task: Back can move the popup to another, and a send that ends after

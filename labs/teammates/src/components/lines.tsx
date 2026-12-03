@@ -29,7 +29,7 @@ import {
 // The provider and not the app's index: the read model draws its lines with this registry.
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
-import { landedLabel, safePullRequestUrl, useTeammatePullRequests } from "../lib/pull-requests";
+import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { settingOf, takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
 import { Avatar } from "./Avatar";
@@ -274,16 +274,15 @@ function toggleOnHeader(setOpen: (update: (open: boolean) => boolean) => void) {
 
 /**
  * The conversation's pull requests' states by link, from its tasks' run
- * session records (kept true by each run's follow), so a finished task's card
+ * session records as the board carries them (kept true by each run's follow), so a finished task's card
  * names a merge it didn't wait for. Empty outside {@link PullRequestStatesProvider}:
  * a card then names the state its task's landing was stamped with.
  */
 const PullRequestStates = createContext<ReadonlyMap<string, string>>(new Map());
 
-/** One read of `tasks`' run session records for every finished-task card under it, not one per card. */
+/** The states of `tasks`' pull requests, from the board's rows, for every finished-task card under it. */
 export function PullRequestStatesProvider({ tasks, children }: { tasks: readonly CodingBoardTask[] | undefined; children: ReactNode }) {
-  const pullRequests = useTeammatePullRequests(tasks ?? NO_TASKS);
-  const states = useMemo(() => new Map((pullRequests ?? []).flatMap((pr) => (pr.url === null ? [] : [[pr.url, pr.state] as const]))), [pullRequests]);
+  const states = useMemo(() => new Map(teammatePullRequests(tasks ?? NO_TASKS).flatMap((pr) => (pr.url === null ? [] : [[pr.url, pr.state] as const]))), [tasks]);
   return <PullRequestStates.Provider value={states}>{children}</PullRequestStates.Provider>;
 }
 
