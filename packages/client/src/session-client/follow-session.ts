@@ -159,8 +159,11 @@ export function followSession(options: FollowSessionOptions): SessionFollow {
       if (page.restarted === true) {
         restarts += 1;
         if (restarts > WALK_RESTARTS) {
-          // The runs keep moving under the walk: keep the last whole set; the next read walks again.
+          // The runs keep moving under the walk: keep the last whole set; the next read walks again. It hands
+          // back no ids: with the floor moving past runs this walk never delivered, the server would check only
+          // the old ids by key, and those runs would stay missing.
           runs = undefined;
+          openRuns = undefined;
           break;
         }
         runs = [];

@@ -340,7 +340,7 @@ mechanisms:
     doc: packages/engine/README.md
 
   - id: change-bus
-    job: Tell whoever watches a scope (session, user, org, optionally one resource) that something under it changed, never its rows, naming the ids of what changed when the publisher holds them (a task, an entry's key, a session, a request), folded per turn up to one cap. Request and session writes publish through one wrapper; the session stream wakes on it. The `bus` slot of a stores profile; in memory by default, Postgres as the first adapter that crosses processes.
+    job: Tell whoever watches a scope (session, user, org, optionally one resource) that something under it changed, never its rows, naming the ids of what changed when the publisher holds them (a task, an entry's key, a session, a request), folded per turn up to one cap. Request and session writes publish through one wrapper; a session follow's changes read wakes on it. The `bus` slot of a stores profile; in memory by default, Postgres as the first adapter that crosses processes.
     package: "@flow-state-dev/engine"
     anchor: createInMemoryBus
     file: packages/engine/src/bus/in-memory-bus.ts

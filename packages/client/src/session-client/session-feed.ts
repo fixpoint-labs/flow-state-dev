@@ -129,6 +129,8 @@ type Share = {
   readonly sessionId: string;
   readonly members: Set<Member>;
   follow?: SessionFollow;
+  /** The `sessionCreatedAt` of the session the follow reads: another session under the id needs another follow. */
+  sessionCreatedAt?: number;
   runs: readonly SessionRun[] | null;
   state: SessionConnectionStatus;
 };
@@ -162,11 +164,16 @@ function tellAll(share: Share): void {
  */
 function join(share: Share, after: SessionItemsWindow): void {
   if (share.follow !== undefined) {
-    if (after.at !== undefined) share.follow.reachBack(after.at);
+    const other = after.sessionCreatedAt !== undefined && share.sessionCreatedAt !== undefined && after.sessionCreatedAt !== share.sessionCreatedAt;
+    // The session was made again under its id: the follow and every feed's history are the old one's. Start them
+    // all over on the new one; reading the old one would be refused, and stop every feed that shares it.
+    if (other) startOver(share);
+    else if (after.at !== undefined) share.follow.reachBack(after.at);
     return;
   }
   share.runs = null;
   share.state = "connecting";
+  share.sessionCreatedAt = after.sessionCreatedAt;
   const follow: SessionFollow = followSession({
     sessionId: share.sessionId,
     client: share.client,
@@ -310,6 +317,8 @@ export function sessionFeed(client: SessionFeedClient, sessionId: string, option
     for (const item of history.items ?? []) keep(item);
     joined = true;
     join(share, history);
+    // Joining found another session under the id, and started every feed over, this one too.
+    if (closed || at !== generation) return;
     publish({ items: sortedItems(), hasEarlier: history.hasEarlier, historyLoaded: true, error: null, ...fromShare() });
   };
   /** Start over: drop what the feed holds, read its newest items, follow the session from there. */

@@ -425,10 +425,10 @@ test("with support.help open, the routed specialist shows as working and then it
   page,
   consoleErrors: _consoleErrors,
 }) => {
-  // Every session stream the page opens, by the session it follows.
+  // Every session the page follows live, by the changes reads its follow makes on the session's notices.
   const followed: string[] = [];
   page.on("request", (request) => {
-    const match = /^\/api\/flows\/sessions\/([^/]+)\/stream$/.exec(new URL(request.url()).pathname);
+    const match = /^\/api\/flows\/sessions\/([^/]+)\/changes$/.exec(new URL(request.url()).pathname);
     if (match !== null) followed.push(decodeURIComponent(match[1]!));
   });
 

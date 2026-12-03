@@ -229,7 +229,7 @@ describe("sessionFeed", () => {
     await until(() => feed.getSnapshot().runs?.length === 1);
     expect(texts(feed)).toEqual(["new"]);
     expect(h.reads[1]).toContain("since=2000");
-    expect(h.reads[1]).toContain(`open_runs=${encodeURIComponent("child_1,child_2")}`);
+    expect(new URL(h.reads[1]!).searchParams.get("open_runs")).toBe(JSON.stringify(["child_1", "child_2"]));
   });
 
   it("follows a run walk at once, page by page, and shows runs only once the set is whole", async () => {
@@ -264,6 +264,32 @@ describe("sessionFeed", () => {
     await until(() => feed.getSnapshot().runs !== null);
     expect(feed.getSnapshot().runs?.map((r) => r.id)).toEqual(["a", "b"]);
   });
+
+  // A walk given up hands back no run ids on the next read: the last whole set's ids, with a floor past
+  // runs the walk never delivered, would have the server check only those ids, and the others stay missing.
+  it("walks the runs again on the read after it gave up a walk, so a run the walk never delivered still shows", async () => {
+    const h = host(() => json(snapshot([])));
+    h.answer({ at: 2_000, runs: [run("a")] });
+    const feed = sessionFeed(h.client, "s1");
+    feeds.push(feed);
+    await until(() => feed.getSnapshot().runs?.length === 1);
+
+    // Run b starts; the next read's walk restarts on every page, past its limit, and is given up.
+    h.answer({ at: 3_000, runs: [run("a")], cursor: "c1" });
+    for (let i = 0; i < 4; i++) h.answer({ at: 3_001 + i, runs: [run("a")], cursor: `c${i + 2}`, restarted: true });
+    h.notify("run");
+    await until(() => h.reads.length === 6);
+
+    // As the route answers: handed ids, it checks those by key (b's record is older than the floor); none, it walks.
+    h.answer(() => {
+      const url = h.reads.at(-1)!;
+      return json({ at: 4_000, sessionCreatedAt: 1, items: [], runs: url.includes("open_runs=") ? [run("a")] : [run("a"), run("b")] });
+    });
+    h.notify("items");
+    await until(() => h.reads.length === 7);
+    await until(() => feed.getSnapshot().runs?.length === 2, 3_000).catch(() => undefined);
+    expect(feed.getSnapshot().runs?.map((r) => r.id)).toEqual(["a", "b"]);
+  }, 20_000);
 
   it("starts a long session from its newest items, so a transcript opens on the latest work rather than its first page", async () => {
     const all = Array.from({ length: 250 }, (_, i) => message("req_1", `m${i}`, `n${i}`, 10 + i));
@@ -618,6 +644,31 @@ describe("sessionFeed", () => {
 
 // FIX-3078.
 describe("sessionFeed, shared", () => {
+  // A session deleted and made again under its id is another session: a feed that opens on the new one must not
+  // ride a follow pinned to the old one, which the server now refuses, and which would stop every feed sharing it.
+  it("follows the new session when a feed opens on a session made again under the same id", async () => {
+    let incarnation = 1;
+    const h = host(() => json({ ...snapshot([]), sessionCreatedAt: incarnation }));
+    // As the route answers: a read that names another session under the id is refused.
+    const answer = () => {
+      const named = Number(new URL(h.reads.at(-1)!).searchParams.get("session_created_at"));
+      return named === incarnation ? json({ at: 5_000 + h.reads.length, sessionCreatedAt: incarnation, items: [], runs: [] }) : json({ error: "not found" }, 404);
+    };
+    for (let i = 0; i < 40; i++) h.answer(answer);
+    const old = sessionFeed(h.client, "s1");
+    feeds.push(old);
+    await until(() => old.getSnapshot().state === "live");
+
+    incarnation = 2;
+    const fresh = sessionFeed(h.client, "s1");
+    feeds.push(fresh);
+    await until(() => h.reads.some((url) => url.includes("session_created_at=2")));
+    h.notify();
+    await until(() => fresh.getSnapshot().state === "live" && old.getSnapshot().state === "live", 4_000).catch(() => undefined);
+    expect([fresh.getSnapshot().state, old.getSnapshot().state]).toEqual(["live", "live"]);
+    expect(h.reads.at(-1)).toContain("session_created_at=2");
+  }, 20_000);
+
   it("gives two feeds of one session on one client one follow, and each its own filter and history", async () => {
     // A long session whose newest 200 items hold no review stop: the filtered feed's own history finds one.
     const all = [

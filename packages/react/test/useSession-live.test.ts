@@ -1184,6 +1184,28 @@ describe("useSession live", () => {
     expect(streams[1].closed).toBe(true);
   });
 
+  // The follow names the runs only when they change, so the rows must read current again once a read
+  // lands after a failed one, even on a quiet session whose runs are the same as before.
+  it("reads current again once a read lands after a failed one, though the runs did not change", async () => {
+    realStream.on = true;
+    const changes: number[] = [];
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (!url.includes("/api/flows/sessions/sess1/changes")) return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      changes.push(changes.length + 1);
+      if (changes.length === 2) return new Response(JSON.stringify({ error: "store offline" }), { status: 503, headers: { "content-type": "application/json" } });
+      const body = { at: 1_000 + changes.length, sessionCreatedAt: 1, items: [], runs: [{ id: "run_1", parentSessionId: "sess1", createdAt: 1, updatedAt: 1, flowId: "child.run_1" }] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useSession("sess1", { flowKind: "demo", live: true }));
+    await waitFor(() => expect(changes.length).toBeGreaterThanOrEqual(1), { timeout: 5_000 });
+    await waitFor(() => expect(result.current.childSessionsStale).toBe(true), { timeout: 8_000 });
+    await waitFor(() => expect(changes.length).toBeGreaterThanOrEqual(3), { timeout: 8_000 });
+    await waitFor(() => expect(result.current.childSessionsStale).toBe(false), { timeout: 3_000 });
+  }, 30_000);
+
   it("treats a server that refuses the read as no follow: no error, no retry (BR-16)", async () => {
     realStream.on = true;
     const fetchMock = vi.fn(async (_input: unknown) => new Response("{}", { status: 404 }));

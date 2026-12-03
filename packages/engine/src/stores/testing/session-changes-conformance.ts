@@ -132,7 +132,7 @@ async function readChanges(
 ): Promise<{ status: number; answer: SessionChanges }> {
   const params = new URLSearchParams();
   if (query.since !== undefined) params.set("since", String(query.since));
-  if (query.openRuns !== undefined) params.set("open_runs", query.openRuns.join(","));
+  if (query.openRuns !== undefined) params.set("open_runs", JSON.stringify(query.openRuns));
   if (query.cursor !== undefined) params.set("cursor", query.cursor);
   if (query.sessionCreatedAt !== undefined) params.set("session_created_at", String(query.sessionCreatedAt));
   if (query.itemTypes !== undefined) params.set("item_types", query.itemTypes.join(","));
@@ -657,6 +657,51 @@ export function createSessionChangesConformanceTests(options: CreateSessionChang
       const walked = await walkAll(r, "s1", expired.answer);
       expect(walked.ids).toEqual(open.sort());
     }, 60_000);
+
+    // Runs started between pages land in front of the cursor and push the run it names deeper into the read.
+    // The read then holds less than a page after that run, which is not the end of the runs.
+    it("keeps walking when runs started between pages push the page past the read", async () => {
+      const stores = await createStores();
+      const r = router(stores);
+      const longAgo = Date.now() - 60 * 60_000;
+      await seedSession(stores, "s1", { createdAt: longAgo });
+      const open = await seedRuns(stores, "s1", "open", SESSION_RUNS_PAGE * 2 + 10, "in_progress", longAgo);
+      const first = await readChanges(r, "s1");
+      expect(first.answer.cursor).toBeDefined();
+      for (const count of [1, 3]) {
+        const started = await seedRuns(stores, "s1", `new${count}`, count, "in_progress", longAgo + 60_000 * count);
+        open.push(...started);
+      }
+      const walked = await walkAll(r, "s1", first.answer);
+      // Every run that was open before the walk began is in it; ones started during it may be too.
+      const before = open.filter((id) => id.startsWith("open_"));
+      expect(before.filter((id) => !walked.ids.includes(id))).toEqual([]);
+    }, 60_000);
+
+    // A session id may hold a dot (a caller names its own) and the cursor's fields are dot-framed.
+    it("walks to the end through runs whose ids hold a dot", async () => {
+      const stores = await createStores();
+      const r = router(stores);
+      const longAgo = Date.now() - 60 * 60_000;
+      await seedSession(stores, "s1", { createdAt: longAgo });
+      const open = await seedRuns(stores, "s1", "worker.run", SESSION_RUNS_PAGE + 10, "in_progress", longAgo);
+      const first = await readChanges(r, "s1");
+      const next = await readChanges(r, "s1", { cursor: first.answer.cursor! });
+      expect(next.answer.restarted).toBeUndefined();
+      const walked = await walkAll(r, "s1", first.answer);
+      expect(walked.ids).toEqual(open.sort());
+    }, 60_000);
+
+    // A handed id that holds a comma is one id: read as two, neither is a run, and a still-open run goes missing.
+    it("checks a handed run whose id holds a comma by key", async () => {
+      const stores = await createStores();
+      const r = router(stores);
+      const longAgo = Date.now() - 60 * 60_000;
+      await seedSession(stores, "s1", { createdAt: longAgo });
+      const [id] = await seedRuns(stores, "s1", "a,b", 1, "in_progress", longAgo);
+      const { answer } = await readChanges(r, "s1", { since: Date.now(), openRuns: [id!] });
+      expect(answer.runs.map((run) => run.id)).toEqual([id]);
+    });
 
     it("starts the walk again when the run a page starts on is gone", async () => {
       const stores = await createStores();

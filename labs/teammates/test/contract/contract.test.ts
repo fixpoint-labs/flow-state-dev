@@ -594,10 +594,11 @@ describe.each([
         const board = tasks(client, id);
         await lab.interrupt(id);
         await view.until((v) => !v.running && v.lines.some((e) => e.kind === "stopped"));
-        const counted = await view.until((v) => v.backgroundRunning !== null && v.backgroundRunning > 0, 30_000);
         // Stop stops the turn only: both tasks it filed still run, until their own end.
-        expect(counted.backgroundRunning).toBe(2);
         const rows = await board.until((r) => r.filter((t) => t.status === "in_progress").length === 2);
+        // Counted once both runs have started. Each task's run starts on its own, a moment apart, and this host has
+        // no push: the view reads on its timer, so a read can land between the two and count one for a few seconds.
+        await view.until((v) => v.backgroundRunning === 2, 30_000);
         const actions = await boardOf(client, id);
         for (const row of rows) await actions.cancel(row.id);
         await view.until((v) => v.backgroundRunning === 0, 30_000);

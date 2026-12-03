@@ -1932,6 +1932,11 @@ export function useSession(
         setLiveLapsed(false);
         void refreshChildSessionsRef.current();
       },
+      // A read landed again: the rows are current, though the follow names
+      // the runs only when they change (a quiet session's stay the same).
+      onConnection: (state) => {
+        if (state === "live" || state === "reconnecting") setLiveLapsed(false);
+      },
       // A read failed, or the follow was refused for good. Nothing may say
       // when the runs finish, so none of the rows may read as working.
       onLapsed: () => setLiveLapsed(true)

@@ -167,7 +167,7 @@ type ReadScope = {
  * session snapshot's; without it, the last minute), `session_created_at`
  * (an earlier answer's `sessionCreatedAt`: a 404 once the id holds any other
  * session), `item_types` (the snapshot's own type filter), `open_runs` (the
- * comma-separated ids of the runs the last whole answer named) and `cursor`.
+ * ids of the runs the last whole answer named, as a JSON array) and `cursor`.
  */
 export async function handleSessionChanges(
   request: Request,
@@ -240,7 +240,16 @@ function parsePositive(raw: string | null): number | undefined {
  */
 function readOpenRuns(raw: string | null): string[] | undefined {
   if (raw === null) return undefined;
-  const ids = [...new Set(raw.split(",").map((id) => id.trim()).filter((id) => id !== "" && id.length <= MAX_RUN_ID_LENGTH))];
+  // A JSON array of ids: an id may hold any character, a comma included, so no delimiter can frame them.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  // Anything else is no ids at all: the read walks, which never answers a partial set as whole.
+  if (!Array.isArray(parsed) || !parsed.every((id): id is string => typeof id === "string")) return undefined;
+  const ids = [...new Set(parsed.filter((id) => id !== "" && id.length <= MAX_RUN_ID_LENGTH))];
   return ids.length > SESSION_RUNS_PAGE ? undefined : ids;
 }
 
@@ -369,7 +378,9 @@ type WalkPosition = {
 
 /** The cursor's text: a position and the session it walks. Not a grant: every page is read under the checked session. */
 function writeCursor(position: WalkPosition, session: SessionRecord): string {
-  return [position.offset, position.walkStartedAt, session.createdAt, encodeURIComponent(position.lastId ?? "")].join(".");
+  // `.` frames the fields, and an id may hold one, which `encodeURIComponent` leaves as it is.
+  const lastId = encodeURIComponent(position.lastId ?? "").replace(/\./g, "%2E");
+  return [position.offset, position.walkStartedAt, session.createdAt, lastId].join(".");
 }
 
 /**
@@ -406,11 +417,12 @@ async function walkRuns(scope: ReadScope, cursor: WalkPosition | null, now: numb
   const from: WalkPosition = cursor ?? { offset: 0, walkStartedAt: now };
   const restarted: Pick<RunsAnswer, "restarted"> = cursor === null ? { restarted: true } : {};
   const overlap = from.lastId === undefined ? 0 : 1;
+  const limit = SESSION_RUNS_PAGE + overlap + 1;
   const children = await stores.session.list({
     parentage: { parentOf: sessionId },
     orderBy: "createdAt",
     offset: from.offset - overlap,
-    limit: SESSION_RUNS_PAGE + overlap + 1,
+    limit,
     ...identity
   });
   let start = 0;
@@ -426,8 +438,11 @@ async function walkRuns(scope: ReadScope, cursor: WalkPosition | null, now: numb
   const ids = page.map((child) => toBareSessionId(child.id, tenantId));
   const active = await resolveActiveDispatchRuns(stores.request, ids, identity);
   const runs = page.flatMap((child, index) => (active.has(ids[index]!) ? [toSessionRun(child, ids[index]!, sessionId)] : []));
-  const last = ids[ids.length - 1];
-  if (children.length === start + page.length || last === undefined) return { runs: newestFirst(runs), ...restarted };
+  // The end is only where the read itself came back short. Runs started since the last page push the run it
+  // ended on deeper into the read, leaving less than a page after it: more can follow, past the read.
+  if (children.length < limit && children.length === start + page.length) return { runs: newestFirst(runs), ...restarted };
+  const last = ids[ids.length - 1] ?? from.lastId;
+  if (last === undefined) return { runs: newestFirst(runs), ...restarted };
   const next: WalkPosition = { offset: from.offset - overlap + start + page.length, lastId: last, walkStartedAt: from.walkStartedAt };
   return { runs: newestFirst(runs), cursor: writeCursor(next, session), ...restarted };
 }

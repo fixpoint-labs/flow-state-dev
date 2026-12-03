@@ -69,7 +69,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
     { module: "packages/client/src/subscribe/push-hub.ts", from: String.raw`    touched\(added\);`, to: "    void added;" }
   ],
   "no-push-as-lost": [{ module: "packages/client/src/subscribe/push-hub.ts", from: String.raw`if \(mode === "none"\) return "unavailable";`, to: 'if (mode === "none") return "lost";' }],
-  "unpaged-open": [{ module: CHANGES, from: String.raw`limit: SESSION_RUNS_PAGE \+ overlap \+ 1,`, to: "limit: 100_000," }],
+  "unpaged-open": [{ module: CHANGES, from: String.raw`const limit = SESSION_RUNS_PAGE \+ overlap \+ 1;`, to: "const limit = 100_000;" }],
   "truncate-on-expiry": [
     {
       module: CHANGES,
@@ -641,7 +641,7 @@ await runGoal(async (failures, tell) => {
         const open = await read("");
         const childIds = (await on.stores.session.list({ parentage: { parentOf: id } })).map((child) => child.id);
         const handed = Array.from({ length: PAGE * 5 }, (_, n) => childIds[n % childIds.length]!).map((child, n) => (n < childIds.length ? child : `${child}-x${n}`));
-        const fivePages = await read(`?since=${open.body.at}&open_runs=${encodeURIComponent(handed.join(","))}`);
+        const fivePages = await read(`?since=${open.body.at}&open_runs=${encodeURIComponent(JSON.stringify(handed))}`);
         const cursor = open.body.cursor;
         const replayed = cursor === undefined ? undefined : [await read(`?cursor=${encodeURIComponent(cursor)}`), await read(`?cursor=${encodeURIComponent(cursor)}`)];
         const counted = [

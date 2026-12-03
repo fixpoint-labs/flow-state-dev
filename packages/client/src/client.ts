@@ -756,7 +756,8 @@ export function createClient(options: CreateClientOptions): Client {
           since: changesOptions.since,
           session_created_at: changesOptions.sessionCreatedAt,
           item_types: joined(changesOptions.itemTypes),
-          open_runs: changesOptions.openRuns !== undefined ? changesOptions.openRuns.join(",") : undefined,
+          // A JSON array: an id may hold a comma.
+          open_runs: changesOptions.openRuns !== undefined ? JSON.stringify(changesOptions.openRuns) : undefined,
           cursor: changesOptions.cursor
         }
       ),

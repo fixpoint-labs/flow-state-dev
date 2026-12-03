@@ -653,7 +653,7 @@ describe("a run waiting to start", () => {
         "the run was accepted"
       );
 
-      const next = await readChanges(router, `&since=${opening.at}&open_runs=`);
+      const next = await readChanges(router, `&since=${opening.at}&open_runs=${encodeURIComponent("[]")}`);
       expect(next.runs.map((run) => run.id)).toEqual([child]);
     } finally {
       release();
@@ -1069,7 +1069,7 @@ describe("a run an earlier answer named", () => {
       );
     }
 
-    const next = await readChanges(router, `&since=${opening.at}&open_runs=child1`);
+    const next = await readChanges(router, `&since=${opening.at}&open_runs=${encodeURIComponent(JSON.stringify(["child1"]))}`);
     expect(next.runs).toEqual([]);
     expect((await stores.request.get("req_child1"))?.status).toBe("in_progress");
   });
