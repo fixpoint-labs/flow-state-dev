@@ -4,7 +4,7 @@
  * for the open popup's one task, with its answer), a task's run session
  * (`useSessionFeed`), its run request's own stream for the call in flight
  * (`useRequestStream`), harness-manager's recorded work view for the plan, and
- * its direct reads for a run's files and pull requests. The board's actions and
+ * its direct read for a run's files. The board's actions and
  * your answers go through orchestration's Inbox client (`useTaskActions`).
  */
 import { useEffect, useMemo, useState } from "react";
@@ -14,7 +14,6 @@ import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import {
   codingBoardViewRef,
   readRecordedWork,
-  readSessionPullRequests,
   CODER_FLOW,
   type CodingBoardTask,
   type RecordedWork,
@@ -105,28 +104,6 @@ export function useRecordedFiles(task: CodingBoardTask): RecordedWork["files"] |
     };
   }, [client, run, sessionId, requestId, task.status]);
   return read !== undefined && read.run === run ? read.files : undefined;
-}
-
-/**
- * The links of the pull requests a task's run session recorded, by number:
- * what a task waiting on one links to. Read again when the numbers change;
- * empty when the session keeps none or can't be read.
- */
-export function usePullRequestLinks(runSessionId: string | undefined, numbers: string): ReadonlyMap<number, string> {
-  const { client } = useAppClient();
-  const [links, setLinks] = useState<ReadonlyMap<number, string>>(new Map());
-  useEffect(() => {
-    if (runSessionId === undefined) return;
-    let current = true;
-    readSessionPullRequests(client, runSessionId).then(
-      (opened) => current && setLinks(new Map(opened.map((pullRequest) => [pullRequest.number, pullRequest.url]))),
-      (error) => console.warn(`teammates: the pull requests of run session ${runSessionId} couldn't be read`, error),
-    );
-    return () => {
-      current = false;
-    };
-  }, [client, runSessionId, numbers]);
-  return links;
 }
 
 /**

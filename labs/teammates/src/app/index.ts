@@ -23,4 +23,4 @@
  */
 export { AppProvider, useAppClient } from "./provider";
 export { ConversationFollower, useConversation, useConversationCalls } from "./conversations";
-export { usePullRequestLinks, useRecordedFiles, useTaskActions, useTaskDetail, useTaskWork, useTasks } from "./tasks";
+export { useRecordedFiles, useTaskActions, useTaskDetail, useTaskWork, useTasks } from "./tasks";

@@ -5,8 +5,12 @@
  * state the user sees it in (orchestration's `taskView`, read with its asks),
  * what holds it for the user and where each answer goes, the harness it runs through, the model
  * its first claim refused (when it ran its harness's default instead), how its
- * review ended, where its work landed, why it failed, and the numbers of the
- * pull requests it waits on.
+ * review ended, where its work landed, why it failed, the numbers of the
+ * pull requests it waits on, and the pull requests its run session's record
+ * holds, each with its link and its state as last seen. The records are read
+ * across the user's sessions too, one run session a query, and heard on the
+ * owner's change topic for them: a merge a run's follow writes later reaches
+ * the screen with the board, so no screen reads or polls a run session's record.
  *
  * It runs at user scope, so it reaches a conversation on any flow, an app's
  * own agent flow included: the conversation's board is read across the user's
@@ -27,7 +31,9 @@
  * `runReport`), so a card draws it without parsing.
  */
 import { defineView, handler } from "@flow-state-dev/core";
+import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
+import type { AcrossSessionsCollection } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold, type TaskViewStatus } from "@flow-state-dev/orchestration/inbox";
 import { listedTaskSchema, readable, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
@@ -45,7 +51,7 @@ import type { ResolvedModes } from "./coder-modes";
 import { RUNS, runRecordCollection } from "../run-record";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
-import { pullRequestWait } from "../pull-request-wait";
+import { pullRequestWait, SESSION_PULL_REQUESTS_PAGE, sessionPullRequestOf, type SessionPullRequest } from "../pull-request-wait";
 import { runReport, type RunReport } from "../run-report";
 
 /** The conversation board's ledger id and its `updateTask` action, where a task's own questions are answered. */
@@ -80,6 +86,14 @@ const codingTaskSchema = listedTaskSchema.extend({
   error: z.string().nullable(),
   /** The numbers of the pull requests it waits on to merge or close; their links are the recorded work view's. */
   pullRequests: z.array(z.number().nullable()),
+  /**
+   * The pull requests its run session's record holds (`observed-pull-requests`),
+   * every request's, each with its link, title and state as last seen: what
+   * `readSessionPullRequests` reads of that session, at most 200. Empty with
+   * no run, or a run session that records none. Optional so a client reading
+   * a server from before it guards with `?? []`.
+   */
+  recordedPullRequests: z.array(z.custom<SessionPullRequest>((value) => typeof value === "object" && value !== null)).optional(),
   /** The flow its run's session runs on, where that run's own stream is read; `null` with no run, or once its session is gone. */
   runFlow: z.string().nullable(),
   /**
@@ -128,7 +142,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       name: "harness-manager-coding-board",
       inputSchema: codingBoardInputSchema,
       outputSchema: codingBoardSchema,
-      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection },
+      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection, [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
       execute: async (input, ctx) => {
         const sessions = requireRequestHost(ctx).sessions;
         if (sessions === undefined) throw new Error("This host can't read your sessions, so the coding board can't answer here.");
@@ -143,9 +157,13 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         const full = new Map(filed.map((task: Task) => [task.id, task]));
         // Where an answer goes: the conversation's flow, and each run session's, read by identity alone.
         const flows = new Map<string, string | null>([[input.sessionId, conversation.flowId ?? conversation.flowKind]]);
-        const runSessions = [...new Set([...full.values()].flatMap((task) => (task.run?.sessionId === undefined ? [] : [task.run.sessionId])))].filter((id) => !flows.has(id));
+        const recordSessions = [...new Set([...full.values()].flatMap((task) => (task.run?.sessionId === undefined ? [] : [task.run.sessionId])))];
+        const runSessions = recordSessions.filter((id) => !flows.has(id));
         const reads = await Promise.all(runSessions.map((id) => sessions.read(id)));
         runSessions.forEach((id, at) => flows.set(id, reads[at] === undefined ? null : (reads[at]!.flowId ?? reads[at]!.flowKind)));
+        // Each run session's pull-request record, read once however many tasks ran in it.
+        const records = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[OBSERVED_PULL_REQUESTS];
+        const recorded = new Map(await Promise.all(recordSessions.map(async (id) => [id, records === undefined ? [] : await recordedIn(records, id)] as const)));
         const asks = new Map(
           inboxItems({
             rows: [...full.values()].map((task) => ({
@@ -209,6 +227,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             landed: landedOf(output.landed) ?? null,
             error: (entry.status === "errored" || entry.status === "cancelled") && typeof task?.error === "string" ? task.error : null,
             pullRequests: wait === null ? [] : wait.pullRequests.map((pullRequest) => pullRequest.number),
+            recordedPullRequests: (task?.run?.sessionId === undefined ? undefined : recorded.get(task.run.sessionId)) ?? [],
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
             detail,
             report: entry.id === input.taskId ? runReport(detail?.answer) : null,
@@ -218,6 +237,25 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       },
     }),
   });
+}
+
+/**
+ * Session `session`'s pull-request record as a line draws each row, at most
+ * {@link SESSION_PULL_REQUESTS_PAGE}: narrowed to that session in the store's
+ * query. A session the caller can't reach answers none.
+ */
+async function recordedIn(records: AcrossSessionsCollection, session: string): Promise<SessionPullRequest[]> {
+  const found: SessionPullRequest[] = [];
+  let after: string | undefined;
+  do {
+    const page = await records.list({ where: { session }, ...(after !== undefined ? { after } : {}) });
+    for (const entry of page.entries) {
+      const row = sessionPullRequestOf(entry.value);
+      if (row !== undefined) found.push(row);
+    }
+    after = page.next;
+  } while (after !== undefined && found.length < SESSION_PULL_REQUESTS_PAGE);
+  return found.slice(0, SESSION_PULL_REQUESTS_PAGE);
 }
 
 /** The requests `task`'s runs were admitted under: its spend's, deduped, then its current run's when the spend has none of it yet. */
