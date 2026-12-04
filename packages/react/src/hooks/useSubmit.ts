@@ -4,6 +4,7 @@
  * client's); `useAction` is the hook for sending one flow action.
  */
 import { useRef, useState, type FormEvent } from "react";
+import { errorText } from "@flow-state-dev/contracts/helpers";
 
 /** What `useSubmit` returns. */
 export interface Submit<A extends unknown[]> {
@@ -34,7 +35,7 @@ export function useSubmit<A extends unknown[]>(action: (...args: A) => Promise<v
     try {
       await action(...args);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
     } finally {
       running.current = false;
       setBusy(false);

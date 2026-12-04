@@ -40,6 +40,7 @@ import { TurnNotDelivered } from "../lib/deliver";
 /** What a delivered line's turn stopped on: a user's ask Inbox lists, anything else, or nothing. */
 type TurnStop = "ask" | "wait" | null;
 import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader, type Attachments } from "@flow-state-dev/ui/components/attachments.tsx";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Where a composer's unsent line is kept (`useDraft`), and beside it an *unconfirmed* send's warning. */
 const DRAFT = "shift-manager:draft";
@@ -138,7 +139,7 @@ function useTurnSend(initial: TurnSendState = { kind: "idle" }) {
       if (mounted.current) setState({ kind: "delivered", stopped: sent?.stopped ?? null });
       return mounted.current;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorText(error);
       // Anything else is a fault in Shift Manager, not an answer about the line,
       // which may have gone: say so, and offer no resend.
       const failed = { kind: error instanceof TurnNotDelivered ? error.kind : "unconfirmed", reason } as const;

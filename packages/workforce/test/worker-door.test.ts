@@ -17,6 +17,7 @@ import { openInventory } from "../src/inventory/open-inventory";
 import type { WorkerManifest } from "../src/manifest";
 import { workerDoorOf } from "../src/worker-door";
 import { workerConfigSchema } from "../src/worker-config";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const message = z.object({ message: z.string() });
 const echo = handler({ name: "door-echo", inputSchema: message, outputSchema: message, execute: (i) => i });
@@ -81,7 +82,7 @@ function refusalOf(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   return "";
 }

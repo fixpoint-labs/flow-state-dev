@@ -22,6 +22,7 @@ import type {
   MCPManager,
   MCPServerConfig,
 } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type ServerEntry = {
   config: MCPServerConfig;
@@ -181,7 +182,7 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         try {
           await connect(entry);
         } catch (err) {
-          const message = withoutHeaderValues(err instanceof Error ? err.message : String(err), entry.config);
+          const message = withoutHeaderValues(errorText(err), entry.config);
           entry.status = "errored";
           entry.error = message;
           console.warn(`[mcp] Failed to connect to "${entry.config.name}": ${message}`);

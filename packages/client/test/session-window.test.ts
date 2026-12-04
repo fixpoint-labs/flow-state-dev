@@ -1,6 +1,5 @@
 /**
- * Tests for the session window: `readSessionTail`, `readSessionEarlier` and
- * `refreshSessionWindow`.
+ * Tests for the session window: `readSessionTail` and `readSessionEarlier`.
  *
  * A conversation that lives for days holds more items than any one read
  * should carry. Read oldest first and capped, its newest replies are the ones
@@ -14,7 +13,6 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import {
   readSessionEarlier,
   readSessionTail,
-  refreshSessionWindow,
   SESSION_WINDOW_PAGE,
   type GetSessionStateOptions,
   type SessionStateSnapshotResponse
@@ -194,47 +192,13 @@ describe("readSessionEarlier", () => {
   });
 });
 
-describe("refreshSessionWindow", () => {
-  it("shows a reply stored behind an item already on screen, which a read past the old end misses", async () => {
-    const live = session(range(0, 500));
-    const window = await readSessionTail(live.source, "s1");
-
-    // A reply stamped before the newest item but first stored after it: the
-    // session orders items by their stamp, so it lands one from the end.
-    const reply = message(9_000);
-    live.items.splice(499, 0, reply);
-    live.items.push(message(500));
-
-    const refreshed = await refreshSessionWindow(live.source, window);
-
-    expect(ids(refreshed.items)).toContain("item_9000");
-    expect(refreshed.items.at(-1)?.id).toBe("item_500");
-    expect(refreshed).toMatchObject({ start: 300, total: 502 });
-    // Why the window reads from its start: the delta past the old end holds
-    // only the shifted tail, never the reply.
-    const delta = await live.source.state("s1", { includeItems: true, offset: window.total, limit: 200 });
-    expect(ids(delta.items ?? [])).not.toContain("item_9000");
-  });
-
-  it("shows the finished text of a reply it first read while the reply was still streaming", async () => {
-    const live = session(range(0, 500));
-    // The newest item is a reply still being written: it is stored as it runs.
-    live.items[499] = { ...message(499), status: "in_progress", content: [{ type: "text", text: "half" }] } as unknown as OutputItem;
-    const window = await readSessionTail(live.source, "s1");
-    live.items[499] = { ...message(499), content: [{ type: "text", text: "the whole reply" }] } as unknown as OutputItem;
-    live.items.push(message(500));
-
-    const refreshed = await refreshSessionWindow(live.source, window);
-
-    expect(refreshed.items.find((item) => item.id === "item_499")).toMatchObject({ status: "completed", content: [{ text: "the whole reply" }] });
-  });
-
+describe("readSessionEarlier when the session changed under the window", () => {
   it("starts over when an item is stored behind its read between two pages, so nothing is doubled or skipped", async () => {
     const live = session(range(0, 250));
     const window = await readSessionTail(live.source, "s1", { limit: 50 });
     live.items.push(...range(250, 700));
     const state = live.source.state;
-    // After the refresh's first page, an item is stored before the window:
+    // After the read's first page, an item is stored before the window:
     // every later position shifts by one under the read.
     live.source.state = vi.fn(async (...args: Parameters<typeof state>) => {
       const answer = await state(...args);
@@ -242,11 +206,11 @@ describe("refreshSessionWindow", () => {
       return answer;
     });
 
-    const refreshed = await refreshSessionWindow(live.source, window);
+    const earlier = await readSessionEarlier(live.source, window);
 
     // The read noticed the shift and read again: the window is exactly the
-    // session from its start, as it now stands.
-    expect(ids(refreshed.items)).toEqual(ids(live.items.slice(200)));
+    // session from its new start, as it now stands.
+    expect(ids(earlier.items)).toEqual(ids(live.items.slice(earlier.start)));
     expect(live.source.state.mock.calls.length).toBeGreaterThan(2);
   });
 
@@ -257,33 +221,22 @@ describe("refreshSessionWindow", () => {
     // but fewer items than the window's start remain.
     live.items.splice(0, 449);
 
-    const refreshed = await refreshSessionWindow(live.source, window);
+    const earlier = await readSessionEarlier(live.source, window);
 
-    expect(ids(refreshed.items)).toEqual(ids(range(449, 500)));
-    expect(refreshed).toMatchObject({ start: 0, total: 51, hasEarlier: false });
-  });
-
-  it("starts at the end again when older turns dropped shift the window's items before its start", async () => {
-    const live = session(range(0, 500));
-    const window = await readSessionTail(live.source, "s1");
-    live.items.splice(0, 50);
-
-    const refreshed = await refreshSessionWindow(live.source, window);
-
-    // A read from the old start would skip item_300..item_349.
-    expect(ids(refreshed.items)).toEqual(ids(range(300, 500)));
+    expect(ids(earlier.items)).toEqual(ids(range(449, 500)));
+    expect(earlier).toMatchObject({ start: 0, total: 51, hasEarlier: false });
   });
 
   it("starts at the end again from an empty window that starts past the beginning, rather than keep its offset", async () => {
     const live = session(range(449, 500));
     // An empty window at 300 holds no position worth keeping: the session has
-    // 51 items, so a read from 300 is empty every time.
+    // 51 items, so a read from 100 is empty every time.
     const stale = { sessionId: "s1", items: [], start: 300, total: 300, hasEarlier: true } as const;
 
-    const refreshed = await refreshSessionWindow(live.source, stale);
+    const earlier = await readSessionEarlier(live.source, stale);
 
-    expect(ids(refreshed.items)).toEqual(ids(range(449, 500)));
-    expect(refreshed).toMatchObject({ start: 0, total: 51, hasEarlier: false });
+    expect(ids(earlier.items)).toEqual(ids(range(449, 500)));
+    expect(earlier).toMatchObject({ start: 0, total: 51, hasEarlier: false });
   });
 
   it("starts at the end again when the session under the id is another one", async () => {
@@ -294,9 +247,9 @@ describe("refreshSessionWindow", () => {
     live.items.splice(0, live.items.length, ...range(0, 3));
     live.source.state = vi.fn(async (...args: Parameters<typeof state>) => ({ ...(await state(...args)), sessionCreatedAt: 2 }));
 
-    const refreshed = await refreshSessionWindow(live.source, { ...window, sessionCreatedAt: 1 });
+    const earlier = await readSessionEarlier(live.source, { ...window, sessionCreatedAt: 1 });
 
-    expect(refreshed).toMatchObject({ start: 0, total: 3, hasEarlier: false, sessionCreatedAt: 2 });
-    expect(ids(refreshed.items)).toEqual(ids(range(0, 3)));
+    expect(earlier).toMatchObject({ start: 0, total: 3, hasEarlier: false, sessionCreatedAt: 2 });
+    expect(ids(earlier.items)).toEqual(ids(range(0, 3)));
   });
 });

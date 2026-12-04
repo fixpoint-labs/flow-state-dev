@@ -22,6 +22,7 @@ import { dispatchThroughSeam, requireRequestHost } from "@flow-state-dev/core/in
 import { runAction } from "../../src";
 import { createInMemoryStores } from "../../src/host";
 import type { StoreRegistry } from "../../src/stores/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Construction inputs that satisfy all three arms of the liveness gate. */
 const HEALTHY_LIVENESS = { staleThresholdMs: 60_000, staleSweepIntervalMs: 30_000 };
@@ -167,7 +168,7 @@ describe("request-host seam, end to end", () => {
         try {
           requireRequestHost(ctx);
         } catch (err) {
-          message = err instanceof Error ? err.message : String(err);
+          message = errorText(err);
           throw err;
         }
         return true;

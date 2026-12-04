@@ -21,6 +21,7 @@ import type { WorkerManifest } from "../src/manifest";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { workerConfigSchema } from "../src/worker-config";
 import { workerDoor } from "./worker-door";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -38,7 +39,7 @@ function refusalOf(manifests: WorkerManifest[], flows: HireOptions["workerFlows"
   try {
     mintWorkers(manifests, { workerFlows: flows });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }

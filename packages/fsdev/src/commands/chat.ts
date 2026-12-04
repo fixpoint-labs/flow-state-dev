@@ -38,6 +38,7 @@ import {
   type AskPrincipal,
   type PrincipalFlags,
 } from "../principal";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Registers the `chat` subcommand on the given commander program. */
 export function registerChatCommand(program: Command): void {
@@ -165,7 +166,7 @@ export async function executeChatCommand(
     } catch (err) {
       await resolved.flowState.dispose().catch(() => {});
       throw new CliError(
-        `Failed to initialize fsdev config ${resolved.configPath}: ${err instanceof Error ? err.message : String(err)}`,
+        `Failed to initialize fsdev config ${resolved.configPath}: ${errorText(err)}`,
         EXIT_CONFIG_ERROR,
       );
     }
@@ -179,7 +180,7 @@ export async function executeChatCommand(
       try {
         await resolved.flowState.dispose();
       } catch (err) {
-        process.stderr.write(`Warning: failed to dispose fsdev config: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.stderr.write(`Warning: failed to dispose fsdev config: ${errorText(err)}\n`);
       }
     };
   } else {

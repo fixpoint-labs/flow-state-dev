@@ -17,7 +17,7 @@ import {
   type ClaimOrder,
   type TaskStatus,
 } from "../tasks";
-import { hasOpenHold, holdActorOf } from "../tasks/collection/holds";
+import { hasOpenHold } from "../tasks/collection/holds";
 
 /**
  * Accepted shapes for the Task Board's `claimOrder` config: either a
@@ -177,24 +177,11 @@ function countWaitable(
   return waiting;
 }
 
-// FIX-2131; FIX-2578.
-/**
- * Whether a running row waits on a user: it has an open hold
- * whose actor is the user (`holdActorOf`), a question it asked (a row
- * hold, its lease dropped) or the mirror of its run's stop for a user (a
- * suspension hold). An external wait alone is not a user's. Read off the
- * row's open holds (ER-8), never off a status: no row is parked. Nothing in a
- * drain moves such a row; the user's answer does.
- */
-export function waitsOnUser(row: Task): boolean {
-  return row.status === "in_progress" && holdActorOf(row) === "user";
-}
-
 // FIX-2578.
 /**
  * Whether a running row waits on anything a drain does not move: a person
- * ({@link waitsOnUser}), or an event outside the board, an external wait
- * (`actor: "system"`). Its lease is dropped and the release owes
+ * (an open hold whose actor is the user), or an event outside the board, an
+ * external wait (`actor: "system"`). Its lease is dropped and the release owes
  * it a turn, so it is not abandoned, and no active worker holds it.
  */
 export function waitsOnHold(row: Task): boolean {

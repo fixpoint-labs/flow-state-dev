@@ -48,6 +48,7 @@ import { requestEndRegistryOf } from "./request-end-hooks";
 import { drainRequestSideChainPool } from "./runAction";
 import type { SessionAdmission, SuspensionAdmission } from "../context/request-sessions";
 import type { FlowRegistry } from "../registry/flow-registry";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What {@link runView} needs: the flow, the view, the caller, and the session for a session view. */
 export type RunViewOptions = {
@@ -377,7 +378,7 @@ async function runReadOnly(run: ReadOnlyRun): Promise<ViewAnswer> {
     await requestEndRegistryOf(ctx)?.run(
       error === undefined
         ? { status: "completed" }
-        : { status: "failed", error: { message: error instanceof Error ? error.message : String(error) } },
+        : { status: "failed", error: { message: errorText(error) } },
       { requestId, logger }
     );
   }

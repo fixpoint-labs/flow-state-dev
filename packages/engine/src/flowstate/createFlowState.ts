@@ -87,6 +87,7 @@ import type {
   JobQueueMode,
   ScheduleTicker
 } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * How many times `dispose()` re-checks for detached work before giving up.
@@ -1501,7 +1502,7 @@ class InternalFlowState<TSettings extends object>
         .then(() => onStarted(host))
         .catch((err: unknown) => {
           this.#logVia("warn", `[flowstate] kit "${kitName}" failed its start-up work; the next start runs it again`, {
-            error: err instanceof Error ? err.message : String(err)
+            error: errorText(err)
           });
         })
     )).then(() => undefined);

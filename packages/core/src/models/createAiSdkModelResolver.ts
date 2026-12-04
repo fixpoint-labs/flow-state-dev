@@ -18,6 +18,7 @@ import { applyCaching } from "./caching";
 import { asRecord } from "./as-record";
 import { redactSecrets } from "../errors/serialize-error";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 export type ResolveAiSdkLanguageModel = (modelId: string) => unknown;
 
@@ -895,7 +896,7 @@ function createGeneratorModelFromAiSdk(
         const cause = rec?.cause;
         const usage = rec?.usage;
         const name = err instanceof Error ? err.name : "UnknownError";
-        const message = err instanceof Error ? err.message : String(err);
+        const message = errorText(err);
 
         // Recoverable case (FIX-841): the model produced text, it just didn't
         // match the structured-output schema. Hand the raw text back as the
@@ -928,7 +929,7 @@ function createGeneratorModelFromAiSdk(
 
         const details: string[] = [`[ai-sdk-generate] ${name}: ${message}`];
         if (text) details.push(`  model text: ${text.slice(0, 500)}`);
-        if (cause) details.push(`  cause: ${cause instanceof Error ? cause.message : String(cause)}`);
+        if (cause) details.push(`  cause: ${errorText(cause)}`);
         if (usage) details.push(`  usage: ${JSON.stringify(usage)}`);
         console.warn(details.join("\n"));
 
@@ -951,10 +952,10 @@ function createGeneratorModelFromAiSdk(
         const text = typeof rec?.text === "string" ? rec.text : undefined;
         const cause = rec?.cause;
         const errName = error instanceof Error ? error.name : "UnknownError";
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
         const details: string[] = [`[ai-sdk-stream] ${errName}: ${message}`];
         if (text) details.push(`  model text: ${text.slice(0, 500)}`);
-        if (cause) details.push(`  cause: ${cause instanceof Error ? cause.message : String(cause)}`);
+        if (cause) details.push(`  cause: ${errorText(cause)}`);
         console.warn(details.join("\n"));
       };
 

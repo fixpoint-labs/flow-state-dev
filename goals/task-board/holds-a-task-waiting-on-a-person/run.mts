@@ -77,6 +77,7 @@ import {
   workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER = "u_holds_waiting";
 const ORG = "org_holds_waiting";
@@ -936,7 +937,7 @@ if (ROLE === "crash-host") {
       try {
         const fRun: Run = { h: await fHost.connect(), conversation: "", failures, notes, tell };
         fRun.conversation = await fRun.h.http.open("desk", { workerId: "lead" });
-        await legF(fRun).catch((error: unknown) => failures.push(`f:threw — ${error instanceof Error ? error.message : String(error)}`));
+        await legF(fRun).catch((error: unknown) => failures.push(`f:threw — ${errorText(error)}`));
       } finally {
         await fHost.state.dispose();
       }

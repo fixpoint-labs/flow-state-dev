@@ -11,6 +11,7 @@ import tseslint from "typescript-eslint";
 import oneCoalescer, { LIVE_READ_SOURCE } from "./scripts/eslint-rules/one-coalescer.mjs";
 import trackerIds, { COPIED_WHOLE, SHIPPED_SOURCE } from "./scripts/eslint-rules/no-tracker-ids.mjs";
 import textSize, { TYPE_SCALE_SOURCE } from "./scripts/eslint-rules/no-hardcoded-text-size.mjs";
+import oneErrorText, { ERROR_TEXT_SOURCE } from "./scripts/eslint-rules/one-error-text.mjs";
 
 /** Selectors that keep a block's ctx passed as it is; shared by every block that sets `no-restricted-syntax`, since a later one replaces it. */
 const CTX_AS_IS = [
@@ -66,7 +67,7 @@ export default defineConfig(
     plugins: {
       "@typescript-eslint": tseslint.plugin,
       "react-hooks": reactHooks,
-      fsd: { rules: { ...trackerIds.rules, ...oneCoalescer.rules, ...textSize.rules } },
+      fsd: { rules: { ...trackerIds.rules, ...oneCoalescer.rules, ...textSize.rules, ...oneErrorText.rules } },
     },
     linterOptions: { reportUnusedDisableDirectives: "off" },
     rules: {
@@ -141,5 +142,10 @@ export default defineConfig(
     // class, never a hard-coded size (`labs/design-system/type.css`).
     ...TYPE_SCALE_SOURCE,
     rules: { "fsd/no-hardcoded-text-size": "error" },
+  },
+  {
+    // A thrown value's text is `errorText(e)`, never the ternary written out.
+    ...ERROR_TEXT_SOURCE,
+    rules: { "fsd/one-error-text": "error" },
   },
 );

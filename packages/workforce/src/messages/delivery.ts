@@ -29,7 +29,7 @@
  *   reads (D1), and no turn is woken. A refusal on the send's own dispatch is
  *   told by the tool's answer instead.
  */
-import { withOutcome } from "@flow-state-dev/core/helpers";
+import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
 import { type CapabilityRef } from "@flow-state-dev/core";
 import { getBaseCapability } from "@flow-state-dev/core/capability";
 import { type BlockContext, type DispatchOutcome, type DispatchRefusal, type ResourceRef } from "@flow-state-dev/core/types";
@@ -378,7 +378,7 @@ export async function payMessageDebts(ctx: BlockContext, recheck: RecheckRecipie
       try {
         outcome = await dispatchMessage(ctx, ref.state, MESSAGE_RESEND_FROM);
       } catch (error) {
-        await ref.patchState({ reason: error instanceof Error ? error.message : String(error) });
+        await ref.patchState({ reason: errorText(error) });
       }
       if (outcome !== undefined && !outcome.ok) {
         const reason = `${outcome.refused}: ${outcome.detail}`;

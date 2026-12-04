@@ -35,6 +35,7 @@ import { loadScriptedClients } from "../../../coordinators/files-tasks-down-the-
 import { items, requests, sessions, taskRows, toolOutput, type StoredTask } from "../../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { ALICE, ORG } from "../../../coordinators/task-session-stays-open/lab/people.mts";
 import { sleep } from "../../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const LEG_B = join(REPO_ROOT, "goals", "coordinators", "task-session-stays-open");
 const SCRATCH = goalTmpDir("survives-a-restart-and-runs-once");
@@ -127,7 +128,7 @@ async function connect(origin: string) {
     try {
       requestId = (await client.send(action, input, { sessionId })).id;
     } catch (error) {
-      return { status: "http", requestId: null, output: undefined, error: error instanceof Error ? error.message : String(error) };
+      return { status: "http", requestId: null, output: undefined, error: errorText(error) };
     }
     let status = "timed-out";
     for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(100)) {

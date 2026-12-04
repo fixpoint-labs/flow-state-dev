@@ -20,6 +20,7 @@ import {
 } from "@flow-state-dev/core/internal";
 import type { RuntimeLogger } from "./logging";
 import { logRuntimeEvent } from "./logging";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The engine's own key for the registry, so only the engine can run it. */
 const REQUEST_END_REGISTRY: unique symbol = Symbol("@flow-state-dev/engine/request-end-registry");
@@ -136,7 +137,7 @@ async function runHooks(
       logRuntimeEvent(logger, "warn", "[flow-state] a request-end hook failed", {
         requestId,
         status: ending.status,
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText(err)
       });
     }
   }

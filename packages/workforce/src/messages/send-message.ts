@@ -49,7 +49,7 @@
  * session and request state, never from the tool's input.
  */
 import type { BlockContext, DispatchOutcome, ResourceRef } from "@flow-state-dev/core/types";
-import { withOutcome } from "@flow-state-dev/core/helpers";
+import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
 import { filingProjectAddressOf, sessionIdOfFiling } from "../conversation-board/filing-session";
 import { deriveWorkerSessionId, criteriaState, type WorkerSessionCriteria } from "../workers/derive-session-id";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
@@ -574,7 +574,7 @@ async function dispatchOnce(
     outcome = await dispatchMessage(ctx, row, from, row.deadlineAt !== undefined);
   } catch (error) {
     // It may have started: the pass sends it again, and the take keeps it once.
-    await ref.patchState({ reason: error instanceof Error ? error.message : String(error) });
+    await ref.patchState({ reason: errorText(error) });
   }
   if (outcome !== undefined && !outcome.ok) {
     const reason = `${outcome.refused}: ${outcome.detail}`;

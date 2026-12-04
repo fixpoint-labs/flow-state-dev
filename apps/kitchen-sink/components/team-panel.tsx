@@ -16,6 +16,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useSubmit } from "@flow-state-dev/react";
 import type { RosterEntry, WorkforceClient } from "@flow-state-dev/workforce/browser";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 export interface TeamPanelProps {
   /** The user's workforce client. Pass a stable one: a new one starts a new watch of the roster. */
@@ -99,7 +100,7 @@ function useRoster(workforce: WorkforceClient): {
           setWorkers(entries);
           setError(null);
         },
-        { onError: (reason) => setError(reason instanceof Error ? reason.message : String(reason)) },
+        { onError: (reason) => setError(errorText(reason)) },
       ),
     [workforce],
   );

@@ -50,6 +50,7 @@ import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote }
 import type { KeptFetchPins } from "./repository";
 import { hostGit, hostGitText, remoteCallConfig } from "./host-git";
 import { firstLine } from "./worktree";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long one landing may take, by default: every command in it shares this one deadline. */
 const LAND_TIMEOUT_MS = 2 * 60_000;
@@ -351,8 +352,8 @@ export async function landRun(host: LandHost, target: LandTarget, request: LandR
  * someone else's, which a pull request landing checks before it pushes.
  */
 async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: string; moved: boolean; catchUp?: CatchUp }> {
-  const has = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
-  const head = await git(target.cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
+  const has = (ref: string) => isCommit(git, target.cwd, ref);
+  const head = await currentBranch(git, target.cwd);
   if (await has(`refs/heads/${target.branch}`)) {
     const catchUp = head === target.branch ? undefined : await catchUpTo(git, target, head);
     return { branch: target.branch, moved: false, ...(catchUp === undefined ? {} : { catchUp }) };
@@ -399,14 +400,14 @@ async function refuseCorruptObjects(
   base: Base,
   tip?: string,
 ): Promise<void> {
-  const has = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
+  const has = (ref: string) => isCommit(git, target.cwd, ref);
   const exclude: string[] = [];
   for (const ref of [target.baseCommit ?? undefined, base.local === undefined ? undefined : `refs/heads/${base.local}`]) {
     if (ref !== undefined && ref !== `refs/heads/${branch}` && (await has(ref))) exclude.push(ref);
   }
   const landing = tip ?? `refs/heads/${branch}`;
   const args = ["rev-list", "--objects", "--verify-objects", landing, ...(exclude.length > 0 ? ["--not", ...exclude] : []), "--"];
-  const said = await gitErr(target.cwd, args).catch((err: unknown) => (err instanceof Error ? err.message : String(err)) || "rev-list failed");
+  const said = await gitErr(target.cwd, args).catch((err: unknown) => errorText(err) || "rev-list failed");
   if (said !== "") {
     throw new WorkspaceRefusedError(
       "corrupt-object",
@@ -442,7 +443,7 @@ interface CatchUp {
  */
 export async function switchedBranch(target: Pick<LandTarget, "cwd" | "branch" | "baseRef">): Promise<string | null> {
   const git = hostGitText(() => RESTORE_TIMEOUT_MS);
-  const head = await git(target.cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
+  const head = await currentBranch(git, target.cwd);
   if (head === undefined || head === target.branch) return null;
   const caught = await catchUpTo(git, target, head).catch(() => undefined);
   return caught?.head ?? null;
@@ -457,7 +458,7 @@ export async function switchedBranch(target: Pick<LandTarget, "cwd" | "branch" |
  * stand for the other without dropping work.
  */
 async function catchUpTo(git: Git, target: Pick<LandTarget, "cwd" | "branch" | "baseRef">, head: string | undefined): Promise<CatchUp | undefined> {
-  const rev = (ref: string) => git(target.cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => undefined);
+  const rev = (ref: string) => commitAt(git, target.cwd, ref);
   const from = await rev(`refs/heads/${target.branch}`);
   const tip = await rev("HEAD");
   if (from === undefined || tip === undefined || from === tip) return undefined;
@@ -495,7 +496,7 @@ async function catchUpTo(git: Git, target: Pick<LandTarget, "cwd" | "branch" | "
  */
 async function notMadeHere(git: Git, target: Pick<LandTarget, "cwd" | "baseRef">, from: string, tip: string): Promise<string | undefined> {
   const base = target.baseRef == null || target.baseRef === "HEAD" ? undefined : target.baseRef;
-  const baseKnown = base !== undefined && (await git(target.cwd, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]).then(() => true, () => false));
+  const baseKnown = base !== undefined && (await isCommit(git, target.cwd, base));
   const listed = await git(target.cwd, ["rev-list", tip, "--not", from, ...(baseKnown ? [base!] : [])]);
   const log = await git(target.cwd, ["reflog", "show", "--format=%H %gs", "HEAD", "--"]).catch(() => "");
   const made = new Set(
@@ -631,6 +632,21 @@ async function refuseUnrenamed(git: Git, target: LandTarget, branch: string): Pr
 /** A git call: run in `cwd`, resolving with its trimmed output, rejecting on a non-zero exit. */
 export type Git = (cwd: string, args: string[], env?: Record<string, string>) => Promise<string>;
 
+/** The commit `ref` names at `cwd`, or `undefined` when it names none or the probe failed. */
+export const commitAt = (git: Git, cwd: string, ref: string): Promise<string | undefined> =>
+  git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => undefined);
+
+/**
+ * Whether `ref` names a commit at `cwd`. A probe that failed reads as no. Held-work
+ * verification uses `hasCommit` in `local-host.ts` instead, which raises such a failure.
+ */
+export const isCommit = (git: Git, cwd: string, ref: string): Promise<boolean> =>
+  git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
+
+/** The branch checked out at `cwd`, or `undefined` when HEAD is detached or the probe failed. */
+export const currentBranch = (git: Git, cwd: string): Promise<string | undefined> =>
+  git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => undefined);
+
 /** The remote a push goes to, as {@link pushRemote} reads it. */
 type PushRemote = { remoteName: string; url: string; base: string };
 
@@ -684,7 +700,7 @@ async function resolveBase(git: Git, repo: string, pins: KeptFetchPins | undefin
     }
   }
   if (baseRef.startsWith("refs/heads/")) return { local: baseRef.slice("refs/heads/".length), named: baseRef };
-  const exists = (ref: string) => git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
+  const exists = (ref: string) => isCommit(git, repo, ref);
   let tracking: string;
   if (baseRef.startsWith("refs/remotes/")) tracking = baseRef;
   else if (await exists(`refs/heads/${baseRef}`)) return { local: baseRef, named: baseRef };
@@ -1195,7 +1211,7 @@ async function openPullRequestsFrom(
  * repository doesn't have is commits the tip lacks, so it is `diverged`.
  */
 async function tipAgainst(git: Git, cwd: string, rev: string, head: string): Promise<PullRequestTip | undefined> {
-  const tip = await git(cwd, ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]).catch(() => undefined);
+  const tip = await commitAt(git, cwd, rev);
   if (tip === undefined) return undefined;
   if (tip === head) return "pushed";
   const known = await git(cwd, ["cat-file", "-e", `${head}^{commit}`]).then(() => true, () => false);

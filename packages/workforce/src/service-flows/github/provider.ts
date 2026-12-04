@@ -12,6 +12,7 @@ import type { SubscriptionProvider } from "../../subscriptions/subscribe";
 import { redact } from "../../error-reporter/redact";
 import { GITHUB_PROVIDER, githubLoginId } from "./normalize";
 import { pollGitHubThread } from "./poll";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What {@link githubSubscriptionProvider} is built with. */
 export interface GitHubSubscriptionProviderOptions {
@@ -55,7 +56,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
       });
     } catch (error) {
       // Fetch failures may carry request headers; neither poll diagnostics nor stored errors may keep the bearer.
-      const safe = new Error(redact(error instanceof Error ? error.message : String(error), [token]));
+      const safe = new Error(redact(errorText(error), [token]));
       safe.name = error instanceof Error ? error.name : "Error";
       throw safe;
     }

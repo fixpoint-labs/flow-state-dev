@@ -13,7 +13,8 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOST_GIT_PASS, HOST_REMOTE_PASS, WORKSPACE_BASE_PASS } from "../src/child-env";
-import { run, runCheckoutCommands, runToEnd } from "../src/index";
+import { run, runCheckoutCommands } from "../src/index";
+import { runToEnd } from "../src/exec";
 import { setUpCheckout } from "../src/setup";
 import { tempDir } from "./git-fixtures";
 

@@ -19,6 +19,7 @@ import { runForTest } from "@flow-state-dev/testing";
 import { buildLoadCatalogContext, createLoadSkillTool } from "../../src/skills/load-tool";
 import { skillsManifestSource } from "../../src/skills/manifest-source";
 import { createMockSkillsCollection } from "./mocks";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Collection = ReturnType<typeof createMockSkillsCollection>;
 
@@ -100,7 +101,7 @@ async function loadRefusal(ctx: never, name: string, allowed?: string[]): Promis
     await runForTest(tool as never, { name } as never, ctx);
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
 }
 

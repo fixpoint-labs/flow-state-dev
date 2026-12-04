@@ -17,12 +17,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { defineSessionBoard, workerConfigSchema, workerFlow, workerTaskEntry, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { filingSessionIdOf } from "@flow-state-dev/workforce/internal";
 import type { Harness, HarnessModelList } from "@flow-state-dev/core/harness";
+import { z } from "zod";
 import { scriptedHarness } from "../src/scripted-harness";
 import { harnesses } from "../src/kit";
 import { resolveCoderModes } from "../src/kit/coder-modes";
@@ -175,6 +178,8 @@ describe("a coding task filed from a session no user writes to", () => {
   const filing = (state: Record<string, unknown>, peers: Record<string, Peer>): BlockContext =>
     ({
       session: { state, identity: { id: "task-session" } },
+      // The board above holds no row this request works: no run above stamped one.
+      resources: { at: () => ({}) },
       requestHost: {
         sessions: {
           read: async (id: string) => (peers[id] === undefined ? undefined : { flowKind: "agent", state: peers[id]!.state, lineageId: peers[id]!.lineageId }),
@@ -197,6 +202,12 @@ describe("a coding task filed from a session no user writes to", () => {
     };
     const state = { workerId: "core.helper", taskId: "t2", filingSessionId: await link("researcher", "l2") };
     expect(await fill(filing(state, peers))).toEqual({ harness: "cursor", model: "grok-5" });
+  });
+
+  // D3 step 6 holds below a coding run too: its settings choose the coder, never whether a root exists.
+  it("below a coding run, refuses by name when the conversation it traces to is gone, whatever the run's settings", async () => {
+    const below = { workerId: "core.researcher", taskId: "t2", filingSessionId: await link("conversation", "l1"), codingRun: { harness: "cursor", plan: true } };
+    await expect(fill(filing(below, {}))).rejects.toMatchObject({ code: "no_root" });
   });
 
   it("with no pick on the root conversation, runs on the server default", async () => {
@@ -228,6 +239,24 @@ describe("the pick the coordinator's context names", () => {
     expect(await instructedPick(at(async () => undefined))).toBeUndefined();
     await expect(instructedPick(at(async () => Promise.reject(new Error("store unreachable"))))).rejects.toThrow("store unreachable");
   });
+
+  it("below a coding run, is the run's settings, as the filler writes them, and none when its conversation is gone", async () => {
+    const run = { harness: "cursor", plan: true };
+    const conversation = { flowKind: "agent", state: { workerId: "core.lead", codeWith: { harness: "codex" } }, lineageId: "l1" };
+    const link = await filingSessionIdOf({ identity: { id: "conversation" }, lineageId: "l1" });
+    const below = (found: boolean) =>
+      ({
+        session: { state: { workerId: "core.researcher", taskId: "t2", filingSessionId: link, codingRun: run }, identity: { id: "task-session" } },
+        requestHost: {
+          sessions: {
+            read: async () => (found ? conversation : undefined),
+            list: async () => ({ sessions: found ? [{ id: "conversation", createdAt: 0, updatedAt: 0, ...conversation }] : [], more: false }),
+          },
+        },
+      }) as unknown as BlockContext;
+    expect(await instructedPick(below(true))).toEqual(run);
+    expect(await instructedPick(below(false))).toBeUndefined();
+  });
 });
 
 describe("the harnesses flow's models view", () => {
@@ -241,5 +270,118 @@ describe("the harnesses flow's models view", () => {
     const unknown = await view("claude-code");
     expect(unknown.status).not.toBe(200);
     expect(JSON.stringify(unknown.body)).toContain(`harness \\"claude-code\\" isn't one this app has`);
+  });
+});
+
+// D3 step 2, end to end: a coding run's settings reach coding work filed below it through tasks
+// that code nothing (a delegate's, and a step in a session of its own), off each task's stamp,
+// over the conversation's pick, so delegating never widens a plan-only run.
+describe("a coding task filed below a coding run", () => {
+  /**
+   * The delegates' flow. A turn on "run" stands in for a coding run: it writes `codingRun` on its own
+   * session, as the coder flow's route does, and files "split" to `core.helper`. "split" files coding
+   * work and a step for itself in a session of its own, which files coding work too. Every coding task
+   * is filed held, so only what the filing stored is graded.
+   */
+  const takerFlow = (installation: WorkerInstallation) => {
+    const board = defineSessionBoard({ installation, flowKind: "taker" });
+    const taken = new Set<string>();
+    const doorInput = z.object({ message: z.string() });
+    const turn = handler({
+      name: "taker-turn",
+      inputSchema: doorInput,
+      resources: { ...installation.resources, ...board.resources },
+      execute: async (input, rawCtx) => {
+        const ctx = rawCtx as unknown as BlockContext;
+        await installation.resolveWorker(rawCtx, "taker");
+        // The task's goal leads its message; a notice of a piece's ending wakes the turn again: take each once.
+        const goal = ["run the fix", "split the fix", "step through the fix"].find((g) => input.message.includes(g));
+        if (goal === undefined || taken.has(goal)) return "idle";
+        taken.add(goal);
+        const ref = await board.board.resolver(ctx as never);
+        const code = (what: string) => ref!.createTask({ goal: what, assignee: "core.coder", held: true });
+        if (goal === "run the fix") {
+          await ctx.session.patchState({ codingRun: { harness: "cursor", plan: true } });
+          await ref!.createTask({ goal: "split the fix", assignee: "core.helper" });
+        } else if (goal === "split the fix") {
+          await code("code from the split");
+          // A step for itself is filed through the turn's own resolver, as the model's task tools file it.
+          const own = await board.board.turnResolver(ctx as never);
+          await own!.createTask({ goal: "step through the fix", assignee: "core.helper", session: "new" });
+        } else {
+          await code("code from the step");
+        }
+        return "done";
+      },
+    });
+    const planned = board.planned(turn);
+    return defineFlow({
+      kind: "taker",
+      configSchema: workerConfigSchema(),
+      session: installation.session(board.sessionStateShape),
+      resources: { ...installation.resources, ...board.resources },
+      actions: { respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message }, ...board.actions },
+      internal: { actions: board.entries(planned) },
+      task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } },
+    } as never);
+  };
+
+  it("runs on the run's settings, plan included, over the conversation's pick, from a delegate and from its step", { timeout: 30_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fsd-code-with-below-"));
+    dirs.push(dir);
+    const files: Record<string, string> = {
+      "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.runner\n"),
+      "teams/core/workers/runner/WORKER.md": worker("Runner", "flow: taker\ndelegates:\n  - core.helper\n"),
+      "teams/core/workers/helper/WORKER.md": worker("Helper", "flow: taker\ndelegates:\n  - core.coder\n"),
+      "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\n"),
+    };
+    for (const [file, body] of Object.entries(files)) {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), body);
+    }
+    const state = createFlowState({
+      kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce({ directory: dir })],
+      fill: {
+        [harnesses.slots.harnesses]: [harness("codex", { defaultModel: "gpt-6-luna", models: listing("gpt-6-luna", "gpt-6") }), harness("cursor", { models: listing("composer-2", "grok-5") })],
+        [workforce.slots.workerFlows]: { taker: workerFlow(takerFlow, { roles: ["contributor", "manager"] }) },
+      },
+      stores: { default: { primary: inMemoryStores() } },
+      // A step in a session of its own waits on a durable host.
+      durable: true,
+    } as never);
+    states.push(state);
+    await state.ready();
+    const router = await state.getRouter();
+    const stores = (await state.getRuntime()).stores;
+    const post = async (path: string[], body: unknown) => {
+      const res = await router.POST(
+        new Request(`http://localhost/api/flows/${path.join("/")}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        { params: { path } },
+      );
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const conversation = (await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } })).body.session.id as string;
+    const settled = async () => {
+      for (let n = 0; n < 1000; n++) {
+        const open = (await stores.request.list({})).some((request: { status: string }) => request.status === "in_progress");
+        if (!open) return;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+    // The conversation picks a coder that writes.
+    await post(["agent", conversation, "actions", "setSessionFields"], { userId: "alice", input: { fields: { codeWith: { harness: "codex" } } } });
+    await settled();
+    await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal: "run the fix", assignee: "core.runner" } });
+    await settled();
+    const sessions = (await stores.session.list({ parentage: "all" } as never)) as { id: string }[];
+    const coding: Record<string, unknown> = {};
+    for (const session of sessions) {
+      for (const entry of Object.values(await stores.resourceState.getByPrefix("session", session.id, "tasks/"))) {
+        const task = entry.state as { goal?: string; input?: Record<string, unknown> };
+        if (task.goal?.startsWith("code from")) coding[task.goal] = task.input;
+      }
+    }
+    const run = { harness: "cursor", plan: true };
+    expect(coding).toMatchObject({ "code from the split": run, "code from the step": run });
   });
 });

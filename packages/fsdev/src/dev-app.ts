@@ -19,6 +19,7 @@ import { pathToFileURL } from "node:url";
 import { CliError } from "./resolve-block";
 import { resolvePackageExport } from "./package-export";
 import { EXIT_CONFIG_ERROR } from "./exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How `--app`'s pages are served: its built pages, or its source through Vite. */
 export type AppPages =
@@ -127,7 +128,7 @@ async function importAppPackage(
     return (await import(pathToFileURL(entry).href)) as { getAssetPath?: unknown; getSourceRoot?: unknown };
   } catch (err) {
     throw new CliError(
-      `--app: package "${name}" failed to load: ${err instanceof Error ? err.message : String(err)}`,
+      `--app: package "${name}" failed to load: ${errorText(err)}`,
       EXIT_CONFIG_ERROR,
     );
   }
@@ -140,7 +141,7 @@ function callExport(name: string, fn: string, call: unknown, optional: boolean):
     dir = (call as () => unknown)();
   } catch (err) {
     throw new CliError(
-      `--app: ${fn}() of "${name}" failed: ${err instanceof Error ? err.message : String(err)}`,
+      `--app: ${fn}() of "${name}" failed: ${errorText(err)}`,
       EXIT_CONFIG_ERROR,
     );
   }

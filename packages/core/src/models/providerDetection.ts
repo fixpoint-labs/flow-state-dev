@@ -1,4 +1,5 @@
 import { providerNames, type GatewayConfig } from "./types";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 // ---------------------------------------------------------------------------
 // Standard env var mappings
@@ -254,7 +255,7 @@ export function describeModelRoute(
   try {
     parsed = parseModelString(modelString);
   } catch (error) {
-    return { available: false, reason: error instanceof Error ? error.message : String(error) };
+    return { available: false, reason: errorText(error) };
   }
   if (parsed.type === "intent") return { available: true, via: `intent ${parsed.intentName}` };
   if (parsed.type === "alias") {

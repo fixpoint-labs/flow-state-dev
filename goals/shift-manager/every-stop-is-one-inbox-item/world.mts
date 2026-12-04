@@ -21,6 +21,7 @@ import { connect as connectShiftManager } from "../../../packages/shift-manager/
 import { inboxViewRef } from "@flow-state-dev/workforce/browser";
 import { holdsOnYou, taskAsks } from "../../../packages/shift-manager/src/lib/inbox.ts";
 import { CAST, writeTree, type Words } from "./cast.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -161,7 +162,7 @@ export async function aliceIn(shipped: Shipped, origin: string): Promise<Alice> 
       await go();
       return "ok";
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return errorText(error);
     }
   };
   return {

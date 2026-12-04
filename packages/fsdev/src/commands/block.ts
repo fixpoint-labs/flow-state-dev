@@ -9,7 +9,8 @@ import { resolveBlock } from "../resolve-block";
 import { cliAction } from "../cli-options";
 import { parseInputArg } from "../parse-input";
 import { formatOutput } from "../format-output";
-import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS } from "../exit-codes";
+import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR } from "../exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Structured output shape for `fsdev block`. */
 export interface BlockExecResult {
@@ -110,7 +111,7 @@ export async function executeBlockCommand(
   } catch (err) {
     success = false;
     error = {
-      message: err instanceof Error ? err.message : String(err),
+      message: errorText(err),
       stack: err instanceof Error ? err.stack : undefined,
     };
   }

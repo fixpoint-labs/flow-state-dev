@@ -274,15 +274,36 @@ describe("the review's foot offers one action", () => {
     expect(note().value).toBe("");
     expect(has("Done")).toBe(true);
     const chips = within(screen.getByRole("group", { name: "Suggested changes" })).getAllByRole("button");
-    expect(chips.map((chip) => chip.textContent)).toEqual(["Fix the failing check: pnpm lint (2 errors)", "Do this check: visual check (neither app was opened in a browser)"]);
+    // The chip shows a short label; the whole request is what a click pastes.
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Fix pnpm lint", "Do visual check"]);
     fireEvent.click(chips[1]!);
     expect(note().value).toBe("Do this check: visual check (neither app was opened in a browser)");
     expect([has("Done"), has("Request changes")]).toEqual([false, true]);
     // A chip in the box is gone; the other adds its request under the first.
-    expect(has("Do this check: visual check (neither app was opened in a browser)")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Fix the failing check: pnpm lint (2 errors)" }));
+    expect(has("Do visual check")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Fix pnpm lint" }));
     expect(note().value).toBe("Do this check: visual check (neither app was opened in a browser)\nFix the failing check: pnpm lint (2 errors)");
     expect(screen.queryByRole("group", { name: "Suggested changes" })).toBeNull();
+  });
+
+  // A run's check title can carry Markdown, ids and asides; the chip shows none of it, the pasted request keeps all of it.
+  it("labels a chip in a few plain words, and pastes the whole request", () => {
+    const answer = "## What changed\nA.\n\n## Checks\n- failed: CI **Kitchen-sink E2E (Playwright)** (job 144730869382; outside types.ts scope) — timed out\n- not done: [Visual check](https://example.com) of the very long settings page in both of the themes — skipped";
+    render(<Footer detail={review({ lands: [], answer, report: runReport(answer) })} answer={vi.fn(async () => {})} />);
+    const chips = within(screen.getByRole("group", { name: "Suggested changes" })).getAllByRole("button");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Fix CI Kitchen-sink E2E", "Do Visual check of the very long…"]);
+    for (const chip of chips) expect(chip.textContent!.length).toBeLessThanOrEqual(40);
+    fireEvent.click(chips[0]!);
+    expect(note().value).toBe("Fix the failing check: CI **Kitchen-sink E2E (Playwright)** (job 144730869382; outside types.ts scope) (timed out)");
+  });
+
+  // Check names are often commands and paths: underscores in them stay (only `**` and `~~` count as marks), a nested aside leaves no stray bracket,
+  // and a title that is all aside still says what to fix rather than a bare verb.
+  it("keeps identifiers whole, cuts nested asides cleanly, and never leaves a bare verb", () => {
+    const answer = "## What changed\nA.\n\n## Checks\n- failed: vitest src/__tests__ — 1 failing\n- failed: E2E (outer (inner) tail) — red\n- failed: [(job 1447)](https://ci.example/1447) — red\n- not done: ~~old~~ check";
+    render(<Footer detail={review({ lands: [], answer, report: runReport(answer) })} answer={vi.fn(async () => {})} />);
+    const chips = within(screen.getByRole("group", { name: "Suggested changes" })).getAllByRole("button");
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Fix vitest src/__tests__", "Fix E2E", "Fix (job 1447)", "Do old check"]);
   });
 
   it("adds a request only when no line of the note is it: a longer request holding it doesn't count", () => {

@@ -751,10 +751,9 @@ export type SuspensionItem = OutputItemBase & {
   /**
    * Resolution actions this suspension permits (e.g. `["submit", "skip"]`).
    * Renderers read it to decide which controls to show — a Skip button appears
-   * iff `"skip"` is present. Absent on suspensions persisted before this field
-   * existed, which renderers treat as binary `["approve", "reject"]`.
+   * iff `"skip"` is present.
    */
-  allow?: ResumeAction[];
+  allow: ResumeAction[];
   // FIX-811.
   /**
    * `blockInstanceId` of the block that suspended. The item itself is

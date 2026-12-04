@@ -7,12 +7,8 @@
  * SSE heartbeats are emitted by `@flow-state-dev/engine` for every live and
  * GET-attach stream — this adapter no longer injects them itself.
  */
-import { createNetworkAuthGuard, declareEphemeralDisk } from "@flow-state-dev/engine/host";
-import type {
-  FlowApiRouter,
-  VercelHandlerInput,
-  VercelHandlerOptions
-} from "./types";
+import { createNetworkAuthGuard, declareEphemeralDisk, type FlowApiRouter } from "@flow-state-dev/engine/host";
+import type { VercelHandlerInput, VercelHandlerOptions } from "./types";
 
 /**
  * Additional SSE headers for Vercel's proxy infrastructure.
@@ -63,7 +59,6 @@ function createHandlerCore(
   app: VercelHandlerInput,
   options?: VercelHandlerOptions
 ) {
-  const onAbort = options?.onAbort;
   const guard = createNetworkAuthGuard(options?.allowUnauthenticated);
 
   let cachedRouter: FlowApiRouter | Promise<FlowApiRouter> | undefined;
@@ -86,7 +81,7 @@ function createHandlerCore(
     return new Response(response.body, { status: response.status, headers });
   }
 
-  return { getRouter, wrapResponse, onAbort, guard };
+  return { getRouter, wrapResponse, guard };
 }
 
 /**
@@ -117,13 +112,10 @@ export function createVercelHandler(
   PATCH: CatchAllHandler;
   DELETE: CatchAllHandler;
 } {
-  const { getRouter, wrapResponse, onAbort, guard } = createHandlerCore(app, options);
+  const { getRouter, wrapResponse, guard } = createHandlerCore(app, options);
 
   function makeHandler(method: keyof FlowApiRouter): CatchAllHandler {
     return async (req, ctx) => {
-      if (onAbort !== undefined) {
-        req.signal.addEventListener("abort", () => onAbort(req), { once: true });
-      }
       const [router, params] = await Promise.all([getRouter(), ctx.params]);
       const refused = await guard(router);
       if (refused !== undefined) return refused;

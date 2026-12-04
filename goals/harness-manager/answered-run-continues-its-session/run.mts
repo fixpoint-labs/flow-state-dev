@@ -65,6 +65,7 @@ import {
 } from "../host.mts";
 import { loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 interface Fixture {
   issue: string;
@@ -155,7 +156,7 @@ await runGoal(async (failures) => {
     sourceRepo = requireSourceRepo();
   } catch (err) {
     return {
-      failures: [err instanceof Error ? err.message : String(err)],
+      failures: [errorText(err)],
       evidence: "",
     };
   }

@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { ORG, PEOPLE } from "./lab/people.mts";
 import { requests, sessions } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The wait after things go quiet, before the run reports and the store is read again. */
 export const GRACE_MS = 5_000;
@@ -26,7 +27,7 @@ const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "inter
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 /** A word nobody wrote down before the run. */
 export const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${randomBytes(3).toString("hex")}`;
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => errorText(error);
 
 /** The shipped clients, as the checkout under test exports them. */
 export interface Shipped {

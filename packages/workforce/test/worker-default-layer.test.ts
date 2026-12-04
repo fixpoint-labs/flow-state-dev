@@ -31,6 +31,7 @@ import {
 } from "../src/worker-default-layer";
 import { workerDate as rootWorkerDate } from "../src/index";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -48,7 +49,7 @@ function refusalOf(manifests: WorkerManifest[]): string {
   try {
     mintWorkers(manifests, { workerFlows: {} });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }
@@ -356,7 +357,7 @@ describe("`defaults` in a worker's config", () => {
       try {
         hire([onCustom({})], { "request-triage": flow as never });
       } catch (error) {
-        message = error instanceof Error ? error.message : String(error);
+        message = errorText(error);
       }
       expect(message).toContain('worker flow "request-triage"');
       expect(message).toContain("doesn't accept `defaults`");

@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { requests } from "./store.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The Shift Coordinator's worker id. */
 export const SHIFT_COORDINATOR = "shift-coordinator";
@@ -42,7 +43,7 @@ export async function loadShipped(root: string): Promise<Shipped> {
 }
 
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => errorText(error);
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${randomBytes(3).toString("hex")}`;
 

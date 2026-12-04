@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import type { ModelChoices } from "@/lib/harness-models";
 import { KITCHEN_SINK_USER_ID } from "@/lib/kitchen-sink-principal";
 import { BASE_PATH } from "@/lib/base-path";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * The slice of the one client the frame reads and writes: the session listing,
@@ -119,7 +120,7 @@ export function HarnessFrame({ label, flowKind, note, models, stream, client: ho
       // The rail hears the new session on the user's topic.
       open(created.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
       setCreating(false);
     }

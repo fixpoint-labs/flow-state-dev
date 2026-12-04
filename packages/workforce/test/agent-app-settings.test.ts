@@ -10,6 +10,7 @@ import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { checkWorkerFlows, resolveWorkerFlows } from "../src/hire";
 import { standardWorkerResourceState } from "../src/workers/standard-workers";
 import type { WorkerManifest } from "../src/manifest";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const LOOKS = { icon: z.string().optional(), color: z.string().optional() };
 
@@ -19,7 +20,7 @@ const refusal = (run: () => unknown) => {
   try {
     run();
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   return "";
 };

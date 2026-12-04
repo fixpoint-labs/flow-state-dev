@@ -65,6 +65,27 @@ export class GeneratorToolUnavailableError extends FlowError {
   }
 }
 
+/**
+ * Fatal, non-retryable resume error: the generator's recorded step 0 carries
+ * no `prelude`, as a record written before step 0 persisted one does. Resume
+ * refuses it rather than re-resolving the prompt and context, which may have
+ * drifted while the request waited.
+ */
+export class GeneratorStepPreludeMissingError extends FlowError {
+  constructor(generatorLogicalId: string) {
+    super(
+      `Generator "${generatorLogicalId}" cannot resume: its recorded step 0 has no prelude. The record was written by an older version and is not resumed.`,
+      {
+        code: "generator_step_prelude_missing",
+        retryable: false,
+        scope: "block",
+        details: { generatorLogicalId },
+      }
+    );
+    this.name = "GeneratorStepPreludeMissingError";
+  }
+}
+
 /** How a suspending step's tool call is resolved on resume. */
 export type ResumeCallKind =
   /** A completed `tool_output` exists — inject its recorded result, do NOT re-run. */
@@ -117,8 +138,6 @@ export interface GeneratorResumeReconstruction {
    * by the loop after it re-runs/injects that step's tool calls.
    */
   messages: LLMMessage[];
-  /** True when the step-0 `prelude` was found and prepended to `messages`. */
-  preludeIncluded: boolean;
   /** Reconstructed `GeneratorStepResult`s for the steps preceding the
    *  suspending step (loop metadata for `prepareStep`/`stopWhen`). */
   priorSteps: GeneratorStepResult[];
@@ -255,15 +274,10 @@ export function reconstructGeneratorResume(params: {
   const { artifacts, toolOutputs } = collectGeneratorItems(items, generatorLogicalId);
   if (artifacts.length === 0) return undefined;
 
-  const messages: LLMMessage[] = [];
-  const priorSteps: GeneratorStepResult[] = [];
-  let preludeIncluded = false;
-
   const step0 = artifacts.find((a) => a.stepNumber === 0);
-  if (step0?.prelude !== undefined) {
-    messages.push(...(step0.prelude as LLMMessage[]));
-    preludeIncluded = true;
-  }
+  if (step0?.prelude === undefined) throw new GeneratorStepPreludeMissingError(generatorLogicalId);
+  const messages: LLMMessage[] = [...(step0.prelude as LLMMessage[])];
+  const priorSteps: GeneratorStepResult[] = [];
 
   const candidateLogicalId = (art: GeneratorStepItem, callId: string, toolName: string): string =>
     `${requestId}:${extendBlockPath(
@@ -367,7 +381,7 @@ export function reconstructGeneratorResume(params: {
     });
   }
 
-  return { messages, preludeIncluded, priorSteps, resumeStep };
+  return { messages, priorSteps, resumeStep };
 }
 
 /** One assistant message per step, from the artifact's full tool-call array. */

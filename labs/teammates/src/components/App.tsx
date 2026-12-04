@@ -20,6 +20,7 @@ import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * The screen: the teammates on the left, the chosen teammate's one
@@ -67,7 +68,7 @@ const KEYS = [
  * itself, apart from a dead socket, which has none.
  */
 function failureOf(error: unknown): ConnectionFailure {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorText(error);
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" ? { httpStatus: status, message } : { message };
 }

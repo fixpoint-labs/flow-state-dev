@@ -88,6 +88,17 @@ export const FILED_HOP = "filedAtHop";
  */
 export const FILED_PROJECT = "filedInProject";
 
+// FIX-2879 D3 step 2; BP-031.
+/**
+ * The metadata key on a task holding the app's `written: "server"` session
+ * fields as the filing saw them (`serverFieldOf`), by name: a turn working the
+ * task reads them off it, so each task keeps its filer's values, in an
+ * ongoing session that works tasks from several filers too. Server-written by
+ * the filing; a caller's filing or patch never reaches it. Absent when the
+ * filing had none.
+ */
+export const FILED_SERVER_FIELDS = "filedServerFields";
+
 // FIX-2831 D2; BP-031.
 /**
  * The metadata key on a task holding the GitHub pull-request and comment

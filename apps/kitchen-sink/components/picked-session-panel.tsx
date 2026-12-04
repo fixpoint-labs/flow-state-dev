@@ -41,6 +41,7 @@ import { MessageResponse } from "@/components/flow-state/message";
 import { SessionConversationLoading } from "@/components/session-conversation-loading";
 import { SESSION_DRAFT } from "@/lib/session-draft";
 import { COORDINATOR_ASK, delegateOfRun, isCoordinatorFlow, workerAskFor } from "@/lib/workforce-shell";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Session = ReturnType<typeof useSession>;
 
@@ -344,7 +345,7 @@ function Composer({
       clearDraft(SESSION_DRAFT, session.sessionId, text);
       setPending(response.request.id);
     } catch (cause) {
-      setFailure(cause instanceof Error ? cause.message : String(cause));
+      setFailure(errorText(cause));
     }
   };
 

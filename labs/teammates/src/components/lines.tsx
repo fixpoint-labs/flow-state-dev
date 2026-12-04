@@ -99,7 +99,7 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
         {files.length > 0 ? <MessageFiles files={files} readFile={readFile} /> : null}
         {/* A line of files alone has no words to box. */}
         {text !== "" || files.length === 0 ? (
-          <div className="max-w-[min(560px,85%)] rounded-[14px_14px_4px_14px] border border-(--mine-line) bg-(--mine) px-4 py-2.5 text-base leading-[1.6] whitespace-pre-wrap text-foreground" data-entry="user">
+          <div className="max-w-[min(560px,85%)] rounded-[14px_14px_4px_14px] border border-(--mine-line) bg-(--mine) px-4 py-2.5 text-base leading-[1.6] whitespace-pre-wrap text-(--on-mine)" data-entry="user">
             {text}
           </div>
         ) : null}
