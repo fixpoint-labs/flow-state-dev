@@ -74,9 +74,6 @@ export default await openTeammates({
   store,
   model: "test/scripted",
   userId: need("GOAL_USER"),
-  // Every call is this one user, as the lab took them before its operator credential: this goal checks what
-  // the screens show, not who may call, and drives the server from more than one process and page.
-  user: () => undefined,
   workdir: need("GOAL_WORKDIR"),
   runsRoot: join(dirname(store), "runs"),
   modelResolver: model,

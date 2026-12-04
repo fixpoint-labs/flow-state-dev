@@ -36,22 +36,13 @@ a security boundary — an app still on it is unauthenticated, and the
 guarantee above does not apply to it. Every host refuses to serve such an app
 on the network, whatever `NODE_ENV` is, including when it is unset. `serve()`
 throws before listening on a non-loopback host and runs the same check on each
-later request, so a flow registered after startup is refused too. The guard
-does not run on a loopback host, but loopback is not a trust boundary: any
-process on the machine (a coding agent the app runs, say) reaches a loopback
-port, so an app that acts for one person needs a resolver even there. Moving
-the guard's check to loopback is FIX-3043. For a single-operator app,
-`operatorCredential()` from `@flow-state-dev/node` is that resolver: a bearer
-minted per start and kept in memory, returned with a `devtool` block whose
-`bearerToken` is the credential object. `fsdev dev` then prints and opens a
-link carrying it after `#fsd-token=`, never writes it into a page, and
-refuses to serve unless every flow resolves callers through it, at start and
-on each later request. A caller without it gets 401, the debug routes
-included; the schedule tick passes with `CRON_SECRET`, as a scheduler, never
-as the operator. Any host whose resolver refuses unknown callers lets its tick
-in the same way: `createSchedulerPrincipalResolver` (`@flow-state-dev/engine/internal`) answers only on
-the scheduled source and returns `null` elsewhere, after `ensureCronSecret()`
-has made a `CRON_SECRET` for a process started without one. Lambda, Vercel (including bare and Next composition
+later request, so a flow registered after startup is refused too. Loopback
+hosts stay exempt. A host whose resolver refuses unknown callers still lets its
+schedule tick in: `createSchedulerPrincipalResolver`
+(`@flow-state-dev/engine/internal`) answers only on the scheduled source, with
+`CRON_SECRET` as the scheduler, and returns `null` elsewhere, after
+`ensureCronSecret()` has made a `CRON_SECRET` for a process started without
+one. Lambda, Vercel (including bare and Next composition
 handlers), and Next answer 500 with a generic body and log the flow kinds once
 per handler instance. Host options accept `allowUnauthenticated: true` as an
 explicit override; fsdev passes its `--allow-unauthenticated` flag through to

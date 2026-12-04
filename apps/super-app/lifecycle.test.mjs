@@ -198,31 +198,6 @@ describe("restarting one app", () => {
   });
 });
 
-// The credential reaches the launcher over the server's own channel, never its output or the environment.
-describe("an app served behind an operator credential", () => {
-  it("starts its server with an IPC channel, hands each start's credential on, and leaves other steps without one", async () => {
-    const procs = fakeProcesses();
-    const apps = labs();
-    apps[0].run.dev[2].credentialChannel = true;
-    const got = [];
-    const { lifecycle } = lifecycleOver(apps, procs, { onCredential: (id, credential) => got.push([id, credential]) });
-    void lifecycle.start("one");
-    void lifecycle.start("two");
-    await until(() => servers(procs, 4001).length === 1 && servers(procs, 4002).length === 1, 2000, "both servers");
-    const [one] = servers(procs, 4001);
-    assert.deepEqual(one.options.stdio, ["ignore", "pipe", "pipe", "ipc"]);
-    assert.equal(one.options.env.FSDEV_DEV_CREDENTIAL_CHANNEL, "ipc");
-    assert.deepEqual(servers(procs, 4002)[0].options.stdio, ["ignore", "pipe", "pipe"]);
-    assert.equal(servers(procs, 4002)[0].options.env.FSDEV_DEV_CREDENTIAL_CHANNEL, undefined);
-    one.emit("message", { fsdevOperatorCredential: "first" });
-    await until(() => lifecycle.state.get("one") === "running", 2000, "one running");
-    await lifecycle.restart("one");
-    await until(() => servers(procs, 4001).length === 2, 2000, "the restarted server");
-    servers(procs, 4001)[1].emit("message", { fsdevOperatorCredential: "second" });
-    assert.deepEqual(got, [["one", "first"], ["one", "second"]]);
-  });
-});
-
 describe("whether an app's server code changed", () => {
   const record = (inputs) => {
     mkdirSync(join(dir, "one", "server-inputs"), { recursive: true });

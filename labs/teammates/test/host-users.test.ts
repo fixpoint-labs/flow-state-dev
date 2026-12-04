@@ -12,9 +12,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
+import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { scriptedModels } from "../../test-support/contract";
-import { openTeammates, operatorFetch } from "../host.mts";
+import { openTeammates } from "../host.mts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -38,7 +39,7 @@ async function openHost(user?: (context: PrincipalResolutionContext) => string |
     ...(user === undefined ? {} : { user }),
   });
   cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
-  const inProcess = operatorFetch(flowState as never) as unknown as typeof fetch;
+  const inProcess = createInProcessFetch(flowState as never) as unknown as typeof fetch;
   return (userId: string) => {
     const client = createClient({
       userId,

@@ -18,10 +18,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Page } from "playwright";
 import { goalTmpDir, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { NO_MODEL, runTaskSignals, STALE_THRESHOLD_MS, STEP_MS } from "../../lib/task-signals.mts";
-import { sendCredential, startTeammates, type TeammatesLab } from "../lab.mts";
-
-/** The server running now: a restart replaces it, and its credential. */
-let served: TeammatesLab | undefined;
+import { startTeammates } from "../lab.mts";
 
 const USER = "u_goal";
 /** The teammate whose conversation files the tasks, its name in the list, and the coding worker they go to. */
@@ -46,14 +43,11 @@ await runTaskSignals({
   serve: async (data, port) => {
     mkdirSync(data, { recursive: true });
     const env = { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: String(STEP_MS), GOAL_STALE_THRESHOLD_MS: String(STALE_THRESHOLD_MS), ...NO_MODEL };
-    served = await (port === undefined ? startTeammates(data, USER, env, workdir) : startTeammates(data, USER, env, workdir, undefined, port));
-    return served;
+    return port === undefined ? startTeammates(data, USER, env, workdir) : startTeammates(data, USER, env, workdir, undefined, port);
   },
   store: (data) => join(data, "teammates.sqlite"),
   open: async (page: Page, origin: string) => {
-    // Each start mints its own credential: every call sends the running server's.
-    const fsd = createClient({ userId: USER, baseUrl: origin, fetcher: (input, init) => served!.fetcher(input, init) });
-    await sendCredential(page, () => served!.credential);
+    const fsd = createClient({ userId: USER, baseUrl: origin });
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: FILER.id });
     const flow = session.flowId ?? session.flowKind;
     const act = async (action: "createTask" | "updateTask" | "retryTask", input: Record<string, unknown>) => {

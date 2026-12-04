@@ -59,7 +59,7 @@ async function open(configPath: string, treePath: string): Promise<Opened> {
   const client = connect({
     baseUrl: lab.baseUrl,
     userId: devtool?.userId ?? "devuser",
-    ...(typeof devtool?.bearerToken === "string" ? { bearerToken: devtool.bearerToken } : {}),
+    ...(devtool?.bearerToken === undefined ? {} : { bearerToken: devtool.bearerToken }),
   });
   // The worker inventory, read whole by org scope, as the directory reads it.
   const workers = (await client.resource(workerInventoryResource).listAll()).flatMap((row) => toWorker(row.value) ?? []);

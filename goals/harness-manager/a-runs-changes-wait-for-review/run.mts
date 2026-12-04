@@ -259,7 +259,7 @@ async function open(setup: Setup, reopen?: { conversation: string; taskId: strin
   } as never);
   const handle = await serve(lab.state, { host: "127.0.0.1", port: 0, basePath: "/api/flows", handleSignals: false });
   const devtool = lab.state.meta.devtool!;
-  const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken as string });
+  const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken! });
   const runtime = await lab.state.getRuntime();
 
   const conversation = reopen?.conversation ?? `s-goal-review-${RUN_STAMP}-${setup.label}`;
