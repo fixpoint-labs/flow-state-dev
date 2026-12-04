@@ -39,7 +39,7 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * desktop notification while the tab is in the background.
  *
  * While the sidebar is open, the teammates with no delegates of their own
- * move out of the team list into a Delegates section you can fold away, drawn
+ * move out of the team list into a Contributors section you can fold away, drawn
  * as the same entries (`groups`). `collapsed` draws it as a rail: each teammate's icon with its badges, the
  * hire button, and the toggle that opens it again. The rows stay mounted, so
  * the tab's title and the notifications keep counting. With `overlay` it
@@ -76,7 +76,7 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The teammates split for the sidebar: `delegates` in the Delegates section, `team` in the team list. Without it, everyone is in the team list. */
+  /** The teammates split for the sidebar: `delegates` in the Contributors section, `team` in the team list. Without it, everyone is in the team list. */
   groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
@@ -104,7 +104,7 @@ export function WorkersList({
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
   const { delegates, team } = groups ?? { delegates: [], team: workers };
-  // A folded Delegates section hides its entries' pills: its header carries one for them.
+  // A folded Contributors section hides its entries' pills: its header carries one for them.
   const delegateWaits = delegates.some((d) => current[d.id]?.alerts.some((alert) => !alert.key.startsWith("ended:")));
   const list = (label: string, entries: readonly RosterEntry[]) => (
     <ul aria-label={label} className="flex flex-col gap-0.5">
@@ -172,8 +172,8 @@ export function WorkersList({
           {/* Every entry stays mounted, on the rail and in a folded section, so the tab's title and the notifications keep counting. */}
           {list(teamName, team)}
           {delegates.length === 0 ? null : (
-            <SidebarSection sectionId="delegates" title="Delegates" testId="sidebar-delegates" panelId="sidebar-delegates-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
-              {list("Delegates", delegates)}
+            <SidebarSection sectionId="delegates" title="Contributors" testId="sidebar-contributors" panelId="sidebar-contributors-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
+              {list("Contributors", delegates)}
             </SidebarSection>
           )}
         </div>

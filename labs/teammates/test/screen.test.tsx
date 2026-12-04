@@ -76,7 +76,7 @@ const editTeammate = () => {
 /** A status line of the conversation itself: the composer's attachment notices are a status region too. */
 const OUTSIDE_COMPOSER = { name: (_name: string, element: Element) => element.closest("form") === null };
 const panel = (name: string) => screen.getByRole("complementary", { name: `${name}'s panel` });
-/** Every teammate's entry, in the team list or under Delegates. */
+/** Every teammate's entry, in the team list or under Contributors. */
 const sidebarEntries = () => workers();
 const workerRow = (name: string) => workers().querySelector<HTMLElement>(`[data-worker="${name}"]`)!;
 /** Opens a task of Lead's conversation by its address, as a link to it would: a done task has no tile in the panel to open it from. */

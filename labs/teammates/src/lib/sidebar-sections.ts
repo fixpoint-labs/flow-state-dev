@@ -5,21 +5,13 @@
 import { useCallback, useState } from "react";
 
 const KEY = "teammates.sidebarSections";
-const LEGACY_DELEGATES = "teammates.delegatesOpen";
 
 function load(): Record<string, boolean> {
   try {
     const read = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as unknown;
     if (typeof read === "object" && read !== null && !Array.isArray(read)) return read as Record<string, boolean>;
   } catch {
-    // Fall through to legacy or empty.
-  }
-  try {
-    const legacy = window.localStorage.getItem(LEGACY_DELEGATES);
-    if (legacy === "collapsed") return { delegates: false };
-    if (legacy === "open") return { delegates: true };
-  } catch {
-    // Storage blocked.
+    // Storage blocked or invalid JSON: sections use their defaults.
   }
   return {};
 }
