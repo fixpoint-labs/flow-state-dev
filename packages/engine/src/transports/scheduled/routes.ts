@@ -23,6 +23,7 @@ import {
   type SchedulesConfig
 } from "@flow-state-dev/core/types";
 import { SCHEDULED_SOURCE as SCHEDULED_TRANSPORT_SOURCE } from "../../execution/transport-sources";
+import { jsonResponse } from "../../routes/route-utils";
 import type { Principal } from "../../context/principal";
 import { resolveSharedUserCellKey } from "../../stores";
 import { ConcurrencyRejectedError, PrincipalResolutionError } from "../errors";
@@ -464,11 +465,4 @@ function parseDispatchBody(raw: Uint8Array): DispatchBody {
   } catch {
     return {};
   }
-}
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" }
-  });
 }
