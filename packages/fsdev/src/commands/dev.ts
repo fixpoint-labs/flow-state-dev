@@ -57,8 +57,8 @@ import { locateConfig } from "../load-config";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig } from "../resolve-runtime";
 import { forceModelResolver } from "../model-override";
 import { CliError } from "../resolve-block";
-import { collectValues } from "../cli-options";
-import { EXIT_SUCCESS, EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { cliAction, collectValues } from "../cli-options";
+import { EXIT_SUCCESS, EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR } from "../exit-codes";
 
 /** Options for {@link executeDevCommand}: the `fsdev dev` flags, plus programmatic extras. */
 export interface DevCommandOptions {
@@ -138,21 +138,9 @@ export function registerDevCommand(program: Command): void {
     .option("-m, --model <model>", "Override model for generator blocks run in this process")
     .option("--no-open", "Don't open the browser automatically")
     .option("--store <kind>", STORE_FLAG_HELP)
-    .action(async (options: DevCommandOptions) => {
-      try {
-        await executeDevCommand(options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (options: DevCommandOptions) => {
+      await executeDevCommand(options);
+    }));
 }
 
 /**

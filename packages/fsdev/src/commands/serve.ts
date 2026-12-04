@@ -15,8 +15,8 @@ import type { Command } from "commander";
 import { serve } from "@flow-state-dev/node";
 import { resolveRuntimeSource } from "../resolve-runtime";
 import { CliError } from "../resolve-block";
-import { collectValues } from "../cli-options";
-import { EXIT_SUCCESS, EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { cliAction, collectValues } from "../cli-options";
+import { EXIT_SUCCESS, EXIT_CONFIG_ERROR } from "../exit-codes";
 
 interface ServeCommandOptions {
   /** `-p, --port` — omit to let `$PORT ?? 3000` apply via serve(). */
@@ -43,21 +43,9 @@ export function registerServeCommand(program: Command): void {
     .option("--config <path>", "Path to an fsdev config file (default: fsdev.config.{ts,mts,js,mjs} in cwd)")
     .option("--dotenv <path>", "Load a specific .env file (repeatable, resolved from cwd)", collectValues, undefined)
     .option("--allow-unauthenticated", "Bind a network host even if a flow has no authentication configured")
-    .action(async (options: ServeCommandOptions) => {
-      try {
-        await executeServeCommand(options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (options: ServeCommandOptions) => {
+      await executeServeCommand(options);
+    }));
 }
 
 /** Core execution logic for `fsdev serve`, separated for testability. */
