@@ -136,7 +136,7 @@ import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
-import { defineReadOwnFacts, INSPECT_ENTRY, WORKER_FACTS_DATA_TYPE, workerOf, workerSettingsSchema } from "./worker-config.mts";
+import { defineReadOwnFacts, INSPECT_ENTRY, messageOf, WORKER_FACTS_DATA_TYPE, workerOf, workerSettingsSchema } from "./worker-config.mts";
 import { editedTree } from "./edited-tree.mts";
 import { defineAnswerPhase, defineImplementPhase, noteStartingFiles } from "./phase.mts";
 import {
@@ -1953,12 +1953,4 @@ function refusalOf(error: unknown): { error: string; code?: string } {
     .map((at) => (typeof at === "object" && at !== null ? (at as { code?: unknown }).code : undefined))
     .find((at): at is string => typeof at === "string");
   return { error: messageOf(error), ...(code === undefined ? {} : { code }) };
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return String(error);
 }
