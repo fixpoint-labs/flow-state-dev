@@ -74,6 +74,18 @@ export async function conversationPick(ctx: BlockContext): Promise<CodeWith | un
   return parsed.success ? parsed.data : undefined;
 }
 
+/**
+ * The pick the coordinator's context names for a turn in `ctx`'s session:
+ * {@link conversationPick}'s, and none where a filing would be refused as
+ * `no_root`, since nothing would run there.
+ */
+export function instructedPick(ctx: BlockContext): Promise<CodeWith | undefined> {
+  return conversationPick(ctx).catch((error: unknown) => {
+    if (error instanceof TaskWriteRefusedError && error.code === "no_root") return undefined;
+    throw error;
+  });
+}
+
 /** Each filled harness's model list, read once and kept; a failed read is asked again next time. */
 export interface HarnessModelLists {
   /** `harness`'s list: the kept one, or a fresh read when none is kept or `refresh` is set. */
