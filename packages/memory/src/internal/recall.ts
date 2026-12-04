@@ -55,8 +55,8 @@ export function buildRecall(
           const now = Date.now()
           for (const fact of facts) {
             // Relevance: effective × (0.5 + 0.5 × normalizedReinforcement).
-            // When hygiene's confidence-decay is disabled we fall through
-            // to the raw fact.confidence — pre-FIX-411 ranking.
+            // When hygiene's confidence-decay is disabled, ranking uses the
+            // raw fact.confidence.
             const baseConfidence = decayConfig
               ? effectiveConfidence(fact, now, decayConfig.halfLife)
               : fact.confidence

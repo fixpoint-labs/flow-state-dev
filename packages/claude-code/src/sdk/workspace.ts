@@ -46,9 +46,9 @@ export interface ClaudeCodeWorkspaceCapabilityOptions
    * the result back. Give each run its own.
    *
    * **Handed the context and nothing else**, like `cwd`, `sandbox` and `resume`
-   * on the agent block, and for the same reason. This used to also receive the
-   * run's input — whose `prompt` is the one value a caller, or a model holding
-   * this capability's agent as a tool, controls. A host that could read it could
+   * on the agent block, and for the same reason. It is not handed the run's
+   * input, whose `prompt` is the one value a caller, or a model holding this
+   * capability's agent as a tool, controls. A host that could read it could
    * be written, in ordinary-looking code, to put the run's workspace wherever
    * the caller asked. `HarnessResolver` in `@flow-state-dev/core/types` carries
    * the full argument; this is the same hazard `cwd` has, under a different

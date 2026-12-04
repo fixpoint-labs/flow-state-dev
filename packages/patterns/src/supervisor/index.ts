@@ -252,10 +252,10 @@ function buildDefaultSynthesizer(opts: {
           );
         });
       }
-      // FIX-480 §3.3: surface `source` items collected by workers so the
-      // synthesizer can cite URLs without the LLM repeating them inside
-      // structured output. Block is appended only when sources exist —
-      // otherwise the prompt is byte-identical to pre-FIX-480.
+      // Surface `source` items collected by workers so the synthesizer can
+      // cite URLs without the LLM repeating them inside structured output. The
+      // block is appended only when sources exist; with none, the prompt
+      // carries no sources section at all.
       const sources = collectUniqueSources(data.resultItems);
       if (sources.length > 0) {
         const lines = sources
