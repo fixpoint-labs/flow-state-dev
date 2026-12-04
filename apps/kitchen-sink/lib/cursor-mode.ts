@@ -51,6 +51,7 @@ import { fromReadiness } from "./mode-readiness";
 import type { ModelChoices } from "./harness-models";
 import { flowKindOf, modeById } from "./modes";
 import { scriptedCursor } from "./scripted-cursor";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Cursor mode's flow kind, from the mode list: the rail lists its sessions by it. */
 export const CURSOR_SESSION = flowKindOf(modeById("cursor"));
@@ -263,7 +264,7 @@ export function cursorModeCheck(checks: CursorHostChecks = CURSOR_HOST_CHECKS): 
     } catch (error) {
       return {
         available: false,
-        reason: `The folder for session worktrees can't be made: ${error instanceof Error ? error.message : String(error)}`,
+        reason: `The folder for session worktrees can't be made: ${errorText(error)}`,
       };
     }
     const env = cursorEnv();

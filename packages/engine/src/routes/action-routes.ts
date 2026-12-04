@@ -40,6 +40,7 @@ import { resolveActionCore } from "../execution/resolve-action-core";
 import { asServerResourceSend, DEFAULT_WRITE_FLOW, isWriteSessionId, WRITE_SESSION_PREFIX } from "../resources/default-write-flow";
 import { isScheduleSessionId, ScheduleSessionIdError } from "../transports/scheduled/schedule-session-id";
 import type { ResourceSend } from "./scope-routes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type ActionRunInput = {
   flowKind: string;
@@ -264,7 +265,7 @@ export async function handleExecuteAction(
       // could not fall through to a 500 — see `concurrencyRefusalResponse`.
       const refused = concurrencyRefusalResponse(error, "action");
       if (refused !== undefined) return refused;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       if (message.includes("active stream capacity")) {
         return jsonResponse(503, { error: message });
       }
@@ -331,7 +332,7 @@ export async function handleExecuteAction(
               `owned by flow instance "${error.addressedFlowId}"`
           });
         }
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
         return jsonResponse(500, { error: "DispatchFailed", message });
       }
     }

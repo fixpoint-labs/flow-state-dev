@@ -36,6 +36,7 @@ import { ORG, PEOPLE } from "./lab/people.mts";
 import { legE, type LegE } from "./real.mts";
 import { capLeg, loadShipped, scriptedLegs } from "./scripted.mts";
 import { allTaskRows, items, sessions, taskRows, textOf, toolOutput, type StoredSession, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SCRATCH = goalTmpDir("workers-split");
@@ -456,7 +457,7 @@ await runGoal(async () => {
         try {
           results[l] = o[l]?.setup !== undefined ? { failures: [`${l}:setup — ${o[l].setup}`], notes: [] } : graders[l]!();
         } catch (error) {
-          results[l] = { failures: [`${l}:grade — grading threw: ${error instanceof Error ? error.message : String(error)}`], notes: [] };
+          results[l] = { failures: [`${l}:grade — grading threw: ${errorText(error)}`], notes: [] };
         }
       }
       evidence.push(`the goal-local Lab on Shift Manager as ${o.people.alice.userId} and ${o.people.bob.userId}`);
@@ -483,7 +484,7 @@ await runGoal(async () => {
           try {
             graded = gradeE(observed as LegE, store, PEOPLE.alice.userId, ORG);
           } catch (error) {
-            graded = { failures: [`e:grade — grading threw: ${error instanceof Error ? error.message : String(error)}`], notes: [] };
+            graded = { failures: [`e:grade — grading threw: ${errorText(error)}`], notes: [] };
           }
         }
         say(`leg e attempt ${attempt}: ${graded.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(graded.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);

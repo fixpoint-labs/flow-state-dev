@@ -32,6 +32,7 @@ import { useDocuments } from "../lib/documents";
 import { navigate, type Route } from "../lib/routes";
 import { RouteLink } from "../components/RouteLink";
 import type { Gaps } from "../gaps";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const GROUPS = ["Views", "Projects", "Workstreams", "Workers", "Tasks", "Resources"] as const;
 type Group = (typeof GROUPS)[number];
@@ -84,7 +85,7 @@ function useWorkstreams(projects: readonly Project[], client: Client | undefined
           });
           return { key, project: project.title, to, entries: read?.entries ?? [] };
         } catch (error) {
-          return { key, project: project.title, failed: error instanceof Error ? error.message : String(error) };
+          return { key, project: project.title, failed: errorText(error) };
         }
       }),
     ).then((done) => live && setReads(done));

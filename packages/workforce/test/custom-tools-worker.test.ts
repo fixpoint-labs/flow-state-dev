@@ -23,6 +23,7 @@ import { executeBlock } from "@flow-state-dev/engine";
 import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 function record(over: Partial<WorkerManifest> & { id: string }): WorkerManifest {
   return { declared: {}, body: "", ...over };
@@ -32,7 +33,7 @@ function refusalOf(manifests: WorkerManifest[], options: HireOptions): string {
   try {
     mintWorkers(manifests, options);
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }
@@ -298,7 +299,7 @@ describe("what a worker's own map is refused for", () => {
           await res.patchState({ entries: 1 });
           outcome = "handle worked";
         } catch (error) {
-          outcome = `threw: ${error instanceof Error ? error.message : String(error)}`;
+          outcome = `threw: ${errorText(error)}`;
         }
         return { ok: true };
       },

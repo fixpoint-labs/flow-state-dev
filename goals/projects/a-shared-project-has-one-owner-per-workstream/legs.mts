@@ -26,6 +26,7 @@ import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-mana
 import { ENTRY_WRITER_KIND } from "./controls/patches.mts";
 import { ENTRY_WRITER_ACTION } from "./flows/entry-writer.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
 export interface Person {
@@ -52,7 +53,7 @@ const OWNER_RULE = "A resource in an owner-writes collection is written only by 
 
 const ROSTER_KIND = "workforce-roster";
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => errorText(error);
 const pick = <T,>(list: readonly T[]): T => list[randomBytes(1)[0]! % list.length]!;
 const hex = () => randomBytes(3).toString("hex");
 const withTag = <T extends { id: string },>(x: T, tag: string): T => ({ ...x, id: `${x.id}-${tag}` });

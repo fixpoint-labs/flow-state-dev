@@ -70,6 +70,7 @@ import {
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER = "u_settles_when_over";
 const ORG = "org_settles_when_over";
@@ -597,7 +598,7 @@ async function resumeStop(run: Run, taskId: string, reason: string): Promise<voi
     const ended = await finished;
     if (ended.error !== undefined) run.failures.push(`d:resumes — the ${reason} resume ended with ${ended.error.message}`);
   } catch (error) {
-    run.failures.push(`d:resumes — the ${reason} resume threw: ${error instanceof Error ? error.message : String(error)}`);
+    run.failures.push(`d:resumes — the ${reason} resume threw: ${errorText(error)}`);
   }
 }
 
@@ -648,7 +649,7 @@ await runGoal(async (failures, tell) => {
     for (const name of ALL_LEGS) {
       if (!legs.has(name)) continue;
       // A throw is that leg's failure, and the next leg still runs.
-      await LEGS[name]!(run).catch((error: unknown) => failures.push(`${name}:threw — ${error instanceof Error ? error.message : String(error)}`));
+      await LEGS[name]!(run).catch((error: unknown) => failures.push(`${name}:threw — ${errorText(error)}`));
     }
     return { failures, evidence: run.notes.join("\n") };
   } finally {

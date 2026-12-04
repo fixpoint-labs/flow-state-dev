@@ -12,6 +12,7 @@ import { CONNECTOR_KEYS_PATH, type ConnectorKeyStatus } from "@flow-state-dev/wo
 import type { Connection } from "./connection";
 import type { Failure } from "./failure";
 import { useLab } from "./lab-data";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What a read found: each server the Lab offers with when the user's key for it was set, a Lab that offers none, or a failure. */
 type KeysRead = { servers: ConnectorKeyStatus[] } | { none: true } | { failure: Failure };
@@ -42,7 +43,7 @@ async function readMcpKeys(connection: Connection): Promise<KeysRead> {
     const body = (await response.json()) as { servers: ConnectorKeyStatus[] };
     return { servers: body.servers };
   } catch (error) {
-    return { failure: { message: error instanceof Error ? error.message : String(error) } };
+    return { failure: { message: errorText(error) } };
   }
 }
 
@@ -65,7 +66,7 @@ export async function writeMcpKey(connection: Connection, server: string, value:
     );
     return response.ok ? undefined : await failureOf(response);
   } catch (error) {
-    return { message: error instanceof Error ? error.message : String(error) };
+    return { message: errorText(error) };
   }
 }
 

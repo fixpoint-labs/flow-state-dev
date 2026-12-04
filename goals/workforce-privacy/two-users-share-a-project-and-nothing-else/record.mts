@@ -9,6 +9,7 @@
  */
 import { join } from "node:path";
 import type { Page } from "playwright";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 export type Verdict = "PASS" | "FAIL" | "NOT RUN" | "BLOCKED";
 
@@ -94,4 +95,4 @@ export class RunRecord {
 }
 
 /** A step's error message, short. */
-export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 600);
+export const messageOf = (error: unknown): string => errorText(error).replace(/\s+/g, " ").slice(0, 600);

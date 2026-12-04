@@ -7,6 +7,7 @@ import { REPO_ROOT, freePort, goalTmpDir, runGoal, stopProcessGroup } from "../.
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { CRON_SECRET, PLAIN_FLOW, SCHEDULE_KEY, readLedger, type ClaimRow, type FireRow } from "./app.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOST = join(HERE, "host.mts");
@@ -418,7 +419,7 @@ async function oneWay(failures: string[]) {
         // Only an entry that loads under a test runner alone (`./testing` imports vitest) is read
         // from source instead; any other entry that fails to load fails the goal.
         if (!TEST_RUNNER_ENTRIES.has(sub)) {
-          found.push(`${entry} fails to load: ${error instanceof Error ? error.message : String(error)}`);
+          found.push(`${entry} fails to load: ${errorText(error)}`);
           continue;
         }
         const target = manifest.exports[sub] as string | { default?: string };

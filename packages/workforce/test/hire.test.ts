@@ -15,6 +15,7 @@ import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import { workerDoor } from "./worker-door";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const inputSchema = z.object({ note: z.string() });
 
@@ -130,7 +131,7 @@ function refusalOf(
     workers = mintWorkers(manifests, { workerFlows: withFlows });
   } catch (error) {
     expect(workers).toBeUndefined();
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error(`expected a refusal, got ${workers.length} worker(s)`);
 }
@@ -289,7 +290,7 @@ describe("hireWorkforce", () => {
     try {
       workers = mintWorkers([lead], { workerFlows: { ...flows, "custom-agent": intakeFlow } });
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorText(error);
     }
     expect(workers).toBeUndefined();
     expect(message).toContain('worker flow "custom-agent"');
@@ -515,7 +516,7 @@ describe("hireWorkforce", () => {
         { workerFlows: withFlow }
       );
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorText(error);
     }
 
     expect(message).toContain("retries");

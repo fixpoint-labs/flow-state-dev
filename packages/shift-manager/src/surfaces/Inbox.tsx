@@ -47,6 +47,7 @@ import { useWorkforce } from "../lib/workforce";
 import { nothingWaitingSentence } from "../lib/tasks";
 import { cn } from "../lib/utils";
 import type { Gaps } from "../gaps";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const FILTERS = ["All", "Approvals", "Questions"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -340,7 +341,7 @@ function HeldAnswer({ hold }: { hold: InboxHold<unknown> }) {
       await answerOne(hold, answer);
       setText("");
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(errorText(error));
     } finally {
       setSending(false);
     }

@@ -110,6 +110,7 @@ import {
   type ClaudeCodeToolApprovalRequest,
 } from "./types";
 import type { BindingProvider } from "@flow-state-dev/core/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Claude Code's to-do tools, added to every run's `allowedTools`. Outside its
@@ -1383,7 +1384,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                       return onUsage({ harness: CLAUDE_CODE_HARNESS, window, observedAt, runStartedAt: dispatchedAt, accountId }, ctx);
                     })
                     .catch((error: unknown) => {
-                      console.warn(`[claude-code] recording a usage window failed: ${error instanceof Error ? error.message : String(error)}`);
+                      console.warn(`[claude-code] recording a usage window failed: ${errorText(error)}`);
                     });
                   try {
                     await inFlightRef.current;
@@ -1567,7 +1568,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
             await emitTranslatedEvent(
               {
                 kind: "error",
-                message: reason instanceof Error ? reason.message : String(reason),
+                message: errorText(reason),
                 code: "ABORT_ERR",
               },
               ctx,

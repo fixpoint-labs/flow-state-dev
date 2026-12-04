@@ -35,6 +35,7 @@ import {
   stopProcessGroup,
   type ModulePatch,
 } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 if (!["", "old-abort"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
@@ -153,7 +154,7 @@ await runGoal(async (failures) => {
     try {
       await ofSecond[0]!.abort();
     } catch (error) {
-      discardError = error instanceof Error ? error.message : String(error);
+      discardError = errorText(error);
       failures.push(`Discard was refused: ${discardError}`);
     }
     const droppedStatus = (await dropped.status()).status;

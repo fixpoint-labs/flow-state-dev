@@ -29,6 +29,7 @@ import {
   type RequestOutcomeSource,
   type TaskActionOutcome,
 } from "../../lib/task-actions";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * What the panel dispatched: the request it started, or why it could not.
@@ -102,7 +103,7 @@ export function TaskRowActions({ taskId, actions, schemas, run, requests }: Prop
     try {
       sent = await run(action, input);
     } catch (err) {
-      sent = { error: err instanceof Error ? err.message : String(err) };
+      sent = { error: errorText(err) };
     }
     const settled = sent;
     setSubmissions((prev) =>

@@ -34,7 +34,7 @@ import {
   createInMemoryStores
 } from "../../src/host";
 import type { StoreRegistry } from "../../src/stores/types";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId, errorText } from "@flow-state-dev/core/helpers";
 
 /** A registry that declares itself shared, as a real Postgres-backed one does. */
 function withSharedRegistry(stores: StoreRegistry): StoreRegistry {
@@ -94,7 +94,7 @@ function probeFlow(kind: string, seen: Seen, ask: string[]) {
           from: "probe"
         });
       } catch (err) {
-        seen.error = err instanceof Error ? err.message : String(err);
+        seen.error = errorText(err);
       }
       return {};
     }

@@ -35,6 +35,7 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR, executeDevCommand, locateConfig } from "@flow-state-dev/fsdev";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The shift profiles `--shift` picks from, one `<name>.json` each. */
 const PROFILES = fileURLToPath(new URL("../profiles", import.meta.url));
@@ -102,7 +103,7 @@ async function main(): Promise<void> {
       allowPositionals: false,
     }));
   } catch (error) {
-    throw new Refusal(error instanceof Error ? error.message : String(error));
+    throw new Refusal(errorText(error));
   }
 
   const invokedFrom = process.env.INIT_CWD ?? process.cwd();
@@ -130,9 +131,9 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   const code = (error as { exitCode?: unknown }).exitCode;
   if (typeof code === "number") {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`${errorText(error)}\n`);
     process.exit(code);
   }
-  process.stderr.write(`Unexpected error: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`Unexpected error: ${errorText(error)}\n`);
   process.exit(EXIT_INTERNAL_ERROR);
 });

@@ -56,6 +56,7 @@ import type { ModeAvailability, ModeCheck } from "./harness-gate";
 import { fromReadiness } from "./mode-readiness";
 import type { ModelChoices } from "./harness-models";
 import { scriptedClaudeCode } from "./scripted-claude-code";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Claude Code mode's flow kind, from the mode list: the rail lists its sessions by it. */
 export const CLAUDE_CODE_SESSION = flowKindOf(modeById("claude-code"));
@@ -267,7 +268,7 @@ export function claudeCodeModeCheck(checks: ClaudeCodeHostChecks = HOST_CHECKS):
     } catch (error) {
       return {
         available: false,
-        reason: `The folder for session worktrees can't be made: ${error instanceof Error ? error.message : String(error)}`,
+        reason: `The folder for session worktrees can't be made: ${errorText(error)}`,
       };
     }
     return fromReadiness(await checks.readiness(env));

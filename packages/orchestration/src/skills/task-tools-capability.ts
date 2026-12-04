@@ -109,6 +109,7 @@ import { cancelAndResume } from "../tasks/helpers/user-stop";
 import { taskToolSuffix } from "./task-tool-suffix";
 import { listedTaskSchema, listTasksOutputSchema, waitingShape } from "./task-listing";
 import { taskTitle } from "../tasks/derived-title";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A filing's question as the board keeps it: a plain string is a question; a parsed object is kept as it is. */
 function askOf(question: string | QuestionInit): QuestionInit {
@@ -1553,7 +1554,7 @@ function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskTools
       const files = call !== undefined && ctx.runOnce !== undefined ? await ctx.runOnce(`fsd.briefFiles:${call.logicalId}`, keep) : await keep();
       return { files };
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
+      const why = errorText(error);
       return {
         ok: false as const,
         error: `task_files_not_kept: the files sent with this message couldn't be kept with the task: ${why} Nothing was filed.`,

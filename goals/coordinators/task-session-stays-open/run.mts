@@ -26,6 +26,7 @@ import { loadScriptedClients } from "../files-tasks-down-the-owners-chain/script
 import { items, requests, sessions, taskRows, toolOutput, type StoredTask } from "../files-tasks-down-the-owners-chain/store.mts";
 import { ALICE, ORG } from "./lab/people.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SCRATCH = goalTmpDir("task-session-stays-open");
@@ -127,7 +128,7 @@ async function drive(origin: string, store: string) {
     try {
       requestId = (await client.send(action, input, { sessionId })).id;
     } catch (error) {
-      return { status: "http", requestId: null, output: undefined, error: error instanceof Error ? error.message : String(error) };
+      return { status: "http", requestId: null, output: undefined, error: errorText(error) };
     }
     let status = "timed-out";
     for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(100)) {

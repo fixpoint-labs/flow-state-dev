@@ -15,7 +15,7 @@
  * real SDK — the shape `claude-code/sdk/sdk-client.ts` already uses.
  */
 import { CodexSdkNotInstalledError } from "./errors";
-import { deepMerge } from "@flow-state-dev/core/helpers";
+import { deepMerge, errorText } from "@flow-state-dev/core/helpers";
 import { readInstalledSdkVersion, type InstalledSdkVersion } from "@flow-state-dev/core/internal";
 import type {
   CodexClientOptions,
@@ -63,7 +63,7 @@ export function createDefaultResolveCodexClient(
       // something that is not an `Error`, and the install hint reading
       // "undefined" would waste the one message a host gets here.
       throw new CodexSdkNotInstalledError(undefined, {
-        cause: err instanceof Error ? err.message : String(err),
+        cause: errorText(err),
       });
     }
     if (typeof mod.Codex !== "function") {

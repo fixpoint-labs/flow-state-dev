@@ -12,7 +12,7 @@
 import type { OutputAudioContent } from "@flow-state-dev/core/items";
 import type { SpeakChunk, TTSConfig, VoiceProvider } from "@flow-state-dev/core/types";
 import { canSpeakStream, VoiceError } from "@flow-state-dev/core/types";
-import { withTimeout } from "@flow-state-dev/core/helpers";
+import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import type { ResponseEmitter } from "../streaming/response-emitter";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { createSentenceBuffer, type SentenceBuffer } from "./sentence-buffer";
@@ -151,7 +151,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
         : new VoiceError({
             kind: "unknown",
             provider: options.provider.providerName,
-            message: error instanceof Error ? error.message : String(error),
+            message: errorText(error),
             cause: error
           });
 

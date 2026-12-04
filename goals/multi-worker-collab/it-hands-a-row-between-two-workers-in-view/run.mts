@@ -42,6 +42,7 @@ import { REPO_ROOT, goalTmpDir, loadFixture, runGoal } from "../../lib/index.mts
 import { LAB_USER_ID, readLabTree, routesFor } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
 import { LAB_CONFIG, Scenario, serveLab, type ActResult, type BoardRow, type ChangeRecord } from "../run-scenario.mts";
 import type { WorkLine } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/workforce/flows/workers/worker.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Fixture = {
   piece: { goal: string; desk: string; asks: string; then: { goal: string; desk: string } };
@@ -406,7 +407,7 @@ async function main() {
         SECOND_PRINCIPAL_WINDOW_MS,
       );
     } catch (error) {
-      fail("V4", `the second person's delivery never reached the server: ${error instanceof Error ? error.message : String(error)}`);
+      fail("V4", `the second person's delivery never reached the server: ${errorText(error)}`);
     }
     // The positive record first: the delivery reached the server, either as a
     // request on the planner's conversation or as an explicit refusal at the

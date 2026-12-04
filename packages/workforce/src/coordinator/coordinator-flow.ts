@@ -89,7 +89,7 @@ import {
   router,
   sequencer
 } from "@flow-state-dev/core";
-import { withOutcome } from "@flow-state-dev/core/helpers";
+import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
 import { requestHostOf, dispatchThroughSeam, logicalBlockIdOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition, EvaluationModel, LLMMessage } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -609,7 +609,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       return { routed: { ...named, outcome: "delivered" }, taskId: id };
     } catch (error) {
       if (ctx.signal.aborted) throw error;
-      return { routed: { ...named, outcome: "failed", reason: error instanceof Error ? error.message : String(error) } };
+      return { routed: { ...named, outcome: "failed", reason: errorText(error) } };
     }
   };
 
@@ -1172,7 +1172,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       if (ctx.signal.aborted) throw error;
       const post = requirePost(ctx.request.state[POST_STATE]);
       const why = `best fit couldn't place it, and the coordinator's own turn failed: ${
-        error instanceof Error ? error.message : String(error)
+        errorText(error)
       }`;
       await emitCoordinatorRoute(ctx, {
         ...recordOf(post),

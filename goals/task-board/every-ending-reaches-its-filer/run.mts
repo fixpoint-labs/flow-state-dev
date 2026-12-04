@@ -83,6 +83,7 @@ import {
 } from "../../lib/index.mts";
 import { KILL_AFTER_ENDING, PATCHES } from "./controls.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER = "u_every_ending";
 const ORG = "org_every_ending";
@@ -184,7 +185,7 @@ function buildHost(filename: string) {
           }
           return { ok: false, error: "unknown op" };
         } catch (error) {
-          return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          return { ok: false, error: errorText(error) };
         }
       }
     });
@@ -378,7 +379,7 @@ await runGoal(async (failures, tell) => {
     try {
       await body();
     } catch (error) {
-      failures.push(`${name}:threw — ${error instanceof Error ? error.message : String(error)}`);
+      failures.push(`${name}:threw — ${errorText(error)}`);
     }
   };
   const once = (heard: Array<{ taskId: string }>, id: string) => heard.filter((n) => n.taskId === id).length;

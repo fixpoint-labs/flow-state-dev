@@ -22,6 +22,7 @@ import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
 import { RULE_TOOLS } from "../src/standing-rules/keys";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const OFFERED_ON_EVERY_USER_TURN = new Set<string>(Object.values(RULE_TOOLS));
 
@@ -349,7 +350,7 @@ describe("chosen tools that cannot all be granted are refused at the hire", () =
         { workerFlows: { [AGENT_FLOW]: defineAgentWorkerFlow({ uses: [fieldwork, other] }) } }
       );
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorText(error);
     }
 
     expect(message).toContain(`worker "${id}"`);

@@ -4,6 +4,7 @@
  * and `useResource`, so a Retry note reads the same whichever hook it sits on.
  */
 import { ClientHttpError } from "@flow-state-dev/client";
+import { errorText } from "@flow-state-dev/contracts/helpers";
 
 /** Why a read failed: the server's reason, and its HTTP status when it answered one. */
 export type ViewReadFailure = { message: string; httpStatus?: number };
@@ -18,5 +19,5 @@ export function failureOf(error: unknown): ViewReadFailure {
     const said = typeof body?.error === "string" ? body.error : typeof body?.message === "string" ? body.message : undefined;
     return { message: said ?? error.message, httpStatus: error.status };
   }
-  return { message: error instanceof Error ? error.message : String(error) };
+  return { message: errorText(error) };
 }

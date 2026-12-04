@@ -17,6 +17,7 @@
 import path from "node:path";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { repositoryIdentity, resolvesToCommit } from "@flow-state-dev/workspace";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Where the HOST's own code lives, as repository identities.
@@ -170,7 +171,7 @@ export function assertCheckoutRootUsable(root: string, variable = "workspace.roo
   } catch (error) {
     throw new Error(
       `[harness-manager] ${variable} "${root}" cannot hold checkouts: ` +
-        `${error instanceof Error ? error.message : String(error)}. Each run cuts a fresh ` +
+        `${errorText(error)}. Each run cuts a fresh ` +
         `worktree beneath it, and that happens after the task is claimed — so an unusable ` +
         `root spends the whole retry budget on a host misconfiguration without ever ` +
         `running the agent.`,

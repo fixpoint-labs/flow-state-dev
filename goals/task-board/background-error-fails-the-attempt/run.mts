@@ -87,6 +87,7 @@ import {
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER = "u_background_error";
 const ORG = "org_background_error";
@@ -820,7 +821,7 @@ await runGoal(async (failures, tell) => {
     for (const name of ALL_LEGS) {
       if (!legs.has(name)) continue;
       // A throw is that leg's failure, and the next leg still runs.
-      await LEGS[name]!(run).catch((error: unknown) => failures.push(`${name}:threw — ${error instanceof Error ? error.message : String(error)}`));
+      await LEGS[name]!(run).catch((error: unknown) => failures.push(`${name}:threw — ${errorText(error)}`));
     }
     return { failures, evidence: run.notes.join("\n") };
   } finally {

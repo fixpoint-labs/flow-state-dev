@@ -62,6 +62,7 @@ import * as workforce from "@flow-state-dev/workforce";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { z } from "zod";
 import { isRoutedTask } from "../../lib/routed-tasks.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const ORG = "goal-org";
 const ALICE = "u_alice";
@@ -351,7 +352,7 @@ const state = engine.createFlowState({
 // The app's start: the kit reads the tree, and refuses a file it can't load.
 const started = await state.ready().then(
   () => undefined,
-  (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  (error: unknown) => errorText(error),
 );
 if (started !== undefined) {
   await report({ setup: `the run's tree did not load: ${started.slice(0, 600)}` });
@@ -468,7 +469,7 @@ function sessionOf(session: { id: string; flowKind: string }) {
       const sent = await client.send(action, input as never, { sessionId: session.id });
       return { requestId: sent.id };
     } catch (error) {
-      return { requestId: "", error: error instanceof Error ? error.message : String(error) };
+      return { requestId: "", error: errorText(error) };
     }
   };
   /** Send an action, wait for it to finish, and read its answer back from the session's requests, as an app does. */

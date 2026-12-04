@@ -51,6 +51,7 @@ import { EmptyState } from "../shared/empty-state";
 import { TaskRowBody } from "./task-row-body";
 import { TaskRowActions, type RowDispatch } from "./task-row-actions";
 import { taskActionsFor, type RequestOutcomeSource } from "../../lib/task-actions";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * What a row needs to change its task: the viewed flow's actions, the panel's
@@ -549,7 +550,7 @@ class RowBoundary extends Component<
   state: { error: string | null } = { error: null };
 
   static getDerivedStateFromError(error: unknown) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: errorText(error) };
   }
 
   componentDidUpdate(previous: { resetOn: unknown }) {

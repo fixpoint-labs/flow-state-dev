@@ -88,6 +88,7 @@ import {
   type CodexTurnInput,
   type ResolveCodexClient,
 } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The name Codex's usage is kept under, as its usage reader's record is. */
 const CODEX_HARNESS = "codex";
@@ -649,7 +650,7 @@ function toRunFailure(
   // "Codex run failed:" prefix and tells a caller nothing new.
   if (err instanceof CodexSdkNotInstalledError) return err;
   if (err instanceof CodexAgentRunError) return err;
-  const reason = err instanceof Error ? err.message : String(err);
+  const reason = errorText(err);
   // Codex refusing the thread this run asked for, before naming any thread, is
   // the one failure classified in core's vocabulary: a host shows it refused
   // and keeps the id. Every other failure, early or late, is an ordinary error.

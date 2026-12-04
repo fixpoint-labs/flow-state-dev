@@ -35,6 +35,7 @@ import { CommitTimeline } from "./CommitTimeline";
 import { RunChanges, type RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
 import { RunScreenshots, type ReadScreenshot } from "@flow-state-dev/ui/components/run-screenshots.tsx";
 import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "@flow-state-dev/ui/components/run-report.tsx";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How a check ended, in the words and order its counts are told: a failure first. */
 const CHECK_WORDS: readonly (readonly [ReportCheckState, string])[] = [
@@ -670,7 +671,7 @@ export function SteerCompose({
       // Kept, but nothing runs on it yet: say so, rather than "sent".
       setSaid(note === undefined ? { ok: true, text: "Sent to the task." } : { ok: true, text: note, note: true });
     } catch (error) {
-      setSaid({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      setSaid({ ok: false, text: errorText(error) });
     } finally {
       setPending(false);
     }

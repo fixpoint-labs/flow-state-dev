@@ -17,6 +17,7 @@ import { LoadEarlier } from "./LoadEarlier";
 import { claudeCodeRenderers, Line, useLines } from "./lines";
 import { ThreadCard } from "./ThreadCard";
 import { STARTER_LINES } from "../lib/first-run";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * The center: the open session's thread, its working indicator, and the
@@ -70,7 +71,7 @@ export function Thread({
   const [stopRefused, setStopRefused] = useState<string>();
   const stop = () => {
     setStopRefused(undefined);
-    lab.interrupt(session.id).catch((error: unknown) => setStopRefused(error instanceof Error ? error.message : String(error)));
+    lab.interrupt(session.id).catch((error: unknown) => setStopRefused(errorText(error)));
   };
   // A starter line picked from the empty thread: the composer takes it as its text, and nothing is sent.
   const [seed, setSeed] = useState<{ text: string; at: number }>();
