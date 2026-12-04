@@ -39,7 +39,7 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
  * A retry runs in the checkout its first attempt left, where that attempt
  * already committed this same file. With nothing new to commit, `git commit`
  * fails, and that failure would replace why the first attempt was sent back
- * (most often the judge's verdict). The commit is skipped instead: the
+ * (most often its failed check). The commit is skipped instead: the
  * attempt's work is already on the task's branch.
  *
  * @param run The attempt, as the stub hands it to `duringRun`.

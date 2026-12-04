@@ -24,7 +24,7 @@
  *   asks Claude Code for an account and refuses to start without one, naming
  *   what to set. `DEVFORCE_LAB_HARNESS=stub` runs the scripted coder instead.
  * - **A coding run waits for your review.** A run that made commits holds its
- *   task in Inbox, *Ready for review* with the judge's line, until you Accept
+ *   task in Inbox, *Ready for review* with its commits and checks, until you Accept
  *   or Ask for changes (harness-manager's `reviewChanges`).
  * - **Runs work in this checkout.** A coding run on FSD or Shift Manager gets
  *   a fresh worktree of the checkout this file sits in, on a branch of its

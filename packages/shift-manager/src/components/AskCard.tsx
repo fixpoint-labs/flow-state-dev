@@ -12,7 +12,7 @@
  * offers no answer, and says why.
  *
  * A coding run's review is drawn with the registry's review card directly, so
- * it can be handed what the run committed and the judge's verdict, read from
+ * it can be handed what the run committed and what its checks found, read from
  * the stop's data in the ask's session by harness-manager's browser reader.
  * Until that read lands the card offers no answer: drawn without the data, a
  * review offers a plain Accept that lands nothing. A failed read says why, with

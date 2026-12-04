@@ -241,47 +241,27 @@ describe("the Shift Coordinator files tasks (FIX-1794 S11)", () => {
  * it with `createTask`, the coder works it as a supervised coding run in a
  * checkout of the project's repository, and the conversation hears one line
  * under `eng.coder`. The harness is a stub that answers with what it finds in
- * its working folder; Jev is scripted through the model resolver's evaluation
- * hook, by its question id.
+ * its working folder.
  */
 const CODER = "eng.coder";
 const MARKER_FILE = "MARKER.txt";
 const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 
-/** What the scripted judge answers, in order, and why when not done; past the end, `done`. `throw` fails the call. */
-type Verdict = { choice: string; why?: string; confidence?: number } | "throw";
-
-/** A scripted model: the judgment's calls, a helper's fixed line, and the judge's verdicts, recording what it was asked. */
-function scriptedCoder(calls: Array<ToolCall | typeof END_TURN>, verdicts: Verdict[] = [], judged: unknown[] = []): ModelResolver {
+/** A scripted model: the judgment's calls and a helper's fixed line. Best fit's route makes no pick, so the Shift Coordinator's judgment takes the message. */
+function scriptedCoder(calls: Array<ToolCall | typeof END_TURN>): ModelResolver {
   const base = scripted(calls) as unknown as ((...args: unknown[]) => unknown) & Record<string, unknown>;
-  let verdict = 0;
-  const judge = {
+  const route = {
     specificationVersion: "v4",
     provider: "test",
-    modelId: "test/jev",
+    modelId: "test/route",
     supportedQuestionTypes: ["choice", "score", "boolean"],
-    async doEvaluate(call: { questions: Record<string, unknown>; state?: unknown }) {
-      // Best fit's route: no pick, so the Shift Coordinator's judgment takes the message, as without the hook.
-      if (!("verdict" in call.questions)) throw new Error("no route in this test");
-      judged.push(call);
-      const next = verdicts[verdict] ?? { choice: "done", confidence: 0.95 };
-      verdict += 1;
-      if (next === "throw") throw new Error("the gateway is down");
-      return {
-        answers: {
-          verdict: { type: "choice", choice: next.choice },
-          // Jev answers every question it is asked; why is read only for not done.
-          why: { type: "choice", choice: next.why ?? "off-target" },
-        },
-        usage: { inputTokens: 1, outputTokens: 1 },
-        warnings: [],
-        providerMetadata: next.confidence === undefined ? undefined : { typesafe: { confidence: { verdict: next.confidence } } },
-      };
+    async doEvaluate() {
+      throw new Error("no route in this test");
     },
   };
   return Object.assign((...args: unknown[]) => base(...args), {
     resolveId: (id: string) => id,
-    resolveEvaluationModel: () => judge,
+    resolveEvaluationModel: () => route,
   }) as unknown as ModelResolver;
 }
 
@@ -292,7 +272,7 @@ const fileForCoder = (goal: string, input?: Record<string, unknown>): ToolCall =
 });
 
 /** A lab with storefront (a bare repository holding a marker) and sandbox (no repository), and a coder harness `stub`. */
-async function openCoderLab(model: ModelResolver, stub: HarnessStub, options: { withoutJudge?: boolean } = {}) {
+async function openCoderLab(model: ModelResolver, stub: HarnessStub) {
   const marker = `marker-${globalThis.crypto.randomUUID()}`;
   const remote = createBareRemote("coder-tasks", { seed: { [MARKER_FILE]: `${marker}\n` } });
   opened = await openLab({
@@ -307,7 +287,6 @@ async function openCoderLab(model: ModelResolver, stub: HarnessStub, options: { 
       { id: "storefront", title: "Storefront", repository: remote.url },
       { id: "sandbox", title: "Sandbox" },
     ],
-    ...(options.withoutJudge === true ? { withoutJudge: true } : {}),
   });
   return { lab: opened, marker, remote };
 }
@@ -380,10 +359,9 @@ async function storedTask(lab: Lab, taskId: string): Promise<Record<string, any>
 
 describe("a task for the coder, from a conversation (FIX-1866)", () => {
   it("runs in a checkout of the named project's repository, answers from it, and the conversation hears one completed line", async () => {
-    const judged: unknown[] = [];
     const goal = `take a look at our repo ${globalThis.crypto.randomUUID().slice(0, 6)}`;
     const stub = readsMarker();
-    const { lab, marker, remote } = await openCoderLab(scriptedCoder([fileForCoder(goal, { project: STOREFRONT })], [], judged), stub);
+    const { lab, marker, remote } = await openCoderLab(scriptedCoder([fileForCoder(goal, { project: STOREFRONT })]), stub);
     const branchesBefore = execFileSync("git", ["-C", remote.path, "branch", "--list"], { encoding: "utf8" });
 
     const { id, task, taskId } = await fileAndSettle(lab);
@@ -401,14 +379,11 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     // No check follows an answer run, so its brief asks for no report of checks.
     expect(run.prompt).not.toContain("# Your report");
     expect(run.prompt).not.toContain(marker);
-    // Read-only, and done anyway: an answer, no commit, judged once.
+    // Read-only, and done anyway: an answer, no commit.
     expect((await storedTask(lab, taskId))?.output).toMatchObject({
       answer: `The marker reads ${marker}.`,
       commits: 0,
-      judged: true,
     });
-    expect(judged).toHaveLength(1);
-    expect(JSON.stringify(judged[0])).toContain(goal);
 
     const lines = await coderLines(lab, id, taskId);
     expect(lines).toHaveLength(1);
@@ -532,67 +507,6 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     }
   });
 
-  it("retries a run the judge says missed the goal with its reason, and ends errored with that reason on the line", async () => {
-    const stub = harnessStub({ finalMessage: "Storefront is a project." });
-    const notDone = { choice: "not-done", why: "off-target", confidence: 0.9 };
-    const { lab } = await openCoderLab(
-      scriptedCoder([fileForCoder("explain the checkout flow", { project: STOREFRONT })], [notDone, notDone]),
-      stub,
-    );
-    const { id, task, taskId } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "errored", attempts: 2 });
-    expect(stub.runs[1]!.prompt).toContain("The answer does not address what the goal asks.");
-    const failed = (await coderLines(lab, id, taskId)).filter((m) => m.text.includes("failed for good"));
-    expect(failed).toHaveLength(1);
-    expect(failed[0]!.text).toContain("The answer does not address what the goal asks.");
-  });
-
-  it("closes as done on a miss under the floor, and on the phase's check alone when the judge fails", async () => {
-    for (const verdict of [{ choice: "not-done", why: "off-target", confidence: 0.5 }, "throw"] as Verdict[]) {
-      const stub = readsMarker();
-      const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at the repo", { project: STOREFRONT })], [verdict]), stub);
-      const { task, taskId } = await fileAndSettle(lab);
-      expect(task).toMatchObject({ status: "completed", attempts: 1 });
-      expect((await storedTask(lab, taskId))?.output?.judged).toBe(verdict !== "throw");
-      await lab.dispose();
-      opened = undefined;
-    }
-  });
-
-  it("with no judge, an answer that misses the goal closes as completed (the control's red state)", async () => {
-    const stub = harnessStub({ finalMessage: "Storefront is a project." });
-    const { lab } = await openCoderLab(
-      scriptedCoder([fileForCoder("explain the checkout flow", { project: STOREFRONT })], [{ choice: "not-done", why: "off-target", confidence: 0.9 }]),
-      stub,
-      { withoutJudge: true },
-    );
-    const { task, taskId } = await fileAndSettle(lab);
-    expect(task).toMatchObject({ status: "completed" });
-    expect((await storedTask(lab, taskId))?.output?.judged).toBe(false);
-  });
-
-  it("holds the task on the judge's question, and the user's answer continues the same session on the same attempt", async () => {
-    const reply = `the checkout flow ${globalThis.crypto.randomUUID().slice(0, 6)}`;
-    const stub = readsMarker();
-    const { lab } = await openCoderLab(
-      scriptedCoder([fileForCoder("look at the flow", { project: STOREFRONT })], [{ choice: "ask", confidence: 0.9 }]),
-      stub,
-    );
-    const id = await conversation(lab);
-    expect((await act(lab, id, "respond", { message: "the coder should look at the flow" })).error).toBeUndefined();
-    const { taskId, question } = await heldOnQuestion(lab, id);
-    await quiet(lab);
-    expect(stub.runs).toHaveLength(1);
-
-    expect((await act(lab, id, UPDATE_TASK, { id: taskId, answers: question.id, message: reply })).output).toMatchObject({ ok: true });
-    const done = await until(async () => storedTask(lab, taskId), (task) => task?.status === "completed", "the answered task");
-    await quiet(lab);
-    expect(done).toMatchObject({ attempts: 1 });
-    expect(stub.runs).toHaveLength(2);
-    expect(stub.runs[1]!.prompt).toContain(reply);
-    expect(stub.runs[1]!.resume).toBe("sess_stub_1");
-  });
-
   it("holds the task on the run's own question, tells the conversation, and the answer continues the same session on the same attempt", async () => {
     const reply = `use the main branch ${globalThis.crypto.randomUUID().slice(0, 6)}`;
     const stub = readsMarker({
@@ -657,8 +571,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     expect(stub.runs).toHaveLength(1);
   });
 
-  it("runs the EM's feature row and a conversation's task at once, each in its own checkout, and judges each", async () => {
-    const judged: unknown[] = [];
+  it("runs the EM's feature row and a conversation's task at once, each in its own checkout", async () => {
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     const stub = readsMarker({
@@ -673,7 +586,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
         await held;
       },
     });
-    const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at the repo", { project: STOREFRONT })], [], judged), stub);
+    const { lab } = await openCoderLab(scriptedCoder([fileForCoder("look at the repo", { project: STOREFRONT })]), stub);
     const id = await conversation(lab);
     expect((await act(lab, id, "respond", { message: "the coder should take a look at our repo" })).error).toBeUndefined();
     await until(async () => stub.runs.length, (n) => n >= 1, "the conversation's run");
@@ -701,11 +614,6 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     await quiet(lab);
     expect(stub.runs).toHaveLength(2);
     expect(stub.runs[0]!.cwd).not.toBe(stub.runs[1]!.cwd);
-    // The EM's row is a session's task like any other: the judge reads it against its own goal.
-    expect(feature?.output).toMatchObject({ judged: true });
-    expect(judged).toHaveLength(2);
-    expect(judged.map((input) => JSON.stringify(input)).join("\n")).toContain("look at the repo");
-    expect(judged.map((input) => JSON.stringify(input)).join("\n")).toContain("Add a greeting.");
   });
 
   it("refuses to open with a harness that isn't detached, naming the entry", async () => {

@@ -341,12 +341,6 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       if (spend?.harness !== "claude-code" || !spend.model) failures.push(`6: the board's row doesn't carry the run's harness and model: ${JSON.stringify(spend ?? null)}`);
       else if (!card?.text.includes(spend.model) || !/\d(\.\d)?[kM]? tokens/.test(card.text)) failures.push(`6: the card doesn't show the run's model and tokens: ${JSON.stringify(card?.text ?? "")}`);
       else notes.push(`6: the card shows ${spend.model}, ${(spend.inputTokens ?? 0) + (spend.outputTokens ?? 0)} tokens on the row`);
-      // The judge's line is on the review card in the thread's view; the card's one line is the review's headline.
-      await cardFor(coding.id).getByRole("button", { name: "View task" }).click();
-      const judged = await threadView().locator("[data-review-judge]").textContent({ timeout: 30_000 }).catch(() => null);
-      if (!/^Judge: [\w-]+, \d\.\d\d/.test(judged ?? "")) failures.push(`6: the thread's review doesn't show a judge's verdict: ${JSON.stringify(judged)}`);
-      await page.keyboard.press("Escape");
-      await threadView().waitFor({ state: "detached", timeout: 10_000 }).catch(() => undefined);
       // The fixture repository has no GitHub remote, so the review lists one landing, a local merge, and the
       // card's accept is *Merge locally*, not a bare *Resolve*.
       const accept = cardFor(coding.id).getByRole("button", { name: "Merge locally" });

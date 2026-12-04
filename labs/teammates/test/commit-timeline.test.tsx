@@ -93,7 +93,7 @@ describe("the commit timeline", () => {
 
 describe("the review's commits", () => {
   const review: ReviewDetail = {
-    branch: "b", commits: 7, subjects: LOG.map((entry) => entry.subject), log: LOG, judge: null, checks: [], lands: ["merge"], landFailed: null, landAttempts: [],
+    branch: "b", commits: 7, subjects: LOG.map((entry) => entry.subject), log: LOG, checks: [], lands: ["merge"], landFailed: null, landAttempts: [],
     goal: null, answer: null, pullRequests: [], round: null, files: null, fileCount: null, added: null, removed: null,
   };
 

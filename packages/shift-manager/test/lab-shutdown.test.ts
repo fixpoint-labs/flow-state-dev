@@ -147,7 +147,7 @@ async function openWatchedLab({ untilCancelled = false } = {}) {
     actionName: "onTaskSettled",
     userId: LAB_USER_ID,
     orgId: LAB_ORG_ID,
-    error: { message: "the judge gave no verdict" },
+    error: { message: "the run gave no answer" },
   });
   await (report?.started ?? seen.intakeHeld);
   return { lab, seen };

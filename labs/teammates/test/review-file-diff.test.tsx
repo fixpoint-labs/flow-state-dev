@@ -25,7 +25,6 @@ const review = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   branch: "teammates/t1/fix",
   commits: 1,
   subjects: ["fix"],
-  judge: null,
   checks: [],
   lands: ["merge"],
   landFailed: null,

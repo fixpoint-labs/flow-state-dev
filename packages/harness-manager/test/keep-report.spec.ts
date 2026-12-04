@@ -1,7 +1,7 @@
 // FIX-3019.
 /**
- * How a run's final message is cut into the answer its output, review stop
- * and judge input carry. The report the brief asks for sits at the message's
+ * How a run's final message is cut into the answer its output and review stop
+ * carry. The report the brief asks for sits at the message's
  * end, and every card reads it from the cut answer, so a cut that kept only
  * the head of a long message, or anchored on a heading the message used
  * earlier, would draw a report-less card for exactly the runs that wrote the

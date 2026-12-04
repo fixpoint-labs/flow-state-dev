@@ -41,8 +41,7 @@ report or the EM's output; the refusals are read as Bob and the outsider, each w
 bearer, against the same session Alice read; and storage is enumerated, never looked up by the key
 this check expects.
 
-**Model:** n/a — model-free by design; the lab runs with no judge (the stub answers nothing a judge
-could pass). What is graded is where the row lives and who reads it.
+**Model:** n/a — model-free by design. What is graded is where the row lives and who reads it.
 
 **Run:** `pnpm tsx goals/devforce-lab/it-keeps-its-rows-on-the-coordinators-board/run.mts`
 

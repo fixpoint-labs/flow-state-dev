@@ -127,7 +127,7 @@ describe("a running task's changes so far", () => {
 
 describe("the review, after the run stops", () => {
   const review: ReviewDetail = {
-    branch: "b", commits: 1, subjects: ["fix"], judge: null, checks: [], lands: ["merge"], landFailed: null, landAttempts: [], goal: null, answer: null, pullRequests: [], round: null,
+    branch: "b", commits: 1, subjects: ["fix"], checks: [], lands: ["merge"], landFailed: null, landAttempts: [], goal: null, answer: null, pullRequests: [], round: null,
     files: [{ path: "src/a.ts", added: 1, removed: 0 }], fileCount: 1, added: 1, removed: 0,
   };
 

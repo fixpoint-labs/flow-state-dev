@@ -201,7 +201,7 @@ async function reviewHold(fsd: Fsd, board: Board, row: Row): Promise<InboxHold |
 }
 
 await runGoal(async (failures, tell) => {
-  if (process.env.AI_GATEWAY_API_KEY === undefined) throw new Error("setup: needs AI_GATEWAY_API_KEY (Lead's woken turns and the run's judge)");
+  if (process.env.AI_GATEWAY_API_KEY === undefined) throw new Error("setup: needs AI_GATEWAY_API_KEY (Lead's woken turns)");
   const scratch = goalTmpDir(`tm-task-buttons${CONTROL === "" ? "" : `-${CONTROL}`}`);
   const pages = buildPages(scratch, CONTROLS[CONTROL]!);
   // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.fsdev/`.

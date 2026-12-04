@@ -15,8 +15,8 @@ two steers. **Held-out**: no worker file, flow or page names any of it. The task
 filing conversation's board through its own `createTask`.
 
 **Signal:** `fsdev dev --app @flow-state-dev/teammates` on a fresh store, every coding run on
-harness-manager's scripted coder (`GOAL_HARNESS=stub`), no model credential (the judge gives no
-verdict and never fails a run), and `goals/lib/github-stub`: the working folder's `origin` is
+harness-manager's scripted coder (`GOAL_HARNESS=stub`), no model credential, and
+`goals/lib/github-stub`: the working folder's `origin` is
 `git@github.com:acme/app.git`, a stub `ssh` first on the server's `PATH` takes the landing's push
 to a local bare repository, and a stub `gh` answers `pr list`, `pr create`, the branch listing and
 `repos/acme/app/pulls/N` from a state file. Setup refuses to go on unless the review offers Open a

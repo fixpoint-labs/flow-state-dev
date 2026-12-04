@@ -155,10 +155,8 @@ const STEP_MS_ENV = "DEVFORCE_LAB_STEP_MS";
 
 describe("devteam: an approved task's run", () => {
   let opened: Opened;
-  // The EM's task is judged by Jev before it closes, and the scripted run makes
-  // no real change, so with the gateway reachable Jev rightly fails it. This
-  // checks the stream and the settle, not the judge: with no gateway key the
-  // judge can't run, and the task closes on its own check (`judged: false`).
+  // This checks the stream and the settle with a scripted run: with no gateway
+  // key, nothing in it reaches a model.
   const gatewayKey = process.env.AI_GATEWAY_API_KEY;
   beforeAll(async () => {
     delete process.env.AI_GATEWAY_API_KEY;

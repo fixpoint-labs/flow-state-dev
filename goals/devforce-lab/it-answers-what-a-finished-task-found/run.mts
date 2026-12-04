@@ -140,7 +140,6 @@ await runGoal(async (failures) => {
     inventory: true,
     projects: [{ id: "storefront", title: "Storefront", members: [LAB_USERS.member.userId], repository: storefront.url }],
     // The coder's answer is the stub's fixed report; nothing here grades it.
-    withoutJudge: true,
   });
   const http = door(lab);
   try {

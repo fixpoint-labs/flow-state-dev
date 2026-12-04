@@ -81,7 +81,7 @@ const prOf = (n: number) => ({ number: 100 + n, url: `https://github.com/acme/ap
  * recorded an open pull request too.
  */
 function waitingBoard() {
-  const review = (i: number) => ({ branch: `teammates/t${i}`, commits: 1, subjects: ["fix"], judge: null, checks: null, lands: [], answer: "Done.", pullRequests: [prOf(i)], openPullRequest: prOf(i), pullRequest: { ...prOf(i), state: "open" } });
+  const review = (i: number) => ({ branch: `teammates/t${i}`, commits: 1, subjects: ["fix"], checks: null, lands: [], answer: "Done.", pullRequests: [prOf(i)], openPullRequest: prOf(i), pullRequest: { ...prOf(i), state: "open" } });
   const run = (i: number) => ({ sessionId: `run-${i}`, requestId: `q${i}`, attempt: 1 });
   const server = stubServer({
     board: {

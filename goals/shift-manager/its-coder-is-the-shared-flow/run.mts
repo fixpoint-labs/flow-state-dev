@@ -172,7 +172,6 @@ await runGoal(async (failures, tell) => {
       workspace: { root: mkdtempSync(join(tmpdir(), "its-coder-is-the-shared-flow-")), remotes: { allow: ["file"] } },
       coderWorkerId: "eng.coder",
       inventory: true,
-      withoutJudge: true,
       logger: silentLogger,
       projects: [{ id: STOREFRONT.id, title: "Storefront", repository: remote.url }],
     });

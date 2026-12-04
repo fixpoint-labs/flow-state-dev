@@ -58,7 +58,7 @@ describe("the review card draws its text as Markdown", () => {
   it("loads no image a review's ask or the run's summary names", async () => {
     const image = "![x](https://images.example/p.png)";
     const { container } = render(
-      <ReviewHold review={{ branch: "b", commits: 1, subjects: [], judge: null, goal: `Do it ${image}`, answer: `Done ${image}` }} />,
+      <ReviewHold review={{ branch: "b", commits: 1, subjects: [], goal: `Do it ${image}`, answer: `Done ${image}` }} />,
     );
     for (const at of ["[data-review-goal]", "[data-review-answer]"]) {
       const el = container.querySelector<HTMLElement>(at)!;
@@ -69,7 +69,7 @@ describe("the review card draws its text as Markdown", () => {
 
   it("draws a commit subject's inline Markdown on one truncated line", async () => {
     const subject = "Fix **the adapter** in `relay`";
-    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [subject], judge: null }} />);
+    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [subject] }} />);
     const line = container.querySelector<HTMLElement>(`li[title="${subject}"]`)!;
     await waitFor(() => expect(line.querySelector(STRONG)?.textContent).toBe("the adapter"));
     expect(line.querySelector("code")?.textContent).toBe("relay");
@@ -80,14 +80,14 @@ describe("the review card draws its text as Markdown", () => {
   });
 
   it("keeps a subject that reads like a list or heading as one line", async () => {
-    const { container } = render(<ReviewHold review={{ branch: "b", commits: 2, subjects: ["- not a list", "# not a heading"], judge: null }} />);
+    const { container } = render(<ReviewHold review={{ branch: "b", commits: 2, subjects: ["- not a list", "# not a heading"] }} />);
     await waitFor(() => expect(container.querySelector('li[title="- not a list"]')?.textContent).toContain("not a list"));
     const lines = container.querySelectorAll("li[title]");
     for (const line of lines) expect(line.querySelector("p, ul, ol, li, h1, h2, h3, pre")).toBeNull();
   });
 
   it("shows HTML in a commit subject as text", async () => {
-    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [HTML], judge: null }} />);
+    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [HTML] }} />);
     await htmlStaysText(container.querySelector<HTMLElement>("ul")!);
   });
 });

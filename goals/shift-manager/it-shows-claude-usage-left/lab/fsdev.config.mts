@@ -14,7 +14,6 @@
  * - **The Shift Coordinator's model is scripted**: a message carrying
  *   `[[usage:<tag>]]` files one task for the coder on Sandbox (a project with
  *   no repository), its goal carrying the tag. Its judgment is not under test.
- *   No judge, so a run is never retried.
  * - **The store**, a SQLite file at `CLAUDE_USAGE_GOAL_STORE`.
  *
  * Nothing about the hook, the writer, the query or the view is set here.
@@ -85,7 +84,6 @@ const lab = await openLab({
   coderWorkerId,
   inventory: true,
   devtool: true,
-  withoutJudge: true,
   modelResolver: scriptedShiftCoordinator(),
   projects: [{ id: SANDBOX.id, title: "Sandbox", members: [LAB_USERS.member.userId, ...LAB_CROWD.map((u) => u.userId)] }],
   usage: {

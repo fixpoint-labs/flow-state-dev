@@ -40,7 +40,7 @@ them, so only a read of the task can name them. No prompt, brief or context name
 
 **Model:** `openai/gpt-5.4-mini` for every turn, through the AI Gateway. The ask is one turn, graded
 once: nothing is retried. Reports `blocked` when no key serves it. The coder's harness is the lab's
-stub, with no judge.
+stub.
 
 **Run:** `pnpm tsx goals/devforce-lab/it-answers-what-a-finished-task-found/run.mts`. Needs `git`, a
 writable temp directory and `AI_GATEWAY_API_KEY`.

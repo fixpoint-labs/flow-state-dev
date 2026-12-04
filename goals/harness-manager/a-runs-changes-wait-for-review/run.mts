@@ -3,13 +3,13 @@
  *
  * The DevTeam Lab's coder (the harness manager) with `reviewChanges` on, on a
  * durable SQLite host with trace observability off, its harness the DevTeam
- * stub and its judge Jev, scripted. A run that commits waits for a person's
- * review; the review is answered as the Inbox answers it.
+ * stub. A run that commits waits for a person's review; the review is
+ * answered as the Inbox answers it.
  *
- * Legs (`GOAL_LEGS=a,b,c,cprime,d,e,f,g,h,i`; unset runs all):
+ * Legs (`GOAL_LEGS=a,b,c,cprime,d,e,f,g,h`; unset runs all):
  *
- *   a       a run commits: the task waits on a review naming the commits and
- *           the judge's verdict; attempt 1; the checkout free; one run
+ *   a       a run commits: the task waits on a review naming the commits;
+ *           attempt 1; the checkout free; one run
  *   b       accepted in the Inbox: completed, `review: "accepted"`, one run
  *   c       changes requested in the Inbox after a host restart: one more run
  *           on attempt 1 resuming the confirmed session with the words; it
@@ -21,8 +21,7 @@
  *   f       the host's deadline: completes `review: "deadline"`, no run; unset,
  *           it still waits past the sweeper's interval
  *   g       cancelled while it waits: no run, the commit and the kept file stay
- *   h       the option off: completes on the verdict, as before
- *   i       the judge asks: a question, no review
+ *   h       the option off: completes with no review, as before
  *
  * Controls (`GOAL_CONTROL`): `no-review` (the manager ignores the option) must
  * FAIL `a:waits`; `fail-on-revise` (a revision fails the try) must FAIL
@@ -63,14 +62,13 @@ interface Fixture {
   file: string;
   subjects: [string, string];
   words: string;
-  judge: { confidence: number };
 }
 const fixture = loadFixture<Fixture>(import.meta.url);
 
 const CODER = "eng.coder";
 const SHIFT_COORDINATOR = "shift-coordinator";
 const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
-const ALL_LEGS = ["a", "b", "c", "cprime", "d", "e", "f", "g", "h", "i"] as const;
+const ALL_LEGS = ["a", "b", "c", "cprime", "d", "e", "f", "g", "h"] as const;
 const LEGS = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((leg) => leg.trim()).filter(Boolean));
 const SCRATCH = goalTmpDir("runs-changes-review");
 const MANAGER = "packages/harness-manager/src/manager.ts";
@@ -160,13 +158,11 @@ function recorded(slot: (feeds: any) => HarnessBlock, seen: Seen, unconfirmed: S
   };
 }
 
-type Verdict = { choice: "done" | "not-done" | "ask"; confidence: number };
-
 /**
  * The Shift Coordinator's model: its first turn files one coder task with `goal`;
- * every other step answers "Noted." Jev, the judge, answers `verdict`.
+ * every other step answers "Noted."
  */
-function models(goal: string, verdict: Verdict): ModelResolver {
+function models(goal: string): ModelResolver {
   let filed = false;
   const judgment: GeneratorModel = {
     modelId: "goal/judgment",
@@ -188,25 +184,19 @@ function models(goal: string, verdict: Verdict): ModelResolver {
       return { text: "Noted.", finishReason: "stop" };
     },
   } as unknown as GeneratorModel;
-  const jev = {
+  const noRoute = {
     specificationVersion: "v4",
     provider: "goal",
-    modelId: "goal/jev",
+    modelId: "goal/no-route",
     supportedQuestionTypes: ["choice", "score", "boolean"],
-    async doEvaluate(call: { questions: Record<string, unknown> }) {
+    async doEvaluate() {
       // Best fit's route: no pick, so the Shift Coordinator's judgment takes the message.
-      if (!("verdict" in call.questions)) throw new Error("no route in this check");
-      return {
-        answers: { verdict: { type: "choice", choice: verdict.choice }, why: { type: "choice", choice: "off-target" } },
-        usage: { inputTokens: 1, outputTokens: 1 },
-        warnings: [],
-        providerMetadata: { typesafe: { confidence: { verdict: verdict.confidence } } },
-      };
+      throw new Error("no route in this check");
     },
   };
   return Object.assign((_id: string, block?: string) => (block?.startsWith("coordinator-judgment") ? judgment : helper), {
     resolveId: (id: string) => id,
-    resolveEvaluationModel: () => jev,
+    resolveEvaluationModel: () => noRoute,
   }) as unknown as ModelResolver;
 }
 
@@ -225,7 +215,6 @@ interface Host {
 interface Setup {
   label: string;
   slot: (feeds: any) => HarnessBlock;
-  verdict?: Verdict;
   reviewChanges?: boolean;
   userDeadlineMs?: number;
 }
@@ -253,7 +242,7 @@ async function open(setup: Setup, reopen?: { conversation: string; taskId: strin
     ...(setup.userDeadlineMs === undefined ? {} : { userDeadlineMs: setup.userDeadlineMs }),
     sweepIntervalMs: 200,
     projects: [{ id: "storefront", title: "Storefront", repository: remote.url }],
-    modelResolver: models(fixture.goal, setup.verdict ?? { choice: "done", confidence: fixture.judge.confidence }),
+    modelResolver: models(fixture.goal),
     logger: silentLogger,
     log: () => undefined,
   } as never);
@@ -382,9 +371,8 @@ await runGoal(async (failures, tell) => {
       if (hold === undefined) fail("a:waits", `the task is ${waiting?.status} with questions ${show(waiting?.holds ?? [])}, output ${show(waiting?.output ?? null)}; not waiting on a review`);
       else {
         const prompt = String(hold.ask.prompt);
-        const judged = `The judge: done (${fixture.judge.confidence.toFixed(2)})`;
-        if (!prompt.includes("1 commit") || !prompt.includes(fixture.subjects[0]) || !prompt.includes(judged)) {
-          fail("a:prompt", `the review's prompt ${show(prompt)} doesn't name the commit count, its subject and the judge's verdict and confidence`);
+        if (!prompt.includes("1 commit") || !prompt.includes(fixture.subjects[0])) {
+          fail("a:prompt", `the review's prompt ${show(prompt)} doesn't name the commit count and its subject`);
         }
         if (item?.holds.length !== 1 || item.holds[0]!.ask.kind !== "review") fail("a:inbox", `the Inbox's item for it has questions ${show(item?.holds.map((h) => h.ask.kind) ?? null)}`);
       }
@@ -564,21 +552,7 @@ await runGoal(async (failures, tell) => {
       const done = await host.until(host.task, isWaiting, 30_000);
       tell.over("h · the runs", seen.prompts);
       if (done?.status !== "completed" || done.output?.review !== null) fail("h:as-before", `the task is ${done?.status}, output ${show(done?.output ?? null)}`);
-      if (!failures.some((f) => f.startsWith("h:"))) evidence.push("h: without the option, completed on the verdict, review null");
-    } finally {
-      await host.close();
-    }
-  }
-
-  // ---- i: the judge asks ------------------------------------------------------------
-  if (LEGS.has("i")) {
-    const seen = fresh();
-    const host = await open({ label: "i", verdict: { choice: "ask", confidence: 0.9 }, slot: recorded(stub([commits(fixture.subjects[0])]).slot as never, seen) });
-    try {
-      const held = await host.until(host.task, isWaiting, 30_000);
-      tell.over("i · the runs", seen.prompts);
-      if (questionOf(held) === undefined || reviewOf(held) !== undefined) fail("i:question", `the task is ${held?.status} with questions ${show(held?.holds ?? [])}`);
-      if (!failures.some((f) => f.startsWith("i:"))) evidence.push("i: the judge's ask held a question, no review");
+      if (!failures.some((f) => f.startsWith("h:"))) evidence.push("h: without the option, completed with review null");
     } finally {
       await host.close();
     }
