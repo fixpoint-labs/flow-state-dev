@@ -209,10 +209,10 @@ describe("a teammate waiting on your yes, on screen", () => {
     );
     vi.stubGlobal("Notification", Fake);
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
-    await waitFor(() => expect(row("writer")).toBeTruthy());
+    await waitFor(() => expect(row("Writer")).toBeTruthy());
     await act(async () => fireEvent.click(within(workers()).getByRole("switch", { name: "Notify me when tasks finish" })));
     expect(within(workers()).getByRole("switch", { name: "Notify me when tasks finish" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(row("writer"));
+    fireEvent.click(row("Writer"));
     // The tab goes to the background before the question arrives.
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     const box = await screen.findByLabelText("Message writer");
@@ -220,14 +220,14 @@ describe("a teammate waiting on your yes, on screen", () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
-    await waitFor(() => expect(row("writer").querySelector("[data-status]")?.textContent).toBe("Needs you · 1"));
-    expect(row("writer").querySelector("[data-needs-you]")).toBeTruthy();
+    await waitFor(() => expect(row("Writer").querySelector("[data-status]")?.textContent).toBe("Needs you · 1"));
+    expect(row("Writer").querySelector("[data-needs-you]")).toBeTruthy();
     await waitFor(() => expect(document.title).toBe("(1) Teammates"));
-    expect(sent).toEqual(["writer needs your OK: Publish the draft to the team page?"]);
+    expect(sent).toEqual(["Writer needs your OK: Publish the draft to the team page?"]);
 
     const card = await screen.findByRole("region", { name: "writer asks" });
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Approve" })));
-    await waitFor(() => expect(row("writer").querySelector("[data-needs-you]")).toBeNull());
+    await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeNull());
     await waitFor(() => expect(document.title).toBe("Teammates"));
   });
 
@@ -235,15 +235,15 @@ describe("a teammate waiting on your yes, on screen", () => {
     // A wait nobody hears about sits for minutes: the switch must be findable exactly then.
     vi.stubGlobal("Notification", Object.assign(function () {}, { permission: "default", requestPermission: async () => "granted" }));
     render(<ScriptedProvider server={scriptedServer({ speed: 0.05 })}><App /></ScriptedProvider>);
-    await waitFor(() => expect(row("writer")).toBeTruthy());
+    await waitFor(() => expect(row("Writer")).toBeTruthy());
     expect(workers().querySelector("[data-notify-nudge]")).toBeNull();
-    fireEvent.click(row("writer"));
+    fireEvent.click(row("Writer"));
     const box = await screen.findByLabelText("Message writer");
     await act(async () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
-    await waitFor(() => expect(row("writer").querySelector("[data-needs-you]")).toBeTruthy());
+    await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeTruthy());
     await waitFor(() => expect(workers().querySelector("[data-notify-nudge]")).toBeTruthy());
     const card = await screen.findByRole("region", { name: "writer asks" });
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Approve" })));

@@ -182,7 +182,7 @@ describe("the teammates screen", () => {
     act(() => researcherAnswers());
 
     // researcher sees the message as a line from Lead.
-    fireEvent.click(workerRow("researcher"));
+    fireEvent.click(workerRow("Researcher"));
     expect(await within(conversation()).findByRole("region", { name: "From Lead" })).toBeTruthy();
   });
 
@@ -317,9 +317,9 @@ describe("the teammates screen", () => {
   it("counts what researcher did while you watched Lead as unread, and clears it when you open researcher", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    await waitFor(() => expect(within(workerRow("researcher")).getByLabelText(/unread/).textContent).toBe("3"), { timeout: 2000 });
-    fireEvent.click(workerRow("researcher"));
-    await waitFor(() => expect(within(workerRow("researcher")).queryByLabelText(/unread/)).toBeNull());
+    await waitFor(() => expect(within(workerRow("Researcher")).getByLabelText(/unread/).textContent).toBe("3"), { timeout: 2000 });
+    fireEvent.click(workerRow("Researcher"));
+    await waitFor(() => expect(within(workerRow("Researcher")).queryByLabelText(/unread/)).toBeNull());
   });
 
   it("has no Talk panel or Talk control: the right pane is the open teammate's panel", async () => {
@@ -343,7 +343,7 @@ describe("the teammates screen", () => {
     expect(panel("Lead").contains(lead)).toBe(true);
     expect(screen.queryByRole("button", { name: "Asked writer to draft the survey summary" })).toBeNull();
 
-    fireEvent.click(workerRow("researcher"));
+    fireEvent.click(workerRow("Researcher"));
     const research = await within(panel("researcher")).findByRole("button", { name: "Asked writer to draft the survey summary" });
     expect(screen.queryByRole("complementary", { name: "Lead's panel" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Coding task: Bump the version, on Cursor" })).toBeNull();
@@ -353,7 +353,7 @@ describe("the teammates screen", () => {
     expect(research.getAttribute("aria-current")).toBe("true");
 
     fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.click(workerRow("writer"));
+    fireEvent.click(workerRow("Writer"));
     // No tasks: no Tasks tab, and its panel opens on Routines.
     expect(await within(panel("writer")).findByText("Schedule a routine for writer.", undefined, POPUP_READ)).toBeTruthy();
     expect(within(panel("writer")).queryByRole("tab", { name: /^Tasks/ })).toBeNull();
@@ -600,7 +600,7 @@ describe("the teammates screen", () => {
       // Up to read, then over to another worker: it opens on its own latest turn, not where you were.
       first.scrollTop = 1200;
       fireEvent.scroll(first);
-      fireEvent.click(workerRow("researcher"));
+      fireEvent.click(workerRow("Researcher"));
       await screen.findByLabelText("Message researcher");
       const second = conversation().querySelector<HTMLElement>("[data-scroller]")!;
       expect(second.scrollTop).toBe(4500);
@@ -702,7 +702,7 @@ describe("the teammates screen", () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     const leadBox = (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement;
     fireEvent.change(leadBox, { target: { value: "For Lead only" } });
-    fireEvent.click(workerRow("researcher"));
+    fireEvent.click(workerRow("Researcher"));
     const researcherBox = (await screen.findByLabelText("Message researcher")) as HTMLTextAreaElement;
     expect(researcherBox.value).toBe("");
   });
@@ -769,7 +769,7 @@ describe("the teammates screen", () => {
 
     render(<TestProvider server={lab}><App /></TestProvider>);
     expect(((await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement).value).toBe("half a thought");
-    fireEvent.click(workerRow("researcher"));
+    fireEvent.click(workerRow("Researcher"));
     expect(((await screen.findByLabelText("Message researcher")) as HTMLTextAreaElement).value).toBe("");
   });
 
@@ -801,8 +801,8 @@ describe("the teammates screen", () => {
 
   it("shows what a worker waits for your yes on, and Approve answers it so its turn carries on", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
-    await waitFor(() => expect(workerRow("writer")).toBeTruthy());
-    fireEvent.click(workerRow("writer"));
+    await waitFor(() => expect(workerRow("Writer")).toBeTruthy());
+    fireEvent.click(workerRow("Writer"));
     await tell("writer", "Publish the draft.");
     const card = await within(conversation()).findByRole("region", { name: "writer asks" });
     expect(card.textContent).toContain("Publish the draft to the team page?");
@@ -821,9 +821,9 @@ describe("the teammates screen", () => {
       return [avatar.dataset.face, avatar.dataset.avatar];
     };
     expect(look(workerRow("Lead"))).toEqual(["pip", "amber"]);
-    expect(look(workerRow("researcher"))).toEqual(["hex", "teal"]);
+    expect(look(workerRow("Researcher"))).toEqual(["hex", "teal"]);
     // writer's file names the earlier palette's violet: it reads as the nearest color of this one.
-    expect(look(workerRow("writer"))).toEqual(["tally", "orchid"]);
+    expect(look(workerRow("Writer"))).toEqual(["tally", "orchid"]);
     expect(look(within(conversation()).getByRole("banner"))).toEqual(["pip", "amber"]);
 
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
@@ -841,7 +841,7 @@ describe("the teammates screen", () => {
     fireEvent.change(within(form).getByLabelText("Teammate name"), { target: { value: "tester" } });
     fireEvent.change(within(form).getByLabelText("Teammate role"), { target: { value: "Runs the tests." } });
     await act(async () => fireEvent.click(within(form).getByRole("button", { name: "Hire" })));
-    const avatar = (await waitFor(() => workerRow("tester").querySelector<HTMLElement>("[data-avatar]")!))!;
+    const avatar = (await waitFor(() => workerRow("Tester").querySelector<HTMLElement>("[data-avatar]")!))!;
     expect(BOT_FACES).toContain(avatar.dataset.face);
     expect(TEAMMATE_COLORS).toContain(avatar.dataset.avatar);
   });
@@ -862,11 +862,11 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(header()).toBe("Replying to you"), { interval: 5 });
     act(() => release());
     // researcher answers the message it was sent, and says whose.
-    await waitFor(() => expect(status("researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 3000 });
+    await waitFor(() => expect(status("Researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 3000 });
     act(() => releaseResearcher());
     await waitFor(() => expect(status("Lead")).toBe("Messaging researcher"), { interval: 5, timeout: 2000 });
     // Once the reply is in and read, nothing is running: idle, and nothing made up.
-    await waitFor(() => expect(status("researcher")).toMatch(/^Idle/), { timeout: 3000 });
+    await waitFor(() => expect(status("Researcher")).toMatch(/^Idle/), { timeout: 3000 });
 
     // A coding task its conversation filed runs: the board says so, its lease held by the run.
     server.board[LEAD]!.push(coding("t-1", "cursor", { leaseUntil: Date.now() + 60 * 60_000 }));
@@ -921,8 +921,8 @@ describe("the teammates screen", () => {
     const lab = fast();
     const resets = () => lab.rosterWrites.filter((w) => w.action === "reset").map((w) => w.input.id);
     render(<TestProvider server={lab} client={stubServer().client}><App /></TestProvider>);
-    await waitFor(() => expect(workerRow("researcher")).not.toBeNull());
-    fireEvent.click(workerRow("researcher"));
+    await waitFor(() => expect(workerRow("Researcher")).not.toBeNull());
+    fireEvent.click(workerRow("Researcher"));
     await within(conversation()).findByRole("button", { name: "Details for researcher" });
     const open = editTeammate();
     expect(open.getAttribute("aria-haspopup")).toBe("dialog");
@@ -983,7 +983,7 @@ describe("the teammates screen", () => {
     await within(conversation()).findByRole("button", { name: /^Messaged researcher: / }, FEED_READ);
     expect(await within(panel("Lead")).findByRole("button", { name: "Asked researcher to check the launch date" })).toBeTruthy();
     // Not edited yet: nothing to reset.
-    fireEvent.click(workerRow("researcher"));
+    fireEvent.click(workerRow("Researcher"));
     fireEvent.click(editTeammate());
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
     const edit = screen.getByRole("form", { name: "Edit researcher" });
@@ -992,7 +992,7 @@ describe("the teammates screen", () => {
 
     // The list and the header.
     await waitFor(() => expect(workerRow("Ada")).not.toBeNull());
-    expect(workerRow("researcher")).toBeNull();
+    expect(workerRow("Researcher")).toBeNull();
     expect(within(conversation()).getByRole("heading", { name: "Ada" })).toBeTruthy();
     // Lead's conversation: its Messaged line and its task line name Ada.
     fireEvent.click(workerRow("Lead"));
@@ -1006,7 +1006,7 @@ describe("the teammates screen", () => {
     expect(resets()).toEqual(["teammates.researcher"]);
     // The dialog closes with the reset: its fields still held "Ada", and Save would have put the old name back.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(workerRow("researcher")).not.toBeNull());
+    await waitFor(() => expect(workerRow("Researcher")).not.toBeNull());
   });
 
   it("hires a teammate you can talk to, renames it and changes its instructions from its panel, and fires it; the files' workers can't be fired", async () => {

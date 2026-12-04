@@ -221,7 +221,7 @@ describe("a filed task's popup, opened by its address", () => {
     fireEvent.click(within(popup).getByRole("button", { name: "Ask Lead to follow up" }));
     const ask = `Follow up on "Draft the PM role": `;
     await waitFor(async () => expect(((await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement).value).toBe(ask));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Workers" })).getByRole("button", { name: /researcher/ }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workers" })).getByRole("button", { name: /Researcher/ }));
     await screen.findByLabelText("Message researcher");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Workers" })).getByRole("button", { name: /Lead/ }));
     const box = (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement;

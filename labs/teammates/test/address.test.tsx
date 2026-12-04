@@ -46,12 +46,12 @@ describe("the page's address", () => {
     const adapter = fast();
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);
     await waitFor(() => expect(workerRow("Lead").getAttribute("aria-current")).toBe("true"));
-    fireEvent.click(workerRow("writer"));
+    fireEvent.click(workerRow("Writer"));
     await screen.findByLabelText("Message writer");
 
     reload(adapter);
     expect(await screen.findByLabelText("Message writer")).toBeTruthy();
-    expect(workerRow("writer").getAttribute("aria-current")).toBe("true");
+    expect(workerRow("Writer").getAttribute("aria-current")).toBe("true");
     expect(workerRow("Lead").getAttribute("aria-current")).not.toBe("true");
   });
 
@@ -77,9 +77,9 @@ describe("the page's address", () => {
   it("goes Back to the teammate that was open before", async () => {
     render(<ScriptedProvider server={fast()}><App /></ScriptedProvider>);
     await screen.findByLabelText("Message Lead");
-    fireEvent.click(workerRow("writer"));
+    fireEvent.click(workerRow("Writer"));
     await screen.findByLabelText("Message writer");
-    fireEvent.click(workerRow("researcher"));
+    fireEvent.click(workerRow("Researcher"));
     await screen.findByLabelText("Message researcher");
 
     // Not the first teammate, which any fallback would land on: the one before.
@@ -101,7 +101,7 @@ describe("the page's address", () => {
     const adapter = fast();
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);
     await screen.findByLabelText("Message Lead");
-    fireEvent.click(workerRow("writer"));
+    fireEvent.click(workerRow("Writer"));
     await screen.findByLabelText("Message writer");
     // Opened once, so the conversation's session is in the address to name.
     const session = adapter.conversationOf("teammates.writer");
