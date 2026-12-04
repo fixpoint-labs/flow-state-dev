@@ -26,8 +26,6 @@
  * call's path.
  */
 
-import { logicalIdOfInstance } from "./helpers/logical-id";
-
 export const ROOT_BLOCK_PATH = "root";
 
 /**
@@ -194,5 +192,7 @@ export function logicalBlockIdOf(ctx: {
   readonly _blockIdentity?: { readonly blockInstanceId?: string };
 }): string | undefined {
   if (ctx.idempotencyKey !== undefined) return ctx.idempotencyKey;
-  return logicalIdOfInstance(ctx._blockIdentity?.blockInstanceId);
+  const instanceId = ctx._blockIdentity?.blockInstanceId;
+  const parsed = instanceId === undefined ? undefined : parseBlockInstanceId(instanceId);
+  return parsed === undefined ? undefined : `${parsed.requestId}:${parsed.path}`;
 }
