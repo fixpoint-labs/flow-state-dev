@@ -290,9 +290,8 @@ export { ASK_MARKER_IGNORED } from "./workspace";
 // A host registers `harnessUsageFlow({ readers })`: its view is the read path
 // and its Re-check the client's write. `recordHarnessUsage` is the
 // collection's one writer, for a harness that reports usage during a run.
+export { HARNESS_USAGE, HARNESS_USAGE_FLOW } from "./usage-keys";
 export {
-  HARNESS_USAGE,
-  HARNESS_USAGE_FLOW,
   USAGE_READ_TIMEOUT_MS,
   USAGE_REFRESH_EVERY_MS,
   harnessUsageCollection,
