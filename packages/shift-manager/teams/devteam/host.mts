@@ -177,7 +177,7 @@ export const PROJECTS_SESSION = "devforce-projects";
  */
 const SESSION_BOARD_COLLECTION = "tasks";
 
-/** The evaluation model the trusted reviewers' edit check and a routine's `interest` screen run on. */
+/** The evaluation model the trusted reviewers' edit check, a routine's `interest` screen and best fit's routing run on. */
 const EVALUATION_MODEL = "typesafe-ai/jev";
 
 /** The flow the inventory's worker entries are written from: the lab's own, carrying the writer. */
@@ -1122,7 +1122,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     // `minConfidence:` reads.
     [COORDINATOR_FLOW]: defineCoordinatorFlow({
       installation,
-      routeModel: "typesafe-ai/jev",
+      routeModel: EVALUATION_MODEL,
       agent: coordinatorMemory(agentTurn, {
         model: "openai/gpt-6-luna",
         capture: options.memoryCapture === true,

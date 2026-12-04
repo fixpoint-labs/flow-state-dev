@@ -279,7 +279,7 @@ Both figures belong to the page plan; the facts they draw on:
 ## 11. Everything else in the README the page does not state
 
 - Notifications (*Notify me*), the tab title count, the unread counts, the two-minute *Coding task finished* line. `readme:17-23`. [cut: screen detail]
-- Task buttons (Cancel, Steer, Retry, Re-run on ...), the review card (**Open a PR**, **Merge locally**, **Ask for changes**), the judge's verdict, token and cost totals, *quiet for 40m*. `readme:101-148`, `readme:68-75`. [ref; the page may say a coding task that committed waits for your review (`host:390`, `review: true`) in one sentence]
+- Task buttons (Cancel, Steer, Retry, Re-run on ...), the review card (**Open a PR**, **Merge locally**, **Ask for changes**), token and cost totals, *quiet for 40m*. `readme:101-148`, `readme:68-75`. [ref; the page may say a coding task that committed waits for your review (`host:390`, `review: true`) in one sentence]
 - The "What the screen reads" table (adapter to package calls). `readme:256-277`. [cut: contributor material]
 - The test double and contract tests. `readme:250-254`. [cut]
 

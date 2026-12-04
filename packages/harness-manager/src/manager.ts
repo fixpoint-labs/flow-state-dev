@@ -3288,7 +3288,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         settle: "asked" | "complete",
         commits: RunCommits,
         checks: CommandCheckResult[] | null = null,
-        read: RunDiff | null = null,
         screenshots: ScreenshotCapture | null = null,
       ): Promise<null> => {
         const output: ManagerOutput = {
@@ -3308,7 +3307,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // Read once here, so the review's prompt and data come from state alone.
         const diff: RunDiff | null =
           reviewChanges && settle === "complete" && state.filesOnly !== true && commits.verified && commits.count > 0
-            ? (read ?? (await readRunDiff(state.workspacePath, state.baseRef, await settleCut())))
+            ? await readRunDiff(state.workspacePath, state.baseRef, await settleCut())
             : null;
         // This round's commits, apart from the branch's earlier ones (FIX-2782): only when the round began past the base.
         const round: RunCommits | null =
@@ -3491,7 +3490,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           // Arm 1 returned on every run that asked, so reaching here with a
           // succeeded verdict means the marker was empty. The row is completed
           // by `settle`.
-          return keep("complete", await commitsOf(), verdict.checks ?? null, null, verdict.screenshots ?? null);
+          return keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
         }
       }
 
@@ -4014,8 +4013,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    */
   const settle = handler({
     name: "harness-manager-settle",
-    // What the steps before it pass along; nothing here reads it.
-    inputSchema: z.unknown(),
+    // `null` from the review step; everything here reads state.
+    inputSchema: z.null(),
     outputSchema: managerOutputSchema,
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
@@ -4094,23 +4093,25 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    */
   const reviewStep = handler({
     name: `${name}-review`,
-    inputSchema: z.unknown(),
-    outputSchema: z.unknown(),
+    // State-only: `decide` hands on `null` and everything here reads `state.decided`. A review suspended
+    // with a judge's verdict as its input, from before the judge was removed, fails this schema when it resumes.
+    inputSchema: z.null(),
+    outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
-    execute: async (input, ctx) => {
+    execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided;
-      if (!reviewChanges || decision?.settle !== "complete") return input;
+      if (!reviewChanges || decision?.settle !== "complete") return null;
       // FIX-2884.
       // A turn that answered a person after the pull request merged or closed has nothing to review;
       // the settle reads the pull request again and ends the task.
-      if (state.wakeNews !== null) return input;
+      if (state.wakeNews !== null) return null;
       const changes = decision.changes;
-      if (changes?.verified === true && changes.count === 0) return input;
+      if (changes?.verified === true && changes.count === 0) return null;
       // Its work already landed (with no review when it went onto an open pull
       // request unasked): a step run again neither lands it nor says so twice.
-      if (decision.landed != null) return input;
+      if (decision.landed != null) return null;
       // Written only as the step ends, with the landing handed to the run (or
       // none), so a resume that runs this step again reads the state it started on.
       const reviewed = async (
@@ -4354,7 +4355,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         } catch (error) {
           if (!(error instanceof SuspensionTimeoutError)) throw error;
           await reviewed("deadline");
-          return input;
+          return null;
         }
         if (asked.cancelled) {
           // FIX-3008; FIX-3022: ended by a pull request's merge or close, or with the work found on its base,
@@ -4376,14 +4377,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               existing: true,
               state: "merged",
             });
-            return input;
+            return null;
           }
           if (ended !== null && "inBase" in ended) {
             ctx.emit.status(`The run's commits are already on ${ended.inBase.base}, so the review is closed: the work landed there.`, {
               transient: false,
             });
             await reviewed(null, ended.inBase);
-            return input;
+            return null;
           }
           if (ended !== null && "closed" in ended) {
             // No longer named, so none of them ends the review again; asking again for them is no spent retry.
@@ -4402,7 +4403,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             continue;
           }
           await reviewed("cancelled");
-          return input;
+          return null;
         }
         answer = harnessReviewAnswerSchema.parse((asked as { answer: unknown }).answer);
         askedPerson = true;
@@ -4417,12 +4418,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           if (onBase !== null) {
             ctx.emit.status(`The run's commits are already on ${onBase.base}, so the accept lands nothing more: the work landed there.`, { transient: false });
             await reviewed(askedPerson ? "accepted" : null, { kind: "in-base", ...onBase }, null, answer.close === true);
-            return input;
+            return null;
           }
         }
         if (answer.verdict === "accepted" && answer.land === undefined) {
           await reviewed("accepted", null, null, answer.close === true);
-          return input;
+          return null;
         }
         if (answer.verdict === "accepted") {
           // The landing onto an open pull request nobody was asked about goes
@@ -4454,7 +4455,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 // "revise" because the run takes one more step through the steer
                 // loop; the pending `landing` it carries lands again when that step stops.
                 await reviewed("revise", null, handed);
-                return input;
+                return null;
               }
             }
             // Asked again with the error and a retry; the feed says so through the review's prompt.
@@ -4469,7 +4470,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
             await recordLandedPullRequest(ctx, outcome.landed);
           }
-          return input;
+          return null;
         }
 
         // The words, as the user's steer on the row: keyed by this round, so a
@@ -4498,7 +4499,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           );
         }
         await reviewed("revise");
-        return input;
+        return null;
       }
     },
   });
