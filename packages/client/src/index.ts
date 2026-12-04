@@ -67,7 +67,6 @@ export {
 export {
   readSessionTail,
   readSessionEarlier,
-  refreshSessionWindow,
   SESSION_WINDOW_PAGE,
   type ReadSessionEarlierOptions,
   type ReadSessionTailOptions,
