@@ -25,7 +25,7 @@ import type {
 } from "../types/block";
 import { asRuntime } from "../types/block";
 import type { ItemQuery } from "../types/scope";
-import type { ItemVisibility } from "../items/types";
+import type { GeneratorStepItem, ItemVisibility } from "../items/types";
 import type { AnyResourceRef } from "../types/resource";
 import type { DeclaredResourceEntry } from "../types/block";
 import type {
@@ -1611,10 +1611,10 @@ async function emitGeneratorStep(
   const identity = ctx._blockIdentity;
   const blockInstanceId = identity?.blockInstanceId ?? identity?.blockName ?? "generator";
   const itemId = `item_generator_step_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  const item: any = {
+  const item: GeneratorStepItem = {
     id: itemId,
-    type: "generator_step" as const,
-    status: "completed" as const,
+    type: "generator_step",
+    status: "completed",
     requestId: ctx.request.identity.id,
     itemIndex: getEmitterItemCount(ctx.response),
     provenance: {
