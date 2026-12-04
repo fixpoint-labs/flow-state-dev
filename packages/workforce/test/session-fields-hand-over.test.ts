@@ -43,9 +43,19 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
     execute: async (input, rawCtx) => {
       const ctx = rawCtx as unknown as BlockContext;
       await installation.resolveWorker(rawCtx, "taker");
-      // A step in a session of its own is on the plan ledger, not the conversation's: its goal leads its message.
-      const step = /step of [^\n"]+/.exec(input.message)?.[0];
-      const held = (await claimedTask(ctx))?.row ?? (step === undefined ? undefined : { goal: step, assignee: undefined });
+      // A step is on the plan ledger, not the conversation's, and an inline one runs inside the request of the task
+      // that drains it: its goal leads a line of its message, so it is read from there first.
+      const step = /^step of [^\n"]+/m.exec(input.message)?.[0];
+      const held = step === undefined ? (await claimedTask(ctx))?.row : { goal: step, assignee: undefined };
+      if (held?.goal.startsWith("split") && held.goal.includes("inline-fail")) {
+        // Files an inline step for itself, then fails before its plan drains, on every attempt: the step stays pending.
+        if (!runs.some((run) => run.goal === held.goal)) {
+          runs.push({ goal: held.goal, sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) }, run: await serverFieldOf(ctx, "run") });
+          const ref = await board.board.turnResolver(ctx as never);
+          await ref!.createTask({ goal: `step of ${held.goal}`, assignee: held.assignee, input: { message: "step" } });
+        }
+        throw new Error("failed before its plan drained");
+      }
       // A notice wakes the turn again holding the same task: take only its first.
       if (held === undefined || runs.some((run) => run.goal === held.goal)) return "idle";
       runs.push({ goal: held.goal, sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) }, run: await serverFieldOf(ctx, "run") });
@@ -230,6 +240,24 @@ describe("a session field the app's own code writes (`written: \"server\"`)", ()
     expect(of("split run writable ongoing").run).toEqual({ harness: "codex" });
     expect(of("split run plan ongoing").run).toEqual({ harness: "codex", plan: true });
     expect(of("piece of split run plan ongoing").run).toEqual({ harness: "codex", plan: true });
+  });
+
+  // A session's plan ledger is the session's, not one task's: a step a plan run's task left pending when it
+  // failed is drained by the next task the session works, a writable run's. The step is still the plan run's.
+  it("is the filing run's for a step left pending by a failed task and worked in a later task's request, and for the work it files", { timeout: 30_000 }, async () => {
+    const h = await boot(fields);
+    const session = await h.open("repo-b");
+    await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "run plan ongoing inline-fail", assignee: "eng.taker", session: "ongoing" });
+    await h.settled();
+    await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "run writable ongoing", assignee: "eng.taker", session: "ongoing" });
+    await h.settled();
+    const of = (goal: string) => h.runs.find((run) => run.goal === goal);
+    const step = of("step of split run plan ongoing inline-fail");
+    // The later task's request worked the earlier task's step, in the same ongoing session.
+    expect(step?.sessionId).toBe(of("split run writable ongoing")?.sessionId);
+    expect(of("split run writable ongoing")?.run).toEqual({ harness: "codex" });
+    expect(step?.run).toEqual({ harness: "codex", plan: true });
+    expect(of("piece of step of split run plan ongoing inline-fail")?.run).toEqual({ harness: "codex", plan: true });
   });
 
   // A step in a session of its own sits on the plan ledger: it carries its filer's value as a delegate's task does.
