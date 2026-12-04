@@ -41,7 +41,8 @@ import type {
   ToolOutputItem
 } from "@flow-state-dev/core/items";
 import type { SuspensionStatus } from "@flow-state-dev/core/types";
-import { blockPathTool, extendBlockPath, logicalIdOfInstance, parseBlockInstanceId } from "@flow-state-dev/contracts/block-instance-id";
+import { blockPathTool, extendBlockPath, parseBlockInstanceId } from "@flow-state-dev/contracts/block-instance-id";
+import { logicalIdOfInstance } from "@flow-state-dev/contracts/helpers/logical-id";
 import type { RendererRegistry } from "../registry/block-renderers";
 
 /**

@@ -25,7 +25,7 @@
  * collapse from the same truth.
  */
 import type { RuntimeItem } from "./internal";
-import { logicalIdOfInstance } from "../block-instance-id";
+import { logicalIdOfInstance } from "../helpers/logical-id";
 
 /** The leaf logical id a `suspension` item resolves to, preferring its own
  * carried `blockInstanceId` (the suspending leaf) over runtime provenance. */

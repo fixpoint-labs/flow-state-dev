@@ -26,7 +26,7 @@ import type {
   ToolOutputItem
 } from "../../items/types";
 import type { RuntimeItem } from "../../items/internal";
-import { logicalIdOfInstance } from "./block-instance-id";
+import { logicalIdOfInstance } from "@flow-state-dev/contracts/helpers/logical-id";
 import { buildItemLookup, resolveBlockValueInternal } from "../../items/resolve-value";
 
 /** A suspension that was already resolved on a prior continuation. */

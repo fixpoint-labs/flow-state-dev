@@ -26,6 +26,8 @@
  * call's path.
  */
 
+import { logicalIdOfInstance } from "./helpers/logical-id";
+
 export const ROOT_BLOCK_PATH = "root";
 
 /**
@@ -175,16 +177,6 @@ export function parseBlockInstanceId(
   }
 
   return { requestId, path, attempt };
-}
-
-/**
- * The logical id an instance id belongs to, `${requestId}:${path}`: the
- * instance id without its attempt. `undefined` when the id is absent or
- * doesn't parse.
- */
-export function logicalIdOfInstance(blockInstanceId: string | undefined): string | undefined {
-  const parsed = blockInstanceId === undefined ? undefined : parseBlockInstanceId(blockInstanceId);
-  return parsed === undefined ? undefined : `${parsed.requestId}:${parsed.path}`;
 }
 
 /**
