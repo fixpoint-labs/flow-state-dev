@@ -3494,7 +3494,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             // Arm 1 returned on every run that asked, so reaching here with a
             // succeeded verdict means the marker was empty. The row is completed
             // by `settle`.
-            return keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
+            // Awaited, so a throw inside `keep` before its state write (the fenced cut record, the write itself) reaches the catch.
+            return await keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
           }
         } catch (error) {
           await discardScreenshots(ctx, verdict.screenshots);
