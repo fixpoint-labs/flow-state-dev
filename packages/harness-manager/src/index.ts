@@ -337,7 +337,6 @@ export {
   assertCheckoutRootUsable,
   assertDistinctRepository,
   assertPositiveInt,
-  repositoryIdentity,
 } from "./guards";
 
 // ── What a host configures the workspace with ───────────────────────────────
