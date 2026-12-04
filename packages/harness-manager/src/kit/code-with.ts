@@ -47,6 +47,30 @@ export const codeWithSchema = z
 /** A *Code with* pick, as stored on the conversation. */
 export type CodeWith = z.infer<typeof codeWithSchema>;
 
+// FIX-2879 D3 step 2; BP-031.
+/** The session field that holds a coding run's settings, on its own session and each session below it. */
+export const CODING_RUN_FIELD = "codingRun";
+
+/**
+ * The `codingRun` session field: the settings (`harness`, `model?`, `plan?`)
+ * a coding run runs with, a frozen pick, not a copy of `codeWith`. The coder
+ * flow writes it on its own session when a run starts (`written: "server"`,
+ * so no request can set it), and each hand-over carries it down, through
+ * sessions that run no coding, so a filing below the run reads it.
+ */
+export function codingRunField(): SessionField {
+  return { written: "server", schema: codeWithSchema };
+}
+
+/**
+ * The run settings of the coding run `ctx`'s session runs in or was handed
+ * down from ({@link codingRunField}); `undefined` for none.
+ */
+export function carriedRun(ctx: BlockContext): CodeWith | undefined {
+  const parsed = codeWithSchema.safeParse(ctx.session.state[CODING_RUN_FIELD]);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /**
  * The *Code with* pick a filing outside any coding run reads: the current
  * pick of the user's conversation the filing session's work traces to
@@ -56,9 +80,10 @@ export type CodeWith = z.infer<typeof codeWithSchema>;
  * server's default.
  *
  * Two kinds of session still take the default, as they did before a pick
- * existed: one below a coding run (a session walked through runs on the
- * coder flow), and one born with no filing link (a workstream lead's, a
- * project coordinator's).
+ * existed: one below a coding run that holds none of its settings (born
+ * before the hand-over carried them, {@link carriedRun}; a session walked
+ * through runs on the coder flow), and one born with no filing link (a
+ * workstream lead's, a project coordinator's).
  *
  * @throws TaskWriteRefusedError `no_root` when a filing link no longer reaches
  *   its conversation: nothing is filed, and no default stands in.
@@ -76,10 +101,13 @@ export async function conversationPick(ctx: BlockContext): Promise<CodeWith | un
 
 /**
  * The pick the coordinator's context names for a turn in `ctx`'s session:
+ * the coding run's it was handed down from ({@link carriedRun}), else
  * {@link conversationPick}'s, and none where a filing would be refused as
  * `no_root`, since nothing would run there.
  */
 export function instructedPick(ctx: BlockContext): Promise<CodeWith | undefined> {
+  const run = carriedRun(ctx);
+  if (run !== undefined) return Promise.resolve(run);
   return conversationPick(ctx).catch((error: unknown) => {
     if (error instanceof TaskWriteRefusedError && error.code === "no_root") return undefined;
     throw error;

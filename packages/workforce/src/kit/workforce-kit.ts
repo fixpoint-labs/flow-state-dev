@@ -25,7 +25,8 @@
  *   is written once, when the user's conversation opens
  *   (`setSessionFields`), and carried down each hand-over; `written: "turn"`
  *   is written again by each of the user's turns (the door's `fields`) and
- *   never carried. A create that seeds one is refused, naming it, and the
+ *   never carried; `written: "server"` is written only by the app's own code,
+ *   never by a request, and carried down each hand-over. A create that seeds one is refused, naming it, and the
  *   client reads it off the session. Every field is visible to the session's
  *   browser: never put a secret here.
  *

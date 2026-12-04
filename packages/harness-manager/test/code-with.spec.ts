@@ -199,6 +199,22 @@ describe("a coding task filed from a session no user writes to", () => {
     expect(await fill(filing(state, peers))).toEqual({ harness: "cursor", model: "grok-5" });
   });
 
+  // D3 step 2: a coding run's settings, carried into each session below it at hand-over, win over
+  // the conversation's pick, so delegating never widens a plan-only run.
+  it("below a coding run, runs on the run's settings the hand-over carried, plan included, over the conversation's pick", async () => {
+    const peers: Record<string, Peer> = {
+      conversation: { state: { workerId: "core.lead" }, lineageId: "l1", shown: { codeWith: { harness: "codex", model: "gpt-6" } } },
+      coding: { state: { workerId: "core.coder", taskId: "t1", taskFlow: "coder", filingSessionId: await link("conversation", "l1") }, lineageId: "l2" },
+      researcher: { state: { workerId: "core.researcher", taskId: "t2", filingSessionId: await link("coding", "l2") }, lineageId: "l3" },
+    };
+    const run = { harness: "cursor", model: "grok-5", plan: true };
+    // One hop below the run, and two: each session was born holding the run's settings.
+    const below = { workerId: "core.researcher", taskId: "t2", filingSessionId: await link("coding", "l2"), codingRun: run };
+    const twoBelow = { workerId: "core.helper", taskId: "t3", filingSessionId: await link("researcher", "l3"), codingRun: run };
+    expect(await fill(filing(below, peers))).toEqual(run);
+    expect(await fill(filing(twoBelow, peers))).toEqual(run);
+  });
+
   it("with no pick on the root conversation, runs on the server default", async () => {
     const peers: Record<string, Peer> = { conversation: { state: { workerId: "core.lead" }, lineageId: "l1" } };
     const state = { workerId: "core.researcher", taskId: "t1", filingSessionId: await link("conversation", "l1") };
@@ -227,6 +243,15 @@ describe("the pick the coordinator's context names", () => {
       }) as unknown as BlockContext;
     expect(await instructedPick(at(async () => undefined))).toBeUndefined();
     await expect(instructedPick(at(async () => Promise.reject(new Error("store unreachable"))))).rejects.toThrow("store unreachable");
+  });
+
+  it("below a coding run, is the run's settings the hand-over carried, as the filler writes them", async () => {
+    const run = { harness: "cursor", plan: true };
+    const below = {
+      session: { state: { workerId: "core.researcher", taskId: "t2", filingSessionId: "coding~0000", codingRun: run }, identity: { id: "task-session" } },
+      requestHost: { sessions: { read: async () => undefined, list: async () => ({ sessions: [], more: false }) } },
+    } as unknown as BlockContext;
+    expect(await instructedPick(below)).toEqual(run);
   });
 });
 

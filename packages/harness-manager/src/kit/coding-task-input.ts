@@ -14,7 +14,8 @@
  * - **The run settings** (`harness`, `model`, `plan`) are server-owned: a
  *   filer's are dropped, and the filler writes them, decided once per call so
  *   a replay stores what the first attempt filled. From inside a coding run
- *   they are that run's; otherwise the conversation's *Code with* pick
+ *   they are that run's; below one, the run's that each hand-over carried
+ *   (`carriedRun`); otherwise the conversation's *Code with* pick
  *   (`conversationPick`), and with none the server's default, the kit's
  *   `defaultHarness`, its default model and the plan setting it implies (on
  *   only for a plan harness, {@link isPlanHarness}). A plan harness runs every
@@ -48,7 +49,7 @@ import { isTrackerIssue, TRACKER_ISSUE_REFUSED } from "../issue-spec";
 import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
-import { conversationPick } from "./code-with";
+import { carriedRun, conversationPick } from "./code-with";
 
 /** The run settings a coding task carries, written by the server only. */
 const RUN_SETTINGS = ["harness", "model", "plan"] as const;
@@ -360,6 +361,9 @@ async function filledSettings(
   const decide = async (): Promise<RunSettings> => {
     const run = runSettingsOf(ctx.session as object);
     if (run !== undefined) return run;
+    // Below a coding run: its settings, carried at each hand-over, over any pick and never a default.
+    const above = carriedRun(ctx);
+    if (above !== undefined) return above;
     const picked = await conversationPick(ctx);
     if (picked !== undefined) return picked.model === undefined ? { harness: picked.harness } : { harness: picked.harness, model: picked.model };
     if (defaultHarness === undefined) return {};
