@@ -21,11 +21,11 @@
 import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { runningTaskOf, afterTaskCheck, keepsFilerOpen } from "@flow-state-dev/orchestration/internal";
+import { runningTaskOf, afterTaskCheck } from "@flow-state-dev/orchestration/internal";
 import { taskRequestAdmission, type TaskEndRules } from "@flow-state-dev/orchestration/task-board";
 import { filedWorkKeepsOpen, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionFromBirthState } from "./birth-state-board";
-import { CHECK_TASK_ENTRY, PIECE_OF, STEER_TURN_ENTRY } from "./board-entries";
+import { CHECK_TASK_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
 import { conversationLedgerAt, conversationLedgerResources, ledgerFromBirthState, ownConversationLedger } from "./ledger";
 import { anotherTurnWaitsOnItsPlan } from "./plan";
 import { requestHostOf } from "@flow-state-dev/core/internal";
@@ -45,17 +45,6 @@ export async function worksConversationResultTask(ctx: BlockContext): Promise<bo
   return (await ownTaskRow(ctx))?.row.resultTo === "conversation";
 }
 
-/**
- * Whether a piece of `taskId` on `board` still holds it: one it filed
- * (`filedByTask`), or a row the board stamped as its piece (`PIECE_OF`) with
- * no `filedByTask`, as rows stored before it carried one are.
- */
-export function piecesHold(board: TaskCollectionRef, taskId: string): boolean {
-  if (filedWorkKeepsOpen(board, taskId)) return true;
-  // No filter on metadata: the legacy rows are found by listing the board.
-  return board.list().some((row) => row.filedByTask == null && row.metadata?.[PIECE_OF] === taskId && keepsFilerOpen(row));
-}
-
 // FIX-2086 D2.
 /**
  * What else holds a task session's task open, beside its own request (rule
@@ -64,7 +53,7 @@ export function piecesHold(board: TaskCollectionRef, taskId: string): boolean {
 export const conversationEndRules: TaskEndRules = {
   filedWorkKeepsOpen: async (ctx, task) => {
     const own = await ownConversationLedger(ctx);
-    return own !== undefined && piecesHold(own, task.id);
+    return own !== undefined && filedWorkKeepsOpen(own, task.id);
   },
   steerTurn: { entry: STEER_TURN_ENTRY }
 };
