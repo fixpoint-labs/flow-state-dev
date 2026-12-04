@@ -1348,8 +1348,6 @@ function remapStepToolCalls(
   return calls.map((call) => ({ ...call, toolName: frameworkToolName(call.toolName, toolset) }));
 }
 
-/** Sums per-step usage into the run aggregate the legacy SDK-owned path
- * reports (the SDK accumulates usage across internal steps the same way). */
 // FIX-2145.
 /**
  * Count one finished step of a framework-owned loop in the request's spend
@@ -1374,6 +1372,8 @@ function reportStepSpend(
   });
 }
 
+/** Sums per-step usage into the run aggregate the legacy SDK-owned path
+ * reports (the SDK accumulates usage across internal steps the same way). */
 function addGeneratorUsage(
   total: GeneratorModelUsage | undefined,
   step: GeneratorModelUsage | undefined
