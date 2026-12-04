@@ -52,7 +52,7 @@ export interface IssueSpecOptions {
 export type IssueSpecOption = boolean | IssueSpecOptions;
 
 /** The default spec path: this repository's convention. */
-export function defaultIssueSpecPath(issue: string): string {
+function defaultIssueSpecPath(issue: string): string {
   return `specs/issues/${issue}/SPEC.md`;
 }
 

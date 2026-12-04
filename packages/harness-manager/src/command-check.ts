@@ -120,7 +120,7 @@ function failureOf(result: CommandCheckResult): string {
  * The next attempt's words for the red checks: each command, why it is red,
  * and the end of its output. `undefined` when all passed.
  */
-export function commandChecksFailure(results: readonly CommandCheckResult[]): string | undefined {
+function commandChecksFailure(results: readonly CommandCheckResult[]): string | undefined {
   const red = results.filter((result) => !checkoutCommandPassed(result));
   if (red.length === 0) return undefined;
   const lines = [`${commandChecksSummary(results)}.`];
