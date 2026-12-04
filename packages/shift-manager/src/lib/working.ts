@@ -39,9 +39,6 @@ const subscribe = (listener: () => void) => {
 };
 const current = () => inFlight > 0;
 
-/** Whether a line from this page is in flight, read once (outside React). */
-export const isShiftCoordinatorWorking: () => boolean = current;
-
 /** Whether the Shift Coordinator is working on a line from this page. */
 export function useShiftCoordinatorWorking(): boolean {
   return useSyncExternalStore(subscribe, current, current);
