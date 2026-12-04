@@ -54,7 +54,7 @@ export interface CheckBoardOptions extends BoardQuiescenceOptions {
 }
 
 export function createCheckBoard(options: CheckBoardOptions) {
-  const { name, collection: collectionFactory } = options;
+  const { name, collection: collectionFactory, ...quiescence } = options;
 
   return handler({
     name,
@@ -71,7 +71,7 @@ export function createCheckBoard(options: CheckBoardOptions) {
       // One classifier, shared with the worker's idle-wait predicate
       // (FIX-990). Each terminal verdict is this block's exit `reason`
       // verbatim, so the mapping carries no second opinion of its own.
-      const verdict = boardQuiescence(collection, options);
+      const verdict = boardQuiescence(collection, quiescence);
       if (verdict !== "continue") return { shouldContinue: false, reason: verdict };
       return { shouldContinue: true, reason: claimed ? "claimed" : "idle" };
     },
