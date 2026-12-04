@@ -490,7 +490,7 @@ export interface ClaudeCodeAgentOptions {
    * **The prompt is deliberately not reachable from here.** The prompt is the
    * one value a caller — or a model holding this block as a tool — controls, so
    * a resolver that could see it could be written to put the run's directory
-   * wherever the caller asked (BP-031). `HarnessResolver` in
+   * wherever the caller asked. `HarnessResolver` in
    * `@flow-state-dev/core/types` carries the full argument.
    *
    * ```ts
