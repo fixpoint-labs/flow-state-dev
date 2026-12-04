@@ -29,10 +29,8 @@ import { routeServiceEvent } from "../../durability/owner-runs";
 import type { InboundRequestEnvelope, InboundTransportHost, ResolvedPrincipal } from "../types";
 import { PrincipalResolutionError } from "../errors";
 import { concurrencyRefusalResponse } from "../../routes/concurrency-refusal";
-import {
-  WEBHOOK_TRANSPORT_SOURCE,
-  type WebhookProviderDefinition
-} from "./createWebhookTransportAdapter";
+import type { WebhookProviderDefinition } from "./createWebhookTransportAdapter";
+import { WEBHOOK_SOURCE } from "../../execution/transport-sources";
 import { ensureSessionForWebhook } from "./session-resolver";
 import { SessionCreateRefusedError } from "../../context/session-birth";
 import { sessionCreateRefusedResponse } from "../../routes/route-utils";
@@ -175,7 +173,7 @@ export async function handleWebhook(
   let principal: ResolvedPrincipal;
   try {
     principal = await host.resolvePrincipal({
-      source: WEBHOOK_TRANSPORT_SOURCE,
+      source: WEBHOOK_SOURCE,
       request: req,
       rawBody,
       envelope: { flowKind, action, sessionId: boundSessionId, metadata, input }
@@ -194,7 +192,7 @@ export async function handleWebhook(
   const sessionId =
     boundSessionId !== undefined && boundSessionId.length > 0 ? boundSessionId : oneOffSessionId();
   const envelope: InboundRequestEnvelope = {
-    source: WEBHOOK_TRANSPORT_SOURCE,
+    source: WEBHOOK_SOURCE,
     flowKind,
     action,
     input,
@@ -318,7 +316,7 @@ async function handleServiceRoute(
   let principal: ResolvedPrincipal;
   try {
     principal = await host.resolvePrincipal({
-      source: WEBHOOK_TRANSPORT_SOURCE,
+      source: WEBHOOK_SOURCE,
       request: req,
       rawBody: event.rawBody,
       envelope: { flowKind, action: route.entry, metadata, input: undefined }
