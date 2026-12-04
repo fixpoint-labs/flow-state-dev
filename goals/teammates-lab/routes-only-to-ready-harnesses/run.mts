@@ -132,7 +132,7 @@ await runGoal(async (failures, tell) => {
     };
     const lab = await startTeammates(dir, USER, env);
     try {
-      const me = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+      const me = createClient({ userId: USER, baseUrl: lab.origin });
 
       // *start log*: the table lands once the first read finishes.
       let log = "";

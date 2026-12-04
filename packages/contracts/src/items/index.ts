@@ -10,7 +10,7 @@ export type {
 
 export { isEphemeralContent } from "./content";
 
-export { ITEM_UPDATE_INVARIANT_KEYS } from "./events";
+export { ITEM_UPDATE_INVARIANT_KEYS, SESSION_RUNS_PAGE } from "./events";
 
 export type {
   BlockTraceItem,
@@ -95,13 +95,9 @@ export type {
   RequestStreamEvent,
   RequestStatus,
   RequestStatusEvent,
-  SessionEventBase,
-  SessionItemEvent,
+  SessionChanges,
   SessionMetadataChangedEvent,
-  SessionPingEvent,
   SessionRun,
-  SessionRunsChangedEvent,
-  SessionStreamEvent,
   ResourceChangedEvent,
   StreamEvent
 } from "./events";

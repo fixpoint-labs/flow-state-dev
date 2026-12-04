@@ -2,21 +2,26 @@
  * `useSessionFeed(sessionId, options)`: one session followed live, for a
  * screen that is not a `useSession` chat view, such as a board of workers or a
  * task's transcript. It holds the client's `sessionFeed` for the session while
- * the screen shows it: its items, its unfinished runs and how far the
- * connection can be trusted, read again on every change.
+ * the screen shows it: its items, its unfinished runs and how far they can be
+ * trusted, read again on every change.
+ *
+ * Every hook on one session and one client shares one live follow on the
+ * client's socket, whatever its `itemTypes`: two panes on one session cost
+ * one follow, and each keeps its own filtered history. `retry` starts the
+ * follow over for every pane that shows it.
  *
  * `items` is `undefined` until the history read lands, so a screen tells
  * "nothing yet" from "nothing there". `followResponse` hands the feed a send's
- * streamed `Response`, so an answer shows as it is written; the session stream
- * carries the finished copies from there. A new session id closes the old
+ * streamed `Response`, so an answer shows as it is written; the live follow
+ * reads the finished copies from there. A new session id closes the old
  * feed and opens one for the new session; unmounting closes it.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   sessionFeed,
-  type Client,
   type SessionConnectionStatus,
   type SessionFeed,
+  type SessionFeedClient,
   type SessionFeedSnapshot
 } from "@flow-state-dev/client";
 import type { OutputItem, SessionRun } from "@flow-state-dev/core/items";
@@ -30,10 +35,11 @@ export type UseSessionFeedOptions = {
   includeTransient?: boolean;
   /**
    * The client to follow the session through, for a host that holds its own
-   * (its user, origin and `fetcher`). Pass a stable reference. Default: the
+   * (its user, origin and `fetcher`). Pass a stable reference: hooks share a
+   * follow only with hooks given the same client object. Default: the
    * provider's client.
    */
-  client?: Pick<Client, "sessions">;
+  client?: SessionFeedClient;
 };
 
 /** What {@link useSessionFeed} shows of one session now. */
@@ -44,7 +50,7 @@ export type UseSessionFeedResult = {
   items: readonly OutputItem[] | undefined;
   /** The session holds items older than `items[0]`: call {@link loadEarlier}. */
   hasEarlier: boolean;
-  /** The session's unfinished runs as the stream last named them; `null` until it has. */
+  /** The session's unfinished runs, as the follow last read them whole; `null` until it has. */
   runs: readonly SessionRun[] | null;
   /** How far `items` and `runs` can be trusted. */
   state: SessionConnectionStatus;
@@ -54,6 +60,8 @@ export type UseSessionFeedResult = {
   loadEarlier(): Promise<void>;
   /** Keep a send's streamed response (`send(..., { stream: true })`): its items as they are written. */
   followResponse(response: Response): void;
+  /** Start over: the live follow, and the history of every pane that shares it. For a Retry. */
+  retry(): void;
 };
 
 const NO_FEED = (): (() => void) => () => {};
@@ -103,6 +111,7 @@ export function useSessionFeed(
     state: snapshot.state,
     error: snapshot.error,
     loadEarlier: feed.loadEarlier,
-    followResponse: feed.followResponse
+    followResponse: feed.followResponse,
+    retry: feed.retry
   };
 }

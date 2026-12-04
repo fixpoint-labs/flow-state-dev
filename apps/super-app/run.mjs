@@ -65,24 +65,11 @@ const auth =
     ? undefined
     : createAuth({ ...settings.credentials, ...(settings.secret === undefined ? {} : { secret: settings.secret }) });
 
-/** Where the proxy is reached, as its banner and the links it prints name it. */
-const origin = `http://${host === "0.0.0.0" ? "localhost" : host}${port === 80 ? "" : `:${port}`}`;
-/** The operator credential each app's running server sent over its channel: only in this process's memory. */
-const credentials = new Map();
-
 const lifecycle = createLifecycle({
   apps,
   mode,
   repoRoot: REPO,
   spawn,
-  onCredential: (id, credential) => {
-    credentials.set(id, credential);
-    // With a sign-in, the proxy adds it after that sign-in passes. With none, the person opens a link on this
-    // server's own address, and the page sends it: a tab keeps the credential per address.
-    if (auth !== undefined) return;
-    const app = apps.find((a) => a.id === id);
-    process.stdout.write(`[super-app] ${app?.title ?? id}: ${origin}${app?.prefix ?? ""}/#fsd-token=${credential}  (open it again for a new tab or after a restart)\n`);
-  },
   answers: (port) =>
     new Promise((resolve) => {
       const socket = connect(port, "127.0.0.1");
@@ -173,7 +160,6 @@ const proxy = createProxy({
   status: (id) => state.get(id) ?? "stopped",
   devtoolDir,
   ...(mode === "dev" ? { changed: lifecycle.changed, restartable: lifecycle.restartable, restart: lifecycle.restart } : {}),
-  credential: (id) => credentials.get(id),
 });
 proxy.on("error", (error) => {
   const hint = error.code === "EACCES" ? ` Port ${port} needs root here; run with PORT=8080, or grant node the bind capability.` : "";
@@ -182,6 +168,7 @@ proxy.on("error", (error) => {
   process.exitCode = 1;
 });
 proxy.listen(port, host, () => {
+  const origin = `http://${host === "0.0.0.0" ? "localhost" : host}${port === 80 ? "" : `:${port}`}`;
   process.stdout.write(`[super-app] ${mode} on ${origin}${auth ? " (sign-in required)" : " (no sign-in: loopback dev)"}\n`);
   for (const app of apps) process.stdout.write(`[super-app]   ${origin}${app.prefix}/  ->  127.0.0.1:${app.port}\n`);
 });

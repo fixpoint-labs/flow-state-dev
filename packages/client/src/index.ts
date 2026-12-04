@@ -12,6 +12,7 @@ export {
   type CreateSessionOptions,
   type FlowHandle,
   type GetSessionStateOptions,
+  type SessionChangesOptions,
   type InterruptedRequest,
   type ListChildSessionsOptions,
   type ListCollectionResourcesOptions,
@@ -39,7 +40,7 @@ export {
   type WaitOptions
 } from "./client";
 
-export type { SubscribeOptions, Subscription } from "./subscribe/push-hub";
+export type { PushCoverage, SubscribeOptions, Subscription } from "./subscribe/push-hub";
 export type { LiveRead, LivePaths, LiveReadOptions, LiveReadWithTopicsOptions, LiveResult } from "./live/live-read";
 export {
   viewRef,
@@ -59,6 +60,7 @@ export type { SessionConnectionStatus } from "./session-client/follow-session";
 export {
   sessionFeed,
   type SessionFeed,
+  type SessionFeedClient,
   type SessionFeedOptions,
   type SessionFeedSnapshot
 } from "./session-client/session-feed";
@@ -85,7 +87,6 @@ export {
 export {
   createSSEClientFromResponse,
   type CreateSSEClientFromResponseOptions,
-  type SessionStreamOptions,
   type StreamResumeOptions
 } from "./stream-client/streams";
 
@@ -156,8 +157,6 @@ export type {
   SessionDetail,
   SessionRequestResult,
   SessionRequestSummary,
-  SessionSSECallbacks,
-  SessionStreamHandle,
   SessionStateSnapshotResponse,
   SessionSummary,
   ChildSessionStatus,

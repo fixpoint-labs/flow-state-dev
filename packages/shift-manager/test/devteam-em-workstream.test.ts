@@ -17,7 +17,7 @@
  * The models are scripted by block: the project coordinator's judgment
  * (`coordinator-judgment`) hands the message on as a routed task; the EM's
  * turn files on the turn the routed task starts and updates the entry on each
- * later one; Jev answers `done`.
+ * later one.
  * The coder's harness is a stub that commits a file.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -106,20 +106,14 @@ function emModel(turns: string[], prompts: string[]): GeneratorModel {
   };
 }
 
-/** Jev, always `done`; best fit's route is never picked, so the coordinator's own judgment takes a message. */
-const judge = {
+/** Best fit's route is never picked, so the coordinator's own judgment takes a message. */
+const route = {
   specificationVersion: "v4",
   provider: "test",
-  modelId: "test/jev",
+  modelId: "test/route",
   supportedQuestionTypes: ["choice", "score", "boolean"],
-  async doEvaluate(call: { questions: Record<string, unknown> }) {
-    if (!("verdict" in call.questions)) throw new Error("no route in this test");
-    return {
-      answers: { verdict: { type: "choice", choice: "done" }, why: { type: "choice", choice: "off-target" } },
-      usage: { inputTokens: 1, outputTokens: 1 },
-      warnings: [],
-      providerMetadata: { typesafe: { confidence: { verdict: 0.95 } } },
-    };
+  async doEvaluate() {
+    throw new Error("no route in this test");
   },
 };
 
@@ -134,7 +128,7 @@ function scripted(emTurns: string[], emPrompts: string[] = []): ModelResolver {
   const helper = stepping("test/helper", [], "On it.");
   return Object.assign(
     (_id: string, block?: string) => (block?.startsWith("coordinator-judgment") ? judgment : block === EM_TURN ? em : helper),
-    { resolveId: (id: string) => id, resolveEvaluationModel: () => judge },
+    { resolveId: (id: string) => id, resolveEvaluationModel: () => route },
   ) as unknown as ModelResolver;
 }
 

@@ -76,7 +76,7 @@ const editTeammate = () => {
 /** A status line of the conversation itself: the composer's attachment notices are a status region too. */
 const OUTSIDE_COMPOSER = { name: (_name: string, element: Element) => element.closest("form") === null };
 const panel = (name: string) => screen.getByRole("complementary", { name: `${name}'s panel` });
-/** Every teammate's entry, in the team list or under Delegates. */
+/** Every teammate's entry, in the team list or under Contributors. */
 const sidebarEntries = () => workers();
 const workerRow = (name: string) => workers().querySelector<HTMLElement>(`[data-worker="${name}"]`)!;
 /** Opens a task of Lead's conversation by its address, as a link to it would: a done task has no tile in the panel to open it from. */
@@ -133,6 +133,10 @@ function layOutFeeds(height: (feed: HTMLElement) => number = () => 5000) {
   return { scrolls, restore };
 }
 
+// A line a turn keeps reaches the conversation on its follow's next read, and a follow reads at most once a second:
+// past findBy's 1 s default when the read before it was a moment ago.
+const FEED_READ = { timeout: 3_000 };
+
 describe("the teammates screen", () => {
   it("lists teammates, not sessions, and opens on Lead's one conversation", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
@@ -170,7 +174,7 @@ describe("the teammates screen", () => {
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
 
     // Step 2: one line in Lead's conversation, "Messaged researcher", that opens the exchange.
-    const line = await within(conversation()).findByRole("button", { name: "Messaged researcher: What's our launch date?" });
+    const line = await within(conversation()).findByRole("button", { name: "Messaged researcher: What's our launch date?" }, FEED_READ);
     expect(line.getAttribute("aria-expanded")).toBeNull();
 
     // While Lead waits, its row says so.
@@ -188,7 +192,7 @@ describe("the teammates screen", () => {
     // researcher's turn holds until the popup is open, so "working" is read before the reply can land.
     const researcherAnswers = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / });
+    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / }, FEED_READ);
     expect(line.querySelector("[data-sent-status]")?.textContent).toBe("working");
 
     // Opened from the keyboard: the line has focus when it opens.
@@ -239,7 +243,7 @@ describe("the teammates screen", () => {
   it("a pick from ⌘K over a popup closes the popup, so the picked conversation takes the keys", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / });
+    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / }, FEED_READ);
     line.focus();
     fireEvent.click(line);
     screen.getByRole("dialog", { name: "Messaged researcher" });
@@ -254,7 +258,7 @@ describe("the teammates screen", () => {
   it("an Esc in ⌘K over a popup closes the switcher only, and the popup stays open under it", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / });
+    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / }, FEED_READ);
     line.focus();
     fireEvent.click(line);
     screen.getByRole("dialog", { name: "Messaged researcher" });
@@ -272,7 +276,7 @@ describe("the teammates screen", () => {
     // line has started Lead's turn, and that turn holds until the reply is pending.
     const researcherAnswers = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    await within(conversation()).findByRole("button", { name: /^Messaged researcher/ });
+    await within(conversation()).findByRole("button", { name: /^Messaged researcher/ }, FEED_READ);
 
     // Step 3: a second line before researcher answers. Lead takes it, and the reply arrives mid-turn.
     const leadAnswers = lab.holdNextTurn("teammates.chief-of-staff");
@@ -613,7 +617,7 @@ describe("the teammates screen", () => {
     try {
       render(<TestProvider server={fast()}><App /></TestProvider>);
       await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-      const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / });
+      const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / }, FEED_READ);
       feeds.scrolls.length = 0;
       fireEvent.click(line);
       const popup = screen.getByRole("dialog", { name: "Messaged researcher" });
@@ -823,7 +827,7 @@ describe("the teammates screen", () => {
     expect(look(within(conversation()).getByRole("banner"))).toEqual(["pip", "amber"]);
 
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / });
+    const line = await within(conversation()).findByRole("button", { name: /^Messaged researcher: / }, FEED_READ);
     expect(look(line)).toEqual(["hex", "teal"]);
     fireEvent.click(line);
     expect(look(screen.getByRole("dialog", { name: "Messaged researcher" }))).toEqual(["hex", "teal"]);
@@ -851,12 +855,15 @@ describe("the teammates screen", () => {
 
     // Lead's turn is held open at its start until both lines have been read: at the tests' pace it runs for 80 ms.
     const release = lab.holdNextTurn("teammates.chief-of-staff");
+    // researcher's turn is held too: a follow reads at most once a second, so a turn shorter than that may never show.
+    const releaseResearcher = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     await waitFor(() => expect(status("Lead")).toBe("Replying to you"), { interval: 5 });
     await waitFor(() => expect(header()).toBe("Replying to you"), { interval: 5 });
     act(() => release());
     // researcher answers the message it was sent, and says whose.
-    await waitFor(() => expect(status("researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 2000 });
+    await waitFor(() => expect(status("researcher")).toBe("Replying to Lead"), { interval: 5, timeout: 3000 });
+    act(() => releaseResearcher());
     await waitFor(() => expect(status("Lead")).toBe("Messaging researcher"), { interval: 5, timeout: 2000 });
     // Once the reply is in and read, nothing is running: idle, and nothing made up.
     await waitFor(() => expect(status("researcher")).toMatch(/^Idle/), { timeout: 3000 });
@@ -973,7 +980,7 @@ describe("the teammates screen", () => {
     const resets = () => lab.rosterWrites.filter((w) => w.action === "reset").map((w) => w.input.id);
     render(<TestProvider server={lab} client={server.client}><App /></TestProvider>);
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    await within(conversation()).findByRole("button", { name: /^Messaged researcher: / });
+    await within(conversation()).findByRole("button", { name: /^Messaged researcher: / }, FEED_READ);
     expect(await within(panel("Lead")).findByRole("button", { name: "Asked researcher to check the launch date" })).toBeTruthy();
     // Not edited yet: nothing to reset.
     fireEvent.click(workerRow("researcher"));

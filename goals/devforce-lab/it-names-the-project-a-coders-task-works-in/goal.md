@@ -43,7 +43,7 @@ has a repository, so a list that leaked it would make leg one ambiguous.
 
 **Model:** `openai/gpt-5.4-mini` for every turn, through the AI Gateway. Each leg is one turn,
 graded once: nothing is retried. Reports `blocked` when no key serves it. The coder's harness is the lab's stub, and what a filed task does
-next is not graded (the coder runs with no judge).
+next is not graded.
 
 **Run:** `pnpm tsx goals/devforce-lab/it-names-the-project-a-coders-task-works-in/run.mts`
 (`GOAL_LEGS=one` for one leg). Needs `git`, a writable temp directory and `AI_GATEWAY_API_KEY`.

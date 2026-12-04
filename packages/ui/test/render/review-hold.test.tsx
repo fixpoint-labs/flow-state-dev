@@ -25,20 +25,19 @@ const DATA: ReviewDetail = {
   branch: "conductor/t0/ha62f1-h01/t-7f3c--change",
   commits: 4,
   subjects: ["Add the v2 endpoint", "Test the v2 endpoint", "Drop the v1 handler", "Update the README"],
-  judge: { verdict: "done", confidence: 0.914, reason: "The endpoint exists and its test passes." },
 };
 
 describe("the review card draws a coding run's review", () => {
-  it("shows the commits on the branch, three subjects and a count of the rest, and the judge", () => {
-    render(<ReviewHold review={DATA} />);
+  it("shows the commits on the branch, three subjects and a count of the rest, and no score", () => {
+    const { container } = render(<ReviewHold review={DATA} />);
     expect(screen.getByText("Ready for review")).toBeTruthy();
     expect(screen.getByText("4 commits")).toBeTruthy();
     expect(screen.getByText("…/t-7f3c--change").getAttribute("title")).toBe(DATA.branch);
     expect(screen.getByTitle("Add the v2 endpoint").textContent).toBe("·Add the v2 endpoint");
     expect(screen.queryByTitle("Update the README")).toBeNull();
     expect(screen.getByText("· and 1 more")).toBeTruthy();
-    expect(screen.getByText("Judge: done, 0.91")).toBeTruthy();
-    expect(screen.getByText(DATA.judge!.reason)).toBeTruthy();
+    // No judge reads a run, so the card draws no verdict or score of its own.
+    expect(container.textContent).not.toMatch(/judge/i);
   });
 
   it("shows the project's checks, a red one open with its output, so the reviewer sees the code doesn't build before accepting", () => {
@@ -60,17 +59,15 @@ describe("the review card draws a coding run's review", () => {
     expect(screen.queryByText(/^Checks /)).toBeNull();
   });
 
-  it("says so when git couldn't count the commits, and when no judge read the run", () => {
-    render(<ReviewHold review={{ branch: "b", commits: null, subjects: [], judge: null }} />);
+  it("says so when git couldn't count the commits", () => {
+    render(<ReviewHold review={{ branch: "b", commits: null, subjects: [] }} />);
     expect(screen.getByText("Commits couldn't be read")).toBeTruthy();
-    expect(screen.getByText("No judge read this run")).toBeTruthy();
   });
 
   it("a review that isn't a coding run's shows its prompt, the work under review", () => {
     render(<ReviewHold prompt={"Here is the PM role draft:\n\n# PM"} answer={async () => {}} />);
     expect(screen.getByText(/Here is the PM role draft/)).toBeTruthy();
     expect(screen.queryByText("Commits couldn't be read")).toBeNull();
-    expect(screen.queryByText("No judge read this run")).toBeNull();
     expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
   });
 
@@ -158,7 +155,7 @@ describe("the review card sends only the two answers a review takes", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("leaves room for an app's diff between the commits and the judge", () => {
+  it("leaves room for an app's diff between the commits and the checks", () => {
     render(
       <ReviewHold review={DATA}>
         <div data-testid="diff">diff</div>

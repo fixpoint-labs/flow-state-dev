@@ -5,10 +5,8 @@ import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { createFlowState, createInProcessFetch, type FlowState } from "@flow-state-dev/engine";
-import { operatorCredentialOf } from "@flow-state-dev/engine/host";
-import { operatorCredential } from "@flow-state-dev/node";
-import { ASK_MARKER_IGNORED, assertPositiveInt, GOAL_JUDGE_MODEL, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
+import { createFlowState } from "@flow-state-dev/engine";
+import { ASK_MARKER_IGNORED, assertPositiveInt, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -20,7 +18,9 @@ import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCo
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
-import { withBearer } from "../test-support/with-bearer.mts";
+
+/** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
+const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 
 /** What {@link openTeammates} builds the host from; the README's "The host" says what each sets. */
 export interface TeammatesOptions {
@@ -96,7 +96,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const scripted = options.scriptedHarnessStepMs;
   const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted! }).slot, readiness: async () => ({ ready: true }), pass: [] });
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
-  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: GOAL_JUDGE_MODEL, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, "githubReviewers")).map(([id]) => id) });
+  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: REVIEWERS_EDIT_MODEL, holders: declared.filter(([, , c]) => Object.hasOwn((c ?? {}) as object, "githubReviewers")).map(([id]) => id) });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   return createFlowState({
@@ -140,21 +140,9 @@ export async function openTeammates(options: TeammatesOptions) {
     durable: true,
     dispatchDrainTimeoutMs: codingDrainBudgetMs({ ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }), checks, ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots] } }) }),
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
-    // One user, the operator: a caller holding the credential `fsdev dev` prints is them, and every other caller is refused.
-    // Goals serving two users name the caller with `user` instead.
-    ...(options.user === undefined
-      ? operatorCredential({ userId: options.userId, orgId: "teammates-lab" })
-      : { resolvePrincipal: (context: PrincipalResolutionContext) => ({ userId: options.user!(context) ?? options.userId, orgId: "teammates-lab" }), devtool: { userId: options.userId } }),
+    resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: "teammates-lab" }),
+    devtool: { userId: options.userId },
     models: { default: options.model, intents: { utility: ["openai/gpt-6-luna"] } },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
   });
-}
-
-/**
- * A fetch over `flowState` in this process, as its operator: each request carries the credential the host
- * declared in its `devtool` block, as the printed link hands it to the page. For the lab's own tests and goals;
- * a host opened with `user` declares none, and its requests go as given.
- */
-export function operatorFetch(flowState: FlowState): typeof globalThis.fetch {
-  return withBearer(createInProcessFetch(flowState) as typeof globalThis.fetch, operatorCredentialOf(flowState.meta.devtool)?.secret ?? "");
 }

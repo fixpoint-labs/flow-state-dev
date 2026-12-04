@@ -6,8 +6,8 @@
 main session, a coordinator, for three pieces of work. They see it start three threads, each a
 task in a session of its own, running side by side; answer the one that asks them a question,
 inside that thread; see it become ready for review; and resolve it. Then they ask for a code
-change and see it run through Claude Code in a worktree of the project's repository, judged
-against its goal, wait for their review, and merge it locally. All of it on the workforce package, a real model and a durable store, with
+change and see it run through Claude Code in a worktree of the project's repository, wait for
+their review, and merge it locally. All of it on the workforce package, a real model and a durable store, with
 nothing in the lab but configuration, React UI and small flows.
 
 **Input:** `fixtures/input.json`: a project name, the ask (three vendors, one thread each), your
@@ -37,8 +37,7 @@ worktrees from (`CLAUDE_CODE_STYLE_REPOSITORIES`).
 - **6** you ask for a code change: a task to `desk.thread-coder` is filed; its card and row are
   tagged *Claude Code*; it waits on your review (answering a question first, in its thread, if
   the run asks), under *Ready for review*, with the model and token count its row's `spend`
-  carries (harness `claude-code`) on its card, and the judge's verdict and confidence on the
-  review card in its view (FIX-2380). The repository has no GitHub remote, so the card's accept is
+  carries (harness `claude-code`) on its card. The repository has no GitHub remote, so the card's accept is
   *Merge locally*, not *Resolve* (FIX-2543's accept offers the ways the review lists its work can
   land; *Resolve* only when it lists none). *Merge locally* completes it with output
   `review: "accepted"` and a `merge` landing, and moves it under *Resolved*. The run worked in a

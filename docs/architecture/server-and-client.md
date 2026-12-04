@@ -95,7 +95,7 @@ custom) mount alongside it via the `adapters` option — see
 | GET | `/api/flows/sessions/:sessionId` | Session detail (projected: `state` holds only `session.client.expose` and readonly fields; no journal or stored resources) |
 | GET | `/api/flows/sessions/:sessionId/requests` | Session requests |
 | GET | `/api/flows/sessions/:sessionId/state` | State snapshot |
-| GET | `/api/flows/sessions/:sessionId/stream` | SSE session stream (every request's finished items, unfinished runs) |
+| GET | `/api/flows/sessions/:sessionId/changes` | What a session kept since a floor (`since`): every request's finished items, and its unfinished runs. One short read a notice on the push socket wakes ([Following a session](./streaming.md#following-a-session)) |
 | POST | `/api/flows/:flowId/sessions` | Create session |
 | DELETE | `/api/flows/sessions/:sessionId` | Delete session |
 | POST | `/api/flows/blobs` | Upload one attachment as the raw body (`content-type` is its type, `filename` query optional); `201 { attachment }` with `data: "fsd-blob:<id>"`. Checked by the host's resolver |
@@ -522,11 +522,11 @@ fact — this hook dispatched the interaction — so no board option, dropped
 connection or `items: false` can remove it. The cost is one child-session read
 per turn, independent of task-board activity.
 
-A view that sets `live: true` also re-reads it on the session stream's
-run-changed notice (`GET /sessions/:sessionId/stream`), through the same
-guarded read, so the generation and sequence guards below cover both. The
-notice names the unfinished runs, and the hook keeps any the page lacks, so an
-unfinished run older than the page still shows.
+A view that sets `live: true` also re-reads it each time its session follow
+reports a new run set (`GET /sessions/:sessionId/changes`, woken by the push
+socket), through the same guarded read, so the generation and sequence guards
+below cover both. The follow names every unfinished run, and the hook keeps any
+the page lacks, so an unfinished run older than the page still shows.
 
 Reads are guarded twice, because the two hazards are different. A **generation**
 advances whenever the read identity changes — the session id or the session

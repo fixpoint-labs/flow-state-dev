@@ -1,15 +1,15 @@
 /**
  * A stand-in for the lab's server at the client's fetch, for a component's
  * test that draws one screen from data the test names: each session's stored
- * items, each run's recorded work, and a session stream the test can push an
- * item on, and each board's rows as the coding board view answers them now
+ * items, each run's recorded work, the items the test pushes on a session after
+ * (its follow hears a notice and reads them, as on a host with push), and each board's rows as the coding board view answers them now
  * (the lab reads a task's open hold there when you answer it). Every other POST is recorded and answered done, or as `answer`
  * says. The screen still reads through `src/app/` and the real client;
  * only the host behind them is stood in for. A test of how the screen and the
  * host work together uses `app-host.ts`.
  */
 import { createElement, type ReactNode } from "react";
-import { createClient, type ClientFetch } from "@flow-state-dev/client";
+import { createClient, type Client, type ClientFetch, type WireTopic } from "@flow-state-dev/client";
 import { suspensionHoldId, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import type { RecordedWorkView } from "@flow-state-dev/harness-manager/browser";
 import type { ViewOutput } from "@flow-state-dev/core/types";
@@ -72,7 +72,11 @@ export const underReview = (task: CodingBoardTask, stop = "stop-1"): CodingBoard
 export function stubServer(data: StubData = {}) {
   const board = data.board ?? {};
   const posts: Posted[] = [];
-  const streams = new Map<string, (frame: string) => void>();
+  // Each session's live follows, by the notice that wakes them.
+  const follows = new Map<string, Set<() => void>>();
+  // The items each session kept after its history read, with the time each was kept (`at`), for the changes read.
+  const pushed = new Map<string, { at: number; item: unknown }[]>();
+  let at = 100;
   let requests = 0;
   const fetcher = (async (url: string, init?: RequestInit) => {
     const parsed = new URL(url, "http://x");
@@ -95,15 +99,12 @@ export function stubServer(data: StubData = {}) {
       requests += 1;
       return json({ requestId: `r${requests}`, id: `r${requests}`, status: "completed", output: { ok: true } });
     }
-    if (path.endsWith("/stream")) {
-      const sessionId = path.split("/").at(-2)!;
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          streams.set(sessionId, (frame) => controller.enqueue(new TextEncoder().encode(frame)));
-          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
-        },
-      });
-      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+    // A session's changes since a floor: the items pushed since then (the floor's overlap is the feed's to drop).
+    const changes = /^\/api\/flows\/sessions\/([^/]+)\/changes$/.exec(path);
+    if (changes !== null) {
+      const since = Number(parsed.searchParams.get("since") ?? 0);
+      const items = (pushed.get(decodeURIComponent(changes[1]!)) ?? []).filter((kept) => kept.at >= since).map((kept) => kept.item);
+      return json({ at, sessionCreatedAt: 1, items, runs: [] });
     }
     if (path.endsWith("/state")) {
       const sessionId = path.split("/").at(-2)!;
@@ -115,16 +116,33 @@ export function stubServer(data: StubData = {}) {
     if (path.startsWith("/api/flows/sessions/")) return json({ session: { id: path.split("/").at(-1), flowKind: "f", updatedAt: 1, state: {} } });
     return json({});
   }) as ClientFetch;
-  const client = createClient({ userId: "u", baseUrl: "", fetcher });
-  let at = 100;
+  const base = createClient({ userId: "u", baseUrl: "", fetcher });
+  // A session's live follow rides a socket double: push covers its topic, the socket's acknowledgement reads once,
+  // and each pushed item is a notice on it. Every other subscription (the views') is the real client's, on its timer.
+  const followSubscribe = (topics: readonly WireTopic[], options: { onChange: (notice: null) => void; onCoverage?: (coverage: "covered") => void }) => {
+    const sessionId = (topics[0] as { id: string }).id;
+    const wake = () => void setTimeout(() => options.onChange(null), 0);
+    follows.set(sessionId, (follows.get(sessionId) ?? new Set()).add(wake));
+    queueMicrotask(() => {
+      options.onCoverage?.("covered");
+      wake();
+    });
+    return { close: () => void follows.get(sessionId)?.delete(wake) };
+  };
+  const client: Client = {
+    ...base,
+    subscribe: ((topics: readonly WireTopic[], options: never) =>
+      topics.length === 1 && topics[0]!.scope === "session" ? followSubscribe(topics, options) : base.subscribe(topics, options)) as Client["subscribe"],
+  };
   return {
     client,
     posts,
     board,
-    /** Sends `item` on session `sessionId`'s stream, as the host does when it stores one. */
+    /** Session `sessionId` keeps `item`: its live follows hear the notice and read it, as on a host with push. */
     push: (sessionId: string, item: { requestId?: string }) => {
       at += 1;
-      streams.get(sessionId)?.(`event: session.item\ndata: ${JSON.stringify({ stream: "session", sessionId, at, type: "session.item", requestId: item.requestId, item })}\n\n`);
+      pushed.set(sessionId, [...(pushed.get(sessionId) ?? []), { at, item }]);
+      for (const wake of follows.get(sessionId) ?? []) wake();
     },
     wrap: (children: ReactNode) => createElement(AppProvider, { client, pollIntervalMs: 100 }, children),
   };

@@ -94,8 +94,6 @@ await runGoal(async (failures) => {
     workspace: { root: dirs.root, repo: dirs.sourceRepo, baseRef: BASE_REF },
     coderWorkerId: CODER,
     logger: silentLogger,
-    // Model-free: the stub answers nothing a judge could pass.
-    withoutJudge: true,
     inventory: true,
     projects: [{ id: STOREFRONT.id, title: "Storefront", members: [LAB_USERS.member.userId] }],
     workstreams: [{ as: "owner", input: { project: STOREFRONT, id: "feature", title: "Feature", lead: EM } }],

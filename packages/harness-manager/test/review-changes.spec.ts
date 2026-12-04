@@ -43,7 +43,6 @@ import {
   harnessTaskInputSchema,
   MAX_ANSWER_CHARS,
   runOwnerClaimOrder,
-  type HarnessJudgeVerdict,
 } from "../src";
 import { harnessTaskId } from "../src/workspace";
 import { RunFileNotChanged } from "@flow-state-dev/workspace";
@@ -163,14 +162,6 @@ function stubHarness(script: Step[], seen: SeenStep[], upstream: string, finalMe
         };
       },
     }) as unknown as HarnessBlock;
-}
-
-/** A judge that answers `verdict`, read by the manager on a board read from the claim. */
-function scriptedJudge(verdict: HarnessJudgeVerdict) {
-  return {
-    floor: 0.7,
-    block: handler({ name: "scripted-judge", inputSchema: z.unknown(), outputSchema: z.unknown(), execute: () => verdict }),
-  };
 }
 
 function host(options: {
@@ -444,7 +435,7 @@ function host(options: {
 }
 
 describe("a coding run that made changes waits for a person's review", () => {
-  it("holds the task on a review naming the commits and that no judge read it, with the checkout free", async () => {
+  it("holds the task on a review naming the commits, with the checkout free", async () => {
     const h = host({ script: ["commits"] });
     try {
       await h.start();
@@ -452,8 +443,7 @@ describe("a coding run that made changes waits for a person's review", () => {
       const hold = h.review(held)!;
       expect(hold.ask.prompt).toContain("1 commit on");
       expect(hold.ask.prompt).toContain("- Change 1");
-      expect(hold.ask.prompt).toContain("No judge read this run.");
-      expect(hold.ask.prompt).toContain("information, not approval");
+      expect(hold.ask.prompt).not.toMatch(/judge/i);
       // The browser reader takes the stop's own data as the review card's props, so its field names can't drift apart.
       const detail = reviewDetail((await h.stop(hold))?.data);
       expect(detail).toEqual({
@@ -462,7 +452,6 @@ describe("a coding run that made changes waits for a person's review", () => {
         subjects: ["Change 1"],
         // The log behind the subjects, newest first: what the review's commit timeline draws.
         log: [{ sha: expect.stringMatching(/^[0-9a-f]{40}$/), subject: "Change 1", author: "t", at: expect.any(String), merge: false }],
-        judge: null,
         // This host can land an accept either way.
         lands: ["pull-request", "merge"],
         landFailed: null,
@@ -519,7 +508,7 @@ describe("a coding run that made changes waits for a person's review", () => {
         notes: ["The old flag still reads."],
         extra: [],
       });
-      // The output keeps the same cut answer, the one the judge and the Inbox read.
+      // The output keeps the same cut answer, the one the Inbox reads.
       await h.answer({ verdict: "accepted" });
       const done = await h.until((t) => t.status === "completed", "the accept to complete it");
       expect((done.output as { answer: string }).answer).toBe(data!.answer);
@@ -807,26 +796,7 @@ describe("a coding run that made changes waits for a person's review", () => {
   }, 60_000);
 });
 
-describe("a judged run on a board read from the claim, with review on", () => {
-  const verdict = (v: "done" | "not-done" | "ask", confidence: number, reason: string) => ({ verdict: v, confidence, reason });
-
-  it("names the judge's verdict, confidence and reason in the review, as information", async () => {
-    const lab = claimHost({
-      mode: "claim",
-      durable: true,
-      script: [{ answer: "added the line", commits: 1 }],
-      manager: { judge: scriptedJudge(verdict("done", 0.86, "the line is in")), reviewChanges: true },
-    });
-    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
-    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    const hold = row.holds?.find((h) => h.source.kind === "suspension");
-    expect(row.status).toBe("in_progress");
-    expect(hold?.ask).toMatchObject({ kind: "review" });
-    expect(hold?.ask.prompt).toContain("The judge: done (0.86): the line is in");
-    expect(hold?.ask.prompt).toContain("- call1 commit 0");
-  }, 60_000);
-
+describe("a run on a board read from the claim, with review on", () => {
   it("shows the reviewer only the run's own work after the run merged the moved-on base in", async () => {
     // What the person accepts is the pull request: the base's commits the run merged in are not in it.
     const lab = claimHost({
@@ -887,22 +857,14 @@ describe("a judged run on a board read from the claim, with review on", () => {
 
   // FIX-2847.
   it("ends the run that reaches its review after its task was cancelled, so no stopped run is left counted", async () => {
-    // The judge reads after the harness step, where no poll of the row stops the run: a cancel
+    // The done check reads after the harness step, where no poll of the row stops the run: a cancel
     // pressed while it reads lands before the run stops for its review, which nothing mirrors.
     let cancel: () => Promise<unknown> = async () => {};
-    const judge = {
-      floor: 0.7,
-      block: handler({
-        name: "cancelling-judge",
-        inputSchema: z.unknown(),
-        outputSchema: z.unknown(),
-        execute: async () => {
-          await cancel();
-          return verdict("done", 0.9, "the line is in");
-        },
-      }),
+    const isDone = async () => {
+      await cancel();
+      return true;
     };
-    const lab = claimHost({ mode: "claim", durable: true, script: [{ answer: "added the line", commits: 1 }], manager: { judge, reviewChanges: true } });
+    const lab = claimHost({ mode: "claim", durable: true, script: [{ answer: "added the line", commits: 1 }], isDone, manager: { reviewChanges: true } });
     cancel = () => lab.act("cancel", { ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1" });
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "add a changelog line", input: {} });
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
@@ -1085,21 +1047,6 @@ describe("a judged run on a board read from the claim, with review on", () => {
       spy.mockRestore();
       errored.mockRestore();
     }
-  }, 60_000);
-
-  it("holds a judge's ask on a question, with no review", async () => {
-    const lab = claimHost({
-      mode: "claim",
-      durable: true,
-      script: [{ answer: "which one?", commits: 1 }],
-      manager: { judge: scriptedJudge(verdict("ask", 0.9, "which repository did you mean?")), reviewChanges: true },
-    });
-    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "look at our repo", input: {} });
-    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
-    const task = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(task.status).toBe("in_progress");
-    expect(openOwnHolds(task).map((h) => h.ask.prompt)).toEqual(["which repository did you mean?"]);
-    expect(task.holds?.some((h) => h.source.kind === "suspension")).toBe(false);
   }, 60_000);
 });
 

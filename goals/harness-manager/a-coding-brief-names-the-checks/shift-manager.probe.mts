@@ -39,7 +39,6 @@ const lab = await openLab({
   runTimeoutMs: 30_000,
   workspace: { root: mkdtempSync(join(tmpdir(), "coding-brief-sm-")), remotes: { allow: ["file"] } },
   coderWorkerId: "eng.coder",
-  withoutJudge: true,
   projects: [{ id: "storefront", title: "Storefront", repository: remote.url, checks: [check] }],
 } as never);
 try {

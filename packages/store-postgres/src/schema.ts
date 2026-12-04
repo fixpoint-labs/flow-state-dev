@@ -121,8 +121,8 @@ const CONCURRENT_INDEXES = [
   // The most-recent-run read. The existence check that precedes it is already
   // served by `idx_requests_session_status` and needs nothing new.
   "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_requests_session_created ON requests(session_id, created_at, id)",
-  // The session stream's two reads, repeated about once a second per open
-  // view: one session's requests and one parent's runs, newest-updated first,
+  // The session changes read's two reads, repeated on each notice or timer
+  // tick per followed session: one session's requests and one parent's runs, newest-updated first,
   // paged until a row is older than the floor. Each names the session's
   // owner and org as well as its id, and the index names them too, ahead of
   // the ordering column. Without them the planner either sorts the session's
@@ -138,7 +138,7 @@ const CONCURRENT_INDEXES = [
   // tenant. The tenant pair alone fails the unbound caller, which loses the
   // ordering to `IS NULL`: measured before owner and org joined the key, the
   // planner walked the global `updated_at` index and discarded 100,508 rows
-  // after a burst elsewhere. `session-stream-indexes.test.ts` measures both
+  // after a burst elsewhere. `session-changes-indexes.test.ts` measures both
   // callers, on the options the stream sends, against a long history, a burst
   // elsewhere, another tenant, and another owner's and another org's newer
   // rows under the same ids.

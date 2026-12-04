@@ -1,7 +1,7 @@
 /**
  * Guard: importing `@flow-state-dev/harness-manager` never pulls in
  * workforce. The harness kit (`./kit`) requires workforce and is the only
- * entry that imports it; the root (the manager, the judge, the checks, the
+ * entry that imports it; the root (the manager, the checks, the
  * session flow) stays usable by an app with no workforce. The walk follows
  * workspace packages, so an import that reaches workforce through another
  * package is caught too.

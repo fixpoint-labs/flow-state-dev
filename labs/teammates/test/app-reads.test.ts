@@ -20,14 +20,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { defineFlow } from "@flow-state-dev/core";
-import { createFlowApiRouter, createFlowRegistry, disposeFlowApiRouter } from "@flow-state-dev/engine";
+import { createFlowApiRouter, createFlowRegistry, createInProcessFetch, disposeFlowApiRouter } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { workerMessagesViewRef, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import { scriptedModels } from "../../test-support/contract";
 import { appContextView } from "../flows/lab-context-ref.mts";
 import { appContextViewOf } from "../flows/lab-context.mts";
-import { openTeammates, operatorFetch } from "../host.mts";
+import { openTeammates } from "../host.mts";
 import { answerIn } from "../src/components/Popups";
 import { owedRepliesFrom, pendingFor } from "../src/lib/talk";
 
@@ -63,7 +63,7 @@ async function openApp() {
     modelResolver: scriptedModels({}) as never,
   });
   cleanups.push(async () => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
-  const fetcher = operatorFetch(flowState as never) as unknown as typeof fetch;
+  const fetcher = createInProcessFetch(flowState as never) as unknown as typeof fetch;
   return { repo, flowState, client: createClient({ userId: "you", baseUrl: "", fetcher }) };
 }
 

@@ -259,12 +259,13 @@ export async function openInventory(
         // declared layer's to answer.
         input: {
           workers: workers.map((worker) => {
-            const { door, takesTask } = workerDoorOf(worker);
+            const { door, takesTask, takesFields } = workerDoorOf(worker);
             return {
               id: worker.id,
               kind: worker.kind,
               door,
               doorTakesTask: takesTask,
+              doorTakesFields: takesFields,
               rules: Object.hasOwn(worker.actions, STANDING_RULES_ACTION),
               name: worker.name ?? null,
               teamName: worker.teamName ?? null,

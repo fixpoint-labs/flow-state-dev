@@ -59,7 +59,7 @@ async function open(configPath: string, treePath: string): Promise<Opened> {
   const client = connect({
     baseUrl: lab.baseUrl,
     userId: devtool?.userId ?? "devuser",
-    ...(typeof devtool?.bearerToken === "string" ? { bearerToken: devtool.bearerToken } : {}),
+    ...(devtool?.bearerToken === undefined ? {} : { bearerToken: devtool.bearerToken }),
   });
   // The worker inventory, read whole by org scope, as the directory reads it.
   const workers = (await client.resource(workerInventoryResource).listAll()).flatMap((row) => toWorker(row.value) ?? []);
@@ -155,10 +155,8 @@ const STEP_MS_ENV = "DEVFORCE_LAB_STEP_MS";
 
 describe("devteam: an approved task's run", () => {
   let opened: Opened;
-  // The EM's task is judged by Jev before it closes, and the scripted run makes
-  // no real change, so with the gateway reachable Jev rightly fails it. This
-  // checks the stream and the settle, not the judge: with no gateway key the
-  // judge can't run, and the task closes on its own check (`judged: false`).
+  // This checks the stream and the settle with a scripted run: with no gateway
+  // key, nothing in it reaches a model.
   const gatewayKey = process.env.AI_GATEWAY_API_KEY;
   beforeAll(async () => {
     delete process.env.AI_GATEWAY_API_KEY;

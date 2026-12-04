@@ -6,20 +6,19 @@
 code, and gets the coder's answer in the same conversation, about the right repository. The
 coordinator files a task for `eng.coder`; the coder works it in a checkout of its own of the
 project the conversation works in, or the one the task names, and its answer lands as one line
-under its name. A task it can't do is heard failing, with the reason, and never hangs. Jev reads
-the answer against the task's goal before the task closes.
+under its name. A task it can't do is heard failing, with the reason, and never hangs.
 
 Before this, the coder took rows from the feature board only, so a conversation's task for it was
 refused when filed.
 
 **Input:** `fixtures/input.json`: the marker file's name, a second project with its own repository
 and a workstream in it, a project the person isn't a member of, the ask a person types, and the
-two answers a run gives without doing the work. It is **held-out**: the stub reads the marker file by the name in the fixture, and
+answer a run gives when it finds no marker. It is **held-out**: the stub reads the marker file by the name in the fixture, and
 every project, workstream and word is read from it, so another file name, another second project
 or another ask passes a correct implementation. Each marker is a random string committed to a
 project's repository, or left in a project's files by an earlier run, after the lab opens.
 
-**Signal:** five legs on the DevTeam lab opened as its profile opens it, driven over its HTTP door
+**Signal:** four legs on the DevTeam lab opened as its profile opens it, driven over its HTTP door
 as the lab's owner. Each clock starts at the filing.
 
 - **a** a Shift Coordinator (Shift Coordinator) conversation; the scripted coordinator files a task
@@ -34,19 +33,16 @@ as the lab's owner. Each clock starts at the filing.
   same, carrying that project's marker, cut from its repository (`b:in-its-project`). Then in
   Sandbox (no repository): a first task leaves a marker in the project's files
   (`b:sandbox-note-kept`), and a second one's line carries it (`b-sandbox:…`).
-- **c** a task naming no project, one naming a project the person isn't a member of, a run that
-  throws a random string twice, and a run that answers "I could not find the repository" while
-  the scripted judge says not done twice: each `errored` after 1, 1, 2 and 2 attempts
-  (`c:<case>:errored`), with one failed line carrying `input.project`, `not a member`, the string,
-  and the judge's reason (`c:<case>:one-line-saying-why`), the harness run 0, 0, 2 and 2 times
-  (`c:<case>:runs`), and every row still `errored` 5 s later (`c:stays-errored`).
-- **d** a real model as every turn and Jev as the judge, on the standard projects (storefront is
-  the only one with a repository): the ask files a task for `eng.coder` naming storefront
-  (`d:names-storefront`), and its one completed line carries the marker, judged done by Jev. The
-  turn's checks are leg a's (`d:turn-returns`); the real model's calls are left out because their
-  latency is the provider's, and varies from run to run.
-- **d2** the same ask with a run that answers "Storefront is a project.": the task ends `errored`
-  with one failed line (`d2:ends-errored`) carrying Jev's reason (`d2:jevs-reason`).
+- **c** a task naming no project, one naming a project the person isn't a member of, and a run
+  that throws a random string twice: each `errored` after 1, 1 and 2 attempts
+  (`c:<case>:errored`), with one failed line carrying `input.project`, `not a member` and the
+  string (`c:<case>:one-line-saying-why`), the harness run 0, 0 and 2 times (`c:<case>:runs`), and
+  every task still `errored` 5 s later (`c:stays-errored`).
+- **d** a real model as every turn, on the standard projects (storefront is the only one with a
+  repository): the ask files a task for `eng.coder` naming storefront (`d:names-storefront`), and
+  its one completed line carries the marker. The turn's checks are leg a's (`d:turn-returns`); the
+  real model's calls are left out because their latency is the provider's, and varies from run to
+  run.
 
 **Anti-game:** a hollow pass is an answer that could be written without the project's code, or a
 line read off the row instead of the conversation. So the marker is planted after the lab opens
@@ -60,29 +56,27 @@ workstream through the projects flow). A crash or timeout is not a FAIL for a co
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
-| `no-filing-project` | the stores drop the workstream and project a hand-over writes onto a task session | `b:carrying-the-marker` and `b-sandbox:carrying-the-marker` (legs a, c, d, d2 stay green) |
-| `no-judge` | the coder runs with no judge | `d2:ends-errored` (and `c:judged-not-done:…`) |
+| `no-filing-project` | the stores drop the workstream and project a hand-over writes onto a task session | `b:carrying-the-marker` and `b-sandbox:carrying-the-marker` (legs a, c, d stay green) |
 
 `feature-door-only` (the coder's `work` entry reading the feature board only) is gone with that
 board: the DevTeam's feature work is a workstream the EM leads, and the coder has the one entry.
 `a:one-line-under-eng.coder`'s red state is now a mutation: drop the coder flow's `work` entry
 and no task is filed for it.
 
-**Model:** legs a to c script the coordinator and the judge through the lab's model resolver.
-Legs d and d2: `openai/gpt-5.4-mini` for every turn and `typesafe-ai/jev` as the judge, through
-the AI Gateway; they report `d:blocked` when no key serves both. The coder's harness is the lab's
+**Model:** legs a to c script the coordinator through the lab's model resolver. Leg d:
+`openai/gpt-5.4-mini` for every turn and `typesafe-ai/jev` for best fit's route, through the AI
+Gateway; it reports `d:blocked` when no key serves both. The coder's harness is the lab's
 scripted stub in every leg.
 
 **Run:** `pnpm tsx goals/devforce-lab/it-answers-a-conversations-task/run.mts`
 (`GOAL_LEGS=a,b,c` for the scripted legs alone). Needs `git` and a writable temp directory, and
-`AI_GATEWAY_API_KEY` for legs d and d2.
+`AI_GATEWAY_API_KEY` for leg d.
 
 ## What this establishes, and what it does not
 
 It establishes that a task a coordinator files for the DevTeam coder runs as a supervised coding
 run in the right project, that its answer reaches the conversation as one line, that a task that
-can't run or fails is heard failing and settles, and that real Jev tells a marker-reading answer
-from one off the point. It does **not** establish that a real coding agent answers well: the
+can't run or fails is heard failing and settles. It does **not** establish that a real coding agent answers well: the
 harness is a stub.
 
 Two departures from the spec's wording, both forced by the lab as it is:

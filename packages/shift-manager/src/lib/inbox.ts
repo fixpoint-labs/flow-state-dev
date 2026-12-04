@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SuspensionItem } from "@flow-state-dev/core/items";
 import type { ResumeAction } from "@flow-state-dev/core/types";
 import { useView } from "@flow-state-dev/react";
+import { useLabSessionFeed } from "./session-feed";
 import { createInboxClient, suspensionHoldId, type BoardActions, type InboxAnswer, type InboxHold, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { inboxViewRef, type InboxSuspensionDetail as InboxAsk, type InboxBoardTask, type InboxViewValue } from "@flow-state-dev/workforce/browser";
 import { CODER_FLOW, runChangesViewRef } from "@flow-state-dev/harness-manager/browser";
@@ -28,7 +29,6 @@ import { useReportFeedState } from "./feed-health";
 import { useLab } from "./lab-data";
 import { describeFailure, type Failure, type Section } from "./failure";
 import { sessionOfHold } from "./inbox-list";
-import { useRetrySessionFeed, useSharedSessionFeed } from "./session-feeds";
 
 export type { InboxAsk, InboxBoardTask, InboxViewValue };
 
@@ -226,8 +226,7 @@ export type ReviewData =
   | { state: "failed"; failure: Failure; retry(): void };
 
 /**
- * A review's data (what the run committed, the landing choices offered and the
- * judge's verdict), which the view's projection never carries: read from the
+ * A review's data (what the run committed and the landing choices offered), which the view's projection never carries: read from the
  * ask's session feed, as the Inbox's detail reads its session. `none` for a
  * stop that is no review, and for a run with no conversation, which has no
  * feed to read. A review is answered only once its data is `read`: answered
@@ -236,9 +235,9 @@ export type ReviewData =
 export function useReviewData(hold: InboxViewHold): ReviewData {
   const sessionId = sessionOfHold(hold);
   const review = hold.ask.kind === "review" && sessionId !== null;
-  // The page's one feed for the ask's session; a feed whose read gave up is opened anew on Retry.
-  const feed = useSharedSessionFeed(review ? sessionId : null);
-  const retry = useRetrySessionFeed(review ? sessionId : null);
+  // The ask's session feed, shared with every pane on it; a feed whose read gave up starts over on Retry.
+  const feed = useLabSessionFeed(review ? sessionId : null);
+  const retry = feed?.retry;
   const items = feed?.items;
   const error = feed?.error ?? null;
   return useMemo((): ReviewData => {
@@ -247,7 +246,7 @@ export function useReviewData(hold: InboxViewHold): ReviewData {
       const found = items.find((item): item is SuspensionItem => item.type === "suspension" && suspensionHoldId(item.requestId, (item as SuspensionItem).suspensionId) === hold.id);
       return { state: "read", data: found?.data };
     }
-    if (error !== null) return { state: "failed", failure: describeFailure(error), retry };
+    if (error !== null) return { state: "failed", failure: describeFailure(error), retry: retry ?? (() => {}) };
     return { state: "reading" };
   }, [review, items, error, hold.id, retry]);
 }

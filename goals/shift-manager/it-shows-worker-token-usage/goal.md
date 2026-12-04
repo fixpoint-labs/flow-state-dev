@@ -11,7 +11,7 @@
 3. **production**: `NODE_ENV=production` and `FSDEV_TRACE_OBSERVABILITY` unset (`WORKER_USAGE_GOAL_PRODUCTION=1`, set in `goal-env.mts` because the goal runner sets `NODE_ENV` on every child). The Lab logs how it stood and the check reads that line.
 4. **codex**: the coder on `codexAgent`, its client scripted through `resolveCodexClient` and handed an API key.
 
-The coder (and the Error Reporter's drafts) otherwise run on `claudeCodeHarness`, with the Agent SDK replaced by `lab/scripted-sdk.mjs` at its import seam (`sdkSeam` in `controls.mts`). Each attempt of a tagged run sends the answer, `usage` and `total_cost_usd` the setup scripts, and its `accountInfo()` names an API key or a signed-in plan. The chief of staff's model is scripted to file one coder task per `[[usage:<tag>]]` and reports no usage; every other model (the researcher's `openai/gpt-6-luna`) answers "ok" at 4 + 4 tokens a call. No judge. Each leg runs as its own person.
+The coder (and the Error Reporter's drafts) otherwise run on `claudeCodeHarness`, with the Agent SDK replaced by `lab/scripted-sdk.mjs` at its import seam (`sdkSeam` in `controls.mts`). Each attempt of a tagged run sends the answer, `usage` and `total_cost_usd` the setup scripts, and its `accountInfo()` names an API key or a signed-in plan. The chief of staff's model is scripted to file one coder task per `[[usage:<tag>]]` and reports no usage; every other model (the researcher's `openai/gpt-6-luna`) answers "ok" at 4 + 4 tokens a call. Each leg runs as its own person.
 
 **Signal:** each failure tagged `<leg>:<assertion>`.
 

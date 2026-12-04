@@ -21,7 +21,9 @@
  * {@link doorProblem}, and the inventory {@link workerDoorOf}.
  *
  * A door may also take an optional `taskId`, the task a line is sent from,
- * through {@link doorTask}; {@link workerDoorOf} says so as `takesTask`.
+ * through {@link doorTask}; {@link workerDoorOf} says so as `takesTask`. It
+ * may take the user's turn fields as `fields` (`doorFields`), which
+ * {@link workerDoorOf} says as `takesFields`.
  */
 import type { FlowInstance } from "@flow-state-dev/core";
 import { z } from "zod";
@@ -38,6 +40,11 @@ export type WorkerDoor = {
    * task (see {@link doorTask}). `false` when the door isn't in order.
    */
   takesTask: boolean;
+  /**
+   * Whether the door takes the user's turn fields as an optional `fields`
+   * (`doorFields`). `false` when the door isn't in order.
+   */
+  takesFields: boolean;
   /** Set when the door isn't in order: what to fix. */
   problem?: string;
 };
@@ -143,16 +150,34 @@ function takesTask(action: ActionLike | undefined): boolean {
   return parsed.success && (action.taskOf as (input: unknown) => unknown)(parsed.data) === TASK_PROBE.taskId;
 }
 
+/** The probe a door that takes fields must accept: an empty `fields`, which a door that declares none refuses or drops. */
+const FIELDS_PROBE = { ...PROBE, fields: {} };
+
+/**
+ * Whether `action` takes turn fields, probed as {@link takesTask} is: its
+ * input accepts and keeps `fields`. An app sends `fields` only to such a door.
+ * The probe proves only that an empty `fields` survives the parse, not that the
+ * door writes what it is sent: it holds for the doors `doorFields` builds (the
+ * agent and coordinator flows'), and a custom door that declares a loose
+ * `fields` of its own reads as taking them.
+ */
+function takesFields(action: ActionLike | undefined): boolean {
+  const schema = action?.inputSchema ?? action?.block?.inputSchema;
+  if (typeof schema?.safeParse !== "function") return false;
+  const parsed = schema.safeParse(FIELDS_PROBE);
+  return parsed.success && typeof (parsed.data as { fields?: unknown }).fields === "object";
+}
+
 /**
  * The door of a hired worker, read off its flow's public actions.
  *
  * @param worker A worker `hireWorkforce` returned (or any registered flow).
- * @returns `respond` and whether it takes a task id, or `null` with the
- *   problem when the flow's door isn't in order.
+ * @returns `respond`, whether it takes a task id and whether it takes turn
+ *   fields, or `null` with the problem when the flow's door isn't in order.
  */
 export function workerDoorOf(worker: Pick<FlowInstance, "id" | "kind"> & { actions: Readonly<Record<string, unknown>> }): WorkerDoor {
   const problem = doorProblem(worker.kind, worker.actions);
-  if (problem !== undefined) return { door: null, takesTask: false, problem };
+  if (problem !== undefined) return { door: null, takesTask: false, takesFields: false, problem };
   const respond = (worker.actions as Readonly<Record<string, ActionLike>>)[RESPOND_ACTION];
-  return { door: RESPOND_ACTION, takesTask: takesTask(respond) };
+  return { door: RESPOND_ACTION, takesTask: takesTask(respond), takesFields: takesFields(respond) };
 }

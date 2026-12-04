@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildToolExecutor,
   runToolObserver,
-  runWithRetry,
   type ToolExecutorConfig,
 } from "../../src/blocks/internal/tool-executor";
+import { mergeRetryPolicy, runWithRetryPolicy } from "../../src/helpers/retry-policy";
 import type { BlockContext } from "../../src/types/block";
 import { createMockContext } from "../helpers";
 
@@ -126,21 +126,21 @@ describe("buildToolExecutor", () => {
   });
 });
 
-describe("runWithRetry", () => {
+describe("runWithRetryPolicy", () => {
   it("returns immediately without retry policy", async () => {
-    const result = await runWithRetry(async () => 42, undefined);
+    const result = await runWithRetryPolicy(async () => 42, undefined);
     expect(result).toBe(42);
   });
 
   it("retries on failure and succeeds", async () => {
     let attempt = 0;
-    const result = await runWithRetry(
+    const result = await runWithRetryPolicy(
       async () => {
         attempt++;
         if (attempt < 2) throw new Error("transient");
         return "ok";
       },
-      { maxAttempts: 3, baseDelayMs: 0 },
+      mergeRetryPolicy({ maxAttempts: 3, baseDelayMs: 0 }, undefined),
     );
     expect(result).toBe("ok");
     expect(attempt).toBe(2);
@@ -148,9 +148,9 @@ describe("runWithRetry", () => {
 
   it("exhausts retries and throws", async () => {
     await expect(
-      runWithRetry(
+      runWithRetryPolicy(
         async () => { throw new Error("permanent"); },
-        { maxAttempts: 2, baseDelayMs: 0 },
+        mergeRetryPolicy({ maxAttempts: 2, baseDelayMs: 0 }, undefined),
       ),
     ).rejects.toThrow("permanent");
   });
@@ -159,13 +159,13 @@ describe("runWithRetry", () => {
     class RetryableError extends Error {}
     let attempt = 0;
     await expect(
-      runWithRetry(
+      runWithRetryPolicy(
         async () => {
           attempt++;
           if (attempt === 1) throw new Error("not retryable");
           return "ok";
         },
-        { maxAttempts: 3, baseDelayMs: 0, retryableErrors: [RetryableError] },
+        mergeRetryPolicy({ maxAttempts: 3, baseDelayMs: 0, retryableErrors: [RetryableError] }, undefined),
       ),
     ).rejects.toThrow("not retryable");
     expect(attempt).toBe(1);

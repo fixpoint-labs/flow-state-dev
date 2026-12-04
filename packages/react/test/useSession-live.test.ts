@@ -2,24 +2,27 @@
 /**
  * `useSession({ live: true })`: a view that hears requests it didn't send.
  *
- * The stream is faked at the client seam, so each case hands the hook exactly
- * the events it would get and asserts on what the view shows. The one case
- * about an older server runs the real client against a fetch that answers 404,
- * because "no error, no retry" is the client and hook together.
+ * The live follow (`followSession`) is faked at the client seam, so each case
+ * hands the hook exactly what the follow would and asserts on what the view
+ * shows; the follow itself is `packages/client/test/session-feed.test.ts`'s.
+ * The one case about a server that refuses the read runs the real follow
+ * against a fetch that answers 404, because "no error, no retry" is the
+ * client and hook together.
  *
  * Reads are counted where the view would look the same either way: a hook
- * that polls, or opens a stream nobody asked for, renders identically.
+ * that polls, or follows a session nobody asked for, renders identically.
  *
  * A request stream the hook attaches to, or reads from a send's response, is
  * captured too, so a case can drop the view's own stream partway through.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor, act, cleanup } from "@testing-library/react";
-import type { OutputItem, SessionStreamEvent } from "@flow-state-dev/core/items";
-import type { RequestStreamOptions, SessionStreamOptions } from "@flow-state-dev/client";
+import type { OutputItem, SessionRun } from "@flow-state-dev/core/items";
+import type { RequestStreamOptions } from "@flow-state-dev/client";
+import type { FollowSessionOptions } from "@flow-state-dev/client/internal";
 
 type CreateRequestStream = RequestStreamOptions & { url: string };
-type CreateSessionStream = SessionStreamOptions & { sessionId: string };
+type CreateSessionStream = FollowSessionOptions;
 
 const { sessionsMock, flowMock, requestMock, streams, requestStreams, realStream } = vi.hoisted(
   () => ({
@@ -38,7 +41,7 @@ const { sessionsMock, flowMock, requestMock, streams, requestStreams, realStream
       retry: vi.fn(),
       resume: vi.fn()
     },
-    streams: [] as Array<{ options: CreateSessionStream; closed: boolean }>,
+    streams: [] as Array<{ options: CreateSessionStream; closed: boolean; vouched: boolean }>,
     requestStreams: [] as CreateRequestStream[],
     realStream: { on: false }
   })
@@ -69,23 +72,28 @@ vi.mock("@flow-state-dev/client", async (importOriginal) => {
         requestStream: (options: CreateRequestStream) => {
           requestStreams.push(options);
           return noopSSE();
-        },
-        sessionStream: (options: CreateSessionStream) => {
-          // The real client, against whatever `fetch` the case stubbed.
-          if (realStream.on) {
-            return actual.createClient({ userId: "devuser", baseUrl: "" }).sessions.stream(options.sessionId, options);
-          }
-          const entry = { options, closed: false };
-          streams.push(entry);
-          return {
-            close: () => {
-              entry.closed = true;
-            },
-            lastAt: undefined,
-            stopped: false
-          };
         }
       })
+  };
+});
+
+vi.mock("@flow-state-dev/client/internal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@flow-state-dev/client/internal")>();
+  const client = await vi.importActual<typeof import("@flow-state-dev/client")>("@flow-state-dev/client");
+  return {
+    ...actual,
+    followSession: (options: CreateSessionStream) => {
+      // The real follow and client, against whatever `fetch` the case stubbed.
+      if (realStream.on) return actual.followSession({ ...options, client: client.createClient({ userId: "devuser", baseUrl: "" }) });
+      const entry = { options, closed: false, vouched: false };
+      streams.push(entry);
+      return {
+        close: () => {
+          entry.closed = true;
+        },
+        reachBack: () => {}
+      };
+    }
   };
 });
 
@@ -124,27 +132,43 @@ function texts(items: readonly OutputItem[]): string[] {
   return items.map(textOf);
 }
 
-/** Deliver one event on the most recent open stream. */
-function deliver(event: SessionStreamEvent): void {
+/** What the follow hands the hook: a finished item, or a whole run set. */
+type FollowEvent = { kind: "item"; item: OutputItem } | { kind: "runs"; runs: SessionRun[] };
+
+/** The most recent open follow. */
+function openFollow() {
   const open = streams.filter((s) => !s.closed);
-  const stream = open[open.length - 1];
-  if (stream === undefined) throw new Error("no open session stream");
+  const follow = open[open.length - 1];
+  if (follow === undefined) throw new Error("no open session follow");
+  return follow;
+}
+
+/** Deliver one event on the most recent open follow. */
+function deliver(event: FollowEvent): void {
+  const follow = openFollow();
   act(() => {
-    if (event.type === "session.item") stream.options.onItem?.(event);
-    if (event.type === "session.runs") stream.options.onRuns?.(event);
+    if (event.kind === "item") follow.options.onItem(event.item);
+    else {
+      follow.vouched = true;
+      follow.options.onRuns?.(event.runs);
+    }
   });
 }
 
-function item(requestId: string, value: OutputItem): SessionStreamEvent {
-  return { stream: "session", sessionId: "sess1", at: 1, type: "session.item", requestId, item: value };
+/** The follow stops for good (refused, the session gone), as the real one reports it. */
+function stopFollow(): void {
+  const follow = openFollow();
+  follow.options.onConnection?.("stopped");
+  if (follow.vouched) follow.options.onLapsed?.();
 }
 
-function runs(ids: string[]): SessionStreamEvent {
+function item(requestId: string, value: OutputItem): FollowEvent {
+  return { kind: "item", item: { ...value, requestId } };
+}
+
+function runs(ids: string[]): FollowEvent {
   return {
-    stream: "session",
-    sessionId: "sess1",
-    at: 1,
-    type: "session.runs",
+    kind: "runs",
     runs: ids.map((id) => ({ id, parentSessionId: "sess1", createdAt: 1, updatedAt: 1, flowId: `child.${id}` }))
   };
 }
@@ -221,12 +245,12 @@ describe("useSession live", () => {
   it("starts the stream where the snapshot's read began, by the server's clock", async () => {
     sessionsMock.state.mockResolvedValue(snapshot([], 1_700_000_000_000));
     await mountLive();
-    expect(streams[0]?.options.since).toBe(1_700_000_000_000);
+    expect(streams[0]?.options.after?.at).toBe(1_700_000_000_000);
   });
 
   it("opens without `since` when the snapshot names no read time", async () => {
     await mountLive();
-    expect(streams[0]?.options.since).toBeUndefined();
+    expect(streams[0]?.options.after?.at).toBeUndefined();
   });
 
   // A session id can be deleted and used again. The stream carries on from
@@ -241,7 +265,7 @@ describe("useSession live", () => {
     it("is the one the stream follows", async () => {
       sessionsMock.state.mockResolvedValue(of(7, 10));
       await mountLive();
-      expect(streams[0]?.options).toMatchObject({ since: 10, sessionCreatedAt: 7 });
+      expect(streams[0]?.options.after).toMatchObject({ at: 10, sessionCreatedAt: 7 });
     });
 
     it("moves the stream to another session under the id once a snapshot of it lands", async () => {
@@ -255,7 +279,7 @@ describe("useSession live", () => {
       await waitFor(() => expect(streams.filter((s) => !s.closed)).toHaveLength(1));
       expect(streams).toHaveLength(2);
       expect(streams[0]?.closed).toBe(true);
-      expect(streams[1]?.options).toMatchObject({ since: 30, sessionCreatedAt: 8 });
+      expect(streams[1]?.options.after).toMatchObject({ at: 30, sessionCreatedAt: 8 });
     });
 
     it("keeps the stream open when a snapshot of the same session lands", async () => {
@@ -853,9 +877,7 @@ describe("useSession live", () => {
       act(() => {
         // Queued for the next flush, and the finished copy lands first.
         own.onContentDelta?.(requestEvent("content.delta", { itemId: "m1", contentIndex: 0, delta: "Hel" }));
-        streams[streams.length - 1]!.options.onItem?.(
-          item("req_mine", message("req_mine", "m1", "Hello there", 2)) as never
-        );
+        streams[streams.length - 1]!.options.onItem(message("req_mine", "m1", "Hello there", 2));
       });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1081,11 +1103,6 @@ describe("useSession live", () => {
       { id: "run_new", parentSessionId: "sess1", createdAt: 5, updatedAt: 5, flowId: "child.run_new", status: "active" }
     ];
 
-    function openStream() {
-      const open = streams.filter((s) => !s.closed);
-      return open[open.length - 1]!.options;
-    }
-
     async function mountFollowing() {
       sessionsMock.children.mockResolvedValue(page());
       const view = await mountLive();
@@ -1095,11 +1112,11 @@ describe("useSession live", () => {
       return view;
     }
 
-    it("marks the rows stale for good once the stream is refused after following", async () => {
+    it("marks the rows stale for good once the follow is refused after following", async () => {
       const { result } = await mountFollowing();
 
-      // The session is deleted: the server closes, and the reconnect is refused.
-      act(() => openStream().onStop?.({ status: 404 }));
+      // The session is deleted: the next read is refused.
+      act(() => stopFollow());
       expect(result.current.childSessionsStale).toBe(true);
       expect(result.current.childSessions.map((row) => row.id)).toEqual(["run_new", "run_old"]);
 
@@ -1110,19 +1127,22 @@ describe("useSession live", () => {
       expect(result.current.childSessionsStale).toBe(true);
     });
 
-    it("marks the rows stale while a reconnect is failing, and current again once the stream names the runs", async () => {
+    it("marks the rows stale while reads are failing, and current again once a read names the runs", async () => {
       const { result } = await mountFollowing();
 
-      // The routine close every 15 minutes: one reconnect, about a second.
-      act(() => openStream().onReconnecting?.({ attempt: 1 }));
+      // The socket drops; the timer reads still land.
+      act(() => openFollow().options.onConnection?.("reconnecting"));
       expect(result.current.childSessionsStale).toBe(false);
 
-      // That reconnect failed.
-      act(() => openStream().onReconnecting?.({ attempt: 2 }));
+      // A read failed.
+      act(() => {
+        openFollow().options.onConnection?.("lapsed");
+        openFollow().options.onLapsed?.();
+      });
       expect(result.current.childSessionsStale).toBe(true);
       expect(result.current.childSessions.map((row) => row.id)).toEqual(["run_new", "run_old"]);
 
-      // Back: a connection names the runs first.
+      // Back: a read names the runs.
       deliver(runs(["run_new"]));
       await waitFor(() => expect(result.current.childSessionsStale).toBe(false));
       expect(result.current.childSessions.map((row) => row.id)).toEqual(["run_new"]);
@@ -1133,13 +1153,13 @@ describe("useSession live", () => {
       const { result } = await mountLive();
       await waitFor(() => expect(result.current.childSessions).toHaveLength(1));
 
-      act(() => openStream().onStop?.({ status: 404 }));
+      act(() => stopFollow());
       expect(result.current.childSessionsStale).toBe(false);
     });
 
     it("starts the next session's view current", async () => {
       const view = await mountFollowing();
-      act(() => openStream().onStop?.({ status: 404 }));
+      act(() => stopFollow());
       expect(view.result.current.childSessionsStale).toBe(true);
 
       sessionsMock.state.mockResolvedValue({ ...snapshot(), sessionId: "sess2" });
@@ -1164,19 +1184,41 @@ describe("useSession live", () => {
     expect(streams[1].closed).toBe(true);
   });
 
-  it("treats a server without the stream as no stream: no error, no retry (BR-16)", async () => {
+  // The follow names the runs only when they change, so the rows must read current again once a read
+  // lands after a failed one, even on a quiet session whose runs are the same as before.
+  it("reads current again once a read lands after a failed one, though the runs did not change", async () => {
     realStream.on = true;
-    const fetchMock = vi.fn(async () => new Response("{}", { status: 404 }));
+    const changes: number[] = [];
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (!url.includes("/api/flows/sessions/sess1/changes")) return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      changes.push(changes.length + 1);
+      if (changes.length === 2) return new Response(JSON.stringify({ error: "store offline" }), { status: 503, headers: { "content-type": "application/json" } });
+      const body = { at: 1_000 + changes.length, sessionCreatedAt: 1, items: [], runs: [{ id: "run_1", parentSessionId: "sess1", createdAt: 1, updatedAt: 1, flowId: "child.run_1" }] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() => useSession("sess1", { flowKind: "demo", live: true }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(changes.length).toBeGreaterThanOrEqual(1), { timeout: 5_000 });
+    await waitFor(() => expect(result.current.childSessionsStale).toBe(true), { timeout: 8_000 });
+    await waitFor(() => expect(changes.length).toBeGreaterThanOrEqual(3), { timeout: 8_000 });
+    await waitFor(() => expect(result.current.childSessionsStale).toBe(false), { timeout: 3_000 });
+  }, 30_000);
+
+  it("treats a server that refuses the read as no follow: no error, no retry (BR-16)", async () => {
+    realStream.on = true;
+    const fetchMock = vi.fn(async (_input: unknown) => new Response("{}", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/flows/sessions/sess1/changes"));
+
+    const { result } = renderHook(() => useSession("sess1", { flowKind: "demo", live: true }));
+    await waitFor(() => expect(reads()).toHaveLength(1), { timeout: 3_000 });
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toContain("/api/flows/sessions/sess1/stream");
+    expect(reads()).toHaveLength(1);
     expect(result.current.error).toBeNull();
     expect(result.current.childSessionsStale).toBe(false);
   });

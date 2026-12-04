@@ -73,7 +73,7 @@ const standardWorkers: WorkerManifest[] = [
   worker("eng.coder", { flow: "taker", description: "Codes." })
 ];
 
-async function boot(sessionFields: SessionFields = { repository: z.string().min(1) }) {
+async function boot(sessionFields: SessionFields = { repository: { schema: z.string().min(1), written: "open" } }) {
   const runs: Run[] = [];
   const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
   const h = await bootProjectsHost({
@@ -160,7 +160,7 @@ describe("an app's session field, written at open and carried down the hand-over
   });
 
   it("keeps the value its schema parsed at open, once, at every hop: a transforming schema doesn't run again on the stored value", { timeout: 30_000 }, async () => {
-    const h = await boot({ repository: z.string().transform((name) => `${name}-repo`) });
+    const h = await boot({ repository: { schema: z.string().transform((name) => `${name}-repo`), written: "open" } });
     const session = await h.open("billing");
     expect((await h.stateOf(session)).repository).toBe("billing-repo");
     await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "split the work", assignee: "eng.taker" });

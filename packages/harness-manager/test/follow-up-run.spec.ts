@@ -80,7 +80,7 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
   const directory = team(root);
   const workspace = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
   const state = createFlowState({
-    kits: [harnesses({ workspace, judge: false, ...modes }), workforce({ directory })],
+    kits: [harnesses({ workspace, ...modes }), workforce({ directory })],
     fill: { [harnesses.slots.harnesses]: [harness, otherHarness] },
     stores: { default: { primary: inMemoryStores() } },
   });

@@ -4,7 +4,8 @@
  * as harness-manager's view answers it (a task's `detail`, its answer read as
  * the run's `report` and its `requests` only on the task the read's `taskId`
  * names, as the view fills them), each session's stored items
- * and a stream the test can push an item on, each run's recorded plan, files
+ * and the items the test pushes on it after (its follow hears a notice and
+ * reads them, as on a host with push), each run's recorded plan, files
  * and pull requests, and a session's flow. Every other POST is recorded and
  * answered done, or as `answer` says. The screen still reads through
  * `src/app/` and the real client; only the host behind them is stood in for.
@@ -13,7 +14,7 @@
  * a task's sheet draws over.
  */
 import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { createClient, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
+import { createClient, type Client, type ClientFetch, type SessionConnectionStatus, type WireTopic } from "@flow-state-dev/client";
 import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { AppProvider, useAppClient } from "../src/app";
@@ -40,7 +41,8 @@ export interface StubData {
   /**
    * Each run session's recorded files (a path, or a path and how many of its edits landed) and pull
    * requests, as harness-manager's direct reads read them. A section left out is one the run's
-   * harness records none of.
+   * harness records none of. The coding board carries a run session's pull requests on each of
+   * its tasks too (`recordedPullRequests`), as the view reads them from the same record.
    */
   recorded?: Record<string, { files?: (string | { path: string; applied: number })[]; pullRequests?: { number: number; url: string; title: string | null; state?: string | null }[] }>;
   /** Every coding board read fails, as a server that lost the board does: the screen keeps its last rows, stale. */
@@ -109,36 +111,45 @@ export class Refused extends Error {
 
 /**
  * A hold as the board's read hands it over. A review is the run's stop, and its id is the Inbox's for a
- * suspension (`suspensionHoldId`, request `q1`): `id` names the stop, as the run's suspension item does.
+ * suspension (`suspensionHoldId`): `id` names the stop and `requestId` the request it stopped in, as the
+ * run's suspension item does, so the hold and a stop item with the same two are one stop.
  */
 export const hold = (
   kind: "question" | "review",
   prompt: string,
-  { id = `hold-${kind}`, taskId = "t1", unanswerable = null as string | null, openedAt = 1 } = {},
+  { id = `hold-${kind}`, taskId = "t1", requestId = "q1", unanswerable = null as string | null, openedAt = 1 } = {},
 ): InboxHold =>
   ({
-    id: kind === "question" ? id : suspensionHoldId("q1", id),
+    id: kind === "question" ? id : suspensionHoldId(requestId, id),
     source:
       kind === "question"
         ? { kind: "task", flowId: "agent", sessionId: "conversation:teammates.chief-of-staff", action: "updateTask_tasks", taskId }
-        : { kind: "suspension", flowId: "coder", sessionId: "run-1", requestId: "q1", suspensionId: id },
+        : { kind: "suspension", flowId: "coder", sessionId: "run-1", requestId, suspensionId: id },
     ask: { kind, prompt },
     openedAt,
     answerable: unanswerable === null,
     unanswerable,
   }) as InboxHold;
 
-/** A client over the stand-in, every POST made, each board read's input, and `push` for a new item on a session's stream. */
+/** A client over the stand-in, every POST made, each board read's input, and `push` for a new item a session keeps. */
 export function stubServer(data: StubData = {}) {
   const board = data.board ?? {};
   const posts: Posted[] = [];
   const boardReads: { sessionId: string; taskId?: string }[] = [];
   const planReads: string[] = [];
   const historyReads: { sessionId: string; itemTypes: string | null }[] = [];
-  // Every open stream of each session: a popup and a card can follow the same run session, as on a real host.
-  const streams = new Map<string, Set<(frame: string) => void>>();
-  // Every stream the screen opened, by the session or request it follows: each holds one of the browser's few connections to the host.
+  const recordReads: string[] = [];
+  // Each session's live follows, by the notice that wakes them: a popup and a card can follow the same run session.
+  const follows = new Map<string, Set<() => void>>();
+  // The items each session kept after its history read, with the time each was kept (`at`), for the changes read.
+  const pushed = new Map<string, { at: number; item: unknown }[]>();
+  // The ids of the items a changes read has answered, by session: what a follow has read.
+  const delivered = new Map<string, Set<string>>();
+  let at = 100;
+  // Every request stream the screen opened, by request: each holds one of the browser's few connections to the host.
   const streamsOpened: string[] = [];
+  // Every live follow the screen started, by session: it rides the socket, so it holds no connection of its own.
+  const followsOpened: string[] = [];
   let requests = 0;
   const outputs = new Map<string, unknown>();
   const fetcher = (async (url: string, init?: RequestInit) => {
@@ -154,7 +165,8 @@ export function stubServer(data: StubData = {}) {
         const tasks = (board[input.sessionId] ?? []).map((task) => {
           const named = task.id === input.taskId;
           const detail = named ? (task.detail ?? { answer: null, answerCut: false }) : null;
-          return { ...task, detail, report: named ? runReport(detail?.answer) : null, requests: named ? (task.requests ?? null) : null };
+          const recordedPullRequests = task.recordedPullRequests ?? (data.recorded?.[task.run?.sessionId ?? ""]?.pullRequests ?? []).map((pr) => ({ host: "github.com", repository: null, ...pr, state: pr.state ?? null }));
+          return { ...task, recordedPullRequests, detail, report: named ? runReport(detail?.answer) : null, requests: named ? (task.requests ?? null) : null };
         });
         return json({ output: tasks, topics: [] });
       }
@@ -178,31 +190,33 @@ export function stubServer(data: StubData = {}) {
       }
       return json({ request: { id, flowId: path.split("/")[3], status: "completed" }, requestId: id, id, status: "completed", output: outputs.get(id) });
     }
-    if (path.endsWith("/stream")) {
-      const sessionId = path.split("/").at(-2)!;
-      streamsOpened.push(sessionId);
+    if (path.endsWith("/stream") && path.includes("/requests/")) {
+      const requestId = path.split("/").at(-2)!;
+      streamsOpened.push(requestId);
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
-          const startedAt = data.requestStarts?.[sessionId];
-          if (path.includes("/requests/") && startedAt !== undefined) {
-            const event = { stream: "request", type: "request.created", requestId: sessionId, sequence_number: 1, status: "in_progress", ts: startedAt };
+          const startedAt = data.requestStarts?.[requestId];
+          if (startedAt !== undefined) {
+            const event = { stream: "request", type: "request.created", requestId, sequence_number: 1, status: "in_progress", ts: startedAt };
             controller.enqueue(new TextEncoder().encode(`event: request.created\ndata: ${JSON.stringify(event)}\n\n`));
           }
-          const send = (frame: string) => {
-            // A stream the screen already closed takes nothing more.
-            try {
-              controller.enqueue(new TextEncoder().encode(frame));
-            } catch {}
-          };
-          streams.set(sessionId, (streams.get(sessionId) ?? new Set()).add(send));
-          init?.signal?.addEventListener("abort", () => {
-            streams.get(sessionId)?.delete(send);
-            if (streams.get(sessionId)?.size === 0) streams.delete(sessionId);
-            controller.error(new DOMException("aborted", "AbortError"));
-          });
+          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
         },
       });
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    // A session's changes since a floor: the items pushed since then (the floor's overlap is the feed's to drop).
+    const changes = /^\/api\/flows\/sessions\/([^/]+)\/changes$/.exec(path);
+    if (changes !== null) {
+      const sessionId = decodeURIComponent(changes[1]!);
+      const since = Number(parsed.searchParams.get("since") ?? 0);
+      const types = parsed.searchParams.get("item_types")?.split(",");
+      const items = (pushed.get(sessionId) ?? [])
+        .filter((kept) => kept.at >= since)
+        .map((kept) => kept.item)
+        .filter((item) => types === undefined || types.includes((item as { type: string }).type));
+      for (const item of items) delivered.set(sessionId, (delivered.get(sessionId) ?? new Set()).add((item as { id: string }).id));
+      return json({ at, sessionCreatedAt: 1, items, runs: [] });
     }
     if (path.endsWith("/state")) {
       const sessionId = path.split("/").at(-2)!;
@@ -218,6 +232,7 @@ export function stubServer(data: StubData = {}) {
     // A session's resources, as harness-manager's direct reads list them: a run's files and pull requests.
     const manifest = /^\/api\/flows\/sessions\/([^/]+)\/manifest$/.exec(path);
     if (manifest !== null) {
+      recordReads.push(decodeURIComponent(manifest[1]!));
       const run = data.recorded?.[decodeURIComponent(manifest[1]!)];
       const collection = (ref: string, pattern: string) => ({ kind: "collection", ref, pattern, client: { state: { read: true } } });
       return json({
@@ -226,6 +241,7 @@ export function stubServer(data: StubData = {}) {
     }
     const listed = /^\/api\/flows\/sessions\/([^/]+)\/resources\/(files|prs)$/.exec(path);
     if (listed !== null) {
+      recordReads.push(decodeURIComponent(listed[1]!));
       const run = data.recorded?.[decodeURIComponent(listed[1]!)];
       const items =
         listed[2] === "files"
@@ -242,8 +258,30 @@ export function stubServer(data: StubData = {}) {
     if (path.startsWith("/api/flows/sessions/")) return json({ session: { id: path.split("/").at(-1), flowKind: "agent", updatedAt: 1, state: {} } });
     return json({});
   }) as ClientFetch;
-  const client = createClient({ userId: "u", baseUrl: "", fetcher });
-  let at = 100;
+  const base = createClient({ userId: "u", baseUrl: "", fetcher });
+  // A session's live follow rides a socket double: push covers its topic, the socket's acknowledgement reads once,
+  // and each pushed item is a notice on it. Every other subscription (the views') is the real client's, on its timer.
+  const followSubscribe = (topics: readonly WireTopic[], options: { onChange: (notice: null) => void; onCoverage?: (coverage: "covered") => void }) => {
+    const sessionId = (topics[0] as { id: string }).id;
+    const wake = () => void setTimeout(() => options.onChange(null), 0);
+    followsOpened.push(sessionId);
+    follows.set(sessionId, (follows.get(sessionId) ?? new Set()).add(wake));
+    queueMicrotask(() => {
+      options.onCoverage?.("covered");
+      wake();
+    });
+    return {
+      close: () => {
+        follows.get(sessionId)?.delete(wake);
+        if (follows.get(sessionId)?.size === 0) follows.delete(sessionId);
+      },
+    };
+  };
+  const client: Client = {
+    ...base,
+    subscribe: ((topics: readonly WireTopic[], options: never) =>
+      topics.length === 1 && topics[0]!.scope === "session" ? followSubscribe(topics, options) : base.subscribe(topics, options)) as Client["subscribe"],
+  };
   return {
     client,
     posts,
@@ -251,16 +289,23 @@ export function stubServer(data: StubData = {}) {
     boardReads,
     /** Each session history read: the session it named, and the item types it kept (`null`: every type). */
     historyReads,
+    /** Each direct read of a session's resources (its manifest, or a recorded collection's list), by the session it named. */
+    recordReads,
     /** Each recorded work view read, by the run request it named. */
     planReads,
-    /** Every stream the screen opened, in order: the session (or request) each follows. */
+    /** Every request stream the screen opened, in order: the request each follows. */
     streamsOpened,
-    /** Whether a feed has session `sessionId`'s stream open, so an item pushed now reaches it. */
-    streaming: (sessionId: string) => streams.has(sessionId),
-    /** Sends `item` on session `sessionId`'s stream, as the host does when it stores one. */
+    /** Every live follow the screen started, in order: the session each follows. */
+    followsOpened,
+    /** Whether a feed follows session `sessionId` live, so an item pushed now reaches it. */
+    streaming: (sessionId: string) => follows.has(sessionId),
+    /** Whether a follow's read of session `sessionId` has answered item `itemId`. */
+    delivered: (sessionId: string, itemId: string) => delivered.get(sessionId)?.has(itemId) === true,
+    /** Session `sessionId` keeps `item`: its live follows hear the notice and read it, as on a host with push. */
     push: (sessionId: string, item: { requestId?: string }) => {
       at += 1;
-      for (const send of streams.get(sessionId) ?? []) send(`event: session.item\ndata: ${JSON.stringify({ stream: "session", sessionId, at, type: "session.item", requestId: item.requestId, item })}\n\n`);
+      pushed.set(sessionId, [...(pushed.get(sessionId) ?? []), { at, item }]);
+      for (const wake of follows.get(sessionId) ?? []) wake();
     },
   };
 }
@@ -326,8 +371,11 @@ function mergedClient(server: ScriptedServer, stand: Client): Client {
     ...own,
     view: (ref: { view: string }, input: unknown, options?: unknown) =>
       (ref.view === "codingBoard" || ref.view === "recordedWork" ? stand : own).view(ref as never, input as never, options as never),
-    // Both: the scripted server's notices wake a read at once, and the stand-in, a host with no push socket, has each read on its pace too.
-    subscribe: (topics: unknown, options: unknown) => {
+    // A session's live follow is its server's. Any other subscription rides both: the scripted server's notices
+    // wake a read at once, and the stand-in, a host with no push socket, has each read on its pace too.
+    subscribe: (topics: readonly WireTopic[], options: unknown) => {
+      const only = topics.length === 1 ? topics[0]! : undefined;
+      if (only?.scope === "session") return (ofScripted(only.id) ? own : stand).subscribe(topics as never, options as never);
       const subscriptions = [own.subscribe(topics as never, options as never), stand.subscribe(topics as never, options as never)];
       return { close: () => subscriptions.forEach((subscription) => subscription.close()) };
     },

@@ -8,12 +8,12 @@
 import { describe, expect, it } from "vitest";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { suspensionHoldId } from "@flow-state-dev/orchestration/inbox";
-import { latestReviewStop, reviewRounds } from "../src/browser";
+import { latestReviewStop, readReviewStops, reviewRounds, type ReviewStopsClient } from "../src/browser";
 
 const REQUEST = "req_1";
 const reply = (id: string): OutputItem => ({ id, type: "message", role: "assistant", requestId: REQUEST, content: [{ type: "text", text: id }] }) as unknown as OutputItem;
 const step = (id: string): OutputItem => ({ id, type: "tool_output", requestId: REQUEST }) as unknown as OutputItem;
-const stop = (id: string, data: unknown = { branch: "t-1--code", commits: 1, subjects: [id], judge: null }): OutputItem =>
+const stop = (id: string, data: unknown = { branch: "t-1--code", commits: 1, subjects: [id] }): OutputItem =>
   ({ id, type: "suspension", kind: "review", requestId: REQUEST, suspensionId: `s-${id}`, data }) as unknown as OutputItem;
 const question = (id: string): OutputItem => ({ id, type: "suspension", kind: "question", requestId: REQUEST, suspensionId: `s-${id}`, data: {} }) as unknown as OutputItem;
 const ids = (items: readonly OutputItem[]) => items.map((item) => item.id);
@@ -49,5 +49,30 @@ describe("latestReviewStop", () => {
     expect(latestReviewStop([stop("r1"), reply("m2"), stop("r2", { question: "?" })])).toMatchObject({ holdId: suspensionHoldId(REQUEST, "s-r2"), review: null });
     expect(latestReviewStop([stop("r1"), reply("m2")])!.item.id).toBe("r1");
     expect(latestReviewStop([reply("m1")])).toBeUndefined();
+  });
+});
+
+describe("readReviewStops", () => {
+  it("reads a run session's review stops in one read of its stops alone, so a card that shows one holds no stream", async () => {
+    const asked: Array<{ sessionId: string; itemTypes?: readonly string[] }> = [];
+    const client = {
+      sessions: {
+        state: async (sessionId: string, options?: { itemTypes?: string[] }) => {
+          asked.push({ sessionId, itemTypes: options?.itemTypes });
+          // The server keeps only the asked types; a question's stop is a suspension too.
+          return { sessionId, flowKind: "coder", clientData: {}, items: [stop("r1"), question("q"), stop("r2")], pagination: { offset: 0, limit: 50, total: 3, hasMore: false } };
+        },
+      },
+    } as unknown as ReviewStopsClient;
+    const stops = await readReviewStops(client, "sess_run");
+    expect(stops.map((read) => read.holdId)).toEqual([suspensionHoldId(REQUEST, "s-r1"), suspensionHoldId(REQUEST, "s-r2")]);
+    expect(stops[1]).toMatchObject({ requestId: REQUEST, review: { subjects: ["r2"] } });
+    expect(asked).toEqual([{ sessionId: "sess_run", itemTypes: ["suspension"] }]);
+  });
+
+  it("throws the client's own error when the session can't be read", async () => {
+    const failure = new Error("403");
+    const client = { sessions: { state: async () => Promise.reject(failure) } } as unknown as ReviewStopsClient;
+    await expect(readReviewStops(client, "sess_run")).rejects.toBe(failure);
   });
 });

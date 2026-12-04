@@ -133,6 +133,16 @@ export type EditWorkerInput = {
   settingsPatch?: Record<string, unknown>;
 };
 
+/** What {@link WorkforceClient.send} takes beside the message. */
+export interface WorkforceSendOptions {
+  /** Files the user uploaded for the line. */
+  attachments?: readonly FileContent[];
+  /** The task the line is sent from, for a door that takes one. */
+  taskId?: string;
+  /** The user's turn fields, by name, for a door that takes them. */
+  fields?: Record<string, unknown>;
+}
+
 /** A user's roster, and their sessions with each worker. */
 export interface WorkforceClient {
   // FIX-2775.
@@ -239,13 +249,17 @@ export interface WorkforceClient {
    * which stamps it on the line and its reply; a strict door that takes none
    * would refuse the key, so it is left out there, and where the inventory
    * can't be read.
+   *
+   * `fields`: the user's turn fields (the app's session fields marked
+   * `written: "turn"`), which the server writes on the session when the turn
+   * starts. They go only to a door that takes them (the inventory's
+   * `doorTakesFields`); to any other door, or where the inventory can't be
+   * read, the send rejects before anything is sent, naming the door, so a
+   * pick is never dropped untold. A field the door refuses fails the send,
+   * storing neither the field nor the line.
    */
-  send(sessionId: string, message: string, options?: { attachments?: readonly FileContent[]; taskId?: string }): Promise<{ requestId: string }>;
-  send(
-    sessionId: string,
-    message: string,
-    options: { attachments?: readonly FileContent[]; taskId?: string; stream: true }
-  ): Promise<Response>;
+  send(sessionId: string, message: string, options?: WorkforceSendOptions): Promise<{ requestId: string }>;
+  send(sessionId: string, message: string, options: WorkforceSendOptions & { stream: true }): Promise<Response>;
   // FIX-2776 D3.
   /**
    * Stop the one run `requestId` of session `sessionId`, through the flow the
@@ -496,31 +510,31 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     return session.flowId ?? session.flowKind;
   };
 
-  /** Whether a flow's door takes a task, by flow, once read: the inventory changes only when a Lab boots. */
-  const takesTask = new Map<string, Promise<boolean>>();
+  /** What a flow's door takes, by flow, once read: the inventory changes only when a Lab boots. */
+  const doors = new Map<string, Promise<{ takesTask: boolean; takesFields: boolean }>>();
   /**
-   * Whether the door of flow `flowKind` takes a `taskId`, by the worker
-   * inventory's row for it. `false` with no row, or when the inventory can't
-   * be read: the line then goes without the task, which a strict door would
-   * refuse. A failed read is not kept, so the next send reads again.
+   * Whether the door of flow `flowKind` takes a `taskId`, and turn `fields`,
+   * by the worker inventory's row for it. Neither with no row, or when the
+   * inventory can't be read: a strict door would refuse a key it doesn't
+   * declare. A failed read is not kept, so the next send reads again.
    */
-  const doorTakesTask = (flowKind: string): Promise<boolean> => {
-    let pending = takesTask.get(flowKind);
+  const doorOf = (flowKind: string): Promise<{ takesTask: boolean; takesFields: boolean }> => {
+    let pending = doors.get(flowKind);
     if (pending === undefined) {
       pending = fsd
         .resource({ scope: "org", pattern: WORKER_INVENTORY_PATTERN })
         .listAll()
-        .then((entries) =>
-          entries.some((entry) => {
-            const value = entry.value as { kind?: unknown; doorTakesTask?: unknown } | null;
-            return value?.kind === flowKind && value.doorTakesTask === true;
-          })
-        )
+        .then((entries) => {
+          const onFlow = entries
+            .map((entry) => entry.value as { kind?: unknown; doorTakesTask?: unknown; doorTakesFields?: unknown } | null)
+            .filter((value) => value?.kind === flowKind);
+          return { takesTask: onFlow.some((entry) => entry?.doorTakesTask === true), takesFields: onFlow.some((entry) => entry?.doorTakesFields === true) };
+        })
         .catch(() => {
-          takesTask.delete(flowKind);
-          return false;
+          doors.delete(flowKind);
+          return { takesTask: false, takesFields: false };
         });
-      takesTask.set(flowKind, pending);
+      doors.set(flowKind, pending);
     }
     return pending;
   };
@@ -616,7 +630,7 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     send: (async (
       sessionId: string,
       message: string,
-      sendOptions: { attachments?: readonly FileContent[]; taskId?: string; stream?: true } = {}
+      sendOptions: WorkforceSendOptions & { stream?: true } = {}
     ) => {
       // Named before anything is awaited: a stop that begins after this call leaves the turn.
       const requestId = newRequestId();
@@ -624,8 +638,18 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       const session = await sessions.get(sessionId);
       const flow = fsd.flow(session.flowId ?? session.flowKind);
       const attachments = [...(sendOptions.attachments ?? [])];
-      const taskId = sendOptions.taskId;
-      const input = taskId !== undefined && (await doorTakesTask(session.flowKind)) ? { message, taskId } : { message };
+      const { taskId, fields } = sendOptions;
+      // Read only when the send names something a door may not take.
+      const door = taskId === undefined && fields === undefined ? { takesTask: false, takesFields: false } : await doorOf(session.flowKind);
+      // Refused, not dropped as a `taskId` is: a dropped pick changes what runs, a dropped task id only loses a link.
+      if (fields !== undefined && !door.takesFields) {
+        throw new Error(`The door of "${session.flowKind}" takes no \`fields\`, so nothing was sent. Send without them.`);
+      }
+      const input = {
+        message,
+        ...(taskId !== undefined && door.takesTask ? { taskId } : {}),
+        ...(fields !== undefined ? { fields } : {})
+      };
       if (sendOptions.stream !== true) {
         // The server may answer another id for one another principal already holds: its answer names the request.
         const sent = await flow.send(RESPOND_ACTION, input, { sessionId, attachments, requestId });

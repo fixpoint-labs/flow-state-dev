@@ -16,7 +16,6 @@ const data = {
   branch: "eng/attach-files-left",
   commits: 1,
   subjects: ["Move the attach-files button left"],
-  judge: null,
   files: [{ path: "src/composer.tsx", added: 1, removed: 1 }],
   fileCount: 1,
   added: 1,
@@ -34,7 +33,7 @@ const client = () => ({
   },
 });
 vi.mock("../src/lib/lab-data", () => ({ useLab: () => ({ client: client() }) }));
-vi.mock("../src/lib/session-feeds", async () => (await import("./helpers/fake-feed")).fakeFeeds([], () => lab.client.sessions.state()));
+vi.mock("@flow-state-dev/react", async (original) => ({ ...(await original<object>()), ...(await import("./helpers/fake-feed")).fakeFeeds([], () => lab.client.sessions.state()) }));
 const { AskCard } = await import("../src/components/AskCard");
 
 /** The same review, raised by the harness kit's coding worker flow. */

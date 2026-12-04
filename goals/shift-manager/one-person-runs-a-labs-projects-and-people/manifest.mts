@@ -70,13 +70,11 @@ const EXPECTED: Record<string, Record<string, Expect>> = {
     "in-memory": { legs: [/^\[control in-memory\] a restart keeps the projects and their entries:/] },
   },
   "goals/devforce-lab/it-answers-a-conversations-task": {
-    // `b:carrying-the-marker` and `b-sandbox:carrying-the-marker`; legs a, c, d and d2 stay green
+    // `b:carrying-the-marker` and `b-sandbox:carrying-the-marker`; legs a, c and d stay green
     "no-filing-project": {
       legs: [/^\[control no-filing-project\] b:carrying-the-marker/, /^\[control no-filing-project\] b-sandbox:carrying-the-marker/],
       only: /^\[control no-filing-project\] b(-sandbox)?:/,
     },
-    // `d2:ends-errored` (and `c:judged-not-done:…`)
-    "no-judge": { legs: [/^\[control no-judge\] d2:ends-errored/, /^\[control no-judge\] c:judged-not-done:/] },
   },
   // `one:read-the-projects`. Its `one:files-naming-storefront` is the model's guess without the list,
   // red on most runs but not all, so it isn't required.

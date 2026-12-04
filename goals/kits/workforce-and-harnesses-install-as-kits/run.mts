@@ -7,7 +7,7 @@
  *
  * Model-free: each lab is served by `fsdev serve` over its own config, the
  * real install, with harness-manager's scripted harness under each harness id
- * (`GOAL_HARNESS=stub`), and no model key, so the judge reads nothing.
+ * (`GOAL_HARNESS=stub`), and no model key.
  *
  * - a: Teammates on kits. Its flows; a task filed from Lead's conversation for
  *   the worker whose file says `harness: codex` runs on the codex entry and
@@ -78,7 +78,7 @@ if (control !== undefined && control !== "" && CONTROLS[control] === undefined) 
 const PATCHES = control === undefined || control === "" ? [] : CONTROLS[control]!;
 const MARK = join(TMP, "patched.txt");
 
-/** The environment for a lab: no model override, no model key (the judge reads nothing), the control's patches. */
+/** The environment for a lab: no model override, no model key, the control's patches. */
 function labEnv(extra: Record<string, string>): Record<string, string> {
   const env = intentFreeEnv(process.env, { GOAL_CONTROL: "", ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {}), ...extra });
   delete env.AI_GATEWAY_API_KEY;

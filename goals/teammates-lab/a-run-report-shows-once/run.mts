@@ -6,7 +6,7 @@
  *
  * Model-free: `fsdev dev --app @flow-state-dev/teammates` on a fresh store,
  * every coding run on harness-manager's scripted coder (`GOAL_HARNESS=stub`),
- * no model credential (the judge gives no verdict). The scripted coder's last
+ * no model credential. The scripted coder's last
  * message is the fixture's answer for that round: a scratch patch has it read
  * the file this goal writes before each round, and stamp the file it commits,
  * so a revise round commits too. The surfaces are the lab's own components,
@@ -185,7 +185,7 @@ await runGoal(async (failures, tell) => {
     drawn.push(view);
     return view;
   };
-  const fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+  const fsd = createClient({ userId: USER, baseUrl: lab.origin });
   try {
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer });
     const flow = session.flowId ?? session.flowKind;

@@ -200,7 +200,7 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
   );
   let page: Page | undefined;
   try {
-    const fsd = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+    const fsd = createClient({ userId: USER, baseUrl: lab.origin });
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer.id });
     const flow = session.flowId ?? session.flowKind;
     await (await fsd.flow(flow).send(taskActionName("createTask", BOARD), { assignee: fixture.coder, ...fixture.task }, { sessionId: session.id })).wait();
@@ -226,7 +226,7 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
       blobs.push(response.status());
       if (response.status() === 200) loaded.add(response.url());
     });
-    await page.goto(lab.link);
+    await page.goto(lab.origin);
     await page.locator(`nav[aria-label="Workers"] button[data-worker="${fixture.filer.name}"]`).click();
     const card = page.locator('section[aria-label="Asks you"][data-waiting="open"]').first();
     await card.getByRole("button", { name: "Open review" }).click();
@@ -235,9 +235,9 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     const inOpen = await shown(body);
     let dropped: Seen["dropped"] = null;
     if (drop) {
-      // Read every image the page loaded again, as the page reads it (the lab's credential), while the review waits;
+      // Read every image the page loaded again while the review waits;
       // then accept it as the Inbox answers it, wait for the task to end, and read them once more.
-      const reread = async () => Promise.all([...loaded].map(async (url) => (await lab.fetcher(url)).status));
+      const reread = async () => Promise.all([...loaded].map(async (url) => (await fetch(url)).status));
       const waiting = await reread();
       const runFlow = await fsd.sessions.get(task.run!.sessionId).then((d) => d.flowId ?? d.flowKind ?? null);
       const [item] = inboxItems({ rows: [{ ...task, board: session.id, holder: { sessionId: session.id, action: taskActionName("updateTask", BOARD) } }], suspensions: [], flowOf: (id) => (id === session.id ? flow : runFlow) });

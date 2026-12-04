@@ -75,12 +75,6 @@ app as the user that app declares: Kitchen Sink's one user, and for a lab the
 `userId` (and token, if any) its pages carry. With none declared, the panel's own
 user editor decides. It sits behind the same sign-in as everything else.
 
-An app served behind an operator credential (Teammates) carries none in its
-pages. With a sign-in, the proxy adds it. With none, the app's tab keeps the
-credential from the link its server printed, and the DevTool button hands that
-copy to the DevTool after the `#`; the DevTool keeps it for that app, in that tab.
-A DevTool opened any other way gets 401 from the app until it is opened from the button.
-
 ## App switcher
 
 Above the DevTool button sits a second round button. It pops up the hosted apps,

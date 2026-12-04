@@ -52,7 +52,7 @@ describe("where a run's work went", () => {
 
   it("reads a task's output the same way", () => {
     const { repo, base, path, branch } = worktree();
-    const place = workPlace({ issue: "t1", answer: "done", branch, commits: 2, commitsVerified: true, baseCommit: base, path, judged: false, review: null })!;
+    const place = workPlace({ issue: "t1", answer: "done", branch, commits: 2, commitsVerified: true, baseCommit: base, path, review: null })!;
     expect(place).toMatchObject({ branch, path, baseCommit: base, commits: 2 });
     // `git switch` from the repository, once the run's checkout lets the branch go.
     git(repo, "worktree", "remove", "--force", path);

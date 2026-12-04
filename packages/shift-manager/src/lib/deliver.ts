@@ -49,8 +49,8 @@ import { deriveSuspensions } from "@flow-state-dev/react/internal";
 import { sessionTurnsViewRef, type ListedTurn } from "@flow-state-dev/workforce/browser";
 import type { Client } from "@flow-state-dev/client";
 import { useLab } from "./lab-data";
+import { useLabSessionFeed } from "./session-feed";
 import { describeFailure } from "./failure";
-import { useSharedSessionFeed } from "./session-feeds";
 import { useWorkforce } from "./workforce";
 
 /** Why a line was not delivered. */
@@ -227,7 +227,7 @@ export function useDeliverLine() {
   const workforce = useWorkforce();
   // The session the last send went to: its feed and turns are what the check reads.
   const [target, setTarget] = useState<string | null>(null);
-  const feed = useSharedSessionFeed(target);
+  const feed = useLabSessionFeed(target);
   const turnsView = useMemo(() => sessionTurnsViewRef(), []);
   const { value: turns } = useView(turnsView, { sessionId: target ?? "-" }, { client, enabled: target !== null });
   const pending = useRef(new Set<Pending>());

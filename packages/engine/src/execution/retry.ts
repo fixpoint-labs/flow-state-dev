@@ -1,93 +1,16 @@
 /**
- * Retry policy resolution and retry-loop execution utilities for runtime blocks/actions.
- *
- * The retry loop itself is delegated to `p-retry`; this file owns the
- * framework-specific policy merge, retryable-error classification, abort
- * mapping, and the `onRetry` "scheduled" semantics.
+ * The engine's block/action retry loop. What a `RetryPolicy` means — the
+ * merge and its defaults, and which errors are retryable — is core's
+ * (`@flow-state-dev/core/helpers` → `retry-policy`), shared with tool retries.
+ * This file owns only the loop: it is delegated to `p-retry`, whose
+ * behaviour the engine keeps (a non-network `TypeError` is not retried),
+ * plus the abort mapping and the `onRetry` "scheduled" semantics.
  */
 import pRetry, { AbortError, type FailedAttemptError } from "p-retry";
-import type { RetryPolicy } from "@flow-state-dev/core/types";
-import { SuspensionError } from "@flow-state-dev/core";
-import { FlowError } from "../errors/flow-error";
-
-/**
- * Concrete retry settings after block and runtime policy merge.
- */
-export type ResolvedRetryPolicy = {
-  maxAttempts: number;
-  baseDelayMs: number;
-  maxDelayMs: number;
-  retryableErrors?: Array<new (...args: any[]) => Error>;
-};
-
-const DEFAULT_MAX_ATTEMPTS = 1;
-const DEFAULT_BASE_DELAY_MS = 0;
-const DEFAULT_MAX_DELAY_MS = 5000;
-
-/**
- * Merges block-level and runtime retry policy with normalized defaults.
- */
-export function mergeRetryPolicy(
-  blockRetry: RetryPolicy | undefined,
-  runtimeRetry: RetryPolicy | undefined
-): ResolvedRetryPolicy | undefined {
-  if (blockRetry === undefined && runtimeRetry === undefined) {
-    return undefined;
-  }
-
-  const merged: RetryPolicy = {
-    ...runtimeRetry,
-    ...blockRetry
-  };
-  const baseDelayMs = Math.max(0, merged.baseDelayMs ?? DEFAULT_BASE_DELAY_MS);
-  const maxDelayMs = Math.max(
-    baseDelayMs,
-    merged.maxDelayMs ?? DEFAULT_MAX_DELAY_MS
-  );
-
-  return {
-    maxAttempts: Math.max(1, merged.maxAttempts ?? DEFAULT_MAX_ATTEMPTS),
-    baseDelayMs,
-    maxDelayMs,
-    retryableErrors: merged.retryableErrors
-  };
-}
-
-/**
- * Returns whether an error should be retried under the provided policy.
- */
-export function isRetryableError(
-  error: Error,
-  policy: ResolvedRetryPolicy | undefined
-): boolean {
-  if (policy === undefined) {
-    return false;
-  }
-
-  // SuspensionError is a control-flow signal (`ctx.suspend()`), not a failure.
-  // Retrying it would re-execute the action on every suspension instead of
-  // pausing. Classify it non-retryable so retryWithPolicy routes it through the
-  // AbortError path, which rejects with the original error untouched — letting
-  // the runtime catch it and suspend the request.
-  if (error instanceof SuspensionError) {
-    return false;
-  }
-
-  if (error instanceof FlowError) {
-    if (!error.retryable) {
-      return false;
-    }
-  }
-
-  if (
-    policy.retryableErrors === undefined ||
-    policy.retryableErrors.length === 0
-  ) {
-    return true;
-  }
-
-  return policy.retryableErrors.some((ErrorType) => error instanceof ErrorType);
-}
+import {
+  isRetryableUnderPolicy,
+  type ResolvedRetryPolicy
+} from "@flow-state-dev/core/helpers";
 
 /**
  * Executes work with retry/backoff semantics and optional abort support.
@@ -134,7 +57,7 @@ export async function retryWithPolicy<TValue>(
         } catch (caught) {
           const normalized =
             caught instanceof Error ? caught : new Error("Unknown retry failure");
-          if (!isRetryableError(normalized, policy)) {
+          if (!isRetryableUnderPolicy(normalized, policy)) {
             throw new AbortError(normalized);
           }
           throw normalized;

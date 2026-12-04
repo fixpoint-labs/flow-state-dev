@@ -169,9 +169,9 @@ describe("the inventory row says whether a worker's door takes a task", () => {
         kind: "desk",
         actions: { respond: { inputSchema, block: echo, userMessage: (i: { message: string }) => i.message, taskOf } }
       });
-    expect(doorWith(message.strict())).toEqual({ door: "respond", takesTask: false });
-    expect(doorWith(message)).toEqual({ door: "respond", takesTask: false });
-    expect(doorWith(doorTask(message.strict()).inputSchema)).toEqual({ door: "respond", takesTask: true });
+    expect(doorWith(message.strict())).toEqual({ door: "respond", takesTask: false, takesFields: false });
+    expect(doorWith(message)).toEqual({ door: "respond", takesTask: false, takesFields: false });
+    expect(doorWith(doorTask(message.strict()).inputSchema)).toEqual({ door: "respond", takesTask: true, takesFields: false });
   });
 
   it("reads false on a row written before the field (BP-030)", () => {

@@ -14,22 +14,17 @@
  */
 import { Fragment, useState } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
-import type { OutputItem } from "@flow-state-dev/core/items";
-import { latestReviewStop, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { useSessionFeed } from "@flow-state-dev/react";
-import { useAppClient, useTaskActions } from "../app";
+import { useTaskActions } from "../app";
 import { pullRequestLabel } from "../lib/pull-requests";
-import { historyRead, ownItems } from "../lib/task-rounds";
+import { useReviewStop } from "../lib/review-stop";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { reportCheckLines } from "@flow-state-dev/ui/components/run-report.tsx";
 import { AttentionDot, TerminalIcon } from "./marks";
 import { TaskRow } from "./TaskCard";
 import { checkCounts, ReviewNote } from "./TaskReview";
-
-/** The one item type a card reads of a run session: its review stops. */
-const REVIEW_STOPS = ["suspension"];
 
 /** A button on the card. */
 const BUTTON =
@@ -64,7 +59,7 @@ export function WaitingCard({
   onOpen: () => void;
 }) {
   const kind = hold === undefined ? undefined : hold.ask.kind;
-  if (answered === undefined && kind === "review") return <ReviewLine task={task} onOpen={onOpen} />;
+  if (answered === undefined && hold !== undefined && kind === "review") return <ReviewLine task={task} holdId={hold.id} onOpen={onOpen} />;
   const title = `${who} asks`;
   return (
     <section aria-label="Asks you" data-waiting={answered === undefined ? "open" : "answered"} className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 text-base shadow-(--shadow-card)">
@@ -106,14 +101,11 @@ export function WaitingCard({
  * tab) and Open (the review's popup), as the task card's Open; each is named for its review so stacked lines
  * tell apart. The review itself (the summary,
  * What changed, the checks, the screens, the note, Done and Request changes, Close) is the popup's. Until the
- * run's history is read the meta line holds a placeholder, never the hold's prompt. The card follows only its
- * run's stops, not its whole feed.
+ * run's stops are read the meta line holds a placeholder, never the hold's prompt. The card reads its run's
+ * stops once for the hold it draws (`useReviewStop`) and follows nothing: it holds no stream.
  */
-function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => void }) {
-  const { client } = useAppClient();
-  const stops = useSessionFeed(task.run?.sessionId ?? null, { client, itemTypes: REVIEW_STOPS });
-  const requests = task.requests ?? (task.run?.requestId === undefined ? [] : [task.run.requestId]);
-  const review = latestReviewStop(ownItems((stops?.items ?? []) as readonly OutputItem[], requests))?.review ?? undefined;
+function ReviewLine({ task, holdId, onOpen }: { task: CodingBoardTask; holdId: string; onOpen: () => void }) {
+  const { review, read } = useReviewStop(task, holdId);
   const pr = review?.pullRequest ?? review?.openPullRequest ?? null;
   const meta = [
     ...(pr === null ? [] : [<span key="pr" data-review-pull-request>{pullRequestLabel(pr.number, review?.pullRequest?.state)}</span>]),
@@ -134,7 +126,7 @@ function ReviewLine({ task, onOpen }: { task: CodingBoardTask; onOpen: () => voi
       mark={<AttentionDot />}
       title={`Review: ${task.title}`}
       meta={
-        review === undefined && !historyRead(stops) ? (
+        !read ? (
           <span data-review-loading role="status" aria-label="Loading the review" className="h-3 w-40 animate-pulse rounded bg-muted" />
         ) : meta.length === 0 ? undefined : (
           meta.map((part, i) => (

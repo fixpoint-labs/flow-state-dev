@@ -30,7 +30,6 @@ import { sessionTurnsViewRef } from "@flow-state-dev/workforce/browser";
 import type { FileContent, OutputItem } from "@flow-state-dev/core/items";
 import { conversationLines } from "@flow-state-dev/react";
 import { createInProcessFetch } from "@flow-state-dev/engine";
-import { operatorCredentialOf } from "@flow-state-dev/engine/host";
 import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
 import { appCalls } from "../../../labs/claude-code-style/src/app/index.ts";
 import { THREAD_ITEMS } from "../../../labs/claude-code-style/src/app/feed.ts";
@@ -38,7 +37,6 @@ import { textOf as ccsTextOf } from "../../../labs/claude-code-style/src/compone
 import { openTeammates } from "../../../labs/teammates/host.mts";
 import { filesOf, textOf } from "../../../labs/teammates/src/components/lines.tsx";
 import type { ConversationView } from "../../../labs/teammates/src/lib/conversation.ts";
-import { withBearer } from "../../../labs/test-support/with-bearer.mts";
 import { teammatesScreen } from "../../teammates-lab/screen.mts";
 import {
   REPO_ROOT,
@@ -247,8 +245,7 @@ await runGoal(async (failures, tell) => {
 
   // --- The Teammates lab: Lead, a generator teammate ------------------------
   const tmHost = await openTeammates({ store: join(SCRATCH, "teammates.sqlite"), model: MODEL, userId: USER_ID, workdir: checkout(join(SCRATCH, "tm-repo")), runsRoot: join(SCRATCH, "tm-runs") });
-  // As its operator: the host takes a call only with the credential it declared.
-  const tmFetch = withBearer(createInProcessFetch(tmHost as never) as typeof fetch, operatorCredentialOf(tmHost.meta.devtool)?.secret ?? "") as never;
+  const tmFetch = createInProcessFetch(tmHost as never) as never;
   // The lab's screen half, as a page holds it: its provider over a client, and a follower per conversation watched.
   const tmScreen = () => teammatesScreen(createClient({ userId: USER_ID, baseUrl: "", fetcher: tmFetch }), { fetcher: tmFetch });
   const tm = await tmScreen();

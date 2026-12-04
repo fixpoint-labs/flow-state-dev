@@ -211,8 +211,6 @@ function scriptedEm(): ModelResolver {
 /** What leg a opens with: Storefront's `feature` workstream, led by the EM, whose turn is scripted. */
 const withWorkstream: Partial<OpenLabOptions> = {
   modelResolver: scriptedEm(),
-  // Model-free: a run the judge read as not done would be retried, and its retry graded as the next feature's.
-  withoutJudge: true,
   projects: [{ id: STOREFRONT.id, title: "Storefront" }],
   workstreams: [{ as: "owner", input: { project: STOREFRONT, id: "feature", title: "Feature", lead: fixture.coordinatorSeat } }],
 };

@@ -106,14 +106,14 @@ export async function handleGetSessionState(
       // Request records key on the BARE session id; isolate by the tenant
       // filter (FIX-682). `session.id` here is the namespaced storage key, so
       // it must not be used as the request filter. The session's owner and
-      // organization too, as the session stream reads them: a request under
+      // organization too, as the session changes read reads them: a request under
       // the id made by anyone else is not this session's.
       ...sessionRequestScope(route.sessionId, session, ctx.tenantId),
       withItems: true
     });
     aggregatedItems = [];
     for (const req of requests) {
-      // The same per-request filter the session stream sends through, so a
+      // The same per-request filter the session changes read answers through, so a
       // live view and a reload show the same set.
       aggregatedItems.push(...snapshotItemsOf(req.items, itemTypeFilter));
     }
@@ -214,8 +214,8 @@ export async function handleGetSessionState(
     flowKind: session.flowKind,
     at,
     // Which session under the id this read: one deleted and created again
-    // later is another. A client following the session hands it to the
-    // session stream, which then follows this one only.
+    // later is another. A client following the session hands it to each
+    // changes read, which then answers for this one only.
     sessionCreatedAt: session.createdAt,
     clientData: {
       session:

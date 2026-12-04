@@ -79,11 +79,11 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
         coordinator: { routeModel: model, agent: { model, afterAnswer: titler() } },
         routines: { index: sqliteScheduleIndex({ filename: join(data, "clock.db") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: join(data, "poll.db") }) } },
         github: { provider: github, poll: true },
-        sessionFields,
       }),
       harnesses({ workspace, checks, branchPrefix: "claude-code-style/", logReadiness: true }),
     ],
     fill: {
+      [workforce.slots.sessionFields]: sessionFields,
       [harnesses.slots.harnesses]:
         scripted === undefined
           ? [claudeCodeHarness(), claudeCodeHarness({ plan: true }), codexHarness({ access: "contained" }), cursorHarness()]
@@ -92,7 +92,7 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
     flows: [defineProjectsFlow({ checkRepository })({ id: PROJECTS_FLOW }), ...goalFlows],
     stores: { default: { primary: sqliteStores({ filename: join(data, "lab.db") }) } },
     durable: true,
-    // A shutdown waits for a coding run still going, its checks and judge included.
+    // A shutdown waits for a coding run still going, its checks included.
     dispatchDrainTimeoutMs: codingDrainBudgetMs({ checks }),
     ...(scripted !== undefined && options.staleThresholdMs !== undefined ? { staleSweepThresholdMs: options.staleThresholdMs } : {}),
     resolvePrincipal: () => ({ userId: options.userId, orgId: "claude-code-style-lab" }),

@@ -36,7 +36,6 @@ import { WorkerSettingsView } from "./surfaces/WorkerSettings";
 import { SettingsView } from "./surfaces/Settings";
 import { Sidebar } from "./surfaces/Sidebar";
 import { TaskProvider } from "./lib/task";
-import { SessionFeedsProvider } from "./lib/session-feeds";
 import { TaskFrame } from "./surfaces/TaskFrame";
 import { TaskInspector } from "./surfaces/TaskInspector";
 import { Tasks } from "./surfaces/Tasks";
@@ -57,17 +56,9 @@ import { useInbox, useInboxTasks } from "./lib/inbox";
 export function App({ connection, gaps = GAPS, devtoolUrl, look }: { connection: Connection; gaps?: Gaps; devtoolUrl?: string; look?: ThemeLook }) {
   return (
     <LabProvider connection={connection}>
-      <LabSessionFeeds>
-        <Shell gaps={gaps} devtoolUrl={devtoolUrl} look={look} />
-      </LabSessionFeeds>
+      <Shell gaps={gaps} devtoolUrl={devtoolUrl} look={look} />
     </LabProvider>
   );
-}
-
-/** The page's session feeds, one per session a screen shows, through the Lab's client. */
-function LabSessionFeeds({ children }: { children: ReactNode }) {
-  const { client } = useLab();
-  return <SessionFeedsProvider client={client}>{children}</SessionFeedsProvider>;
 }
 
 /** What the page draws while the Lab is first read. */

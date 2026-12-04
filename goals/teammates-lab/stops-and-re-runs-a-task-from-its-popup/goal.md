@@ -17,7 +17,7 @@
 
 **Anti-game:** No assertion reads the page beyond the action row's outcome or refusal line; a button that only looks pressed fails every row read. The steer is graded on the row, not on the box clearing. *Cancel* is graded on the run's request as well as the row, so a row marked cancelled over a run that keeps working fails. *Re-run* reads every board a re-run could land on, so one filed twice or on the wrong worker fails, and *result* reads Lead's own conversation, so a re-run filed on another conversation's board fails there. *re-run again* needs the board's own word, `already_open`, not any refusal.
 
-**Model:** real, for Lead's woken turns (the lab's default, `openai/gpt-6-luna`) and the run's judge (`goalJudge`'s default). The coding runs are scripted, and no leg waits on what a model says.
+**Model:** real, for Lead's woken turns (the lab's default, `openai/gpt-6-luna`). The coding runs are scripted, and no leg waits on what a model says.
 
 **Shared:** the lab's boot is `goals/teammates-lab/lab.mts`.
 

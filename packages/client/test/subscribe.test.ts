@@ -706,3 +706,80 @@ describe("client.subscribe on a host with push", () => {
     error.mockRestore();
   });
 });
+
+// FIX-3078.
+/**
+ * `onCoverage`: whether push covers a subscription's topics. A screen reads
+ * it to tell "socket down, timer reads landing" from "live", so each value
+ * must mean what it says, and nothing may be said before the first answer.
+ */
+describe("client.subscribe's onCoverage", () => {
+  async function covering(push: unknown, options: { grant?: (t: WireTopic) => boolean } = {}) {
+    const { fetcher } = server({ push, ...options });
+    const heard: string[] = [];
+    client(fetcher).subscribe([S1], { onChange: () => {}, pollIntervalMs: 1000, onCoverage: (c) => heard.push(c) });
+    await settle();
+    return { heard, socket: FakeSocket.all.at(-1) };
+  }
+
+  it("says unavailable on a host with no push, and nothing more", async () => {
+    const { heard } = await covering(null);
+    expect(heard).toEqual(["unavailable"]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(heard).toEqual(["unavailable"]);
+  });
+
+  it("says nothing until the first crossing frame, then covered when the bus crosses", async () => {
+    const { heard, socket } = await covering({ transport: "websocket" });
+    socket!.open();
+    await settle();
+    // Acknowledged, but whether the process hears the others isn't known yet.
+    expect(heard).toEqual([]);
+    socket!.frame({ type: "crossing", crosses: true });
+    await settle();
+    expect(heard).toEqual(["covered"]);
+  });
+
+  it("says unavailable while the bus has never crossed, and covered once it does", async () => {
+    const { heard, socket } = await covering({ transport: "websocket" });
+    socket!.open();
+    socket!.frame({ type: "crossing", crosses: false });
+    await settle();
+    expect(heard).toEqual(["unavailable"]);
+    socket!.frame({ type: "crossing", crosses: true });
+    await settle();
+    expect(heard).toEqual(["unavailable", "covered"]);
+  });
+
+  it("says lost when the socket drops or the bus stops crossing, and covered again once it is back", async () => {
+    const { heard, socket } = await covering({ transport: "websocket" });
+    socket!.open();
+    socket!.frame({ type: "crossing", crosses: true });
+    await settle();
+    socket!.frame({ type: "crossing", crosses: false });
+    await settle();
+    expect(heard).toEqual(["covered", "lost"]);
+    socket!.frame({ type: "crossing", crosses: true });
+    await settle();
+    socket!.drop();
+    await settle();
+    expect(heard).toEqual(["covered", "lost", "covered", "lost"]);
+    const again = FakeSocket.all.at(-1)!;
+    expect(again).not.toBe(socket);
+    again.open();
+    await settle();
+    // Back, but not yet vouched for: still lost until its crossing frame.
+    expect(heard.at(-1)).toBe("lost");
+    again.frame({ type: "crossing", crosses: true });
+    await settle();
+    expect(heard).toEqual(["covered", "lost", "covered", "lost", "covered"]);
+  });
+
+  it("says lost for a topic the mint refused, though it never covered it", async () => {
+    const { heard, socket } = await covering({ transport: "websocket" }, { grant: (t) => t.scope !== "session" });
+    socket!.open();
+    socket!.frame({ type: "crossing", crosses: true });
+    await settle();
+    expect(heard).toEqual(["lost"]);
+  });
+});

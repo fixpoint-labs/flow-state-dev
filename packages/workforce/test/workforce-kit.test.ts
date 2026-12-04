@@ -221,7 +221,8 @@ describe("workforce as a kit", () => {
     });
     const state = track(
       createFlowState({
-        kits: [workforce({ directory, coordinator: { routeModel: "openai/gpt-6-luna" }, sessionFields: { repositoryId: z.string().min(1).optional() } })],
+        kits: [workforce({ directory, coordinator: { routeModel: "openai/gpt-6-luna" } })],
+        fill: { [workforce.slots.sessionFields]: { repositoryId: { schema: z.string().min(1).optional(), written: "open" } } },
         stores,
         resolvePrincipal: (context: any) => {
           const user = context.request?.headers.get("x-user");
@@ -256,16 +257,21 @@ describe("workforce as a kit", () => {
   });
   it("refuses a session field named like one workforce keeps on the session, naming it", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
-    const state = track(createFlowState({ kits: [workforce({ directory, sessionFields: { workProjectId: z.string().optional() } })], stores }));
+    const state = track(
+      createFlowState({
+        kits: [workforce({ directory })],
+        fill: { [workforce.slots.sessionFields]: { workProjectId: { schema: z.string().optional(), written: "open" } } },
+        stores,
+      }),
+    );
     await expect(state.ready()).rejects.toThrow(/session field "workProjectId" is one workforce keeps/);
   });
-  it("refuses session fields declared on `agent` or `coordinator`: the kit's `sessionFields` is the one place, and would overwrite them", async () => {
+  it("takes session fields only through its `sessionFields` slot: the config key it replaced is refused, and so is an entry that says no `written`", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
-    const nested = { sessionFields: { repositoryId: z.string().optional() } } as never;
-    for (const config of [{ agent: nested }, { coordinator: { routeModel: "openai/gpt-6-luna", ...(nested as object) } as never }]) {
-      const state = track(createFlowState({ kits: [workforce({ directory, ...config, sessionFields: { region: z.string().optional() } })], stores }));
-      await expect(state.ready()).rejects.toThrow(/`(agent|coordinator)\.sessionFields` is not read.*`sessionFields`/);
-    }
+    expect(() => workforce({ directory, sessionFields: { region: z.string() } } as never)).toThrow(/sessionFields/);
+    expect(() =>
+      createFlowState({ kits: [workforce({ directory })], fill: { [workforce.slots.sessionFields]: { region: { schema: z.string() } as never } }, stores }),
+    ).toThrow(/slot "workforce\.sessionFields".*"region"/);
   });
   it("serves the internal service flow its internalEvents config declares, and hands its publish to a worker flow built on the installation", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": "---\nname: Lead\ndescription: Announces.\nflow: announcer\n---\nYou announce." });

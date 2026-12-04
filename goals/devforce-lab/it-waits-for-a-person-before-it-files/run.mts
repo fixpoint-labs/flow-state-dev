@@ -110,9 +110,6 @@ async function open(
     coderWorkerId: fixture.assignedSeat,
     logger: silentLogger,
     ask: feature,
-    // Model-free (no key is read): a row on a session's board is judged before it closes,
-    // and the stub answers nothing a judge could pass.
-    withoutJudge: true,
     ...(CONTROL === "no-gate" ? { fileBeforeAsking: true } : {}),
     ...over,
   });

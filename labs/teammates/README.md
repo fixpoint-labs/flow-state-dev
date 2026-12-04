@@ -73,8 +73,8 @@ page follows the system's light or dark setting. Yellow marks only the user need
   completed and cancelled tasks too, a cancelled one marked so. A task moves to its section as it
   changes, a run whose lease lapses from *Running* to *Idle*. An open card says in one line under
   its title what its run is doing now, the same for every harness: the command it runs, the file
-  it edits or reads, *Thinking…*, or its phase (*Preparing worktree…*, *Checking the work…*,
-  *Judge reviewing…*), else what it waits on (*Waiting on PR #5661*; under *Waiting on You*, just
+  it edits or reads, *Thinking…*, or its phase (*Preparing worktree…*, *Checking the work…*),
+  else what it waits on (*Waiting on PR #5661*; under *Waiting on You*, just
   the question), and *Starting…* until its run says. Each card opens the task in a popup, and a
   task's line in the conversation uses the same word and colour as its card. *Routines* lists the
   routines that act through the teammate.
@@ -155,8 +155,7 @@ Claude Code settings and `CLAUDE.md`, not your user-level ones, so an output sty
 doesn't show in its steps.
 
 A coding task that committed waits for your review before it completes. Its popup shows *Ready for
-review*: the commits on its branch, and a judge's verdict on whether the run did what the task
-asked, which is information, not approval. To accept it, pick where the work goes. **Open a PR**
+review*: the run's report and the commits on its branch. To accept it, pick where the work goes. **Open a PR**
 pushes the run's branch and opens a pull request into the branch your working folder has checked
 out. **Merge locally** merges the run's commits into that branch, in your working folder. Either way
 the task completes. Its popup shows the pull request's link, or the branch and commit it merged
@@ -211,8 +210,8 @@ requests"*) files a task at its time.
 
 The lab polls GitHub; it needs no public address. It reads GitHub with the token of whoever runs
 the lab: `GITHUB_TOKEN`, or what `gh auth token` answers at start. The lab has one user
-(`TEAMMATES_USER`): a request holding the operator credential is that user, whatever user it
-names, and every other request is refused, so the token serves nobody else. The lab keeps its data in its own organization (`teammates-lab`), so conversations saved before the lab named one don't open. With no token, a GitHub routine is refused, naming
+(`TEAMMATES_USER`): it takes every request as that user, whatever user the request names, so
+the token serves nobody else. The lab keeps its data in its own organization (`teammates-lab`), so conversations saved before the lab named one don't open. With no token, a GitHub routine is refused, naming
 `GITHUB_TOKEN`, and clock routines still run. Clock routines and polls tick from two SQLite files
 beside the store.
 
@@ -224,14 +223,7 @@ The lab runs on a real model and a durable SQLite store, served by `fsdev dev`:
 pnpm --filter @flow-state-dev/teammates dev
 ```
 
-The command builds the pages and serves them with the lab's server (`fsdev.config.mts`), and opens
-the link it prints: the lab's address with the operator credential after the `#`. The lab takes a
-call only with that credential, so a coding run on this machine, which can reach the lab's port,
-can't answer a review or send a message as you. The tab keeps the credential; open the link again
-for a new tab, and after a restart, which makes a new one. Under the super app with a sign-in, the
-super app adds it for you after you sign in; with none, the super app prints a link on its own address.
-
-It reads:
+The command builds the pages and serves them with the lab's server (`fsdev.config.mts`). It reads:
 
 | Variable | What it sets | Default |
 |---|---|---|
@@ -307,7 +299,7 @@ checkout that doesn't. The checkout's own branch and working tree are never chan
   worker's harness, in a worktree of the working folder. Before a task starts, the harness's
   readiness is checked; one this machine isn't set up for fails the task with a sentence that names
   it and says what to run. A run that committed waits for your review, and the working folder's
-  checks pass first. A shutdown waits for a coding run still going, its checks and judge included.
+  checks pass first. A shutdown waits for a coding run still going, its checks included.
 - **Readiness** is the harness kit's: put in the workers' context so Lead files coding work only on
   a ready harness, and served as the `harnesses` flow's `readiness` view, read with no session,
   which `{ refresh: true }` reads again.
@@ -342,11 +334,8 @@ checkout that doesn't. The checkout's own branch and working tree are never chan
   service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which
   Lead alone picks, through the `githubReviewers` capability rather than a `tools:` line, so it
   keeps every tool it had. No HTTP action writes the list.
-- A request is the lab's own user in the lab's own org only with the operator credential
-  (`operatorCredential()` from `@flow-state-dev/node`): a bearer made for each start and kept in the
-  server's memory, which `fsdev dev` hands to the page through the link it prints and never writes
-  into a page. Any other request gets 401, the debug routes included. The schedule tick passes with
-  `CRON_SECRET`, as the scheduler, never as you. The operator-only GitHub token is gated on it. `openTeammates`'s `user` option, which names the user
+- Every request is the lab's own user in the lab's own org, never a user the request names: the
+  operator-only GitHub token is gated on it. `openTeammates`'s `user` option, which names the user
   each request is (the lab's own when it names none), is for a goal's host that needs two users
   in that org; `fsdev.config.mts` never sets it. A consult of another conversation reads on a smaller
   model (`intent/utility`).

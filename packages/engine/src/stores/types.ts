@@ -2018,7 +2018,7 @@ export type StoreRegistry = {
   // FIX-2426.
   /**
    * The change bus: request and session writes publish a notice
-   * on their session's topic, and the session stream wakes on it. Optional
+   * on their session's topic, and a client following the session reads on it. Optional
    * on a registry you build yourself; every entry that takes one
    * (`resolveStores`, `runAction`, BullMQ's job processor, `fsdev`) fills an
    * in-memory bus when it has none (`withChangeBus`).

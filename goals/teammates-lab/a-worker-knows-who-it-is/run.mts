@@ -83,7 +83,7 @@ await runGoal(async (failures, tell) => {
     const mark = join(dir, "patched.txt");
     const lab = await startTeammates(dir, USER, CONTROL === "no-identity" ? modulePatchEnv(NO_IDENTITY, REPO_ROOT, mark) : {});
     try {
-      const me = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+      const me = createClient({ userId: USER, baseUrl: lab.origin });
 
       // ── Leg 1: each worker says who it is.
       for (const worker of fixture.workers) {

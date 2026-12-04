@@ -120,7 +120,7 @@ await runGoal(async (failures, tell) => {
     const value = `ORCHID-${randomInt(1000, 9999)}`;
     const lab = await startTeammates(dir, USER, {}, seedWorkdir(join(dir, "workdir"), value));
     try {
-      const screen = await teammatesScreen(createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher }));
+      const screen = await teammatesScreen(createClient({ userId: USER, baseUrl: lab.origin }));
       const sessionId = await screen.calls.open(fixture.worker);
       const seen: Seen[] = [];
       const stop = screen.watch(sessionId, (view) => seen.push({ at: Date.now(), view }));

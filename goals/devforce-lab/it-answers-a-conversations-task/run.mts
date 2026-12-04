@@ -23,23 +23,19 @@
  *       names nothing: the run works in that project's repository. Then in
  *       sandbox, which has no repository, on the project's files.
  *   c   a task naming no project, one naming a project the person isn't a
- *       member of, a run that throws twice, and a run that answers without
- *       reading the code while the judge says not done: each one errored line
- *       saying why, no row left running.
- *   d   a real model as the coordinator and Jev as the judge: the ask a person
- *       types files a task naming storefront, and the line carries the marker.
- *   d2  the same ask, with a run that answers off the point: under Jev it
- *       ends errored with Jev's reason on the line.
+ *       member of, and a run that throws twice: each one errored line saying
+ *       why, no row left running.
+ *   d   a real model as the coordinator: the ask a person types files a task
+ *       naming storefront, and the line carries the marker.
  *
- * Legs a to c script the coordinator and the judge through the lab's model
- * resolver. Legs d and d2 run only when a key serves both models.
+ * Legs a to c script the coordinator through the lab's model resolver. Leg d
+ * runs only when a key serves both the coordinator's model and Jev, which
+ * best fit's route runs on.
  *
  * Controls:
  *
  *   no-filing-project  the hand-over drops the project the conversation works
  *                      in. Must FAIL leg b on carrying the marker.
- *   no-judge           the coder runs with no judge. Must FAIL leg d2 on
- *                      ends errored.
  *
  * `GOAL_CONTROL=list` prints them. `GOAL_LEGS=a,b` runs only those legs.
  *
@@ -53,14 +49,14 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
-import { GOAL_JUDGE_MODEL as JUDGE_MODEL, harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
+import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["no-filing-project", "no-judge"] as const;
+const CONTROLS = ["no-filing-project"] as const;
 if (CONTROL === "list") {
   console.log(`controls: ${CONTROLS.join(", ")}`);
   process.exit(0);
@@ -69,7 +65,7 @@ if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
   console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
   process.exit(2);
 }
-const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,d,d2").split(",").map((leg) => leg.trim()));
+const LEGS = new Set((process.env.GOAL_LEGS ?? "a,b,c,d").split(",").map((leg) => leg.trim()));
 
 interface Fixture {
   markerFile: string;
@@ -78,10 +74,11 @@ interface Fixture {
   strangersProject: { id: string; title: string };
   ask: string;
   notFound: string;
-  offPoint: string;
 }
 const fixture = loadFixture<Fixture>(import.meta.url);
 
+/** The Shift Coordinator's best-fit route model, which leg d's key must serve too. */
+const ROUTE_MODEL = "typesafe-ai/jev";
 /** The worker a coordinator files the coder's tasks for, and the Shift Coordinator. */
 const CODER = "eng.coder";
 const SHIFT_COORDINATOR = "shift-coordinator";
@@ -99,8 +96,8 @@ const show = (value: unknown, n = 300): string => (JSON.stringify(value) ?? "und
 
 // ---- the coder's harness: the lab's stub, told what each run does ----------
 
-/** What the next run does: read the marker, write one, throw, or say a fixed line. */
-type RunMode = { kind: "read" } | { kind: "plant"; body: string } | { kind: "throw"; message: string } | { kind: "say"; text: string };
+/** What the next run does: read the marker, write one, or throw. */
+type RunMode = { kind: "read" } | { kind: "plant"; body: string } | { kind: "throw"; message: string };
 let mode: RunMode = { kind: "read" };
 
 function write(path: string, body: string): void {
@@ -114,7 +111,6 @@ const stub = harnessStub({
     if (mode.kind === "plant") write(join(run.cwd, fixture.markerFile), mode.body);
   },
   finalMessage: (run: StubRun) => {
-    if (mode.kind === "say") return mode.text;
     if (mode.kind === "plant") return "Noted it in the project's files.";
     const at = join(run.cwd, fixture.markerFile);
     if (!existsSync(at)) return fixture.notFound;
@@ -127,12 +123,11 @@ const stub = harnessStub({
   },
 });
 
-// ---- the scripted coordinator and judge, legs a to c ----------------------
+// ---- the scripted coordinator, legs a to c --------------------------------
 
 type ToolCall = { toolName: string; args: Record<string, unknown> };
-type Verdict = { choice: string; why?: string; confidence: number };
-/** The next turn's tool calls, per conversation kind, and the judge's next verdicts; each consumed once. */
-const script = { coordinator: [] as ToolCall[], agent: [] as ToolCall[], verdicts: [] as Verdict[] };
+/** The next turn's tool calls, per conversation kind; each consumed once. */
+const script = { coordinator: [] as ToolCall[], agent: [] as ToolCall[] };
 
 /** A turn's model: makes the scripted calls one step each, then says it filed. */
 function scriptedTurn(queue: () => ToolCall[]): GeneratorModel {
@@ -152,43 +147,29 @@ function scriptedTurn(queue: () => ToolCall[]): GeneratorModel {
 function scriptedResolver(): ModelResolver {
   const coordinator = scriptedTurn(() => script.coordinator);
   const agent = scriptedTurn(() => script.agent);
-  const judge = {
+  // The Shift Coordinator's best-fit route: no pick, so its own judgment takes the post.
+  const noRoute = {
     specificationVersion: "v4",
     provider: "goal",
-    modelId: "goal/judge",
+    modelId: "goal/no-route",
     supportedQuestionTypes: ["choice", "score", "boolean"],
-    async doEvaluate(call: { questions: Record<string, unknown> }) {
-      // The Shift Coordinator's best-fit route: no pick, so its own judgment takes the post.
-      if (!("verdict" in call.questions)) throw new Error("no route in this check");
-      const next = script.verdicts.shift() ?? { choice: "done", confidence: 0.95 };
-      return {
-        answers: {
-          verdict: { type: "choice", choice: next.choice },
-          // Jev answers every question it is asked; why is read only for not done.
-          why: { type: "choice", choice: next.why ?? "off-target" },
-        },
-        usage: { inputTokens: 1, outputTokens: 1 },
-        warnings: [],
-        providerMetadata: { typesafe: { confidence: { verdict: next.confidence } } },
-      };
+    async doEvaluate() {
+      throw new Error("no route in this check");
     },
   };
-  // Best fit's question goes unanswered (the judge above has no route either), so the post
-  // reaches the Shift Coordinator's own turn, which makes the scripted call.
+  // Best fit's question goes unanswered (the evaluation model above has no route either), so the
+  // post reaches the Shift Coordinator's own turn, which makes the scripted call.
   const resolve = (_id: string, block?: string): GeneratorModel => {
     if (block === "coordinator-route-ask") throw new Error("no route model in this check");
     return block?.startsWith("agent") ? agent : coordinator;
   };
   return Object.assign(resolve, {
     resolveId: (id: string) => id,
-    resolveEvaluationModel: () => judge,
+    resolveEvaluationModel: () => noRoute,
   }) as unknown as ModelResolver;
 }
 
-/** What real Jev answered the judge's question, in order. */
-const verdicts: Array<{ choice: unknown; confidence: unknown; state: unknown }> = [];
-
-/** When a generator model was answering, legs d and d2: [start, end] in ms. Jev's evaluations are not in it. */
+/** When a generator model was answering, leg d: [start, end] in ms. Jev's evaluations are not in it. */
 const modelSpans: Array<[number, number]> = [];
 
 /** How long, between `from` and `to`, some generator model call was in flight. */
@@ -241,33 +222,14 @@ function timed(model: GeneratorModel): GeneratorModel {
   };
 }
 
-/** A real model for every turn, and the gateway's Jev for every evaluation, legs d and d2. */
+/** A real model for every turn, and the gateway's Jev for every evaluation, leg d. */
 function liveResolver(): ModelResolver {
   // A container's FSDEV_DEFAULT_MODEL / FSDEV_INTENT_* would swap the model under the resolver.
   stripIntentOverrides();
   const base = createModelResolver();
   return Object.assign((_id: string, block?: string, options?: never) => timed(base(gatewayModel(DEFAULT_MODEL), block, options)), {
     resolveId: () => gatewayModel(DEFAULT_MODEL),
-    resolveEvaluationModel: async (id: string, block?: string) => {
-      const model = (await base.resolveEvaluationModel!(id, block)) as unknown as {
-        doEvaluate(call: { questions: Record<string, unknown>; state?: unknown }): PromiseLike<{ answers: Record<string, any>; providerMetadata?: any }>;
-      };
-      // Each verdict Jev gave, kept so a failure can show it.
-      return {
-        ...model,
-        doEvaluate: async (call: { questions: Record<string, unknown>; state?: unknown }) => {
-          const result = await model.doEvaluate(call);
-          if ("verdict" in call.questions) {
-            verdicts.push({
-              choice: result.answers.verdict?.choice,
-              confidence: result.providerMetadata?.typesafe?.confidence?.verdict,
-              state: call.state,
-            });
-          }
-          return result;
-        },
-      };
-    },
+    resolveEvaluationModel: (id: string, block?: string) => base.resolveEvaluationModel!(id, block),
   }) as unknown as ModelResolver;
 }
 
@@ -376,7 +338,7 @@ async function quiet(lab: Lab): Promise<void> {
 interface Filed {
   /** How long the filing turn took. */
   turnMs: number;
-  /** How much of the turn a generator model was answering (legs d and d2; 0 when scripted). */
+  /** How much of the turn a generator model was answering (leg d; 0 when scripted). */
   modelMs: number;
   /** The task as the conversation lists it, once settled, or its last state. */
   task: Record<string, any> | undefined;
@@ -474,9 +436,6 @@ await runGoal(async (failures) => {
   const note = (assertion: string, why: string): void => {
     failures.push(`${CONTROL === "" ? "" : `[control ${CONTROL}] `}${assertion} — ${why}`);
   };
-  const controlOptions = {
-    ...(CONTROL === "no-judge" ? { withoutJudge: true } : {}),
-  };
   const stores = () => (CONTROL === "no-filing-project" ? droppingFilingProject(inMemoryStores()) : inMemoryStores());
   const members = [LAB_USERS.member.userId];
 
@@ -500,7 +459,6 @@ await runGoal(async (failures) => {
         { id: "sandbox", title: "Sandbox", members },
         { id: fixture.secondProject.id, title: fixture.secondProject.title, members, repository: second.url },
       ],
-      ...controlOptions,
     });
     const http = door(lab);
     try {
@@ -628,19 +586,6 @@ await runGoal(async (failures) => {
         gradeErrored("throws", thrown, boom, 2, 2);
         if (thrown.task !== undefined) errored.push({ sessionId, taskId: thrown.task.id });
 
-        // A run that answers without reading the code, judged not done twice.
-        mode = { kind: "say", text: fixture.notFound };
-        script.verdicts = [
-          { choice: "not-done", why: "unsupported", confidence: 0.9 },
-          { choice: "not-done", why: "unsupported", confidence: 0.9 },
-        ];
-        sessionId = await shiftCoordinator();
-        script.coordinator = [fileForCoder("Take a look at our repo and tell me what it holds.", { project: { visibility: "shared", id: "storefront" } })];
-        const unread = await fileFrom(lab, COORDINATOR_FLOW, sessionId, fixture.ask);
-        gradeErrored("judged-not-done", unread, "The judge read the answer against the goal", 2, 2);
-        if (unread.task !== undefined) errored.push({ sessionId, taskId: unread.task.id });
-        script.verdicts = [];
-
         // Five seconds on, every one still errored: none running, none cancelled.
         await sleep(5_000);
         for (const { sessionId: id, taskId } of errored) {
@@ -650,7 +595,7 @@ await runGoal(async (failures) => {
         }
         if (failures.length === before) {
           evidence.push(
-            `c: no project, a stranger's project, a run throwing ${boom} twice, and an answer the judge said missed: ` +
+            `c: no project, a stranger's project, and a run throwing ${boom} twice: ` +
               `each one errored line saying why, every row still errored 5 s on`,
           );
         }
@@ -660,11 +605,11 @@ await runGoal(async (failures) => {
     }
   }
 
-  // ===================== legs d and d2: a real model ======================
-  if (LEGS.has("d") || LEGS.has("d2")) {
-    const blocked = [DEFAULT_MODEL, JUDGE_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
+  // ======================== leg d: a real model ==========================
+  if (LEGS.has("d")) {
+    const blocked = [DEFAULT_MODEL, ROUTE_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
     if (blocked.length > 0) {
-      note("d:blocked", `no key here serves ${blocked.join(", ")} (${keysServing(JUDGE_MODEL).join(" / ")}); legs d and d2 did not run`);
+      note("d:blocked", `no key here serves ${blocked.join(", ")} (${keysServing(ROUTE_MODEL).join(" / ")}); leg d did not run`);
     } else {
       const storefront = createBareRemote("conversation-task-live", { seed: { "README.md": "Storefront.\n" } });
       const lab = await openLab({
@@ -682,7 +627,6 @@ await runGoal(async (failures) => {
           { id: "platform", title: "Platform", members },
           { id: "sandbox", title: "Sandbox", members },
         ],
-        ...controlOptions,
       });
       const http = door(lab);
       try {
@@ -706,42 +650,17 @@ await runGoal(async (failures) => {
           return undefined;
         };
 
-        if (LEGS.has("d")) {
-          const before = failures.length;
-          mode = { kind: "read" };
-          const d = await fileLive("d");
-          if (d !== undefined) {
-            gradeAnswered("d", d, marker, note);
-            if (failures.length === before) {
-              evidence.push(
-                `d: "${fixture.ask}" filed a task for ${CODER} naming storefront on the first turn ` +
-                  `(${d.turnMs} ms, ${d.turnMs - d.modelMs} ms of it outside the model's calls), ` +
-                  `and one completed line carries its marker, judged by Jev (${show(verdicts.at(-1) && { choice: verdicts.at(-1)!.choice, confidence: verdicts.at(-1)!.confidence })})`,
-              );
-            }
-          }
-        }
-
-        if (LEGS.has("d2")) {
-          const before = failures.length;
-          mode = { kind: "say", text: fixture.offPoint };
-          const judgedBefore = verdicts.length;
-          const d2 = await fileLive("d2");
-          if (d2 !== undefined) {
-            if (d2.row?.wait != null) note("d2:turn-did-not-wait", "the coordinator dispatched the task with wait, so its turn waited for the run");
-            const failed = d2.named.filter((line) => line.agentName === CODER && line.text.includes("failed for good"));
-            const jev = show(verdicts.slice(judgedBefore).map(({ choice, confidence }) => ({ choice, confidence })));
-            if (d2.task?.status !== "errored" || failed.length !== 1) {
-              note(
-                "d2:ends-errored",
-                `an answer off the point ended ${show(d2.task && { status: d2.task.status, attempts: d2.task.attempts })}; ` +
-                  `the lines naming it: ${show(d2.named, 600)}; Jev answered ${jev}` +
-                (d2.named.length === 0 ? `; its lines under any worker: ${show(d2.all.filter((l) => l.agentName !== undefined).slice(-3), 900)}` : ""),
-              );
-            } else if (!failed[0]!.text.includes("The judge read the answer against the goal")) {
-              note("d2:jevs-reason", `the failed line is ${show(failed[0]!.text)}, without Jev's reason`);
-            }
-            if (failures.length === before) evidence.push(`d2: "${fixture.offPoint}" ended errored under Jev (${jev}): ${show(failed[0]?.text, 240)}`);
+        const before = failures.length;
+        mode = { kind: "read" };
+        const d = await fileLive("d");
+        if (d !== undefined) {
+          gradeAnswered("d", d, marker, note);
+          if (failures.length === before) {
+            evidence.push(
+              `d: "${fixture.ask}" filed a task for ${CODER} naming storefront on the first turn ` +
+                `(${d.turnMs} ms, ${d.turnMs - d.modelMs} ms of it outside the model's calls), ` +
+                `and one completed line carries its marker`,
+            );
           }
         }
       } finally {

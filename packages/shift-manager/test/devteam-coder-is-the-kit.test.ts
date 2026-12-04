@@ -160,7 +160,6 @@ describe("Shift Manager's coder is the harness kit's coder flow", () => {
       workspace: { root: mkdtempSync(join(tmpdir(), "devteam-coder-is-the-kit-")), remotes: { allow: ["file"] } },
       coderWorkerId: "eng.coder",
       inventory: true,
-      withoutJudge: true,
       projects: [{ id: STOREFRONT.id, title: "Storefront", repository: remote.url }],
     });
     const lab = opened;
@@ -203,7 +202,6 @@ describe("Shift Manager's coder is the harness kit's coder flow", () => {
       workspace: { root: dirs.root, repo: dirs.sourceRepo, baseRef: BASE_REF },
       coderWorkerId: "eng.coder",
       inventory: true,
-      withoutJudge: true,
       projects: [{ id: SANDBOX.id, title: "Sandbox" }],
     });
     const question = await fileAndSettle(opened, "what is in the sandbox?");
@@ -224,7 +222,6 @@ describe("Shift Manager's coder is the harness kit's coder flow", () => {
       workspace: { root: dirs.root, repo: dirs.sourceRepo, baseRef: BASE_REF },
       coderWorkerId: "eng.coder",
       inventory: true,
-      withoutJudge: true,
     });
     // Filed, not refused at filing for want of a project (no `no_project`): its run then needs one, as the fork's did.
     const question = await fileAndSettle(opened, "what is in the repo?");

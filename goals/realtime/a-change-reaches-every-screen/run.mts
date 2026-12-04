@@ -374,9 +374,8 @@ const OBSERVE_TASKS = `(() => {
 const isApi = (url: string) => new URL(url).pathname.startsWith("/api/flows/");
 const isAction = (s: Sent) => s.method === "POST" && /\/actions\/[^/]+$/.test(new URL(s.url).pathname);
 const isMintOrSocket = (s: Sent) => /\/users\/[^/]+\/stream$/.test(new URL(s.url).pathname);
-const isSessionStream = (s: Sent) => /\/sessions\/[^/]+\/stream$/.test(new URL(s.url).pathname);
 /** A read: an API request that is not an action, a push mint or socket, or the session stream's connect. */
-const isRead = (s: Sent) => isApi(s.url) && !isAction(s) && !isMintOrSocket(s) && !isSessionStream(s);
+const isRead = (s: Sent) => isApi(s.url) && !isAction(s) && !isMintOrSocket(s);
 
 /** Record what `page` sends and hears from here on; `observe` is the script that reports what it shows. */
 async function watchPage(page: Page, name: string, observe: string): Promise<Screen> {
@@ -614,8 +613,7 @@ async function legsACD(
     const bWrites = tell.over("a:no-timer · B's reads while A writes", b.sent.filter((s) => s.at >= writesFrom && s.at < writesTo && isRead(s)));
     const cause = (at: number) =>
       b.frames.some((f) => f.frame.type === "notice" && f.at <= at && at - f.at < BOUND_MS) ||
-      b.opens.some((o) => o <= at && at - o < BOUND_MS) ||
-      b.sent.some((s) => isSessionStream(s) && s.at <= at && at - s.at < BOUND_MS);
+      b.opens.some((o) => o <= at && at - o < BOUND_MS);
     const unprompted = bWrites.filter((s) => !cause(s.at));
     if (unprompted.length > 0) failures.push(`a:no-timer: ${unprompted.length} of B's ${bWrites.length} reads while A wrote followed no notice frame or connect (${unprompted.slice(0, 3).map((s) => new URL(s.url).pathname).join(", ")})`);
     note(`a: ${bWrites.length} reads by B while A wrote, ${unprompted.length} unprompted`);

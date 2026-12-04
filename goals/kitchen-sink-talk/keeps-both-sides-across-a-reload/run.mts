@@ -89,14 +89,15 @@ const STRIPPED_FLOW: Record<string, string> = {
  * person's post to the coordinator and their message to the seat are both
  * `user` messages, so each control names the flow it strips them from.
  *
- * An action's flow is in its path. A session read or stream carries only the
+ * An action's flow is in its path. A session read or changes read carries only the
  * session's id, so its flow is learned from the session's state, which names
  * it (read once per session, unfiltered).
  *
- * At the page's `fetch`, not with Playwright's routing: the live session
- * stream (`GET /api/flows/sessions/:id/stream`) never ends, and a routed
- * response is read whole before the page gets any of it. So each stream is
- * filtered frame by frame as it arrives, and an item's later frames go with it.
+ * At the page's `fetch`, not with Playwright's routing: an action's response
+ * streams and never ends while the request runs, and a routed response is read
+ * whole before the page gets any of it. So each stream is filtered frame by
+ * frame as it arrives, and an item's later frames go with it. A session's live
+ * follow reads `GET /api/flows/sessions/:id/changes`, JSON like the state read.
  *
  * Plain JavaScript in a string: a function handed to Playwright is compiled by
  * tsx first, which adds helpers the page does not have.
@@ -118,7 +119,7 @@ const STRIP_ITEMS = `(() => {
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
     const method = String((init && init.method) || (input instanceof Request ? input.method : "GET")).toUpperCase();
-    const read = method === "GET" ? /^\\/api\\/flows\\/sessions\\/([^/]+)\\/(state|stream)$/.exec(url.pathname) : null;
+    const read = method === "GET" ? /^\\/api\\/flows\\/sessions\\/([^/]+)\\/(state|changes)$/.exec(url.pathname) : null;
     const action = method === "POST" ? /^\\/api\\/flows\\/([^/]+)\\/actions\\/[^/]+$/.exec(url.pathname) : null;
     if (read === null && action === null) return original(input, init);
     const kind = action !== null ? decodeURIComponent(action[1]) : await flowOf(decodeURIComponent(read[1]));

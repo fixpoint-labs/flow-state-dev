@@ -78,9 +78,6 @@ handed every skill in the tree.
 | `drop-own-skill` | the working seat's resolved skill union | set equality, and the skill's token in the prompt |
 | `stopped-at-limit` | the stop report the run makes | the row does not settle done |
 
-The lab runs with no judge: a row on a session's board is judged before it closes, and the stub
-answers nothing a judge could pass. The judge is `it-answers-a-conversations-task`'s to grade.
-
 **Model:** n/a — model-free by design. The model-backed half is the sibling goal,
 `it-commits-from-the-workers-own-file`, which drives the same tree, the same hire and the same wiring
 with a real coding harness in the one slot that differs.

@@ -134,7 +134,7 @@ await runGoal(async (failures, tell) => {
     const mark = join(dir, "patched.txt");
     const lab = await startTeammates(dir, USER, CONTROL === "old-rule" ? modulePatchEnv(OLD_RULE, REPO_ROOT, mark) : {}, seedWorkdir(dir));
     try {
-      const me = createClient({ userId: USER, baseUrl: lab.origin, fetcher: lab.fetcher });
+      const me = createClient({ userId: USER, baseUrl: lab.origin });
       const rosterSession =
         ((await me.sessions.list({ flowKind: ROSTER, userId: USER })) as Array<{ id: string }>)[0]?.id ??
         ((await me.flow(ROSTER).createSession()) as { id: string }).id;

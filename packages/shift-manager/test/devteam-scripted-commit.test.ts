@@ -64,7 +64,7 @@ describe("devteam: the scripted run's commit", () => {
     await commitScriptedWork(run);
     expect(git(first, "rev-list", "--count", "main..run-1")).toBe("1");
 
-    // The judge sent the first attempt back; the retry is handed the same checkout.
+    // A failed check sent the first attempt back; the retry is handed the same checkout.
     await expect(commitScriptedWork(run)).resolves.toBeUndefined();
     expect(git(first, "rev-list", "--count", "main..run-1")).toBe("1");
     expect(git(first, "status", "--porcelain")).toBe("");

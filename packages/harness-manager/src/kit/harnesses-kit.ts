@@ -25,7 +25,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { screenshotCommandSchema } from "@flow-state-dev/workforce/internal";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
-import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
+import { CODING_BOARD_VIEW, HARNESSES_FLOW, MODELS_VIEW } from "../coding-board-ref";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { harnessSchema, type Harness } from "@flow-state-dev/core/harness";
@@ -36,6 +36,7 @@ import {
   harnessReadinessView,
   type HarnessReadinessRead,
 } from "../readiness";
+import { CODE_WITH_FIELD, codeWithField, conversationPick, harnessModelLists, harnessModelsView, type HarnessModelLists } from "./code-with";
 import { CODER_FLOW, coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
 import { assertBranchPrefix } from "../workspace";
 
@@ -61,7 +62,6 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
     defaultHarness: z.string().min(1).optional(),
     review: z.boolean().optional(),
     pullRequests: z.boolean().optional(),
-    judge: z.boolean().optional(),
     checks: z
       .object({ commands: z.array(z.string()).readonly(), timeoutMs: z.number().int().positive().optional() })
       .optional(),
@@ -141,6 +141,19 @@ const readinessOf = (() => {
   };
 })();
 
+/** One model-list read per filled slot, shared as {@link readinessOf}'s rows are: the `codeWith` check and the models view. */
+const modelListsOf = (() => {
+  const lists = new WeakMap<object, HarnessModelLists>();
+  return (filled: Readonly<Record<string, Harness>>): HarnessModelLists => {
+    let kept = lists.get(filled);
+    if (kept === undefined) {
+      kept = harnessModelLists(filled);
+      lists.set(filled, kept);
+    }
+    return kept;
+  };
+})();
+
 /**
  * Coding harnesses, as a kit. Requires workforce.
  *
@@ -158,9 +171,13 @@ export const harnesses = defineKit({
   contributes: ({ config, slots }) => {
     const filled = slots.harnesses;
     const readiness = readinessOf(filled);
+    const models = modelListsOf(filled);
     return {
       [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
-      [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness)],
+      // The turn's pick is named by its label; a session whose filings would be refused names none.
+      [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness, (ctx) => conversationPick(ctx).catch(() => undefined))],
+      // FIX-2879: the user's *Code with* pick, written by each of their turns.
+      [workforce.slots.sessionFields]: { [CODE_WITH_FIELD]: codeWithField(filled, models) },
       // FIX-2725 D2: built on workforce's installation, so the coding board
       // reads the roster for a task's `harness:`.
       [workforce.slots.flows]: {
@@ -172,6 +189,7 @@ export const harnesses = defineKit({
               "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it.",
             views: {
               readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
+              [MODELS_VIEW]: harnessModelsView(filled, models),
               [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
             },
           } as Parameters<typeof defineFlow>[0])({ id: HARNESSES_FLOW }),

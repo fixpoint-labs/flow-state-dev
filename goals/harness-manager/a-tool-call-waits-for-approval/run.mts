@@ -163,7 +163,7 @@ function recorded(slot: (feeds: any) => HarnessBlock, seen: Seen) {
   };
 }
 
-/** The Shift Coordinator's model files one coder task with `goal`; Jev, the judge, answers done. */
+/** The Shift Coordinator's model files one coder task with `goal`. */
 function models(goal: string): ModelResolver {
   let filed = false;
   const judgment: GeneratorModel = {
@@ -186,24 +186,18 @@ function models(goal: string): ModelResolver {
       return { text: "Noted.", finishReason: "stop" };
     },
   } as unknown as GeneratorModel;
-  const jev = {
+  const noRoute = {
     specificationVersion: "v4",
     provider: "goal",
-    modelId: "goal/jev",
+    modelId: "goal/no-route",
     supportedQuestionTypes: ["choice", "score", "boolean"],
-    async doEvaluate(call: { questions: Record<string, unknown> }) {
-      if (!("verdict" in call.questions)) throw new Error("no route in this check");
-      return {
-        answers: { verdict: { type: "choice", choice: "done" }, why: { type: "choice", choice: "off-target" } },
-        usage: { inputTokens: 1, outputTokens: 1 },
-        warnings: [],
-        providerMetadata: { typesafe: { confidence: { verdict: 0.9 } } },
-      };
+    async doEvaluate() {
+      throw new Error("no route in this check");
     },
   };
   return Object.assign((_id: string, block?: string) => (block?.startsWith("coordinator-judgment") ? judgment : helper), {
     resolveId: (id: string) => id,
-    resolveEvaluationModel: () => jev,
+    resolveEvaluationModel: () => noRoute,
   }) as unknown as ModelResolver;
 }
 
@@ -248,7 +242,7 @@ async function open(label: string, slot: (feeds: any) => HarnessBlock, reopen?: 
   } as never);
   const handle = await serve(lab.state, { host: "127.0.0.1", port: 0, basePath: "/api/flows", handleSignals: false });
   const devtool = lab.state.meta.devtool!;
-  const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken as string });
+  const client = connect({ baseUrl: `http://127.0.0.1:${handle.port}`, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken! });
   const runtime = await lab.state.getRuntime();
 
   const conversation = reopen?.conversation ?? `s-goal-approval-${RUN_STAMP}-${label}`;

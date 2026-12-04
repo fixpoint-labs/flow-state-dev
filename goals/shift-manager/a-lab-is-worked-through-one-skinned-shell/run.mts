@@ -309,7 +309,7 @@ const CONTROLS: Control[] = [
   {
     name: "worker-session",
     build: async () => {
-      const swap = swapOf("session-feeds.tsx", "it-shows-and-stops-a-task-run", "worker-session.ts");
+      const swap = swapOf("session-feed.ts", "it-shows-and-stops-a-task-run", "worker-session.ts");
       return { themed: await swapBuild("ctl-worker-session", swap, false), noTheme: await swapBuild("ctl-worker-session-no-theme", swap, true) };
     },
     must: ["a2"],

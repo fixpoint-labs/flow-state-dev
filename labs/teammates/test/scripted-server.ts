@@ -25,7 +25,7 @@
  * source, the built-in ones and a host's own (`retrySources`).
  */
 import { createElement, type ReactNode } from "react";
-import type { Client, ClientFetch, SessionConnectionStatus } from "@flow-state-dev/client";
+import { ClientHttpError, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/browser";
 import {
@@ -102,6 +102,8 @@ export interface ScriptedServer {
   send(sessionId: string, text: string, attachments?: readonly FileContent[]): Promise<void>;
   /** Every conversation's feed hears `state` from now on, as its stream would say it. */
   setConnection(state: SessionConnectionStatus): void;
+  /** Whether a live follow of session `sessionId` has had a read land: before one has, its feed is still `connecting`. */
+  followed(sessionId: string): boolean;
   /** The newest turn of conversation `sessionId` failed with `reason`: a reply under way is left incomplete. */
   failTurn(sessionId: string, reason: string, options?: { source?: string }): void;
   /** Each retry the screen asked for, in order. */
@@ -231,8 +233,12 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   const holds = new Map<string, Promise<void>>();
   /** Each open approval, by suspension id: its worker and turn. */
   const approvals = new Map<string, { w: ScriptedWorker; turn: Turn }>();
-  /** Each open session stream's handlers, by session id. */
-  const streams = new Map<string, Set<StreamHandlers>>();
+  /** Each live read's coverage callback: what the socket says, as `setConnection` sets it. */
+  const coverageListeners = new Set<(coverage: "covered" | "lost") => void>();
+  /** What a session follow's read answers now, as `setConnection` sets it: a refusal status, or reads that land. */
+  let changesFail: number | undefined;
+  /** The sessions a follow's read has landed for. */
+  const followedSessions = new Set<string>();
 
   const notify = () => {
     for (const listener of [...listeners]) listener();
@@ -682,8 +688,11 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       return { value: answer(input ?? {}), topics: [] };
     },
     // Every change the stand-in makes is a notice to every live read, one per turn of the event loop however many
-    // changes it holds, as a socket delivers them; subscribing reads nothing by itself.
-    subscribe(_topics: unknown, subscribeOptions: { onChange: (notice: null) => void }) {
+    // changes it holds, as a socket delivers them. Push covers every topic until a test says the socket went
+    // (`setConnection`). A read that asks whether push covers it (a session follow, whose first read waits for the
+    // socket) reads once on the socket's acknowledgement, as on a host. Any other reads once on its own at start, and
+    // no more: a test that fails the first read (`unreachableReads`) has the screen wait for its Retry.
+    subscribe(_topics: unknown, subscribeOptions: { onChange: (notice: null) => void; onCoverage?: (coverage: "covered" | "lost") => void }) {
       let due = false;
       const heard = () => {
         if (due) return;
@@ -694,7 +703,21 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
         }, 0);
       };
       listeners.add(heard);
-      return { close: () => void listeners.delete(heard) };
+      const covers = subscribeOptions.onCoverage;
+      if (covers !== undefined) {
+        coverageListeners.add(covers);
+        queueMicrotask(() => {
+          if (!coverageListeners.has(covers)) return;
+          covers("covered");
+          heard();
+        });
+      }
+      return {
+        close: () => {
+          listeners.delete(heard);
+          if (covers !== undefined) coverageListeners.delete(covers);
+        },
+      };
     },
     resource: () => ({
       async send(action: string, input: any) {
@@ -735,20 +758,15 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
           pagination: { offset: 0, limit: 200, total: items.length, hasMore: false, nextOffset: items.length },
         };
       },
-      stream(sessionId: string, handlers: StreamHandlers) {
-        const open = streams.get(sessionId) ?? new Set<StreamHandlers>();
-        streams.set(sessionId, open.add(handlers));
-        // The runs, named on connect: the stand-in runs no background work.
-        queueMicrotask(() => handlers.onRuns?.({ runs: [] }));
-        // The session stream sends an item once it is finished: one being written is the send's response's.
-        const heard = () => bySession(sessionId)?.items.forEach((item) => void (item.status === "in_progress" || handlers.onItem({ item })));
-        listeners.add(heard);
-        return {
-          close: () => {
-            listeners.delete(heard);
-            open.delete(handlers);
-          },
-        };
+      // The session's finished items and its runs (the stand-in runs no background work), every read: telling a
+      // repeat apart is the feed's. An item being written is the send's response's.
+      async changes(sessionId: string, read: { itemTypes?: string[] } = {}) {
+        if (changesFail !== undefined) throw new ClientHttpError("The session can't be read.", { status: changesFail, body: null });
+        const items = (bySession(sessionId)?.items ?? []).filter(
+          (item) => item.status !== "in_progress" && (read.itemTypes === undefined || read.itemTypes.includes((item as unknown as { type: string }).type)),
+        );
+        followedSessions.add(sessionId);
+        return { at: items.length, sessionCreatedAt: 1, items, runs: [] };
       },
     },
   } as unknown as Client;
@@ -785,14 +803,12 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     sends,
     conversationOf: (id) => worker(id).sessionId,
     send: async (sessionId, text, attachments = []) => void door(sessionId, text, attachments),
+    followed: (sessionId) => followedSessions.has(sessionId),
     setConnection(state) {
-      for (const open of streams.values()) {
-        for (const handlers of open) {
-          if (state === "live") handlers.onRuns?.({ runs: [] });
-          else if (state === "stopped") handlers.onStop?.();
-          else handlers.onReconnecting?.({ attempt: state === "lapsed" ? 2 : 1 });
-        }
-      }
+      // The socket's coverage says live or reconnecting; a read that fails says lapsed, one refused says stopped.
+      changesFail = state === "lapsed" ? 503 : state === "stopped" ? 404 : undefined;
+      if (state === "live" || state === "reconnecting") for (const covers of [...coverageListeners]) covers(state === "live" ? "covered" : "lost");
+      notify();
     },
     retries,
     failTurn(sessionId, reason, failing = {}) {
@@ -821,14 +837,6 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     },
   };
 }
-
-/** The session stream's handlers, as the client's session feed passes them. */
-type StreamHandlers = {
-  onItem: (event: { item: unknown }) => void;
-  onRuns?: (event: { runs: unknown[] }) => void;
-  onReconnecting?: (event: { attempt: number }) => void;
-  onStop?: () => void;
-};
 
 /**
  * `AppProvider` over the stand-in: its client (or `client`, a test's own

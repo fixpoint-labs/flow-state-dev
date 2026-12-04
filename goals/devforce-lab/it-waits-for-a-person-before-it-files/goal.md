@@ -56,8 +56,7 @@ row's status alone.
 |---|---|---|
 | `no-gate` | the asking door files before it suspends | leg 1, "a row existed before any approval" (and legs 3 and 4c, a row after Deny) |
 
-**Model:** n/a (model-free by design; no key is read). The lab runs with no judge: a row on a
-session's board is judged before it closes, and the stub answers nothing a judge could pass.
+**Model:** n/a (model-free by design; no key is read).
 
 **Run:** `pnpm tsx goals/devforce-lab/it-waits-for-a-person-before-it-files/run.mts`
 

@@ -81,7 +81,7 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
 async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}) {
   const state = createFlowState({
-    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", judge: false, ...shiftManager, defaultMode }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", ...shiftManager, defaultMode }), workforce({ directory: team() })],
     fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor")] },
     stores: { default: { primary: inMemoryStores() } },
   });
@@ -318,7 +318,7 @@ describe("an update before the first claim", () => {
 describe("the filler", () => {
   const resolved = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
   const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"] });
-  /** A filing request's context: its session, and a runOnce that records by key as a durable request does. */
+  /** A filing request's context: its session (a user's own conversation, with no pick), and a runOnce that records by key as a durable request does. */
   const filing = (session: object, recorded: Map<string, unknown>): BlockContext =>
     ({
       session,
@@ -332,13 +332,13 @@ describe("the filler", () => {
     declaration.fill!({ ctx, at, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
 
   it("writes the filing coding run's settings, whatever the worker's own harness says", async () => {
-    const session = {};
+    const session = { state: {} };
     noteRunSettings(session, { harness: "cursor" });
     expect(await fill(filing(session, new Map()))).toEqual({ harness: "cursor" });
   });
 
   it("decides once per call: a replay stores what the first attempt filled, though the request's run changed since", async () => {
-    const session = {};
+    const session = { state: {} };
     const recorded = new Map<string, unknown>();
     expect(await fill(filing(session, recorded))).toEqual({ harness: "codex", plan: false });
     noteRunSettings(session, { harness: "cursor" });
@@ -353,8 +353,8 @@ describe("the filler", () => {
     const withModel = codingTaskInput({ modes: resolved, defaultHarness: "codex", defaultModel: () => "gpt-6-luna", harnesses: ["codex", "cursor"] });
     const fillWith = (ctx: BlockContext) =>
       withModel.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
-    expect(await fillWith(filing({}, new Map()))).toEqual({ harness: "codex", model: "gpt-6-luna", plan: false });
-    const session = {};
+    expect(await fillWith(filing({ state: {} }, new Map()))).toEqual({ harness: "codex", model: "gpt-6-luna", plan: false });
+    const session = { state: {} };
     noteRunSettings(session, { harness: "cursor", model: { id: "grok-5", params: { reasoning: "high" } } });
     expect(await fillWith(filing(session, new Map()))).toEqual({ harness: "cursor", model: { id: "grok-5", params: { reasoning: "high" } } });
   });
@@ -364,14 +364,14 @@ describe("the filler", () => {
     const planning = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], defaultPlan: true });
     const fillWith = (ctx: BlockContext) =>
       planning.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
-    expect(await fillWith(filing({}, new Map()))).toEqual({ harness: "codex", plan: true });
-    const session = {};
+    expect(await fillWith(filing({ state: {} }, new Map()))).toEqual({ harness: "codex", plan: true });
+    const session = { state: {} };
     noteRunSettings(session, { harness: "codex", plan: true });
     expect(await fillWith(filing(session, new Map()))).toEqual({ harness: "codex", plan: true });
   });
 
   it("fills nothing at a claim, so a value the filler never wrote stays absent", async () => {
-    const session = {};
+    const session = { state: {} };
     noteRunSettings(session, { harness: "cursor" });
     expect(await fill(filing(session, new Map()), "claim")).toEqual({});
   });
