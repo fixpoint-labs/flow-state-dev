@@ -68,7 +68,9 @@ describe("fsd/one-error-text", () => {
     }
   });
 
-  it("through the repo's config, allows the helper's own file", async () => {
+  it("through the repo's config, allows the helper's own file and the registry copied into adopters' apps", async () => {
     assert.equal((await lintAt(ERROR_TEXT_HOME, COPY)).length, 0);
+    assert.equal((await lintAt("packages/ui/registry/components/copy.tsx", COPY)).length, 0);
+    assert.equal((await lintAt("apps/kitchen-sink/components/flow-state/copy.tsx", COPY)).length, 0);
   });
 });

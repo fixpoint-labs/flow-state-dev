@@ -20,6 +20,11 @@ export const ERROR_TEXT_SOURCE = {
   files: [`packages/**/${SOURCE}`, `apps/**/${SOURCE}`, `labs/**/${SOURCE}`, `goals/**/${SOURCE}`, `examples/**/${SOURCE}`],
   ignores: [
     ERROR_TEXT_HOME,
+    // Registry components are copied whole into an adopter's app, and
+    // byte-identical into Kitchen Sink's components/flow-state/; they import
+    // only what their registry item declares.
+    "packages/ui/registry/**",
+    "apps/kitchen-sink/components/flow-state/**",
     // Standalone scripts spawned by path, which import no workspace package.
     "packages/cursor/runtime/*.mjs",
     "packages/shift-manager/teams/devteam/acceptance-check.mjs",
