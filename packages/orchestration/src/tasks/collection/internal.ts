@@ -36,10 +36,6 @@ import type {
   TaskWriteDeclineReason,
 } from "./types";
 
-function generateTaskId(): string {
-  return generateId("task");
-}
-
 // FIX-480.
 /**
  * Build a `TaskHandle` factory closed over the collection's id and item-log
@@ -105,7 +101,7 @@ export function buildInitialTask<TInput, TOutput>(
   return {
     ...initialWriteProvenance(),
     incarnationId: crypto.randomUUID(),
-    id: init.id ?? generateTaskId(),
+    id: init.id ?? generateId("task"),
     goal: init.goal,
     title: init.title,
     context: init.context,

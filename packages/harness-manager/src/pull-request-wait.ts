@@ -17,7 +17,7 @@
  *
  * Browser-safe: no Node built-in on this module's graph (`./browser`).
  */
-import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey } from "@flow-state-dev/core/harness";
+import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey, type ObservedPullRequestState } from "@flow-state-dev/core/harness";
 import { isExternalHold } from "@flow-state-dev/orchestration/tasks";
 import type { RecordedWorkClient } from "./recorded-work";
 
@@ -34,14 +34,9 @@ export interface PullRequestWaitInput {
 }
 
 /** One resource in the session's pull-request record, as a screen holds it (`observed-pull-requests`). */
-export interface PullRequestRecordResourceState {
-  readonly host?: string | null;
-  readonly repository?: string | null;
-  readonly number?: number | null;
-  readonly url?: string | null;
-  readonly title?: string | null;
-  readonly state?: string | null;
-}
+export type PullRequestRecordResourceState = Readonly<
+  Partial<Pick<ObservedPullRequestState, "host" | "repository" | "number" | "url" | "title" | "state">>
+>;
 
 /** One pull request a run session's record holds, as {@link readSessionPullRequests} reads it: what a line draws. */
 export interface SessionPullRequest extends PullRequestRecordResourceState {

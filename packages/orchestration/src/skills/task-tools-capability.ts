@@ -110,10 +110,9 @@ import { taskToolSuffix } from "./task-tool-suffix";
 import { listedTaskSchema, listTasksOutputSchema, waitingShape } from "./task-listing";
 import { taskTitle } from "../tasks/derived-title";
 
-/** A filing's question as the board keeps it: a plain string is a question. */
-function askOf(question: string | { kind: "question" | "confirm"; prompt: string; onNo?: "cancel" | "continue" }): QuestionInit {
-  if (typeof question === "string") return { kind: "question", prompt: question };
-  return { kind: question.kind, prompt: question.prompt, ...(question.onNo !== undefined ? { onNo: question.onNo } : {}) };
+/** A filing's question as the board keeps it: a plain string is a question; a parsed object is kept as it is. */
+function askOf(question: string | QuestionInit): QuestionInit {
+  return typeof question === "string" ? { kind: "question", prompt: question } : question;
 }
 
 // FIX-2133 D1; BP-031.
