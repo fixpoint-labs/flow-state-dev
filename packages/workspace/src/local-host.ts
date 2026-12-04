@@ -990,8 +990,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       );
     }
     const dir = resolve(root, ...segments);
-    const rel = relative(root, dir);
-    if (rel === "" || rel.startsWith(`..${sep}`) || rel === ".." || isAbsolute(rel)) {
+    if (!isStrictlyInside(dir, root)) {
       throw new Error(`the place ${JSON.stringify(segments)} is not inside the host's root ${root}.`);
     }
     return dir;

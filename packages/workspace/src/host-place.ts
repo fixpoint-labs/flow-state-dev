@@ -11,6 +11,7 @@ import { mkdir, open } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Place } from "./types";
 import { normalizePath } from "./routing";
+import { isStrictlyInside } from "./worktree";
 
 export interface HostPlace extends Place {
   /** The absolute directory every projected path is resolved against. */
@@ -50,8 +51,7 @@ export function createHostPlace(root: string): HostPlace {
    */
   const within = (path: string): string => {
     const absolute = resolve(absoluteRoot, normalizePath(path));
-    const rel = relative(absoluteRoot, absolute);
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    if (!isStrictlyInside(absolute, absoluteRoot)) {
       throw new Error(`path escapes the workspace root: ${path}`);
     }
     contained(absolute, path);
