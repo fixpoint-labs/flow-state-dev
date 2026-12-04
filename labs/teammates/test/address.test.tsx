@@ -47,10 +47,10 @@ describe("the page's address", () => {
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);
     await waitFor(() => expect(workerRow("Lead").getAttribute("aria-current")).toBe("true"));
     fireEvent.click(workerRow("Writer"));
-    await screen.findByLabelText("Message writer");
+    await screen.findByLabelText("Message Writer");
 
     reload(adapter);
-    expect(await screen.findByLabelText("Message writer")).toBeTruthy();
+    expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
     expect(workerRow("Writer").getAttribute("aria-current")).toBe("true");
     expect(workerRow("Lead").getAttribute("aria-current")).not.toBe("true");
   });
@@ -78,13 +78,13 @@ describe("the page's address", () => {
     render(<ScriptedProvider server={fast()}><App /></ScriptedProvider>);
     await screen.findByLabelText("Message Lead");
     fireEvent.click(workerRow("Writer"));
-    await screen.findByLabelText("Message writer");
+    await screen.findByLabelText("Message Writer");
     fireEvent.click(workerRow("Researcher"));
-    await screen.findByLabelText("Message researcher");
+    await screen.findByLabelText("Message Researcher");
 
     // Not the first teammate, which any fallback would land on: the one before.
     await back();
-    expect(await screen.findByLabelText("Message writer")).toBeTruthy();
+    expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
   });
 
   it("opens the first teammate on a link whose teammate and task are gone, and drops them from the address", async () => {
@@ -102,13 +102,13 @@ describe("the page's address", () => {
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);
     await screen.findByLabelText("Message Lead");
     fireEvent.click(workerRow("Writer"));
-    await screen.findByLabelText("Message writer");
+    await screen.findByLabelText("Message Writer");
     // Opened once, so the conversation's session is in the address to name.
     const session = adapter.conversationOf("teammates.writer");
     window.history.replaceState(null, "", `/?worker=teammates.writer&session=${session}&task=task-gone`);
 
     reload(adapter);
-    expect(await screen.findByLabelText("Message writer")).toBeTruthy();
+    expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
     await waitFor(() => expect(params().has("task")).toBe(false));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(params().get("worker")).toBe("teammates.writer");
@@ -126,7 +126,7 @@ describe("the page's address", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     await act(async () => release());
-    expect(await screen.findByLabelText("Message writer")).toBeTruthy();
+    expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
     expect(params().get("worker")).toBe("teammates.writer");
   });
 

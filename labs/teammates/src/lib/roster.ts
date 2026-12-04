@@ -12,9 +12,6 @@ import { useAppClient } from "../app/provider";
 /** The name the user reads: its own, else its id's last part. */
 export const displayName = (w: RosterEntry): string => w.name ?? w.id.slice(w.id.lastIndexOf(".") + 1);
 
-/** Each word capitalized: contributor names in the sidebar Contributors section. */
-export const titleCaseDisplay = (name: string): string => name.replace(/[^\s-]+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));
-
 /** The short role beside a name: the worker id's last segment, with separators read as words. */
 export const roleWord = (w: RosterEntry): string => w.id.slice(w.id.lastIndexOf(".") + 1).replace(/[-_]+/g, " ");
 

@@ -154,7 +154,7 @@ describe("files in a teammate's composer", () => {
     });
     // Each teammate's conversation is its own composer: opening researcher leaves Lead's send to finish.
     fireEvent.click(screen.getByRole("navigation", { name: "Workers" }).querySelector<HTMLElement>('[data-worker="Researcher"]')!);
-    const other = (await screen.findByLabelText("Message researcher")).closest("form")!;
+    const other = (await screen.findByLabelText("Message Researcher")).closest("form")!;
     await act(async () => finish());
     // The line goes with the file it was pressed with, and researcher's box shows no failure of Lead's.
     await waitFor(() => expect(sends).toHaveLength(1));

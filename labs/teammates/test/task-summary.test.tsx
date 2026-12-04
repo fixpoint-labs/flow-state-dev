@@ -196,7 +196,7 @@ describe("a filed task's popup, opened by its address", () => {
     window.history.replaceState(null, "", `/?worker=${worker}&session=conversation:${LEAD}&task=${task.id}`);
     const server = stubServer({ board: { [`conversation:${LEAD}`]: [task] } });
     render(<TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}><App /></TestProvider>);
-    return screen.findByRole("dialog", { name: "Asked writer to draft the PM role" }, POPUP_READ);
+    return screen.findByRole("dialog", { name: "Asked Writer to draft the PM role" }, POPUP_READ);
   };
 
   it("colours a failed task's result as failed, not as a success", async () => {
@@ -213,7 +213,7 @@ describe("a filed task's popup, opened by its address", () => {
     fireEvent.click(within(popup).getByRole("button", { name: "Ask Lead to follow up" }));
     const box = (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement;
     await waitFor(() => expect(box.value).toBe(`Also check the dates.\n\nFollow up on "Draft the PM role": `));
-    expect(screen.queryByLabelText("Message researcher")).toBeNull();
+    expect(screen.queryByLabelText("Message Researcher")).toBeNull();
   });
 
   it("adds the follow-up once: switching away and back doesn't add it again", async () => {
@@ -222,7 +222,7 @@ describe("a filed task's popup, opened by its address", () => {
     const ask = `Follow up on "Draft the PM role": `;
     await waitFor(async () => expect(((await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement).value).toBe(ask));
     fireEvent.click(within(screen.getByRole("navigation", { name: "Workers" })).getByRole("button", { name: /Researcher/ }));
-    await screen.findByLabelText("Message researcher");
+    await screen.findByLabelText("Message Researcher");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Workers" })).getByRole("button", { name: /Lead/ }));
     const box = (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement;
     await new Promise((resolve) => setTimeout(resolve, 50));

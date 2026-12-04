@@ -105,24 +105,24 @@ describe("a task the worker filed", () => {
 describe("a worker waiting for your yes", () => {
   it("is a card with Approve and Reject until answered, and then says how", () => {
     const stop = approval("s1", "r1", "sus_1", "Publish the draft?");
-    drawLines(linesOf([stop]), { who: "writer", canAnswer: true });
-    const card = screen.getByRole("region", { name: "writer asks" });
+    drawLines(linesOf([stop]), { who: "Writer", canAnswer: true });
+    const card = screen.getByRole("region", { name: "Writer asks" });
     expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
     cleanup();
-    drawLines(linesOf([stop, answered("s2", "r1", "sus_1", "approved")]), { who: "writer", canAnswer: true });
-    expect(screen.getByRole("region", { name: "writer asks" }).getAttribute("data-resolution")).toBe("approved");
+    drawLines(linesOf([stop, answered("s2", "r1", "sus_1", "approved")]), { who: "Writer", canAnswer: true });
+    expect(screen.getByRole("region", { name: "Writer asks" }).getAttribute("data-resolution")).toBe("approved");
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
   it("is the same card when a store kept it from core 0.2.0, under its old reason", () => {
-    drawLines(linesOf([approval("s1", "r1", "sus_1", "Publish the draft?", "human_approval")]), { who: "writer", canAnswer: true }); // retired-name-refusal: a stop core 0.2.0 stored
-    expect(within(screen.getByRole("region", { name: "writer asks" })).getByRole("button", { name: "Approve" })).toBeTruthy();
+    drawLines(linesOf([approval("s1", "r1", "sus_1", "Publish the draft?", "human_approval")]), { who: "Writer", canAnswer: true }); // retired-name-refusal: a stop core 0.2.0 stored
+    expect(within(screen.getByRole("region", { name: "Writer asks" })).getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 
   // A popup has no flow to answer through: buttons there would do nothing.
   it("offers no Approve or Reject on a screen that can't answer it (a popup), and says it waits", () => {
-    drawLines(linesOf([approval("s1", "r1", "sus_1", "Publish the draft?")]), { who: "writer" });
-    expect(screen.getByRole("region", { name: "writer asks" }).textContent).toContain("Waiting for you");
+    drawLines(linesOf([approval("s1", "r1", "sus_1", "Publish the draft?")]), { who: "Writer" });
+    expect(screen.getByRole("region", { name: "Writer asks" }).textContent).toContain("Waiting for you");
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

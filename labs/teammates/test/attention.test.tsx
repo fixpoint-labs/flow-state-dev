@@ -215,7 +215,7 @@ describe("a teammate waiting on your yes, on screen", () => {
     fireEvent.click(row("Writer"));
     // The tab goes to the background before the question arrives.
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    const box = await screen.findByLabelText("Message writer");
+    const box = await screen.findByLabelText("Message Writer");
     await act(async () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
@@ -225,7 +225,7 @@ describe("a teammate waiting on your yes, on screen", () => {
     await waitFor(() => expect(document.title).toBe("(1) Teammates"));
     expect(sent).toEqual(["Writer needs your OK: Publish the draft to the team page?"]);
 
-    const card = await screen.findByRole("region", { name: "writer asks" });
+    const card = await screen.findByRole("region", { name: "Writer asks" });
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Approve" })));
     await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeNull());
     await waitFor(() => expect(document.title).toBe("Teammates"));
@@ -238,14 +238,14 @@ describe("a teammate waiting on your yes, on screen", () => {
     await waitFor(() => expect(row("Writer")).toBeTruthy());
     expect(workers().querySelector("[data-notify-nudge]")).toBeNull();
     fireEvent.click(row("Writer"));
-    const box = await screen.findByLabelText("Message writer");
+    const box = await screen.findByLabelText("Message Writer");
     await act(async () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
     await waitFor(() => expect(row("Writer").querySelector("[data-needs-you]")).toBeTruthy());
     await waitFor(() => expect(workers().querySelector("[data-notify-nudge]")).toBeTruthy());
-    const card = await screen.findByRole("region", { name: "writer asks" });
+    const card = await screen.findByRole("region", { name: "Writer asks" });
     await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Approve" })));
     await waitFor(() => expect(workers().querySelector("[data-notify-nudge]")).toBeNull());
   });

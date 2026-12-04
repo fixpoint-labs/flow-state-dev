@@ -6,7 +6,7 @@ import { useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
-import { displayName, roleWord, showRoleLabel, titleCaseDisplay } from "../lib/roster";
+import { displayName, roleWord, showRoleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
 import { useTalk } from "../lib/talk";
 import { useSeen } from "../lib/unread";
@@ -106,13 +106,12 @@ export function WorkersList({
   const { delegates, team } = groups ?? { delegates: [], team: workers };
   // A folded Contributors section hides its entries' pills: its header carries one for them.
   const delegateWaits = delegates.some((d) => current[d.id]?.alerts.some((alert) => !alert.key.startsWith("ended:")));
-  const list = (label: string, entries: readonly RosterEntry[], titleCase = false) => (
+  const list = (label: string, entries: readonly RosterEntry[]) => (
     <ul aria-label={label} className="flex flex-col gap-0.5">
       {entries.map((w) => (
         <li key={w.id}>
           <WorkerItem
             worker={w}
-            rowName={titleCase ? titleCaseDisplay(displayName(w)) : displayName(w)}
             nameOf={nameOf}
             look={lookOf(w.id)}
             isCoding={isCoding}
@@ -174,7 +173,7 @@ export function WorkersList({
           {list(teamName, team)}
           {delegates.length === 0 ? null : (
             <SidebarSection sectionId="delegates" title="Contributors" testId="sidebar-contributors" panelId="sidebar-contributors-list" bare={collapsed} folded={delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null}>
-              {list("Contributors", delegates, true)}
+              {list("Contributors", delegates)}
             </SidebarSection>
           )}
         </div>
@@ -284,7 +283,6 @@ function PlusIcon() {
 
 function WorkerItem({
   worker,
-  rowName,
   nameOf,
   look,
   isCoding,
@@ -297,8 +295,6 @@ function WorkerItem({
   compact = false,
 }: {
   worker: RosterEntry;
-  /** The name drawn on the row: title-cased in the Contributors section. */
-  rowName: string;
   nameOf: (id: string) => string;
   look: Look;
   isCoding: (id: string) => boolean;
@@ -331,15 +327,15 @@ function WorkerItem({
   const inputs = { activity, lines: view?.lines ?? [], talk, tasks, now };
   const status = statusOf(worker.id, inputs, nameOf, isCoding);
   // Reported up for the tab's title and the notifications; the same object while its content holds, so it reports only on change.
-  const attention = useStable(teammateAttention(rowName, loaded, unread, needsOf(inputs), freshEndings(tasks, now, isCoding)));
+  const attention = useStable(teammateAttention(displayName(worker), loaded, unread, needsOf(inputs), freshEndings(tasks, now, isCoding)));
   useEffect(() => onReport(worker.id, attention), [onReport, worker.id, attention]);
   return (
     <button
       type="button"
       aria-current={selected ? "true" : undefined}
-      data-worker={rowName}
+      data-worker={displayName(worker)}
       // On the rail the name and status are read out as the row's text; the tooltip shows them to everyone else.
-      title={compact ? `${rowName} · ${status.text}` : undefined}
+      title={compact ? `${displayName(worker)} · ${status.text}` : undefined}
       onClick={onSelect}
       className={cn(
         "relative flex w-full items-center rounded-lg border border-transparent focus-visible:outline-2 focus-visible:outline-ring",
@@ -350,7 +346,7 @@ function WorkerItem({
       <Avatar look={look} state={status.state} />
       <span className={compact ? "sr-only" : "min-w-0 flex-1"}>
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className={cn("max-w-full shrink-0 truncate text-sm font-medium text-foreground", unread > 0 && "font-semibold")}>{rowName}</span>
+          <span className={cn("max-w-full shrink-0 truncate text-sm font-medium text-foreground", unread > 0 && "font-semibold")}>{displayName(worker)}</span>
           {showRoleLabel(worker) ? (
             <span className="min-w-0 truncate text-xs font-medium tracking-[0.06em] text-text-3 uppercase" data-role>
               {roleWord(worker)}

@@ -32,7 +32,7 @@ describe("the open messages the screen reads", () => {
     });
     const conversation = () => screen.getByRole("main", { name: "Conversation" });
     const leadStatus = () => screen.getByRole("navigation", { name: "Workers" }).querySelector('[data-worker="Lead"] [data-status]')?.textContent;
-    await within(conversation()).findByRole("button", { name: /^Messaged researcher: / });
+    await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / });
     // Answered and read: Lead is idle.
     await waitFor(() => expect(leadStatus()).toMatch(/^Idle/), { timeout: 3000 });
     const open = (await lab.client.view(workerMessagesViewRef(), { worker: LEAD })).value;

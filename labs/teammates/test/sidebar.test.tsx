@@ -173,7 +173,7 @@ describe("the sidebar", () => {
     expect(teammate("Researcher").title).toMatch(/^Researcher · /);
 
     fireEvent.click(teammate("Writer"));
-    await tell("writer", "Publish the draft.");
+    await tell("Writer", "Publish the draft.");
     await waitFor(() => expect(teammate("Writer").querySelector("[data-needs-you]")).toBeTruthy());
     // The corner dot is the one yellow mark: its bot keeps its own look (FIX-3034).
     expect(teammate("Writer").querySelector<HTMLElement>("[data-avatar]")?.dataset.state).not.toBe("needs");

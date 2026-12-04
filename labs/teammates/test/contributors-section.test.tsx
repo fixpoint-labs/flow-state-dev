@@ -58,7 +58,7 @@ describe("the sidebar Contributors section", () => {
     const writer = section().querySelector<HTMLElement>('[data-worker="Writer"]')!;
     fireEvent.click(writer);
     await waitFor(() => expect(writer.getAttribute("aria-current")).toBe("true"));
-    expect(await screen.findByLabelText("Message writer")).toBeTruthy();
+    expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
   });
 
   it("folds away and keeps folded across a remount", async () => {
@@ -83,7 +83,7 @@ describe("the sidebar Contributors section", () => {
     renderApp();
     await waitFor(() => expect(names(section())).toContain("Writer"));
     fireEvent.click(section().querySelector<HTMLElement>('[data-worker="Writer"]')!);
-    const box = await screen.findByLabelText("Message writer");
+    const box = await screen.findByLabelText("Message Writer");
     await act(async () => {
       fireEvent.change(box, { target: { value: "Publish the draft." } });
       fireEvent.keyDown(box, { key: "Enter" });
