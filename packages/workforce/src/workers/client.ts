@@ -641,6 +641,7 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       const { taskId, fields } = sendOptions;
       // Read only when the send names something a door may not take.
       const door = taskId === undefined && fields === undefined ? { takesTask: false, takesFields: false } : await doorOf(session.flowKind);
+      // Refused, not dropped as a `taskId` is: a dropped pick changes what runs, a dropped task id only loses a link.
       if (fields !== undefined && !door.takesFields) {
         throw new Error(`The door of "${session.flowKind}" takes no \`fields\`, so nothing was sent. Send without them.`);
       }

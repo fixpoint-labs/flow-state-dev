@@ -32,8 +32,8 @@
  *   none of it sees no difference.
  */
 import { defineCapability, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
-import type { HarnessReadiness, HarnessReadinessCheck } from "@flow-state-dev/core/harness";
-import type { BlockDefinition } from "@flow-state-dev/core/types";
+import { harnessModelLabel, type HarnessModel, type HarnessReadiness, type HarnessReadinessCheck } from "@flow-state-dev/core/harness";
+import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { answerWithin } from "./answer-within";
 import { singleFlight } from "./single-flight";
@@ -303,6 +303,24 @@ function defaultCoderLine(label: string): string {
   return `${label} is this app's default coder: start coding work on the coding worker that runs on ${label}, unless the user names another.`;
 }
 
+// FIX-2879 D1.
+/**
+ * The line under the rows naming the conversation's *Code with* pick, by its
+ * harness's label, in place of the default coder's: coding work runs there,
+ * and a coder the user names in words is picked in *Code with*, never filed.
+ */
+function pickedCoderLine(label: string, model: HarnessModel | undefined): string {
+  const on = model === undefined ? label : `${label}, model ${harnessModelLabel(model)}`;
+  return (
+    `Coding work in this conversation runs on ${on}, the coder the user picked in Code with. Don't ask which coder, and don't pick another: ` +
+    `a coding task you file runs there. If the user names another coder in words, tell them to pick it in Code with. ` +
+    `If ${label} is marked ✗, file nothing: say what to run, or ask them to pick a ready one.`
+  );
+}
+
+/** The *Code with* pick a turn's filings run on, as the harness kit resolves it for the turn's session; `undefined` for none. */
+export type CodeWithPickOf = (ctx: BlockContext) => Promise<{ readonly harness: string; readonly model?: HarnessModel } | undefined>;
+
 /**
  * The readiness rows in a generator's context, for a host's coordinator:
  * `uses: [harnessReadinessCapability(readiness)]`. Reads the kept rows, so a
@@ -314,17 +332,30 @@ function defaultCoderLine(label: string): string {
  * @param defaultHarness The app's default coder, by harness id: named under
  *   the rows ({@link defaultCoderLine}), by its row's label. Omitted, or a
  *   harness with no row, names none.
+ * @param pickOf The turn's *Code with* pick: named under the rows in place of
+ *   the default, by its row's label, never by the stored id. A pick whose
+ *   harness has no row names nothing.
  */
-export function harnessReadinessCapability(readiness: HarnessReadinessRead, defaultHarness?: string) {
+export function harnessReadinessCapability(readiness: HarnessReadinessRead, defaultHarness?: string, pickOf?: CodeWithPickOf) {
   return defineCapability({
     name: "harness-manager:readiness",
     presets: {
       context: {
         context: [
-          async () => {
+          async (_input: unknown, ctx: BlockContext) => {
             const entries = await readiness.read();
-            const label = entries.find((entry) => entry.harness === defaultHarness)?.label;
-            const named = label === undefined ? "" : `\n\n${defaultCoderLine(label)}`;
+            const labelOf = (harness: string | undefined) => entries.find((entry) => entry.harness === harness)?.label;
+            const pick = await pickOf?.(ctx);
+            const picked = pick === undefined ? undefined : labelOf(pick.harness);
+            const label = labelOf(defaultHarness);
+            const named =
+              pick !== undefined
+                ? picked === undefined
+                  ? ""
+                  : `\n\n${pickedCoderLine(picked, pick.model)}`
+                : label === undefined
+                  ? ""
+                  : `\n\n${defaultCoderLine(label)}`;
             return { harnessReadiness: `${formatHarnessReadiness(entries)}${named}\n\n${READINESS_GUIDANCE}` };
           },
         ],

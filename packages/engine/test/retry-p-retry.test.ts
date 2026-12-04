@@ -5,10 +5,10 @@
  * propagation, and `onRetry` cause-unwrapping / scheduled-only semantics.
  */
 import { describe, expect, it } from "vitest";
-import { SuspensionError } from "@flow-state-dev/core";
+import { SuspensionError, SuspensionRejectedError, SuspensionTimeoutError } from "@flow-state-dev/core";
 import { NetworkError, ValidationError } from "../src/errors/flow-error";
 import { retryWithPolicy } from "../src/execution/retry";
-import { isRetryableError } from "../src/execution/retry";
+import { isRetryableUnderPolicy } from "@flow-state-dev/core/helpers";
 
 describe("retryWithPolicy (p-retry backed)", () => {
   it("does not retry non-retryable FlowErrors (AbortError mapping)", async () => {
@@ -50,13 +50,34 @@ describe("retryWithPolicy (p-retry backed)", () => {
     expect(attempts).toBe(1);
   });
 
+  // A reject, an expired gate or a timeout is a person's answer, not a fault:
+  // retrying the block would ask them again, so each ends on the first attempt.
+  it.each([
+    ["a rejection", () => new SuspensionRejectedError("susp_r", "operator", { note: "no" })],
+    ["a cancel", () => new SuspensionRejectedError("susp_c", undefined, undefined, { cancelled: true })],
+    ["a timeout", () => new SuspensionTimeoutError("susp_t")]
+  ])("never retries %s, and preserves it raw", async (_label, make) => {
+    let attempts = 0;
+    const error = make();
+    await expect(
+      retryWithPolicy(
+        async () => {
+          attempts += 1;
+          throw error;
+        },
+        { maxAttempts: 5, baseDelayMs: 0, maxDelayMs: 0, retryableErrors: [error.constructor as new (...args: never[]) => Error] }
+      )
+    ).rejects.toBe(error);
+    expect(attempts).toBe(1);
+  });
+
   it("classifies SuspensionError as non-retryable regardless of policy", () => {
     const suspension = new SuspensionError({
       reason: "user_approval",
       suspensionId: "susp_2"
     });
     expect(
-      isRetryableError(suspension, {
+      isRetryableUnderPolicy(suspension, {
         maxAttempts: 5,
         baseDelayMs: 0,
         maxDelayMs: 0
@@ -200,13 +221,13 @@ describe("retryWithPolicy (p-retry backed)", () => {
     expect(received?.cause).toBe(fetchErr);
   });
 
-  it("isRetryableError respects FlowError.retryable=false even with no allowlist", () => {
+  it("isRetryableUnderPolicy respects FlowError.retryable=false even with no allowlist", () => {
     const policy = {
       maxAttempts: 3,
       baseDelayMs: 0,
       maxDelayMs: 0
     };
-    expect(isRetryableError(new NetworkError("x"), policy)).toBe(true);
-    expect(isRetryableError(new ValidationError("x"), policy)).toBe(false);
+    expect(isRetryableUnderPolicy(new NetworkError("x"), policy)).toBe(true);
+    expect(isRetryableUnderPolicy(new ValidationError("x"), policy)).toBe(false);
   });
 });

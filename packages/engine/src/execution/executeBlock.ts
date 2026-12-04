@@ -24,7 +24,8 @@ import {
   logRuntimeEvent,
   summarizeForLog
 } from "./logging";
-import { mergeRetryPolicy, retryWithPolicy, isRetryableError } from "./retry";
+import { retryWithPolicy } from "./retry";
+import { mergeRetryPolicy, isRetryableUnderPolicy } from "@flow-state-dev/core/helpers";
 import type {
   ExecuteBlockContext,
   ExecuteBlockOptions,
@@ -338,7 +339,7 @@ export async function executeBlock(
               const isFinalAttempt =
                 retryPolicy === undefined ||
                 attempt >= retryPolicy.maxAttempts - 1 ||
-                !isRetryableError(normalizedRescueError, retryPolicy);
+                !isRetryableUnderPolicy(normalizedRescueError, retryPolicy);
               if (
                 !(error instanceof SuspensionError) &&
                 isFinalAttempt &&

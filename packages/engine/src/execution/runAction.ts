@@ -411,11 +411,13 @@ function resolveAction(
 }
 
 /**
- * Validates and parses action input using the action's schema.
+ * Validates and parses action input using the action's schema. Async, so a
+ * schema that checks asynchronously (an async refinement) refuses the input
+ * here, before the user's line is stored.
  */
-function parseActionInput(action: ActionCore, input: unknown): unknown {
+async function parseActionInput(action: ActionCore, input: unknown): Promise<unknown> {
   const schema = action.inputSchema ?? action.block.inputSchema;
-  const parsed = schema.safeParse(input);
+  const parsed = await schema.safeParseAsync(input);
   if (parsed.success) {
     return parsed.data;
   }
@@ -1860,7 +1862,7 @@ async function runActionAttempt<
   // scope, so a replayed request still stamps what it emits.
   let requestTaskId: string | undefined;
   try {
-    parsedInput = parseActionInput(action, options.input);
+    parsedInput = await parseActionInput(action, options.input);
     const namedTask = action.taskOf?.(parsedInput);
     requestTaskId = typeof namedTask === "string" && namedTask.length > 0 ? namedTask : undefined;
 

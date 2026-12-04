@@ -304,13 +304,46 @@ describe("runAction edge behavior", () => {
     expect(result.output).toBe("ok");
   });
 
+  // FIX-2879: a field checked against a list read at send time refuses the send, not the turn's start.
+  it("refuses an input an async check rejects, as a validation error", async () => {
+    const asyncFlow = {
+      kind: "async-schema-flow",
+      actions: {
+        run: {
+          inputSchema: z.object({ value: z.number() }).superRefine(async (input, issues) => {
+            if (input.value > 1) issues.addIssue({ code: z.ZodIssueCode.custom, message: "too big" });
+          }),
+          block: handler({ name: "run", inputSchema: z.object({ value: z.number() }), outputSchema: z.string(), execute: () => "ok" })
+        }
+      }
+    } as any;
+    const run = (value: number) =>
+      runAction({
+        orgId: DEFAULT_ORG_ID,
+        flow: asyncFlow,
+        actionName: "run",
+        input: { value },
+        requestId: `req_async_schema_${value}`,
+        userId: "user_async_schema",
+        sessionId: "sess_async_schema",
+        stores: createInMemoryStores(),
+        runtimeConfig: {}
+      });
+
+    const refused = await run(2);
+    expect(refused.error?.code).toBe("validation_error");
+    expect(refused.error?.message).toContain("too big");
+    expect((await run(1)).error).toBeUndefined();
+  });
+
   it("handles malformed schema parse errors with no issue details", async () => {
     const malformedFlow = {
       kind: "malformed-schema-flow",
       actions: {
         run: {
           inputSchema: {
-            safeParse: () => ({
+            // The engine parses an action's input asynchronously.
+            safeParseAsync: async () => ({
               success: false as const,
               error: {
                 issues: []

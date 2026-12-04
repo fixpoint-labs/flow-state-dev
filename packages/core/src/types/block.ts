@@ -558,6 +558,8 @@ export interface BlockContext<
    */
   requestRuntime?: {
     metadata?: Record<string, unknown>;
+    /** When the request started, in epoch ms: the same value on every attempt, resume and replay of it. */
+    startedAtMs?: number;
   };
 
   // FIX-402.

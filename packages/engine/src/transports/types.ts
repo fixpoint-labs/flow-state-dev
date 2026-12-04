@@ -390,10 +390,11 @@ export interface InboundTransportHost {
 
   // FIX-23.
   /**
-   * Resolve the principal for a request. Phase 1 delegates to the body-
-   * userId stub. A configurable hook on
-   * `createFlowApiRouter` replaces the stub later. Adapter code does not change between phases —
-   * adapters always call this method.
+   * Resolve the principal for a request. The default is
+   * `defaultBodyUserIdPrincipalResolver`, which trusts the body's `userId`. A
+   * configured `resolvePrincipal` (for example
+   * `createBearerSecretPrincipalResolver`) replaces it. Adapters always call
+   * this method.
    */
   resolvePrincipal(
     context: PrincipalResolutionContext

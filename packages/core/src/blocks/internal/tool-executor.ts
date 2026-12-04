@@ -9,7 +9,6 @@ import type {
   BlockCacheableConfig,
   BlockContext,
   BlockDefinition,
-  RetryPolicy,
 } from "../../types/block";
 import { asRuntime } from "../../types/block";
 import type { ItemVisibility } from "../../items/types";
@@ -17,11 +16,7 @@ import type { ToolLifecycleEvent, ToolsConfig } from "../../types/flow";
 import type { GeneratorTool } from "../generator";
 import { toError } from "./utils";
 import { withTimeout } from "../../helpers/with-timeout";
-import {
-  SuspensionError,
-  SuspensionRejectedError,
-  SuspensionTimeoutError,
-} from "../../errors/suspension-error";
+import { mergeRetryPolicy, runWithRetryPolicy } from "../../helpers/retry-policy";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { runEvaluatorCapturingModelResult } from "./evaluator-model-result";
 import {
@@ -76,7 +71,7 @@ export function buildToolExecutor(
 ): (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<unknown> {
   const { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard } = config;
   const timeoutMs = flowTools?.defaults?.timeoutMs;
-  const retry = flowTools?.defaults?.retry;
+  const retryPolicy = mergeRetryPolicy(flowTools?.defaults?.retry, undefined);
 
   return async (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => {
     const cacheable = tool.config.cacheable;
@@ -133,9 +128,10 @@ export function buildToolExecutor(
                 Promise.resolve(asRuntime(tool).run(args, execCtx)),
               )
             : Promise.resolve(asRuntime(tool).run(args, scopedCtx));
-        const output = await runWithRetry(
+        const output = await runWithRetryPolicy(
           () => withTimeout(runTool(), timeoutMs, `tool:${tool.name}`),
-          retry,
+          retryPolicy,
+          { signal: scopedCtx.signal },
         );
         await runToolObserver(flowTools?.onToolCompleted, { toolName: tool.name, input: args, output }, scopedCtx);
         if (debugTools) {
@@ -367,7 +363,7 @@ function maybeWriteCache(
 }
 
 // ---------------------------------------------------------------------------
-// Observer / retry helpers
+// Observer helpers
 // ---------------------------------------------------------------------------
 
 function isBlockObserver(
@@ -396,57 +392,4 @@ export async function runToolObserver(
   }
 
   await (observer as (input: ToolLifecycleEvent, ctx: BlockContext) => MaybePromise<void>)(event, ctx);
-}
-
-export async function runWithRetry<TValue>(
-  run: () => Promise<TValue>,
-  retry: RetryPolicy | undefined,
-): Promise<TValue> {
-  if (retry === undefined) {
-    return run();
-  }
-
-  const maxAttempts = Math.max(1, retry.maxAttempts ?? 1);
-  const baseDelayMs = Math.max(0, retry.baseDelayMs ?? 0);
-  const maxDelayMs = Math.max(baseDelayMs, retry.maxDelayMs ?? Number.POSITIVE_INFINITY);
-  let attempt = 0;
-
-  while (attempt < maxAttempts) {
-    attempt += 1;
-
-    try {
-      return await run();
-    } catch (error) {
-      const normalizedError = toError(error);
-      // Suspension control-flow signals are never retryable: retrying would
-      // re-enter the tool/gate under the configured policy before the
-      // generator loop can surface the gate or convert a rejection into the
-      // model-facing denial result (FIX-814). Bail immediately, ahead of the
-      // attempt-count and `retryableErrors` checks.
-      if (
-        normalizedError instanceof SuspensionError ||
-        normalizedError instanceof SuspensionRejectedError ||
-        normalizedError instanceof SuspensionTimeoutError
-      ) {
-        throw normalizedError;
-      }
-      if (attempt >= maxAttempts) {
-        throw normalizedError;
-      }
-
-      if (retry.retryableErrors !== undefined && retry.retryableErrors.length > 0) {
-        const isRetryable = retry.retryableErrors.some((ErrorType) => normalizedError instanceof ErrorType);
-        if (!isRetryable) {
-          throw normalizedError;
-        }
-      }
-
-      const delayMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt - 1));
-      if (delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-    }
-  }
-
-  throw new Error("Tool retry loop exited unexpectedly");
 }
