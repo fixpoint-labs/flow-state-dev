@@ -590,7 +590,7 @@ describe("PostgreSQL store adapter", () => {
         makeRequestRecord("req_keyed", "flow-a", "run", "u"),
         "any"
       );
-      const keyed = "item_component_keyed:task-board";
+      const keyed = "item_data_keyed:task-board";
       const first = makeMessageItem("req_keyed", keyed, 5, "v1");
       s.request.persistItems("req_keyed", [first] as any);
       await s.request.flushItems("req_keyed");
@@ -1376,6 +1376,7 @@ describe("PostgreSQL store adapter", () => {
         actionName: "ask",
         userId: "user_1",
         reason: "user_approval",
+        allow: ["approve", "reject"],
         message: "Approve?",
         status: "pending",
         blockInstanceId: "block_1",

@@ -540,6 +540,7 @@ describe("a view hears a change through every read path, at every scope", () => 
       actionName: "say",
       userId: "u_1",
       reason: "user_approval",
+      allow: ["approve", "reject"],
       message: "ok?",
       status: "pending",
       blockInstanceId: "b",

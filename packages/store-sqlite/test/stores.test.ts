@@ -1302,6 +1302,7 @@ describe("SQLite store adapter", () => {
         actionName: "ask",
         userId: "user_1",
         reason: "user_approval",
+        allow: ["approve", "reject"],
         message: "Approve?",
         status: "pending",
         blockInstanceId: "block_1",

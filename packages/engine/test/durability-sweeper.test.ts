@@ -30,6 +30,7 @@ function makeSuspension(
     actionName: "run",
     userId: "user_1",
     reason: "user_approval",
+    allow: ["approve", "reject"],
     message: "approve?",
     status: "pending",
     blockInstanceId: "seq_1",

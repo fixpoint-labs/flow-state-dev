@@ -258,6 +258,7 @@ describe("resume route — allow enforcement & payload validation", () => {
       actionName: "go",
       userId: "u1",
       reason: "user_input",
+      allow: ["submit"],
       message: "Provide input",
       status: "pending",
       blockInstanceId: "b1",
@@ -317,6 +318,23 @@ describe("resume route — allow enforcement & payload validation", () => {
     const body = await res.json();
     expect(body.error).toMatch(/not permitted/);
     // Untouched — still pending.
+    expect((await provider.loadSuspension(requestId, "sus_1"))?.status).toBe("pending");
+  });
+
+  it("refuses a suspension stored without an allow set, rather than reading it as approve/reject", async () => {
+    // Older versions stored suspensions without `allow`. Reading one as
+    // approve/reject would guess what its author permitted, so it is refused.
+    const { stores, provider } = createDurableStores();
+    const requestId = await seedSuspended(stores, provider, { allow: undefined as never });
+
+    const res = await handleResumeSuspension(
+      resumeRequest(requestId, { suspensionId: "sus_1", action: "approve" }),
+      { kind: "resume_suspension", flowKind: "gen", requestId },
+      ctxFor(stores, provider)
+    );
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/stored without `allow`/);
     expect((await provider.loadSuspension(requestId, "sus_1"))?.status).toBe("pending");
   });
 
