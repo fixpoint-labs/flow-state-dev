@@ -15,7 +15,7 @@ import {
   pushToArrayInMap
 } from "./shared";
 
-export class InMemoryUserStore implements UserStore {
+class InMemoryUserStore implements UserStore {
   private readonly records = new Map<string, UserRecord>();
 
   async get(id: string): Promise<UserRecord | undefined> {

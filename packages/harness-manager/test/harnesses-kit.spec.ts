@@ -184,6 +184,15 @@ describe("the harness kit's cap on run time", () => {
     expect(byDefault).toBeLessThan(4 * 60 * 60_000);
     expect(codingDrainBudgetMs({ runTimeoutMs: 6 * 60 * 60_000 })).toBeGreaterThan(6 * 60 * 60_000);
   });
+
+  // A host that names screenshots waits for their capture on every run; one that names none pays nothing.
+  it("reserves the screenshots' time only on a host that names them", () => {
+    const checks = { commands: ["pnpm test"] };
+    const shots = { commands: [{ command: "pnpm screenshots", paths: ["web/**"] }], timeoutMs: 5 * 60_000 };
+    expect(codingDrainBudgetMs({ checks, screenshots: shots })).toBeGreaterThan(codingDrainBudgetMs({ checks }));
+    expect(codingDrainBudgetMs({ checks, screenshots: { commands: [] } })).toBe(codingDrainBudgetMs({ checks }));
+    expect(() => harnesses({ workspace, screenshots: { commands: [{ command: "pnpm screenshots" }] } as never })).toThrow(/screenshots/);
+  });
 });
 
 // FIX-2857.

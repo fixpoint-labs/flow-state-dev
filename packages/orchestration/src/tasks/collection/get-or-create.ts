@@ -28,12 +28,10 @@ import { createStateBackedTaskCollection } from "./state-backed";
 import { createResourceBackedTaskCollection } from "./resource-backed";
 import { isDefinedTaskCollection, keepsBoardPerSession } from "./define-task-collection";
 
+import { TASK_CHANGE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 import { createDelivery } from "../notice/delivery";
 import type { TaskCapOptions } from "./task-caps";
 import type { FilingStamp } from "./internal";
-
-/** Data-item type emitted on every task lifecycle transition. */
-export const TASK_CHANGE_DATA_TYPE = "task-change";
 
 /** Common options shared by both backings. */
 interface CommonOptions {

@@ -40,7 +40,7 @@ import { dirname, join, resolve } from "node:path";
 import { checkoutCommandProblem, splitCheckoutCommand, type WorkspaceProcess, type WorkspaceSetup } from "@flow-state-dev/workspace";
 
 /** The host setting that names the repository. */
-export const HARNESS_WORKSPACE_SETTING = "KITCHEN_SINK_HARNESS_WORKSPACE";
+const HARNESS_WORKSPACE_SETTING = "KITCHEN_SINK_HARNESS_WORKSPACE";
 
 /** The host setting that marks the repository as trusted: `1` turns it on. */
 const HARNESS_TRUSTED_SETTING = "KITCHEN_SINK_HARNESS_TRUSTED";

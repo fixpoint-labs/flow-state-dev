@@ -79,11 +79,11 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
         coordinator: { routeModel: model, agent: { model, afterAnswer: titler() } },
         routines: { index: sqliteScheduleIndex({ filename: join(data, "clock.db") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: join(data, "poll.db") }) } },
         github: { provider: github, poll: true },
-        sessionFields,
       }),
       harnesses({ workspace, checks, branchPrefix: "claude-code-style/", logReadiness: true }),
     ],
     fill: {
+      [workforce.slots.sessionFields]: sessionFields,
       [harnesses.slots.harnesses]:
         scripted === undefined
           ? [claudeCodeHarness(), claudeCodeHarness({ plan: true }), codexHarness({ access: "contained" }), cursorHarness()]

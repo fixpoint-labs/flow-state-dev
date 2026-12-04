@@ -120,6 +120,7 @@ import { conversationLedgerAt } from "../conversation-board/ledger";
 import { defineSessionBoard, workerMessageStateShape } from "../conversation-board/session-board";
 import { workerTaskEntry } from "../conversation-board/task-entry";
 import {
+  AFTER_REPLY_CONCURRENCY,
   REPLY_CONCURRENCY,
   conversationBoardStateShape,
   routedEndingSchema,
@@ -133,7 +134,7 @@ import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
 import { workerRoutineVerbs } from "../routines/routines";
 import { SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { setSessionFieldsAction } from "../workers/session-fields";
+import { doorFields, setSessionFieldsAction } from "../workers/session-fields";
 import { setWorkProjectAction } from "../projects/work-project";
 import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import {
@@ -1527,6 +1528,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     .step(openPost)
     .step(routeByPolicy)
     .tap(finishRouting);
+  // The user's turn fields, beside the message, when the app declares any.
+  const turnFields = doorFields(doorInputSchema.strict(), installation.sessionFields);
 
   /**
    * Open a round after the user's post: the answers going back out, routed
@@ -1746,17 +1749,18 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       ...sessionBoard.actions,
       // The session names its worker, so a turn whose input carries any other key is refused.
       [RESPOND_ACTION]: {
-        ...doorTask(doorInputSchema.strict()),
-        block: door,
+        ...doorTask(turnFields.inputSchema),
+        block: turnFields.writing(door),
         userMessage: (input: DoorInput) => input.message,
         concurrency: REPLY_CONCURRENCY
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,
-      // The app's session fields, written once at open, when it declares any.
+      // The app's session fields, when it declares any. Deferred on the reply line: it runs once the turn in flight,
+      // and any notice waiting ahead of it, has ended, so it never changes a running turn's.
       ...(Object.keys(installation.sessionFields).length === 0
         ? {}
-        : { [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields) }),
+        : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: AFTER_REPLY_CONCURRENCY } }),
       ...(routineActions ?? {})
     },
     // The task list as a session view, watched with `useView` (FIX-2623).

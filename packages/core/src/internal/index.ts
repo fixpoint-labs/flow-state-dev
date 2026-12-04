@@ -86,14 +86,15 @@ export { ATTACHMENT_SEAM } from "../types/attachment-seam";
 export type { AttachmentSeam } from "../types/attachment-seam";
 
 // FIX-2522.
-/** The user attachment seam: copies of a turn's files kept in the person's own scope. */
+/** The user attachment seam: copies of a turn's files, and new files a block made, kept in the user's own scope. */
 export {
   USER_ATTACHMENT_SEAM,
   UserAttachmentsUnavailableError,
   discardAttachmentsForUser,
   keepAttachmentsForUser,
+  keepBytesForUser,
 } from "../types/user-attachment-seam";
-export type { UserAttachmentSeam } from "../types/user-attachment-seam";
+export type { NewUserFile, UserAttachmentSeam } from "../types/user-attachment-seam";
 
 /** The dispatch seam: the runtime's dispatch operation, under a symbol slot. */
 export { DISPATCH_SEAM, NoDispatchSeamError, dispatchThroughSeam } from "../types/dispatch";

@@ -54,7 +54,7 @@ export const OBSERVED_PLAN_LIST = "observed-plan-list" as const;
  * update the harness rejects is recorded as `failed` with the statuses left
  * where the harness has them.
  */
-export type ObservedOutcome = "pending" | "applied" | "failed";
+export type ObservedOutcome = z.infer<typeof observedOutcomeSchema>;
 
 /** Runtime validator for {@link ObservedOutcome}. */
 export const observedOutcomeSchema = z.enum(["pending", "applied", "failed"]);
@@ -119,7 +119,9 @@ export const observedPlanCollection = defineResourceCollection({
  * - `incomplete` — a write failed partway. The rows are what landed, not the
  *   plan, and `reason` says why.
  */
-export type ObservedPlanListStatus = "writing" | "complete" | "incomplete";
+export type ObservedPlanListStatus = z.infer<typeof observedPlanListStatusSchema>;
+/** Runtime validator for {@link ObservedPlanListStatus}. */
+const observedPlanListStatusSchema = z.enum(["writing", "complete", "incomplete"]);
 
 /**
  * One marker per namespace, keyed by the namespace itself. Every field is
@@ -134,7 +136,7 @@ export type ObservedPlanListStatus = "writing" | "complete" | "incomplete";
  */
 export const observedPlanListStateSchema = z.object({
   /** Where the run's plan write stands. See {@link ObservedPlanListStatus}. */
-  status: z.enum(["writing", "complete", "incomplete"]).nullable().default(null),
+  status: observedPlanListStatusSchema.nullable().default(null),
   /** How many places the plan holds. A reader shows only places below it. */
   count: z.number().int().nonnegative().nullable().default(null),
   /** Why the plan is incomplete. */
@@ -365,9 +367,7 @@ export async function replacePlanList(
  * {@link planKeySegment} for why that escaping must not be lossy.
  */
 export function harnessRunNamespace(ctx: BlockContext): string {
-  const identity = (
-    ctx as { _blockIdentity?: { blockPath?: string; attempt?: number } }
-  )._blockIdentity;
+  const identity = ctx._blockIdentity;
   const path = identity?.blockPath;
   // A context without a block identity (a direct `execute`, a mock) has exactly
   // one invocation by construction, so a constant is the honest discriminator.
@@ -388,7 +388,7 @@ export function harnessRunNamespace(ctx: BlockContext): string {
   // this had two. Two attempts of one retried run would otherwise share a
   // namespace: paths overwritten, and gap ordinals (which restart at 1 per
   // recorder) clobbering the earlier attempt's outright.
-  const attempt = identity?.attempt ?? (ctx as { attempt?: number }).attempt ?? 0;
+  const attempt = identity?.attempt ?? ctx.attempt ?? 0;
   return `${planKeySegment(ctx.request.identity.id)}/${step}#${attempt}`;
 }
 

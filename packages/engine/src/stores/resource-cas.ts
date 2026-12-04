@@ -75,7 +75,7 @@
  */
 
 import type { CASOptions, JsonObject, StateContainer } from "@flow-state-dev/core/types";
-import { cloneValue, deepEqual } from "@flow-state-dev/core/helpers";
+import { cloneValue, deepEqual, sleep } from "@flow-state-dev/core/helpers";
 import {
   ConcurrentModificationError,
   ResourceAlreadyExistsError,
@@ -185,26 +185,8 @@ function abortableWait(ms: number, signal: AbortSignal | undefined): Promise<voi
     return Promise.resolve();
   }
 
-  return new Promise((resolve, reject) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(
-        signal?.reason instanceof Error
-          ? signal.reason
-          : new Error("Resource write aborted")
-      );
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    if (signal !== undefined) {
-      if (signal.aborted) {
-        onAbort();
-        return;
-      }
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
+  return sleep(ms, signal, {
+    onAbort: (reason) => (reason instanceof Error ? reason : new Error("Resource write aborted")),
   });
 }
 

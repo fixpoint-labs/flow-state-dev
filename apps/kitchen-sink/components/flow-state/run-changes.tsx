@@ -11,7 +11,8 @@
  * A patch is read when its file is opened, never before, and kept once read,
  * until the file's counts change (a run still working): an open file then
  * reads its patch again, keeping the old one on screen until the new lands.
- * Several files can be open at once. A binary, deleted or renamed file opens
+ * Several files can be open at once; a read that failed says why and offers
+ * Retry. A binary, deleted or renamed file opens
  * to one line saying so; a cut patch says how long the whole one is.
  *
  * Draws nothing for a run whose changes couldn't be read (`files: null`):
@@ -175,7 +176,12 @@ function FileRow({ file, loadPatch }: { file: RunChangesFile; loadPatch?: RunCha
         ) : state.status === "gone" ? (
           <p className="border-t px-3 py-2 text-muted-foreground text-xs">Diff no longer available.</p>
         ) : state.status === "failed" ? (
-          <p className="border-t px-3 py-2 text-destructive text-xs">The patch couldn't be read: {state.message}</p>
+          <p className="flex items-center gap-2 border-t px-3 py-2 text-destructive text-xs">
+            <span className="min-w-0 flex-1">The patch couldn't be read: {state.message}</span>
+            <button type="button" className="shrink-0 text-foreground underline-offset-2 hover:underline" onClick={() => read(false)}>
+              Retry
+            </button>
+          </p>
         ) : (
           <Patch patch={state.patch} />
         )

@@ -55,7 +55,7 @@ import {
 } from "@flow-state-dev/store-sqlite/host";
 
 /** The tenant both users share. */
-export const TENANT_ID = "tenant_shared";
+const TENANT_ID = "tenant_shared";
 /** The organization both users share. */
 export const ORG_ID = "org_shared";
 /** The header the stand-in resolver reads the verified user from. */

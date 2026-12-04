@@ -17,12 +17,17 @@ import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 
 const boards = new Map<string, TaskCollectionRef>();
 
-vi.mock("../src/conversation-board/ledger", async (original) => ({
-  ...(await original<typeof import("../src/conversation-board/ledger")>()),
-  // A page of other conversations holding a task under the same id, and not this session's.
-  sessionsHoldingTask: async () => Array.from({ length: 50 }, (_, n) => `other-${n}`),
-  conversationLedgerAt: async (_ctx: unknown, session?: string) => (session === undefined ? undefined : boards.get(session))
-}));
+vi.mock("../src/conversation-board/ledger", async (original) => {
+  const { boardSessionFromBirthState } = await import("../src/conversation-board/birth-state-board");
+  const boardAt = (session?: string) => (session === undefined ? undefined : boards.get(session));
+  return {
+    ...(await original<typeof import("../src/conversation-board/ledger")>()),
+    // A page of other conversations holding a task under the same id, and not this session's.
+    sessionsHoldingTask: async () => Array.from({ length: 50 }, (_, n) => `other-${n}`),
+    conversationLedgerAt: async (_ctx: unknown, session?: string) => boardAt(session),
+    ledgerFromBirthState: async (ctx: Parameters<typeof boardSessionFromBirthState>[0]) => boardAt(boardSessionFromBirthState(ctx))
+  };
+});
 
 const { answerExternalWait } = await import("../src/messages/queue");
 

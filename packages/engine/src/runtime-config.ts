@@ -275,7 +275,7 @@ export function assertMaxChildSessionListLimit(limit: number | undefined): void 
 }
 
 /** Stale-request sweeper cadence (ms) when the host configures none. */
-export const DEFAULT_STALE_SWEEP_INTERVAL_MS = 30_000;
+const DEFAULT_STALE_SWEEP_INTERVAL_MS = 30_000;
 /** Heartbeat-age threshold (ms) for the stale-request sweeper by default. */
 export const DEFAULT_STALE_SWEEP_THRESHOLD_MS = 60_000;
 

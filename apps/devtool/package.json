@@ -12,10 +12,7 @@
     "typecheck": "node ../../scripts/typecheck.mjs"
   },
   "dependencies": {
-    "@flow-state-dev/client": "workspace:*",
-    "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/devtool": "workspace:*",
-    "@flow-state-dev/react": "workspace:*",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

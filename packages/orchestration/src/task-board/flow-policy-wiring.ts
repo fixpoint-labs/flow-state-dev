@@ -186,7 +186,7 @@ function slotInRequest(requestKey: string | undefined): ClaimSlot | undefined {
 }
 
 /** Resolve a user-supplied `flowPolicy` value to a concrete `TaskFlowPolicy`. */
-export function resolveFlowPolicyValue(
+function resolveFlowPolicyValue(
   value: unknown,
   fallback: TaskFlowPolicy,
 ): TaskFlowPolicy {
@@ -204,7 +204,7 @@ export function resolveFlowPolicyValue(
   return fallback;
 }
 
-export function defaultBoardFlowPolicy(): TaskFlowPolicy {
+function defaultBoardFlowPolicy(): TaskFlowPolicy {
   return builtinFlowPolicy.declaredDepsOnly();
 }
 

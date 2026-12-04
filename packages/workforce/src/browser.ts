@@ -24,7 +24,8 @@ export {
   type HireWorkerInput,
   type RosterEntry,
   type WorkforceClient,
-  type WorkforceClientSource
+  type WorkforceClientSource,
+  type WorkforceSendOptions
 } from "./workers/client";
 export { rosterView } from "./workers/roster-view-ref";
 export { workerUsageView } from "./workers/worker-usage-ref";

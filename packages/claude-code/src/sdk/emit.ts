@@ -2,7 +2,7 @@
  * Emission layer: drives `ctx.response.emit` from {@link TranslatedEvent}s.
  *
  * Each translated event becomes one or more canonical FSD item lifecycle
- * emissions, hand-built exactly like `generator.ts` does (base fields derived
+ * emissions, built with core's shared harness item helpers (base fields derived
  * from `_blockIdentity`, fresh `itemIndex` per item). The pure interpretation
  * lives in `translate.ts`; this module owns the side effects and the small
  * amount of cross-event streaming state (the open message/reasoning item being
@@ -15,14 +15,17 @@
  * correlated by SDK tool-use id.
  */
 import {
+  appendHarnessText,
+  closeHarnessTextItem,
   closeHarnessToolItems,
   emitHarnessError,
-  HARNESS_ITEM_VISIBILITY,
   harnessItemBase,
   harnessItemFields,
   harnessItemProvenance,
+  openHarnessTextItem,
   openHarnessToolItem,
   settleHarnessToolItem,
+  type HarnessOpenText,
   type HarnessOpenTool,
 } from "@flow-state-dev/core/harness";
 import type { ItemProvenance } from "@flow-state-dev/core/items";
@@ -37,14 +40,10 @@ import type { TranslatedEvent } from "./types";
  * state — this is about emission, not interpretation.
  */
 export interface EmitState {
-  /** Item id + accumulated text of the in-progress streamed message, if any.
-   *  `itemIndex` is the index it was added with, which its close keeps.
-   *  `ownedBy` (when set) is the owner the open carried; the close keeps it. */
-  message: { id: string; itemIndex: number; contentIndex: number; text: string; ownedBy?: string } | null;
-  /** Item id + accumulated text of the in-progress streamed reasoning, if any.
-   *  `itemIndex` is the index it was added with, which its close keeps.
-   *  `ownedBy` (when set) is the owner the open carried; the close keeps it. */
-  reasoning: { id: string; itemIndex: number; contentIndex: number; text: string; ownedBy?: string } | null;
+  /** The in-progress streamed message and its text so far, if any; its close keeps the index and owner it opened with. */
+  message: HarnessOpenText | null;
+  /** The in-progress streamed reasoning and its text so far, if any; its close keeps the index and owner it opened with. */
+  reasoning: HarnessOpenText | null;
   /** Open tool_output items keyed by SDK tool-use callId. */
   readonly openTools: Map<string, HarnessOpenTool>;
   /**
@@ -158,33 +157,10 @@ async function emitMessageDelta(
 ): Promise<void> {
   if (state.message === null) {
     // A reasoning item streaming before the first text closes here.
-    await closeStreamingReasoning(ctx, state, provenance.blockName);
-    const ownedBy = resolveOwnedBy(ctx, state, parentCallId);
-    const base = harnessItemBase(ctx, provenance, "msg", ownedBy);
-    const item = {
-      ...base,
-      type: "message" as const,
-      role: "assistant" as const,
-      status: "in_progress" as const,
-      itemVisibility: HARNESS_ITEM_VISIBILITY,
-      content: [{ type: "output_text" as const, text: "" }],
-    };
-    await ctx.response.emit({ type: "item.added", item });
-    await ctx.response.emit({
-      type: "content.added",
-      itemId: base.id,
-      contentIndex: 0,
-      content: { type: "output_text", text: "" },
-    });
-    state.message = { id: base.id, itemIndex: base.itemIndex, contentIndex: 0, text: "", ownedBy };
+    await closeStreamingReasoning(ctx, state);
+    state.message = await openHarnessTextItem(ctx, provenance, "message", resolveOwnedBy(ctx, state, parentCallId));
   }
-  state.message.text += text;
-  await ctx.response.emit({
-    type: "content.delta",
-    itemId: state.message.id,
-    contentIndex: state.message.contentIndex,
-    delta: text,
-  });
+  await appendHarnessText(ctx, state.message, text);
 }
 
 /**
@@ -199,37 +175,16 @@ export async function closeStreamingItems(
   state: EmitState,
   blockName: string,
 ): Promise<void> {
-  await closeStreamingMessage(ctx, state, blockName);
-  await closeStreamingReasoning(ctx, state, blockName);
+  await closeStreamingMessage(ctx, state);
+  await closeStreamingReasoning(ctx, state);
 }
 
 /** Finalize the streamed message item (called at end of an assistant turn). */
-async function closeStreamingMessage(
-  ctx: BlockContext,
-  state: EmitState,
-  blockName: string,
-): Promise<void> {
-  if (state.message === null) return;
-  const { id, itemIndex, contentIndex, text, ownedBy } = state.message;
-  await ctx.response.emit({
-    type: "content.done",
-    itemId: id,
-    contentIndex,
-    content: { type: "output_text", text },
-  });
-  await ctx.response.emit({
-    type: "item.done",
-    item: {
-      id,
-      type: "message",
-      role: "assistant",
-      status: "completed",
-      ...harnessItemFields(ctx, harnessItemProvenance(ctx, blockName), ownedBy, itemIndex),
-      itemVisibility: HARNESS_ITEM_VISIBILITY,
-      content: [{ type: "output_text", text }],
-    },
-  });
-  state.finalMessage = text;
+async function closeStreamingMessage(ctx: BlockContext, state: EmitState): Promise<void> {
+  const open = state.message;
+  if (open === null) return;
+  await closeHarnessTextItem(ctx, open);
+  state.finalMessage = open.text;
   state.message = null;
 }
 
@@ -244,33 +199,8 @@ async function emitMessageComplete(
   provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
-  const ownedBy = resolveOwnedBy(ctx, state, parentCallId);
-  const base = harnessItemBase(ctx, provenance, "msg", ownedBy);
-  const inProgress = {
-    ...base,
-    type: "message" as const,
-    role: "assistant" as const,
-    status: "in_progress" as const,
-    itemVisibility: HARNESS_ITEM_VISIBILITY,
-    content: [{ type: "output_text" as const, text: "" }],
-  };
-  await ctx.response.emit({ type: "item.added", item: inProgress });
-  await ctx.response.emit({
-    type: "content.added",
-    itemId: base.id,
-    contentIndex: 0,
-    content: { type: "output_text", text: "" },
-  });
-  await ctx.response.emit({
-    type: "content.done",
-    itemId: base.id,
-    contentIndex: 0,
-    content: { type: "output_text", text },
-  });
-  await ctx.response.emit({
-    type: "item.done",
-    item: { ...inProgress, status: "completed", content: [{ type: "output_text", text }] },
-  });
+  const open = await openHarnessTextItem(ctx, provenance, "message", resolveOwnedBy(ctx, state, parentCallId));
+  await closeHarnessTextItem(ctx, { ...open, text });
   state.finalMessage = text;
 }
 
@@ -282,59 +212,14 @@ async function emitReasoningDelta(
   provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
-  if (state.reasoning === null) {
-    const ownedBy = resolveOwnedBy(ctx, state, parentCallId);
-    const base = harnessItemBase(ctx, provenance, "reasoning", ownedBy);
-    const item = {
-      ...base,
-      type: "reasoning" as const,
-      status: "in_progress" as const,
-      itemVisibility: HARNESS_ITEM_VISIBILITY,
-      summary: [{ type: "reasoning_text" as const, text: "" }],
-    };
-    await ctx.response.emit({ type: "item.added", item });
-    await ctx.response.emit({
-      type: "content.added",
-      itemId: base.id,
-      contentIndex: 0,
-      content: { type: "reasoning_text", text: "" },
-    });
-    state.reasoning = { id: base.id, itemIndex: base.itemIndex, contentIndex: 0, text: "", ownedBy };
-  }
-  state.reasoning.text += text;
-  await ctx.response.emit({
-    type: "content.delta",
-    itemId: state.reasoning.id,
-    contentIndex: state.reasoning.contentIndex,
-    delta: text,
-  });
+  state.reasoning ??= await openHarnessTextItem(ctx, provenance, "reasoning", resolveOwnedBy(ctx, state, parentCallId));
+  await appendHarnessText(ctx, state.reasoning, text);
 }
 
 /** Finalize the streamed reasoning item, if one is open. */
-async function closeStreamingReasoning(
-  ctx: BlockContext,
-  state: EmitState,
-  blockName: string,
-): Promise<void> {
+async function closeStreamingReasoning(ctx: BlockContext, state: EmitState): Promise<void> {
   if (state.reasoning === null) return;
-  const { id, itemIndex, contentIndex, text, ownedBy } = state.reasoning;
-  await ctx.response.emit({
-    type: "content.done",
-    itemId: id,
-    contentIndex,
-    content: { type: "reasoning_text", text },
-  });
-  await ctx.response.emit({
-    type: "item.done",
-    item: {
-      id,
-      type: "reasoning",
-      status: "completed",
-      ...harnessItemFields(ctx, harnessItemProvenance(ctx, blockName), ownedBy, itemIndex),
-      itemVisibility: HARNESS_ITEM_VISIBILITY,
-      summary: [{ type: "reasoning_text", text }],
-    },
-  });
+  await closeHarnessTextItem(ctx, state.reasoning);
   state.reasoning = null;
 }
 
@@ -346,32 +231,8 @@ async function emitReasoningComplete(
   provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
-  const ownedBy = resolveOwnedBy(ctx, state, parentCallId);
-  const base = harnessItemBase(ctx, provenance, "reasoning", ownedBy);
-  const inProgress = {
-    ...base,
-    type: "reasoning" as const,
-    status: "in_progress" as const,
-    itemVisibility: HARNESS_ITEM_VISIBILITY,
-    summary: [{ type: "reasoning_text" as const, text: "" }],
-  };
-  await ctx.response.emit({ type: "item.added", item: inProgress });
-  await ctx.response.emit({
-    type: "content.added",
-    itemId: base.id,
-    contentIndex: 0,
-    content: { type: "reasoning_text", text: "" },
-  });
-  await ctx.response.emit({
-    type: "content.done",
-    itemId: base.id,
-    contentIndex: 0,
-    content: { type: "reasoning_text", text },
-  });
-  await ctx.response.emit({
-    type: "item.done",
-    item: { ...inProgress, status: "completed", summary: [{ type: "reasoning_text", text }] },
-  });
+  const open = await openHarnessTextItem(ctx, provenance, "reasoning", resolveOwnedBy(ctx, state, parentCallId));
+  await closeHarnessTextItem(ctx, { ...open, text });
 }
 
 /** Open a `tool_output` item (in_progress) on a tool call, under the sub-agent it came from. */
@@ -383,8 +244,8 @@ async function emitToolCall(
   blockName: string,
 ): Promise<void> {
   // A message streaming before a tool call closes here so order is correct.
-  await closeStreamingMessage(ctx, state, provenance.blockName);
-  await closeStreamingReasoning(ctx, state, provenance.blockName);
+  await closeStreamingMessage(ctx, state);
+  await closeStreamingReasoning(ctx, state);
   if (!state.toolsObserved.includes(event.name)) state.toolsObserved.push(event.name);
   const ownedBy = resolveOwnedBy(ctx, state, event.parentCallId);
   await openHarnessToolItem(ctx, state.openTools, {
@@ -428,8 +289,8 @@ async function emitSubagentOpen(
   state: EmitState,
   provenance: ItemProvenance,
 ): Promise<void> {
-  await closeStreamingMessage(ctx, state, provenance.blockName);
-  await closeStreamingReasoning(ctx, state, provenance.blockName);
+  await closeStreamingMessage(ctx, state);
+  await closeStreamingReasoning(ctx, state);
   // Each sub-agent container needs a distinct `blockInstanceId` — the handler's
   // own id is shared across every sub-agent in the run, so two containers would
   // be indistinguishable and the framework's ownership filter (which keys off
@@ -490,8 +351,8 @@ export async function finalizeOpenItems(
   state: EmitState,
   blockName: string,
 ): Promise<void> {
-  await closeStreamingMessage(ctx, state, blockName);
-  await closeStreamingReasoning(ctx, state, blockName);
+  await closeStreamingMessage(ctx, state);
+  await closeStreamingReasoning(ctx, state);
 
   await closeHarnessToolItems(ctx, state.openTools, blockName);
 

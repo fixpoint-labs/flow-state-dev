@@ -9,8 +9,6 @@ import { open, rename, writeFile } from "node:fs/promises";
 export type AtomicWriteFileOptions = {
   /** Whether to fsync before rename. Default: false. */
   fsync?: boolean;
-  /** Suffix for the temp file. Default: '.tmp' */
-  tmpSuffix?: string;
 };
 
 export async function atomicWriteFile(
@@ -18,8 +16,7 @@ export async function atomicWriteFile(
   content: string | Buffer,
   options?: AtomicWriteFileOptions
 ): Promise<void> {
-  const suffix = options?.tmpSuffix ?? ".tmp";
-  const tempPath = `${targetPath}${suffix}-${process.pid}-${Date.now()}-${Math.random()
+  const tempPath = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random()
     .toString(16)
     .slice(2)}`;
 

@@ -71,7 +71,7 @@ export interface RunHarnessOptions {
 }
 
 /** A harness ran but printed no marker line, or exited non-zero. */
-export class HarnessError extends Error {}
+class HarnessError extends Error {}
 
 /**
  * Execute a harness inside `app` and return the parsed observations from its

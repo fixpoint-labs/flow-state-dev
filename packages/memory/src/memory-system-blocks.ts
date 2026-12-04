@@ -1,7 +1,7 @@
 import { generator, handler, sequencer } from '@flow-state-dev/core'
 import { assertEvaluatorBlock } from '@flow-state-dev/core/internal'
 import { z } from 'zod'
-import { workingMemoryResource } from './working-memory'
+import { memoryCategorySchema, memoryDurabilitySchema, workingMemoryResource } from './working-memory'
 import type { WorkingMemoryHelperConfig } from './working-memory-helpers'
 import {
   add,
@@ -106,8 +106,8 @@ export const unifiedObservationsSchema = z.object({
     subject: z.string().default('user'),
     content: z.string(),
     importance: z.number().min(0).max(1),
-    durability: z.enum(['transient', 'session', 'persistent', 'permanent']),
-    category: z.enum(['identity', 'event', 'preference', 'task', 'relationship', 'profession', 'belief', 'attribute', 'pattern']),
+    durability: memoryDurabilitySchema,
+    category: memoryCategorySchema,
   })),
 })
 
@@ -155,7 +155,7 @@ const consolidationEdgeObjectSchema = z.object({
  * disabled — facts only, identical to the pre-relations shape so a relations-off
  * consolidation pays no extra prompt/schema tokens.
  */
-export const consolidationFactsOnlySchema = z.object({
+const consolidationFactsOnlySchema = z.object({
   facts: z.array(consolidationFactObjectSchema),
 })
 
@@ -171,9 +171,6 @@ export const consolidationOutputSchema = z.object({
 })
 
 export type ConsolidationOutput = z.infer<typeof consolidationOutputSchema>
-
-/** A single edge proposal from the consolidation generator. */
-export type ConsolidationEdge = ConsolidationOutput['edges'][number]
 
 // FIX-745; BP-016.
 /**

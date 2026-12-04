@@ -174,7 +174,7 @@ export function assertNoFlowDirWithConfig(flowDir: string[] | undefined): void {
 }
 
 /** Runtime log levels, in ascending severity. */
-export const LOG_LEVELS: readonly RuntimeLoggerLevel[] = ["debug", "info", "warn", "error"] as const;
+const LOG_LEVELS: readonly RuntimeLoggerLevel[] = ["debug", "info", "warn", "error"] as const;
 
 /**
  * Truncates context values for stderr logging. Strings over the byte budget are

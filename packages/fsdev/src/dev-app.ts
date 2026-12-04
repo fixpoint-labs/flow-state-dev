@@ -85,7 +85,7 @@ function moduleFile(app: string, cwd: string): string | undefined {
  *   package has no `getAssetPath()` or it throws, or the directory holds no
  *   `index.html`.
  */
-export async function resolveAppPages(app: string, cwd: string): Promise<string> {
+async function resolveAppPages(app: string, cwd: string): Promise<string> {
   const asPath = resolve(cwd, app);
   if (looksLikeDirectory(app, cwd)) {
     if (!existsSync(asPath) || !statSync(asPath).isDirectory()) {

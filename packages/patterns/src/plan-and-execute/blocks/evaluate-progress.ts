@@ -31,9 +31,9 @@ import {
 } from "../schemas";
 import { TASK_BOARD_META_DATA_TYPE } from "@flow-state-dev/orchestration/internal";
 
-export const evaluatorOutputSchema = z
+const evaluatorOutputSchema = z
   .object({
-    decision: z.enum(["continue", "replan", "complete"]),
+    decision: iterationOutputSchema.shape.decision,
     reasoning: z.string(),
     tasks: z.array(z.unknown()).optional(),
   })
@@ -53,7 +53,7 @@ const llmEvaluatorTaskSchema = z.object({
 });
 
 export const llmEvaluatorOutputSchema = z.object({
-  decision: z.enum(["continue", "replan", "complete"]),
+  decision: iterationOutputSchema.shape.decision,
   reasoning: z.string(),
   tasks: z.array(llmEvaluatorTaskSchema).optional(),
 });

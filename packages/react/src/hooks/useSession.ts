@@ -33,6 +33,8 @@ import type {
   SuspensionItem
 } from "@flow-state-dev/core/items";
 import { backoffDelay, followSession, mayReplaceItem, readSessionHistory, liveRead, storageRootsOf } from "@flow-state-dev/client/internal";
+import { isRequestStoppedItem, REQUEST_STOPPED_CODE } from "@flow-state-dev/contracts/items/request-stopped";
+import { ENDED_REQUEST_STATUSES } from "@flow-state-dev/contracts/types/request-status";
 import { mayHold } from "@flow-state-dev/contracts/types/view-hearing";
 import type { RequestStatus, ResumeAction } from "@flow-state-dev/core/types";
 // Canonical helper from the zero-dependency contracts layer (value-import).
@@ -94,17 +96,9 @@ export type SessionRefreshOptions = {
   items?: boolean;
 };
 
-const TERMINAL_REQUEST_STATUSES: ReadonlySet<string> = new Set([
-  "completed",
-  "failed",
-  "incomplete",
-  "interrupted",
-  "aborted"
-]);
-
 /** Whether a request with this status has ended (a suspended one has not). */
 function hasEnded(status: RequestStatus): boolean {
-  return TERMINAL_REQUEST_STATUSES.has(status);
+  return ENDED_REQUEST_STATUSES.has(status);
 }
 
 /**
@@ -157,14 +151,9 @@ async function serverRefusedStop(
   return true;
 }
 
-/** The code of the status item that records a request was stopped. */
-const STOP_CODE = "system.request_aborted";
-
 /** Whether `item` is a record that `requestId` was stopped: the server's or the view's own. */
 function isStopRecordOf(item: OutputItem, requestId: string): boolean {
-  if (item.requestId !== requestId || item.type !== "status") return false;
-  const detail = (item as { detail?: unknown }).detail;
-  return typeof detail === "object" && detail !== null && (detail as { code?: unknown }).code === STOP_CODE;
+  return item.requestId === requestId && isRequestStoppedItem(item);
 }
 
 /**
@@ -1593,14 +1582,7 @@ export function useSession(
           // record says where it goes next (resumed elsewhere, say), so the
           // stream's status does not stand over it.
           setStreamStatus(event.status === "suspended" ? (current) => (current?.id === requestId ? null : current) : { id: requestId, status: event.status });
-          if (
-            event.status === "completed" ||
-            event.status === "failed" ||
-            event.status === "incomplete" ||
-            event.status === "interrupted" ||
-            event.status === "aborted" ||
-            event.status === "suspended"
-          ) {
+          if (hasEnded(event.status) || event.status === "suspended") {
             flushContentDeltas();
             setIsStreaming(false);
             setIsFinishing(false);
@@ -2125,7 +2107,7 @@ export function useSession(
         provenance: { blockName: "runtime", blockInstanceId: "runtime", phase: "main" },
         ts: Date.now(),
         message: "Request was stopped.",
-        detail: { code: STOP_CODE }
+        detail: { code: REQUEST_STOPPED_CODE }
       } as OutputItem;
 
       storeRef.current.upsert(abortItem);

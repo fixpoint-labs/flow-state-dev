@@ -18,7 +18,7 @@
 import { z } from "zod";
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { activeSkillStateSchema } from "./active-skill-state";
+import { activeSkillStateSchema, inlineActivationOutputSchema } from "./active-skill-state";
 import {
   appendActivation,
   type ActivationLocation,
@@ -45,12 +45,6 @@ const inputSchema = z.object({
     .describe(
       "Optional argument string passed to the skill. Substituted for $ARGUMENTS in the skill body.",
     ),
-});
-
-const outputSchema = z.object({
-  skill: z.string(),
-  mode: z.literal("inline"),
-  message: z.string(),
 });
 
 export interface LoadSkillToolOptions {
@@ -109,7 +103,7 @@ export function createLoadSkillTool(opts: LoadSkillToolOptions) {
       "Load a named skill's instructions into your context for the rest of this turn. " +
       whereTheNamesAre(opts.catalogInContext !== false),
     inputSchema,
-    outputSchema,
+    outputSchema: inlineActivationOutputSchema,
     parentStateSchema: activeSkillStateSchema,
     execute: async (input, ctx) => {
       validateSkillName(input.name);

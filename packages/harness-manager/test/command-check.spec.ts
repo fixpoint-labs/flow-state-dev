@@ -16,7 +16,7 @@ import { z } from "zod";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
-import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
+import { createFlowState, filesystemStores, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -98,7 +98,7 @@ function stubHarness(script: Step[], seen: SeenStep[], afterStep?: (cwd: string)
     }) as unknown as HarnessBlock;
 }
 
-function host(options: { script: Step[]; reviewChanges?: boolean; durable?: boolean; userDeadlineMs?: number; checks?: string[]; timeoutMs?: number; slowBase?: { delayMs: number; doneTimeoutMs: number }; afterStep?: (cwd: string) => void; onDone?: (run: CompletionRunContext) => void }) {
+function host(options: { script: Step[]; screenshots?: boolean; reviewChanges?: boolean; durable?: boolean; userDeadlineMs?: number; checks?: string[]; timeoutMs?: number; slowBase?: { delayMs: number; doneTimeoutMs: number }; afterStep?: (cwd: string) => void; onDone?: (run: CompletionRunContext) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-review-"));
   dirs.push(dir);
   const sourceRepo = join(dir, "repo");
@@ -122,6 +122,12 @@ function host(options: { script: Step[]; reviewChanges?: boolean; durable?: bool
     `import { existsSync } from "node:fs";\n` +
       `if (!existsSync(process.cwd() + ".lock")) { console.error("the checkout is not held"); process.exit(4); }\n`,
   );
+  // The project's screenshot command: one screen, drawn from state.txt.
+  writeFileSync(
+    join(sourceRepo, "shoot.mjs"),
+    `import { existsSync, readFileSync, writeFileSync } from "node:fs";\n` +
+      `writeFileSync(process.env.FSD_SCREENSHOTS_DIR + "/state.png", "PNG:" + (existsSync("state.txt") ? readFileSync("state.txt", "utf8").trim() : "none"));\n`,
+  );
   execFileSync("git", ["add", "."], { cwd: sourceRepo });
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "checks"], { cwd: sourceRepo });
   const basePhase: ModeSpec = {
@@ -143,7 +149,11 @@ function host(options: { script: Step[]; reviewChanges?: boolean; durable?: bool
     boardCollectionId: BOARD_ID,
     boardCollection: ledger,
     tenant: undefined,
-    mode: commandCheck(basePhase, { commands: options.checks ?? ["node check.mjs"], timeoutMs: options.timeoutMs ?? 20_000 }),
+    mode: commandCheck(basePhase, {
+      commands: options.checks ?? ["node check.mjs"],
+      timeoutMs: options.timeoutMs ?? 20_000,
+      ...(options.screenshots === true ? { screenshots: { commands: [{ command: "node shoot.mjs", paths: ["state.txt"] }], timeoutMs: 20_000 } } : {}),
+    }),
     workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
@@ -195,7 +205,7 @@ function host(options: { script: Step[]; reviewChanges?: boolean; durable?: bool
   } as never)({ id: FLOW } as never);
   const state = createFlowState({
     flows: [flow],
-    stores: { test: { primary: inMemoryStores() } },
+    stores: { test: { primary: inMemoryStores(), ...(options.screenshots === true ? { blobs: filesystemStores({ rootDir: join(dir, "store") }) } : {}) } },
     defaultProfile: "test",
     dispatchDrainTimeoutMs: 60_000,
     durable: options.durable ?? true,
@@ -270,7 +280,12 @@ function host(options: { script: Step[]; reviewChanges?: boolean; durable?: bool
   /** The engine's record of a review hold's stop, with the `data` a screen reads. */
   const suspension = async (hold: SuspensionHold) =>
     (await (await runtime()).stores.suspensions.get(hold.source.requestId, hold.source.suspensionId)) as { data?: any } | null;
-  return { act, row, replaceRow, until, review, waiting, answer, start, retry, seen, runRow, suspension, checkouts: join(dir, "checkouts"), dispose: () => state.dispose() };
+  /** A kept file's bytes, as text, read from the store's blobs. */
+  const blob = async (ref: string) => {
+    const read = await (await runtime()).stores.blobs.read(ref.replace(/^fsd-blob:/, ""));
+    return read === undefined ? undefined : Buffer.from(read.bytes).toString();
+  };
+  return { act, row, replaceRow, blob, until, review, waiting, answer, start, retry, seen, runRow, suspension, checkouts: join(dir, "checkouts"), dispose: () => state.dispose() };
 }
 
 /** Every file under `root` whose name ends with `suffix`. */
@@ -308,6 +323,22 @@ describe("a run is done only when its checks pass", () => {
       ]);
       const record = await h.runRow();
       expect(record.checks).toEqual([expect.objectContaining({ exitCode: 0 })]);
+    } finally {
+      await h.dispose();
+    }
+  }, 90_000);
+
+  it("puts the screenshots a done run's capture took on its review, kept in the user's files", async () => {
+    const h = host({ script: ["breaks", "fixes"], reviewChanges: true, screenshots: true });
+    try {
+      await h.start();
+      await h.retry();
+      const held = await h.until(h.waiting, "the second try's review");
+      const shots = reviewDetail((await h.suspension(h.review(held)!))?.data)?.screenshots;
+      expect(shots?.problem).toBeNull();
+      expect(shots?.screens.map((screen) => [screen.name, screen.change])).toEqual([["state", "changed"]]);
+      expect(await h.blob(shots!.screens[0]!.before!)).toBe("PNG:none");
+      expect(await h.blob(shots!.screens[0]!.after!)).toBe("PNG:ok");
     } finally {
       await h.dispose();
     }

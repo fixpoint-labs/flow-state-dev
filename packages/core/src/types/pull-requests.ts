@@ -55,7 +55,9 @@ export const PULL_REQUEST_EVENT = "pull-request" as const;
  * A `tool` sighting upgrades a `branch` row, so a branch check that wins the
  * race does not hide the turn that opened it.
  */
-export type PullRequestSource = "tool" | "branch";
+export type PullRequestSource = z.infer<typeof pullRequestSourceSchema>;
+/** Runtime validator for {@link PullRequestSource}. */
+const pullRequestSourceSchema = z.enum(["tool", "branch"]);
 
 // BP-023.
 /**
@@ -87,7 +89,7 @@ export const observedPullRequestStateSchema = z.object({
   /** The request that opened it. A read key. */
   requestId: z.string().nullable().default(null),
   /** How it was found. See {@link PullRequestSource}. */
-  source: z.enum(["tool", "branch"]).nullable().default(null),
+  source: pullRequestSourceSchema.nullable().default(null),
   /** Epoch millis it was first recorded. */
   firstSeenAt: z.number().nullable().default(null),
 });

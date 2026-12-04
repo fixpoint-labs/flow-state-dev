@@ -47,10 +47,10 @@ import {
   PrincipalResolutionError,
   resolveUserStorageKey,
   runAction,
-  SCHEDULED_TRANSPORT_SOURCE,
   type FlowState
 } from "@flow-state-dev/engine";
 import { ensureSessionRecord, type PrincipalResolver } from "@flow-state-dev/engine/host";
+import { createSchedulerPrincipalResolver, ensureCronSecret } from "@flow-state-dev/engine/internal";
 import { defineCapability, readResourceContentTool, resourceSearchTools } from "@flow-state-dev/core";
 import {
   type FlowInstance,
@@ -134,7 +134,6 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { CODER_FLOW, codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { defineFlow } from "@flow-state-dev/core";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
-import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
@@ -253,19 +252,13 @@ const labBearers = [...Object.values(LAB_USERS), ...LAB_CROWD].map((user) =>
 /**
  * One secret per user. Each resolver refuses a bearer that is not its own,
  * so the first that recognises the token answers; a token none recognises,
- * and a request with none, is refused.
+ * and a request with none, is refused. `serve()`'s tick, dispatching a due
+ * clock routine or poll, is the `scheduler`'s: its bearer is `CRON_SECRET`,
+ * and no user's is.
  */
-const resolveLabPrincipal: PrincipalResolver = async (context) => {
-  // `serve()`'s tick, dispatching a due clock routine or poll: its bearer is `CRON_SECRET`, and no user's is.
-  if (context.source === SCHEDULED_TRANSPORT_SOURCE) {
-    const secret = process.env.CRON_SECRET;
-    const scheduler =
-      secret === undefined || secret === ""
-        ? null
-        : await createBearerSecretPrincipalResolver({ secret, principal: { userId: "scheduler", orgId: LAB_ORG_ID } })(context);
-    if (scheduler === null) throw new PrincipalResolutionError("A scheduled dispatch needs the scheduler's secret.", { status: 401 });
-    return scheduler;
-  }
+const labPrincipalResolver = (scheduler: PrincipalResolver): PrincipalResolver => async (context) => {
+  const scheduled = await scheduler(context);
+  if (scheduled !== null) return scheduled;
   for (const verify of labBearers) {
     try {
       const principal = await verify(context);
@@ -1180,7 +1173,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const clockDb = options.scheduleIndexes?.clock ?? ":memory:";
   const pollDb = options.scheduleIndexes?.poll ?? ":memory:";
   // `serve()`'s tick sends `CRON_SECRET` as its bearer: a Lab started without one makes one for this process.
-  if (process.env.CRON_SECRET === undefined || process.env.CRON_SECRET === "") process.env.CRON_SECRET = randomBytes(32).toString("hex");
+  ensureCronSecret();
+  const scheduler = createSchedulerPrincipalResolver({ orgId: LAB_ORG_ID });
 
   // The flow the inventory's worker entries are written from. The write takes
   // caller-supplied rows, so it is internal only.
@@ -1254,7 +1248,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     stores: { default: { primary: writeLatency === undefined ? options.stores : withWriteLatency(options.stores, writeLatency) } },
     // A configured resolver, so the development-organization fallback does
     // not answer an unauthenticated HTTP read (FIX-1515 / BR-17).
-    resolvePrincipal: resolveLabPrincipal,
+    resolvePrincipal: labPrincipalResolver(scheduler),
     // A given resolver (a check's scripted one) replaces this whole.
     models: { default: LAB_DEFAULT_MODEL },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
@@ -1642,7 +1636,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       // happily — and, because a file-declared document's body is static
       // content rather than stored state, it even reads the document. The
       // refusal this rule names therefore has to be asked for where it lives.
-      // The host is wired with `resolveLabPrincipal`, so an org-less request
+      // The host is wired with `labPrincipalResolver`, so an org-less request
       // has nothing to fall back to: no bearer, no verified org, 401. Its
       // positive half goes through the SAME door carrying the lab's bearer, so
       // a door that refused everything cannot pass as one that refused only

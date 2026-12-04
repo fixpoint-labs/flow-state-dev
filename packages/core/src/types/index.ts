@@ -300,6 +300,8 @@ export type {
 export {
   defineResourceCollection,
   isDefinedResourceCollection,
+} from "./resource-collection";
+export {
   resolveCollectionKey,
   normalizeResourcePath,
   matchesPattern,
@@ -309,7 +311,7 @@ export {
   extractPatternParams,
   encodeUserSegment,
   ownerSegment,
-} from "./resource-collection";
+} from "./collection-patterns";
 
 export type {
   DeclaredResourceIndex,

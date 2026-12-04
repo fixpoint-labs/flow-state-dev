@@ -64,6 +64,11 @@ export type ScheduleTickReport = {
   readonly dispatched: ReadonlyArray<ScheduleDispatch & { readonly status: number }>;
 };
 
+/** The most entries claimed per index per tick. */
+const MAX_PER_TICK = 100;
+/** The most dispatches in flight at once. */
+const CONCURRENCY = 10;
+
 /** What {@link runScheduleTick} is run with. */
 export interface RunScheduleTickOptions {
   /** The registered flows. */
@@ -76,10 +81,6 @@ export interface RunScheduleTickOptions {
   readonly now?: number;
   /** How far back a first tick looks. Default {@link SCHEDULE_TICK_INTERVAL_MS}. */
   readonly intervalMs?: number;
-  /** The most entries claimed per index per tick. Default `100`. */
-  readonly maxPerTick?: number;
-  /** The most dispatches in flight at once. Default `10`. */
-  readonly concurrency?: number;
   /** Stop dispatching: checked before the claims and before each dispatch. A dispatch already sent finishes. */
   readonly signal?: AbortSignal;
   readonly logger?: RuntimeLogger;
@@ -118,7 +119,7 @@ export async function runScheduleTick(options: RunScheduleTickOptions): Promise<
   const claimWaitMs = (options.intervalMs ?? SCHEDULE_TICK_INTERVAL_MS) / 2;
   const claims = await Promise.allSettled(
     indexes.map(({ flowKind, index }) =>
-      withinMs(index.claimDue(now, options.maxPerTick ?? 100), claimWaitMs, flowKind, "claim", (entries) => {
+      withinMs(index.claimDue(now, MAX_PER_TICK), claimWaitMs, flowKind, "claim", (entries) => {
         // Answered after the tick moved on: the store advanced these, and none of them fires.
         if (entries.length === 0) return;
         logRuntimeEvent(logger, "error", `[flow-state] schedules claimed too late and not fired: ${flowKind}`, {
@@ -159,7 +160,7 @@ export async function runScheduleTick(options: RunScheduleTickOptions): Promise<
   });
 
   const dispatched: Array<ScheduleDispatch & { status: number }> = [];
-  await runWithConcurrency(fires, Math.max(1, options.concurrency ?? 10), async (fire) => {
+  await runWithConcurrency(fires, CONCURRENCY, async (fire) => {
     if (options.signal?.aborted === true) return;
     let status = 0;
     try {

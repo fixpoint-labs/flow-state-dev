@@ -751,12 +751,6 @@ export function placeFor(location: RunLocation): string[] {
   return isNested(location) ? [...locationSegments(location), issuePhaseSegment(location)] : [runName(location)];
 }
 
-/** The lock file guarding one checkout. Beside it, not inside — see `acquireCheckout`. */
-/** The run's lease is the worktree's in-use lock, so the host's `remove` refuses while the run works. */
-function lockPathFor(checkoutPath: string): string {
-  return worktreeLockPath(checkoutPath);
-}
-
 /**
  * The directory a run writes its question into, which no repository may
  * commit (see `./ask`). Handed to the workspace host on every provision, so a
@@ -898,8 +892,9 @@ export async function acquireCheckout(
   signal?: AbortSignal,
   onHeld?: (holder: LockHolder) => void,
 ): Promise<CheckoutLease> {
+  // The run's lease is the worktree's in-use lock, so the host's `remove` refuses while the run works.
   const lease = await acquireLock(
-    lockPathFor(checkoutPath),
+    worktreeLockPath(checkoutPath),
     { waitMs: bounds.waitMs, pollMs: bounds.pollMs, staleAfterMs: bounds.staleAfterMs },
     {
       owner,

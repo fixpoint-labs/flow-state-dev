@@ -4,6 +4,12 @@ import { z } from 'zod'
 /** Decay strategies for working memory salience computation. */
 export type DecayStrategy = 'power-law' | 'exponential' | 'none'
 
+/** The semantic categories a memory falls in. */
+export const memoryCategorySchema = z.enum(['identity', 'event', 'preference', 'task', 'relationship', 'profession', 'belief', 'attribute', 'pattern'])
+
+/** How long a memory persists. */
+export const memoryDurabilitySchema = z.enum(['transient', 'session', 'persistent', 'permanent'])
+
 /** Schema for a single working memory entry. */
 export const workingMemoryEntrySchema = z.object({
   /** Unique identifier for this entry. */
@@ -21,9 +27,9 @@ export const workingMemoryEntrySchema = z.object({
   /** Base importance score set at extraction time. Range [0, 1]. */
   importance: z.number().min(0).max(1),
   /** How long this memory should persist. Default: 'session'. */
-  durability: z.enum(['transient', 'session', 'persistent', 'permanent']).default('session'),
+  durability: memoryDurabilitySchema.default('session'),
   /** Semantic category of this memory. Default: 'identity'. */
-  category: z.enum(['identity', 'event', 'preference', 'task', 'relationship', 'profession', 'belief', 'attribute', 'pattern']).default('identity'),
+  category: memoryCategorySchema.default('identity'),
   /** Optional metadata attached to this entry. */
   metadata: z.record(z.any()).optional(),
 })

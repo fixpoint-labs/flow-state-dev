@@ -171,8 +171,10 @@ export { formatRunDuration } from "../helpers/run-duration";
 export { harnessAbortRace, harnessStopCause } from "../helpers/harness-abort";
 /** The capability a harness package exports beside its agent block. */
 export { harnessAgentCapability } from "../helpers/harness-capability";
-/** The item scaffolding every harness emitter shares: provenance, base fields, tool items and the error item. */
+/** The item scaffolding every harness emitter shares: provenance, base fields, text items, tool items and the error item. */
 export {
+  appendHarnessText,
+  closeHarnessTextItem,
   closeHarnessToolItems,
   emitHarnessError,
   HARNESS_ITEM_VISIBILITY,
@@ -180,7 +182,8 @@ export {
   harnessItemFields,
   harnessItemProvenance,
   mintHarnessItemId,
+  openHarnessTextItem,
   openHarnessToolItem,
   settleHarnessToolItem,
 } from "../helpers/harness-items";
-export type { HarnessOpenTool } from "../helpers/harness-items";
+export type { HarnessOpenText, HarnessOpenTool } from "../helpers/harness-items";

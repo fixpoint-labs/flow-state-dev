@@ -2048,7 +2048,7 @@ async function runOwnedGenerateLoop(params: {
       // Per-step identity stamping: tools executed after this step attribute
       // their `tool_output` to the model that actually issued the calls.
       identity = step.resolvedIdentity;
-      (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = identity;
+      ctx._currentModelIdentity = identity;
     }
     usage = addGeneratorUsage(usage, step.usage);
     reportStepSpend(ctx, prep.stepModel, step.usage, step.providerMetadata, step.resolvedIdentity);
@@ -2148,7 +2148,7 @@ function createStreamEmissionState(
   // chunk seed lets a tool called on the very first AI SDK turn still stamp
   // an identity on its `tool_output` item.
   const resolvedIdentity: ModelIdentity | undefined = { actual: model.modelId };
-  (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = resolvedIdentity;
+  ctx._currentModelIdentity = resolvedIdentity;
   return {
     emit: itemVisibility !== undefined,
     itemId: `item_msg_${Date.now()}_${Math.random().toString(16).slice(2)}`,
@@ -2194,7 +2194,7 @@ async function handleGeneratorStreamChunk(
   const { emit, itemVisibility, agentName, provenance, ownedBy, taskId } = s;
   if (chunk.resolvedIdentity !== undefined) {
     s.resolvedIdentity = chunk.resolvedIdentity;
-    (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = s.resolvedIdentity;
+    ctx._currentModelIdentity = s.resolvedIdentity;
   }
   if (chunk.type === "reasoning_delta" && chunk.reasoningDelta !== undefined) {
     if (emit) {
@@ -2234,31 +2234,7 @@ async function handleGeneratorStreamChunk(
     }
   } else if (chunk.type === "text_delta" && chunk.textDelta !== undefined) {
     if (!s.messageEmitted) {
-      if (emit && s.reasoningStarted) {
-        await ctx.response.emit({
-          type: "content.done",
-          itemId: s.reasoningItemId,
-          contentIndex: s.reasoningContentIndex,
-          content: { type: "reasoning_text", text: s.reasoningAccumulated }
-        });
-        const completedReasoning = {
-          id: s.reasoningItemId,
-          type: "reasoning" as const,
-          status: "completed" as const,
-          transient: false,
-          requestId: ctx.request.identity.id,
-          itemIndex: getEmitterItemCount(ctx.response),
-          provenance,
-          ts: Date.now(),
-          ownedBy,
-          taskId,
-          itemVisibility,
-          agentName,
-          model: s.resolvedIdentity,
-          summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-        };
-        await ctx.response.emit({ type: "item.done", item: completedReasoning });
-      }
+      if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
 
       if (emit) {
         s.messageItem = {
@@ -2359,6 +2335,36 @@ async function handleGeneratorStreamChunk(
   }
 }
 
+/** Close the streamed reasoning item: `content.done` with its text, then `item.done` as completed. */
+async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
+  const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
+  await ctx.response.emit({
+    type: "content.done",
+    itemId: s.reasoningItemId,
+    contentIndex: s.reasoningContentIndex,
+    content: { type: "reasoning_text", text: s.reasoningAccumulated }
+  });
+  await ctx.response.emit({
+    type: "item.done",
+    item: {
+      id: s.reasoningItemId,
+      type: "reasoning" as const,
+      status: "completed" as const,
+      transient: false,
+      requestId: ctx.request.identity.id,
+      itemIndex: getEmitterItemCount(ctx.response),
+      provenance,
+      ts: Date.now(),
+      ownedBy,
+      taskId,
+      itemVisibility,
+      agentName,
+      model: s.resolvedIdentity,
+      summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
+    }
+  });
+}
+
 // FIX-480.
 /**
  * Post-stream finalization shared by both streaming paths: closes out
@@ -2378,31 +2384,7 @@ async function finalizeStreamedMessage(
   // If no text deltas arrived, still finalize reasoning and emit a message
   // envelope so downstream consumers see a completed assistant turn.
   if (!s.messageEmitted) {
-    if (emit && s.reasoningStarted) {
-      await ctx.response.emit({
-        type: "content.done",
-        itemId: s.reasoningItemId,
-        contentIndex: s.reasoningContentIndex,
-        content: { type: "reasoning_text", text: s.reasoningAccumulated }
-      });
-      const completedReasoning = {
-        id: s.reasoningItemId,
-        type: "reasoning" as const,
-        status: "completed" as const,
-        transient: false,
-        requestId: ctx.request.identity.id,
-        itemIndex: getEmitterItemCount(ctx.response),
-        provenance,
-        ts: Date.now(),
-        ownedBy,
-        taskId,
-        itemVisibility,
-        agentName,
-        model: s.resolvedIdentity,
-        summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-      };
-      await ctx.response.emit({ type: "item.done", item: completedReasoning });
-    }
+    if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
     if (emit) {
       s.messageItem = {
         id: s.itemId,
@@ -3319,7 +3301,7 @@ export function generator<
       // called inside the AI SDK's multi-step loop (before the generate call
       // returns and `resolvedIdentity` is known) still stamp an identity on
       // their `tool_output` items. Refined to the resolved identity below.
-      (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = {
+      ctx._currentModelIdentity = {
         actual: model.modelId,
       };
       // Non-streaming. Step-capable models run the framework-owned per-step
@@ -3382,7 +3364,7 @@ export function generator<
       const candidate = resolveGenerationCandidate(generation);
       const nonStreamingIdentity = generation.resolvedIdentity;
       if (nonStreamingIdentity !== undefined) {
-        (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = nonStreamingIdentity;
+        ctx._currentModelIdentity = nonStreamingIdentity;
       }
       ctx._runtimeHooks?.onGeneratorModelResult?.({
         model: model.modelId,

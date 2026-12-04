@@ -41,6 +41,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
+import { sleep } from "@flow-state-dev/core/helpers";
 import { GIT_TIMEOUT_MS } from "./exec";
 
 /** How a lock is waited on and judged. */
@@ -122,26 +123,6 @@ export interface LockLease {
   /** Stops the refresh, when there is one. */
   timer?: ReturnType<typeof setInterval>;
 }
-
-/**
- * Wait `ms`, or until `signal` aborts, whichever is first. Resolves either
- * way; the caller checks the signal. An already-aborted signal returns at
- * once, since `abort` never replays for a listener armed after it fired.
- */
-export const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
-  new Promise<void>((resolve) => {
-    if (signal?.aborted === true) {
-      resolve();
-      return;
-    }
-    const done = (): void => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done);
-  });
 
 /** Wait for, and take, the lock at `path`. */
 export async function acquireLock(
