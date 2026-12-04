@@ -84,8 +84,8 @@ describe("the sidebar", () => {
     renderApp();
     await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
     expect(teammate("Lead").querySelector("[data-role]")).toBeTruthy();
-    expect(teammate("researcher").querySelector("[data-role]")).toBeNull();
-    expect(teammate("writer").querySelector("[data-role]")).toBeNull();
+    expect(teammate("Researcher").querySelector("[data-role]")).toBeNull();
+    expect(teammate("Writer").querySelector("[data-role]")).toBeNull();
   });
 
   it("collapses to a rail that still lists and opens every teammate, and a wide window remembers it", async () => {
@@ -168,16 +168,16 @@ describe("the sidebar", () => {
     renderApp();
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     toggle();
-    await waitFor(() => expect(within(teammate("researcher")).getByLabelText(/unread/).textContent).toBe("3"), { timeout: 2000 });
+    await waitFor(() => expect(within(teammate("Researcher")).getByLabelText(/unread/).textContent).toBe("3"), { timeout: 2000 });
     // The tooltip names the teammate and says what it is doing.
-    expect(teammate("researcher").title).toMatch(/^researcher · /);
+    expect(teammate("Researcher").title).toMatch(/^Researcher · /);
 
-    fireEvent.click(teammate("writer"));
-    await tell("writer", "Publish the draft.");
-    await waitFor(() => expect(teammate("writer").querySelector("[data-needs-you]")).toBeTruthy());
+    fireEvent.click(teammate("Writer"));
+    await tell("Writer", "Publish the draft.");
+    await waitFor(() => expect(teammate("Writer").querySelector("[data-needs-you]")).toBeTruthy());
     // The corner dot is the one yellow mark: its bot keeps its own look (FIX-3034).
-    expect(teammate("writer").querySelector<HTMLElement>("[data-avatar]")?.dataset.state).not.toBe("needs");
-    expect(teammate("writer").title).toBe("writer · Needs you · 1");
+    expect(teammate("Writer").querySelector<HTMLElement>("[data-avatar]")?.dataset.state).not.toBe("needs");
+    expect(teammate("Writer").title).toBe("Writer · Needs you · 1");
   });
 });
 

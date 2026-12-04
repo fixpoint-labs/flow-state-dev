@@ -35,8 +35,8 @@ describe("keys", () => {
     const input = await screen.findByRole("combobox");
     fireEvent.change(input, { target: { value: "drafts and tightens" } });
     press("Enter", {}, input);
-    await screen.findByLabelText("Message writer");
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message writer")));
+    await screen.findByLabelText("Message Writer");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Writer")));
     expect(composer()!.getAttribute("data-session-id")).toBeTruthy();
   });
 
@@ -54,7 +54,7 @@ describe("keys", () => {
     fireEvent.click(within(workers()).getByRole("button", { name: /Lead/ }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Lead")));
     press("ArrowDown", { altKey: true });
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message researcher")));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Researcher")));
     press("ArrowUp", { altKey: true });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Lead")));
     // The ends hold.
