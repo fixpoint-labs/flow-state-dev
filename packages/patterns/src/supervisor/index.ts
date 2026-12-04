@@ -160,7 +160,7 @@ function buildDefaultReviewer(opts: {
     inputSchema: reviewerInputSchema,
     outputSchema: reviewerVerdictSchema,
     ...(opts.context !== undefined ? { context: opts.context } : {}),
-    ...(opts.uses ? { uses: opts.uses as any } : {}),
+    ...(opts.uses ? { uses: opts.uses } : {}),
     itemVisibility: opts.itemVisibility ?? { client: true, history: false },
     prompt: [
       "You are a quality reviewer in a supervisor workflow.",
@@ -229,7 +229,7 @@ function buildDefaultSynthesizer(opts: {
     outputSchema: opts.outputSchema ?? z.string(),
     ...(opts.context !== undefined ? { context: opts.context } : {}),
     ...(opts.history !== undefined ? { history: opts.history } : {}),
-    ...(opts.uses ? { uses: opts.uses as any } : {}),
+    ...(opts.uses ? { uses: opts.uses } : {}),
     itemVisibility: opts.itemVisibility ?? { client: true, history: true },
     prompt: [opts.instructions, basePrompt],
     user: (input: unknown) => {

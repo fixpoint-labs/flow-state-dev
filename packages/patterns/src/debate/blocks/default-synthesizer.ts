@@ -71,8 +71,8 @@ export function createSynthesize(opts: CreateSynthesizeOptions) {
     model: opts.model ?? "intent/synthesize",
     outputSchema: opts.outputSchema ?? z.string(),
     ...(opts.context !== undefined ? { context: opts.context } : {}),
-    ...(opts.uses ? { uses: opts.uses as any } : {}),
-    ...(opts.tools !== undefined ? { tools: opts.tools as any } : {}),
+    ...(opts.uses ? { uses: opts.uses } : {}),
+    ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     itemVisibility: opts.itemVisibility ?? { client: true, history: true },
     prompt: [opts.instructions, buildBasePrompt],
     user: (input: unknown) => {
