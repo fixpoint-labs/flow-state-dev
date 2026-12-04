@@ -30,11 +30,11 @@
  */
 
 import { defineCapability, handler } from "@flow-state-dev/core";
-import type { CapabilityPresetCtx } from "@flow-state-dev/core";
 import type { ProjectedEntryExtra } from "@flow-state-dev/workspace";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import type { SandboxProvider } from "./types";
 import { createBashBlocks, defaultDestinationFor, releaseBashSandbox, type BashCollectionSpec } from "./blocks";
+import { mountsOf, type CollectionMount } from "./projection-setup";
 import path from "node:path";
 
 // ---------------------------------------------------------------------------
@@ -93,10 +93,10 @@ function buildWorkspaceBoundary(destination: string): string {
 function buildGuidance(
   provider: SandboxProvider,
   destination: string,
-  ctx: CapabilityPresetCtx,
+  mounts: CollectionMount[],
 ): string {
   const base = buildProviderLines(provider, destination);
-  const mountsLine = buildMountsGuidance(destination, ctx);
+  const mountsLine = buildMountsGuidance(destination, mounts);
   return [base, mountsLine].filter(Boolean).join(" ");
 }
 
@@ -145,8 +145,7 @@ function buildProviderLines(provider: SandboxProvider, destination: string): str
  * saved (and to which collection), and tells the agent about `./tmp/` as
  * explicit scratch space. Runs per-turn via the dynamic context formatter.
  */
-function buildMountsGuidance(destination: string, ctx: CapabilityPresetCtx): string {
-  const mounts = collectMounts(ctx);
+function buildMountsGuidance(destination: string, mounts: CollectionMount[]): string {
   const lines: string[] = [];
   if (mounts.length === 0) {
     lines.push(
@@ -165,46 +164,6 @@ function buildMountsGuidance(destination: string, ctx: CapabilityPresetCtx): str
     `Use ${path.posix.join(destination, "tmp")}/ for scratch files you do not want persisted. Files created anywhere else are discarded on save with a warning.`,
   );
   return lines.join("\n");
-}
-
-/** Minimal mount descriptor used by the guidance formatter. */
-interface MountInfo {
-  key: string;
-  prefix: string;
-  writable: boolean;
-}
-
-function collectMounts(ctx: CapabilityPresetCtx): MountInfo[] {
-  const seen = new Set<string>();
-  const out: MountInfo[] = [];
-  const bag = ctx?.resources;
-  if (bag && typeof bag === "object") {
-    for (const [key, value] of Object.entries(bag)) {
-      // Skip helper functions like `get` / `list` exposed by the registry.
-      if (typeof value === "function") continue;
-      if (seen.has(key)) continue;
-      if (!isCollectionLike(value)) continue;
-      const prefix = patternPrefix((value as { pattern: string }).pattern);
-      if (!prefix || prefix === "tmp") continue;
-      seen.add(key);
-      out.push({ key, prefix, writable: true });
-    }
-  }
-  out.sort((a, b) => b.prefix.length - a.prefix.length);
-  return out;
-}
-
-function isCollectionLike(value: unknown): boolean {
-  if (value === null || typeof value !== "object") return false;
-  const v = value as Record<string, unknown>;
-  return typeof v.pattern === "string" && typeof v.list === "function";
-}
-
-/** Minimal re-derivation of the core pattern prefix rule — keep local to avoid an import cycle. */
-function patternPrefix(pattern: string): string {
-  const wildcardIdx = pattern.search(/[*?[{]/);
-  if (wildcardIdx === -1) return pattern.replace(/\/+$/, "");
-  return pattern.slice(0, wildcardIdx).replace(/\/+$/, "");
 }
 
 // ---------------------------------------------------------------------------
@@ -249,7 +208,7 @@ export function createBashCapability(options: CreateBashCapabilityOptions = {}) 
         tools: [bashCommand, bashReadFile, bashWriteFile],
       },
       guidance: {
-        context: [(_input: unknown, ctx) => buildGuidance(provider, resolvedDestination, ctx)],
+        context: [(_input: unknown, ctx) => buildGuidance(provider, resolvedDestination, mountsOf(ctx?.resources, collections, exclude))],
       },
       default: ["tools", "guidance"],
     },
