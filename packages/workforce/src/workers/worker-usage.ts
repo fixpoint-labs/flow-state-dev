@@ -225,17 +225,6 @@ export async function readWorkerUsage(
     });
 }
 
-const workerSourceSpendSchema = z.object({
-  source: z.string(),
-  kind: z.enum(["model", "harness"]),
-  billing: z.enum(["api-key", "subscription"]).nullable(),
-  inputTokens: z.number(),
-  outputTokens: z.number(),
-  costUsd: z.number().nullable(),
-  runs: z.number(),
-  unreported: z.number()
-});
-
 const workerUsageViewSchema = z.object({
   /** The worker's id. */
   worker: z.string(),
@@ -246,7 +235,7 @@ const workerUsageViewSchema = z.object({
   /** Billed cost across every source, or `null` when no source reported one. */
   costUsd: z.number().nullable(),
   /** Each source's spend, ordered by source, then billing. */
-  bySource: z.array(workerSourceSpendSchema)
+  bySource: z.array(taskSpendSourceSchema)
 });
 
 const workerUsageInputSchema = z.object({ days: z.number().int().min(1).max(WORKER_USAGE_MAX_DAYS).default(WORKER_USAGE_DEFAULT_DAYS) });
