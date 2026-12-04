@@ -160,7 +160,8 @@ import { worktreesOf } from "./workspace";
 import { notHeldNote } from "./access-held";
 import { assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops, type RunStops } from "./run-stops";
-import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { HARNESS_USAGE } from "./usage-keys";
 import {
   MAX_APPROVAL_STEPS,
   grantMatches,

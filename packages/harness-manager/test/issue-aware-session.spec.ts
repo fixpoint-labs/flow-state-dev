@@ -208,6 +208,14 @@ describe("the spec section", () => {
     expect(section).toContain("is outside this checkout");
   });
 
+  // Only a `..` segment leaves the checkout; a directory whose name starts with two dots is inside it.
+  it("reads a spec under a directory whose name starts with two dots", async () => {
+    const dir = specWorkspace().dir;
+    mkdirSync(join(dir, "..specs"));
+    writeFileSync(join(dir, "..specs", "SPEC.md"), `Dotted spec says ${MARKER}.\n`);
+    expect(await readIssueSpecSection(dir, ISSUE, { path: () => "..specs/SPEC.md" })).toContain(MARKER);
+  });
+
   // A repository's spec can be a link; following one out of the checkout would put any file the host can read in the prompt.
   it("refuses a spec, or a spec directory, linked to a file outside the checkout", async () => {
     const outside = mkdtempSync(join(tmpdir(), "harness-issue-outside-"));

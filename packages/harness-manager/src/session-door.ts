@@ -38,7 +38,8 @@ import { checkoutGitDirs } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
 import { readRunRecord, runTopic, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
-import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { HARNESS_USAGE } from "./usage-keys";
 import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runBoardSegment } from "./workspace";
 
 /** What the door takes: the line. Shift Manager builds it without knowing the kind. */
