@@ -163,7 +163,7 @@ function recorded(slot: (feeds: any) => HarnessBlock, seen: Seen) {
   };
 }
 
-/** The Shift Coordinator's model files one coder task with `goal`; Jev, the judge, answers done. */
+/** The Shift Coordinator's model files one coder task with `goal`. */
 function models(goal: string): ModelResolver {
   let filed = false;
   const judgment: GeneratorModel = {
@@ -186,24 +186,18 @@ function models(goal: string): ModelResolver {
       return { text: "Noted.", finishReason: "stop" };
     },
   } as unknown as GeneratorModel;
-  const jev = {
+  const noRoute = {
     specificationVersion: "v4",
     provider: "goal",
-    modelId: "goal/jev",
+    modelId: "goal/no-route",
     supportedQuestionTypes: ["choice", "score", "boolean"],
-    async doEvaluate(call: { questions: Record<string, unknown> }) {
-      if (!("verdict" in call.questions)) throw new Error("no route in this check");
-      return {
-        answers: { verdict: { type: "choice", choice: "done" }, why: { type: "choice", choice: "off-target" } },
-        usage: { inputTokens: 1, outputTokens: 1 },
-        warnings: [],
-        providerMetadata: { typesafe: { confidence: { verdict: 0.9 } } },
-      };
+    async doEvaluate() {
+      throw new Error("no route in this check");
     },
   };
   return Object.assign((_id: string, block?: string) => (block?.startsWith("coordinator-judgment") ? judgment : helper), {
     resolveId: (id: string) => id,
-    resolveEvaluationModel: () => jev,
+    resolveEvaluationModel: () => noRoute,
   }) as unknown as ModelResolver;
 }
 

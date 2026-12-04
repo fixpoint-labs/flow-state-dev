@@ -226,8 +226,7 @@ export type ReviewData =
   | { state: "failed"; failure: Failure; retry(): void };
 
 /**
- * A review's data (what the run committed, the landing choices offered and the
- * judge's verdict), which the view's projection never carries: read from the
+ * A review's data (what the run committed and the landing choices offered), which the view's projection never carries: read from the
  * ask's session feed, as the Inbox's detail reads its session. `none` for a
  * stop that is no review, and for a run with no conversation, which has no
  * feed to read. A review is answered only once its data is `read`: answered

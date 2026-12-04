@@ -10,8 +10,8 @@
  *
  * In process: the DevTeam Lab (`openLab`) with `reviewChanges`, served over
  * HTTP for Shift Manager's own reads and sends; the coder on harness-manager's
- * scripted harness; scripted models (the Shift Coordinator files one task, Jev
- * judges it done). Its project, Storefront, names a GitHub-shaped remote that
+ * scripted harness; a scripted model (the Shift Coordinator files one task).
+ * Its project, Storefront, names a GitHub-shaped remote that
  * the workspace maps to a local checkout (`checkouts`), whose `origin` is that
  * remote. The GitHub stand-in (`goals/lib/github-stub`) is first on `PATH`: a
  * stub `ssh` takes the landing's push to a local bare repository, a stub `gh`
@@ -50,7 +50,7 @@ const fixture = loadFixture<{ goal: string; line: string; merged: string }>(impo
 const CODER = "eng.coder";
 const SHIFT_COORDINATOR = "shift-coordinator";
 const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
-/** How long a run, its judge and its settle have to land a row where a leg looks. */
+/** How long a run and its settle have to land a row where a leg looks. */
 const SETTLE_MS = 60_000;
 
 // ---- control: a scratch patch, applied in a child that loads it ----------------------
@@ -85,7 +85,7 @@ if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const show = (value: unknown) => JSON.stringify(value);
 
-/** The Shift Coordinator's first turn files one coder task on Storefront; every other step says "Noted." Jev judges it done. */
+/** The Shift Coordinator's first turn files one coder task on Storefront; every other step says "Noted." */
 function models(goal: string): ModelResolver {
   let filed = false;
   const step = (first: () => unknown) =>
@@ -102,24 +102,18 @@ function models(goal: string): ModelResolver {
     return { toolCalls: [{ toolCallId: "file", toolName: "createTask", args: { goal, assignee: CODER, input: { project: STOREFRONT } } }], finishReason: "tool-calls" };
   });
   const helper = step(() => ({ text: "Noted.", finishReason: "stop" }));
-  const jev = {
+  const noRoute = {
     specificationVersion: "v4",
     provider: "goal",
-    modelId: "goal/jev",
+    modelId: "goal/no-route",
     supportedQuestionTypes: ["choice", "score", "boolean"],
-    async doEvaluate(call: { questions: Record<string, unknown> }) {
-      if (!("verdict" in call.questions)) throw new Error("no route in this check");
-      return {
-        answers: { verdict: { type: "choice", choice: "done" }, why: { type: "choice", choice: "off-target" } },
-        usage: { inputTokens: 1, outputTokens: 1 },
-        warnings: [],
-        providerMetadata: { typesafe: { confidence: { verdict: 0.9 } } },
-      };
+    async doEvaluate() {
+      throw new Error("no route in this check");
     },
   };
   return Object.assign((_id: string, block?: string) => (block?.startsWith("coordinator-judgment") ? judgment : helper), {
     resolveId: (id: string) => id,
-    resolveEvaluationModel: () => jev,
+    resolveEvaluationModel: () => noRoute,
   }) as unknown as ModelResolver;
 }
 

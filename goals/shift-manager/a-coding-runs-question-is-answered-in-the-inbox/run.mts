@@ -247,7 +247,6 @@ async function open(label: string, goal: string, slot: (feeds: any) => HarnessBl
     coderWorkerId: CODER,
     inventory: true,
     devtool: true,
-    withoutJudge: true,
     projects: [{ id: "storefront", title: "Storefront", repository: remote.url }],
     modelResolver: filesOneTask(goal),
     logger: silentLogger,

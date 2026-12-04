@@ -97,11 +97,11 @@ seeded with the actual product is exactly the shape the rule is about.
 no dispatch" is equally true of a lab that never started. That happened once, on a run where the
 post entry was declared in the wrong action map, and both controls reported green.
 
-The three lab-driving controls file through the EM's own `file` door, on its own session's board,
-and run with no judge: what each guards (the harness, the hand-off, the done-condition) happens
-after the filing, and filing from a post takes a model turn. They stay free of inference.
+The three lab-driving controls file through the EM's own `file` door, on its own session's board:
+what each guards (the harness, the hand-off, the done-condition) happens after the filing, and
+filing from a post takes a model turn. They stay free of inference.
 
-**Model:** real — Claude Code's own, through the Agent SDK, for the coding run (requires a signed-in SDK); `openai/gpt-5.4-mini` for the EM's turn that files from the post, and `typesafe-ai/jev` as the judge, through the AI Gateway.
+**Model:** real — Claude Code's own, through the Agent SDK, for the coding run (requires a signed-in SDK); `openai/gpt-5.4-mini` for the EM's turn that files from the post, through the AI Gateway.
 
 **Run:** `pnpm tsx goals/devforce-lab/it-ships-an-artifact-a-user-can-open/run.mts`
 

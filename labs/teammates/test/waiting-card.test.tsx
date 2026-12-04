@@ -137,7 +137,6 @@ describe("a task waiting on you is answered in the conversation", () => {
       branch: "teammates/t1--hire",
       commits: 2,
       subjects: ["refactor: one errorText"],
-      judge: null,
       checks: null,
       goal: "GOAL-MARK",
       answer,
@@ -176,7 +175,7 @@ describe("a task waiting on you is answered in the conversation", () => {
   // A failed check is never hidden on the line: it is counted first, in the failure's colour.
   it("counts a failed check first on the review's line, in the failure's colour", async () => {
     const answer = "Lets the lead hire.\n\n## Checks\n- passed: pnpm test\n- failed: pnpm lint — 2 errors\n- not done: e2e";
-    const stop = { id: "stop", type: "suspension", suspensionId: STOP, kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer } };
+    const stop = { id: "stop", type: "suspension", suspensionId: STOP, kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], checks: null, answer } };
     leadWith("review", [stop]);
     const shown = await card();
     await waitFor(() => expect(shown.querySelector("[data-review-checks]")).not.toBeNull(), { timeout: 3000 });
@@ -201,7 +200,7 @@ describe("a task waiting on you is answered in the conversation", () => {
   // checks under the new round's line would be read as this round's. Red when the card takes the task's latest stop.
   it("draws no review for a hold whose stop isn't readable yet, never the round before's", async () => {
     const pr = { number: 6100, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/6100" };
-    const before = { id: "stop", type: "suspension", suspensionId: "s0", kind: "review", status: "completed", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], judge: null, checks: null, answer: "Lets the lead hire.\n\n## Checks\n- passed: pnpm test", pullRequests: [pr], openPullRequest: pr, pullRequest: { ...pr, state: "open" } } };
+    const before = { id: "stop", type: "suspension", suspensionId: "s0", kind: "review", status: "completed", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], checks: null, answer: "Lets the lead hire.\n\n## Checks\n- passed: pnpm test", pullRequests: [pr], openPullRequest: pr, pullRequest: { ...pr, state: "open" } } };
     const server = leadWith("review", [before]);
     const shown = await card();
     await waitFor(() => expect(server.historyReads.map((read) => read.sessionId)).toContain("run-1"), { timeout: 3000 });

@@ -71,7 +71,7 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
 async function boot() {
   const state = createFlowState({
-    kits: [harnesses({ workspace, defaultHarness: "codex", judge: false }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace, defaultHarness: "codex" }), workforce({ directory: team() })],
     fill: {
       [harnesses.slots.harnesses]: [
         harness("codex", { defaultModel: "gpt-6-luna", models: listing("gpt-6-luna", "gpt-6") }),

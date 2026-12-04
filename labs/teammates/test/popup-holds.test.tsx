@@ -2,8 +2,8 @@
 /**
  * A coding task's popup is where you answer what its run waits on you for.
  * A run that asks shows its question with a box; your answer lets it go on.
- * A run that committed leads its popup with its review (the judge's verdict,
- * its commits), and the popup's foot answers it: **Request changes** sends
+ * A run that committed leads its popup with its review (its report and
+ * commits), and the popup's foot answers it: **Request changes** sends
  * your words back for one more run, which you review again, and **Accept**
  * completes the task. Without these the task waits on you with nothing on
  * screen to answer it.
@@ -76,7 +76,7 @@ function playRun({ asks = false, review = true, lands = false, says = 'The typo 
   const stopForReview = (landFailed: { land: string; message: string } | null = null) => {
     commits += landFailed === null ? 1 : 0;
     const id = `stop-${++stops}`;
-    const data = { branch: BRANCH, commits, subjects: ["docs: fix the README typo"], judge: { verdict: "done", confidence: 0.91, reason: "The typo on line 1 is fixed." }, checks: null, lands: lands ? ["pull-request", "merge"] : [], landFailed, answer: last };
+    const data = { branch: BRANCH, commits, subjects: ["docs: fix the README typo"], checks: null, lands: lands ? ["pull-request", "merge"] : [], landFailed, answer: last };
     server.push("run-1", { id: `item-${id}`, type: "suspension", suspensionId: id, kind: "review", status: "pending", requestId: "q1", itemIndex: 0, ts: at(), data } as never);
     set({ asks: [hold("review", `${commits} commit${commits === 1 ? "" : "s"} on ${BRANCH}`, { id })] });
   };
@@ -146,9 +146,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     fireEvent.click(within(asked).getByRole("button", { name: "Answer" }));
     await waitFor(() => expect(within(popup).queryByRole("region", { name: "Waiting on you" })).toBeNull());
 
-    const verdict = await within(popup).findByRole("region", { name: "Verdict" }, { timeout: 3000 });
-    await waitFor(() => expect(popup.querySelector("[data-review-commit-count]")?.textContent).toBe("1 commit"));
-    expect(verdict.textContent).toMatch(/^91%Done.*with high confidence\./);
+    await waitFor(() => expect(popup.querySelector("[data-review-commit-count]")?.textContent).toBe("1 commit"), { timeout: 3000 });
     expect(within(popup).queryByRole("region", { name: "Result" })).toBeNull();
 
     const review = within(popup).getByRole("region", { name: "Your review" });
@@ -240,8 +238,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     belowFeed(review);
     expect(status()).toBe("Needs your review");
     // The review leads the body, before the steps it was given over.
-    const verdict = within(popup).getByRole("region", { name: "Verdict" });
-    expect(verdict.compareDocumentPosition(feedOf()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const body = popup.querySelector<HTMLElement>("[data-review-body]")!;
+    expect(body.compareDocumentPosition(feedOf()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(within(review).getByLabelText("Note for the run"), { target: { value: "Keep the old wording." } });
     fireEvent.click(within(review).getByRole("button", { name: "Request changes" }));
     await waitFor(() => expect(within(popup).queryByRole("region", { name: "Your review" })).toBeNull());
@@ -294,7 +292,7 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     const review = await reviewCard(popup, server, 1);
     expect(review.closest("footer")).not.toBeNull();
     expect(within(review).getByRole("button", { name: "Done" })).toBeTruthy();
-    const body = within(popup).getByRole("region", { name: "Verdict" }).closest(".overflow-y-auto") as HTMLElement;
+    const body = popup.querySelector("[data-review-body]")!.closest(".overflow-y-auto") as HTMLElement;
     expect(body.contains(review)).toBe(false);
     expect(within(body).queryByRole("button", { name: /Cancel|Abandon|Done|Retry/ })).toBeNull();
     fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
@@ -319,7 +317,7 @@ describe("accepting a coding task's review says where its work goes", () => {
     expect(await within(review).findByRole("button", { name: "Open pull request" })).toBeTruthy();
     expect(within(review).getByRole("button", { name: "Done (keep branch)" })).toBeTruthy();
     expect(within(review).queryByRole("button", { name: "More ways to accept" })).toBeNull();
-    expect(within(review).getByText(/^Opens a PR from …\/t1--change, with the goal, commits, checks and the judge's verdict as its description\.$/)).toBeTruthy();
+    expect(within(review).getByText(/^Opens a PR from …\/t1--change, with the goal, commits and checks as its description\.$/)).toBeTruthy();
     fireEvent.click(within(review).getByRole("button", { name: "Merge locally" }));
 
     // The merge conflicted: the error, a Retry of it, and the other way.

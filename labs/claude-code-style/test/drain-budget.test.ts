@@ -1,5 +1,5 @@
 /**
- * Stopping the lab waits for a coding run still going, checks and judge
+ * Stopping the lab waits for a coding run still going, checks
  * included, instead of cancelling it at the engine's 30 s default.
  *
  * A run's own deadline plus the ten minutes the project's checks get is the

@@ -32,7 +32,6 @@ const REVIEW = {
   branch: "conductor/t0/ha62-h01/t-1--code",
   commits: 1,
   subjects: ["docs: note the vendor pick"],
-  judge: null,
   checks: null,
   lands: ["pull-request", "merge"],
 } as const;

@@ -12,12 +12,10 @@ const NONE_OF_THE_DECISION = { log: null, goal: null, answer: null, report: null
 
 describe("reviewDetail", () => {
   it("reads a full review's data", () => {
-    const judge = { verdict: "done", confidence: 0.9, reason: "tests pass" };
-    expect(reviewDetail({ branch: "fix-1/implement", commits: 2, subjects: ["B", "A"], judge })).toEqual({
+    expect(reviewDetail({ branch: "fix-1/implement", commits: 2, subjects: ["B", "A"] })).toEqual({
       branch: "fix-1/implement",
       commits: 2,
       subjects: ["B", "A"],
-      judge,
       lands: [],
       landFailed: null,
       landAttempts: [],
@@ -46,16 +44,16 @@ describe("reviewDetail", () => {
   });
 
   it("is null when none of a review's fields is readable, so the card shows the stop's prompt", () => {
-    for (const data of [{ judge: null }, { commits: -1 }, { branch: null, commits: null, subjects: [], judge: null }])
+    // A verdict an older run's review stored is no field of a review now: alone, it is nothing readable.
+    for (const data of [{ judge: { verdict: "done", confidence: 0.9, reason: "tests pass" } }, { commits: -1 }, { branch: null, commits: null, subjects: [] }])
       expect(reviewDetail(data)).toBeNull();
   });
 
   it("drops each field it can't read instead of guessing", () => {
-    expect(reviewDetail({ branch: 4, commits: 1.5, subjects: ["ok", 7], judge: { verdict: "done" } })).toEqual({
+    expect(reviewDetail({ branch: 4, commits: 1.5, subjects: ["ok", 7] })).toEqual({
       branch: null,
       commits: null,
       subjects: ["ok"],
-      judge: null,
       lands: [],
       landFailed: null,
       landAttempts: [],
@@ -64,18 +62,6 @@ describe("reviewDetail", () => {
       ...NONE_OF_THE_DECISION,
     });
     expect(reviewDetail({ branch: "b", commits: -1 })?.commits).toBeNull();
-    expect(reviewDetail({ commits: null, judge: { verdict: "not_done", confidence: 0.4 } })).toEqual({
-      branch: null,
-      commits: null,
-      subjects: [],
-      judge: { verdict: "not_done", confidence: 0.4, reason: "" },
-      lands: [],
-      landFailed: null,
-      landAttempts: [],
-      checks: null,
-      screenshots: null,
-      ...NONE_OF_THE_DECISION,
-    });
   });
 
   it("reads the checks the phase ran, red ones included, so the card can say which command failed", () => {
@@ -231,7 +217,7 @@ describe("reviewDetail: the run's report", () => {
 
   it("reads a report from a review stored before the report was, and none from an answer without one", () => {
     // A stop written before this field: the same data, with no `report`, still gets one on read.
-    const stored = { branch: "b", commits: 1, subjects: ["Rename the flag"], judge: null, checks: null, goal: "Rename it", answer };
+    const stored = { branch: "b", commits: 1, subjects: ["Rename the flag"], checks: null, goal: "Rename it", answer };
     expect(reviewDetail(stored)?.report?.changed).toBe("The flag is renamed.");
     expect(reviewDetail({ branch: "b", answer: "Renamed it." })?.report).toBeNull();
     expect(reviewDetail({ branch: "b", answer: { text: "x" } })?.report).toBeNull();

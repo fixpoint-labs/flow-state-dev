@@ -108,7 +108,6 @@ async function open(model: ModelResolver, stubs: Record<string, HarnessStub>, de
     workspace: { root: mkdtempSync(join(tmpdir(), "devteam-hire-harness-")), remotes: { allow: ["file"] } },
     coderWorkerId: "eng.coder",
     inventory: true,
-    withoutJudge: true,
     projects: [{ id: STOREFRONT.id, title: "Storefront", repository: remote.url }],
   });
   served = await serveLab(opened.state);

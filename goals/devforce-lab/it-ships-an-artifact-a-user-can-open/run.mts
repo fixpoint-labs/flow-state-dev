@@ -577,8 +577,6 @@ await runGoal(async (failures) => {
       workspace: { root: dirs.root, repo: dirs.sourceRepo, baseRef: BASE_REF },
       coderWorkerId: ASSIGNED_SEAT,
       logger: silentLogger,
-      // No inference: what this control guards is not the judge.
-      withoutJudge: true,
       harnesses: [readyHarness(() => unavailableHarness())],
     });
     try {
@@ -658,8 +656,6 @@ await runGoal(async (failures) => {
       workspace: { root: dirs.root, repo: dirs.sourceRepo, baseRef: BASE_REF },
       coderWorkerId: REVIEWER_SEAT,
       logger: silentLogger,
-      // No inference: what this control guards is not the judge.
-      withoutJudge: true,
       harnesses: [readyHarness(() => inertHarness())],
     });
     try {
@@ -719,8 +715,6 @@ await runGoal(async (failures) => {
       workspace: { root: dirs.root, repo: dirs.sourceRepo, baseRef: BASE_REF },
       coderWorkerId: ASSIGNED_SEAT,
       logger: silentLogger,
-      // No inference: what this control guards is not the judge.
-      withoutJudge: true,
       requireAcceptance: true,
       harnesses: [readyHarness(({ cwd }) => committingHarness(cwd))],
     });

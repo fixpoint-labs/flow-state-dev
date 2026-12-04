@@ -201,8 +201,6 @@ await runGoal(async (failures) => {
       { id: "platform", title: "Platform", members },
       { id: "sandbox", title: "Sandbox", members },
     ],
-    // What a filed task does next is not graded here, so no judge is asked.
-    withoutJudge: true,
     ...(CONTROL === "no-project-list" ? { withoutProjectList: true } : {}),
   });
   const http = door(lab);

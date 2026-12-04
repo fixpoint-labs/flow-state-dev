@@ -122,20 +122,14 @@ function leadModel(calls: string[], hold: () => Promise<void>): GeneratorModel {
   };
 }
 
-/** Jev, always `done`; best fit's route is never picked. */
-const judge = {
+/** Best fit's route is never picked, so the coordinator's own judgment takes a message. */
+const route = {
   specificationVersion: "v4",
   provider: "test",
-  modelId: "test/jev",
+  modelId: "test/route",
   supportedQuestionTypes: ["choice", "score", "boolean"],
-  async doEvaluate(call: { questions: Record<string, unknown> }) {
-    if (!("verdict" in call.questions)) throw new Error("no route in this test");
-    return {
-      answers: { verdict: { type: "choice", choice: "done" }, why: { type: "choice", choice: "off-target" } },
-      usage: { inputTokens: 1, outputTokens: 1 },
-      warnings: [],
-      providerMetadata: { typesafe: { confidence: { verdict: 0.95 } } },
-    };
+  async doEvaluate() {
+    throw new Error("no route in this test");
   },
 };
 
@@ -181,7 +175,7 @@ function scripted(lead: Lead): ModelResolver {
           : helper;
   return Object.assign(
     (_id: string, block?: string) => pick(block),
-    { resolveId: (id: string) => id, resolveEvaluationModel: () => judge },
+    { resolveId: (id: string) => id, resolveEvaluationModel: () => route },
   ) as unknown as ModelResolver;
 }
 

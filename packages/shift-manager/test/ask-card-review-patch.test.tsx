@@ -16,7 +16,6 @@ const data = {
   branch: "eng/attach-files-left",
   commits: 1,
   subjects: ["Move the attach-files button left"],
-  judge: null,
   files: [{ path: "src/composer.tsx", added: 1, removed: 1 }],
   fileCount: 1,
   added: 1,

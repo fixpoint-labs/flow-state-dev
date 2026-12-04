@@ -1,6 +1,6 @@
 /**
  * A coding task's review, as its popup draws it while the run waits on you:
- * the judge's verdict on top, then the run's report (the registry's
+ * the run's report (the registry's
  * `RunReportView`, full: what changed, each check, what is worth knowing
  * beyond the change and any other section the run wrote), the files and the
  * original request; and, at the popup's foot, the note ({@link ReviewNote}:
@@ -36,18 +36,6 @@ import { RunChanges, type RunChangesPatch } from "@flow-state-dev/ui/components/
 import { RunScreenshots, type ReadScreenshot } from "@flow-state-dev/ui/components/run-screenshots.tsx";
 import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "@flow-state-dev/ui/components/run-report.tsx";
 
-/** How sure the judge is, in a word. */
-const confidenceWord = (confidence: number) => (confidence >= 0.85 ? "high" : confidence >= 0.6 ? "medium" : "low");
-
-/** The verdict card's words and tone. Exported for its test. */
-export interface Verdict {
-  headline: string;
-  body: string;
-  /** The judge's confidence, 0 to 1; `null` when no judge read the run. */
-  confidence: number | null;
-  tone: "success" | "warning" | "destructive" | "muted";
-}
-
 /** How a check ended, in the words and order its counts are told: a failure first. */
 const CHECK_WORDS: readonly (readonly [ReportCheckState, string])[] = [
   ["failed", "failed"],
@@ -60,62 +48,12 @@ const CHECK_WORDS: readonly (readonly [ReportCheckState, string])[] = [
 
 /**
  * The check lines counted by how they ended, failure first, as `[state, "2 passed"]`; a state with none is
- * left out. The popup's verdict and the feed card both tell the checks from it, so they agree.
+ * left out. The feed card tells the checks from it.
  */
 export function checkCounts(lines: readonly Pick<ReportCheckLine, "state">[]): [ReportCheckState, string][] {
   return CHECK_WORDS.map(([state, words]): [ReportCheckState, number, string] => [state, lines.filter((line) => line.state === state).length, words])
     .filter(([, n]) => n > 0)
     .map(([state, n, words]) => [state, `${n} ${words}`]);
-}
-
-/** "Checks: 1 failed, 3 passed."; empty when there are none. */
-function checksSentence(lines: readonly Pick<ReportCheckLine, "state">[]): string {
-  const parts = checkCounts(lines).map(([, part]) => part);
-  return parts.length === 0 ? "" : `Checks: ${parts.join(", ")}.`;
-}
-
-/**
- * The verdict at the top: the judge's outcome, held against the checks. A
- * *done* with a failed or not-done check says so in its headline, since that
- * is the gap before shipping.
- */
-export function verdictOf(review: Pick<ReviewDetail, "judge">, lines: readonly Pick<ReportCheckLine, "state">[]): Verdict {
-  const failed = lines.filter((line) => line.state === "failed").length;
-  const notDone = lines.filter((line) => line.state === "not done").length;
-  const checks = checksSentence(lines);
-  const judge = review.judge;
-  if (judge === null) return { headline: "No judge read this run", body: checks || "Read what changed and its checks below.", confidence: null, tone: "muted" };
-  const reason = judge.reason.trim();
-  const sure = `${reason === "" ? "The judge gave no reason" : reason.replace(/[.\s]+$/, "")}, with ${confidenceWord(judge.confidence)} confidence.`;
-  const body = checks === "" ? sure : `${sure} ${checks}`;
-  if (judge.verdict === "done") {
-    if (failed > 0) return { headline: `Done, but ${failed} check${failed === 1 ? "" : "s"} failed`, body, confidence: judge.confidence, tone: "warning" };
-    if (notDone > 0) return { headline: "Done, but not everything was checked", body, confidence: judge.confidence, tone: "warning" };
-    return { headline: "Done", body, confidence: judge.confidence, tone: "success" };
-  }
-  if (judge.verdict === "not-done") return { headline: "Not done", body, confidence: judge.confidence, tone: "destructive" };
-  if (judge.verdict === "ask") return { headline: "Needs your call", body, confidence: judge.confidence, tone: "warning" };
-  return { headline: judge.verdict.charAt(0).toUpperCase() + judge.verdict.slice(1), body, confidence: judge.confidence, tone: "muted" };
-}
-
-/**
- * The judge's score as an ink ring: the score drawn solid, the remainder
- * dashed, the figure inside. No judge, an all-dashed ring and a dash.
- */
-function ConfidenceRing({ confidence }: { confidence: number | null }) {
-  const pct = confidence === null ? 0 : Math.round(Math.min(1, Math.max(0, confidence)) * 100);
-  const r = 20;
-  const around = 2 * Math.PI * r;
-  const score = (around * pct) / 100;
-  return (
-    <div aria-hidden className="relative flex size-12 shrink-0 items-center justify-center" data-ring={pct}>
-      <svg viewBox="0 0 48 48" className="absolute inset-0 size-12 -rotate-90" fill="none" strokeWidth="3">
-        <circle cx="24" cy="24" r={r} stroke="var(--line3)" strokeDasharray="2 3" />
-        {pct === 0 ? null : <circle cx="24" cy="24" r={r} stroke="var(--ink)" strokeLinecap="round" strokeDasharray={`${score} ${around}`} />}
-      </svg>
-      <span className="font-mono text-xs font-semibold text-foreground tabular-nums">{confidence === null ? "–" : `${pct}%`}</span>
-    </div>
-  );
 }
 
 /** A section's small upper-case heading. */
@@ -193,7 +131,6 @@ export function ReviewBody({
   const report = review.report ?? null;
   const checks = review.checks ?? null;
   const lines = reportCheckLines(report, checks);
-  const verdict = verdictOf(review, lines);
   const onRequestFix = onDraft === undefined ? undefined : (line: ReportCheckLine) => onDraft(checkRequest(line));
   const round = review.round ?? null;
   const subjects = round?.subjects ?? review.subjects;
@@ -201,13 +138,6 @@ export function ReviewBody({
   const log = (round === null ? review.log : round.log) ?? subjects.map((subject) => ({ subject }));
   return (
     <div data-review-body className="flex flex-col gap-6 [overflow-wrap:anywhere]">
-      <section aria-label="Verdict" data-review-judge data-tone={verdict.tone} className="flex items-start gap-4 rounded-lg border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
-        <ConfidenceRing confidence={verdict.confidence} />
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="text-base leading-6 font-semibold">{verdict.headline}</div>
-          <p className="text-base leading-relaxed text-text-2">{verdict.body}</p>
-        </div>
-      </section>
       {report !== null ? (
         <RunReportView report={report} checks={checks} {...(onRequestFix ? { onRequestFix } : {})} {...(onFollowUp ? { onFollowUp } : {})} />
       ) : (
@@ -400,7 +330,7 @@ export function landHint(
             : land === "pull-request"
               ? onto !== null
                 ? `Pushes ${branch} to PR #${onto.number}, already open from it; no second PR is opened.`
-                : `Opens a PR from ${branch}, with the goal, commits, checks and the judge's verdict as its description.`
+                : `Opens a PR from ${branch}, with the goal, commits and checks as its description.`
               : land === "merge"
                 ? `Merges ${branch} into your checkout.`
                 : taskPr !== null && on?.state !== "closed"

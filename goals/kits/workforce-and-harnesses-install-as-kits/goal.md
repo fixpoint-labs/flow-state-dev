@@ -2,7 +2,7 @@
 
 **Issue:** FIX-2627
 **Outcome:** An app installs workforce and the coding harnesses with one config object each, and gets every worker, the roster view, one coding worker flow and the readiness view, with no host wiring; no host or goal calls `hireWorkforce`, `createWorkerInstallation` or `readDeclaredRoster`, and every file in `workforce/` is used or refused.
-**Input:** Teammates' and claude-code-style's own `workforce/` trees and hosts (`labs/teammates/host.mts`, `labs/claude-code-style/host.mts`), each served by `fsdev serve` over its own config with harness-manager's scripted harness under each harness id (`GOAL_HARNESS=stub`, `CLAUDE_CODE_STYLE_HARNESS=stub`) and no model key, so the judge reads nothing. Teammates' default harness is set to `cursor`, so a task that runs on Codex was routed by its worker's own `harness: codex` line.
+**Input:** Teammates' and claude-code-style's own `workforce/` trees and hosts (`labs/teammates/host.mts`, `labs/claude-code-style/host.mts`), each served by `fsdev serve` over its own config with harness-manager's scripted harness under each harness id (`GOAL_HARNESS=stub`, `CLAUDE_CODE_STYLE_HARNESS=stub`) and no model key. Teammates' default harness is set to `cursor`, so a task that runs on Codex was routed by its worker's own `harness: codex` line.
 **Signal:**
 - `a:flows`: Teammates serves `agent`, `coder`, `harnesses` and `workforce-roster`, and no `teammates-coder` or `harness-readiness`.
 - `a:roster`: the roster view, read by a user who has opened no session, lists `teammates.chief-of-staff` (Lead), and the read makes no session.
@@ -13,7 +13,7 @@
 - `b:census`: [the census](../../../specs/issues/FIX-2627/poc/claim-census/README.md) reads 0 unclaimed over a non-empty set of files.
 - `c:callers`: [the callers count](../../../specs/issues/FIX-2627/poc/claim-census/README.md) reads 0 files outside workforce.
 **Anti-game:** Assert on the flows the running labs serve, the task's run and the views' answers, never on a kit's install result or its unit tests. The harness id comes from the worker file, and the lab's default is another harness, so a routing that ignored `harness:` runs on Cursor and fails `a:task`. Every graded list is floored with `tell.over`.
-**Model:** n/a (no model is called; the judge has no key and gives no verdict, which never fails a run)
+**Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/kits/workforce-and-harnesses-install-as-kits/run.mts`
 **Controls:** each patches `packages/engine/src/flowstate/kits.ts` as the labs load it (`goals/lib/module-patch`), so nothing is written to the checkout's code.
 - `GOAL_CONTROL=drop-kit-fills`: the engine drops every kit's slot contribution, so `coder` is never registered and the codex worker is refused at hire. Must fail leg a (`a:start`); claude-code-style's coders are refused the same way (`b:start`).

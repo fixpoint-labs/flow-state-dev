@@ -35,7 +35,7 @@ let written = 0;
 const item = (id: string, requestId: string, body: Record<string, unknown>) => ({ id, requestId, status: "completed", itemIndex: 0, ts: 1_000 + ++written, ...body });
 const said = (id: string, requestId: string, text: string) => item(id, requestId, { type: "message", role: "assistant", content: [{ type: "output_text", text }] });
 const tool = (id: string, requestId: string) => item(id, requestId, { type: "tool_output", toolCall: { name: "edit", arguments: JSON.stringify({ path: "/work/flags.ts" }) } });
-const stop = (id: string, requestId: string, answer: string) => item(id, requestId, { type: "suspension", suspensionId: id, kind: "review", data: { branch: "b", commits: 1, subjects: ["fix"], judge: null, checks: null, answer } });
+const stop = (id: string, requestId: string, answer: string) => item(id, requestId, { type: "suspension", suspensionId: id, kind: "review", data: { branch: "b", commits: 1, subjects: ["fix"], checks: null, answer } });
 
 /** One run session: the root task's earlier attempt, its two rounds in one request, then the follow-up's request. */
 const SESSION = [

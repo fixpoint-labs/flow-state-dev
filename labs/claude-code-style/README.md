@@ -73,7 +73,7 @@ threads, each a task in a session of its own, and the right pane is the status b
   or to the plan, Codex or Cursor coder the *Coder* chip names.
   Its card and row are tagged, and a run that made changes waits for your review. The thread's
   view says so once, in a card: the commit count, the branch shown short (the full name on hover)
-  and the judge's verdict on one line, as information. A run nobody reviews by the deadline lands in *Resolved*
+  and its checks. A run nobody reviews by the deadline lands in *Resolved*
   marked *Not reviewed*, so it never reads as approved.
 
 Scope is core messaging and session management. There are no file diffs, permission prompts,
@@ -177,9 +177,7 @@ it on the session when it opens, and every task the session files carries it dow
 run and each source read finds its repository from its session. A run works in a git worktree of
 that repository under the data folder, on a branch of its own that you'll find in the repository, so your checked-out
 branch and files don't change. A repository not in `CLAUDE_CODE_STYLE_REPOSITORIES` gets a clone
-under the data folder instead. Before a run settles, a judge (harness-manager's `goalJudge`) reads
-its answer and commits against the task's goal: it can send the run back, ask you a question, or
-let it through, and threads mode shows its verdict on the coding thread's card. A run that changed files
+under the data folder instead. A run that changed files
 is done only when the host's checks pass: the commands `CLAUDE_CODE_STYLE_CHECKS` names
 (`;`-separated, each one command with no shell; none by default) run in the run's worktree after
 the harness finishes, and a red one sends the run back with the command's output in its next
@@ -243,7 +241,7 @@ on the kit packages' views and direct reads, and the calls the screen makes, eac
 | Threads mode's sessions | the same, with `desk.lead`, a `coordinator`, as the main worker |
 | A thread card, and *Sent to a task* | the `workforce:task` line the lead's filing wrote in the session's items |
 | The board's columns | each row's status and its first open hold, plus your pins and dismissals |
-| A coding thread's review card | the `data` of the review stop (`suspension` item) in the thread's run session: branch, commits, subjects and the judge's verdict |
+| A coding thread's review card | the `data` of the review stop (`suspension` item) in the thread's run session: branch, commits, subjects and checks |
 | Answering in a thread | the Inbox client's `answerOne` on its open question, from the row's holds; with none, the board's `steer` |
 | *Resolve*, *Open a PR*, *Merge locally* and *Request changes* | the Inbox client's `answerOne` on its review: `{ verdict: "accepted" }`, naming the `land` an accept takes, or `{ verdict: "revise", words }` |
 | *Pin* and *Unpin* (`usePins`) | your `lab-pins` user resource (`flows/user-marks.mts`), read by scope with react's `useResource` and written through the default write flow |

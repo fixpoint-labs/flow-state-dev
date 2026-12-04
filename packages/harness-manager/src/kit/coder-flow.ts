@@ -22,8 +22,7 @@
  *
  * - **Review.** A run that committed waits for your review before its task
  *   completes when the kit's `review` says so, or the worker's `review:` line
- *   does; a worker can turn review on, never off. Either way `goalJudge`
- *   reads a run first (`judge`).
+ *   does; a worker can turn review on, never off.
  * - **Pull requests.** A task whose run opened a pull request is done when it
  *   merges, cancelled when it closes unmerged (`pullRequests`, on by default).
  * - **Checks.** A run that changed files is done only when the kit's `checks`
@@ -79,7 +78,6 @@ import { z } from "zod";
 import { codingBrief } from "../coding-brief";
 import { commandCheck, type CommandCheckCommands } from "../command-check";
 import type { ScreenshotCommand, ScreenshotCommands } from "../screenshots";
-import { goalJudge } from "../goal-judge";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessDrainBudgetMs, harnessManager, resolveOwnership, type CompletionRunContext, type ModeSpec } from "../manager";
 import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
@@ -133,8 +131,6 @@ export interface CoderFlowOptions {
   review?: boolean;
   /** A task whose run opened a pull request waits for it to merge or close. Default true. */
   pullRequests?: boolean;
-  /** `goalJudge` reads each run against its task's goal. Default true. */
-  judge?: boolean;
   /** The commands a run that changed files must pass in its worktree, and how long they may take together. */
   checks?: { readonly commands: readonly string[]; readonly timeoutMs?: number };
   /**
@@ -409,12 +405,12 @@ export async function claimedCodingTask(
 
 /**
  * How long a shutdown waits for a coding run still going: its run, the
- * ownership wait, the judge, the checks and the screenshots. A host hands it to
+ * ownership wait, the checks and the screenshots. A host hands it to
  * `createFlowState` as `dispatchDrainTimeoutMs`, in place of the engine's
  * 30 s default, which would cancel the run.
  */
 export function codingDrainBudgetMs(
-  options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots" | "judge" | "runTimeoutMs" | "idleTimeoutMs" | "modes" | "defaultMode">,
+  options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots" | "runTimeoutMs" | "idleTimeoutMs" | "modes" | "defaultMode">,
 ): number {
   // The longest done check of any mode: a shutdown can't know which one is running.
   const timeouts = Object.values(codingModes(options).modes).map((mode) => mode.spec.doneWhen.timeoutMs);
@@ -424,7 +420,6 @@ export function codingDrainBudgetMs(
     runTimeoutMs: options.runTimeoutMs === undefined || options.runTimeoutMs === 0 ? SHUTDOWN_RUN_WAIT_MS : options.runTimeoutMs,
     // The same term the manager prices its checkout lock with: its silence window.
     ownershipWaitMs: resolveOwnership({ runTimeoutMs: options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS, doneTimeoutMs }).ownership.waitMs,
-    judge: options.judge !== false,
     doneTimeoutMs,
   });
 }
@@ -513,7 +508,6 @@ export function coderWorkerFlow(
             const issue = (input as { issue?: unknown } | null | undefined)?.issue;
             return isTrackerIssue(issue) ? issue : undefined;
           },
-          ...(options.judge === false ? {} : { judge: goalJudge({ name: `${name}-judge` }) }),
           awaitPullRequests: options.pullRequests !== false,
           ...(follower === undefined ? {} : { onPullRequestRecorded: follower }),
           ...(options.replies === undefined ? {} : { replies: options.replies }),

@@ -91,7 +91,6 @@ async function boot(
       harnesses({
         workspace: localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }),
         defaultHarness: "codex",
-        judge: false,
         modes: { implement: { instructions: brief("implement"), doneWhen: finished, requires: ["issue"] }, answer: { instructions: brief("answer"), doneWhen: finished } },
         defaultMode: "answer",
       }),

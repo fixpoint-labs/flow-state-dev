@@ -45,7 +45,7 @@ function gate() {
 function openReview({ review = true } = {}) {
   const detail = gate();
   const history = gate();
-  const data = { branch: BRANCH, commits: 1, subjects: ["Remove the inspector placeholder"], judge: { verdict: "done", confidence: 0.68, reason: "The answer does what the goal asks." }, checks: null, lands: [], landFailed: null, answer: "Removed the placeholder." };
+  const data = { branch: BRANCH, commits: 1, subjects: ["Remove the inspector placeholder"], checks: null, lands: [], landFailed: null, answer: "Removed the placeholder." };
   const items: unknown[] = [{ id: "s1", type: "message", role: "assistant", status: "completed", requestId: "q1", itemIndex: 0, ts: 1, content: [{ type: "output_text", text: "Removed the placeholder." }] }];
   if (review) items.push({ id: "item-stop-1", type: "suspension", suspensionId: "stop-1", kind: "review", status: "pending", requestId: "q1", itemIndex: 1, ts: 2, data });
   const server = stubServer({
@@ -99,7 +99,7 @@ describe("a task waiting for your review opens on the review's shape, not its ra
 
     // The history lands: the structured review replaces the skeleton, its branch in the header, and Done answers it.
     history.release();
-    await within(popup).findByRole("region", { name: "Verdict" }, POPUP_READ);
+    await waitFor(() => expect(popup.querySelector("[data-review-body]")).not.toBeNull(), POPUP_READ);
     expect(within(popup).queryByTestId("review-skeleton")).toBeNull();
     expect(popup.querySelector("[data-review-commit-count]")?.textContent).toBe("1 commit");
     expect(popup.querySelector("[data-review-branch]")).not.toBeNull();

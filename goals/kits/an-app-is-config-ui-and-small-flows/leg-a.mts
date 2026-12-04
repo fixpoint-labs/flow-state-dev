@@ -215,12 +215,6 @@ export async function legA(n: number, ask: string, failures: string[], notes: st
       const now = taskOf(filed.id);
       return columnOfStored(now) === "review" || ["errored", "cancelled", "completed"].includes(now?.status) ? now : undefined;
     }, 5 * 60_000, 500);
-    if (review?.status === "errored" && /judge/.test(String(review.statusNote ?? review.error ?? JSON.stringify(review).slice(0, 4000)))) {
-      // The judge, a model, read the scripted run against the lead's goal and sent it back: the model gave nothing to grade.
-      notes.push(`the judge sent the scripted run back (${String(review.statusNote ?? "").slice(0, 160)})`);
-      result.outcome = "retry";
-      return result;
-    }
     if (review === undefined || columnOfStored(review) !== "review") {
       const now = taskOf(filed.id);
       failures.push(`a:row-changes: the coding task never held its work for review (${now?.status}: ${now?.statusNote ?? ""})`);

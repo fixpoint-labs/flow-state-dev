@@ -18,8 +18,7 @@ import { RunReportView, type RunReport } from "./run-report";
  * and the project's checks (`RunChecks`), the commits the run made on
  * its branch (this round's apart from earlier ones), its pull requests, the
  * files it changed (`RunChanges`, each opening its patch through `loadPatch`
- * when the app can read one) and the
- * judge's verdict with its whole reason; for any other
+ * when the app can read one); for any other
  * review it shows the stop's prompt, which holds the work under review.
  *
  * The card sends only `{ verdict: "accepted" }` or `{ verdict: "revise",
@@ -51,8 +50,6 @@ export interface ReviewDetail {
   commits: number | null;
   /** Its commit subjects, newest first. */
   subjects: string[];
-  /** The judge's verdict on the run, or `null` when no judge read it. */
-  judge: { verdict: string; confidence: number; reason: string } | null;
   /** The ways an accept can land the work; empty when only a plain accept is offered. Absent reads as empty. */
   lands?: ReviewLand[];
   /** The last landing that failed, when the review is asked again; `null` or absent otherwise. */
@@ -210,12 +207,6 @@ export function roundCount(round: { commits: number }, commits: number | null): 
   return earlier === null || earlier <= 0 ? these : `${these}, ${earlier} earlier on the branch`;
 }
 
-/** "Judge: done, 0.91", or that no judge read the run. */
-export function judgeLine(review: ReviewDetail): string {
-  if (review.judge === null) return "No judge read this run";
-  return `Judge: ${review.judge.verdict}, ${review.judge.confidence.toFixed(2)}`;
-}
-
 /**
  * The review card. `answer` sends one of the two answers; while it is in
  * flight the buttons are disabled, and a failure is shown under them with the
@@ -369,12 +360,6 @@ export function ReviewHold({
           {children}
           {/* One check drawing per card: with a report, its Checks hold the recorded ones. */}
           {review.report ? null : <RunChecks checks={review.checks ?? null} className="mt-1.5" />}
-          <div className="mt-1.5 text-xs" data-review-judge>
-            <span className="font-semibold">{judgeLine(review)}</span>
-            {review.judge && review.judge.reason !== "" ? (
-              <p className="mt-0.5 whitespace-pre-line text-muted-foreground">{review.judge.reason}</p>
-            ) : null}
-          </div>
         </>
       ) : prompt ? (
         <div className="mt-0.5 text-xs" data-review-prompt>

@@ -4,7 +4,7 @@
  * person.
  *
  * Every ask the manager makes comes here: a run's own question (its marker),
- * the judge's *ask*, and held work that does not match its record. Each one is
+ * and held work that does not match its record. Each one is
  * a question, so each holds the run's task on it through the board's one ask
  * write (`askMidway`): the question is kept on the task, the
  * row's lease is dropped, and the turn ends without settling. The Inbox lists

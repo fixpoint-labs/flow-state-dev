@@ -227,10 +227,6 @@ await runGoal(async (failures) => {
       input: { project: { visibility: "shared" as const, id }, id: "feature", title: "Feature", lead: EM_SEAT },
     })),
     ...(CONTROL === "no-sync-back" ? { saveNothing: true } : {}),
-    // Model-free: a row on a workstream session's board is judged before it closes, and
-    // the stub answers nothing a judge could pass. Where the files went is graded here;
-    // the judge is it-answers-a-conversations-task's.
-    withoutJudge: true,
   });
 
   try {

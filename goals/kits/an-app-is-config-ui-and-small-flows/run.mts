@@ -212,7 +212,7 @@ await runGoal(async (failures, tell) => {
       if (CONTROL !== "" && CONTROL !== "no-work-ask") break;
       notes.push(`attempt ${n}: the model gave nothing to grade${n < attempts ? "; retrying" : ""}`);
     }
-    if (a?.outcome === "retry") failures.push(`a:delegate: the model gave nothing to grade in ${attempts} attempt(s) (no coding task filed, or the judge sent every scripted run back), so legs a, w, seam and j4 graded nothing`);
+    if (a?.outcome === "retry") failures.push(`a:delegate: the model gave nothing to grade in ${attempts} attempt(s) (no coding task filed), so legs a, w, seam and j4 graded nothing`);
   }
   try {
     if (a !== undefined && a.origin !== undefined && a.store !== undefined) {

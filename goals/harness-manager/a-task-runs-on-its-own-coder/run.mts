@@ -177,7 +177,6 @@ async function boot(options: BootOptions) {
       harnesses({
         workspace: localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }),
         defaultHarness: options.defaultHarness ?? "alpha",
-        judge: false,
         ...modes,
       }),
       workforce({ directory: team }),
