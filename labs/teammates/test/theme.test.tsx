@@ -21,6 +21,8 @@ function themeBlock(selector: string): Record<string, string> {
   const body = css.slice(at, css.indexOf("}", at));
   return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
 }
+/** A token's colour, following one `var(--name)` to the step it points at in the same theme. */
+const token = (theme: Record<string, string>, name: string): string => theme[/^var\(--([\w-]+)\)$/.exec(theme[name]!)?.[1] ?? name]!;
 const paper = themeBlock(':root[data-theme="paper"]');
 const night = themeBlock(':root[data-theme="night"]');
 
@@ -54,8 +56,8 @@ describe("the themes' tokens", () => {
           expect(contrast(theme[ink]!, theme[ground]!), `${name} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
         }
       }
-      // Your message's bubble holds only its words, in ink; its time sits under it, on the page.
-      expect(contrast(theme.ink!, theme.mine!), `${name} ink on mine`).toBeGreaterThanOrEqual(4.5);
+      // Your message's bubble holds only its words, in `--on-mine`; its time sits under it, on the page.
+      expect(contrast(token(theme, "on-mine"), theme.mine!), `${name} on-mine on mine`).toBeGreaterThanOrEqual(4.5);
       // The words on the highlighter, and blue, green and red words on the page.
       expect(contrast(theme.onhl!, theme.hl!), `${name} onhl on hl`).toBeGreaterThanOrEqual(4.5);
       for (const word of ["blue", "done", "red"]) expect(contrast(theme[word]!, theme.bg!), `${name} ${word} on bg`).toBeGreaterThanOrEqual(4.5);
