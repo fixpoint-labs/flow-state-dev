@@ -32,7 +32,7 @@ import { createStateBackedTaskCollection } from "../../src/tasks/collection/stat
 import { taskHoldSchema } from "../../src/tasks/schema/hold";
 import { steerFromLine, shownSteer } from "../../src/tasks/steers";
 import { renderSteers } from "../../src/skills/steer-context";
-import { waitsOnHold, waitsOnUser } from "../../src/task-board/shared";
+import { waitsOnHold } from "../../src/task-board/shared";
 import { openUserHolds } from "../../src/inbox/holds";
 import { createFakeResourceCollection, createFakeSequencerState } from "../helpers";
 
@@ -97,7 +97,6 @@ describe.each([
     const { board } = await waiting();
     const row = board.get("t")!;
     expect(holdActorOf(row)).toBe("system");
-    expect(waitsOnUser(row)).toBe(false);
     // Nothing in a drain moves it, so it is excused as a user's wait is.
     expect(waitsOnHold(row)).toBe(true);
     expect(openUserHolds({ ...row, holder: null } as never, () => "flow")).toEqual([]);

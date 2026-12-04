@@ -11,7 +11,7 @@
  *   - worker failure: skip vs fail policies
  *   - parked: dispatcher skips, loop waits, resume wakes the loop
  *   - both onIdle modes (complete + wait)
- *   - individual remix blocks (select, claim, record)
+ *   - individual remix blocks (claim, record)
  *
  * Workers throughout these tests use typed Zod schemas
  * (`taskWorkerInputSchema`) — the framework validates worker input at
@@ -38,7 +38,6 @@ import {
   type TaskBoardClaimOrderInput,
 } from "../../src/task-board";
 import { taskBoardStateSchema } from "../../src/task-board/schemas";
-import { createSelectNextReadyTask } from "../../src/task-board/blocks/select-next-ready-task";
 import { createClaimTask } from "../../src/task-board/blocks/claim-task";
 import { createSeedCollection } from "../../src/task-board/blocks/seed-collection";
 
@@ -1161,14 +1160,14 @@ describe("taskBoard - onIdle modes", () => {
 // ---------------------------------------------------------------------------
 
 describe("taskBoard - remix blocks", () => {
-  it("selectNextReadyTask previews; claimTask actually claims; recordSuccess writes back", async () => {
+  it("claimTask claims; recordSuccess writes back", async () => {
     const trace: string[] = [];
 
     // The collection lives on the outer "remix-pipeline" sequencer's
     // state. Inside nested sequencers (the worker body), `ctx.sequencer`
     // points at the inner state — reach for the outer one via
     // `ctx.getTarget("remix-pipeline")` and fall back to `ctx.sequencer`
-    // for top-level callers (seed, select, claim).
+    // for top-level callers (seed, claim).
     const collectionFactory = (ctx: import("@flow-state-dev/core/types").BlockContext) => {
       const outer = ctx.getTarget<{ tasks: Record<string, unknown> }>(
         "remix-pipeline"
@@ -1189,11 +1188,6 @@ describe("taskBoard - remix blocks", () => {
         await c.createTask({ id: "a", goal: "alpha" });
         await c.createTask({ id: "b", goal: "beta", deps: ["a"] });
       },
-    });
-
-    const select = createSelectNextReadyTask({
-      name: "remix-select",
-      collection: collectionFactory,
     });
 
     const claim = createClaimTask({
@@ -1218,7 +1212,7 @@ describe("taskBoard - remix blocks", () => {
       collection: collectionFactory,
     });
 
-    // Compose remix-style: select (peek) → claim → worker → record.
+    // Compose remix-style: claim → worker → record.
     // Worker runs as a first-class step (BP-011 conformance). The
     // worker body has its own state schema where `currentTaskId` is
     // stamped before the worker runs so `recordSuccess` can read it.
@@ -1260,10 +1254,6 @@ describe("taskBoard - remix blocks", () => {
       stateSchema: taskBoardStateSchema,
     })
       .tap(seed)
-      .step(select)
-      .tap((preview) => {
-        expect((preview as { ready: boolean }).ready).toBe(true);
-      })
       .step(claim)
       .step(remixBody);
 
