@@ -1,5 +1,5 @@
 import { DEFAULT_ORG_ID, defineResource, type DeclaredResources } from "@flow-state-dev/core";
-import type { FlowInstance, ResourceScope, StateRef } from "@flow-state-dev/core/types";
+import type { FlowInstance, JsonObject, ResourceScope, StateRef } from "@flow-state-dev/core/types";
 import { cloneValue, deepEqual } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import {
@@ -19,7 +19,6 @@ import type {
 import {
   asRecord,
   generateId,
-  toJsonObject,
   toJsonObjectRecord
 } from "../internal/json-helpers";
 import { createMockModelResolver } from "../mocks/mockGenerator";
@@ -153,7 +152,7 @@ async function seedStores(options: {
     await options.stores.user.set(cell, {
       id: cell,
       userId: options.userId,
-      state: toJsonObject(cloneValue(options.seed.user.state ?? {})),
+      state: cloneValue(options.seed.user.state ?? {}) as JsonObject,
       version: 0,
       createdAt: now,
       updatedAt: now
@@ -170,7 +169,7 @@ async function seedStores(options: {
       id: options.orgId,
       orgId: options.orgId,
       userId: options.userId,
-      state: toJsonObject(cloneValue(options.seed.org?.state ?? {})),
+      state: cloneValue(options.seed.org?.state ?? {}) as JsonObject,
       version: 0,
       createdAt: now,
       updatedAt: now
@@ -186,7 +185,7 @@ async function seedStores(options: {
       orgId: options.orgId,
       metadata: undefined,
       latestRequestId: undefined,
-      state: toJsonObject(cloneValue(options.seed.session?.state ?? {})),
+      state: cloneValue(options.seed.session?.state ?? {}) as JsonObject,
       version: 0,
       createdAt: now,
       updatedAt: now,
@@ -206,7 +205,7 @@ async function seedStores(options: {
       source: "http",
       status: "in_progress",
       startedAtMs: now,
-      state: toJsonObject(cloneValue(options.seed.request.state ?? {})),
+      state: cloneValue(options.seed.request.state ?? {}) as JsonObject,
       metadata: undefined,
       version: 0,
       createdAt: now,
