@@ -59,6 +59,7 @@ import { forceModelResolver } from "../model-override";
 import { CliError } from "../resolve-block";
 import { collectValues } from "../cli-options";
 import { EXIT_SUCCESS, EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Options for {@link executeDevCommand}: the `fsdev dev` flags, plus programmatic extras. */
 export interface DevCommandOptions {
@@ -148,7 +149,7 @@ export function registerDevCommand(program: Command): void {
           return;
         }
         process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
+          `Unexpected error: ${errorText(err)}\n`,
         );
         process.exitCode = EXIT_INTERNAL_ERROR;
       }
@@ -344,7 +345,7 @@ async function resolveDevRuntime(options: DevCommandOptions, host: string, loopb
       // rejected; dispose so connections aren't leaked until process exit.
       await resolved.flowState.dispose().catch(() => {});
       throw new CliError(
-        `Failed to initialize fsdev config ${resolved.configPath}: ${err instanceof Error ? err.message : String(err)}`,
+        `Failed to initialize fsdev config ${resolved.configPath}: ${errorText(err)}`,
         EXIT_CONFIG_ERROR,
       );
     }
@@ -501,7 +502,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
     if (appPages === undefined) throw err;
     process.stderr.write(
       `DevTool not served beside the app, so its pages get no ${DEVTOOL_URL_META}: ` +
-        `${err instanceof Error ? err.message : String(err)}\n`,
+        `${errorText(err)}\n`,
     );
   }
 
@@ -538,7 +539,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
       disposeOnClose: false,
     }).catch(async (err: unknown) => {
       await o.releaseRuntime();
-      throw new CliError(err instanceof Error ? err.message : String(err), EXIT_CONFIG_ERROR);
+      throw new CliError(errorText(err), EXIT_CONFIG_ERROR);
     });
   }
   const devtoolUrl = devtoolHandle === undefined ? undefined : `http://${urlHost(host)}:${devtoolHandle.port}/`;
@@ -594,7 +595,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
     await devtoolHandle?.close().catch(() => {});
     await vite?.close().catch(() => {});
     await o.releaseRuntime();
-    throw new CliError(err instanceof Error ? err.message : String(err), EXIT_CONFIG_ERROR);
+    throw new CliError(errorText(err), EXIT_CONFIG_ERROR);
   }
 
   const url = `http://${urlHost(host)}:${handle.port}/`;

@@ -49,6 +49,7 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { goalTmpDir, actingAs, hearsMessages, readTree, runGoal, silentLogger, untilIdle, workforceTree } from "../../lib/index.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_mailbox_boards";
@@ -160,7 +161,7 @@ await runGoal(async (failures) => {
   // The app's start: the kit reads the whole folder, and refuses a file it can't load.
   const started = await state.ready().then(
     () => undefined,
-    (error: unknown) => (error instanceof Error ? error.message : String(error))
+    (error: unknown) => errorText(error)
   );
   if (started !== undefined) {
     await state.dispose();

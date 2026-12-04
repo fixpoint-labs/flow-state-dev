@@ -51,6 +51,7 @@ import * as workforce from "@flow-state-dev/workforce";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { z } from "zod";
 import { toRoutedDeliveries } from "../../lib/routed-tasks.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const ORG = "goal-org";
@@ -180,7 +181,7 @@ const state = engine.createFlowState({
 // The app's start: the kit reads the goal-local tree, and refuses a file it can't load.
 const started = await state.ready().then(
   () => undefined,
-  (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  (error: unknown) => errorText(error),
 );
 if (started !== undefined) {
   await report({ setup: `the goal-local tree did not load: ${started.slice(0, 600)}` });
@@ -237,7 +238,7 @@ async function conversation(worker: string) {
       }
       return { requestId: sent.id, status };
     } catch (error) {
-      return { requestId: "", status: "refused", error: error instanceof Error ? error.message : String(error) };
+      return { requestId: "", status: "refused", error: errorText(error) };
     }
   };
   /** What the conversation holds now: its records, its lines, its delegates and its ledger. */

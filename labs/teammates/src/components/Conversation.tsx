@@ -29,6 +29,7 @@ import { WaitingCard } from "./WaitingCard";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A borderless button in the conversation's header. */
 const HEADER_BUTTON =
@@ -144,7 +145,7 @@ export function Conversation({
     setInstructions({});
     workforce.instructions(worker.id).then(
       (value) => live && setInstructions({ value }),
-      (error: unknown) => live && setInstructions({ problem: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => live && setInstructions({ problem: errorText(error) }),
     );
     return () => {
       live = false;
@@ -173,7 +174,7 @@ export function Conversation({
   const [stopRefused, setStopRefused] = useState<string>();
   const stop = useCallback(() => {
     setStopRefused(undefined);
-    calls.stop(sessionId).catch((error: unknown) => setStopRefused(error instanceof Error ? error.message : String(error)));
+    calls.stop(sessionId).catch((error: unknown) => setStopRefused(errorText(error)));
   }, [calls, sessionId]);
   // On the document, so the keys work wherever focus is; a popup's Esc arrives already spent.
   const keys = useInterruptKeys({ enabled: running && !stopping, onInterrupt: stop, target: "document" });

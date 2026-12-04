@@ -21,6 +21,7 @@ import {
 } from "@flow-state-dev/engine/host";
 import { CliError } from "./resolve-block";
 import { EXIT_CONFIG_ERROR, EXIT_INVALID_ARGS } from "./exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // FIX-2063 D1.
 /**
@@ -144,7 +145,7 @@ async function askForPrincipal(
   try {
     answer = await ask({ ...target, userId: namedUser });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = errorText(err);
     throw new CliError(
       `Flow "${target.flowKind}" refused this terminal: ${reason}\n` +
         `The CLI carries no credential, so a resolver that checks one refuses it. ` +

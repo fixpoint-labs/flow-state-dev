@@ -55,6 +55,7 @@ import {
 } from "./asks.mts";
 import { draw, type Draw } from "./fixtures.mts";
 import { claudeCodeSettings, closureModel, servedModel, type ClosureModel } from "./model.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 export type Fsd = ReturnType<typeof createClient>;
 
@@ -91,7 +92,7 @@ export function closurePass(): ClosurePass {
   try {
     model = closureModel();
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorText(error));
     process.exit(2);
   }
   const commit = process.env.GOAL_COMMIT ?? (pass === "control" ? CONTROL_COMMIT : "");

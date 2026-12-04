@@ -21,6 +21,7 @@
  */
 import type { ResourceManifest, ResourcesApi } from "@flow-state-dev/client";
 import { ClientHttpError, CollectionReadStoppedError, readEveryCollectionPage } from "@flow-state-dev/client";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The worker inventory's published key pattern. */
 export const WORKER_INVENTORY_PATTERN = "inventory/workers/*";
@@ -67,7 +68,7 @@ function describeFailure(error: unknown): { httpStatus?: number; message: string
     const serverSaid = typeof body?.error === "string" ? body.error : undefined;
     return { httpStatus: error.status, message: serverSaid ?? error.message };
   }
-  return { message: error instanceof Error ? error.message : String(error) };
+  return { message: errorText(error) };
 }
 
 /**

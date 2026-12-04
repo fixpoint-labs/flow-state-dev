@@ -69,6 +69,7 @@ import { fromReadiness, harnessIsScripted, worktreeRootProblem } from "./mode-re
 import type { ModelChoices } from "./harness-models";
 import { flowKindOf, modeById } from "./modes";
 import { scriptedCodex } from "./scripted-codex";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Codex mode's flow kind, from the mode list: the rail lists its sessions by it. */
 export const CODEX_SESSION = flowKindOf(modeById("codex"));
@@ -184,7 +185,7 @@ export function codexClient(
         // servers Codex has, and the session says so, so it is never silent.
         resolver = undefined;
         ctx.emit.status(
-          `Codex's MCP servers could not be listed, so this run may start the ones your Codex settings name: ${error instanceof Error ? error.message : String(error)}`,
+          `Codex's MCP servers could not be listed, so this run may start the ones your Codex settings name: ${errorText(error)}`,
           { transient: false },
         );
         return createDefaultResolveCodexClient(codexClientOptions(process.env, [], trust));

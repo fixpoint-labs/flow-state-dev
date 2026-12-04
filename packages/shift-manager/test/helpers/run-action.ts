@@ -13,6 +13,7 @@ import { ClientHttpError } from "@flow-state-dev/client";
 import type { Client, RequestResult, SentRequest } from "@flow-state-dev/client";
 import { newSessionId } from "../../src/lib/ids";
 import { failureOf } from "@flow-state-dev/react/internal";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * An action the Lab answered with a refusal and its reason: a request that
@@ -32,7 +33,7 @@ class ActionRefused extends Error {
  */
 class ActionAnswerUnread extends Error {
   constructor(action: string, cause: unknown) {
-    super(`The Lab finished ${action}, but its answer could not be read: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    super(`The Lab finished ${action}, but its answer could not be read: ${errorText(cause)}`, { cause });
     this.name = "ActionAnswerUnread";
   }
 }

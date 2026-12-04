@@ -114,6 +114,7 @@ import { holdInterruptedEnding } from "./request-spend-ledger";
 import { isUserSuspension } from "@flow-state-dev/core/types";
 import { clearParkOwed, parkOwedKey } from "../durability/park-owed";
 import { withChangeBus } from "../bus/publish-writes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type RunActionInternalOptions<
   TFlow extends FlowInstance = FlowInstance,
@@ -222,7 +223,7 @@ async function backgroundFailuresOf(
   return {
     backgroundFailures: failed.map((f) => ({
       step: f.meta.name,
-      message: f.reason instanceof Error ? f.reason.message : String(f.reason)
+      message: errorText(f.reason)
     }))
   };
 }
@@ -2702,7 +2703,7 @@ async function runActionAttempt<
           } catch (err) {
             logRuntimeEvent(logger, "warn", "[flow-state] a wait's deadline that passed during its park wasn't owed again: the sweep retries it later", {
               requestId,
-              error: err instanceof Error ? err.message : String(err)
+              error: errorText(err)
             });
           }
         }
@@ -3105,7 +3106,7 @@ async function runActionAttempt<
       // work has settled. A hook's failure is logged, never in place of the error.
       await drainRequestSideChainPool(ctx);
       const endFailure = await requestEndRegistryOf(ctx)?.run(
-        { status: "failed", error: { message: error instanceof Error ? error.message : String(error) } },
+        { status: "failed", error: { message: errorText(error) } },
         { requestId, logger }
       );
       if (endFailure !== undefined) {

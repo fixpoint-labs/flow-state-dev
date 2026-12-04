@@ -449,7 +449,7 @@ export function createRecordError(options: RecordErrorOptions) {
     sequencerStateSchema: taskBoardWorkerBodyStateSchema,
     execute: async (error: unknown, ctx) => {
       const claim = ctx.sequencer!.state.currentClaim;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       const forGood =
         error instanceof TaskEndsForGoodError && claim !== undefined && error.taskId === claim.taskId
           ? error.ending

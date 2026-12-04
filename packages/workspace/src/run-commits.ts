@@ -25,6 +25,7 @@
 import { z } from "zod";
 import { checkoutGit as git, isolatedMergeTree, pathsOf } from "./safe-git";
 import { countLines, workingChanges, workingPatch, type WorkingChange } from "./working-tree";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The most commit subjects reported for one run. */
 export const MAX_COMMIT_SUBJECTS = 20;
@@ -287,7 +288,7 @@ export async function readRunCommits(
   } catch (error) {
     console.warn(
       `[workspace] could not read the run's commits against ${bases.join(" and ")} in ${cwd} ` +
-        `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
+        `(${errorText(error)}); reporting none.`,
     );
     return { count: 0, subjects: [], verified: false };
   }
@@ -502,7 +503,7 @@ export async function readRunDiff(
   } catch (error) {
     console.warn(
       `[workspace] could not read the run's diff against ${bases.join(" and ")} in ${cwd} ` +
-        `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
+        `(${errorText(error)}); reporting none.`,
     );
     return UNVERIFIED_DIFF;
   }
@@ -555,7 +556,7 @@ export async function readRunFilePatch(
   } catch (error) {
     console.warn(
       `[workspace] could not read the run's patch of ${path} against ${bases.join(" and ")} in ${cwd} ` +
-        `(${error instanceof Error ? error.message : String(error)}); reporting none.`,
+        `(${errorText(error)}); reporting none.`,
     );
     return unverified;
   }

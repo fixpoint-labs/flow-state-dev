@@ -120,7 +120,7 @@ import {
 } from "@flow-state-dev/core/harness";
 import { taskSpendViewSchema, type TaskSpendView } from "@flow-state-dev/orchestration/tasks";
 import { requestSpendView } from "@flow-state-dev/orchestration/internal";
-import { withOutcome } from "@flow-state-dev/core/helpers";
+import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type {
   HarnessAccess,
@@ -160,7 +160,8 @@ import { worktreesOf } from "./workspace";
 import { notHeldNote } from "./access-held";
 import { assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops, type RunStops } from "./run-stops";
-import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { HARNESS_USAGE } from "./usage-keys";
 import {
   MAX_APPROVAL_STEPS,
   grantMatches,
@@ -509,7 +510,7 @@ async function readBaseTip(workspace: HarnessSessionWorkspace, place: HarnessSes
 }
 
 /** The session a start attaches to, when it attaches (`{ worktreeOf }`). */
-export function harnessSessionAttachedTo(start: HarnessSessionStart | undefined): string | null {
+function harnessSessionAttachedTo(start: HarnessSessionStart | undefined): string | null {
   return start !== undefined && "worktreeOf" in start ? start.worktreeOf : null;
 }
 
@@ -1036,7 +1037,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
               ...(baseTip === undefined ? {} : { baseTip }),
             });
           } catch (error) {
-            ctx.emit.status(`The worktree's resource was not updated: ${error instanceof Error ? error.message : String(error)}`, {
+            ctx.emit.status(`The worktree's resource was not updated: ${errorText(error)}`, {
               transient: false,
             });
           }

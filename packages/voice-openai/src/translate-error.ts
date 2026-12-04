@@ -11,6 +11,7 @@
 
 import OpenAI from "openai";
 import { VoiceError } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Maps any thrown value from an OpenAI SDK call to a `VoiceError`. Already
@@ -101,7 +102,7 @@ export function translateError(err: unknown): VoiceError {
   return new VoiceError({
     kind: "unknown",
     provider: "openai",
-    message: err instanceof Error ? err.message : String(err),
+    message: errorText(err),
     cause: err,
   });
 }

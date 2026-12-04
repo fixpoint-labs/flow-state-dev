@@ -14,6 +14,7 @@ import { getEmitterItemCount } from "./utils";
 import { toError } from "./utils";
 import { SuspensionError, SuspensionRejectedError } from "../../errors/suspension-error";
 import { errorDetailsWithCause } from "../../errors/serialize-error";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /** `tool_output.error.code` recorded when a tool's `mapModelOutput` throws. */
 export const MODEL_OUTPUT_MAP_FAILED = "MODEL_OUTPUT_MAP_FAILED";
@@ -28,7 +29,7 @@ export const MODEL_OUTPUT_MAP_FAILED = "MODEL_OUTPUT_MAP_FAILED";
 export class ToolModelOutputMapError extends Error {
   readonly code = MODEL_OUTPUT_MAP_FAILED;
   constructor(toolName: string, cause: unknown) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
+    const reason = errorText(cause);
     super(`mapModelOutput for tool "${toolName}" failed: ${reason}`, { cause });
     this.name = "ToolModelOutputMapError";
   }

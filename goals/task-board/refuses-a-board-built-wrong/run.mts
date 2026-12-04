@@ -13,6 +13,7 @@ import { dispatcher, handler } from "@flow-state-dev/core";
 import { defineTaskCollection, type TaskWorker } from "@flow-state-dev/orchestration/tasks";
 import { goalSeekLoop, taskBoard, taskWorkerInputSchema, type Verdict } from "@flow-state-dev/orchestration/task-board";
 import { runPatchedGoal, goalTmpDir, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = goalTmpDir("refuses-a-board-built-wrong");
@@ -122,7 +123,7 @@ await runGoal((failures, tell) => {
     try {
       board.build();
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorText(error);
     }
     if (message === undefined) {
       failures.push(`b:refused · ${board.name}: built, with no refusal`);
@@ -139,7 +140,7 @@ await runGoal((failures, tell) => {
     taskBoard({ name: "plan-hands-over", boardId: "plan-hands-over", collection: ledger("plan-hands-over"), workers: { implement: handsOff() } });
     goalSeekLoop({ name: "seek-right", maxIterations: 3, judge, board: taskBoard({ name: "plan-right", workers: inline("plan-right-w") }) });
   } catch (error) {
-    failures.push(`b:right-builds: ${error instanceof Error ? error.message : String(error)}`);
+    failures.push(`b:right-builds: ${errorText(error)}`);
   }
   return { failures, evidence: `${refused.length} boards refused at build, each naming its setting and fix: ${refused.join("; ")}` };
 });

@@ -58,6 +58,7 @@ import { BASE_REF, commitAll, createScratchRepo } from "../../../packages/shift-
 import { PHASE } from "../../../packages/shift-manager/teams/devteam/phase.mts";
 import { sleep } from "../../lib/time.mts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 stripIntentOverrides();
 
@@ -375,7 +376,7 @@ await runGoal(async (failures) => {
         hiredAnyway = Object.keys(bad.lab.workers).length;
         await bad.lab.dispose();
       } catch (error) {
-        refusal = error instanceof Error ? error.message : String(error);
+        refusal = errorText(error);
       }
       if (hiredAnyway >= 0) {
         note(`a tree naming an unregistered kind hired ${hiredAnyway} seats instead of refusing`);
@@ -724,7 +725,7 @@ await runGoal(async (failures) => {
     // nothing in silence.
     const started = await installWorkers(decoyed).then(
       () => undefined,
-      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      (error: unknown) => errorText(error),
     );
     if (started === undefined) {
       note("the app started on a tree holding a boards/ folder: nothing refused the board declared as a file");

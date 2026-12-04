@@ -43,6 +43,7 @@
  * `{ client: false, history: false }`, so it reaches no client and no model.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Data type for a recorder-failure report.
@@ -195,7 +196,7 @@ export class TaskBoardReportFailureError extends Error {
     super(
       `task board could not report a recorder failure on task ` +
         `"${report.taskId}" (${report.recorder}, ${report.verdict}): ` +
-        (cause instanceof Error ? cause.message : String(cause))
+        errorText(cause)
     );
     this.name = "TaskBoardReportFailureError";
     this.report = report;
@@ -250,7 +251,7 @@ export class HandedOverTaskError extends Error {
   constructor(boardId: string, taskId: string, cause: unknown) {
     super(
       `[task-board] "${boardId}" handed task "${taskId}" to a session of its own and then failed, so the plan ` +
-        `fails: ${cause instanceof Error ? cause.message : String(cause)}`
+        `fails: ${errorText(cause)}`
     );
     this.name = "HandedOverTaskError";
     this.cause = cause;

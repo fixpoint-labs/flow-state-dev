@@ -12,6 +12,7 @@ import { CONNECTOR_KEYS_PATH, type ConnectorKeyStatus } from "@flow-state-dev/wo
 import type { Connection } from "./connection";
 import type { ViewReadFailure } from "@flow-state-dev/react/internal";
 import { useLab } from "./lab-data";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What a read found: each server the Lab offers with when the user's key for it was set, a Lab that offers none, or a failure. */
 type KeysRead = { servers: ConnectorKeyStatus[] } | { none: true } | { failure: ViewReadFailure };
@@ -27,7 +28,7 @@ const pathOf = (connection: Connection, server?: string) =>
 const fetchAs = (connection: Connection): typeof fetch => withBearerToken(connection.bearerToken) ?? fetch;
 
 /** A failed answer's status and the Lab's message, never the request's body. */
-async function failureOf(response: Response): Promise<ViewReadFailure> {
+async function responseFailure(response: Response): Promise<ViewReadFailure> {
   const body = (await response.json().catch(() => undefined)) as { message?: unknown } | undefined;
   return { httpStatus: response.status, message: typeof body?.message === "string" ? body.message : response.statusText };
 }
@@ -38,11 +39,11 @@ async function readMcpKeys(connection: Connection): Promise<KeysRead> {
     const response = await fetchAs(connection)(pathOf(connection), { headers: { accept: "application/json" } });
     // A Lab that offers no MCP servers serves no such route.
     if (response.status === 404) return { none: true };
-    if (!response.ok) return { failure: await failureOf(response) };
+    if (!response.ok) return { failure: await responseFailure(response) };
     const body = (await response.json()) as { servers: ConnectorKeyStatus[] };
     return { servers: body.servers };
   } catch (error) {
-    return { failure: { message: error instanceof Error ? error.message : String(error) } };
+    return { failure: { message: errorText(error) } };
   }
 }
 
@@ -63,9 +64,9 @@ export async function writeMcpKey(connection: Connection, server: string, value:
             body: JSON.stringify({ value }),
           },
     );
-    return response.ok ? undefined : await failureOf(response);
+    return response.ok ? undefined : await responseFailure(response);
   } catch (error) {
-    return { message: error instanceof Error ? error.message : String(error) };
+    return { message: errorText(error) };
   }
 }
 

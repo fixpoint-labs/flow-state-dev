@@ -53,6 +53,7 @@ import { isOrgAttributed } from "../context/org-attribution";
 import { resolveRecordOwner } from "../context/record-owner";
 import { admitSession, flowAuthenticates, ownResolverVerdict, type InstanceCallerResolver } from "./instance-caller";
 import { principalOwns } from "../context/principal";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type ViewRoute = Extract<ParsedFlowRoute, { kind: "run_view" }>;
 
@@ -266,7 +267,7 @@ function viewFailureResponse(error: unknown, route: ViewRoute): Response {
     const status = error.code === "validation_error" ? 400 : error.code === "read_only" ? 409 : error.retryable ? 503 : 422;
     return jsonResponse(status, { error: error.code ?? "view_failed", message: error.message });
   }
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorText(error);
   return jsonResponse(500, { error: "view_failed", message });
 }
 

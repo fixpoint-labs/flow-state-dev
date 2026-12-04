@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { staleBuildInputs } from "../../../scripts/build-inputs.mjs";
 import { EXIT_CONFIG_ERROR } from "@flow-state-dev/fsdev";
 import { selectHarness, type HarnessChoice } from "../teams/devteam/harness.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 const REPO = join(PACKAGE, "../..");
@@ -74,7 +75,7 @@ if (has("--dev") && process.env[WATCH_CHILD_ENV] === undefined && coder !== unde
   try {
     selectHarness(undefined, undefined, coder);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`${errorText(error)}\n`);
     process.exit(EXIT_CONFIG_ERROR);
   }
 }

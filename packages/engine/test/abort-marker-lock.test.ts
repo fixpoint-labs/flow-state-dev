@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFilesystemRequestStore } from "../src/stores/filesystem/request-store";
 import { createFilesystemRecordStore } from "../src/stores/filesystem/shared";
 import type { RequestRecord, RequestStore } from "../src/stores/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * A promise plus its resolver, for parking execution at a chosen point so an
@@ -294,7 +295,7 @@ describe("FilesystemRecordStore — delete takes the per-id write lock", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(
         unhandled.map((reason) =>
-          reason instanceof Error ? reason.message : String(reason)
+          errorText(reason)
         )
       ).toEqual([]);
     } finally {

@@ -24,6 +24,7 @@ import { sdkVersionReadiness, type InstalledSdkVersionReader } from "@flow-state
 import { readInstalledCodexSdkVersion } from "./codex-client";
 import { TESTED_CODEX_SDK } from "./types";
 import { findCodexProgram, type CodexProgram } from "./usage";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What {@link probeCodexAccount} found. */
 export type CodexAccountProbe =
@@ -72,7 +73,7 @@ export async function probeCodexAccount(options: ProbeCodexAccountOptions): Prom
   try {
     program = options.program ?? (await findCodexProgram(options.env));
   } catch (error) {
-    return { status: "sdk-missing", reason: error instanceof Error ? error.message : String(error) };
+    return { status: "sdk-missing", reason: errorText(error) };
   }
   if (options.signal?.aborted === true) {
     return { status: "none", reason: "The check was stopped before Codex answered", unanswered: true };
@@ -163,7 +164,7 @@ export async function checkCodexReadiness(options: CodexReadinessOptions): Promi
     // A key answers the probe without loading the SDK, and a run still needs the SDK.
     account = await findCodexProgram(options.env).then(
       (): CodexAccountProbe => account,
-      (error: unknown): CodexAccountProbe => ({ status: "sdk-missing", reason: error instanceof Error ? error.message : String(error) }),
+      (error: unknown): CodexAccountProbe => ({ status: "sdk-missing", reason: errorText(error) }),
     );
   }
   if (account.status === "account") {

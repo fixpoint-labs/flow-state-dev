@@ -27,6 +27,7 @@ import { WORKER_PACKAGES_KEY, type PackageManifest, type WorkerManifest } from "
 import { workerConfigSchema } from "../src/worker-config";
 import { workerDoor } from "./worker-door";
 import { RULE_TOOLS } from "../src/standing-rules/keys";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const OFFERED_ON_EVERY_USER_TURN = new Set<string>(Object.values(RULE_TOOLS));
 
@@ -111,7 +112,7 @@ function refusal(manifests: WorkerManifest[], options: HireOptions = {}): string
   try {
     mintWorkers(manifests, { packageBlocks, ...options });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected the hire to refuse, and it hired");
 }

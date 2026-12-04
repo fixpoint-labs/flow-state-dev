@@ -34,7 +34,7 @@
  * with its billing (`kind: "harness"`, `runs` counts runs).
  */
 import { defineCapability, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { updateStateWith, errorText } from "@flow-state-dev/core/helpers";
 import { addRequestSpendSource, requestSpendSources } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { RequestEndHook, RequestSpend, SessionRequestEndHook } from "@flow-state-dev/core/internal";
@@ -177,7 +177,7 @@ export const workerSpendHook: SessionRequestEndHook = (ctx) => {
     try {
       await recordWorkerSpend(ctx, worker, ending.spend);
     } catch (error) {
-      console.warn(`[workforce] could not record worker "${worker}"'s usage: ${error instanceof Error ? error.message : String(error)}`);
+      console.warn(`[workforce] could not record worker "${worker}"'s usage: ${errorText(error)}`);
     }
   };
   return hook;

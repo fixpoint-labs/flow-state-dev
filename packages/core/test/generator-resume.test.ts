@@ -11,7 +11,11 @@
  */
 import { describe, it, expect } from "vitest";
 import { reconstructGeneratorResume, readPersistedPreludePrefixCount } from "../src/blocks/internal/generator-resume";
-import { GeneratorToolUnavailableError, validateResumableTool } from "../src/blocks/internal/generator-resume";
+import {
+  GeneratorStepPreludeMissingError,
+  GeneratorToolUnavailableError,
+  validateResumableTool,
+} from "../src/blocks/internal/generator-resume";
 import { blockPathTool, extendBlockPath } from "../src/blocks/internal/block-instance-id";
 import type { RuntimeItem } from "../src/items/internal";
 
@@ -26,7 +30,7 @@ const nid = () => `item_${idc++}`;
 function stepArtifact(
   stepNumber: number,
   toolCalls: Array<{ toolCallId: string; toolName: string; alias?: string; arguments?: unknown }>,
-  opts: { text?: string; prelude?: unknown[]; itemIndex?: number } = {},
+  opts: { text?: string; prelude?: unknown[] | null; itemIndex?: number } = {},
 ): RuntimeItem {
   return {
     id: nid(),
@@ -45,7 +49,8 @@ function stepArtifact(
       alias: c.alias ?? c.toolName,
       arguments: c.arguments ?? {},
     })),
-    ...(opts.prelude !== undefined ? { prelude: opts.prelude } : {}),
+    // Every step 0 written today carries its prelude; `null` writes one without.
+    ...(stepNumber === 0 && opts.prelude !== null ? { prelude: opts.prelude ?? [] } : {}),
   } as unknown as RuntimeItem;
 }
 
@@ -131,7 +136,6 @@ describe("reconstructGeneratorResume (FIX-814)", () => {
     expect(r).toBeDefined();
 
     // prelude + ONE assistant message + TWO tool-result messages for step 0.
-    expect(r.preludeIncluded).toBe(true);
     const [prelude, assistant, res1, res2] = r.messages;
     expect((prelude as any).role).toBe("system");
     expect((assistant as any).role).toBe("assistant");
@@ -356,6 +360,17 @@ describe("reconstructGeneratorResume (FIX-814)", () => {
     expect(r.resumeStep?.calls[0]?.kind).toBe("missing");
   });
 
+  it("refuses a step 0 recorded without its prelude, rather than re-resolving the prompt", () => {
+    // A step 0 without a prelude was written before step 0 persisted one.
+    // Resuming it would rebuild the prompt from slots that may have drifted
+    // while the request waited, so it is refused by name instead.
+    const items = [
+      stepArtifact(0, [{ toolCallId: "g", toolName: "gate", alias: "gate" }], { prelude: null }),
+      toolOutput("g", "gate", "failed", { errorCode: "SUSPENSION" }),
+    ];
+    expect(() => run(items, gateLogical(0, "gate", "g"))).toThrow(GeneratorStepPreludeMissingError);
+  });
+
   it("uses the persisted step-0 prelude verbatim (never a freshly-recomputed one)", () => {
     // The prelude captured before suspension is authoritative on resume, so a
     // dynamic prompt/context resolver whose output drifts across the suspend
@@ -366,7 +381,6 @@ describe("reconstructGeneratorResume (FIX-814)", () => {
       toolOutput("g", "gate", "failed", { errorCode: "SUSPENSION" }),
     ];
     const r = run(items, gateLogical(0, "gate", "g"))!;
-    expect(r.preludeIncluded).toBe(true);
     expect((r.messages[0] as any).content).toBe("ORIGINAL-SYSTEM-PROMPT");
   });
 });

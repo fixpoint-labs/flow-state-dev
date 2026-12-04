@@ -71,7 +71,7 @@ function fakeSessionFeed(sessionId: string | null) {
     follows.push(entry);
     Promise.resolve(read(lab.client, sessionId)).then(
       (got) => !entry.closed && to.onRead(got),
-      (error: unknown) => !entry.closed && to.onFailure({ message: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => !entry.closed && to.onFailure({ message: errorText(error) }),
     );
     return () => void (entry.closed = true);
   }, [sessionId, generation]);
@@ -98,6 +98,7 @@ vi.mock("@flow-state-dev/workforce/browser", async (original) => {
 import { deriveWorkerSessionId } from "@flow-state-dev/workforce/browser";
 import { Conversation } from "../src/components/Conversation";
 import { RECEIVED_MESSAGE_DATA_TYPE, TASK_RESULT_DATA_TYPE, taskBriefMetadata } from "@flow-state-dev/workforce/browser";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // The reviewer's conversation: the session at its derived address, where a worker's message lands too.
 const s1 = await deriveWorkerSessionId({ userId: "u_1", orgId: "org_1", flow: "agent", criteria: { worker: "eng.reviewer" } });

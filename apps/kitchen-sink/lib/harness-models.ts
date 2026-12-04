@@ -18,6 +18,7 @@ import { codexModelChoices } from "./codex-mode";
 import { cursorModelChoices } from "./cursor-mode";
 import type { HarnessModelInfo } from "@flow-state-dev/core/harness";
 import type { HarnessModeId } from "./modes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What New session offers in one harness mode. */
 export interface ModelChoices {
@@ -69,7 +70,7 @@ async function read(list: () => Promise<ModelChoices>): Promise<ModelChoices> {
   try {
     return await list();
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     return { models: [], defaultId: null, reason: `The model list can't be read: ${message}`, fallbackId: null };
   }
 }

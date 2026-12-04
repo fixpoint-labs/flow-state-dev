@@ -42,6 +42,7 @@ import {
   workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const ALICE = "u_steer_alice";
 const ORG = "org_steer";
@@ -342,7 +343,7 @@ await runGoal(async (failures) => {
     try {
       await body();
     } catch (error) {
-      failures.push(`${name}:threw — ${error instanceof Error ? error.message : String(error)}`);
+      failures.push(`${name}:threw — ${errorText(error)}`);
       // A leg that threw leaves no worker holding, so the next leg starts on a quiet host.
       for (const g of gates.values()) g.release();
     }

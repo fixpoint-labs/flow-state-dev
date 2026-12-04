@@ -43,6 +43,7 @@ import {
   stripIntentOverrides,
   type CapturedItem,
 } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Fixture = {
   classifyTicket: string;
@@ -81,7 +82,7 @@ let seq = 0;
 
 type Run = { output: unknown; items: CapturedItem[]; error?: string; status?: number };
 
-function errorText(error: unknown): string {
+function recordedErrorText(error: unknown): string {
   if (typeof error === "string") return error;
   const message = (error as { message?: unknown } | undefined)?.message;
   return typeof message === "string" ? message : JSON.stringify(error);
@@ -117,7 +118,7 @@ function drive(leg: string, action: string, message: string, config?: string): R
   return {
     output: parsed.result.output,
     items: parsed.items,
-    error: errorText(parsed.result.error),
+    error: recordedErrorText(parsed.result.error),
     ...(status === undefined ? {} : { status }),
   };
 }
@@ -207,7 +208,7 @@ await runGoal(async (failures) => {
     try {
       classifyTicket(openai("gpt-5.4-mini") as never);
     } catch (err) {
-      refusal = err instanceof Error ? err.message : String(err);
+      refusal = errorText(err);
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -325,7 +326,7 @@ await runGoal(async (failures) => {
     for (const line of leg.failures) fail("e", `${cause(line, "failed")} — ${line}`);
     if (leg.failures.length === 0) evidence.push(`(e) ${leg.evidence}`);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     fail("e", `${cause(message, "failed")} — facets check threw: ${message}`);
   }
 
@@ -344,7 +345,7 @@ await runGoal(async (failures) => {
       for (const line of leg.failures) fail("f", `${cause(line, "failed")} — ${line}`);
       if (leg.failures.length === 0) evidence.push(`(f) ${leg.evidence}`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       fail("f", `${cause(message, "failed")} — memory check threw: ${message}`);
     }
   }

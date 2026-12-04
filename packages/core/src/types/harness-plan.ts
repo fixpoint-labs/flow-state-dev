@@ -39,6 +39,7 @@
 import { z } from "zod";
 import type { BlockContext } from "./block";
 import { defineResourceCollection } from "./resource-collection";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /** Accessor key AND storage prefix for the run's plan rows. */
 export const OBSERVED_PLAN = "observed-plan" as const;
@@ -326,7 +327,7 @@ export async function replacePlanList(
     return { status: "complete" };
   } catch (err) {
     const reason = `the plan list could not be written in full: ${
-      err instanceof Error ? err.message : String(err)
+      errorText(err)
     }`;
     try {
       await marker.upsert(namespace, { status: "incomplete", count, reason });
@@ -497,7 +498,7 @@ export async function openHarnessPlanWriter(
     await marker.upsert(harnessRunNamespace(ctx), { conversation: namespace });
   } catch (err) {
     ctx.emit.status(
-      `${label}'s plan pointer was not recorded: ${err instanceof Error ? err.message : String(err)}`,
+      `${label}'s plan pointer was not recorded: ${errorText(err)}`,
       { transient: false },
     );
   }

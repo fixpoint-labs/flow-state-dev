@@ -37,7 +37,7 @@
  */
 import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { handler } from "@flow-state-dev/core";
-import { withTimeout } from "@flow-state-dev/core/helpers";
+import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import {
   OBSERVED_PLAN,
   OBSERVED_PLAN_LIST,
@@ -708,7 +708,7 @@ async function sendReleasingOrphan(
 
 /** The failure for an agent Cursor still holds a run on that this block couldn't release. */
 function agentBusy(agentId: string, err: unknown): CursorAgentRunError {
-  const reason = err instanceof Error ? err.message : String(err);
+  const reason = errorText(err);
   return new CursorAgentRunError(
     `Cursor agent ${agentId} still has a run in progress, and it could not be released: ${reason}`,
     { cause: reason },
@@ -867,7 +867,7 @@ async function resumeAgent(
     return await client.resume(agentId, createOptions);
   } catch (err) {
     if (!isUnknownAgentFailure(err)) throw err;
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = errorText(err);
     throw new CursorAgentRunError(
       `Cursor did not continue agent ${agentId}: ${reason}`,
       { cause: reason },
@@ -1141,7 +1141,7 @@ function toRunFailure(err: unknown, sessionId: string | null): CursorAgentError 
   // "Cursor run failed:" prefix and tells a caller nothing new.
   if (err instanceof CursorSdkNotInstalledError) return err;
   if (err instanceof CursorAgentRunError) return err;
-  const reason = err instanceof Error ? err.message : String(err);
+  const reason = errorText(err);
   return new CursorAgentRunError(`Cursor run failed: ${reason}`, { cause: reason }, err);
 }
 

@@ -24,6 +24,7 @@ import type { Page } from "playwright";
 import { runGoal } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { startKitchenSinkHarness, stopButton } from "../../lib/kitchen-sink.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const PORT = 3052;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -211,7 +212,7 @@ await runGoal(async (failures) => {
   try {
     gh(["repo", "view", REPO, "--json", "name"]);
   } catch (err) {
-    fail("host", `gh can't reach ${REPO}: ${err instanceof Error ? err.message : String(err)}`);
+    fail("host", `gh can't reach ${REPO}: ${errorText(err)}`);
     return { failures, evidence: "" };
   }
 

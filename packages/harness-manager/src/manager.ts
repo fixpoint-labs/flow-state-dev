@@ -1275,7 +1275,7 @@ export function requestTenant(ctx: RequestIdentityContext): string | undefined {
 }
 
 /** How a tenant reads in a message. Absence is a fact, so it gets words. */
-export function describeTenant(tenantId: string | undefined): string {
+function describeTenant(tenantId: string | undefined): string {
   return tenantId === undefined ? "no tenant" : `"${tenantId}"`;
 }
 
@@ -1564,7 +1564,7 @@ function managerState<TState extends Record<string, unknown>>(state: TState | un
  * person reading the feedback is being told the hook did not answer, not that a
  * timer expired.
  */
-export async function withDeadline<T>(
+async function withDeadline<T>(
   work: () => Promise<T>,
   ms: number,
   what: string,

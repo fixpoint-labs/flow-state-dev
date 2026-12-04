@@ -13,7 +13,7 @@
  * freezes the default its list marks at the claim, so a later move of the
  * vendor's default never reaches the task.
  */
-import { deepEqual, withTimeout } from "@flow-state-dev/core/helpers";
+import { deepEqual, withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import { harnessModelLabel, type Harness, type HarnessModel, type HarnessModelInfo, type HarnessModelList } from "@flow-state-dev/core/harness";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 
@@ -87,7 +87,7 @@ export async function checkTaskModel(harness: Harness, model: HarnessModel | nul
             (error: unknown) => {
               // A claim stopped while it waited freezes nothing: the stop, not the list, ended it.
               signal?.throwIfAborted();
-              return { status: "failed" as const, reason: error instanceof Error ? error.message : String(error) };
+              return { status: "failed" as const, reason: errorText(error) };
             },
           ));
   /** The default the harness names, else the one its list marks. */

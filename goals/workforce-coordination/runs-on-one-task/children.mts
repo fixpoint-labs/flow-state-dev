@@ -14,6 +14,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { REPO_ROOT } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One run: a goal (`goals/<path>/run.mts`), a package's vitest files, or a goal's model-free check script (`goals/<path>`). */
 export interface Check {
@@ -271,7 +272,7 @@ export async function runChildren(failures: string[], report: string[], say: (s:
   // Without the live set, row 3 can't tell a child it has no check for: it still runs the
   // built-in set, and fails.
   const read = await childrenFromLinear().catch((error: unknown) => {
-    failures.push(`children:cant-tell — the children blocking FIX-2087 weren't read from Linear (${error instanceof Error ? error.message : String(error)}), so a child with no check here would go unseen`);
+    failures.push(`children:cant-tell — the children blocking FIX-2087 weren't read from Linear (${errorText(error)}), so a child with no check here would go unseen`);
     return undefined;
   });
   const blocking = read ?? Object.keys(CHECKS).map((id) => ({ id, title: "(not read from Linear)" }));

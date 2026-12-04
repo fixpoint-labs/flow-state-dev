@@ -51,6 +51,7 @@ import {
 import { openLab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = goalTmpDir("roles-checked-at-hire");
@@ -176,7 +177,7 @@ async function hire(entry: { name: string; roles: string[]; build: (i: WorkerIns
   try {
     return { copies: (await installWorkers(workforceTree([]), { [entry.name]: workerFlow(entry.build, { roles: entry.roles as WorkerRole[] }) })).copies };
   } catch (error) {
-    return { refusal: error instanceof Error ? error.message : String(error) };
+    return { refusal: errorText(error) };
   }
 }
 
@@ -233,7 +234,7 @@ await runGoal(async (failures, tell) => {
   try {
     hired = (await installWorkers(workforceTree(workers), { desk })).copies;
   } catch (error) {
-    failures.push(`b:hired · the flow built from the factories was refused: ${error instanceof Error ? error.message : String(error)}`);
+    failures.push(`b:hired · the flow built from the factories was refused: ${errorText(error)}`);
   }
   let filedEnded = false;
   if (hired.length > 0) {
@@ -291,7 +292,7 @@ await runGoal(async (failures, tell) => {
         copies.push({ host: "built-ins", copy, manager: roles.includes("manager") || roles.includes("coordinator") });
       }
     } catch (error) {
-      failures.push(`c:hired · the built-in agent and coordinator were refused: ${error instanceof Error ? error.message : String(error)}`);
+      failures.push(`c:hired · the built-in agent and coordinator were refused: ${errorText(error)}`);
     }
   }
   const root = mkdtempSync(join(tmpdir(), "roles-goal-devteam-"));
@@ -321,7 +322,7 @@ await runGoal(async (failures, tell) => {
       await lab.dispose();
     }
   } catch (error) {
-    failures.push(`c:hired · Shift Manager's devteam host did not open: ${error instanceof Error ? error.message : String(error)}`);
+    failures.push(`c:hired · Shift Manager's devteam host did not open: ${errorText(error)}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

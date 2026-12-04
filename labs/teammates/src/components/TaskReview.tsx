@@ -35,6 +35,7 @@ import { CommitTimeline } from "./CommitTimeline";
 import { RunChanges, type RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
 import { RunScreenshots, type ReadScreenshot } from "@flow-state-dev/ui/components/run-screenshots.tsx";
 import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "@flow-state-dev/ui/components/run-report.tsx";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How a check ended, in the words and order its counts are told: a failure first. */
 const CHECK_WORDS: readonly (readonly [ReportCheckState, string])[] = [
@@ -82,10 +83,47 @@ export function Fold({ label, children, ...data }: { label: ReactNode; children:
   );
 }
 
-/** A failed or not-done check's request, put in the compose box for Request changes. */
-const checkRequest = (line: ReportCheckLine) => {
+/** A suggested change: `label` on its chip, `text` the request a click puts in the compose box. */
+interface SuggestedRequest {
+  /** Short plain words: no Markdown, no parentheticals, at most {@link LABEL_MAX} characters. */
+  label: string;
+  /** The whole request, the check's details included. */
+  text: string;
+}
+
+const LABEL_MAX = 40;
+
+/**
+ * A check's title as a chip's few plain words: Markdown marks and links dropped, parentheticals cut (unless that
+ * leaves nothing), one line, cut at a word to fit {@link LABEL_MAX} with the verb in front. A run writes its check titles; a chip shows
+ * none of what the title carries beyond the check's name.
+ */
+const chipLabel = (verb: string, title: string) => {
+  const plain = title
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|~~)(.+?)\1/g, "$2")
+    .replace(/[`*]/g, "");
+  let name = plain;
+  // Inner asides first, until none is left, so a nested one leaves no stray bracket.
+  for (let cut = ""; cut !== name; ) [cut, name] = [name, name.replace(/\s*[(\[][^()[\]]*[)\]]/g, "")];
+  name = name.replace(/\s+/g, " ").trim();
+  // A title that was all aside keeps its words rather than leave a bare verb.
+  if (name === "") name = plain.replace(/\s+/g, " ").trim();
+  const label = `${verb} ${name}`.trim();
+  if (label.length <= LABEL_MAX) return label;
+  const cut = label.slice(0, LABEL_MAX - 1);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > verb.length ? cut.slice(0, at) : cut).trimEnd()}…`;
+};
+
+/**
+ * A failed or not-done check's suggested change: a short label for its chip, the whole request for the compose box.
+ * Only the label is stripped; `text` keeps the check's words as the run wrote them, for the run to read back.
+ */
+const checkRequest = (line: ReportCheckLine): SuggestedRequest => {
   const words = (line.detail === null ? line.title : `${line.title} (${line.detail})`).replace(/`/g, "");
-  return line.state === "failed" ? `Fix the failing check: ${words}` : `Do this check: ${words}`;
+  const failed = line.state === "failed";
+  return { label: chipLabel(failed ? "Fix" : "Do", line.title), text: failed ? `Fix the failing check: ${words}` : `Do this check: ${words}` };
 };
 
 /** Whether the note already asks for `request`, as a line of its own (a longer request holding it doesn't count; an edited line no longer does). Chips hide on it, appendRequest skips on it. */
@@ -131,7 +169,7 @@ export function ReviewBody({
   const report = review.report ?? null;
   const checks = review.checks ?? null;
   const lines = reportCheckLines(report, checks);
-  const onRequestFix = onDraft === undefined ? undefined : (line: ReportCheckLine) => onDraft(checkRequest(line));
+  const onRequestFix = onDraft === undefined ? undefined : (line: ReportCheckLine) => onDraft(checkRequest(line).text);
   const round = review.round ?? null;
   const subjects = round?.subjects ?? review.subjects;
   // The log when the review carried one; an older review's bare subjects otherwise.
@@ -347,20 +385,20 @@ export function landHint(
 export function reviewChoices(review: ReviewDetail | undefined) {
   const ordered = orderedLands(review?.lands ?? [], review?.landFailed ?? null);
   const openLines = review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks).filter(isOpenCheck);
-  // Each open check's request, a failure first, for the note's chips.
+  // Each open check's suggested change, a failure first, for the note's chips.
   const suggestions = [...openLines].sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed")).map(checkRequest);
   return { ordered, primary: ordered[0] ?? null, doneLeads: ordered.length === 0, open: openLines.length, suggestions };
 }
 
 /**
- * The note at a review's foot, popup and card alike: the box, a chip per open check's request (a click adds it
+ * The note at a review's foot, popup and card alike: the box, a chip per open check's short label (a click adds its whole request
  * to the box, and a chip in the box hides; the box never starts filled), and one action: `done` while the box is empty, `send` once it has
  * words (Cmd/Ctrl+Enter too). `before` and `after` are the foot's other buttons, beside the action.
  */
 export function ReviewNote({ words, setWords, suggestions, pending, error, done, send: action, actionClass, label, placeholder, before, after }: {
   words: string;
   setWords: (words: string) => void;
-  suggestions: readonly string[];
+  suggestions: readonly SuggestedRequest[];
   pending: boolean;
   error: string | null;
   /** The action on an empty box; `null` for none. */
@@ -374,7 +412,7 @@ export function ReviewNote({ words, setWords, suggestions, pending, error, done,
   after?: ReactNode;
 }) {
   const note = words.trim();
-  const chips = suggestions.filter((request) => !holdsRequest(words, request));
+  const chips = suggestions.filter((suggestion) => !holdsRequest(words, suggestion.text));
   const send = () => {
     if (note !== "") action.words(note);
   };
@@ -397,17 +435,17 @@ export function ReviewNote({ words, setWords, suggestions, pending, error, done,
       />
       {chips.length === 0 ? null : (
         <div role="group" aria-label="Suggested changes" className="flex flex-wrap gap-1.5">
-          {chips.map((request, i) => (
+          {chips.map(({ label, text }, i) => (
             <button
-              key={`${i}:${request}`}
+              key={`${i}:${text}`}
               type="button"
               data-suggestion
               disabled={pending}
-              title={request}
-              onClick={() => setWords(appendRequest(words, request))}
+              title={text}
+              onClick={() => setWords(appendRequest(words, text))}
               className="max-w-full truncate rounded-full border border-border-strong px-2.5 py-0.5 text-xs text-text-2 hover:bg-accent hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
             >
-              {request}
+              {label}
             </button>
           ))}
         </div>
@@ -633,7 +671,7 @@ export function SteerCompose({
       // Kept, but nothing runs on it yet: say so, rather than "sent".
       setSaid(note === undefined ? { ok: true, text: "Sent to the task." } : { ok: true, text: note, note: true });
     } catch (error) {
-      setSaid({ ok: false, text: error instanceof Error ? error.message : String(error) });
+      setSaid({ ok: false, text: errorText(error) });
     } finally {
       setPending(false);
     }

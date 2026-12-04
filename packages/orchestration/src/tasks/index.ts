@@ -134,11 +134,10 @@ export type {
   CancelOptions,
 } from "./collection/types";
 // Claimability and the lease (FIX-1005). `isClaimable` is THE admission
-// predicate — the claim path, the board's wake probe and the ready-task
-// preview all read this one function, and a caller implementing
-// `TaskCollectionRef` itself should read it too rather than write a fourth
-// copy. The constants are exported so a caller can size a lease against the
-// bounds the substrate enforces.
+// predicate — the claim path and the board's wake probe both read this one
+// function, and a caller implementing `TaskCollectionRef` itself should read it
+// too rather than write a third copy. The constants are exported so a caller
+// can size a lease against the bounds the substrate enforces.
 export {
   isClaimable,
   claimDisposition,
