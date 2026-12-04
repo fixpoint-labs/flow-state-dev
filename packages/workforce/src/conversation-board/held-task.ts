@@ -24,8 +24,7 @@ import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task; session: string } | undefined> {
   const session = boardSessionFromBirthState(ctx);
   if (session === undefined) return undefined;
-  const requestId = (ctx as { request?: { identity?: { id?: string } } }).request?.identity?.id;
-  if (requestId === undefined) return undefined;
+  const requestId = ctx.request.identity.id;
   const ref = await conversationLedgerAt(ctx, session);
   const claimed = currentWorkerClaim(ctx);
   const row = ref
@@ -53,8 +52,8 @@ export async function pieceOwnerOf(ctx: BlockContext): Promise<string | undefine
 /** The row on the board above whose run link names the running request, in any status. */
 async function linkedTaskOf(ctx: BlockContext): Promise<string | undefined> {
   const session = boardSessionFromBirthState(ctx);
-  const requestId = (ctx as { request?: { identity?: { id?: string } } }).request?.identity?.id;
-  if (session === undefined || requestId === undefined) return undefined;
+  if (session === undefined) return undefined;
+  const requestId = ctx.request.identity.id;
   const ref = await conversationLedgerAt(ctx, session);
   return ref?.list().find((task) => task.run?.requestId === requestId)?.id;
 }
