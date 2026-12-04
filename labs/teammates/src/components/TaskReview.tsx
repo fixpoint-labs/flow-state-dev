@@ -93,17 +93,20 @@ export interface SuggestedRequest {
 const LABEL_MAX = 40;
 
 /**
- * A check's title as a chip's few plain words: Markdown marks and links dropped, parentheticals cut, one line,
- * cut at a word to fit {@link LABEL_MAX} with the verb in front. A run writes its check titles; a chip shows
+ * A check's title as a chip's few plain words: Markdown marks and links dropped, parentheticals cut (unless that
+ * leaves nothing), one line, cut at a word to fit {@link LABEL_MAX} with the verb in front. A run writes its check titles; a chip shows
  * none of what the title carries beyond the check's name.
  */
 const chipLabel = (verb: string, title: string) => {
-  const name = title
+  let name = title
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[`*]|__|~~/g, "")
-    .replace(/\s*[(\[][^)\]]*[)\]]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/(\*\*|~~)(.+?)\1/g, "$2")
+    .replace(/[`*]/g, "");
+  // Inner asides first, until none is left, so a nested one leaves no stray bracket.
+  for (let cut = ""; cut !== name; ) [cut, name] = [name, name.replace(/\s*[(\[][^()[\]]*[)\]]/g, "")];
+  name = name.replace(/\s+/g, " ").trim();
+  // A title that was all aside keeps its words rather than leave a bare verb.
+  if (name === "") name = title.replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
   const label = `${verb} ${name}`.trim();
   if (label.length <= LABEL_MAX) return label;
   const cut = label.slice(0, LABEL_MAX - 1);

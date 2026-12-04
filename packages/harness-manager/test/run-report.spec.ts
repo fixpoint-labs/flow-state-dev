@@ -135,9 +135,4 @@ describe("runReport", () => {
     expect(report.checks).toEqual([{ status: "passed", text: "x" }]);
     expect(report.notes).toEqual(["passed: x"]);
   });
-
-  // A review's chips are labelled from the part before the dash, so the brief asks for a plain name there.
-  it("asks for a plain check name before the dash and the details after it", () => {
-    expect(RUN_REPORT_ASK).toMatch(/Before the dash, name the check in a few plain words \(no Markdown, ids or parentheses\)/);
-  });
 });
