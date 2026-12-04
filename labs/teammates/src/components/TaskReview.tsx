@@ -98,15 +98,16 @@ const LABEL_MAX = 40;
  * none of what the title carries beyond the check's name.
  */
 const chipLabel = (verb: string, title: string) => {
-  let name = title
+  const plain = title
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/(\*\*|~~)(.+?)\1/g, "$2")
     .replace(/[`*]/g, "");
+  let name = plain;
   // Inner asides first, until none is left, so a nested one leaves no stray bracket.
   for (let cut = ""; cut !== name; ) [cut, name] = [name, name.replace(/\s*[(\[][^()[\]]*[)\]]/g, "")];
   name = name.replace(/\s+/g, " ").trim();
   // A title that was all aside keeps its words rather than leave a bare verb.
-  if (name === "") name = title.replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
+  if (name === "") name = plain.replace(/\s+/g, " ").trim();
   const label = `${verb} ${name}`.trim();
   if (label.length <= LABEL_MAX) return label;
   const cut = label.slice(0, LABEL_MAX - 1);

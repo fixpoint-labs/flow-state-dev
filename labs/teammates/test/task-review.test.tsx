@@ -300,7 +300,7 @@ describe("the review's foot offers one action", () => {
   // Check names are often commands and paths: underscores in them stay (only `**` and `~~` count as marks), a nested aside leaves no stray bracket,
   // and a title that is all aside still says what to fix rather than a bare verb.
   it("keeps identifiers whole, cuts nested asides cleanly, and never leaves a bare verb", () => {
-    const answer = "## What changed\nA.\n\n## Checks\n- failed: vitest src/__tests__ — 1 failing\n- failed: E2E (outer (inner) tail) — red\n- failed: (job 1447) — red\n- not done: ~~old~~ check";
+    const answer = "## What changed\nA.\n\n## Checks\n- failed: vitest src/__tests__ — 1 failing\n- failed: E2E (outer (inner) tail) — red\n- failed: [(job 1447)](https://ci.example/1447) — red\n- not done: ~~old~~ check";
     render(<Footer detail={review({ lands: [], answer, report: runReport(answer) })} answer={vi.fn(async () => {})} />);
     const chips = within(screen.getByRole("group", { name: "Suggested changes" })).getAllByRole("button");
     expect(chips.map((chip) => chip.textContent)).toEqual(["Fix vitest src/__tests__", "Fix E2E", "Fix (job 1447)", "Do old check"]);
