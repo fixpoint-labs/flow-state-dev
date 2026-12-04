@@ -12,10 +12,6 @@ import { defineFlow } from "@flow-state-dev/core";
 import { defineProjectBlocks, PROJECTS_FLOW, type RepositoryCheck } from "@flow-state-dev/workforce";
 import { appDismissals, appPins } from "./user-marks.mts";
 
-// FIX-2624: workforce's projects flow kind, which the projects collections' `runBy` names.
-/** The flow kind the screen writes projects through. */
-export { PROJECTS_FLOW };
-
 /**
  * Build the flow: the project blocks' actions and views and nothing else.
  * Given the host's `checkRepository`, a project on a repository no run could

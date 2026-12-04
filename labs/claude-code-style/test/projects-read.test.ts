@@ -13,10 +13,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
+import { PROJECTS_FLOW } from "@flow-state-dev/workforce";
 import { scriptedModels } from "../../test-support/contract";
 import { openClaudeCodeStyle } from "../host.mts";
 import { appCalls } from "../src/app";
-import { PROJECTS_FLOW } from "../flows/projects.mts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
