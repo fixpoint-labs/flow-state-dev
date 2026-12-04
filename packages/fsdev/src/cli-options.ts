@@ -8,6 +8,7 @@
  */
 import { CliError } from "./resolve-block";
 import { EXIT_INTERNAL_ERROR } from "./exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Commander accumulator for repeatable options (e.g. `--flow-dir`, `--dotenv`). */
 export function collectValues(value: string, previous: string[] | undefined): string[] {
@@ -31,7 +32,7 @@ export function cliAction<TArgs extends unknown[]>(
         process.exitCode = err.exitCode;
         return;
       }
-      process.stderr.write(`Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.stderr.write(`Unexpected error: ${errorText(err)}\n`);
       process.exitCode = EXIT_INTERNAL_ERROR;
     }
   };
