@@ -50,7 +50,7 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
     }
 
     const contentType = response.headers.get("content-type") ?? "text/html";
-    const parsed = htmlToMarkdown(body, finalUrl);
+    const parsed = htmlToMarkdown(body);
 
     return {
       url: finalUrl,

@@ -18,7 +18,7 @@ describe("htmlToMarkdown", () => {
       </html>
     `;
 
-    const result = htmlToMarkdown(html, "https://example.com/test");
+    const result = htmlToMarkdown(html);
 
     expect(result.title).toBeTruthy();
     expect(result.markdown).toContain("main content");
@@ -35,7 +35,7 @@ describe("htmlToMarkdown", () => {
       </html>
     `;
 
-    const result = htmlToMarkdown(html, "https://example.com");
+    const result = htmlToMarkdown(html);
 
     expect(result.markdown).toContain("Hello world");
     expect(result.wordCount).toBeGreaterThan(0);
@@ -58,7 +58,7 @@ describe("htmlToMarkdown", () => {
       </html>
     `;
 
-    const result = htmlToMarkdown(html, "https://example.com");
+    const result = htmlToMarkdown(html);
 
     expect(result.markdown).toContain("hello()");
   });
@@ -78,7 +78,7 @@ describe("htmlToMarkdown", () => {
       </html>
     `;
 
-    const result = htmlToMarkdown(html, "https://example.com");
+    const result = htmlToMarkdown(html);
 
     // ATX-style headings
     expect(result.markdown).toMatch(/#+\s+.*Heading|#+\s+.*Level/);
@@ -87,7 +87,7 @@ describe("htmlToMarkdown", () => {
   it("handles empty HTML gracefully", () => {
     const html = `<html><head></head><body></body></html>`;
 
-    const result = htmlToMarkdown(html, "https://example.com");
+    const result = htmlToMarkdown(html);
 
     expect(result.title).toBe("");
     expect(result.markdown).toBe("");
@@ -102,7 +102,7 @@ describe("htmlToMarkdown", () => {
       </html>
     `;
 
-    const result = htmlToMarkdown(html, "https://example.com");
+    const result = htmlToMarkdown(html);
 
     expect(result.wordCount).toBe(5);
   });
