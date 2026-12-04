@@ -26,7 +26,8 @@
  *   (`setSessionFields`), and carried down each hand-over; `written: "turn"`
  *   is written again by each of the user's turns (the door's `fields`) and
  *   never carried; `written: "server"` is written only by the app's own code,
- *   never by a request, and carried down each hand-over. A create that seeds one is refused, naming it, and the
+ *   never by a request, and reaches each task filed below the session that
+ *   wrote it. A create that seeds one is refused, naming it, and the
  *   client reads it off the session. Every field is visible to the session's
  *   browser: never put a secret here.
  *

@@ -1,12 +1,14 @@
 /**
  * The conversation-board row the running request holds, found by the run link
  * the claim gate wrote on it. Read by splitting (which task a filed piece
- * belongs to) and by the project lookup (what project the task names).
+ * belongs to), by the project lookup (what project the task names), and by
+ * the app's server session fields (what the task's filer held).
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionFromBirthState, sessionTaskOf } from "./birth-state-board";
-import { FILED_PROJECT } from "./board-entries";
+import { FILED_PROJECT, FILED_SERVER_FIELDS } from "./board-entries";
+import type { SessionFields } from "../workers/session-fields";
 import { filingProjectOf } from "./filing-session";
 import { conversationLedgerAt } from "./ledger";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
@@ -74,6 +76,34 @@ export function filedProjectOf(row: Pick<Task, "metadata"> | undefined): string 
 /** Whether a task carries the project stamp, even an empty one: one filed before rows carried it doesn't. */
 export function isStamped(row: Pick<Task, "metadata"> | undefined): boolean {
   return row?.metadata != null && Object.hasOwn(row.metadata, FILED_PROJECT);
+}
+
+/**
+ * The value of the app's `written: "server"` session field `name` for work
+ * filed now in `ctx`'s session: the session's own, which only the app's code
+ * writes, else the one stamped on the task this request works
+ * ({@link pieceOwnerOf}) when it was filed. Never a session's birth state: an
+ * ongoing session works tasks from several filers. `undefined` for none.
+ */
+export async function serverFieldOf(ctx: BlockContext, name: string): Promise<unknown> {
+  const own = ctx.session.state[name];
+  if (own !== undefined) return own;
+  const session = boardSessionFromBirthState(ctx);
+  const owner = await pieceOwnerOf(ctx);
+  if (session === undefined || owner === undefined) return undefined;
+  const stamp = (await conversationLedgerAt(ctx, session))?.get(owner)?.metadata?.[FILED_SERVER_FIELDS];
+  return typeof stamp === "object" && stamp !== null ? (stamp as Record<string, unknown>)[name] : undefined;
+}
+
+/** The stamp of `fields`' server fields a task filed now in `ctx`'s session carries; empty when it has none. */
+export async function serverFieldsStamp(ctx: BlockContext, fields: SessionFields): Promise<Record<string, unknown>> {
+  const values: Record<string, unknown> = {};
+  for (const [name, field] of Object.entries(fields)) {
+    if (field.written !== "server") continue;
+    const value = await serverFieldOf(ctx, name);
+    if (value !== undefined) values[name] = value;
+  }
+  return Object.keys(values).length === 0 ? {} : { [FILED_SERVER_FIELDS]: values };
 }
 
 /**

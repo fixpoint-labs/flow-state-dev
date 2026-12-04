@@ -15,7 +15,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { COORDINATOR_FLOW, defineCoordinatorFlow, defineSessionBoard, SET_SESSION_FIELDS_ACTION, workerConfigSchema } from "../src/index";
-import { claimedTask } from "../src/conversation-board/held-task";
+import { claimedTask, serverFieldOf } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
 import type { WorkerInstallation } from "../src/workers/installation";
@@ -25,13 +25,14 @@ import { bootProjectsHost, ORG } from "./projects-harness";
 
 const doorInput = z.object({ message: z.string() });
 
-/** One delegate's turn: the task it held and the session state it ran with. */
-type Run = { goal: string; sessionId: string; state: Record<string, unknown> };
+/** One delegate's turn: the task it held, the session state it ran with, and the `run` work filed from it would carry. */
+type Run = { goal: string; sessionId: string; state: Record<string, unknown>; run: unknown };
 
 /**
  * The delegates' flow: a turn keeps its state, and a task whose goal starts "split" files one piece for `eng.coder`.
  * One whose goal starts "run" stands in for a coding run: the app's code writes its `run` field on its own
- * session, and it files a "split" task for `eng.helper`, a delegate that writes none.
+ * session (a plan run's, or a writable one's when the goal says "writable"), and it files a "split" task for
+ * `eng.helper`, a delegate that writes none, in that delegate's ongoing session when the goal says "ongoing".
  */
 function takerFlow(installation: WorkerInstallation, runs: Run[]) {
   const board = defineSessionBoard({ installation, flowKind: "taker" });
@@ -45,11 +46,12 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       const held = (await claimedTask(ctx))?.row;
       // A notice wakes the turn again holding the same task: take only its first.
       if (held === undefined || runs.some((run) => run.goal === held.goal)) return "idle";
-      runs.push({ goal: held.goal, sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) } });
+      runs.push({ goal: held.goal, sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) }, run: await serverFieldOf(ctx, "run") });
       if (held.goal.startsWith("run")) {
-        await ctx.session.patchState({ run: { harness: "codex", plan: true } });
+        await ctx.session.patchState({ run: held.goal.includes("writable") ? { harness: "codex" } : { harness: "codex", plan: true } });
         const ref = await board.board.resolver(ctx as never);
-        await ref!.createTask({ goal: `split ${held.goal}`, assignee: "eng.helper", input: { message: "split" } });
+        const session = held.goal.includes("ongoing") ? { session: "ongoing" as const } : {};
+        await ref!.createTask({ goal: `split ${held.goal}`, assignee: "eng.helper", input: { message: "split" }, ...session });
       }
       if (held.goal.startsWith("split")) {
         const ref = await board.board.resolver(ctx as never);
@@ -188,18 +190,34 @@ describe("a session field the app's own code writes (`written: \"server\"`)", ()
     run: { schema: z.object({ harness: z.string() }).passthrough(), written: "server" }
   };
 
-  it("is carried down every hand-over below the session that wrote it, through sessions that never wrote one", { timeout: 30_000 }, async () => {
+  it("reaches every task filed below the session that wrote it, through sessions that never wrote one", { timeout: 30_000 }, async () => {
     const h = await boot(fields);
     const session = await h.open("repo-b");
     await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "run the fix", assignee: "eng.taker" });
     await h.settled();
-    const ran = Object.fromEntries(h.runs.map((run) => [run.goal, run.state.run]));
-    // The conversation holds none, so the run's own task is born with none; one hop and two below it hold the run's.
+    const ran = Object.fromEntries(h.runs.map((run) => [run.goal, run.run]));
+    // The conversation holds none, so the run's own task has none; work one hop and two below it has the run's.
     expect(ran).toEqual({
       "run the fix": undefined,
       "split run the fix": { harness: "codex", plan: true },
       "piece of split run the fix": { harness: "codex", plan: true }
     });
+  });
+
+  // A delegate's ongoing session outlives any one task, so it can't hold one run's value: a plan run's
+  // work handed into an ongoing session a writable run opened first must still be a plan run's.
+  it("is the filing run's for each task an ongoing session works, never the run's that opened it", { timeout: 30_000 }, async () => {
+    const h = await boot(fields);
+    const session = await h.open("repo-b");
+    await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "run writable ongoing", assignee: "eng.taker", session: "ongoing" });
+    await h.settled();
+    await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "run plan ongoing", assignee: "eng.taker", session: "ongoing" });
+    await h.settled();
+    const of = (goal: string) => h.runs.find((run) => run.goal === goal)!;
+    expect(of("split run plan ongoing").sessionId).toBe(of("split run writable ongoing").sessionId);
+    expect(of("split run writable ongoing").run).toEqual({ harness: "codex" });
+    expect(of("split run plan ongoing").run).toEqual({ harness: "codex", plan: true });
+    expect(of("piece of split run plan ongoing").run).toEqual({ harness: "codex", plan: true });
   });
 
   it("is written by no request: a set on the user's own conversation is refused, and a create can't seed it", { timeout: 30_000 }, async () => {

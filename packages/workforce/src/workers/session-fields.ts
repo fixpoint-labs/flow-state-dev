@@ -22,9 +22,10 @@
  *   holds none, so nothing reads a copy that went stale.
  * - **`"server"`**: by the app's own code only, on the session it runs in
  *   (`ctx.session.patchState`); never by a request, so `setSessionFieldsAction`
- *   and a turn's `fields` refuse it. Carried down each hand-over, as an open
- *   field is: a session below holds the value of the nearest session above
- *   that wrote one.
+ *   and a turn's `fields` refuse it. Stamped on each task filed below the
+ *   session that wrote it, through sessions that never wrote one, and read
+ *   for the task a turn works (`serverFieldOf`); never copied into a
+ *   session's state, since an ongoing session works tasks from several filers.
  *
  * Every field is visible to the session's browser. Never put a secret here.
  */
@@ -87,11 +88,11 @@ export function withSessionFields(session: SessionConfig, fields: SessionFields 
   };
 }
 
-/** The app's open and server fields `state` holds, for a hand-over to carry down. A turn field is never carried. */
+/** The app's open fields `state` holds, for a hand-over to carry down. A turn or server field is never carried. */
 export function carriedSessionFields(fields: SessionFields, state: unknown): Record<string, unknown> {
   const held = (state ?? {}) as Record<string, unknown>;
   return Object.fromEntries(
-    Object.entries(fields).flatMap(([name, field]) => (field.written === "turn" || held[name] === undefined ? [] : [[name, held[name]]])),
+    Object.entries(fields).flatMap(([name, field]) => (field.written !== "open" || held[name] === undefined ? [] : [[name, held[name]]])),
   );
 }
 

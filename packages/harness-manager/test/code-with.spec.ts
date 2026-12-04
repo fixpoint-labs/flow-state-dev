@@ -175,6 +175,8 @@ describe("a coding task filed from a session no user writes to", () => {
   const filing = (state: Record<string, unknown>, peers: Record<string, Peer>): BlockContext =>
     ({
       session: { state, identity: { id: "task-session" } },
+      // The board above holds no row this request works: no run above stamped one.
+      resources: { at: () => ({}) },
       requestHost: {
         sessions: {
           read: async (id: string) => (peers[id] === undefined ? undefined : { flowKind: "agent", state: peers[id]!.state, lineageId: peers[id]!.lineageId }),
@@ -199,20 +201,26 @@ describe("a coding task filed from a session no user writes to", () => {
     expect(await fill(filing(state, peers))).toEqual({ harness: "cursor", model: "grok-5" });
   });
 
-  // D3 step 2: a coding run's settings, carried into each session below it at hand-over, win over
+  // D3 step 2: a coding run's settings, read for each task filed below it, win over
   // the conversation's pick, so delegating never widens a plan-only run.
-  it("below a coding run, runs on the run's settings the hand-over carried, plan included, over the conversation's pick", async () => {
+  it("below a coding run, runs on the run's settings, plan included, over the conversation's pick", async () => {
     const peers: Record<string, Peer> = {
       conversation: { state: { workerId: "core.lead" }, lineageId: "l1", shown: { codeWith: { harness: "codex", model: "gpt-6" } } },
       coding: { state: { workerId: "core.coder", taskId: "t1", taskFlow: "coder", filingSessionId: await link("conversation", "l1") }, lineageId: "l2" },
       researcher: { state: { workerId: "core.researcher", taskId: "t2", filingSessionId: await link("coding", "l2") }, lineageId: "l3" },
     };
     const run = { harness: "cursor", model: "grok-5", plan: true };
-    // One hop below the run, and two: each session was born holding the run's settings.
+    // One hop below the run, and two: each holds the run's settings as the filler reads them.
     const below = { workerId: "core.researcher", taskId: "t2", filingSessionId: await link("coding", "l2"), codingRun: run };
     const twoBelow = { workerId: "core.helper", taskId: "t3", filingSessionId: await link("researcher", "l3"), codingRun: run };
     expect(await fill(filing(below, peers))).toEqual(run);
     expect(await fill(filing(twoBelow, peers))).toEqual(run);
+  });
+
+  // D3 step 6 holds below a coding run too: its settings choose the coder, never whether a root exists.
+  it("below a coding run, refuses by name when the conversation it traces to is gone, whatever the run's settings", async () => {
+    const below = { workerId: "core.researcher", taskId: "t2", filingSessionId: await link("conversation", "l1"), codingRun: { harness: "cursor", plan: true } };
+    await expect(fill(filing(below, {}))).rejects.toMatchObject({ code: "no_root" });
   });
 
   it("with no pick on the root conversation, runs on the server default", async () => {
@@ -245,13 +253,22 @@ describe("the pick the coordinator's context names", () => {
     await expect(instructedPick(at(async () => Promise.reject(new Error("store unreachable"))))).rejects.toThrow("store unreachable");
   });
 
-  it("below a coding run, is the run's settings the hand-over carried, as the filler writes them", async () => {
+  it("below a coding run, is the run's settings, as the filler writes them, and none when its conversation is gone", async () => {
     const run = { harness: "cursor", plan: true };
-    const below = {
-      session: { state: { workerId: "core.researcher", taskId: "t2", filingSessionId: "coding~0000", codingRun: run }, identity: { id: "task-session" } },
-      requestHost: { sessions: { read: async () => undefined, list: async () => ({ sessions: [], more: false }) } },
-    } as unknown as BlockContext;
-    expect(await instructedPick(below)).toEqual(run);
+    const conversation = { flowKind: "agent", state: { workerId: "core.lead", codeWith: { harness: "codex" } }, lineageId: "l1" };
+    const link = await filingSessionIdOf({ identity: { id: "conversation" }, lineageId: "l1" });
+    const below = (found: boolean) =>
+      ({
+        session: { state: { workerId: "core.researcher", taskId: "t2", filingSessionId: link, codingRun: run }, identity: { id: "task-session" } },
+        requestHost: {
+          sessions: {
+            read: async () => (found ? conversation : undefined),
+            list: async () => ({ sessions: found ? [{ id: "conversation", createdAt: 0, updatedAt: 0, ...conversation }] : [], more: false }),
+          },
+        },
+      }) as unknown as BlockContext;
+    expect(await instructedPick(below(true))).toEqual(run);
+    expect(await instructedPick(below(false))).toBeUndefined();
   });
 });
 

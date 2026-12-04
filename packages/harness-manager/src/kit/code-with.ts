@@ -23,7 +23,7 @@ import { deepEqual, withTimeout } from "@flow-state-dev/core/helpers";
 import { harnessModelLabel, harnessModelSchema, type Harness, type HarnessModel, type HarnessModelList } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { SessionField } from "@flow-state-dev/workforce";
-import { conversationOf, TASK_FLOW_STATE_KEY } from "@flow-state-dev/workforce/internal";
+import { conversationOf, serverFieldOf, TASK_FLOW_STATE_KEY } from "@flow-state-dev/workforce/internal";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
 import { CODER_FLOW } from "../coder-flow-name";
@@ -55,19 +55,19 @@ export const CODING_RUN_FIELD = "codingRun";
  * The `codingRun` session field: the settings (`harness`, `model?`, `plan?`)
  * a coding run runs with, a frozen pick, not a copy of `codeWith`. The coder
  * flow writes it on its own session when a run starts (`written: "server"`,
- * so no request can set it), and each hand-over carries it down, through
- * sessions that run no coding, so a filing below the run reads it.
+ * so no request can set it), and each task filed below the run carries it,
+ * through tasks that code nothing, so a filing below the run reads it.
  */
 export function codingRunField(): SessionField {
   return { written: "server", schema: codeWithSchema };
 }
 
 /**
- * The run settings of the coding run `ctx`'s session runs in or was handed
- * down from ({@link codingRunField}); `undefined` for none.
+ * The run settings of the coding run `ctx`'s session runs, or the task its
+ * request works was filed below ({@link codingRunField}); `undefined` for none.
  */
-export function carriedRun(ctx: BlockContext): CodeWith | undefined {
-  const parsed = codeWithSchema.safeParse(ctx.session.state[CODING_RUN_FIELD]);
+export async function carriedRun(ctx: BlockContext): Promise<CodeWith | undefined> {
+  const parsed = codeWithSchema.safeParse(await serverFieldOf(ctx, CODING_RUN_FIELD));
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -80,8 +80,8 @@ export function carriedRun(ctx: BlockContext): CodeWith | undefined {
  * server's default.
  *
  * Two kinds of session still take the default, as they did before a pick
- * existed: one below a coding run that holds none of its settings (born
- * before the hand-over carried them, {@link carriedRun}; a session walked
+ * existed: one below a coding run whose task holds none of its settings
+ * (filed before tasks carried them, {@link carriedRun}; a session walked
  * through runs on the coder flow), and one born with no filing link (a
  * workstream lead's, a project coordinator's).
  *
@@ -101,17 +101,18 @@ export async function conversationPick(ctx: BlockContext): Promise<CodeWith | un
 
 /**
  * The pick the coordinator's context names for a turn in `ctx`'s session:
- * the coding run's it was handed down from ({@link carriedRun}), else
+ * the coding run's above it ({@link carriedRun}), else
  * {@link conversationPick}'s, and none where a filing would be refused as
- * `no_root`, since nothing would run there.
+ * `no_root`, since nothing would run there, whatever runs above.
  */
-export function instructedPick(ctx: BlockContext): Promise<CodeWith | undefined> {
-  const run = carriedRun(ctx);
-  if (run !== undefined) return Promise.resolve(run);
-  return conversationPick(ctx).catch((error: unknown) => {
+export async function instructedPick(ctx: BlockContext): Promise<CodeWith | undefined> {
+  try {
+    const picked = await conversationPick(ctx);
+    return (await carriedRun(ctx)) ?? picked;
+  } catch (error: unknown) {
     if (error instanceof TaskWriteRefusedError && error.code === "no_root") return undefined;
     throw error;
-  });
+  }
 }
 
 /** Each filled harness's model list, read once and kept; a failed read is asked again next time. */
