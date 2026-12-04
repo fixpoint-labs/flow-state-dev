@@ -73,8 +73,8 @@ page follows the system's light or dark setting. Yellow marks only the user need
   completed and cancelled tasks too, a cancelled one marked so. A task moves to its section as it
   changes, a run whose lease lapses from *Running* to *Idle*. An open card says in one line under
   its title what its run is doing now, the same for every harness: the command it runs, the file
-  it edits or reads, *Thinking…*, or its phase (*Preparing worktree…*, *Checking the work…*,
-  *Judge reviewing…*), else what it waits on (*Waiting on PR #5661*; under *Waiting on You*, just
+  it edits or reads, *Thinking…*, or its phase (*Preparing worktree…*, *Checking the work…*),
+  else what it waits on (*Waiting on PR #5661*; under *Waiting on You*, just
   the question), and *Starting…* until its run says. Each card opens the task in a popup, and a
   task's line in the conversation uses the same word and colour as its card. *Routines* lists the
   routines that act through the teammate.
@@ -155,8 +155,7 @@ Claude Code settings and `CLAUDE.md`, not your user-level ones, so an output sty
 doesn't show in its steps.
 
 A coding task that committed waits for your review before it completes. Its popup shows *Ready for
-review*: the commits on its branch, and a judge's verdict on whether the run did what the task
-asked, which is information, not approval. To accept it, pick where the work goes. **Open a PR**
+review*: the run's report and the commits on its branch. To accept it, pick where the work goes. **Open a PR**
 pushes the run's branch and opens a pull request into the branch your working folder has checked
 out. **Merge locally** merges the run's commits into that branch, in your working folder. Either way
 the task completes. Its popup shows the pull request's link, or the branch and commit it merged
@@ -300,7 +299,7 @@ checkout that doesn't. The checkout's own branch and working tree are never chan
   worker's harness, in a worktree of the working folder. Before a task starts, the harness's
   readiness is checked; one this machine isn't set up for fails the task with a sentence that names
   it and says what to run. A run that committed waits for your review, and the working folder's
-  checks pass first. A shutdown waits for a coding run still going, its checks and judge included.
+  checks pass first. A shutdown waits for a coding run still going, its checks included.
 - **Readiness** is the harness kit's: put in the workers' context so Lead files coding work only on
   a ready harness, and served as the `harnesses` flow's `readiness` view, read with no session,
   which `{ refresh: true }` reads again.

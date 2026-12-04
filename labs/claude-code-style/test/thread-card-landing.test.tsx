@@ -17,7 +17,6 @@ const REVIEW: ReviewDetail = {
   branch: "conductor/t0/ha62-h01/t-7f3c--code",
   commits: 1,
   subjects: ["docs: note the vendor pick"],
-  judge: null,
   checks: null,
   lands: ["pull-request", "merge"],
 };

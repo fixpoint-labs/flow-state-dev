@@ -8,9 +8,7 @@ sees the task's row change and pins it, and every write the client makes to a us
 is a request in a flow. The teammates host installs the same kits.
 
 **Input:** a held-out ask (`fixtures/input.json`): a coder leaves a short note in a fresh `file://`
-repository, as a new committed file. No worker file, prompt or flow names it. The coding flow's
-judge (a model) reads every run against its goal, so the ask is one the scripted coder's single
-committed file (`SCRIPTED-RUN.md`) meets; an ask it can't meet ends `errored`, never `completed`. One user per
+repository, as a new committed file. No worker file, prompt or flow names it. One user per
 run, a fresh data folder per leg, Chromium through `goals/lib/playwright.mts`. The coding task runs
 on harness-manager's scripted coder (`CLAUDE_CODE_STYLE_HARNESS=stub`, a step every 2 s) through the
 harnesses kit's slot, coding flow and board view (spec D2).
@@ -44,7 +42,7 @@ view's answer, a lab hook's return or a kit's unit tests to pass a signal (the b
 are read only to count rows for j4). The lab's poll timer is left as the lab ships it: the idle
 window shows whether it fires while push is up.
 
-**Retries:** up to `GOAL_ATTEMPTS` (3) fresh runs, only when a model gave nothing to grade: the lead filed no coding task, or the judge sent the scripted run back. Never under a control.
+**Retries:** up to `GOAL_ATTEMPTS` (3) fresh runs, only when a model gave nothing to grade: the lead filed no coding task. Never under a control.
 
 **Model:** real for the thread: the lab's default (`openai/gpt-5.4`) through the AI Gateway. The coding task runs on the scripted coder (no model). `b:installs`'s teammates goal runs Cursor for real (`CURSOR_API_KEY`).
 

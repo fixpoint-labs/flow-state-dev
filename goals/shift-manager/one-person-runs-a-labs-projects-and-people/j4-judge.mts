@@ -19,8 +19,7 @@
  * either side holds that majority. A line Jev is unsure
  * about every time still fails, as a cut docs section does.
  *
- * The model is `typesafe-ai/jev` through the AI Gateway, as DevTeam's coder
- * judge runs it (FIX-1866 D4).
+ * The model is `typesafe-ai/jev` through the AI Gateway.
  */
 import { choice, defineFlow, evaluator, DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { runAction } from "@flow-state-dev/engine";

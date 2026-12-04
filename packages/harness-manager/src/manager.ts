@@ -504,63 +504,6 @@ export type HarnessLedgers = (
   session: string | undefined,
 ) => Promise<TaskCollectionRef | undefined>;
 
-/** What a {@link HarnessJudge}'s block is handed: the task, the run's answer, its commits, and what they changed. */
-export const harnessJudgeInputSchema = z.object({
-  /** The task's goal, as filed. */
-  goal: z.string(),
-  /** The run's final message, as its output carries it. */
-  answer: z.string().nullable(),
-  /** The commits the run made: how many, and their subjects, newest first (at most 20). */
-  commits: z.object({ count: z.number().int().nonnegative(), subjects: z.array(z.string()) }),
-  /**
-   * What those commits changed against the run's base, file by file: each
-   * file's added and removed lines, at most 200 files (`MAX_DIFF_FILES`)
-   * listed, with totals over all of them. A subject alone can't show a judge
-   * that a change was made. `null` for a run with no branch (kept files only)
-   * or one whose commits couldn't be read.
-   */
-  diff: runDiffSchema.nullable().default(null),
-});
-export type HarnessJudgeInput = z.infer<typeof harnessJudgeInputSchema>;
-
-/**
- * What a {@link HarnessJudge}'s block answers. `done` closes the task;
- * `not-done` fails the attempt with `reason` as the next attempt's feedback;
- * `ask` holds the task on `reason` as a question. A `not-done` or `ask`
- * under the judge's floor counts as `done`.
- */
-export const harnessJudgeVerdictSchema = z.object({
-  verdict: z.enum(["done", "not-done", "ask"]),
-  /** How sure the judge is, from 0 to 1. Read against {@link HarnessJudge.floor}. */
-  confidence: z.number(),
-  /** Why: the next attempt's feedback on `not-done`, the question on `ask`. */
-  reason: z.string(),
-});
-export type HarnessJudgeVerdict = z.infer<typeof harnessJudgeVerdictSchema>;
-
-/**
- * The verdict as the manager reads it: a confidence outside 0 to 1 is not a
- * verdict. Kept off the exported schema, which a host may hand its evaluator
- * as an output schema, where a bound is one more keyword a provider can refuse.
- */
-const judgeVerdictReadSchema = harnessJudgeVerdictSchema.extend({ confidence: z.number().min(0).max(1) });
-
-/**
- * A second reading of a run that passed the phase's own check, on a board
- * read from the claim: did the answer meet the task's goal?
- *
- * The block is the host's, typically an evaluator; the manager names no
- * model. It runs after `isDone` passes, for a row with a goal, and its
- * output is read through {@link harnessJudgeVerdictSchema}. A judge that
- * throws, times out or answers something else is not a verdict: the task
- * settles on the phase's check alone, with `judged: false` in the output.
- */
-export interface HarnessJudge {
-  block: BlockDefinition<any, any, HarnessJudgeInput, unknown>;
-  /** The confidence a `not-done` or `ask` must reach to count. Below it, the run is done. */
-  floor: number;
-}
-
 /** How the manager is wired to its board and its host. */
 export interface ManagerOptions {
   /**
@@ -597,30 +540,22 @@ export interface ManagerOptions {
    * A task whose claim names {@link boardCollectionId} with no board session is
    * that fixed board's row and runs exactly as it does without this option.
    * On every other board, two things differ: a refused run fails the row for
-   * good instead of cancelling it, and the {@link judge} may read the answer.
+   * good instead of cancelling it.
    * A question holds its task the same way on both.
    *
    * Called on every fenced read and write, not once per run: a fence must read
    * the row fresh. Keep it cheap.
    */
   ledgers?: HarnessLedgers;
-  /**
-   * Read a run that passed the phase's check once more, against its task's
-   * goal, before the row closes (see {@link HarnessJudge}). Only on a board
-   * read from the claim: a fixed board's rows never reach it. Size a host's
-   * shutdown with `harnessDrainBudgetMs({ ..., judge: true })` when given.
-   */
-  judge?: HarnessJudge;
   // FIX-2163; FIX-2384.
   /**
    * Hold a run that ends with commits on its branch for a person's review
    * before its task completes. Off by default: every run settles
    * on its verdict, as without it.
    *
-   * On, a run the phase's check passed (and the {@link judge}, when one read
-   * it, found done or was under its floor) that has commits over its base
+   * On, a run the phase's check passed that has commits over its base
    * waits through `ctx.suspendForUser({ kind: "review" })`, its prompt naming the
-   * commits, the files they changed and the judge's verdict as information.
+   * commits and the files they changed.
    * The stop's `data` carries each changed file's added and removed lines
    * (`files`); a screen reads one file's patch through
    * `harnessRunChangesView`. The answer is
@@ -651,7 +586,7 @@ export interface ManagerOptions {
    * request merges or closes. Off by default: such a task
    * completes when its run passes, as without it.
    *
-   * On, the settle (after the {@link judge} and the review) takes every pull
+   * On, the settle (after the review) takes every pull
    * request on the session's record stamped with one of this task's
    * requests, whatever state it was seen in, and reads each from GitHub
    * through the host's `gh`. Any still open, or any it can't read, holds the
@@ -666,10 +601,6 @@ export interface ManagerOptions {
    * and the run's end comes back to the same check; unreadable runs them
    * too, with a status note, and never settles the task. A run that opened no
    * pull request settles as without it.
-   *
-   * A judge's confident `not-done` doesn't fail a run that opened a pull
-   * request: the task waits on it as above, the judge's reason said in a
-   * status note. The person reviewing the pull request is its check.
    *
    * Only a host with a way to wake a waiting task should turn it on: until
    * one does, the task stays open.
@@ -977,8 +908,6 @@ const managerOutputSchema = z.object({
   // BP-030.
   /** The run's checkout, where its branch is checked out. `null` for a run with no repository. Defaulted. */
   path: z.string().nullable().default(null),
-  /** Whether the host's judge read the run before it settled. */
-  judged: z.boolean(),
   // BP-030.
   /**
    * How a person's review of the run's changes ended (`reviewChanges`):
@@ -1036,12 +965,6 @@ export const harnessReviewAnswerSchema = z.union([
   z.object({ verdict: z.literal("revise"), words: z.string().regex(/\S/) }),
 ]);
 export type HarnessReviewAnswer = z.infer<typeof harnessReviewAnswerSchema>;
-
-/**
- * What `decide` hands the steps after it: what a judge reads, or `null` when
- * no judge runs. The output itself goes only on state (`decided`).
- */
-const decisionSchema = harnessJudgeInputSchema.nullable();
 
 // Persisted manager runs already require a nonnegative count. Session turns have historically accepted any integer.
 const managerApprovalSchema = toolApprovalStateSchema.extend({ steps: z.number().int().nonnegative().default(0) });
@@ -1107,7 +1030,7 @@ const managerStateSchema = z.object({
    * the harness. `null` with none: the harness's own options pick.
    */
   runModel: harnessModelSchema.nullable().default(null),
-  /** The task's goal, as handed to this attempt: what a judge reads the answer against. */
+  /** The task's goal, as handed to this attempt. */
   goal: z.string().nullable().default(null),
   // FIX-2578.
   /**
@@ -1120,7 +1043,7 @@ const managerStateSchema = z.object({
    * What the wake found when a person's words woke it and its pull requests had
    * merged or closed: the lead those words reach the run under, in place of the
    * one for a pull request still open. Non-null only when `wake` is, and the
-   * mark that this turn only answers (no review, no judge's verdict) and that
+   * mark that this turn only answers (no review) and that
    * its run is fed `read-only`. A retry of the turn restores it
    * from the run record. `null` on any other turn.
    */
@@ -1137,10 +1060,9 @@ const managerStateSchema = z.object({
    */
   approvals: managerApprovalSchema.nullable().default(null),
   /**
-   * What `decide` decided, for the step that settles it once a judge (if
-   * any) has read the run: the output to return, and whether the task is held
-   * on the run's question (`asked`: nothing left to settle) or passed its
-   * check (to complete, or not, on the judge's verdict).
+   * What `decide` decided, for the step that settles it: the output to
+   * return, and whether the task is held on the run's question (`asked`:
+   * nothing left to settle) or passed its check (to complete).
    */
   decided: z
     .object({
@@ -1428,13 +1350,11 @@ function runRefused(ctx: Pick<ManagerContext, "sequencer">, message: string): Ha
 /**
  * What a person reviewing a run's changes reads: what was asked and the
  * run's own summary, the commits (this round's first, when the branch had
- * earlier ones), or that they couldn't be read, where the pull requests are,
- * and the judge's verdict as information.
+ * earlier ones), or that they couldn't be read, and where the pull requests are.
  */
 function reviewPrompt(
   changes: RunCommits | null,
   branch: string | null,
-  read: HarnessJudgeVerdict | null,
   diff: RunDiff | null,
   checks: CommandCheckResult[] | null = null,
   about: {
@@ -1466,12 +1386,7 @@ function reviewPrompt(
   for (const pr of about.pullRequests) lines.push(`Pull request #${pr.number}: ${pr.url}`);
   lines.push("");
   if (checks !== null && checks.length > 0) lines.push(`${commandChecksSummary(checks)}.`);
-  lines.push(
-    read === null
-      ? "No judge read this run."
-      : `The judge: ${read.verdict} (${read.confidence.toFixed(2)})${read.verdict === "done" ? "" : ", under its floor"}: ${read.reason}`,
-  );
-  lines.push("The judge's verdict is information, not approval. Accept the changes, or ask for changes in words.");
+  lines.push("Accept the changes, or ask for changes in words.");
   return lines.join("\n");
 }
 
@@ -1550,13 +1465,11 @@ const PULL_REQUEST_TITLE_CHARS = 72;
 
 /**
  * An accepted run's pull request text: its one commit's subject (or the
- * task's goal) as the title; the goal, the commits, the checks and the
- * judge's verdict as the body.
+ * task's goal) as the title; the goal, the commits and the checks as the body.
  */
 function pullRequestText(
   state: ManagerState,
   decision: NonNullable<ManagerState["decided"]>,
-  read: HarnessJudgeVerdict | null,
 ): { title: string; body: string } {
   const subjects = decision.changes?.subjects ?? [];
   const goal = (state.goal ?? "").trim();
@@ -1567,8 +1480,7 @@ function pullRequestText(
   if (subjects.length > 0) body.push("Commits:", ...subjects.map((subject) => `- ${subject}`), "");
   const checks = decision.checks ?? null;
   if (checks !== null && checks.length > 0) body.push(`${commandChecksSummary(checks)}.`, "");
-  body.push(read === null ? "No judge read this run." : `The judge: ${read.verdict} (${read.confidence.toFixed(2)}): ${read.reason}`);
-  body.push("", "Opened from a coding run a person reviewed and accepted.");
+  body.push("Opened from a coding run a person reviewed and accepted.");
   return { title, body: body.join("\n") };
 }
 
@@ -1685,8 +1597,6 @@ export function harnessDrainBudgetMs(options: {
   runTimeoutMs: number;
   provisionTimeoutMs?: number | undefined;
   ownershipWaitMs: number;
-  /** The manager was given a judge, which runs after the completion check, bounded the same way. */
-  judge?: boolean | undefined;
   /** The phase's `doneTimeoutMs`, when it set one (`commandCheck`): the completion check's bound in place of a minute. */
   doneTimeoutMs?: number | undefined;
 }): number {
@@ -1700,8 +1610,7 @@ export function harnessDrainBudgetMs(options: {
     // wrong as no bound.
     NETWORK_CALL_TIMEOUT_MS * 2 +
     (options.doneTimeoutMs ?? NETWORK_CALL_TIMEOUT_MS) +
-    DONE_STOP_GRACE_MS +
-    (options.judge === true ? NETWORK_CALL_TIMEOUT_MS : 0);
+    DONE_STOP_GRACE_MS;
 
   // `* 4 / 3` clears a reserve of up to a quarter; the flat minute dwarfs the
   // small absolute cap that binds instead on tiny budgets.
@@ -1979,7 +1888,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     boardCollectionId,
     boardCollection,
     ledgers,
-    judge,
     reviewChanges = false,
     landAttempts = 3,
     awaitPullRequests = false,
@@ -2014,10 +1922,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       "[harness-manager] give a board: `boardCollectionId` with `boardCollection`, or " +
         "`ledgers` to read each run's board from its claim.",
     );
-  }
-
-  if (judge !== undefined && !(Number.isFinite(judge.floor) && judge.floor >= 0 && judge.floor <= 1)) {
-    throw new Error(`[harness-manager] the judge's floor is a confidence, from 0 to 1; got ${judge.floor}.`);
   }
 
   // **The board id is checked HERE, not first at an attempt.** It becomes a
@@ -2283,7 +2187,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   /**
    * Say on the task which phase of the run this is (*Preparing worktree…*,
-   * *Checking the work…*, *Judge reviewing…*), through the same fenced
+   * *Checking the work…*), through the same fenced
    * `reportProgress` the harness step's notes take, so a replaced attempt's
    * note declines. A reading, never part of the work: a failure only warns.
    * Each phase writes once, so the row is written a bounded number of times.
@@ -3339,7 +3243,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         .object({ usd: z.number(), basis: z.string() })
         .nullable(),
     }),
-    outputSchema: decisionSchema,
+    outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     // The done-condition runs in here, and it sees a phase's collections too.
     uses: [managerCapability, ...(guardedUses ?? [])],
@@ -3378,16 +3282,15 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       /**
        * What this attempt hands back, kept on state for `settle`: the run's
        * answer (cut), its branch (none for a run with only kept files) and
-       * the commits it made. `judged` is the settle step's to set.
+       * the commits it made.
        */
       const keep = async (
         settle: "asked" | "complete",
         commits: RunCommits,
-        judgeInput: HarnessJudgeInput | null = null,
         checks: CommandCheckResult[] | null = null,
         read: RunDiff | null = null,
         screenshots: ScreenshotCapture | null = null,
-      ): Promise<HarnessJudgeInput | null> => {
+      ): Promise<null> => {
         const output: ManagerOutput = {
           issue: state.issue!,
           phase: state.phase!,
@@ -3398,7 +3301,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           commitsVerified: commits.verified,
           baseCommit: state.filesOnly === true ? null : state.baseCommit,
           path: state.filesOnly === true ? null : state.workspacePath,
-          judged: false,
           review: null,
           landed: null,
           pullRequests: null,
@@ -3413,10 +3315,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           diff !== null && state.roundStart != null && state.roundStart !== state.baseCommit
             ? await readRunCommits(state.workspacePath, state.baseRef, await settleCut(), { since: state.roundStart, cut: state.baseCommit, log: true })
             : null;
-        // The cut this settle read against, on every settle, so a file's patch read later reads as the review's files and the judge's did.
+        // The cut this settle read against, on every settle, so a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
         await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots } });
-        return judgeInput;
+        return null;
       };
       // A run of kept files alone has no branch, so nothing on one to review: a verified none.
       const commitsOf = (): Promise<RunCommits> =>
@@ -3588,27 +3490,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           }
           // Arm 1 returned on every run that asked, so reaching here with a
           // succeeded verdict means the marker was empty. The row is completed
-          // by `settle`, once the judge (when this
-          // run gets one) has read it: only a board read from the claim, and
-          // only a task with a goal to read the answer against.
-          const commits = await commitsOf();
-          const judged = judge !== undefined && state.claim !== null && (state.goal ?? "").trim() !== "";
-          // The judge reads what the commits changed, read once and kept for the review too.
-          const diff =
-            judged && state.filesOnly !== true && commits.verified
-              ? await readRunDiff(state.workspacePath, state.baseRef, await settleCut())
-              : null;
-          const judgeInput = judged
-            ? {
-                goal: state.goal!,
-                answer: handle.finalMessage === null ? null : keepReport(handle.finalMessage, MAX_ANSWER_CHARS),
-                commits: { count: commits.count, subjects: commits.subjects },
-                diff: diff?.verified === true ? diff : null,
-              }
-            : null;
-          // The judge step runs next on exactly this input: the task says so while it reads.
-          if (judgeInput !== null) await notePhase(ctx, "Judge reviewing…");
-          return keep("complete", commits, judgeInput, verdict.checks ?? null, diff, verdict.screenshots ?? null);
+          // by `settle`.
+          return keep("complete", await commitsOf(), verdict.checks ?? null, null, verdict.screenshots ?? null);
         }
       }
 
@@ -3930,48 +3813,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     progressNotes.delete(requestId);
   };
 
-  /**
-   * **The judge, as a step, never failing the run by failing itself.** Its
-   * output is read through the verdict schema; a throw, a timeout or an
-   * answer of another shape becomes "no verdict", and the run settles on the
-   * phase's check alone (`judged: false`). Absent when no judge was given, so
-   * a manager without one runs the chain it always ran.
-   */
-  //
-  // Wrapped in a sequencer of the manager's own, whose chain-level rescue
-  // catches a failure anywhere beneath it: a block-level rescue on the host's
-  // block does not reach a failure inside a composite judge (a sequencer
-  // around an evaluator, which is what a judge usually is).
-  const judgeStep =
-    judge === undefined
-      ? undefined
-      : sequencer({ name: `${name}-judge`, inputSchema: harnessJudgeInputSchema })
-          .step(judge.block)
-          .step(
-            handler({
-              name: `${name}-judge-verdict`,
-              inputSchema: z.unknown(),
-              outputSchema: z.object({ verdict: harnessJudgeVerdictSchema }),
-              execute: (verdict: unknown) => ({ verdict: judgeVerdictReadSchema.parse(verdict) }),
-            }),
-          )
-          .rescue([
-            {
-              block: handler({
-                name: "harness-manager-judge-unavailable",
-                inputSchema: z.unknown(),
-                outputSchema: z.object({ verdict: z.null() }),
-                execute: (error: unknown) => {
-                  console.warn(
-                    `[harness-manager] the judge gave no verdict (${error instanceof Error ? error.message : String(error)}); ` +
-                      `settling on the phase's check alone.`,
-                  );
-                  return { verdict: null };
-                },
-              }),
-            },
-          ]);
-
   /** Read the task's pull requests from GitHub, in the run's checkout when it still has one, inside the one network-call bound. */
   const readTaskPullRequests = (ctx: ManagerContext, prs: readonly TaskPullRequest[]) => {
     const path = managerState(ctx.sequencer?.state).workspacePath;
@@ -4167,22 +4008,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   /**
    * Settle what `decide` decided. A task held on the run's question has
-   * nothing left to settle. A run that passed its check completes, unless a
-   * judge read it and, at or over its floor, said `not-done` (the attempt fails
-   * with its reason, which is the next attempt's feedback) or `ask` (the task
-   * is held on its reason, through the ask step every question takes). With
+   * nothing left to settle. A run that passed its check completes. With
    * `awaitPullRequests`, a run that opened a pull request settles on it
-   * instead, a `not-done` included.
+   * instead.
    */
   const settle = handler({
     name: "harness-manager-settle",
-    // `null` when no judge ran (`decide`'s output, passed through), the judge
-    // step's verdict when one did.
-    inputSchema: z.object({ verdict: harnessJudgeVerdictSchema.nullable() }).nullable(),
+    // What the steps before it pass along; nothing here reads it.
+    inputSchema: z.unknown(),
     outputSchema: managerOutputSchema,
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
-    execute: async (input, ctx) => {
+    execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided!;
       if (decision.settle === "asked") return decision.output;
@@ -4193,33 +4030,19 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (decision.reviewed === "revise") {
         throw new HarnessAttemptFailed("the review asked for changes, and no step of this run took them");
       }
-      const read = input?.verdict ?? null;
       const identity = identityOf(ctx, state);
-      // **A task whose work is a pull request is done when it merges** (FIX-2578), read
-      // before the judge: a run that opened one settles on it, not on a reading of its last message (FIX-2579).
+      // **A task whose work is a pull request is done when it merges** (FIX-2578):
+      // a run that opened one settles on it, not on a reading of its last message (FIX-2579).
       const prs = awaitPullRequests
         ? await taskPullRequests(ctx, (await readRunRecord(ctx, state.topic!))?.requestIds ?? [ctx.request.identity.id])
         : [];
       // FIX-2884.
-      // A turn that only answered a person on a merged or closed pull request settles on it, whatever a judge read.
+      // A turn that only answered a person on a merged or closed pull request settles on it.
       if (state.wakeNews !== null && prs.length > 0) {
-        return settleOnPullRequests(ctx, prs, { ...decision.output, judged: read !== null, review: null, landed: decision.landed ?? null });
-      }
-      if (read !== null && read.verdict !== "done" && read.confidence >= judge!.floor) {
-        if (read.verdict === "not-done") {
-          if (prs.length === 0) throw new HarnessAttemptFailed(`the judge found the task not done: ${read.reason}`);
-          // The person reviews the pull request; the judge's reading goes with it, as information.
-          ctx.emit.status(`The judge found the task not done (${read.confidence.toFixed(2)}): ${read.reason}. It waits on its pull request.`, {
-            transient: false,
-          });
-          const output: ManagerOutput = { ...decision.output, judged: true, review: null, landed: decision.landed ?? null };
-          return settleOnPullRequests(ctx, prs, output);
-        }
-        await holdOnQuestion(ctx, read.reason);
-        return { ...decision.output, judged: true };
+        return settleOnPullRequests(ctx, prs, { ...decision.output, review: null, landed: decision.landed ?? null });
       }
       const review = decision.reviewed === "accepted" || decision.reviewed === "deadline" ? decision.reviewed : null;
-      const output: ManagerOutput = { ...decision.output, judged: read !== null, review, landed: decision.landed ?? null };
+      const output: ManagerOutput = { ...decision.output, review, landed: decision.landed ?? null };
       // A user who closed the task on accept doesn't wait on its pull requests: they stay as they are.
       if (prs.length > 0 && decision.closed !== true) return settleOnPullRequests(ctx, prs, output);
       await fenced(
@@ -4232,10 +4055,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   // FIX-2163; FIX-2543; FIX-2781.
   /**
-   * **The review of a run's changes**, between the judge and the
+   * **The review of a run's changes**, between `decide` and the
    * steer check before the settle; a pass-through unless `reviewChanges` is
-   * on. A run that passed its check (and that a judge found done, or read
-   * under its floor, or that no judge read) waits for a person's review when
+   * on. A run that passed its check waits for a person's review when
    * its branch has commits over its base, or when they couldn't be read: only
    * a verified zero skips it. The manager's one suspension; questions hold.
    *
@@ -4272,8 +4094,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    */
   const reviewStep = handler({
     name: `${name}-review`,
-    inputSchema: z.object({ verdict: harnessJudgeVerdictSchema.nullable() }).nullable(),
-    outputSchema: z.object({ verdict: harnessJudgeVerdictSchema.nullable() }).nullable(),
+    inputSchema: z.unknown(),
+    outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
     execute: async (input, ctx) => {
@@ -4284,9 +4106,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // A turn that answered a person after the pull request merged or closed has nothing to review;
       // the settle reads the pull request again and ends the task.
       if (state.wakeNews !== null) return input;
-      const read = input?.verdict ?? null;
-      // The judge's not-done fails the try and its ask holds a question, at the settle, as without review.
-      if (read !== null && read.verdict !== "done" && read.confidence >= judge!.floor) return input;
       const changes = decision.changes;
       if (changes?.verified === true && changes.count === 0) return input;
       // Its work already landed (with no review when it went onto an open pull
@@ -4492,7 +4311,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 : named !== null
                   ? `${openPullRequestLine(named, openTip)}\n\n`
                   : "") +
-              reviewPrompt(changes, decision.output.branch, read, decision.diff ?? null, decision.checks ?? null, {
+              reviewPrompt(changes, decision.output.branch, decision.diff ?? null, decision.checks ?? null, {
                 goal: state.goal ?? null,
                 answer: decision.output.answer,
                 round: thisRound,
@@ -4510,7 +4329,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               fileCount: decision.diff?.verified === true ? decision.diff.fileCount : null,
               added: decision.diff?.verified === true ? decision.diff.added : null,
               removed: decision.diff?.verified === true ? decision.diff.removed : null,
-              judge: read,
               checks: decision.checks ?? null,
               // Before and after, references to the user's kept files only, never bytes (BP-042).
               screenshots: decision.screenshots ?? null,
@@ -4612,7 +4430,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const unasked = !askedPerson;
           const onNamed = !unasked && answer.land === "pull-request" && named !== null;
           // Once per round, so a resume that runs this again doesn't push or merge twice.
-          const outcome = await landOnce(ctx, state, decision, read, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
+          const outcome = await landOnce(ctx, state, decision, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
           if ("error" in outcome) {
             if ((unasked || onNamed) && outcome.reason === "pull-request-gone") workPullRequest = null;
             // The pull request the review named closed since: asked again without it, so an accept may open one.
@@ -4837,7 +4655,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     ctx: BlockContext,
     state: ManagerState & { workspacePath: string },
     decision: NonNullable<ManagerState["decided"]>,
-    read: HarnessJudgeVerdict | null,
     how: LandHow,
     key: string,
     onlyExisting = false,
@@ -4856,7 +4673,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ? await host.land(target, { kind: "merge" })
             : await host.land(target, {
                 kind: "pull-request",
-                ...pullRequestText(state, decision, read),
+                ...pullRequestText(state, decision),
                 ...(onlyExisting ? { onlyExisting: true } : {}),
               });
         return { landed };
@@ -5333,7 +5150,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   });
 
   /**
-   * Before the settle: a steer that landed while the verdict, the judge or
+   * Before the settle: a steer that landed while the verdict or
    * this check ran gets one more step too, resuming the session this attempt
    * confirmed. A run whose harness confirmed none gets no step here: the steer
    * stays on the task untaken, and only a board with a late-steer turn of its
@@ -5433,7 +5250,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     },
   });
 
-  const chain = sequencer({
+  const worker = sequencer({
     name,
     inputSchema: harnessManagerInputSchema,
     outputSchema: managerOutputSchema,
@@ -5448,19 +5265,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     .step(approvalStep)
     .step(steerNext)
     .loopBack(harnessStep.name, steerLoop)
-    .step(decide);
-  const worker = (
-    judgeStep === undefined
-      ? chain
-      : chain.stepIf(
-          (judgeInput: HarnessJudgeInput | null) => judgeInput !== null,
-          (judgeInput: HarnessJudgeInput | null) => judgeInput!,
-          judgeStep,
-          // Bounded like the phase's own hooks, and reserved for by
-          // `harnessDrainBudgetMs({ judge: true })`.
-          { abortSignal: () => AbortSignal.timeout(NETWORK_CALL_TIMEOUT_MS) },
-        )
-  )
+    .step(decide)
     .step(reviewStep)
     .step(steerBeforeSettle)
     .loopBack(harnessStep.name, steerLoop)
@@ -5629,7 +5434,6 @@ function outputWithoutRun(state: ManagerState): ManagerOutput {
     commitsVerified: false,
     baseCommit: state.baseCommit,
     path: state.workspacePath,
-    judged: false,
   });
 }
 

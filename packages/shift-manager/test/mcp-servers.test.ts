@@ -142,7 +142,6 @@ async function open(options: Partial<OpenLabOptions> & { slot?: Parameters<typeo
     runTimeoutMs: 30_000,
     workspace: { root: mkdtempSync(join(tmpdir(), "sm-mcp-runs-")), remotes: { allow: [] } },
     coderWorkerId: CODER,
-    withoutJudge: true,
     projects: [
       { id: "notes", title: "Notes", mcpServers: ["linear"] },
       { id: "plain", title: "Plain" },

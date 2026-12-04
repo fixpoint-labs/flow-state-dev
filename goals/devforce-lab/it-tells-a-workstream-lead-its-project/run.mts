@@ -174,7 +174,6 @@ await runGoal(async (failures) => {
       { id: fixture.otherProject.id, title: fixture.otherProject.title, members, repository: other.url },
     ],
     workstreams: [{ as: "owner", input: { project: STOREFRONT, id: fixture.workstream.id, title: fixture.workstream.title, lead: EM } }],
-    withoutJudge: true,
   });
   try {
     const session = lab.workstreams?.[0]?.workstream.sessionId;

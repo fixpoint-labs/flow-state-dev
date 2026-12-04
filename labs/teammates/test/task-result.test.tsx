@@ -118,7 +118,7 @@ describe("a finished coding task's result", () => {
   const ANSWER = "## What changed\nFixed the typo.\n\n## Checks\n- passed: pnpm test — 12 tests passed";
   const checks = [{ command: "pnpm typecheck", exitCode: 0, timedOut: false, skipped: false, durationMs: 1200, tail: "" }];
   /** The run's review stop as its session keeps it, in request `stoppedIn`. */
-  const stop = (stoppedIn: string) => ({ id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "completed", requestId: stoppedIn, itemIndex: 0, ts: 1, data: { branch: "b", commits: 1, subjects: ["fix"], judge: null, checks } });
+  const stop = (stoppedIn: string) => ({ id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "completed", requestId: stoppedIn, itemIndex: 0, ts: 1, data: { branch: "b", commits: 1, subjects: ["fix"], checks } });
   const open = (stoppedIn: string) => {
     const task = doneRow(ANSWER, { assignee: "coder", run: { sessionId: "run_c", requestId: "q_run", attempt: 1, startedAt: 1 } });
     const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [stop(stoppedIn)] } });

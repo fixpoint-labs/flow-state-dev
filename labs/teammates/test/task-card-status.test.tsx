@@ -4,7 +4,7 @@
  * muted line under its title, where a decorative bar used to sit: the board
  * row's `statusNote`, which harness-manager keeps from every harness's
  * activity (a command, an edit, a read, thinking) and from the run's own
- * phases (preparing its worktree, checking the work, the judge). Nothing
+ * phases (preparing its worktree, checking the work). Nothing
  * known yet reads *Starting…*; a task waiting on you or on its pull request
  * says what it waits on. The note comes from the model's commands, so it is
  * drawn as one line of plain text: never markup, never a second line.
@@ -72,11 +72,10 @@ describe("a running task's card", () => {
       "Thinking…",
       "Preparing worktree…",
       "Checking the work…",
-      "Judge reviewing…",
     ];
     const shown = await panel(notes.map((note, i) => running(`n${i}`, note)));
     // Running shows its first five; the rest are a click away.
-    fireEvent.click(await within(shown).findByRole("button", { name: "Show 2 more" }));
+    fireEvent.click(await within(shown).findByRole("button", { name: "Show 1 more" }));
     for (const [i, note] of notes.entries()) {
       const line = (await card(shown, `n${i}`)).querySelector("[data-now]");
       expect(line?.textContent).toBe(note);

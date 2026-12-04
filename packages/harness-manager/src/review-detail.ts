@@ -3,7 +3,7 @@
  *
  * With `reviewChanges` on, a run that made commits stops with
  * `suspendForUser({ kind: "review" })`, and the stop's `data` holds its
- * branch, commit count, commit subjects, the judge's verdict, the checks
+ * branch, commit count, commit subjects, the checks
  * the phase ran (`commandCheck`) and the screenshots it took, before and
  * after, and the ways an accept can land the work
  * (with the last landing that failed). Beside them, what a person decides
@@ -18,7 +18,7 @@
  */
 import { runReport, type RunReport } from "./run-report";
 
-/** A coding run's review: what it committed, and what the judge said. `null` where the record had nothing readable. */
+/** A coding run's review: what it committed, and what its checks found. `null` where the record had nothing readable. */
 export interface ReviewDetail {
   /** The run's branch. */
   branch: string | null;
@@ -32,8 +32,6 @@ export interface ReviewDetail {
    * the subjects still name them. Optional so a review built by hand needn't.
    */
   log?: ReviewCommit[] | null;
-  /** The judge's verdict on the run, or `null` when no judge read it. */
-  judge: { verdict: string; confidence: number; reason: string } | null;
   /**
    * The ways an accept can land the run's work on this host:
    * `pull-request` and `merge`, sent as the accept's `land`. Empty when the
@@ -201,14 +199,6 @@ function landAttemptOf(value: unknown): { land: ReviewLand; message: string } | 
   return isRecord(value) && isLand(value.land) && typeof value.message === "string" ? { land: value.land, message: value.message } : null;
 }
 
-/** The judge's verdict, or `null` when it isn't one. */
-function judgeOf(value: unknown): ReviewDetail["judge"] {
-  if (!isRecord(value)) return null;
-  const { verdict, confidence, reason } = value;
-  if (typeof verdict !== "string" || typeof confidence !== "number") return null;
-  return { verdict, confidence, reason: typeof reason === "string" ? reason : "" };
-}
-
 /** One check, or `null` when the entry isn't one. */
 function checkOf(value: unknown): ReviewCheck | null {
   if (!isRecord(value)) return null;
@@ -310,7 +300,6 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
     commits: typeof data.commits === "number" && Number.isInteger(data.commits) && data.commits >= 0 ? data.commits : null,
     subjects: Array.isArray(data.subjects) ? data.subjects.filter((s): s is string => typeof s === "string") : [],
     log: logOf(data.log),
-    judge: judgeOf(data.judge),
     lands: Array.isArray(data.lands) ? data.lands.filter(isLand) : [],
     landFailed: landAttemptOf(data.landFailed),
     landAttempts: Array.isArray(data.landAttempts)
@@ -335,6 +324,6 @@ export function reviewDetail(data: unknown): ReviewDetail | null {
     removed: isCount(data.removed) ? data.removed : null,
   };
   // Nothing readable is no review: the card then shows the stop's prompt instead.
-  const readable = detail.branch !== null || detail.commits !== null || detail.subjects.length > 0 || detail.judge !== null || detail.checks !== null;
+  const readable = detail.branch !== null || detail.commits !== null || detail.subjects.length > 0 || detail.checks !== null;
   return readable ? detail : null;
 }

@@ -34,7 +34,6 @@ describe("a completed run's output", () => {
       answer: "the repo has two packages",
       branch: record!.branch,
       commits: 2,
-      judged: false,
     });
     // The phase's own check reads the answer too.
     expect(lab.answersSeen).toEqual(["the repo has two packages"]);
@@ -84,7 +83,6 @@ describe("a completed run's output", () => {
       commitsVerified: true,
       baseCommit: record!.baseCommit,
       path: expect.any(String),
-      judged: false,
       // No review was asked: a manager built without `reviewChanges`.
       review: null,
       // So nothing was landed (FIX-2543).

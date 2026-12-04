@@ -10,11 +10,9 @@
  * - `HOLD-<tag>`: waits `GOAL_HOLD_MS` (default 2500), then answers `held <tag>`.
  * - `FILE-<tag>`: files a task `Task <tag>` for `coder`, then answers `filed <tag>`.
  *
- * Anything else (a task's result, a memory read) answers in a word. The goal
- * judge that reads each coding run says it is done, as the labs' tests' judge does.
+ * Anything else (a task's result, a memory read) answers in a word.
  */
 import type { ModelResolver } from "@flow-state-dev/core/types";
-import { GOAL_JUDGE_QUESTION, GOAL_JUDGE_WHY_QUESTION } from "@flow-state-dev/harness-manager";
 import * as contractModule from "../../../../labs/test-support/contract.ts";
 
 // fsdev loads its config with a cache-busting query, under which `contract.ts` (no package type
@@ -31,25 +29,9 @@ function lastAsk(said: string): { kind?: string; tag?: string; called: boolean }
   return { kind: last?.[1], tag: last?.[2], called: last !== undefined && said.lastIndexOf('"role":"tool"') > (last.index ?? 0) };
 }
 
-/** An evaluation model that gives harness-manager's goal judge a confident "done" on every run. */
-const doneJudge = {
-  specificationVersion: "v4",
-  provider: "test",
-  modelId: "test/judge",
-  supportedQuestionTypes: ["choice", "score", "boolean"],
-  async doEvaluate() {
-    return {
-      answers: { [GOAL_JUDGE_QUESTION]: { type: "choice", choice: "done" }, [GOAL_JUDGE_WHY_QUESTION]: { type: "choice", choice: "off-target" } },
-      usage: { inputTokens: 1, outputTokens: 1 },
-      warnings: [],
-      providerMetadata: { typesafe: { confidence: { [GOAL_JUDGE_QUESTION]: 0.99 } } },
-    };
-  },
-};
-
 /** The resolver: `lead` picks the lead's steps out of every worker's, `coder` is who its tasks go to. */
 export function labModels(lead: RegExp, coder: string, extra: Parameters<typeof scriptedModels>[0] = {}): ModelResolver {
-  const resolver = scriptedModels(
+  return scriptedModels(
     {
       "agent-answer": async ({ said, signal }) => {
         if (!lead.test(said)) return { text: "Done." };
@@ -68,5 +50,4 @@ export function labModels(lead: RegExp, coder: string, extra: Parameters<typeof 
     },
     () => ({ text: "ok" }),
   ) as ModelResolver;
-  return Object.assign(resolver, { resolveEvaluationModel: () => doneJudge }) as ModelResolver;
 }

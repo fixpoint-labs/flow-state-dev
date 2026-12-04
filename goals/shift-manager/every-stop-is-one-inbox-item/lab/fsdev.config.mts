@@ -218,7 +218,6 @@ const lab = await openLab({
   coderWorkerId: "eng.coder",
   inventory: true,
   devtool: true,
-  withoutJudge: true,
   projects: [{ id: "storefront", title: "Storefront", repository: REMOTE }],
   // The doer flow is built on the installation the Lab's workforce kit hires.
   workerFlows: { doer: workerFlow(doerFlows as never, { roles: ["contributor", "manager"] }) },

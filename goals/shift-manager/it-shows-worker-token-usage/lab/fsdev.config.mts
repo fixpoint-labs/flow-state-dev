@@ -146,7 +146,6 @@ const lab = await openLab({
   coderWorkerId,
   inventory: true,
   devtool: true,
-  withoutJudge: true,
   modelResolver,
   errorReporter: { harness: errorReporterHarness },
   projects: [{ id: SANDBOX.id, title: "Sandbox", members: [LAB_USERS.member.userId, ...LAB_CROWD.map((u) => u.userId)] }],

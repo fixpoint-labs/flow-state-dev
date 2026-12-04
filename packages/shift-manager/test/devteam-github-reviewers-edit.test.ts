@@ -116,7 +116,6 @@ async function open(model: ModelResolver, stores = inMemoryStores()): Promise<La
     workspace: { root: mkdtempSync(join(tmpdir(), "devteam-github-reviewers-")), remotes: { allow: ["file"] } },
     coderWorkerId: "eng.coder",
     inventory: true,
-    withoutJudge: true,
     projects: [{ id: "storefront", title: "Storefront", repository: remote.url }],
   });
   return opened;

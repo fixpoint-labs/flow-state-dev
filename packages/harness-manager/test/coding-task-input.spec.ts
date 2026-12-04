@@ -81,7 +81,7 @@ type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
 async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}) {
   const state = createFlowState({
-    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", judge: false, ...shiftManager, defaultMode }), workforce({ directory: team() })],
+    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", ...shiftManager, defaultMode }), workforce({ directory: team() })],
     fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor")] },
     stores: { default: { primary: inMemoryStores() } },
   });

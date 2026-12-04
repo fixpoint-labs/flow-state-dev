@@ -116,7 +116,6 @@ async function openMapped(checkout: string, stub: HarnessStub, model?: ModelReso
     runTimeoutMs: 30_000,
     workspace: { root, remotes: { allow: [] }, checkouts: CHECKOUTS.map((entry) => ({ ...entry, checkout })) },
     coderWorkerId: CODER,
-    withoutJudge: true,
     projects: [
       { id: "fsd", title: "FSD", repository: REMOTE },
       { id: "shift-manager", title: "Shift Manager", repository: REMOTE },

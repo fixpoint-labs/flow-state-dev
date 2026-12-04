@@ -59,7 +59,6 @@ import {
 } from "@flow-state-dev/core/types";
 import type { HarnessBlock, HarnessUsageReader } from "@flow-state-dev/core/harness";
 import {
-  GOAL_JUDGE_MODEL,
   harnessUsageFlow,
   HARNESS_USAGE_FLOW,
 } from "@flow-state-dev/harness-manager";
@@ -177,6 +176,9 @@ export const PROJECTS_SESSION = "devforce-projects";
  * conversation ledger, each session's own board.
  */
 const SESSION_BOARD_COLLECTION = "tasks";
+
+/** The evaluation model the trusted reviewers' edit check and a routine's `interest` screen run on. */
+const EVALUATION_MODEL = "typesafe-ai/jev";
 
 /** The flow the inventory's worker entries are written from: the lab's own, carrying the writer. */
 export const INVENTORY_WRITER_FLOW = "inventory-writer";
@@ -542,12 +544,6 @@ export interface OpenLabOptions {
    */
   withoutProjectTools?: boolean;
   /**
-   * Build the coder with no judge (the harness kit's `judge: false`): a task
-   * settles on its mode's check alone. The red state of "an answer Jev judged
-   * as missing the goal doesn't close as completed".
-   */
-  withoutJudge?: boolean;
-  /**
    * Hold a run that made commits for the user's review before its task
    * completes (the harness kit's `review`), unless the worker's own `review:`
    * line says otherwise. Off by default: the Lab's coder doesn't turn it on.
@@ -795,16 +791,16 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   );
   // The trusted GitHub reviewers: workforce's one stored list, `GITHUB_REVIEWERS` its default until the
   // operator first saves it, read now, at open. The Shift Coordinator's tool is its only writer.
-  const reviewers = githubTrustedReviewers({ operator: LAB_USER_ID, judgeModel: GOAL_JUDGE_MODEL, holders: ["shift-coordinator"] });
+  const reviewers = githubTrustedReviewers({ operator: LAB_USER_ID, judgeModel: EVALUATION_MODEL, holders: ["shift-coordinator"] });
   // GitHub for routines, on the operator's token and for the operator alone. A routine's `interest` is judged on the
-  // model the coder's judge and best fit run on, and the trusted reviewers' list screen is declared on it. Its
+  // evaluation model, and the trusted reviewers' list screen is declared on it. Its
   // `reviewReplies` is the one poster a coder's review replies go through, on the same token, for the same user.
   const github = operatorGitHub({
     operator: LAB_USER_ID,
     token: options.githubToken,
     ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }),
     reviewers,
-    interestModel: GOAL_JUDGE_MODEL,
+    interestModel: EVALUATION_MODEL,
   });
 
   // The project writes, built once: the flow that creates projects at open runs
@@ -981,7 +977,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
     branchPrefix: CODER_BRANCH_PREFIX,
     review: options.reviewChanges === true,
-    ...(options.withoutJudge === true ? { judge: false } : {}),
     ...(options.approveTools === true ? { approveTools: true } : {}),
     // On a projects workspace a coding task needs a project, and one filed with none is refused at
     // filing (FIX-2333, FIX-2894). A lab on one fixed repository always has somewhere to work.
@@ -1013,7 +1008,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       }),
     },
   };
-  // A shutdown waits for a coding run still going (its checks and judge too)
+  // A shutdown waits for a coding run still going (its checks too)
   // rather than the engine's 30 s default, which would cancel it.
   const dispatchDrainTimeoutMs = codingDrainBudgetMs(coderConfig);
   // The worker model is the workforce kit's: every flow built on it is built

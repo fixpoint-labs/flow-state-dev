@@ -184,7 +184,6 @@ await runGoal(async (failures) => {
         mcpServers: undefined,
         repository: project.id === "shift-manager" ? shiftManagerRepo : fsd.url,
       })),
-      withoutJudge: true,
       ...(CONTROL === "no-harness-label" ? {} : { coderHarness: harness }),
     });
 

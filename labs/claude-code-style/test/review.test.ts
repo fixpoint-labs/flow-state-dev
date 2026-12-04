@@ -1,18 +1,17 @@
 /**
  * A thread ready for review reads its run's review in a few short lines: a
  * real run's branch is long enough to run off the panel, so the card shows
- * the part that names the task, and the judge's verdict reads as one line.
+ * the part that names the task.
  */
 import { describe, expect, it } from "vitest";
 import type { ReviewDetail } from "../src/app";
-import { commitCount, judgeLine, shortBranch } from "@flow-state-dev/ui/components/review-hold.tsx";
+import { commitCount, shortBranch } from "@flow-state-dev/ui/components/review-hold.tsx";
 
 const BRANCH = "conductor/t0/ha62422c9f1e0b7d4c2a8e5f3b1d6a9c0e4f7b2d-h0163a0cb8e2d4f6a1c3b5d7e9f0a2c4e6b8d0f1a/t-7f3c2e1a9b--code";
 const review = (patch: Partial<ReviewDetail> = {}): ReviewDetail => ({
   branch: BRANCH,
   commits: 1,
   subjects: ["docs: note the vendor pick"],
-  judge: { verdict: "done", confidence: 0.912, reason: "One line added." },
   checks: null,
   ...patch,
 });
@@ -38,10 +37,5 @@ describe("the review's lines", () => {
     expect(commitCount(review())).toBe("1 commit");
     expect(commitCount(review({ commits: 3 }))).toBe("3 commits");
     expect(commitCount(review({ commits: null }))).toBe("Commits couldn't be read");
-  });
-
-  it("puts the judge's verdict and confidence on one line, or says no judge read the run", () => {
-    expect(judgeLine(review())).toBe("Judge: done, 0.91");
-    expect(judgeLine(review({ judge: null }))).toBe("No judge read this run");
   });
 });

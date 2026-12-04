@@ -64,7 +64,6 @@ async function open(checks: string[]) {
       setup: { command: [process.execPath, "-e", `require("node:fs").writeFileSync(".set-up", "")`] },
     },
     coderWorkerId: CODER,
-    withoutJudge: true,
     projects: [{ id: "storefront", title: "Storefront", repository: remote.url, checks }],
   });
   return { lab: opened, stub };

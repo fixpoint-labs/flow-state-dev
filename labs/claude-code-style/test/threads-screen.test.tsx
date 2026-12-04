@@ -235,10 +235,10 @@ describe("the threads-mode screen", () => {
   });
 
   // What the threads-mode goal's signal 6 grades. A run in a worktree of the project's repository can land
-  // there, so its accept is Merge locally, never a bare Resolve (FIX-2543); the judge's line is on the review
-  // card in its view (FIX-2380), while the card's one status line is the review's headline.
-  it("offers a coding run in the project's repository Merge locally, with the judge's line in its view, and merges it there", async () => {
-    lab = await openTestApp({ scripts: vendorScripts().scripts, cutFromProject: true, judge: { choice: "done", confidence: 0.93 } });
+  // there, so its accept is Merge locally, never a bare Resolve (FIX-2543); the review card is in its view
+  // (FIX-2380), while the card's one status line is the review's headline.
+  it("offers a coding run in the project's repository Merge locally, with its review in its view, and merges it there", async () => {
+    lab = await openTestApp({ scripts: vendorScripts().scripts, cutFromProject: true });
     await startThreadsSession(true);
     const git = (...args: string[]) => execFileSync("git", ["-C", lab.repo, ...args], { encoding: "utf8" }).trim();
     const head = git("rev-parse", "HEAD");
@@ -252,7 +252,7 @@ describe("the threads-mode screen", () => {
     fireEvent.click(within(coder()).getByRole("button", { name: "View task" }));
     const view = screen.getByRole("dialog", { name: "Task: Add a CHANGELOG line for the vendor pick" });
     const review = await within(view).findByRole("region", { name: "Ready for review" }, SLOW);
-    expect(review.querySelector("[data-review-judge]")!.textContent).toMatch(/^Judge: done, 0\.93/);
+    expect(review.textContent).not.toMatch(/judge/i);
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect((merge as HTMLButtonElement).disabled).toBe(false), SLOW);

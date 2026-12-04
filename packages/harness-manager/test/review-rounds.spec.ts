@@ -13,7 +13,7 @@ import { latestReviewStop, readReviewStops, reviewRounds, type ReviewStopsClient
 const REQUEST = "req_1";
 const reply = (id: string): OutputItem => ({ id, type: "message", role: "assistant", requestId: REQUEST, content: [{ type: "text", text: id }] }) as unknown as OutputItem;
 const step = (id: string): OutputItem => ({ id, type: "tool_output", requestId: REQUEST }) as unknown as OutputItem;
-const stop = (id: string, data: unknown = { branch: "t-1--code", commits: 1, subjects: [id], judge: null }): OutputItem =>
+const stop = (id: string, data: unknown = { branch: "t-1--code", commits: 1, subjects: [id] }): OutputItem =>
   ({ id, type: "suspension", kind: "review", requestId: REQUEST, suspensionId: `s-${id}`, data }) as unknown as OutputItem;
 const question = (id: string): OutputItem => ({ id, type: "suspension", kind: "question", requestId: REQUEST, suspensionId: `s-${id}`, data: {} }) as unknown as OutputItem;
 const ids = (items: readonly OutputItem[]) => items.map((item) => item.id);

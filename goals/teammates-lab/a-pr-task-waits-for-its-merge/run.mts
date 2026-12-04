@@ -9,8 +9,8 @@
  * What this run proves is `goal.md` beside it.
  *
  * Model-free: `fsdev dev --app @flow-state-dev/teammates`, every coding run on
- * harness-manager's scripted coder (`GOAL_HARNESS=stub`), the run's judge with
- * no model (it gives no verdict and never fails a run), and the GitHub stand-in
+ * harness-manager's scripted coder (`GOAL_HARNESS=stub`), no model
+ * credential, and the GitHub stand-in
  * (`goals/lib/github-stub`): the working folder's `origin` is GitHub-shaped, a
  * stub `ssh` takes the push to a local bare repository, and a stub `gh` opens
  * and reads the pull request.
@@ -40,7 +40,7 @@ const GET_TASK = taskActionName("getTask", BOARD);
 const UPDATE_TASK = taskActionName("updateTask", BOARD);
 /** The scripted coder's pause before each of its five steps. */
 const STEP_MS = 300;
-/** How long a run, its judge and its settle have to land a row where a leg looks. */
+/** How long a run and its settle have to land a row where a leg looks. */
 const SETTLE_MS = 120_000;
 /** The scripted coder's first step: one per harness run, in the run session's items. */
 const FIRST_STEP = "Reading the worker's instructions, brief and conventions.";

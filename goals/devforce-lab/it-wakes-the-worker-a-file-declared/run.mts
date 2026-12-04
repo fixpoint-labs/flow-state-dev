@@ -223,9 +223,6 @@ async function open(label: string, over: Partial<OpenLabOptions> = {}): Promise<
     workspace,
     coderWorkerId: fixture.assignedSeat,
     logger: silentLogger,
-    // Model-free: a row on a session's board is judged before it closes, and the stub
-    // answers nothing a judge could pass. The judge is it-answers-a-conversations-task's.
-    withoutJudge: true,
     ...controlOptions(),
     ...over,
   });
@@ -665,7 +662,6 @@ await runGoal(async (failures) => {
       workspace: { root: dirs.root, repo: dirs.sourceRepo, baseRef: BASE_REF },
       coderWorkerId: fixture.assignedSeat,
       logger: silentLogger,
-      withoutJudge: true,
     });
     try {
       // A session's board retries a not-done row at once: the retry is the re-pend,

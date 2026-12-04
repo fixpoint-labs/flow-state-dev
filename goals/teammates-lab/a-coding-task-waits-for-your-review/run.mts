@@ -1,11 +1,11 @@
 /**
  * Goal check: a coding task in the Teammates lab waits for your review, and
  * your answer decides what happens next (FIX-2380). Against
- * `fsdev dev --app @flow-state-dev/teammates`, over HTTP, on a real Cursor run
- * and the real goal judge. See goal.md for the contract.
+ * `fsdev dev --app @flow-state-dev/teammates`, over HTTP, on a real Cursor
+ * run. See goal.md for the contract.
  *
  * - *review*: a run that committed holds its task on a review, open (not
- *   completed), whose stop names its branch, its commits and the judge's verdict.
+ *   completed), whose stop names its branch and its commits.
  * - *revise*: Ask for changes, with words, runs once more in the same run
  *   session on attempt 1, which commits again and is reviewed again.
  * - *accept*: Accept completes the task with `review: "accepted"`.
@@ -102,9 +102,7 @@ async function latestReview(fsd: Fsd, runSession: string): Promise<ReviewDetail 
 
 await runGoal(async (failures, tell) => {
   if (PATCHES.length > 0) console.error(describePatches(PATCHES, REPO_ROOT));
-  if (process.env.CURSOR_API_KEY === undefined || process.env.AI_GATEWAY_API_KEY === undefined) {
-    throw new Error("setup: needs CURSOR_API_KEY (the run) and AI_GATEWAY_API_KEY (the judge)");
-  }
+  if (process.env.CURSOR_API_KEY === undefined) throw new Error("setup: needs CURSOR_API_KEY (the run)");
   const notes: string[] = [];
   const graded: number[] = [];
   for (let n = 1; n <= RUNS; n += 1) {
@@ -133,7 +131,7 @@ await runGoal(async (failures, tell) => {
       if (out?.ok !== true || out.taskId === undefined) throw new Error(`setup: createTask refused: ${JSON.stringify(out)}`);
       const taskId = out.taskId;
 
-      // *review*: held open on a review whose stop names the commits and the judge.
+      // *review*: held open on a review whose stop names the commits.
       const held = await until(me, flow, session.id, taskId, (r) => reviewHoldOf(r) !== undefined || TERMINAL.has(r.status), 15 * 60_000);
       if (held === undefined || reviewHoldOf(held) === undefined) {
         fail(`review: the task never waited for a review; row ${JSON.stringify({ status: held?.status, output: held?.output, error: held?.error })}`);
@@ -145,7 +143,6 @@ await runGoal(async (failures, tell) => {
       const first = await latestReview(me, runSession);
       if (TERMINAL.has(held.status)) fail(`review: the task is ${held.status} while its review is open`);
       if (first === null || first.branch === null || (first.commits ?? 0) < 1) fail(`review: the stop doesn't name a branch and its commits: ${JSON.stringify(first)}`);
-      if (first?.judge === null) fail("review: no judge's verdict on the stop");
 
       // *revise*: one more run, same session and attempt, reviewed again over more commits.
       const inbox = createInboxClient(me);

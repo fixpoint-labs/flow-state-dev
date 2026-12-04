@@ -61,7 +61,6 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
     defaultHarness: z.string().min(1).optional(),
     review: z.boolean().optional(),
     pullRequests: z.boolean().optional(),
-    judge: z.boolean().optional(),
     checks: z
       .object({ commands: z.array(z.string()).readonly(), timeoutMs: z.number().int().positive().optional() })
       .optional(),

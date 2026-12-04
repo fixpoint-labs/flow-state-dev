@@ -117,7 +117,6 @@ async function run(labReview: boolean, workerReview: boolean | undefined) {
     workspace: { root: mkdtempSync(join(tmpdir(), "devteam-review-floor-")), remotes: { allow: ["file"] } },
     coderWorkerId: "eng.coder",
     inventory: true,
-    withoutJudge: true,
     reviewChanges: labReview,
     projects: [{ id: STOREFRONT.id, title: "Storefront", repository: remote.url }],
   });

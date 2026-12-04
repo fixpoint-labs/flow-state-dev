@@ -45,21 +45,18 @@ afterEach(async () => {
   opened = undefined;
 });
 
-/** Best fit's evaluation: the coder, sure of it. The coder's judge, `done`. */
+/** Best fit's evaluation: the coder, sure of it. */
 const route = {
   specificationVersion: "v4",
   provider: "test",
   modelId: "test/route",
   supportedQuestionTypes: ["choice", "score", "boolean"],
-  async doEvaluate(call: { questions: Record<string, unknown> }) {
-    const judging = "verdict" in call.questions;
+  async doEvaluate() {
     return {
-      answers: judging
-        ? { verdict: { type: "choice", choice: "done" }, why: { type: "choice", choice: "off-target" } }
-        : { worker: { type: "choice", choice: CODER } },
+      answers: { worker: { type: "choice", choice: CODER } },
       usage: { inputTokens: 1, outputTokens: 1 },
       warnings: [],
-      providerMetadata: { typesafe: { confidence: judging ? { verdict: 0.95 } : { worker: 0.95 } } },
+      providerMetadata: { typesafe: { confidence: { worker: 0.95 } } },
     };
   },
 };

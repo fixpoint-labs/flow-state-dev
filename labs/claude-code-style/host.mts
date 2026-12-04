@@ -92,7 +92,7 @@ export async function openClaudeCodeStyle(options: ClaudeCodeStyleOptions): Prom
     flows: [defineProjectsFlow({ checkRepository })({ id: PROJECTS_FLOW }), ...goalFlows],
     stores: { default: { primary: sqliteStores({ filename: join(data, "lab.db") }) } },
     durable: true,
-    // A shutdown waits for a coding run still going, its checks and judge included.
+    // A shutdown waits for a coding run still going, its checks included.
     dispatchDrainTimeoutMs: codingDrainBudgetMs({ checks }),
     ...(scripted !== undefined && options.staleThresholdMs !== undefined ? { staleSweepThresholdMs: options.staleThresholdMs } : {}),
     resolvePrincipal: () => ({ userId: options.userId, orgId: "claude-code-style-lab" }),

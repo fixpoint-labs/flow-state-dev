@@ -43,8 +43,7 @@ every leg is read off where the work landed, never off what the lab says it did:
 remote's clone and the run's branch, the run's own directory, and the organization's storage read
 through `lab.stored`. The stub records the directory it was started in and what was in it before it
 wrote anything. Rows are filed through the EM worker's own `file` action in the workstream session
-and run by its drain there, as in the other checks. The lab runs with no judge: the stub answers
-nothing a judge could pass, and the judge is `it-answers-a-conversations-task`'s to grade.
+and run by its drain there, as in the other checks.
 
 **Controls:** `GOAL_CONTROL=list` prints them.
 

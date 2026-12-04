@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 /**
- * A coding task's review, as the popup draws it from the run's report: the
- * verdict says where the gap before shipping is, each check shows how it
- * ended and offers the next step, what is worth knowing beyond the change
- * can become a follow-up, and the foot lands the work or sends it back.
+ * A coding task's review, as the popup draws it from the run's report: each
+ * check shows how it ended and offers the next step, what is worth knowing
+ * beyond the change can become a follow-up, and the foot lands the work or
+ * sends it back. No score or verdict of its own sits on top.
  *
- * Red states this guards: a *done* verdict that hides a not-done check under
- * "Done" (the reason the headline reads the checks); a check's next step that
+ * Red states this guards: a check's next step that
  * sends on its own rather than filling the compose box; a landing that drops
  * the note; a Done hidden in a menu, or missing in a state of the review.
  */
@@ -14,7 +13,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { runReport, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appendRequest, CompactReport, landHint, ReviewBody, ReviewFooter, reviewChoices, verdictOf } from "../src/components/TaskReview";
+import { appendRequest, CompactReport, landHint, ReviewBody, ReviewFooter, reviewChoices } from "../src/components/TaskReview";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 
 afterEach(cleanup);
@@ -36,7 +35,6 @@ const review = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   branch: "teammates/t1/add-conversation-day-dividers-f39edc",
   commits: 1,
   subjects: ["feat: day dividers"],
-  judge: { verdict: "done", confidence: 0.66, reason: "The answer does what the goal asks." },
   checks: [{ command: "pnpm test", exitCode: 0, timedOut: false, skipped: false, durationMs: 4200, tail: "ok" }],
   lands: ["pull-request", "merge"],
   landFailed: null,
@@ -78,12 +76,8 @@ describe("the review's body", () => {
     expect(screen.queryByText("Screenshots")).toBeNull();
   });
 
-  it("leads with a verdict that names the gap: done, but not everything was checked", () => {
+  it("leads with what changed, from the run's report", () => {
     render(<ReviewBody review={review()} />);
-    const verdict = screen.getByRole("region", { name: "Verdict" });
-    expect(verdict.textContent).toContain("66%");
-    expect(verdict.textContent).toContain("Done, but not everything was checked");
-    expect(verdict.textContent).toContain("The answer does what the goal asks, with medium confidence. Checks: 2 passed, 1 pre-existing, 1 not done.");
     expect(screen.getByRole("region", { name: "What changed" }).textContent).toContain("Adds day dividers to the conversation.");
     // The report's own headings aren't drawn again as text.
     expect(screen.getByRole("region", { name: "What changed" }).textContent).not.toContain("## Checks");
@@ -141,15 +135,12 @@ describe("the review's body", () => {
   });
 });
 
-describe("the verdict", () => {
-  const line = (state: "passed" | "failed" | "not done") => ({ state, title: "x", detail: null, recorded: false });
-  it("is plain Done only when nothing failed and nothing was left unchecked", () => {
-    const judge = { verdict: "done", confidence: 0.9, reason: "Meets the goal." };
-    expect(verdictOf({ judge }, [line("passed")])).toMatchObject({ headline: "Done", tone: "success" });
-    expect(verdictOf({ judge }, [line("passed"), line("failed")])).toMatchObject({ headline: "Done, but 1 check failed", tone: "warning" });
-    expect(verdictOf({ judge }, [line("not done")])).toMatchObject({ headline: "Done, but not everything was checked", tone: "warning" });
-    expect(verdictOf({ judge: { ...judge, verdict: "not-done" } }, [])).toMatchObject({ headline: "Not done", tone: "destructive" });
-    expect(verdictOf({ judge: null }, [])).toMatchObject({ headline: "No judge read this run", confidence: null });
+describe("the review's top", () => {
+  it("opens on the run's report, with no score or verdict card above it", () => {
+    const { container } = render(<ReviewBody review={review()} />);
+    expect(container.querySelector('[aria-label="Verdict"]')).toBeNull();
+    expect(container.querySelector("[data-ring]")).toBeNull();
+    expect(container.textContent).not.toMatch(/confidence|judge/i);
   });
 });
 
@@ -245,7 +236,7 @@ describe("the review's foot", () => {
   });
 
   it("says what the primary button does, and what is still open", () => {
-    expect(landHint("pull-request", { branch: "a/b", commits: 1 }, 1)).toBe("Opens a PR from …/b, with the goal, commits, checks and the judge's verdict as its description. 1 check is still open.");
+    expect(landHint("pull-request", { branch: "a/b", commits: 1 }, 1)).toBe("Opens a PR from …/b, with the goal, commits and checks as its description. 1 check is still open.");
     expect(landHint(null, { branch: null, commits: 1 }, 0)).toBe("Done completes the task; the branch stays as it is.");
   });
 });

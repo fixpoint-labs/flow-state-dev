@@ -268,7 +268,7 @@ export const runRecordStateSchema = z.object({
    * The cut the run's last settle read it against (`effectiveCut`): the base
    * branch's tip then, when the base came into the run's branch after
    * {@link baseCommit}, else the cut. Written on every settle, beside the decision, so a file's patch read
-   * later reads as the review's files and the judge's did. A read re-guards
+   * later reads as the review's files did. A read re-guards
    * it against {@link baseCommit} (`effectiveCut` again), so a value left from
    * an earlier attempt can only ever be the cut or a commit past it. `null` on
    * a record written before it was kept, and the read keeps the cut.

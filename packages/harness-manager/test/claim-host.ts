@@ -187,8 +187,8 @@ export interface HostOptions {
   /** The mode's name, which keys its runs. Default `PHASE`. */
   modeName?: string;
   /** The mode's done check. Default: always done. */
-  isDone?: (run: { answer?: string | null }) => boolean;
-  /** Extra manager options (a judge, say). */
+  isDone?: (run: { answer?: string | null }) => boolean | Promise<boolean>;
+  /** Extra manager options. */
   manager?: Record<string, unknown>;
   /** Give the host durable execution, so a run can wait for a person (`reviewChanges`). */
   durable?: boolean;
