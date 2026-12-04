@@ -19,7 +19,7 @@ const CUT_TURN_MS = 150_000;
 const SCRATCH_STORE_LINE = "[flowstate] profile=dev store=sqlite durable=true interruptedScan=true";
 
 await goal("kitchen-sink-harness › it survives a crash mid-turn", { model: "n/a", issue: "FIX-2407" })
-  .control("fresh-store", { mustFail: ["conversation"] })
+  .control("fresh-store", { mustFail: ["conversation"], alsoRed: ["cut-turn"] })
   .setup(async ({ scratch, control, say, until, defer }) => {
     // The checkout a session's worktree is cut from: one commit, so it has a HEAD.
     const repo = join(scratch, "repo");

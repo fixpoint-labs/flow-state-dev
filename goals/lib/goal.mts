@@ -17,8 +17,9 @@
  *   control with `patches` re-runs this file under them (`runPatchedGoal`), so
  *   the patch reaches this process and every process it starts; one without
  *   patches is a switch the goal reads as `control`. Either way the run is then
- *   graded as a control: it holds when every `mustFail` tag went red (and, with
- *   `alsoRed`, when nothing else did), exit 0; otherwise the control is broken,
+ *   graded as a control, from the tags the run recorded in memory: it holds when
+ *   every `mustFail` tag went red, nothing outside `mustFail` and `alsoRed` did,
+ *   and nothing threw; exit 0. Otherwise the control is broken,
  *   exit 1.
  * - **Lifecycle.** `setup` builds what the legs share; `defer` registers a
  *   teardown that runs last-in first-out after the legs, whether they passed,
@@ -54,7 +55,7 @@ interface ControlSpec {
   patches?: ModulePatch[];
   /** The tags it must fail, by name (`a:served`, or a bare tag from `.it`). */
   mustFail: string[];
-  /** Co-failures the goal documents. When set, the red set must be exactly `mustFail` plus these. */
+  /** Co-failures the goal documents. Any other red tag breaks the control. Default none. */
   alsoRed?: string[];
   /** Only these legs run under it (the rest would only add noise). */
   legs?: string[];
@@ -173,7 +174,10 @@ class Goal<S extends object = object> {
         const ctx: LegContext = {
           control: controlName,
           scratch,
-          fail: (t, detail) => void failures.push(`${tag(t)} — ${detail}`),
+          fail: (t, detail) => {
+            failures.push(`${tag(t)} — ${detail}`);
+            verdict?.red.add(tag(t));
+          },
           check: (t, ok, detail) => (ok || ctx.fail(t, detail), ok),
           equal: (t, actual, expected, what) =>
             ctx.check(t, JSON.stringify(actual) === JSON.stringify(expected), `${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`),
@@ -205,6 +209,9 @@ class Goal<S extends object = object> {
           if (leg.sentence !== "") say(`${leg.id === "" ? "" : `leg ${leg.id}: `}${leg.sentence}`);
           await leg.body({ ...base(leg.id), ...shared });
         }
+      } catch (error) {
+        if (verdict !== undefined) verdict.threw = error instanceof Error ? error.message : String(error);
+        throw error;
       } finally {
         for (const teardown of teardowns.reverse()) {
           try {
@@ -227,14 +234,18 @@ class Goal<S extends object = object> {
 }
 
 /**
- * Grades a run under a control. `runGoal` prints the FAIL list and exits; this
- * reads the tags off the failures it printed and turns the exit into the
- * control's own verdict.
+ * Grades a run under a control, from what the run recorded in memory: the tags
+ * `fail` turned red, and whether setup or a leg threw. `runGoal` prints the
+ * verdict and exits; the exit is mapped to the control's own verdict, and
+ * nothing printed is read back.
  */
 class ControlVerdict {
   readonly #name: string;
   readonly #spec: ControlSpec;
-  readonly #printed: string[] = [];
+  /** Every tag `fail` recorded. */
+  readonly red = new Set<string>();
+  /** The message of a throw from setup or a leg, if one ended the run. */
+  threw: string | undefined;
 
   constructor(name: string, spec: ControlSpec) {
     this.#name = name;
@@ -242,28 +253,20 @@ class ControlVerdict {
   }
 
   hookExit(): void {
-    const write = process.stderr.write.bind(process.stderr);
-    process.stderr.write = ((chunk: string | Uint8Array, ...rest: never[]) => {
-      this.#printed.push(String(chunk));
-      return write(chunk, ...rest);
-    }) as typeof process.stderr.write;
     const exit = process.exit.bind(process);
     process.exit = ((code?: number) => exit(this.#grade(code ?? 0))) as typeof process.exit;
   }
 
   #grade(code: number): number {
     if (code === 2 || code === 3 || code === 4) return code; // a usage error, a blind read, or a missing patch target: the control graded nothing
-    const out = this.#printed.join("");
-    const at = out.lastIndexOf("FAIL —");
-    const bullets = at < 0 ? [] : [...out.slice(at).matchAll(/^ {2}- (.*)$/gm)].map((m) => m[1]!).filter((b) => !b.startsWith("CAN'T TELL:"));
-    const red = [...new Set(bullets.map((b) => /^(\S+) — /.exec(b)?.[1]).filter((t): t is string => t !== undefined))];
-    // A bullet with no tag is a throw: the control broke the run, not the assertion it names.
-    const thrown = bullets.filter((b) => !/^\S+ — /.test(b)).map((b) => b.slice(0, 120));
-    const missed = this.#spec.mustFail.filter((tag) => !red.includes(tag));
+    const red = [...this.red];
+    const missed = this.#spec.mustFail.filter((tag) => !this.red.has(tag));
     const allowed = new Set([...this.#spec.mustFail, ...(this.#spec.alsoRed ?? [])]);
-    const extra = [...(this.#spec.alsoRed === undefined ? [] : red.filter((tag) => !allowed.has(tag))), ...thrown];
+    // A throw is the control breaking the run, not the assertion it names, whatever its message says.
+    const extra = [...red.filter((tag) => !allowed.has(tag)), ...(this.threw === undefined ? [] : [`threw: ${this.threw.slice(0, 120)}`])];
     if (missed.length === 0 && extra.length === 0) {
-      console.log(`CONTROL HELD — ${this.#name} failed ${this.#spec.mustFail.join(", ")}, as it must${red.length > this.#spec.mustFail.length ? ` (also red: ${red.filter((t) => !this.#spec.mustFail.includes(t)).join(", ")})` : ""}`);
+      const also = red.filter((t) => !this.#spec.mustFail.includes(t));
+      console.log(`CONTROL HELD — ${this.#name} failed ${this.#spec.mustFail.join(", ")}, as it must${also.length > 0 ? ` (also red: ${also.join(", ")})` : ""}`);
       return 0;
     }
     const why = [missed.length > 0 ? `left green: ${missed.join(", ")}` : "", extra.length > 0 ? `red outside its set: ${extra.join(", ")}` : ""].filter(Boolean);
