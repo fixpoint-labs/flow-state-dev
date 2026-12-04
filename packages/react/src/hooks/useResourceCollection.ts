@@ -16,13 +16,13 @@ import {
   type CollectionResourceHandle,
   type CollectionResourceState,
   type CollectionListPage,
-  type CollectionSnapshotEntry,
   type CollectionSnapshotPrefetchedItem,
   type ResourcesApi
 } from "@flow-state-dev/client";
 import type { SessionView } from "./useSession";
 import { useReadFence, type ReadFence } from "./useReadFence";
 import { useClient } from "../internal/useClient";
+import { findSnapshotResource } from "../internal/findSnapshotResource";
 import { storageRootsOf } from "@flow-state-dev/client/internal";
 import { mayHold } from "@flow-state-dev/contracts/types/view-hearing";
 import { useResourceManifest } from "./useResourceManifest";
@@ -115,30 +115,6 @@ function cacheKey(options: CollectionListOptions | undefined): string {
     if (v !== undefined) sorted[k] = v;
   }
   return JSON.stringify(sorted);
-}
-
-/**
- * Locate the snapshot entry for `ref` across all scopes. None while the view
- * still holds the previous session's snapshot: `useSession` keeps it on a
- * switch until the new session's snapshot is read.
- */
-function findCollectionEntry(
-  session: SessionView,
-  ref: string
-): CollectionSnapshotEntry | undefined {
-  if (session.snapshot?.sessionId !== session.sessionId) return undefined;
-  const resources = session.snapshot?.resources;
-  if (!resources) return undefined;
-  for (const scope of ["session", "user", "org"] as const) {
-    const scopeResources = resources[scope];
-    if (scopeResources && ref in scopeResources) {
-      const candidate = scopeResources[ref];
-      if (candidate && typeof candidate === "object") {
-        return candidate as CollectionSnapshotEntry;
-      }
-    }
-  }
-  return undefined;
 }
 
 function wrapItem<TClient>(
@@ -258,8 +234,13 @@ export function useResourceCollection<TClient = unknown>(
     }
   }, [session.resourceChanges, roots, signalChange]);
 
+  // None while the view still holds the previous session's snapshot: `useSession`
+  // keeps it on a switch until the new session's snapshot is read.
   const collectionEntry = useMemo(
-    () => findCollectionEntry(session, ref),
+    () =>
+      session.snapshot?.sessionId === session.sessionId
+        ? findSnapshotResource(session.snapshot?.resources, ref, "collection")
+        : undefined,
     [session.snapshot, session.sessionId, ref]
   );
 

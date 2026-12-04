@@ -20,10 +20,13 @@
  */
 import type { SessionStateSnapshotResponse } from "@flow-state-dev/client";
 import type { OutputItem, StateChangeItem } from "@flow-state-dev/core/items";
+import { shallowEqualRecord } from "./shallowEqualRecord";
 
-type ReducibleScope = "session" | "user" | "org";
+/** A scope whose snapshot slice the reducers fold changes into. */
+export type ReducibleScope = "session" | "user" | "org";
 
-const REDUCIBLE_SCOPES: ReadonlySet<string> = new Set<ReducibleScope>([
+/** The scopes both snapshot reducers fold, shared so they never disagree. */
+export const REDUCIBLE_SCOPES: ReadonlySet<string> = new Set<ReducibleScope>([
   "session",
   "user",
   "org"
@@ -36,20 +39,6 @@ export function isReducibleStateChange(
     return false;
   }
   return REDUCIBLE_SCOPES.has((item as StateChangeItem).scope);
-}
-
-function shallowEqualObject(
-  a: Record<string, unknown>,
-  b: Record<string, unknown>
-): boolean {
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  for (const k of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
-    if (a[k] !== b[k]) return false;
-  }
-  return true;
 }
 
 function hasOwn(obj: Record<string, unknown>, key: string): boolean {
@@ -218,7 +207,7 @@ export function mergeStateChangeIntoSnapshot(
   if (
     currentScopeData !== undefined &&
     nextScopeData !== undefined &&
-    shallowEqualObject(currentScopeData, nextScopeData)
+    shallowEqualRecord(currentScopeData, nextScopeData)
   ) {
     return prev;
   }
