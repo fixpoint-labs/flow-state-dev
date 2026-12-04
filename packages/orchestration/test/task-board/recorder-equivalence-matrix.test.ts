@@ -30,8 +30,8 @@ import {
   createRecordSuccess,
   type RecorderFailureWiring,
 } from "../../src/task-board/blocks/record-result";
+import { TASK_BOARD_RECORDER_FAILURE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 import {
-  TASK_BOARD_RECORDER_FAILURE_DATA_TYPE,
   TaskBoardRecorderFailureError,
   TaskBoardReportFailureError,
 } from "../../src/task-board/blocks/recorder-failure";
