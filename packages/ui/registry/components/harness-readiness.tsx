@@ -13,7 +13,6 @@
  */
 
 import { useState } from "react";
-import { errorText } from "@flow-state-dev/contracts/helpers";
 
 /** One harness's readiness, as harness-manager's `HarnessReadinessView` has it. */
 export type HarnessReadinessChipRow = {
@@ -59,7 +58,7 @@ export function HarnessReadiness({ rows, recheck, className }: HarnessReadinessP
     try {
       await recheck();
     } catch (failure) {
-      setError(errorText(failure));
+      setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
       setBusy(false);
     }

@@ -22,7 +22,6 @@
 import { ChevronRightIcon, FileIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { errorText } from "@flow-state-dev/contracts/helpers";
 
 /**
  * One file a run changed. `added`/`removed` are `null` for a binary file.
@@ -135,7 +134,7 @@ function FileRow({ file, loadPatch }: { file: RunChangesFile; loadPatch?: RunCha
     if (!quiet) setState({ status: "loading" });
     loadPatch(file.path).then(
       (patch) => setState(patch.verified === false ? { status: "gone" } : { status: "ready", patch }),
-      (error: unknown) => setState({ status: "failed", message: errorText(error) }),
+      (error: unknown) => setState({ status: "failed", message: error instanceof Error ? error.message : String(error) }),
     );
   };
   useEffect(() => {

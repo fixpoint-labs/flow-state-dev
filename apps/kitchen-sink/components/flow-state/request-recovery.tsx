@@ -30,7 +30,6 @@ import { AlertCircle, CirclePause, CircleStop, Play, RotateCcw, X } from "lucide
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ErrorBody, type ErrorBodyProps } from "./error";
-import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What the interrupted line says when the app passes no reason of its own. */
 export const INTERRUPTED_REASON = "This turn was cut off before it finished.";
@@ -139,7 +138,7 @@ function RecoveryLine({
     try {
       await action();
     } catch (error) {
-      setRefused(`${label} failed: ${errorText(error)}`);
+      setRefused(`${label} failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(null);
     }
