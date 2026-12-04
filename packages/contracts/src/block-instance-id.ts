@@ -178,6 +178,16 @@ export function parseBlockInstanceId(
 }
 
 /**
+ * The logical id an instance id belongs to, `${requestId}:${path}`: the
+ * instance id without its attempt. `undefined` when the id is absent or
+ * doesn't parse.
+ */
+export function logicalIdOfInstance(blockInstanceId: string | undefined): string | undefined {
+  const parsed = blockInstanceId === undefined ? undefined : parseBlockInstanceId(blockInstanceId);
+  return parsed === undefined ? undefined : `${parsed.requestId}:${parsed.path}`;
+}
+
+/**
  * A running block's logical id, `${requestId}:${path}`: its instance id
  * without the attempt, so it is the same on every attempt of the block and on
  * the replay after a resume, and distinct per loop pass (`iter[N]`). The
@@ -192,7 +202,5 @@ export function logicalBlockIdOf(ctx: {
   readonly _blockIdentity?: { readonly blockInstanceId?: string };
 }): string | undefined {
   if (ctx.idempotencyKey !== undefined) return ctx.idempotencyKey;
-  const instanceId = ctx._blockIdentity?.blockInstanceId;
-  const parsed = instanceId === undefined ? undefined : parseBlockInstanceId(instanceId);
-  return parsed === undefined ? undefined : `${parsed.requestId}:${parsed.path}`;
+  return logicalIdOfInstance(ctx._blockIdentity?.blockInstanceId);
 }
