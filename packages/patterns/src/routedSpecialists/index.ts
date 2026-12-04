@@ -301,26 +301,9 @@ function getCollection(
   });
 }
 
-/**
- * The ownership guard for an iteration's write-back: the claim's own ticket,
- * or, for a checkpoint saved before tickets, one fenced on its stored attempt.
- *
- * @see routedSpecialistsControlSchema for the legacy `currentAttempt` field.
- */
-function writeBackGuard(
-  state: Pick<RoutedSpecialistsControlState, "currentClaim" | "currentAttempt">,
-  collection: TaskCollectionRef,
-  taskId: string
-): { claim?: TaskClaimTicket } {
-  if (state.currentClaim != null) return { claim: state.currentClaim };
-  // TODO(FIX-1025): legacy pre-FIX-981 branch; remove with currentAttempt (see the schema field).
-  if (state.currentAttempt == null) return {};
-  const task = collection.get(taskId);
-  // A missing row has nothing to fence; the write itself reports it.
-  if (task === undefined) return {};
-  return {
-    claim: { ...ticketForClaim(collection.collectionId, task), attempt: state.currentAttempt },
-  };
+/** The ownership guard for an iteration's write-back: the claim's own ticket, when it has one. */
+function writeBackGuard(state: Pick<RoutedSpecialistsControlState, "currentClaim">): { claim?: TaskClaimTicket } {
+  return state.currentClaim != null ? { claim: state.currentClaim } : {};
 }
 
 // ---------------------------------------------------------------------------
@@ -451,9 +434,6 @@ export function routedSpecialists<
           done: input.done,
           currentTaskId,
           currentClaim,
-          // A legacy checkpoint's attempt belongs to the iteration it was taken
-          // in; left set, it would fence this iteration's task on a stale number.
-          currentAttempt: undefined,
         });
 
         if (input.done) {
@@ -486,7 +466,7 @@ export function routedSpecialists<
           const collection = await getCollection(ctx, collectionId);
           await collection.fail(state.currentTaskId, message, {
             ifAllowed: true,
-            ...writeBackGuard(state, collection, state.currentTaskId),
+            ...writeBackGuard(state),
           });
         }
       } finally {
@@ -526,7 +506,7 @@ export function routedSpecialists<
           const collection = await getCollection(ctx, collectionId);
           await collection.complete(state.currentTaskId, input, {
             ifAllowed: true,
-            ...writeBackGuard(state, collection, state.currentTaskId),
+            ...writeBackGuard(state),
           });
         }
       } finally {
