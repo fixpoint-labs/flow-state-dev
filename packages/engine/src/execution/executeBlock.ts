@@ -462,14 +462,8 @@ export async function executeBlock(
             }
           });
 
-    // FIX-573: root block_trace emission is handled by the `output` phase of
-    // `onBlockTraceCapture`, fired from `_withExecutionScope`'s post-execute
-    // path. Clear any leftover hint so a retry or re-entry starts fresh.
-    const capturedHint = options.ctx._blockOutputHint;
-    if (capturedHint !== undefined) {
-      options.ctx._blockOutputHint = undefined;
-    }
-    void attempt;
+    // Clear any leftover hint so a retry or re-entry starts fresh.
+    options.ctx._blockOutputHint = undefined;
 
     return {
       output: executionResult.output,
@@ -506,10 +500,6 @@ export async function executeBlock(
         error: summarizeForLog(normalized)
       }
     );
-
-    // FIX-573: root failure trace is handled by `_withExecutionScope`'s
-    // catch-path firing the `output` phase of `onBlockTraceCapture`.
-    void terminalInstanceId;
 
     // FIX-724: route the failure to the operator error-capture sink. Passes the
     // raw caught error so the per-request dedup matches any leaf-level capture

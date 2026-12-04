@@ -10,7 +10,6 @@
  */
 import { describe, expect, it } from "vitest";
 import type { OutputItem, RequestStreamEvent } from "@flow-state-dev/core/items";
-import { StoreSubscriptionError } from "../../errors/store-subscription-error";
 import type { RequestRecord, RequestStore } from "../types";
 
 const DEFAULT_POLL_INTERVAL_MS = 100;
@@ -1413,10 +1412,6 @@ export function createRequestStoreConformanceTests(
       });
     });
   });
-
-  // Reference for downstream tests that want to assert overflow behavior
-  // directly on the BoundedQueue rather than through the iterator.
-  void StoreSubscriptionError;
 }
 
 /** Build a minimal `message` `OutputItem` for the persistence conformance cases. */
