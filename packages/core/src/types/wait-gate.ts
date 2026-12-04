@@ -72,7 +72,8 @@ export function isWaitGate(suspension: { readonly reason: string }): boolean {
  * user (a review or an input, which resumes its block with
  * `SuspensionTimeoutError`). Any other suspension that allows no `reject`
  * only expires. A record stored without `allow`, by an older version, is
- * refused by name.
+ * abandoned: it only expires, never read as an approval. Not a throw, since
+ * the sweeper and the turn listings sort many gates in one pass.
  */
 export function continuesAtExpiry(suspension: {
   readonly reason: string;
@@ -82,10 +83,7 @@ export function continuesAtExpiry(suspension: {
   if (suspension.status !== "expired" || isWaitGate(suspension)) return false;
   if (isUserSuspension(suspension)) return true;
   // Typed as always present; an older version stored approvals without it.
-  if (!Array.isArray(suspension.allow)) {
-    throw new Error("A suspension stored without `allow`, by an older version, can't continue at expiry");
-  }
-  return suspension.allow.includes("reject");
+  return Array.isArray(suspension.allow) && suspension.allow.includes("reject");
 }
 
 /** A task's address on a board: the waited-on task, or the task a waiting request works. */
