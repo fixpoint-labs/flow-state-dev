@@ -40,7 +40,7 @@ import {
 } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import type { Failure } from "./failure";
+import type { ViewReadFailure } from "@flow-state-dev/react/internal";
 import { toProject, type Project, type ProjectVisibility } from "./project";
 
 /** A project's address: where it lives, and its id. */
@@ -143,7 +143,7 @@ function nextQuietAt(entries: readonly WorkstreamEntry[]): number | undefined {
 }
 
 /** A read on screen: its value once it lands, why the last read failed, and a read on demand. */
-export type ScreenRead<T> = { value: T | undefined; failure: Failure | undefined; refresh: () => void };
+export type ScreenRead<T> = { value: T | undefined; failure: ViewReadFailure | undefined; refresh: () => void };
 
 // BR-18.
 /**

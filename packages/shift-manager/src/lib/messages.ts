@@ -13,7 +13,7 @@ import { useResource } from "@flow-state-dev/react";
 import { workerMessageResourceStateSchema, workerMessagesResource, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import type { Failure } from "./failure";
+import type { ViewReadFailure } from "@flow-state-dev/react/internal";
 
 export type { WorkerMessageResourceState };
 
@@ -66,7 +66,7 @@ export function firstLine(text: string): string {
  */
 export function useMessages(): {
   rows: WorkerMessageResourceState[] | null | undefined;
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
   reread: () => void;
   /** Whether an older page of the log can be loaded. */
   hasOlder: boolean;

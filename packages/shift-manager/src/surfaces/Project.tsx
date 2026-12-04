@@ -51,7 +51,7 @@ import {
   type ScreenRead,
   type WorkstreamEntry,
 } from "../lib/projects";
-import { describeFailure, type Failure } from "../lib/failure";
+import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
 import type { RosterRead } from "../lib/roster";
 import { workerOf, type Worker } from "../lib/workers";
 import { navigate, PROJECT_TABS, type ProjectTab, type Route } from "../lib/routes";
@@ -62,7 +62,7 @@ import type { Gaps } from "../gaps";
 type ProjectRoute = Extract<Route, { level: "project" }>;
 
 /** A read in flight, landed, or failed. */
-type Read<T> = { value: T } | { failure: Failure } | undefined;
+type Read<T> = { value: T } | { failure: ViewReadFailure } | undefined;
 
 /** A hook's read as one of those three: a value drawn wins over a later failure beside it. */
 function readOf<T>(read: ScreenRead<T>): Read<T> {
@@ -279,7 +279,7 @@ function CoordinatorStream({
     workforce
       .findWorkerSession({ worker: coordinatorId, projectId: address })
       .then((found) => !closed && setSession({ value: found?.id ?? null }))
-      .catch((error: unknown) => !closed && setSession({ failure: describeFailure(error) }));
+      .catch((error: unknown) => !closed && setSession({ failure: failureOf(error) }));
     return () => {
       closed = true;
     };

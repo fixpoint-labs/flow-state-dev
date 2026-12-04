@@ -7,11 +7,11 @@
 import { useEffect, useState } from "react";
 import { EmptyState, SectionFailure } from "../components/ui";
 import { useLab } from "../lib/lab-data";
-import { describeFailure, type Failure } from "../lib/failure";
+import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
 
 export function ResourceView({ sessionId, resourceRef }: { sessionId: string; resourceRef: string }) {
   const { client } = useLab();
-  const [content, setContent] = useState<{ text: string } | { failure: Failure } | undefined>(undefined);
+  const [content, setContent] = useState<{ text: string } | { failure: ViewReadFailure } | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
@@ -19,7 +19,7 @@ export function ResourceView({ sessionId, resourceRef }: { sessionId: string; re
     client.resources
       .getResourceContent(sessionId, resourceRef)
       .then((read) => live && setContent({ text: read.content }))
-      .catch((error: unknown) => live && setContent({ failure: describeFailure(error) }));
+      .catch((error: unknown) => live && setContent({ failure: failureOf(error) }));
     return () => {
       live = false;
     };

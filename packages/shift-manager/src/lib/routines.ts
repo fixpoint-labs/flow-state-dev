@@ -13,7 +13,7 @@ import { useView } from "@flow-state-dev/react";
 import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesOfView, routinesView, type ListedRoutine, type ViewedRoutine } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
 
@@ -67,7 +67,7 @@ export type RoutineChange = (change: { pause: string; paused: boolean } | { dele
  */
 export function useRoutines(): {
   routines: ListedRoutine[] | null | undefined;
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
   reread: () => void;
   change: RoutineChange;
 } {
@@ -83,7 +83,7 @@ export function useRoutines(): {
         if (answer?.ok !== true) return typeof answer?.error === "string" ? answer.error : "The Lab gave no answer.";
         return undefined;
       } catch (error: unknown) {
-        return describeFailure(error).message;
+        return failureOf(error).message;
       } finally {
         // The change's own notice re-runs the view; reading now draws it without waiting on the push.
         refresh();

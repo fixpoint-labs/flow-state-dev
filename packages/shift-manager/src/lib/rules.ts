@@ -11,14 +11,14 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { StandingRulesActionOutput } from "@flow-state-dev/workforce/browser";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
 import { useWorkforce } from "./workforce";
 
 /** One rule as the page draws it. */
 export type StandingRule = StandingRulesActionOutput["rules"][number];
 
 /** The list read: the list, why it couldn't be read, or `undefined` until the first read lands. */
-export type RulesRead = { list: StandingRulesActionOutput } | { failure: Failure } | undefined;
+export type RulesRead = { list: StandingRulesActionOutput } | { failure: ViewReadFailure } | undefined;
 
 /** One edit the page makes. Change and remove name the rule as it was drawn. */
 export type RuleEditInput =
@@ -31,7 +31,7 @@ export interface StandingRulesView {
   /** Whether an edit is on its way. */
   busy: boolean;
   /** Why the last edit was refused; cleared by the next edit. */
-  refused: Failure | undefined;
+  refused: ViewReadFailure | undefined;
   /** Read the list again. */
   reread(): void;
   /** Make one edit, as the list drawn now. Resolves `true` when it landed. */
@@ -43,7 +43,7 @@ export function useStandingRules(workerId: string): StandingRulesView {
   const workforce = useWorkforce();
   const [read, setRead] = useState<RulesRead>(undefined);
   const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<Failure | undefined>(undefined);
+  const [refused, setRefused] = useState<ViewReadFailure | undefined>(undefined);
   const [reads, setReads] = useState(0);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export function useStandingRules(workerId: string): StandingRulesView {
         if (!closed) setRead({ list });
       })
       .catch((error: unknown) => {
-        if (!closed) setRead({ failure: describeFailure(error) });
+        if (!closed) setRead({ failure: failureOf(error) });
       });
     return () => {
       closed = true;
@@ -81,7 +81,7 @@ export function useStandingRules(workerId: string): StandingRulesView {
         setRead({ list });
         return true;
       } catch (error) {
-        setRefused(describeFailure(error));
+        setRefused(failureOf(error));
         // A refusal may mean the list moved under the page: draw the one the Lab holds.
         reread();
         return false;

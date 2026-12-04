@@ -19,7 +19,7 @@ import { useWorkers } from "../lib/directory";
 import { askWord, itemIdHolding, taskAsks, useInbox } from "../lib/inbox";
 import { suspensionIdOfHold } from "../lib/inbox-list";
 import { useLab } from "../lib/lab-data";
-import { describeFailure, type Failure } from "../lib/failure";
+import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
 import { GENERAL_TEAM } from "../lib/workers";
 import type { Route } from "../lib/routes";
 import { RouteLink } from "../components/RouteLink";
@@ -156,7 +156,7 @@ export function TaskInspector({ gaps }: { gaps: Gaps }) {
 function Recorded({ run, gaps }: { run: OpenRun; gaps: Gaps }) {
   const { client } = useLab();
   const [work, setWork] = useState<RecordedWork | undefined>(undefined);
-  const [failure, setFailure] = useState<Failure | undefined>(undefined);
+  const [failure, setFailure] = useState<ViewReadFailure | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
@@ -166,7 +166,7 @@ function Recorded({ run, gaps }: { run: OpenRun; gaps: Gaps }) {
         if (live) setWork(read);
       })
       .catch((error: unknown) => {
-        if (live) setFailure(describeFailure(error));
+        if (live) setFailure(failureOf(error));
       });
     return () => {
       live = false;
