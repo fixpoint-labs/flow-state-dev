@@ -5,13 +5,13 @@
  *
  * Run: pnpm tsx goals/durable-by-default/a-local-stop-is-held-and-answered/run.mts
  */
-import { freePort, onClosed } from "../../lib/server.mts";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { freePort } from "../../lib/server.mts";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, intentFreeEnv, refuseIfAnswering, runGoal, stopProcessGroup, type Tell } from "../../lib/index.mts";
+import { REPO_ROOT, intentFreeEnv, runGoal, startHost, type Tell } from "../../lib/index.mts";
 
 const FLOWS = fileURLToPath(new URL("./fixtures/flows", import.meta.url));
 const CONFIG_DEFAULT = fileURLToPath(new URL("./fixtures/config-default/fsdev.config.mts", import.meta.url));
@@ -63,39 +63,25 @@ interface Dev {
 /** Start `fsdev dev` in `cwd` and wait until it answers its health route. */
 async function startDev(cwd: string, env: Env, config?: string): Promise<Dev> {
   const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
   const where = config === undefined ? ["--flow-dir", FLOWS] : ["--config", config];
-  let log = "";
-  const child: ChildProcess = spawn(TSX, [FSDEV, "dev", ...where, "--no-open", "--port", String(port)], {
+  const host = await startHost({
+    name: "fsdev dev",
+    command: TSX,
+    args: [FSDEV, "dev", ...where, "--no-open", "--port", String(port)],
     cwd,
     env: intentFreeEnv(process.env, env),
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true,
+    port,
+    ready: "/healthz",
+    timeoutMs: 60_000,
   });
-  child.stdout?.on("data", (chunk) => (log += String(chunk)));
-  child.stderr?.on("data", (chunk) => (log += String(chunk)));
-  let exited = false;
-  const gone = new Promise<void>((resolve) => onClosed(child, () => ((exited = true), resolve())));
-  for (let i = 0; i < 240 && !exited; i += 1) {
-    try {
-      if ((await fetch(`${origin}/healthz`)).status === 200) {
-        return {
-          origin,
-          readyAt: Date.now(),
-          stop: async () => {
-            stopProcessGroup(child);
-            await Promise.race([gone, new Promise((r) => setTimeout(r, 10_000))]);
-          },
-        };
-      }
-    } catch {
-      /* not listening yet */
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  stopProcessGroup(child);
-  throw new Error(`fsdev dev never became ready on ${origin}. Log tail:\n${log.slice(-2000)}`);
+  return {
+    origin: host.origin,
+    readyAt: Date.now(),
+    stop: async () => {
+      host.stop();
+      await Promise.race([host.exited, new Promise((r) => setTimeout(r, 10_000))]);
+    },
+  };
 }
 
 async function api(origin: string, path: string, init?: RequestInit): Promise<{ status: number; body: any }> {

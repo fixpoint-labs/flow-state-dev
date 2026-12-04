@@ -15,7 +15,7 @@
  * Run: pnpm tsx goals/client/does-every-job-with-one-client/run.mts
  * Controls: GOAL_CONTROL=retry-instead | two-clients | stream-off-fetcher
  */
-import { freePort, onClosed } from "../../lib/server.mts";
+import { freePort, onClosed, startHost } from "../../lib/server.mts";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +26,6 @@ import {
   assertPatched,
   intentFreeEnv,
   modulePatchEnv,
-  refuseIfAnswering,
   runGoal,
   stopProcessGroup,
   type ModulePatch,
@@ -78,31 +77,25 @@ function start(args: string[], env: Env): { child: ChildProcess; log: () => stri
 }
 
 /** `fsdev serve` on SQLite, ready when `/healthz` answers 200. */
-async function startHost(env: Env): Promise<{ origin: string; kill(signal: NodeJS.Signals): Promise<void> }> {
+async function serveFsdev(env: Env): Promise<{ origin: string; kill(signal: NodeJS.Signals): Promise<void> }> {
   const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
-  const host = start([FSDEV, "serve", "--config", CONFIG, "--port", String(port), "--host", "127.0.0.1"], env);
-  let gone = false;
-  void host.exited.then(() => (gone = true));
-  for (let i = 0; i < 240 && !gone; i += 1) {
-    try {
-      if ((await fetch(`${origin}/healthz`)).status === 200) {
-        return {
-          origin,
-          kill: async (signal) => {
-            stopProcessGroup(host.child, signal);
-            await Promise.race([host.exited, sleep(10_000)]);
-          },
-        };
-      }
-    } catch {
-      /* not listening yet */
-    }
-    await sleep(250);
-  }
-  stopProcessGroup(host.child, "SIGKILL");
-  throw new Error(`fsdev serve never became ready on ${origin}. Log tail:\n${host.log().slice(-2000)}`);
+  const host = await startHost({
+    name: "fsdev serve",
+    command: TSX,
+    args: [FSDEV, "serve", "--config", CONFIG, "--port", String(port), "--host", "127.0.0.1"],
+    cwd: REPO_ROOT,
+    env,
+    port,
+    ready: "/healthz",
+    timeoutMs: 60_000,
+  });
+  return {
+    origin: host.origin,
+    kill: async (signal) => {
+      host.stop(signal);
+      await Promise.race([host.exited, sleep(10_000)]);
+    },
+  };
 }
 
 /** Run a client phase to its exit; its `__GOAL__` line, when it printed one. */
@@ -153,7 +146,7 @@ async function leg(transport: "http" | "inproc", inputFile: string, notesId: str
   // Phase 1, then a SIGKILL while the held request waits on the latch.
   let second: { code: number; seen?: PhaseTwo; log: string };
   if (transport === "http") {
-    const host = await startHost(hostEnv);
+    const host = await serveFsdev(hostEnv);
     const first = await runPhase(clientEnv("1", host.origin));
     if (first.code !== 0 || !existsSync(statePath)) {
       await host.kill("SIGKILL");
@@ -161,7 +154,7 @@ async function leg(transport: "http" | "inproc", inputFile: string, notesId: str
     }
     await host.kill("SIGKILL");
     writeFileSync(latch, "released");
-    const again = await startHost(hostEnv);
+    const again = await serveFsdev(hostEnv);
     try {
       second = await runPhase(clientEnv("2", again.origin));
     } finally {

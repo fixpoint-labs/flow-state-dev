@@ -21,7 +21,6 @@
  *
  * Run: pnpm tsx goals/attachments/session-file-list/run.mts
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -36,9 +35,9 @@ import {
   describePatches,
   goalTmpDir,
   modulePatchEnv,
-  refuseIfAnswering,
   runGoal,
-  stopProcessGroup,
+  startHost,
+  type Host,
   type ModulePatch,
 } from "../../lib/index.mts";
 
@@ -66,26 +65,20 @@ const LIST_LIMIT = 5 * 1024;
 const BASE64_RUN = /[A-Za-z0-9+/=]{1024,}/g;
 
 /** Start the server in the scratch folder, on the shared store, and wait for it to answer. */
-async function startHost(): Promise<ChildProcess> {
-  await refuseIfAnswering(ORIGIN);
+function serve(): Promise<Host> {
   const control = PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, MARK) : {};
   // The working directory is the scratch folder, so the default `.fsdev/blobs` lands there.
-  const child = spawn(TSX, [HOST], {
+  return startHost({
+    name: "the host",
+    command: TSX,
+    args: [HOST],
     cwd: SCRATCH,
     env: { ...process.env, ...control, PORT: String(PORT), GOAL_DB: DB },
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
+    port: PORT,
+    ready: "/healthz",
+    timeoutMs: 30_000,
+    onOutput: (chunk) => process.stderr.write(chunk),
   });
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      if ((await fetch(`${ORIGIN}/healthz`)).ok) return child;
-    } catch {
-      // not up yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  stopProcessGroup(child, "SIGKILL");
-  throw new Error("the host never answered /healthz");
 }
 
 /** A fetch as `user`: the host reads who is asking from `x-user`. */
@@ -139,19 +132,19 @@ async function listOf(client: Client, sessionId: string): Promise<{ wire: string
 const readStatus = async (user: string, file: FileContent): Promise<number> =>
   (await fetch(`${ORIGIN}/api/flows/blobs/${parseBlobRef(file.data)}`, { headers: { "x-user": user } })).status;
 
-let host: ChildProcess | undefined;
+let host: Host | undefined;
 await runGoal(async (failures, tell) => {
   try {
     if (CONTROL !== "") console.error(`control ${CONTROL}:\n${describePatches(PATCHES, REPO_ROOT)}`);
 
     // --- Server A: two turns of files into each flow --------------------------
-    host = await startHost();
+    host = await serve();
     const alice = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") });
     const a = await sendTwoTurns(alice, "with-block");
     const b = await sendTwoTurns(alice, "without-block");
 
     // --- The crash, and Server B on the same store ----------------------------
-    host = await crashAndRestart(host, startHost);
+    host = await crashAndRestart(host.child, serve);
     const reader = createClient({ userId: "alice", baseUrl: ORIGIN, fetcher: as("alice") });
 
     // list: three entries, one per file sent, with its name, type and turn.
@@ -202,7 +195,7 @@ await runGoal(async (failures, tell) => {
         `after the session delete ${after.entries.length} entries, reads ${JSON.stringify(aReads)}`,
     };
   } finally {
-    stopProcessGroup(host, "SIGKILL");
+    host?.stop("SIGKILL");
     rmSync(SCRATCH, { recursive: true, force: true });
   }
 });

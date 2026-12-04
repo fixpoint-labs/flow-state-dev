@@ -23,7 +23,7 @@
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/composer-attaches-and-refuses/run.mts
  */
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -32,7 +32,7 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import type { Page, Request } from "playwright";
-import { REPO_ROOT, goalTmpDir, refuseIfAnswering, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, repoPath, runGoal, startHost, type Host } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { copyRegistryHost, installRegistryHost } from "../../lib/registry-host.mts";
 
@@ -120,24 +120,18 @@ async function buildPage(): Promise<string> {
 }
 
 /** The FSD server, in the scratch folder so its default blob folder lands there. */
-async function startApi(): Promise<ChildProcess> {
-  await refuseIfAnswering(API);
-  const child = spawn(TSX, [HOST], {
+function startApi(): Promise<Host> {
+  return startHost({
+    name: "setup: the server",
+    command: TSX,
+    args: [HOST],
     cwd: SCRATCH,
     env: { ...process.env, PORT: String(PORT), GOAL_DB: join(SCRATCH, "store.sqlite") },
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
+    port: PORT,
+    ready: "/healthz",
+    timeoutMs: 30_000,
+    onOutput: (chunk) => process.stderr.write(chunk),
   });
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      if ((await fetch(`${API}/healthz`)).ok) return child;
-    } catch {
-      // not up yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  stopProcessGroup(child, "SIGKILL");
-  throw new Error("setup: the server never answered /healthz");
 }
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -233,7 +227,7 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Pr
 
 // ---- the check ----------------------------------------------------------------------
 
-let api: ChildProcess | undefined;
+let api: Host | undefined;
 let site: Server | undefined;
 const failed = new Set<string>();
 await runGoal(async (failures, tell) => {
@@ -350,6 +344,6 @@ await runGoal(async (failures, tell) => {
   } finally {
     await browser.close();
     site?.close();
-    stopProcessGroup(api, "SIGKILL");
+    api?.stop("SIGKILL");
   }
 });
