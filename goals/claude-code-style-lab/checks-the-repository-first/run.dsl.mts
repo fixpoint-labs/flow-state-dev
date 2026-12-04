@@ -30,7 +30,7 @@ function committedRepository(dir: string, readme: string): string {
 const shownText = (locator: Locator) => locator.waitFor({ timeout: 15_000 }).then(async () => (await locator.textContent()) ?? "", () => "");
 
 await goal("claude-code-style-lab › it checks the repository first", { model: "n/a", issue: "FIX-2403" })
-  .control("no-repository-check", { mustFail: ["refused"] })
+  .control("no-repository-check", { mustFail: ["refused"], alsoRed: ["same-words", "made"] })
   .setup(async ({ scratch, control, check, defer }) => {
     const labBefore = labCheckout();
     defer(() => check("lab-checkout", labCheckout() === labBefore, "the lab's own checkout changed"));
