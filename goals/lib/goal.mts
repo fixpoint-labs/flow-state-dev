@@ -244,7 +244,7 @@ class ControlVerdict {
   }
 
   #grade(code: number): number {
-    if (code === 2 || code === 4) return code; // a usage error or a missing patch target: no control ran
+    if (code === 2 || code === 3 || code === 4) return code; // a usage error, a blind read, or a missing patch target: the control graded nothing
     const out = this.#printed.join("");
     const at = out.lastIndexOf("FAIL —");
     const bullets = at < 0 ? [] : [...out.slice(at).matchAll(/^ {2}- (.*)$/gm)].map((m) => m[1]!).filter((b) => !b.startsWith("CAN'T TELL:"));

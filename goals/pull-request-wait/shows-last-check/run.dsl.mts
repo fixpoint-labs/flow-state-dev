@@ -151,6 +151,8 @@ await goal("pull-request-wait › it shows when the pull request was last checke
     );
   })
   .leg("d", "a fetch that throws leaves the time at the last good answer", async ({ host, run, beat, over, equal, evidence }) => {
+    // Leg a records the watched follow; run alone (GOAL_LEGS), this leg has nothing to compare against.
+    if (over("leg a's watched follow", run.follow === undefined ? [] : [run.follow]).length === 0) return;
     pollTimeline.failWith = "Bad credentials";
     const warn = console.warn;
     console.warn = () => undefined;
@@ -165,6 +167,8 @@ await goal("pull-request-wait › it shows when the pull request was last checke
     evidence(`a failed fetch left checked at ${fresh?.slice(11, 19)}`);
   })
   .leg("e", "the shared line, from the watched answer, on the run's clock, ages with no new answer", async ({ latest, seen, run, over, check, equal, evidence }) => {
+    // Leg a records the watched follow; run alone (GOAL_LEGS), this leg has nothing to compare against.
+    if (over("leg a's checked time", run.checkedAt === undefined ? [] : [run.checkedAt]).length === 0) return;
     const container = happy.document.createElement("div");
     const root = createRoot(container as unknown as Element);
     root.render(createElement(PullRequestCheckLine, { follows: followsOfTask(latest(), TASK), clock: at }));
@@ -173,7 +177,7 @@ await goal("pull-request-wait › it shows when the pull request was last checke
     const first = lineText();
     const valuesBefore = seen.length;
     // Eleven minutes after the last good answer, and one tick of the line's own timer later.
-    moveTo(run.checkedAt === undefined ? at() : run.checkedAt + 11 * MINUTE);
+    moveTo(run.checkedAt! + 11 * MINUTE); // guarded at the top of the leg
     await sleep(16_000);
     const later = lineText();
     root.unmount();
@@ -184,6 +188,8 @@ await goal("pull-request-wait › it shows when the pull request was last checke
     evidence(`"${first}" → "${later}" with no new answer`);
   })
   .leg("b", "a task nothing follows reads unfollowed before and after a message wakes it; a paused follow reads paused", async ({ host, session, latest, watched, run, over, check, evidence }) => {
+    // Leg a records the watched follow; run alone (GOAL_LEGS), this leg has nothing to compare against.
+    if (over("leg a's watched follow", run.follow === undefined ? [] : [run.follow]).length === 0) return;
     const before = followsOfTask(latest(), UNFOLLOWED).length;
     await runFor(host, UNFOLLOWED, "merged? check it");
     await sleep(500);
