@@ -22,6 +22,7 @@ import { USER_ATTACHMENT_SEAM, type UserAttachmentSeam } from "./user-attachment
 import { REQUEST_RESUME_SEAM, type RequestResume } from "./request-resume";
 import { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, type BoardNoticeSeam, type BoardReadSeam } from "./board-notice";
 import type { TracingLevel } from "../helpers/tracing-level";
+import type { ReplayLog } from "../blocks/internal/replay-log";
 import type { Content } from "../items/content";
 import type {
   ItemVisibility,
@@ -1016,7 +1017,54 @@ export interface InternalBlockContext extends BlockContext {
    * Read only by `requestResumeOf`. See `types/request-resume.ts`.
    */
   [REQUEST_RESUME_SEAM]?: () => RequestResume | undefined;
+
+  // FIX-811.
+  /**
+   * The resume read model, assigned by the engine on a replayed request and
+   * inherited by every nested scope. `executeBlock` injects a completed
+   * block's logged output from it instead of re-running the block.
+   */
+  _replayLog?: ReplayLog;
+
+  /**
+   * The restored checkpoint for a re-entered durable sequencer, assigned by the
+   * engine on resume and inherited by nested scopes. Only the sequencer it
+   * names restores it.
+   */
+  _resumeState?: SequencerResumeState;
+
+  /**
+   * One-shot input hint a sequencer stashes on a child's context right before
+   * dispatching it; the child's execution reads and clears it.
+   */
+  _pendingChildInputHint?: BlockValueInternal<unknown>;
 }
+
+// FIX-811.
+/**
+ * Resume state carried on `ctx._resumeState` so a re-entered durable
+ * sequencer restores its accumulator state from the saved checkpoint before
+ * running children. Step skipping is per-logical-path through `_replayLog`,
+ * so this carries only the state restore.
+ */
+type SequencerResumeState = {
+  state?: Record<string, unknown>;
+  /**
+   * The durable sequencer whose checkpoint `state` is: the one that caught
+   * the suspension, nested or not. Only that sequencer restores it. Absent:
+   * the root sequencer's, the only one that sees it.
+   */
+  blockInstanceId?: string;
+  /** The wait the checkpoint was taken at (`SequencerCheckpoint.suspensionId`). */
+  suspensionId?: string;
+  // FIX-2444.
+  /**
+   * The state the restore produced (the checkpoint over schema defaults), set
+   * by the owning sequencer when it restores. The engine resets the restored
+   * state to this when a replay reaches its logged gate.
+   */
+  restored?: Record<string, unknown>;
+};
 
 // FIX-413.
 /**

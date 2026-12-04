@@ -16,17 +16,10 @@ export function createRequestEventId(
 }
 
 /**
- * Resolves the canonical stream event id for any stream event.
- */
-export function createStreamEventId(event: StreamEvent): string {
-  return createRequestEventId(event.requestId, event.sequence_number);
-}
-
-/**
  * Encodes a stream event as a single SSE frame.
  */
 export function encodeStreamEvent(event: StreamEvent): string {
-  const envelope = createStreamEnvelope(event, createStreamEventId(event));
+  const envelope = createStreamEnvelope(event, createRequestEventId(event.requestId, event.sequence_number));
 
   return serializeSSEFrame({
     id: envelope.id,

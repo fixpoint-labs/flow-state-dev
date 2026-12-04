@@ -29,7 +29,6 @@ import {
   type BackgroundFailure,
   type RequestEnding,
   type RequestSpendSeam,
-  getRequestSideChainPool,
   WAIT_DEADLINE_ENTRY,
   isWaitGate,
   continuesAtExpiry,
@@ -167,7 +166,7 @@ function serializeAbortReason(reason: unknown): string {
  * runActionInternal.
  */
 export async function drainRequestSideChainPool(ctx: ExecutionContext): Promise<void> {
-  const pool = getRequestSideChainPool(ctx);
+  const pool = ctx._requestSideChainPool;
   if (pool === undefined) {
     return;
   }
@@ -218,7 +217,7 @@ async function backgroundFailuresOf(
   ctx: ExecutionContext,
   cancelled: () => Promise<boolean>
 ): Promise<{ backgroundFailures?: BackgroundFailure[] }> {
-  const failed = getRequestSideChainPool(ctx)?.failures() ?? [];
+  const failed = ctx._requestSideChainPool?.failures() ?? [];
   if (failed.length === 0 || (await cancelled())) return {};
   return {
     backgroundFailures: failed.map((f) => ({
@@ -2288,7 +2287,7 @@ async function runActionAttempt<
             requestId,
             suspension.blockInstanceId
           );
-          (ctx as any)._resumeState = {
+          ctx._resumeState = {
             state: checkpoint?.state as Record<string, unknown> | undefined,
             suspensionId: checkpoint?.suspensionId,
             blockInstanceId: suspension.blockInstanceId
@@ -2312,7 +2311,7 @@ async function runActionAttempt<
           rootInstanceId
         );
         if (checkpoint !== null) {
-          (ctx as any)._resumeState = {
+          ctx._resumeState = {
             state: checkpoint.state as Record<string, unknown> | undefined,
             suspensionId: checkpoint.suspensionId
           };
@@ -2348,7 +2347,7 @@ async function runActionAttempt<
   // return below: the run stops before its action block executes.
   let endedBeforeRun = false;
   if (isReplayMode && replayLog !== undefined) {
-    (ctx as any)._replayLog = replayLog;
+    ctx._replayLog = replayLog;
 
     // Point of no return: suspended / interrupted → in_progress.
     // A run is writing under this id again, so an earlier run's finalization

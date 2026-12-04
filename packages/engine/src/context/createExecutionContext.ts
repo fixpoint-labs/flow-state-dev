@@ -68,7 +68,7 @@ import {
   buildBlockInstanceId,
   ROOT_BLOCK_PATH
 } from "@flow-state-dev/core/internal";
-import type { BlockContext, BlockOutputHint, EmitDataOptions, EmitMessageOptions, BlockResult, ExecutionParent, ProjectedResourceContext, StateRef } from "@flow-state-dev/core/types";
+import type { BlockContext, EmitDataOptions, EmitMessageOptions, BlockResult, ExecutionParent, ProjectedResourceContext, StateRef } from "@flow-state-dev/core/types";
 import { createScopeStateOps, createStateContainer } from "../stores/state-container";
 import { attachBuiltInHost } from "./built-in-host";
 import {
@@ -116,7 +116,6 @@ import { clientVisibleStateKeys } from "./client-visible-state";
 import { foreignRecordRefusal, ownsRecord } from "./record-owner";
 import { resolveActionCore } from "../execution/resolve-action-core";
 import { estimateTokenCounter, isValidOrgId } from "@flow-state-dev/core";
-import type { TracingLevel } from "@flow-state-dev/core";
 import { cloneValue, getTransientKeys, getReadonlyStateKeys } from "@flow-state-dev/core/helpers";
 import { AmbiguousBlockNameError } from "../errors/flow-error";
 import { normalizeError, displayCause } from "../errors/normalize-error";
@@ -3778,7 +3777,7 @@ export async function createExecutionContext<
   const readResume = (): RequestResume | undefined => {
     const resumed = options.resumeContext;
     if (resumed?.resolution !== undefined) return { resolution: resumed.resolution, userSuspension: resumed.userSuspension === true };
-    const logged = (rootContext as { _replayLog?: ReplayLog })._replayLog?.resolvedInOrder().at(-1);
+    const logged = rootContext._replayLog?.resolvedInOrder().at(-1);
     if (logged?.resolution === undefined) return undefined;
     return { resolution: logged.resolution as SuspensionStatus, userSuspension: isUserSuspension({ reason: logged.reason ?? "" }) };
   };
@@ -4301,7 +4300,7 @@ export async function createExecutionContext<
     // Any other state, such as a handler's own `ctx.self`, is not in the
     // checkpoint and is left alone.
     const settleReplayedState = async (gateSuspensionId: string): Promise<void> => {
-      const resumeState = (rootContext as { _resumeState?: { state?: Record<string, unknown>; restored?: Record<string, unknown>; suspensionId?: string; blockInstanceId?: string } })._resumeState;
+      const resumeState = rootContext._resumeState;
       // A checkpoint from a step boundary (one written before checkpoints were
       // taken at the wait) names no gate and lacks the waiting step's writes:
       // the re-run's are the only copy, so they stay.
@@ -4537,7 +4536,7 @@ export async function createExecutionContext<
         // durable suspension/resume log (not a `completed` block trace), so it is
         // robust to suspend blocks whose trace stays `in_progress` because they
         // re-run on every replay. Runs on any replay (resume or crash-recovery).
-        const replayLog = (context as { _replayLog?: ReplayLog })._replayLog;
+        const replayLog = context._replayLog;
         if (replayLog !== undefined) {
           const resolved = replayLog.resolvedResumes(callerLogicalId);
           const consumed = resolvedResumeCursor.get(callerLogicalId) ?? 0;
@@ -4848,7 +4847,7 @@ export async function createExecutionContext<
           childSignal
         );
 
-        (childContext as { _blockIdentity?: unknown })._blockIdentity = {
+        childContext._blockIdentity = {
           blockName: resolvedParent.name,
           blockKind: resolvedParent.kind,
           blockInstanceId: resolvedParent.instanceId,
@@ -4863,7 +4862,7 @@ export async function createExecutionContext<
         // Propagate the request-scoped side-chain pool through every nested scope
         // so `.sideChain()` calls in inner sequencers reach the same pool the
         // request executor drains. See `request-side-chain-pool.ts`.
-        (childContext as { _requestSideChainPool?: unknown })._requestSideChainPool = requestSideChainPool;
+        childContext._requestSideChainPool = requestSideChainPool;
         attachRequestEndRegistry(childContext, requestEndRegistry);
         // What this block's own harness runs spent also goes on its completed
         // trace, so a continuation after the process died can hand it on (FIX-2145).
@@ -4903,21 +4902,21 @@ export async function createExecutionContext<
         // a displaced worker's `.sideChain()` generators go on calling models for
         // output the substrate will refuse. Without this line reading the
         // parent, that composition survives one scope and is then discarded.
-        (childContext as { _requestSideChainSignal?: AbortSignal })._requestSideChainSignal =
+        childContext._requestSideChainSignal =
           sideChainSignalOverride ??
-          (context as { _requestSideChainSignal?: AbortSignal })._requestSideChainSignal ??
+          context._requestSideChainSignal ??
           options.sideChainSignal;
         // FIX-406 6H: propagate the request's tracing level so sequencers in
         // any nested scope gate observability snapshots consistently.
-        (childContext as { _tracingLevel?: TracingLevel })._tracingLevel = options.tracingLevel;
+        childContext._tracingLevel = options.tracingLevel;
         // Resume replay (FIX-811): propagate the ReplayLog down every nested
         // scope so the core `executeBlock` replay short-circuit fires for blocks
         // anywhere in the tree, not just direct children of the root sequencer.
         // Read from the parent `context` (set by runAction on the root ctx) so a
         // late assignment still reaches descendants.
-        const inheritedReplayLog = (context as { _replayLog?: unknown })._replayLog;
+        const inheritedReplayLog = context._replayLog;
         if (inheritedReplayLog !== undefined) {
-          (childContext as { _replayLog?: unknown })._replayLog = inheritedReplayLog;
+          childContext._replayLog = inheritedReplayLog;
         }
         // Propagate `_resumeState` (the restored checkpoint state). Named by
         // the sequencer it belongs to, it reaches every scope, and only that
@@ -4925,9 +4924,9 @@ export async function createExecutionContext<
         // (a task entry's worker) gets its own state back. Unnamed, it is the
         // root's and reaches the root-level dispatch only (`parentChain ===
         // undefined`), so no nested sequencer is seeded with the root's state.
-        const inheritedResumeState = (context as { _resumeState?: { blockInstanceId?: string } })._resumeState;
+        const inheritedResumeState = context._resumeState;
         if (inheritedResumeState !== undefined && (parentChain === undefined || inheritedResumeState.blockInstanceId !== undefined)) {
-          (childContext as { _resumeState?: unknown })._resumeState = inheritedResumeState;
+          childContext._resumeState = inheritedResumeState;
         }
 
         // Capture start time before execution — this is the only trace cost paid
@@ -4952,14 +4951,14 @@ export async function createExecutionContext<
           // a downstream sibling can read it via `ctx.wasRescued(...)`. Written
           // by the sequencer runtime's rescue catch (see `_didRescue`).
           siblingEntry.result.rescued =
-            (childContext as { _didRescue?: boolean })._didRescue === true;
+            childContext._didRescue === true;
 
           // Harvest the BlockValue hint set by the child's execute (if any)
           // so the block_trace `output` patch carries a ref/structure rather
           // than duplicating content (FIX-413).
-          const capturedHint = (childContext as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
+          const capturedHint = childContext._blockOutputHint;
           if (capturedHint !== undefined) {
-            (childContext as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = undefined;
+            childContext._blockOutputHint = undefined;
           }
 
           // FIX-573: fire the `output` phase trace capture. The block_trace
@@ -5019,7 +5018,7 @@ export async function createExecutionContext<
               // Root block case: server's executeBlock reads the hint off
               // the outer (non-scoped) ctx. Forward the child's hint so the
               // root's block_trace can be emitted as ref/structure (FIX-413).
-              (context as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = capturedHint;
+              context._blockOutputHint = capturedHint;
             }
           }
 
@@ -5143,13 +5142,7 @@ export async function createExecutionContext<
     const traceEmitters = buildTraceEmitters(
       activeEmCtx,
       stores.traces,
-      () => (context as { _blockIdentity?: {
-        blockName?: string;
-        blockKind?: "handler" | "generator" | "evaluator" | "sequencer" | "router";
-        blockInstanceId?: string;
-        parentBlockInstanceId?: string;
-        phase?: "main" | "sideChain";
-      } })._blockIdentity
+      () => context._blockIdentity
     );
     context.emit = {
       message: emitMessageImpl,
@@ -5250,7 +5243,7 @@ export async function createExecutionContext<
   // context constructed by `_withExecutionScope` re-attaches the same pool
   // explicitly (see the assignment alongside `_blockIdentity` there) — pool
   // identity is preserved across the entire request scope.
-  (rootContext as { _requestSideChainPool?: unknown })._requestSideChainPool = requestSideChainPool;
+  rootContext._requestSideChainPool = requestSideChainPool;
   attachRequestEndRegistry(rootContext, requestEndRegistry);
   (rootContext as { [REQUEST_SPEND_SEAM]?: RequestSpendSeam })[REQUEST_SPEND_SEAM] = requestSpendLedger;
   (rootContext as { [REQUEST_RESUME_SEAM]?: () => RequestResume | undefined })[REQUEST_RESUME_SEAM] = readResume;
@@ -5261,10 +5254,10 @@ export async function createExecutionContext<
   reactiveCtxRef.current = rootContext as unknown as ExecutionContext;
   // FIX-663: attach the background signal to the root context. Child scopes
   // re-attach it in `_withExecutionScope` (alongside the side-chain pool).
-  (rootContext as { _requestSideChainSignal?: AbortSignal })._requestSideChainSignal = options.sideChainSignal;
+  rootContext._requestSideChainSignal = options.sideChainSignal;
   // FIX-406 6H: stamp the tracing level on the root context too, for symmetry
   // with child scopes — keeps observability gating correct if a sequencer ever
   // executes directly on the root context.
-  (rootContext as { _tracingLevel?: TracingLevel })._tracingLevel = options.tracingLevel;
+  rootContext._tracingLevel = options.tracingLevel;
   return rootContext;
 }

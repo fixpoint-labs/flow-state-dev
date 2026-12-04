@@ -26,7 +26,7 @@ import type {
   ToolOutputItem
 } from "../../items/types";
 import type { RuntimeItem } from "../../items/internal";
-import { parseBlockInstanceId } from "./block-instance-id";
+import { logicalIdOfInstance } from "@flow-state-dev/contracts/helpers/logical-id";
 import { buildItemLookup, resolveBlockValueInternal } from "../../items/resolve-value";
 
 /** A suspension that was already resolved on a prior continuation. */
@@ -172,13 +172,6 @@ function findOmitted(
   return undefined;
 }
 
-/** Strip the trailing `:${attempt}` from a blockInstanceId, yielding its logical id. */
-function logicalIdOf(blockInstanceId: string): string | undefined {
-  const parsed = parseBlockInstanceId(blockInstanceId);
-  if (parsed === undefined) return undefined;
-  return `${parsed.requestId}:${parsed.path}`;
-}
-
 /**
  * Build a {@link ReplayLog} from a request's durable item log.
  *
@@ -215,7 +208,7 @@ export function buildReplayLog(
       const trace = item as BlockTraceItem;
       if (trace.status !== "completed") continue;
       if (options.skipLeanTraces === true && trace.lean === true) continue;
-      const logicalId = logicalIdOf(trace.blockInstanceId);
+      const logicalId = logicalIdOfInstance(trace.blockInstanceId);
       if (logicalId === undefined) continue;
       const prior = completed.get(logicalId);
       if (prior !== undefined && trace.itemIndex < prior.itemIndex) continue;
@@ -247,7 +240,7 @@ export function buildReplayLog(
       // (stamped from the router's own blockInstanceId at emit time). Highest
       // itemIndex wins, mirroring canonical block_trace selection.
       const decision = item as RouterDecisionItem;
-      const logicalId = logicalIdOf(decision.provenance.blockInstanceId);
+      const logicalId = logicalIdOfInstance(decision.provenance.blockInstanceId);
       if (logicalId === undefined) continue;
       const prior = routerDecisions.get(logicalId);
       if (prior !== undefined && decision.itemIndex < prior.itemIndex) continue;
@@ -260,7 +253,7 @@ export function buildReplayLog(
       // The suspension item is emitted with runtime provenance, so the
       // suspending block's identity is carried on the item's `blockInstanceId`
       // field; fall back to provenance for older/hand-built records.
-      const logicalId = logicalIdOf(susp.blockInstanceId ?? item.provenance.blockInstanceId);
+      const logicalId = logicalIdOfInstance(susp.blockInstanceId ?? item.provenance.blockInstanceId);
       if (logicalId === undefined) continue;
       suspensions.push({ logicalId, suspensionId: susp.suspensionId, itemIndex: item.itemIndex, reason: susp.reason });
     } else if (item.type === "suspension_resume") {

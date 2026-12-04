@@ -17,8 +17,8 @@
  * heartbeat probes that don't need a principal), unless `requireBearer`
  * asks for a 401 there too.
  */
-import { timingSafeEqual } from "node:crypto";
 import { assertSecret } from "./assert-secret";
+import { constantTimeStringEqual } from "./constant-time";
 import { PrincipalResolutionError } from "../errors";
 import type {
   PrincipalResolutionContext,
@@ -77,7 +77,6 @@ export function createBearerSecretPrincipalResolver(
     );
   }
 
-  const expected = Buffer.from(options.secret, "utf8");
   const headerName = (options.headerName ?? "authorization").toLowerCase();
   const message = options.message ?? "Invalid scheduler secret.";
 
@@ -89,8 +88,7 @@ export function createBearerSecretPrincipalResolver(
       return null;
     }
 
-    const given = Buffer.from(token, "utf8");
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    if (!constantTimeStringEqual(token, options.secret)) {
       throw new PrincipalResolutionError(message, {
         status: 401
       });

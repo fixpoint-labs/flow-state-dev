@@ -42,6 +42,7 @@ import type {
 } from "@flow-state-dev/core/items";
 import type { SuspensionStatus } from "@flow-state-dev/core/types";
 import { blockPathTool, extendBlockPath, parseBlockInstanceId } from "@flow-state-dev/contracts/block-instance-id";
+import { logicalIdOfInstance } from "@flow-state-dev/contracts/helpers/logical-id";
 import { CONVERSATIONAL_TYPES, TRACE_TYPES } from "@flow-state-dev/contracts/items/resolve-visibility";
 import type { RendererRegistry } from "../registry/block-renderers";
 
@@ -182,8 +183,7 @@ function callsThatWroteLines(items: readonly OutputItem[]): (call: ToolOutputIte
   for (const item of items) {
     if (item.type !== "data") continue;
     const { key, provenance } = item as DataItem;
-    const parsed = key === undefined ? undefined : parseBlockInstanceId(provenance.blockInstanceId);
-    if (parsed !== undefined && `${parsed.requestId}:${parsed.path}` === key) written.add(key);
+    if (key !== undefined && logicalIdOfInstance(provenance.blockInstanceId) === key) written.add(key);
   }
   if (written.size === 0) return () => false;
   return (call) => {

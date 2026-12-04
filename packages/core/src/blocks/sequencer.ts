@@ -1,5 +1,5 @@
 import { z, type ZodTypeAny } from "zod";
-import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, GeneratorModelResultPayload, RescueHandlerSpec } from "../types/block";
+import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, GeneratorModelResultPayload, InternalBlockContext, RescueHandlerSpec } from "../types/block";
 import { asRuntime } from "../types/block";
 import type { ModelIdentity } from "../types/model";
 import type { BlockTraceItem, BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
@@ -26,7 +26,6 @@ import { resolveActiveStatusMessage } from "./internal/resolve-active-status-mes
 import { findBlockTraceIdByInstance } from "./internal/find-block-trace";
 import { stashEvaluatorModelResult } from "./internal/evaluator-model-result";
 import { cacheTokensOf } from "../helpers/cache-tokens";
-import type { ReplayLog } from "./internal/replay-log";
 import { isInlineConfig, resolveCallShape } from "./internal/arg-shapes";
 import type { StepOutcome } from "./internal/arg-shapes";
 import { runSideChain, runChild } from "./internal/sequencer-kernel";
@@ -44,42 +43,11 @@ import {
   ROOT_BLOCK_PATH
 } from "./internal/block-instance-id";
 import { resolveTracingLevel } from "../helpers/tracing-level";
-import { getRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { getTransientKeys, stripTransientKeys } from "../helpers/transient-slot";
 import { compareZodSchemasStructurally } from "../helpers/zod-introspect";
 import { mapLimit } from "../helpers/concurrency";
 
 const DEFAULT_MAX_LOOP_GUARD = 250;
-
-// FIX-811.
-/**
- * Resume state injected by runAction when re-invoking a durable action. Carried
- * on `ctx._resumeState` so a re-entered durable sequencer restores its
- * accumulator state from the saved checkpoint before running children.
- *
- * Step skipping is NOT positional anymore: completed blocks are
- * injected per-logical-path via `ctx._replayLog` in `executeBlock`, so this
- * carries only the restored `state`. Both the same-request continuation path
- * and the legacy two-request resume path populate it for the state restore.
- */
-type ResumeState = {
-  state?: Record<string, unknown>;
-  /**
-   * The durable sequencer whose checkpoint `state` is: the one that caught
-   * the suspension, nested or not. Only that sequencer restores it. Absent:
-   * the root sequencer's, the only one that sees it.
-   */
-  blockInstanceId?: string;
-  /** The wait the checkpoint was taken at (`SequencerCheckpoint.suspensionId`). */
-  suspensionId?: string;
-  // FIX-2444.
-  /**
-   * The state the restore produced (the checkpoint over schema defaults), set
-   * by the owning sequencer when it restores. The engine resets the restored
-   * state to this when a replay reaches its logged gate.
-   */
-  restored?: Record<string, unknown>;
-};
 
 /** Output schema for `.waitForCondition` — a single boolean `timedOut` flag. */
 const waitForConditionOutputSchema = z.object({ timedOut: z.boolean() });
@@ -210,7 +178,7 @@ function inputDescriptorFromBranches(
  * forwarding to the child run.
  */
 export function stashInputHint(ctx: BlockContext, hint: BlockValueInternal<unknown>): void {
-  (ctx as { _pendingChildInputHint?: BlockValueInternal<unknown> })._pendingChildInputHint = hint;
+  (ctx as InternalBlockContext)._pendingChildInputHint = hint;
 }
 
 /**
@@ -462,9 +430,9 @@ export async function executeBlock(
   // `added`-phase capture can stamp the right BlockValue source. Cleared
   // after one read so it can't leak across siblings.
   const pendingInputHint =
-    (ctx as { _pendingChildInputHint?: BlockValueInternal<unknown> })._pendingChildInputHint;
+    (ctx as InternalBlockContext)._pendingChildInputHint;
   if (pendingInputHint !== undefined) {
-    (ctx as { _pendingChildInputHint?: BlockValueInternal<unknown> })._pendingChildInputHint = undefined;
+    (ctx as InternalBlockContext)._pendingChildInputHint = undefined;
   }
 
   // Resume replay (FIX-811): when a request continues under its own id, a block
@@ -478,7 +446,7 @@ export async function executeBlock(
   // read+clear so a replayed child never leaks the stashed hint to a later
   // sibling. (Wiring replayed blocks into the sibling registry for
   // `ctx.getBlockOutput()` is owned by the Step 3 server re-entry path.)
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog !== undefined) {
     const cached = replayLog.getCompletedOutput(`${requestId}:${path}`);
     // The block finished, but its output was over the record limit and only a
@@ -500,10 +468,7 @@ export async function executeBlock(
       // populates the sibling registry. The descriptor mirrors the one
       // `_withExecutionScope` builds below (name/kind/instanceId/path/transient);
       // `getBlockOutput` keys on `parent.name`. No-op in unit contexts.
-      const registerReplayed = (ctx as {
-        _registerReplayedChild?: (p: import("../types/block").ExecutionParent, o: unknown, r?: boolean) => void;
-      })._registerReplayedChild;
-      registerReplayed?.(
+      ctx._registerReplayedChild?.(
         {
           name: block.name,
           kind: block.kind,
@@ -805,7 +770,7 @@ export function sideChainTaskCtx(ctx: BlockContext): {
  * every completed step's cleanup on every re-entry.
  */
 function childWillReplay(ctx: BlockContext, path: string): boolean {
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog === undefined) return false;
   const cached = replayLog.getCompletedOutput(`${ctx.request.identity.id}:${path}`);
   return cached !== undefined && cached.kind === "inline";
@@ -858,7 +823,7 @@ export function dispatchSideChainTask(
   name: string,
   rawPromise: Promise<unknown>
 ): void {
-  const pool = getRequestSideChainPool(ctx);
+  const pool = ctx._requestSideChainPool;
   if (pool !== undefined) {
     pool.addTask({ promise: rawPromise, meta: { name, scopeId: runtime.scopeId } });
     return;
@@ -905,7 +870,7 @@ function runSequencerOperations(
     // sequencer's accumulator state from the saved checkpoint before running
     // children. Step skipping is driven per-logical-path by `ctx._replayLog` in
     // `executeBlock` (FIX-811), not positionally here.
-    const resumeState = (ctx as { _resumeState?: ResumeState })._resumeState;
+    const resumeState = (ctx as InternalBlockContext)._resumeState;
 
     // Log-as-source-of-truth resume (FIX-811): under same-request continuation
     // the requestId and blockInstanceId are unchanged, so a durable baseline
@@ -914,7 +879,7 @@ function runSequencerOperations(
     // version-gated) before the resume runtime restores from it. Suppress the
     // durable baseline emit on re-entry; per-step snapshots after restore still
     // write normally.
-    const replayMode = (ctx as { _replayLog?: ReplayLog })._replayLog !== undefined;
+    const replayMode = (ctx as InternalBlockContext)._replayLog !== undefined;
 
     try {
       try {
@@ -999,7 +964,7 @@ function runSequencerOperations(
         // the request-scoped pool model, inner sequencers do not block on
         // their own side-chain work — the request executor drains the pool to
         // quiescence before terminal status. See FIX-554, FIX-1001.
-        const hasRequestPool = getRequestSideChainPool(ctx) !== undefined;
+        const hasRequestPool = ctx._requestSideChainPool !== undefined;
         if (!hasRequestPool && runtime.pendingSideChainTasks.length > 0) {
           const pending = runtime.pendingSideChainTasks.splice(0, runtime.pendingSideChainTasks.length);
           let remaining = pending.length;
@@ -1937,7 +1902,7 @@ function createSequencer<
         {
           name: "waitForSideChain",
           run: async (value, ctx, runtime) => {
-            const pool = getRequestSideChainPool(ctx);
+            const pool = ctx._requestSideChainPool;
             if (pool !== undefined) {
               // No early-return on hasPendingForScope: a task can settle
               // (resolve or reject) between dispatch and this barrier, but
