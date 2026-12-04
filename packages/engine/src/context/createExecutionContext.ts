@@ -3778,7 +3778,7 @@ export async function createExecutionContext<
   const readResume = (): RequestResume | undefined => {
     const resumed = options.resumeContext;
     if (resumed?.resolution !== undefined) return { resolution: resumed.resolution, userSuspension: resumed.userSuspension === true };
-    const logged = (rootContext as { _replayLog?: ReplayLog })._replayLog?.resolvedInOrder().at(-1);
+    const logged = rootContext._replayLog?.resolvedInOrder().at(-1);
     if (logged?.resolution === undefined) return undefined;
     return { resolution: logged.resolution as SuspensionStatus, userSuspension: isUserSuspension({ reason: logged.reason ?? "" }) };
   };
@@ -4301,7 +4301,7 @@ export async function createExecutionContext<
     // Any other state, such as a handler's own `ctx.self`, is not in the
     // checkpoint and is left alone.
     const settleReplayedState = async (gateSuspensionId: string): Promise<void> => {
-      const resumeState = (rootContext as { _resumeState?: { state?: Record<string, unknown>; restored?: Record<string, unknown>; suspensionId?: string; blockInstanceId?: string } })._resumeState;
+      const resumeState = rootContext._resumeState;
       // A checkpoint from a step boundary (one written before checkpoints were
       // taken at the wait) names no gate and lacks the waiting step's writes:
       // the re-run's are the only copy, so they stay.
@@ -4537,7 +4537,7 @@ export async function createExecutionContext<
         // durable suspension/resume log (not a `completed` block trace), so it is
         // robust to suspend blocks whose trace stays `in_progress` because they
         // re-run on every replay. Runs on any replay (resume or crash-recovery).
-        const replayLog = (context as { _replayLog?: ReplayLog })._replayLog;
+        const replayLog = context._replayLog;
         if (replayLog !== undefined) {
           const resolved = replayLog.resolvedResumes(callerLogicalId);
           const consumed = resolvedResumeCursor.get(callerLogicalId) ?? 0;
@@ -4915,9 +4915,9 @@ export async function createExecutionContext<
         // anywhere in the tree, not just direct children of the root sequencer.
         // Read from the parent `context` (set by runAction on the root ctx) so a
         // late assignment still reaches descendants.
-        const inheritedReplayLog = (context as { _replayLog?: unknown })._replayLog;
+        const inheritedReplayLog = context._replayLog;
         if (inheritedReplayLog !== undefined) {
-          (childContext as { _replayLog?: unknown })._replayLog = inheritedReplayLog;
+          childContext._replayLog = inheritedReplayLog;
         }
         // Propagate `_resumeState` (the restored checkpoint state). Named by
         // the sequencer it belongs to, it reaches every scope, and only that
@@ -4925,9 +4925,9 @@ export async function createExecutionContext<
         // (a task entry's worker) gets its own state back. Unnamed, it is the
         // root's and reaches the root-level dispatch only (`parentChain ===
         // undefined`), so no nested sequencer is seeded with the root's state.
-        const inheritedResumeState = (context as { _resumeState?: { blockInstanceId?: string } })._resumeState;
+        const inheritedResumeState = context._resumeState;
         if (inheritedResumeState !== undefined && (parentChain === undefined || inheritedResumeState.blockInstanceId !== undefined)) {
-          (childContext as { _resumeState?: unknown })._resumeState = inheritedResumeState;
+          childContext._resumeState = inheritedResumeState;
         }
 
         // Capture start time before execution — this is the only trace cost paid

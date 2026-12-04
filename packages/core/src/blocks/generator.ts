@@ -20,6 +20,7 @@ import type {
   InferBlockResources,
   InferFlowConfigFromSchema,
   InferStateFromSchema,
+  InternalBlockContext,
   RetryPolicy
 } from "../types/block";
 import { asRuntime } from "../types/block";
@@ -88,7 +89,6 @@ import {
   type PromptFileBrand,
 } from "../prompt/prompt-file";
 import { getEmitterItemCount, toError } from "./internal/utils";
-import type { ReplayLog } from "./internal/replay-log";
 import type { RuntimeItem } from "../items/internal";
 import { ROOT_BLOCK_PATH } from "./internal/block-instance-id";
 import {
@@ -1890,7 +1890,7 @@ async function applyGeneratorResume(args: {
   onStep: (step: GeneratorStepResult) => void;
 }): Promise<number | undefined> {
   const { ctx, blockName, toolset, initialPrelude, onMessages, onStep } = args;
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog === undefined) return undefined;
 
   const generatorPath = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
@@ -3108,7 +3108,7 @@ export function generator<
         // `systemPrefixCount`, which a dynamic prompt/context could have changed
         // during the approval wait (FIX-814). Falls back to the fresh count on a
         // normal (non-resume) run.
-        const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+        const replayLog = (ctx as InternalBlockContext)._replayLog;
         const persistedPrefixCount = replayLog !== undefined
           ? readPersistedPreludePrefixCount(
               replayLog.items() as readonly RuntimeItem[],
