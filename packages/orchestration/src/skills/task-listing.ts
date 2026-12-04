@@ -10,7 +10,8 @@ import { taskHoldSchema, taskSchema, taskSpendViewSchema } from "../tasks";
 
 /** A task's waiting state, as `getTask` and `listTasks` both answer it. */
 export const waitingShape = {
-  keptOpenBy: z.enum(["suspended", "filed", "steer"]).optional(),
+  // The row's enum, without its stored `null`.
+  keptOpenBy: taskSchema.shape.keptOpenBy.unwrap().unwrap().optional(),
   /** What the task waits on now, oldest first; absent when nothing does. Answer a question with `updateTask({ id, answers, message })`. */
   holds: z.array(taskHoldSchema).optional(),
 };

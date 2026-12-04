@@ -194,6 +194,14 @@ describe("records that draw nothing", () => {
     expect(kinds(conversationLines([user("u1", "r1"), ending], [], { showSubAgents: true }))).toEqual(["user:u1"]);
   });
 
+  // A model step's replay record is a trace like a block trace: it is no line unless sub-agents and traces are shown.
+  it("are no line: a trace, a generator step among them, unless sub-agents are shown", () => {
+    const traces = ["block_trace", "generator_step"].map((type) => ({ ...base(type, "r1"), type }) as unknown as OutputItem);
+    expect(kinds(conversationLines([user("u1", "r1"), ...traces]))).toEqual(["user:u1"]);
+    const shown = conversationLines([user("u1", "r1"), ...traces], [], { showSubAgents: true });
+    expect(kinds(shown)).toEqual(["user:u1", "item:block_trace", "item:generator_step"]);
+  });
+
   it("are no line: a state change, a resource change, a continuation", () => {
     const records = ["state_change", "resource_change", "continuation"].map((type, n) => ({ ...base(`x${n}`, "r1"), type }) as unknown as OutputItem);
     expect(conversationLines([...records, user("u1", "r1")]).map((line) => line.kind)).toEqual(["user"]);

@@ -9,7 +9,7 @@
  * check here holds the folders above it.
  */
 import { realpath } from "node:fs/promises";
-import { isAbsolute, relative } from "node:path";
+import { isStrictlyInside } from "@flow-state-dev/workspace";
 import type { RegularFileRefusal } from "@flow-state-dev/workspace/internal";
 
 /** The longest run file read (a question, a reply draft); a longer one is refused whole, never cut. */
@@ -31,6 +31,5 @@ export const RUN_FILE_REFUSALS: Record<RegularFileRefusal, string> = {
  */
 export async function realFolderInCheckout(workspacePath: string, folder: string): Promise<string | undefined> {
   const [root, real] = await Promise.all([realpath(workspacePath), realpath(folder)]);
-  const rel = relative(root, real);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) ? real : undefined;
+  return isStrictlyInside(real, root) ? real : undefined;
 }

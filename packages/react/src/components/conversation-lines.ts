@@ -43,6 +43,7 @@ import type {
 import type { SuspensionStatus } from "@flow-state-dev/core/types";
 import { blockPathTool, extendBlockPath, parseBlockInstanceId } from "@flow-state-dev/contracts/block-instance-id";
 import { logicalIdOfInstance } from "@flow-state-dev/contracts/helpers/logical-id";
+import { CONVERSATIONAL_TYPES, TRACE_TYPES } from "@flow-state-dev/contracts/items/resolve-visibility";
 import type { RendererRegistry } from "../registry/block-renderers";
 
 /**
@@ -103,11 +104,6 @@ const CUT_OFF = new Set(["failed", "aborted"]);
 
 /** Item types that draw nothing: a record for the log or the model, never a line. */
 const NO_LINE = new Set(["state_change", "resource_change", "suspension_resume", "continuation"]);
-
-// Mirrors `@flow-state-dev/contracts/items/resolve-visibility` — inlined
-// because this package may only import types from core.
-const TRACE_TYPES = new Set(["block_trace", "router_decision", "state_snapshot"]);
-const CONVERSATIONAL_TYPES = new Set(["message", "reasoning", "tool_output"]);
 
 /**
  * Item types that a container renderer manages internally: plan state
