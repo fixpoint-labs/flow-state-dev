@@ -58,9 +58,14 @@ exposes optional hooks the runtime applies around block dispatch:
 - `interceptNormalizedError` — rewrite a normalized `FlowError`.
 - `onGeneratorLifecycle` / `onActionLifecycle` — observe lifecycle stages.
 
-These are set by engine-internal wiring only (e.g. the route handlers pass
-`NOOP_INTERNAL_ROUTE_SEAMS` by default). They are not surfaced on any
-author-facing option.
+These are reachable only through `runActionInternal` / `executeBlock` options;
+every production entry point runs with the no-op set
+(`NOOP_INTERNAL_EXECUTION_SEAMS`), and today only engine tests populate them.
+They are not surfaced on any author-facing option.
+
+The streaming seams (`interceptItem` / `interceptEnvelope`, including the
+`event.before_encode` stage) and the route seams (`enrichRequestContext` /
+`enrichActionRunInput`) were removed: no production code or test set them.
 
 ```ts
 // Engine-internal only — not a public API.

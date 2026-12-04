@@ -45,7 +45,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
-import { GIT_TIMEOUT_MS } from "@flow-state-dev/harness-manager/checkout";
+import { GIT_TIMEOUT_MS } from "@flow-state-dev/workspace";
 import { handler, sequencer } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { FlowInstance, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";

@@ -458,7 +458,7 @@ config written as `activateTool: false` keeps it off. The classifier tier stays 
 
 ### The skills entry point is pinned: `createSkillsLibrary` + per-generator binding
 
-**Not `createSkillsCapability`.** Two overlapping entry points exist. *Which one the default is
+**Not `createSkillsCapability`** (since removed). Two overlapping entry points existed. *Which one the default is
 made of* is a contract call, because leaving it open lets FIX-1363 and FIX-1362 ship two
 different default stacks under one name — and FIX-1362 **pins that choice and draws the docs
 boundary** around it (its §11). **Deprecating the other surface is FIX-1390's**, not FIX-1362's:
@@ -576,10 +576,6 @@ BP-037 neither the spec nor its POC lands on `main`.
 
 ## Known gaps, flagged not built
 
-- **Two parallel skills entry points** — `createSkillsLibrary` + binding, and
-  `createSkillsCapability` — overlap heavily and cross-reference each other, and the published
-  guide teaches the one not picked. C5 pins which one the built-in uses; *deprecating* the other
-  is **FIX-1390's** (drift note §2a), correcting the guide is FIX-1366's.
 - **Per-worker cost, unmeasured** — isolated storage plus a per-worker `ensureSeeded` means one
   bucket and one cold-start seed pass per worker. At a large roster times a large catalog that is
   a real multiplier and nobody has measured it. FIX-1362 cut the obvious part — a skill-less worker

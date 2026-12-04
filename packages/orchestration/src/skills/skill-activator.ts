@@ -11,9 +11,9 @@
  *   3. LLM classifier — a structured-output generator call, runs only when
  *                       earlier tiers were inconclusive.
  *
- * After the tiers, an apply handler writes the matched skills to
- * `session.state.activeSkills` — the same slot the active-skill body
- * formatter reads on every generator step.
+ * After the tiers, an apply handler writes the matched skills to the
+ * `activeState` field a skills-library binding reads on every generator step
+ * (`session.state.activeSkills` by default).
  *
  * The returned block is a `.tap()`-able sequencer — it patches state and
  * returns its input unchanged, so a flow can insert it anywhere in an
@@ -87,12 +87,12 @@ export interface SkillActivatorOptions {
    */
   enableKeywordMatch?: boolean;
   /**
-   * Where the matcher writes its resolved activations. Default
-   * `{ scope: "session", field: "activeSkills" }`. To feed a Skills v2
-   * per-generator binding, point this at that binding's explicit
-   * `activeState` field (a matcher runs before the generator, so it cannot
-   * reach a downstream generator's block-state default — it needs an explicit
-   * shared field).
+   * Where the matcher writes its resolved activations: the explicit
+   * `activeState` field of the skills-library binding it feeds (a matcher runs
+   * before the generator, so it cannot reach a downstream generator's
+   * block-state default — it needs an explicit shared field). Default
+   * `{ scope: "session", field: "activeSkills" }`; bind the generator with the
+   * same `skills.with({ activeState })`.
    */
   activeState?: { scope: ExplicitActivationScope; field: string };
   /**

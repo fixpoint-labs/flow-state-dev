@@ -131,8 +131,6 @@ function buildProviderLines(provider: SandboxProvider, destination: string): str
     }
     case "vercel":
       return `You have a Vercel Sandbox bash workspace. ${boundary}`;
-    case "upstash":
-      return `You have an Upstash Box bash workspace. ${boundary}`;
     case "moat": {
       const hostList = (provider.allowHosts ?? []).join(", ") || "no hosts";
       return `You have a MOAT-isolated bash workspace running in a container. Outbound network access is restricted to: ${hostList}. ${boundary}`;

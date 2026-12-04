@@ -49,7 +49,7 @@ import {
 } from './formatter'
 import { createRecallTool } from './tools/recall-tool'
 import { createConnectTool } from './tools/connect-tool'
-import { resolveStrategy } from './tools/strategies/index'
+import { createLlmFilterStrategy } from './tools/strategies/index'
 import { buildRecall } from './internal/recall'
 import { resolveHygieneConfig } from './internal/hygiene-config'
 import { resolveMemoryConfigs } from './internal/config'
@@ -59,8 +59,7 @@ import type { ResolvedHygieneConfig } from './janitor-blocks'
 /**
  * Options for `createMemoryCapability`. The subset of `MemorySystemConfig`
  * that drives capability construction; lifecycle-side options (`source`,
- * `maxAssistantChars`, `consolidationModel`, `pruneModel`, `name`,
- * `inputSchema`) are intentionally excluded — they belong to `system()`.
+ * `name`, `inputSchema`) are intentionally excluded — they belong to `system()`.
  */
 export interface CreateMemoryCapabilityOptions {
   /** Default model id (or fallback chain) for the recall tool's filter call. Required. */
@@ -73,7 +72,7 @@ export interface CreateMemoryCapabilityOptions {
   semantic?: SemanticMemoryConfig | true
   /** Digest tier config. `true` for defaults. Omit to disable. Requires semantic. */
   digest?: DigestSystemConfig | true
-  /** Recall-tool config. Omit to use defaults (`llm-filter` strategy). */
+  /** Recall-tool config. Omit to use defaults (the `createLlmFilterStrategy` strategy). */
   tool?: MemoryToolConfig
   // FIX-411.
   /**
@@ -247,7 +246,7 @@ export function buildMemoryCapability(
   // override explicitly via `tool.model`.
   const toolConfig = options.tool ?? {}
   const fallbackPrimary = Array.isArray(options.model) ? options.model[0] : options.model
-  const recallStrategy = resolveStrategy(toolConfig.strategy ?? 'llm-filter', {
+  const recallStrategy = toolConfig.strategy ?? createLlmFilterStrategy({
     model: toolConfig.model ?? fallbackPrimary,
   })
   const recallToolBlock = createRecallTool({

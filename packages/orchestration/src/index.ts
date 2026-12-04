@@ -2,8 +2,8 @@
  * `@flow-state-dev/orchestration` — the orchestration substrate's Node entry.
  *
  * Each name has one home. This root carries skills (user-editable `SKILL.md`
- * folders bound into a generator's context), `resolveCatalogTools`, the
- * task-turn test and the filer's settled entry. The task substrate (the
+ * folders bound into a generator's context), the task-turn test and the
+ * filer's settled entry. The task substrate (the
  * `Task` schema and state machine, `TaskCollection`, dispatchers, workers,
  * loop helpers, flow policy) lives on `./tasks` only, which stays
  * browser-safe; the task-board primitive on `./task-board`; the inbox on
@@ -15,10 +15,6 @@
  */
 
 export * from "./skills";
-
-// Cross-cutting catalog-key helper. Lives under `./shared` rather than
-// `./skills` because no one layer owns it.
-export { resolveCatalogTools } from "./shared/resolve-catalog-tools";
 
 // The one task-turn test (FIX-1816 BR-5a; FIX-1817 S1 imports it): a turn the
 // receiving gate serves. Node-only, since the claim it reads is an

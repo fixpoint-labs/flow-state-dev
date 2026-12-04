@@ -1,9 +1,8 @@
 /**
  * The shared active-skill renderer, and what its `allowed-tools` note says.
  *
- * The renderer is the one place both skill entry points — the legacy
- * `createSkillsCapability` and `createSkillsLibrary`'s per-generator binding —
- * turn a manifest into prompt text. It is handed a collection, a name, a mount
+ * The renderer is where `createSkillsLibrary`'s per-generator binding turns a
+ * manifest into prompt text. It is handed a collection, a name, a mount
  * path and an argument string, and nothing else: it has no way to learn which
  * tools the consuming generator actually registered. So the note it writes can
  * describe the skill's INTENT and must not describe the generator's ACCESS.
@@ -108,9 +107,8 @@ describe("formatAllowedToolsIntentNote — the wording is the deliverable", () =
     );
   });
 
-  // The renderer is shared with the legacy `createSkillsCapability`, which
-  // attaches to an ordinary generator. "Worker" is workforce vocabulary and
-  // would be undefined terminology in a model's prompt on that path.
+  // A skills library binds to an ordinary generator. "Worker" is workforce
+  // vocabulary and would be undefined terminology in a model's prompt there.
   it("says `generator`, never `worker`", () => {
     expect(note).toContain("this generator");
     expect(note).not.toMatch(/\bworker\b/i);

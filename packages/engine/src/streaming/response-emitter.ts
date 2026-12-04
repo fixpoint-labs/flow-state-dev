@@ -28,12 +28,6 @@ import type { RuntimeItem } from "../execution/internal/response";
 import type { ResponseEmitterHandle } from "@flow-state-dev/core/types";
 import { uint8ArrayToBase64 } from "./binary";
 import { createRequestEventId } from "./encode-event";
-import {
-  applyEnvelopeSeam,
-  applyItemSeam,
-  NOOP_INTERNAL_STREAMING_SEAMS,
-  type InternalStreamingSeams
-} from "./internal/seams";
 import { createStreamEnvelope } from "./types";
 import {
   carriesRecordedValue,
@@ -76,10 +70,6 @@ export type CreateResponseEmitterOptions = {
   maxRecordedValueBytes?: number;
   now?: () => number;
   onEvent?: (event: RequestStreamEventWithId) => Promise<void> | void;
-};
-
-type CreateInternalResponseEmitterOptions = CreateResponseEmitterOptions & {
-  internalSeams?: InternalStreamingSeams;
 };
 
 const DEFAULT_PROVENANCE: ItemProvenance = {
@@ -209,7 +199,6 @@ export class ResponseEmitter implements ResponseEmitterHandle {
   private readonly requestId: string;
   private readonly now: () => number;
   private readonly onEvent?: (event: RequestStreamEventWithId) => Promise<void> | void;
-  private readonly internalSeams: InternalStreamingSeams;
   private readonly maxBufferSize: number;
   private readonly recordLimiter: RecordedValueLimiter;
   /** `${itemId}:${slot}` pairs already warned about, so a value warns once. */
@@ -247,7 +236,7 @@ export class ResponseEmitter implements ResponseEmitterHandle {
   /**
    * Creates a request-scoped emitter instance.
    */
-  constructor(options: CreateInternalResponseEmitterOptions) {
+  constructor(options: CreateResponseEmitterOptions) {
     this.requestId = options.requestId;
     this.sequenceNumber = Math.max(0, options.startSequenceNumber ?? 0);
     this.baseItemIndex = Math.max(0, options.startItemIndex ?? 0);
@@ -257,7 +246,6 @@ export class ResponseEmitter implements ResponseEmitterHandle {
     );
     this.now = options.now ?? (() => Date.now());
     this.onEvent = options.onEvent;
-    this.internalSeams = options.internalSeams ?? NOOP_INTERNAL_STREAMING_SEAMS;
   }
 
   /**
@@ -438,30 +426,28 @@ export class ResponseEmitter implements ResponseEmitterHandle {
    * Emits an item-added event and tracks the item for later item views.
    */
   async emitItemAdded(item: RuntimeItem): Promise<RequestStreamEventWithId> {
-    const interceptedItem = this.limitRecordedItem(
-      applyItemSeam(this.internalSeams, item, "item.added")
-    );
-    this.itemsById.set(interceptedItem.id, interceptedItem);
-    this.emissionTokens.set(interceptedItem.id, ++this.nextEmissionToken);
+    const recordedItem = this.limitRecordedItem(item);
+    this.itemsById.set(recordedItem.id, recordedItem);
+    this.emissionTokens.set(recordedItem.id, ++this.nextEmissionToken);
     // A re-added item (keyed replace-on-emit) is in progress again.
-    this.doneTransientIds.delete(interceptedItem.id);
-    this.fanoutItemEvent(interceptedItem, "added");
+    this.doneTransientIds.delete(recordedItem.id);
+    this.fanoutItemEvent(recordedItem, "added");
 
     // Skip the runtime log line for transient items. Long-lived polling
     // patterns (task-board claim-task / check-board) emit hundreds of
     // these per second; logging each one floods stderr without adding
     // operator value. Persistence and wire delivery are unchanged below.
-    if (interceptedItem.transient !== true) {
+    if (recordedItem.transient !== true) {
       this.onLogEvent?.("item.added", {
-        itemId: interceptedItem.id,
-        itemType: interceptedItem.type,
-        blockName: interceptedItem.provenance?.blockName
+        itemId: recordedItem.id,
+        itemType: recordedItem.type,
+        blockName: recordedItem.provenance?.blockName
       });
     }
 
     return this.appendEvent<ItemAddedEvent>({
       type: "item.added",
-      item: asWireItem(interceptedItem)
+      item: asWireItem(recordedItem)
     });
   }
 
@@ -469,19 +455,17 @@ export class ResponseEmitter implements ResponseEmitterHandle {
    * Emits an item-done event and updates tracked item state.
    */
   async emitItemDone(item: RuntimeItem): Promise<RequestStreamEventWithId> {
-    const interceptedItem = this.limitRecordedItem(
-      applyItemSeam(this.internalSeams, item, "item.done")
-    );
-    this.itemsById.set(interceptedItem.id, interceptedItem);
+    const recordedItem = this.limitRecordedItem(item);
+    this.itemsById.set(recordedItem.id, recordedItem);
     const token = ++this.nextEmissionToken;
-    this.emissionTokens.set(interceptedItem.id, token);
-    this.fanoutItemEvent(interceptedItem, "done");
+    this.emissionTokens.set(recordedItem.id, token);
+    this.fanoutItemEvent(recordedItem, "done");
     const event = await this.appendEvent<ItemDoneEvent>({
       type: "item.done",
-      item: asWireItem(interceptedItem)
+      item: asWireItem(recordedItem)
     });
-    this.itemHooks?.onItemDone?.(interceptedItem);
-    this.retainDoneItem(interceptedItem, token);
+    this.itemHooks?.onItemDone?.(recordedItem);
+    this.retainDoneItem(recordedItem, token);
     return event;
   }
 
@@ -527,42 +511,6 @@ export class ResponseEmitter implements ResponseEmitterHandle {
       itemId,
       patch: sanitized
     });
-  }
-
-  /**
-   * Emits item.added + item.done events for a single transient item without
-   * tracking it in `itemsById`. The events reach connected clients via the
-   * SSE stream and are persisted to the events log (the durable source for
-   * replay). The item is NOT returned from `getItems()` and therefore never
-   * enters the request-record items array — useful for large observability
-   * payloads (e.g. full LLM prompts in block_debug) that would otherwise
-   * balloon in-memory request state.
-   *
-   * Tradeoff: one-shot items cannot be replayed from the in-memory response
-   * buffer after a reconnect — only from the events log store. For
-   * block_debug this is acceptable because a reconnecting client sees the
-   * next emission when the block re-resolves, and devtool replay reads from
-   * the events log anyway.
-   */
-  async emitItemOneShot(item: RuntimeItem): Promise<{
-    addedEvent: RequestStreamEventWithId;
-    doneEvent: RequestStreamEventWithId;
-  }> {
-    const interceptedAdded = this.limitRecordedItem(
-      applyItemSeam(this.internalSeams, item, "item.added")
-    );
-    const addedEvent = await this.appendEvent<ItemAddedEvent>({
-      type: "item.added",
-      item: asWireItem(interceptedAdded)
-    });
-    const interceptedDone = this.limitRecordedItem(
-      applyItemSeam(this.internalSeams, interceptedAdded, "item.done")
-    );
-    const doneEvent = await this.appendEvent<ItemDoneEvent>({
-      type: "item.done",
-      item: asWireItem(interceptedDone)
-    });
-    return { addedEvent, doneEvent };
   }
 
   /**
@@ -826,18 +774,14 @@ export class ResponseEmitter implements ResponseEmitterHandle {
       ts: this.now()
     } as TEvent;
 
-    const interceptedEnvelope = applyEnvelopeSeam(
-      this.internalSeams,
-      createStreamEnvelope(
-        fullEvent,
-        createRequestEventId(this.requestId, sequence)
-      ),
-      "event.before_store"
+    const envelope = createStreamEnvelope(
+      fullEvent,
+      createRequestEventId(this.requestId, sequence)
     );
 
     const withId: RequestStreamEventWithId = {
-      ...(interceptedEnvelope.event as RequestStreamEvent),
-      id: interceptedEnvelope.id
+      ...(envelope.event as RequestStreamEvent),
+      id: envelope.id
     };
 
     // Transient-item events skip the in-RAM buffer. Long-lived polling
@@ -1032,25 +976,10 @@ export class ResponseEmitter implements ResponseEmitterHandle {
 }
 
 /**
- * Creates a public response emitter with default seam behavior.
+ * Creates a response emitter.
  */
 export function createResponseEmitter(
   options: CreateResponseEmitterOptions
 ): ResponseEmitter {
-  return new ResponseEmitter({
-    ...options,
-    internalSeams: NOOP_INTERNAL_STREAMING_SEAMS
-  });
-}
-
-/**
- * Creates an internal response emitter with optional seam hooks.
- */
-export function createInternalResponseEmitter(
-  options: CreateInternalResponseEmitterOptions
-): ResponseEmitter {
-  return new ResponseEmitter({
-    ...options,
-    internalSeams: options.internalSeams ?? NOOP_INTERNAL_STREAMING_SEAMS
-  });
+  return new ResponseEmitter(options);
 }

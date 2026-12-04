@@ -2,18 +2,17 @@
 /**
  * The model-facing **load tool** for a per-generator skill binding.
  *
- * Installed by `presets({ dynamicActivation: true })`. When the model calls it,
+ * Installed by `with({ dynamicActivation: true })`. When the model calls it,
  * the tool appends an `inline` activation to the binding's
  * {@link ActivationLocation} so the reader injects the skill's body on the next
  * step of the *same* execution. It runs as a child block of the generator, so
  * for the block-state default it writes the generator's own state via
  * `ctx.parent` (the child→ancestor handle).
  *
- * It is named `loadSkill` (distinct from the v1 dispatch router `runSkill` in
- * `run-skill-tool.ts`) because it does one thing — load an inline skill's body.
- * `fork` / `pattern` skills are dispatch routes, not context injections, and
- * stay on the v1 router. A binding rejects fork/pattern skills from `allowed`
- * at build time; this tool rejects them again at call time as a backstop.
+ * It is named `loadSkill` because it does one thing — load an inline skill's
+ * body. A stored manifest from before inline became the only mode can still
+ * name `fork` / `pattern`: a binding rejects such skills from `allowed` at
+ * build time, and this tool rejects them again at call time as a backstop.
  */
 
 import { z } from "zod";
@@ -145,7 +144,7 @@ export function createLoadSkillTool(opts: LoadSkillToolOptions) {
       if (mode !== "inline") {
         throw new Error(
           `Skill "${input.name}" is a ${mode}-mode skill and cannot be loaded inline. ` +
-            `Fork/pattern skills dispatch through the runSkill router, not the binding load tool.`,
+            `Only inline skills can be loaded.`,
         );
       }
 

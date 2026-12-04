@@ -53,14 +53,8 @@ export { defineResource } from "./types/resource";
 export { defineView } from "./flow/defineView";
 export type { ViewChange, ViewConfig, ViewDefinition, ViewHearing, ViewInput, ViewOutput, ViewElement, ViewRunContext, ViewScope } from "./types/view";
 export { canonicalize as canonicalizeToolArgs } from "./blocks/internal/cache-tool-call";
-export {
-  bindToolCacheStore,
-  createInMemoryToolCacheStore,
-  createToolCacheCapability,
-} from "./blocks/tool-cache";
+export { createInMemoryToolCacheStore } from "./blocks/tool-cache";
 export type {
-  CreateToolCacheCapabilityOptions,
-  ToolCacheAccessor,
   ToolCacheEntry,
   ToolCacheStore,
 } from "./blocks/tool-cache";

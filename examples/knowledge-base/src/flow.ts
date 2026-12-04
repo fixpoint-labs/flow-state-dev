@@ -33,7 +33,7 @@ function conceptIdFromUri(x: string): string {
   return x.startsWith(URI_LEAD) ? x.slice(URI_LEAD.length) : x;
 }
 
-const noGeneratorPresets = kb.presets({ index: false, search: false });
+const noGeneratorPresets = kb.with({ index: false, search: false });
 
 const listConceptsHandler = handler({
   name: "listConcepts",

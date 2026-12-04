@@ -37,7 +37,7 @@ import type {
   ModeSpec,
   PromptRunContext,
 } from "@flow-state-dev/harness-manager";
-import { GIT_TIMEOUT_MS, run } from "@flow-state-dev/harness-manager/checkout";
+import { GIT_TIMEOUT_MS, run } from "@flow-state-dev/workspace";
 import { isCheckedCodingTask } from "@flow-state-dev/harness-manager/kit";
 import { runAcceptance } from "./acceptance.mts";
 import type { WorkerOf } from "./worker-config.mts";

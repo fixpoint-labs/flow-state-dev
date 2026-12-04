@@ -70,7 +70,7 @@ import { normalizeError, displayCause } from "../errors/normalize-error";
 import { safeCaptureError, toFinalErrorCaptureEvent } from "../errors/error-capture";
 import type { RequestRecord, StoreRegistry, WakeKey } from "../stores/types";
 import { mergeItemsById } from "../stores/shared";
-import { createInternalResponseEmitter } from "../streaming/response-emitter";
+import { createResponseEmitter } from "../streaming/response-emitter";
 import { executeBlock } from "./executeBlock";
 import { recordOutput, settledRecordFields, type RecordedOutput, type RequestSettlement } from "./request-action-result";
 import { getResponseItems, getResponseItemCount } from "./internal/response";
@@ -1228,9 +1228,8 @@ async function runActionAttempt<
   // Always set by `runActionInternal`.
   const requestId = options.requestId as string;
   const internalSeams = options.internalSeams ?? NOOP_INTERNAL_EXECUTION_SEAMS;
-  const response = options.responseEmitter ?? createInternalResponseEmitter({
+  const response = options.responseEmitter ?? createResponseEmitter({
     requestId,
-    internalSeams: undefined,
     startSequenceNumber: options.startSequenceNumber,
     startItemIndex: options.startItemIndex,
     maxRecordedValueBytes: options.runtimeConfig.maxRecordedValueBytes

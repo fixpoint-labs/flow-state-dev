@@ -46,7 +46,7 @@ import {
 } from "./projection-setup";
 import { resolveSandbox } from "./resolve-sandbox";
 
-// All other adapters (just-bash, Vercel, Upstash) are loaded dynamically
+// All other adapters (just-bash, Vercel) are loaded dynamically
 // in resolveSandbox() to avoid bundlers like Turbopack tracing into
 // peer dependencies that may not be installed.
 

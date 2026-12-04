@@ -710,7 +710,7 @@ function actionBlocks(
   tasks: Record<string, TaskEntry> | undefined,
   webhooks: WebhookConfig | undefined,
   schedules: SchedulesConfig | undefined,
-  request?: { onStarted?: BlockDefinition<any, any>; onCompleted?: BlockDefinition<any, any>; onErrored?: BlockDefinition<any, any>; onFinished?: BlockDefinition<any, any>; onStepErrored?: BlockDefinition<any, any> }
+  request?: { onStarted?: BlockDefinition<any, any>; onCompleted?: BlockDefinition<any, any>; onErrored?: BlockDefinition<any, any>; onFinished?: BlockDefinition<any, any> }
 ): BlockDefinition[] {
   const blocks: BlockDefinition[] = [];
   for (const action of Object.values(actions)) blocks.push(...actionCoreBlocks(action));
@@ -732,8 +732,7 @@ function actionBlocks(
     request?.onStarted,
     request?.onCompleted,
     request?.onErrored,
-    request?.onFinished,
-    request?.onStepErrored
+    request?.onFinished
   ]) {
     if (hook !== undefined) blocks.push(hook);
   }

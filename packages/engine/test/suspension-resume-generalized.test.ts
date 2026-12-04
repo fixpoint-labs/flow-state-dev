@@ -291,9 +291,7 @@ describe("resume route — allow enforcement & payload validation", () => {
       host: {} as never,
       registry,
       stores,
-      durabilityProvider: provider,
-      seams: {} as never,
-      requestContext: {} as never
+      durabilityProvider: provider
     };
   }
 

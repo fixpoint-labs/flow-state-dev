@@ -9,7 +9,6 @@ import {
   sycophancyScoreSchema,
   biasAnalyzerInputSchema,
   biasAnalyzerOutputSchema,
-  analyzerResultSchema,
   agreementDetectionOutputSchema,
   biasClassificationOutputSchema,
   biasScoringOutputSchema,
@@ -204,23 +203,6 @@ describe('metacognition/biasDetection', () => {
         sycophancyScore: { overall: 0.1, label: 'balanced', breakdown: makeBreakdown() },
       }
       expect(biasAnalyzerOutputSchema.safeParse(output).success).toBe(false)
-    })
-
-    it('analyzerResultSchema validates generic analyzer output', () => {
-      const result = {
-        analyzerId: 'test-analyzer',
-        category: 'test',
-        severity: 'info',
-        score: 0.5,
-        label: 'test-label',
-        summary: 'Test summary.',
-        annotations: [{
-          type: 'test',
-          content: 'test content',
-          confidence: 0.8,
-        }],
-      }
-      expect(analyzerResultSchema.safeParse(result).success).toBe(true)
     })
 
     it('intermediate schemas validate correctly', () => {

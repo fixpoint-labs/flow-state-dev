@@ -2,17 +2,15 @@
 /**
  * `@flow-state-dev/skills` — runtime implementation of the Skills
  * System. Skills are user-modifiable folders (SKILL.md + supporting files)
- * stored as resources, invoked by the agent through a `runSkill` tool.
+ * stored as resources and bound per generator.
  *
  * The package is structured so each layer is independently usable:
  *   - `defineSkillsCollection`, `parseSkillMd`, `serializeSkillMd` —
  *     primitives for working with the on-disk format.
- *   - `createRunSkillTool` — the router tool, exported for embedding in
- *     custom generator configurations that don't go through the capability.
- *   - `inlineActivate` — the inline activation branch, exported so custom
- *     tool wiring can reuse it.
- *   - `createSkillsCapability` — the recommended path: bundles all of the
- *     above into one `uses: [skillsCap]` slot.
+ *   - `createSkillsLibrary` — the one way to wire skills into a generator: a
+ *     shared catalog, bound per generator with `skills.with({ ... })`.
+ *   - `createSkillActivator` — the up-front matcher that writes activations
+ *     into a binding's `activeState` field.
  *   - `readSkillsDirectory`, `importSkillsDirectory` — Node-only directory
  *     walkers for build-time and runtime ingestion.
  *
@@ -20,11 +18,6 @@
  * convenience) so other packages can refer to them without depending on
  * the runtime.
  */
-
-export {
-  createSkillsCapability,
-  type SkillsCapabilityOptions,
-} from "./capability";
 
 // Skills v2 (FIX-911) — shared library + per-generator binding via config.
 // The activation-store, binding reader, and load tool are binding internals
@@ -62,11 +55,6 @@ export {
 } from "./skill-md";
 
 export {
-  createRunSkillTool,
-  type RunSkillToolOptions,
-} from "./run-skill-tool";
-
-export {
   activeSkillsArraySchema,
 } from "./active-skill-state";
 
@@ -102,10 +90,6 @@ export {
 export {
   type InitialSkillsSource,
 } from "./initial-skills";
-
-export {
-  inlineActivate,
-} from "./inline-activate";
 
 // Skill activation (FIX-421) — up-front skill activation router.
 export {

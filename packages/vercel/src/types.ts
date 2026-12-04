@@ -30,13 +30,4 @@ export type VercelHandlerOptions = {
    * Useful for logging or cleanup.
    */
   onAbort?: (req: Request) => void;
-
-  /**
-   * Vercel `waitUntil` function for keeping the serverless function alive
-   * after the response has been sent. Pass this when background `.sideChain()`
-   * tasks need to outlive the response stream.
-   *
-   * Typically obtained from `@vercel/functions` or Next.js `after()`.
-   */
-  waitUntil?: (promise: Promise<unknown>) => void;
 };

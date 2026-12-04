@@ -8,13 +8,12 @@
  * Cache hits emit a `tool_output` item carrying `cached: true` (and
  * `sourceTask` when the hit crossed a task boundary). Misses run the
  * original closure and write to the cache afterward unless the call
- * threw or `cacheIf` returned false.
+ * threw.
  *
  * The cache itself is a `Map<string, CacheEntry>` resolved per-call
  * from the active `BlockContext` via `resolveToolCacheStore`. The
- * resolution falls back gracefully when no store is installed (e.g.
- * generators used outside a Task Board with no `createToolCacheCapability`
- * in `uses`) — in that case caching is a no-op. This keeps the
+ * resolution falls back gracefully when no store is installed (a
+ * generator used outside a Task Board) — in that case caching is a no-op. This keeps the
  * substrate hook side-effect-free for consumers who never opted in.
  *
  * Single-flight is per-request via `ctx._toolInFlight` (top-level
@@ -31,35 +30,20 @@ import type { ToolCacheEntry, ToolCacheStore } from "../tool-cache";
 export type { ToolCacheEntry, ToolCacheStore } from "../tool-cache";
 
 /**
- * Resolution hook installed by Task Board / capability code on
- * `ctx._resolveToolCacheStore`. The wrapping module reads it lazily on
- * every call so a capability installed dynamically still takes effect
- * for any tool that runs after install.
- *
- * The accessor lives on the context as a top-level `@internal` slot so
- * it can be set without a public type-system entry point. Declared here
- * as an intersection rather than on `BlockContext` to keep the
- * substrate-only contract out of the public surface.
+ * Per-ctx source-task hook. Declared here as an intersection rather than on
+ * `BlockContext` to keep the substrate-only contract out of the public
+ * surface.
  */
 type CtxWithCacheStore = BlockContext & {
-  _resolveToolCacheStore?: () => ToolCacheStore | undefined;
   _resolveCacheSourceTask?: () => { collectionId: string; taskId: string } | undefined;
 };
 
 /**
- * Well-known slots on `ctx.request.state` used to share the cache
- * store + source-task resolver across the nested execution scopes a
- * Task Board run creates. Wiring code in `patterns/task-board` writes
- * to these slots once per run; this module reads them as a fallback
- * when the per-ctx resolver isn't set.
- *
- * Per-ctx resolvers (`_resolveToolCacheStore` etc.) still take
- * precedence — capabilities installed via `uses: [...]` on a
- * standalone generator continue to work without touching request
- * state.
- */
-/**
- * Hidden bag attached to `ctx.request` by Task Board wiring. The
+ * Hidden bag attached to `ctx.request` by Task Board wiring: it shares the
+ * cache store and source-task resolver across the nested execution scopes a
+ * board run creates. The board writes it once per run; this module reads it
+ * on every cacheable call. A per-ctx source-task hook, when set, takes
+ * precedence over the bag. The
  * request handle is shared by reference across every nested
  * execution scope, so reading the same bag from a deeply nested
  * worker ctx returns whatever the outer board's install handler
@@ -103,7 +87,7 @@ function readBagResolver<T>(ctx: BlockContext, slot: string): (() => T | undefin
  *
  * `undefined` is treated as omitted (matches `JSON.stringify`). Tools
  * that distinguish "key not present" from "key present with undefined"
- * should supply their own `keyFn`.
+ * are not supported as cache keys.
  */
 export function canonicalize(value: unknown): string {
   return JSON.stringify(canonicalReplace(value));
@@ -123,7 +107,7 @@ function canonicalReplace(value: unknown): unknown {
   }
   if (typeof value === "bigint" || typeof value === "symbol" || typeof value === "function") {
     throw new Error(
-      `[tool-cache] cannot canonicalize value of type ${typeof value}; supply a custom keyFn`,
+      `[tool-cache] cannot canonicalize value of type ${typeof value}`,
     );
   }
   if (value instanceof Date) return value.toISOString();
@@ -147,7 +131,7 @@ function canonicalReplace(value: unknown): unknown {
       throw new Error(
         `[tool-cache] cannot canonicalize class instance of ${
           (proto.constructor as { name?: string } | null)?.name ?? "<anonymous>"
-        }; supply a custom keyFn`,
+        }`,
       );
     }
     const out: Record<string, unknown> = {};
@@ -171,7 +155,7 @@ export function buildCacheKey(
 ): string {
   const scope = cfg.scope ?? store.defaultScope ?? "run";
   const scopeId = resolveScopeId(scope, ctx);
-  const argsKey = cfg.keyFn !== undefined ? cfg.keyFn(args, ctx) : canonicalize(args);
+  const argsKey = canonicalize(args);
   return `${scope}:${scopeId}:${toolName}:${argsKey}`;
 }
 
@@ -220,8 +204,6 @@ export function normalizeCacheable(
  * passthrough.
  */
 export function resolveToolCacheStore(ctx: BlockContext): ToolCacheStore | undefined {
-  const fromCtx = (ctx as CtxWithCacheStore)._resolveToolCacheStore?.();
-  if (fromCtx !== undefined) return fromCtx;
   return readBagResolver<ToolCacheStore>(ctx, SLOT_TOOL_CACHE_STORE_RESOLVER)?.();
 }
 

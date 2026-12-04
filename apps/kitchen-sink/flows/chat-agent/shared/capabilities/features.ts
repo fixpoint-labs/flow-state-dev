@@ -158,7 +158,7 @@ export const featuresCapability = defineCapability({
 
     // Static: artifacts — inventory context only. Bash is the write path,
     // so readArtifact/updateArtifact tools are disabled here.
-    artifactsCapability.presets({ inventory: true, tools: false }),
+    artifactsCapability.with({ inventory: true, tools: false }),
 
     // Static: bash — always available. Skills and Artifacts can rely on
     // shell/python without having to branch on mode.

@@ -208,15 +208,14 @@ function readStores(ctx: any): {
  *     and the top-N kept (`PRE_RANK_EPISODIC_CAP`). The `sinceTurn` floor
  *     applies before scoring.
  *
- * The optional Stage 1.5 exact-phrase pass-through (`includeExactPhrase`)
- * runs over episodes that didn't make the cap — it's a safety net for
+ * The Stage 1.5 exact-phrase pass-through runs over episodes that didn't make the cap — it's a safety net for
  * "specific identifier buried in a low-score episode" queries. Semantic
  * facts skip it because they're all already in.
  *
  * `shouldFilter = candidates.length > 0`, so the recall tool's gating
  * conditional skips the LLM call when both stores are empty.
  */
-function buildPrepareBlock(includeExactPhrase: boolean) {
+function buildPrepareBlock() {
   return handler({
     name: 'memory/recall.prepare',
     outputSchema: prepareEnvelopeSchema,
@@ -259,9 +258,7 @@ function buildPrepareBlock(includeExactPhrase: boolean) {
       // Stage 1.5: exact-phrase pass-through over episodes that didn't make
       // the cap. Semantic facts are all already included so the pass-through
       // doesn't search them.
-      const passThroughs = includeExactPhrase
-        ? exactPhraseMatches(input.query, droppedEpisodes, includedIds)
-        : []
+      const passThroughs = exactPhraseMatches(input.query, droppedEpisodes, includedIds)
 
       const candidates: MemoryItem[] = [
         ...semanticItems,
@@ -388,8 +385,6 @@ function buildFilterBlock(model: string) {
 export type LlmFilterStrategyOptions = {
   /** Model id used for the filter call. */
   model: string
-  /** Include the Stage 1.5 exact-phrase pass-through. Default: true. */
-  exactPhrasePassThrough?: boolean
 }
 
 /**
@@ -400,10 +395,9 @@ export type LlmFilterStrategyOptions = {
  * sequencer (no handler calls a block via `asRuntime`).
  */
 export function createLlmFilterStrategy(opts: LlmFilterStrategyOptions): RetrievalStrategy {
-  const includeExactPhrase = opts.exactPhrasePassThrough ?? true
   return {
     name: 'llm-filter',
-    prepareBlock: buildPrepareBlock(includeExactPhrase),
+    prepareBlock: buildPrepareBlock(),
     filterBlock: buildFilterBlock(opts.model),
   }
 }

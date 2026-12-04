@@ -4,9 +4,9 @@
  * into the active-skills session-state slot.
  *
  * `activeSkills` is **replaced** (not appended) here for the up-front
- * path's per-turn semantics. Mid-flow `runSkill` calls within the same
- * turn still append on top via the existing `pushActiveSkill` path; the
- * dedup-by-name+mode logic there keeps the array clean.
+ * path's per-turn semantics. Mid-turn `loadSkill` calls on the same field
+ * still append on top via `pushActiveSkill`; the dedup-by-name+mode logic
+ * there keeps the array clean.
  *
  * Each entry carries the activation `source` (slash / keyword /
  * classifier). Since fork/pattern modes were removed, every
@@ -35,10 +35,10 @@ export interface ApplySkillActivationOptions {
   /** Resource registry key for the skills collection. Default `"skills"`. */
   collectionKey?: string;
   /**
-   * Where the matcher writes its resolved activations. Default
-   * `{ scope: "session", field: "activeSkills" }` (the legacy session-global
-   * slot). Point this at a v2 binding's explicit `activeState` field to feed a
-   * per-generator binding from an up-front matcher.
+   * Where the matcher writes its resolved activations: the explicit
+   * `activeState` field of the skills-library binding it feeds. Default
+   * `{ scope: "session", field: "activeSkills" }`, which a binding reads with
+   * `skills.with({ activeState: { scope: "session", field: "activeSkills" } })`.
    */
   activeState?: { scope: ExplicitActivationScope; field: string };
   /**
@@ -87,7 +87,7 @@ export function createApplySkillActivation(options: ApplySkillActivationOptions 
         source: s.source,
       }));
       // Replace (per-turn semantics) the resolved set at the configured scope
-      // + field. Default target is session `activeSkills` (legacy slot).
+      // + field: the binding's `activeState` (default session `activeSkills`).
       const handle = validScope ? ctx[scope] : undefined;
       if (!handle?.patchState) {
         throw new Error(`Skill activation cannot write to ${scope} state — scope unavailable`);

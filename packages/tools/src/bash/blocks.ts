@@ -582,8 +582,8 @@ async function createScopedSandbox(
  * Provider types whose sandbox is *not* immediately reachable on every
  * call — they need an explicit "ensure the sandbox is up" step before
  * the first command can run. `local` and `just-bash` are always
- * reachable (host filesystem or in-process WASM); `moat`, `vercel`, and
- * `upstash` need to spin up a container or instance.
+ * reachable (host filesystem or in-process WASM); `moat` and `vercel` need
+ * to spin up a container or instance.
  *
  * Drives the block-factory decision: setup-needing providers compose
  * their blocks as `sequencer().tapIf(isCold, ensureSandbox).step(leaf)`
@@ -594,8 +594,7 @@ async function createScopedSandbox(
 function providerNeedsSetup(provider: SandboxProvider): boolean {
   return (
     provider.type === "moat" ||
-    provider.type === "vercel" ||
-    provider.type === "upstash"
+    provider.type === "vercel"
   );
 }
 
@@ -863,7 +862,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   // -------------------------------------------------------------------
   // Leaf handlers — the actual operations. Used directly for fast
   // providers (`local`, `just-bash`, `custom`) and wrapped under a
-  // sequencer for setup-needing providers (MOAT, Vercel, Upstash).
+  // sequencer for setup-needing providers (MOAT, Vercel).
   // -------------------------------------------------------------------
 
   // The reach sentence is derived, not fixed. `scope` decides who else is
@@ -1063,7 +1062,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     }),
   ).step(bashReadFileLeaf);
 
-  // MOAT can write to host-fs directly; Vercel/Upstash need the
+  // MOAT can write to host-fs directly; Vercel needs the
   // sandbox up first.
   const bashWriteFile = isHostMountProvider
     ? bashWriteFileHostFsLeaf

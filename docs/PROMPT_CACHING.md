@@ -88,7 +88,7 @@ Auto mode is conservative: if the caller has already placed `cacheControl` on th
 The generator assembles messages in this order:
 
 1. Base system prompt (`{ role: 'system', content: prompt }`)
-2. Context entries — including skill context (`withSkills` → `buildActiveSkillsContext`) and auto-generated tool descriptions
+2. Context entries — including skill context (a skills-library binding's reader) and auto-generated tool descriptions
 3. History (from `history: true`, `history: { limit: ... }`, or a custom slot)
 4. Current-turn user input
 

@@ -90,9 +90,7 @@ async function resume(
       registry,
       stores,
       durabilityProvider: provider,
-      ...(principal !== undefined ? { principal } : {}),
-      seams: {} as never,
-      requestContext: {} as never
+      ...(principal !== undefined ? { principal } : {})
     }
   );
 }

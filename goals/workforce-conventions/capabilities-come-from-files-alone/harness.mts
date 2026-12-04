@@ -179,7 +179,7 @@ async function main(): Promise<void> {
   const installed =
     CONTROL === "install-everything"
       ? capabilities.map((c) =>
-          (c as unknown as { presets(o: Record<string, boolean>): unknown }).presets(
+          (c as unknown as { with(o: Record<string, boolean>): unknown }).with(
             Object.fromEntries(
               Object.keys((c as unknown as { __presetDefs?: Record<string, unknown> }).__presetDefs ?? {})
                 .filter((k) => k !== "default")

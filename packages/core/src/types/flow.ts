@@ -422,7 +422,6 @@ export type RequestConfig = {
   onCompleted?: BlockDefinition<any, any>;
   onErrored?: BlockDefinition<any, any>;
   onFinished?: BlockDefinition<any, any>;
-  onStepErrored?: BlockDefinition<any, any>;
   // FIX-1131.
   /**
    * Heartbeat interval in milliseconds for the active request registry.

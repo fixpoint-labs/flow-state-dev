@@ -203,9 +203,7 @@ async function approveViaRoute(h: Harness, requestId: string, gate: SuspensionRe
       registry: h.host.registry,
       stores: h.stores,
       durabilityProvider: h.provider,
-      ...(h.tenantId !== undefined ? { tenantId: h.tenantId } : {}),
-      seams: {} as never,
-      requestContext: {} as never
+      ...(h.tenantId !== undefined ? { tenantId: h.tenantId } : {})
     }
   );
 }

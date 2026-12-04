@@ -3,7 +3,6 @@ import type { CapabilityRef } from '@flow-state-dev/core'
 import { z } from 'zod'
 import type { ZodTypeAny } from 'zod'
 import type {
-  MemoryProvider,
   RankedMemoryItem as ProviderRankedMemoryItem,
   MemoryContextSections,
 } from './provider'
@@ -66,7 +65,6 @@ import { createMemoryContextFormatter } from './formatter'
 import { createRecallTool } from './tools/recall-tool'
 import type { createConnectTool } from './tools/connect-tool'
 import { buildMemoryCapability } from './memory-capability'
-import type { BuiltInStrategyName } from './tools/strategies/index'
 import type { RetrievalStrategy } from './tools/types'
 
 // ---------------------------------------------------------------------------
@@ -346,10 +344,10 @@ export { DEFAULT_HYGIENE_CONFIG } from './janitor'
 /** Configuration for the agent-invocable recall tool. */
 export interface MemoryToolConfig {
   /**
-   * Retrieval strategy. Either a built-in name or a custom `RetrievalStrategy`
-   * object. Default: `'llm-filter'`.
+   * Retrieval strategy: a custom `RetrievalStrategy` object. Default: the
+   * built-in `createLlmFilterStrategy({ model })`.
    */
-  strategy?: BuiltInStrategyName | RetrievalStrategy
+  strategy?: RetrievalStrategy
   /**
    * Model id for the strategy's LLM filter call (when applicable).
    * Defaults to `MemorySystemConfig.model`.
@@ -373,15 +371,6 @@ export interface MemorySystemConfig {
    * provider errors.
    */
   model: string | string[]
-  /**
-   * Model override for the consolidation generator. Defaults to `model`.
-   * Consolidation has heavier structured-output demands than the observer,
-   * so a stronger primary with a cheap fallback (e.g.
-   * `['gpt-6.1-sol', 'gpt-6-luna']`) is a common configuration.
-   */
-  consolidationModel?: string | string[]
-  /** Model override for the prune generator. Defaults to `model`. */
-  pruneModel?: string | string[]
   /** Working memory config. `true` for defaults. Required. */
   working: WorkingMemorySystemConfig | true
   /** Episodic memory config. `true` for defaults. Omit to disable. */
@@ -403,9 +392,7 @@ export interface MemorySystemConfig {
   inputSchema?: ZodTypeAny
   /** Optional custom source function — overrides reading from ctx.session.items. */
   source?: (input: unknown, ctx: any) => string
-  /** Max chars of assistant response to include in captureFromItems. Default: 500. */
-  maxAssistantChars?: number
-  /** Recall-tool config. Omit to use defaults (`llm-filter` strategy). */
+  /** Recall-tool config. Omit to use defaults (the `createLlmFilterStrategy` strategy). */
   tool?: MemoryToolConfig
   // FIX-411.
   /**
@@ -438,7 +425,7 @@ export interface MemorySystemConfig {
 export type RankedMemoryItem = ProviderRankedMemoryItem
 
 /** The full memory system returned by memory.system(). */
-export interface MemorySystem extends MemoryProvider {
+export interface MemorySystem {
   /** Unified capture pipeline: observe → reflect → tick (+ consolidation when semantic). Takes string input. */
   capture: ReturnType<typeof memorySystemCapture>
   /** Self-serving capture: reads last user message + truncated assistant response from session items. Use with `.sideChain()` after the generator. */
@@ -475,8 +462,6 @@ export interface MemorySystem extends MemoryProvider {
    * `createMemoryContextFormatter(options)` directly.
    */
   contextFormatter: (input: unknown, ctx: any) => MemoryContextSections | undefined
-  /** Alias of `contextFormatter` exposed under the `MemoryProvider` name. */
-  formatContext: (input: unknown, ctx: any) => MemoryContextSections | undefined
   /** Working memory module — resource and helpers. */
   working: {
     resource: typeof workingMemoryResource
@@ -818,8 +803,6 @@ export function system(config: MemorySystemConfig): MemorySystem {
   const blocksConfig = {
     name: config.name,
     model: config.model,
-    consolidationModel: config.consolidationModel,
-    pruneModel: config.pruneModel,
     working: resolvedWorking,
     episodic: episodicConfig,
     _episodicResource: episodicResource,
@@ -864,8 +847,7 @@ export function system(config: MemorySystemConfig): MemorySystem {
   })
 
   // Create captureFromItems — self-serving variant that reads from session items
-  const maxAssistantChars = config.maxAssistantChars ?? DEFAULT_OBSERVER_CONFIG.maxAssistantChars
-  const captureFromItems = capture.connectInput(buildItemsConnector(maxAssistantChars))
+  const captureFromItems = capture.connectInput(buildItemsConnector(DEFAULT_OBSERVER_CONFIG.maxAssistantChars))
 
   // Assemble the system
   const result: MemorySystem = {
@@ -873,7 +855,6 @@ export function system(config: MemorySystemConfig): MemorySystem {
     captureFromItems,
     recall: built.recall,
     contextFormatter: contextFormatterFn,
-    formatContext: contextFormatterFn,
     working: {
       resource: workingMemoryResource,
       helpers: {

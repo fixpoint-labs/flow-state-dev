@@ -5,9 +5,9 @@
  * The board's outer sequencer fires `installBoardCacheAndLedger` at the
  * top of every run (before `seedCollection`), which constructs a fresh
  * per-run cache store and observation ledger and binds both onto the
- * active context. Worker sub-trees inherit the binding through
- * `ctx._resolveToolCacheStore` / `ctx._writeToolObservation`, so any
- * cacheable tool or generator running under the board sees them.
+ * active context. Worker sub-trees inherit the binding through the
+ * request's resolver bag, so any cacheable tool or generator running
+ * under the board sees them.
  *
  * The cleanup hook (`teardownBoardCacheAndLedger`) clears both on
  * board completion AND on error — the `.rescue()` branch on the outer
@@ -15,7 +15,7 @@
  * threw partway through would leak its run-scoped cache entries until
  * the per-request store fell off (still bounded, but ugly).
  *
- * The tool-cache primitive (in-memory store + capability) lives in
+ * The tool-cache primitive (the in-memory store) lives in
  * `@flow-state-dev/core` next to the substrate wrapping that consumes
  * it. The observation ledger + flow-policy selectors live in
  * `@flow-state-dev/orchestration` — both shape `TaskWorkerInput.priorWork`,
@@ -38,7 +38,6 @@ import {
   type TaskFlowPolicy,
 } from "../tasks";
 import { createObservationLedger, type ObservationLedger } from "../tasks/flow-policy/index";
-import type { TaskBoardToolCacheConfig } from "./index";
 
 /**
  * Slot names on the hidden `ctx.request` resolver bag — must stay in
@@ -209,22 +208,11 @@ function defaultBoardFlowPolicy(): TaskFlowPolicy {
   return builtinFlowPolicy.declaredDepsOnly();
 }
 
-/**
- * Decide whether to enable the cache. Auto-enabled when any worker
- * tool declares `cacheable`; explicit `toolCache: false` always wins.
- */
-function shouldEnableCache(config: TaskBoardToolCacheConfig | boolean | undefined): boolean {
-  if (config === false) return false;
-  if (config === true) return true;
-  if (config === undefined) return true; // auto — actual install gated on per-tool opt-in
-  return config.enabled !== false;
-}
-
 export interface InstallBoardFlowStateOptions {
   name: string;
   collectionId: string;
   flowPolicy?: unknown;
-  toolCache?: TaskBoardToolCacheConfig | boolean;
+  toolCache?: boolean;
   /** Resolves the active collection — same factory the worker step uses. */
   collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
 }
@@ -238,11 +226,9 @@ export function createInstallBoardFlowState(
   options: InstallBoardFlowStateOptions,
 ) {
   const { name, collectionId } = options;
-  const cacheEnabled = shouldEnableCache(options.toolCache);
-  const cacheCfg =
-    typeof options.toolCache === "object" && options.toolCache !== null
-      ? options.toolCache
-      : {};
+  // Auto-enabled — the actual cache use is gated on each tool's `cacheable`;
+  // explicit `toolCache: false` always wins.
+  const cacheEnabled = options.toolCache !== false;
   const policy = resolveFlowPolicyValue(options.flowPolicy, defaultBoardFlowPolicy());
 
   return handler({
@@ -268,11 +254,7 @@ export function createInstallBoardFlowState(
       state[boardRunStateSlot(name)] = runState;
 
       if (cacheEnabled) {
-        const store = createInMemoryToolCacheStore({
-          defaultTtl: cacheCfg.defaultTtl,
-          maxEntries: cacheCfg.maxEntries,
-          defaultScope: cacheCfg.defaultScope ?? "run",
-        });
+        const store = createInMemoryToolCacheStore();
         runState.cacheStore = store;
         state[SLOT_TOOL_CACHE_STORE_RESOLVER] = () => store;
       } else {

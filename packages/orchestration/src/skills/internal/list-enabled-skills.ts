@@ -1,8 +1,7 @@
 /**
  * Shared catalog primitive: list the enabled (non-disabled) skills in a
- * collection. Used by the v1 runSkill router, the v1 catalog context formatter,
- * and the v2 binding load tool — factored here so the v2 binding does not pull
- * in the v1 router module just to read the catalog.
+ * collection. Used by the binding load tool's catalog and the discovery
+ * manifest source.
  */
 
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";

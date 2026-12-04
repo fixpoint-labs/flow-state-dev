@@ -349,8 +349,6 @@ function maybeWriteCache(
   ctx: BlockContext,
   miss: { key: string; cfg: BlockCacheableConfig; store: ToolCacheStore },
 ): void {
-  const shouldCache = miss.cfg.cacheIf === undefined ? true : miss.cfg.cacheIf(output, args);
-  if (!shouldCache) return;
   const ttl = miss.cfg.ttl ?? miss.store.defaultTtl;
   const sourceTask = resolveCacheSourceTask(ctx);
   miss.store.set(miss.key, {

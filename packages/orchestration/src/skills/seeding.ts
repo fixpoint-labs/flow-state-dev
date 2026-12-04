@@ -1,8 +1,8 @@
 /**
  * Idempotent seeding of `initialSkills` into a skills collection.
  *
- * Seeding is lazy: the runSkill tool calls `ensureSeeded` on its first
- * invocation per process (the seeder caches per-collection-ref). The
+ * Seeding is lazy: a library binding's first render (or the activator's seed
+ * step) calls `ensureSeeded` once per process (the seeder caches per-collection-ref). The
  * `_meta` resource tracks `seededNames` so a user-deleted skill never
  * reappears, and a newly added `initialSkills` entry seeds on the next
  * lazy run.

@@ -31,7 +31,7 @@ export const assistantGenerator = generator({
   // mem.capability defaults: `digest`, `working`, `recall` all on — renders
   // the rolling digest + working-memory entries under <memory> and installs
   // the agent-invocable recall tool. Workers further down opt out of the
-  // two context presets via `.presets({ digest: false, working: false })`.
+  // two context presets via `.with({ digest: false, working: false })`.
   // p.capability injects perspective framing (static + accumulated presets).
   // Perspective context appears in all modes but accumulated state only
   // grows in ask mode (capture is gated via sideChainIf below).

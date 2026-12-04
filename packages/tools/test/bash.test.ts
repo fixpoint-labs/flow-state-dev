@@ -502,20 +502,6 @@ describe("adapters", () => {
       }
     });
   });
-
-  describe("upstash", () => {
-    it("throws when resolving (placeholder)", async () => {
-      const { resolveUpstashBox } = await import("../src/bash/adapters/upstash");
-      const client = {
-        id: "box_1",
-        exec: vi.fn(),
-        read: vi.fn(),
-        write: vi.fn(),
-        destroy: vi.fn(),
-      };
-      await expect(resolveUpstashBox({ client })).rejects.toThrow("not yet implemented");
-    });
-  });
 });
 
 // ---------------------------------------------------------------------------

@@ -2,13 +2,11 @@
 /**
  * Shared renderer for an active-skill body block.
  *
- * Both the legacy session-global formatter (`context-fn.ts`) and the v2
- * per-generator binding reader (`binding-reader.ts`) render an active skill
- * the same way: load the manifest, strip its frontmatter, substitute
+ * The per-generator binding reader (`binding-reader.ts`) renders an active
+ * skill this way: load the manifest, strip its frontmatter, substitute
  * `$ARGUMENTS` / `${SKILL_DIR}`, and wrap the result in an
  * `<active_skill name="...">` block with a note naming the skill's
- * `allowed-tools`. Keeping one renderer avoids two copies drifting apart
- * (per the repo's no-duplicate-helpers convention).
+ * `allowed-tools`.
  *
  * **What that note may say, and why it is narrow.** The note is
  * about one thing only: what the consuming generator can CALL. On that path
@@ -48,10 +46,9 @@ import { splitFrontmatter } from "../shared/frontmatter";
  * which is a weaker check than it looks: "only these tools are usable" would
  * have satisfied every one of them.
  *
- * It says **"this generator"**, never "this worker". This renderer is shared by
- * both skill entry points, and the legacy `createSkillsCapability` attaches to
+ * It says **"this generator"**, never "this worker". A skills library binds to
  * an ordinary generator with no worker anywhere — "worker" is workforce
- * vocabulary, and on that path it would be undefined terminology in a model's
+ * vocabulary, and there it would be undefined terminology in a model's
  * prompt.
  *
  * @param allowedTools - the skill's declared `allowed-tools`, non-empty.

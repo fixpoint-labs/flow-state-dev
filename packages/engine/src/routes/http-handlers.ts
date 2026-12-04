@@ -98,61 +98,6 @@ import { DEFAULT_RUNTIME_LOGGER } from "../execution/logging";
 import { createParkedStopDeps } from "../durability/stop-suspended";
 import { createPushState, handleMintPush, pushCapability, type PushState } from "../push/push-delivery";
 
-export type RequestContext = {
-  method: string;
-  path: string[];
-  request: Request;
-  route: ParsedFlowRoute;
-};
-
-/**
- * Internal route seam hooks used to prepare middleware-ready request/bootstrap enrichment.
- */
-export type InternalRouteSeams = {
-  enrichRequestContext?: (
-    context: RequestContext
-  ) => Promise<Record<string, unknown> | void> | Record<string, unknown> | void;
-  enrichActionRunInput?: (
-    input: {
-      flowKind: string;
-      actionName: string;
-      input: unknown;
-      userId: string;
-      sessionId?: string;
-      requestId: string;
-      orgId?: string;
-      metadata?: Record<string, unknown>;
-      signal?: AbortSignal;
-    },
-    context: RequestContext & { body: Record<string, unknown> }
-  ) => Promise<Partial<{
-    flowKind: string;
-    actionName: string;
-    input: unknown;
-    userId: string;
-    sessionId?: string;
-    requestId: string;
-    orgId?: string;
-    metadata?: Record<string, unknown>;
-    signal?: AbortSignal;
-  }> | void> | Partial<{
-    flowKind: string;
-    actionName: string;
-    input: unknown;
-    userId: string;
-    sessionId?: string;
-    requestId: string;
-    orgId?: string;
-    metadata?: Record<string, unknown>;
-    signal?: AbortSignal;
-  }> | void;
-};
-
-/**
- * Default no-op internal route seams.
- */
-export const NOOP_INTERNAL_ROUTE_SEAMS: InternalRouteSeams = {};
-
 /**
  * Shared route handler options used by catch-all router adapter.
  */
@@ -171,7 +116,6 @@ export type CreateFlowRouteHandlersOptions = {
    * always wins over this when set. Defaults to the body-userId stub.
    */
   resolvePrincipal?: PrincipalResolver;
-  internalSeams?: InternalRouteSeams;
   /**
    * Stale threshold for interrupted request detection on startup.
    * Default: 30000 (30 seconds).
@@ -280,7 +224,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
     debugAllowAnonymousLocal: options.debugAllowAnonymousLocal,
     debugCountLimit: options.debugCountLimit
   });
-  const seams = options.internalSeams ?? NOOP_INTERNAL_ROUTE_SEAMS;
 
   // Resolve the host-level SSE heartbeat default once, then thread the
   // resolved value back onto the runtime config so the host and the
@@ -459,15 +402,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
   ): Promise<Response> => {
     const path = Array.isArray(context.path) ? context.path : [];
     const route = parseFlowRoute(request.method, path);
-    const requestContext: RequestContext = {
-      method: request.method.toUpperCase(),
-      path,
-      request,
-      route
-    };
-
-    const bootstrapMetadata =
-      (await seams.enrichRequestContext?.(requestContext)) ?? {};
     const bootstrapPath = `/api/flows/${path.join("/")}`;
 
     try {
@@ -550,9 +484,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
           host,
           registry: options.registry,
           stores,
-          seams,
-          bootstrapMetadata,
-          requestContext,
           tenantIdHeader: options.tenantIdHeader
         });
       }
@@ -602,9 +533,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
             host,
             registry: options.registry,
             stores,
-            seams,
-            bootstrapMetadata,
-            requestContext,
             tenantIdHeader: options.tenantIdHeader
           },
           send
@@ -796,9 +724,7 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
           durabilityProvider: runtimeConfig.durabilityProvider,
           publicReentrySources: runtimeConfig.publicReentrySources,
           tenantId,
-          principal,
-          seams,
-          requestContext
+          principal
         });
       }
 

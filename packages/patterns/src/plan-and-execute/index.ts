@@ -236,8 +236,6 @@ export interface PlanAndExecuteConfig<
 
   /** Capabilities to install on default blocks. */
   uses?: UsesSlot;
-  /** Item visibility for default planner. Default: `{ client: true, history: false }`. */
-  plannerVisibility?: ItemVisibility;
   /** Item visibility for default executor. Default: `{ client: true, history: false }`. */
   stepExecutorVisibility?: ItemVisibility;
   /** Item visibility for default synthesizer. Default: `{ client: true, history: true }`. */

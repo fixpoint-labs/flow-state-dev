@@ -10,12 +10,7 @@ import {
   resolveRequestReplayCursor
 } from "../src/streaming/resume";
 import { serializeSSEFrame, serializeSSEFrames } from "../src/streaming/sse";
-import { encodeStreamEventInternal } from "../src/streaming/encode-event";
-import { NOOP_INTERNAL_STREAMING_SEAMS } from "../src/streaming/internal/seams";
-import {
-  createInternalResponseEmitter,
-  type RequestStreamEventWithId
-} from "../src/streaming/response-emitter";
+import type { RequestStreamEventWithId } from "../src/streaming/response-emitter";
 
 function makeMessageItem(options: {
   requestId: string;
@@ -197,46 +192,6 @@ describe("streaming runtime", () => {
     expect(lines[1]).toBe("event: request.created");
     expect(lines[2]?.startsWith("data: ")).toBe(true);
     expect(JSON.parse(lines[2]!.slice("data: ".length))).toEqual(created);
-  });
-
-  it("keeps output parity when internal seam plumbing is enabled with no handlers", async () => {
-    const baseEmitter = createResponseEmitter({
-      requestId: "req_noop",
-      now: () => 500
-    });
-
-    const seamEmitter = createInternalResponseEmitter({
-      requestId: "req_noop",
-      now: () => 500,
-      internalSeams: NOOP_INTERNAL_STREAMING_SEAMS
-    });
-
-    const item = makeMessageItem({
-      requestId: "req_noop",
-      itemIndex: 0,
-      ts: 500
-    });
-
-    await baseEmitter.emitRequestCreated();
-    await baseEmitter.emitRequestStatus("in_progress");
-    await baseEmitter.emitItemAdded(item);
-
-    await seamEmitter.emitRequestCreated();
-    await seamEmitter.emitRequestStatus("in_progress");
-    await seamEmitter.emitItemAdded(item);
-
-    expect(seamEmitter.getEvents()).toEqual(baseEmitter.getEvents());
-    expect(seamEmitter.getItems()).toEqual(baseEmitter.getItems());
-  });
-
-  it("keeps encoded SSE parity when encode seams are configured as no-op", () => {
-    const event = makeRequestStatusEvent("req_encode", 8);
-    const encodedDefault = encodeStreamEvent(event);
-    const encodedInternal = encodeStreamEventInternal(event, {
-      internalSeams: NOOP_INTERNAL_STREAMING_SEAMS
-    });
-
-    expect(encodedInternal).toBe(encodedDefault);
   });
 
   it("caps buffered events when maxBufferSize is reached", async () => {

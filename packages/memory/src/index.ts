@@ -3,7 +3,6 @@
 // ---------------------------------------------------------------------------
 
 export type {
-  MemoryProvider,
   MemoryContextSections,
   RankedMemorySource,
 } from './provider'
@@ -268,7 +267,6 @@ export {
   DEFAULT_RECALL_LIMIT,
   TRUNCATION_MARKER,
   createLlmFilterStrategy,
-  resolveStrategy,
   PRE_RANK_EPISODIC_CAP,
   RECENCY_HALF_LIFE,
   EXACT_PHRASE_CAP,
@@ -292,9 +290,7 @@ export type {
   RecallToolInput,
   RecallToolResult,
   RetrievalStrategy,
-  BuiltInStrategyName,
   LlmFilterStrategyOptions,
-  ResolveStrategyOptions,
 } from './tools/index'
 
 // ---------------------------------------------------------------------------
