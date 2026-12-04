@@ -47,9 +47,6 @@ import type { JsonObject } from "@flow-state-dev/core/types";
 import { createSandboxPlace, KEEP_MARKER, TMP_DIR } from "./sandbox-place";
 import type { Sandbox } from "./types";
 
-/** Re-exported so both bash doors reach the scratch prefix through one module. */
-export { TMP_DIR } from "./sandbox-place";
-
 /**
  * Lay down the directory markers a walk needs to find.
  *

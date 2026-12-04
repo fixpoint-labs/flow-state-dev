@@ -36,7 +36,6 @@ import type {
 import { getPatternPrefix } from "@flow-state-dev/core/types";
 import { unscopedCollectionId, type ProjectedEntryState } from "@flow-state-dev/workspace";
 import {
-  TMP_DIR,
   createBashProjection,
   flushWithDiagnostics,
   seedWorkspaceMarkers,
@@ -44,6 +43,7 @@ import {
   warnUnsettled,
   type BashMount,
 } from "./projection-setup";
+import { TMP_DIR } from "./sandbox-place";
 import { resolveSandbox } from "./resolve-sandbox";
 
 // All other adapters (just-bash, Vercel) are loaded dynamically
