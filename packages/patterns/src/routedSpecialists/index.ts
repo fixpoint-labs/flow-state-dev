@@ -54,7 +54,6 @@ import {
   routedSpecialistsControlSchema,
   controllerOutputSchema,
   type ControllerOutput,
-  type RoutedSpecialistsControlState,
 } from "./schemas";
 import { createDispatchSpecialist } from "./blocks/dispatch-specialist";
 import { createCheckLoop } from "./blocks/check-loop";
@@ -301,11 +300,6 @@ function getCollection(
   });
 }
 
-/** The ownership guard for an iteration's write-back: the claim's own ticket, when it has one. */
-function writeBackGuard(state: Pick<RoutedSpecialistsControlState, "currentClaim">): { claim?: TaskClaimTicket } {
-  return state.currentClaim != null ? { claim: state.currentClaim } : {};
-}
-
 // ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
@@ -405,8 +399,8 @@ export function routedSpecialists<
           currentTaskId = task.id;
           // Mint from the CLAIM, not from `task` — `createTask` returns the
           // pre-claim task, whose `attempts` is still 0 (FIX-951/FIX-981). Left
-          // undefined if the claim somehow lost, which skips the ownership guard
-          // rather than declining every write with a ticket nobody holds.
+          // undefined if the claim somehow lost, which skips the write-back:
+          // the row belongs to whoever holds it.
           currentClaim =
             claimed === null ? undefined : ticketForClaim(collection.collectionId, claimed);
           // FIX-1005: renew this claim's lease while the specialist runs. The
@@ -462,11 +456,13 @@ export function routedSpecialists<
         `[routedSpecialists:${name}] specialist failed: ${message}`
       );
       try {
-        if (state.currentTaskId) {
+        // No ticket (a checkpoint saved before tickets, or a lost claim) has
+        // nothing to fence on, so the row is left for its holder or a reclaim.
+        if (state.currentTaskId && state.currentClaim) {
           const collection = await getCollection(ctx, collectionId);
           await collection.fail(state.currentTaskId, message, {
             ifAllowed: true,
-            ...writeBackGuard(state),
+            claim: state.currentClaim,
           });
         }
       } finally {
@@ -502,11 +498,11 @@ export function routedSpecialists<
     execute: async (input, ctx) => {
       const state = ctx.sequencer!.state;
       try {
-        if (state.currentTaskId !== undefined && !ctx.wasRescued(dispatch)) {
+        if (state.currentTaskId !== undefined && state.currentClaim && !ctx.wasRescued(dispatch)) {
           const collection = await getCollection(ctx, collectionId);
           await collection.complete(state.currentTaskId, input, {
             ifAllowed: true,
-            ...writeBackGuard(state),
+            claim: state.currentClaim,
           });
         }
       } finally {

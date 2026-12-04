@@ -317,7 +317,13 @@ describe("routedSpecialists", () => {
 // ---------------------------------------------------------------------------
 
 describe("routedSpecialists — write-back fenced on the iteration's claim", () => {
-  it("does not let attempt 1's late result overwrite a second attempt that holds the task", async () => {
+  // A checkpoint with no ticket (one saved before tickets existed, or an
+  // iteration whose claim was lost) has nothing to fence on, so it must not
+  // write back at all: an unfenced write would settle the second attempt's task.
+  it.each([
+    { state: "with its claim ticket", dropTicket: false },
+    { state: "with no claim ticket", dropTicket: true },
+  ])("does not let attempt 1's late result overwrite a second attempt that holds the task ($state)", async ({ dropTicket }) => {
     // Attempt 1's write-back is an ordinary `in_progress -> completed`
     // transition, so only the claim ticket can refuse it once the task was
     // reclaimed and claimed again while attempt 1's specialist still ran.
@@ -328,8 +334,11 @@ describe("routedSpecialists — write-back fenced on the iteration's claim", () 
       outputSchema: z.object({ contributed: z.string() }),
       resources: { workspace },
       execute: async (_input, ctx) => {
-        const seq = (ctx as unknown as { sequencer: { state: { currentTaskId?: string } } }).sequencer;
+        const seq = (ctx as unknown as {
+          sequencer: { state: { currentTaskId?: string }; patchState: (patch: Record<string, unknown>) => Promise<void> };
+        }).sequencer;
         taskId = seq.state.currentTaskId ?? "";
+        if (dropTicket) await seq.patchState({ currentClaim: undefined });
         const board = await getOrCreateTaskCollection({
           ctx: ctx as never,
           backing: "state",
