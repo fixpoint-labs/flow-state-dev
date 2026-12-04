@@ -99,7 +99,7 @@ const unconfirmed = (why: string) => new TurnNotDelivered("unconfirmed", `${why}
 
 /** Whether `items` hold the user's line from `requestId`. */
 function holdsLine(items: readonly OutputItem[] | undefined, requestId: string): boolean {
-  return (items ?? []).some((item) => item.requestId === requestId && item.type === "message" && (item as { role?: string }).role === "user");
+  return (items ?? []).some((item) => item.requestId === requestId && item.type === "message" && item.role === "user");
 }
 
 /** What a suspended turn still waits on, from its own items: a user's ask, anything else, or nothing. */

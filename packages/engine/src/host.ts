@@ -217,7 +217,6 @@ export {
   type StoreSubscriptionErrorCode
 } from "./errors/store-subscription-error";
 export {
-  abortableSleep,
   endsRequestStream,
   isBatchStillAuthorized,
   isTerminalRequestStatus,

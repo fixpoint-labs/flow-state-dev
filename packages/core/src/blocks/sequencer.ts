@@ -43,7 +43,7 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH
 } from "./internal/block-instance-id";
-import { resolveTracingLevel, type TracingLevel } from "../helpers/tracing-level";
+import { resolveTracingLevel } from "../helpers/tracing-level";
 import { getRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { getTransientKeys, stripTransientKeys } from "../helpers/transient-slot";
 import { compareZodSchemasStructurally } from "../helpers/zod-introspect";
@@ -301,7 +301,7 @@ async function emitStateSnapshot(
   //   - verbose: emit everything
   if (!durable) {
     const level = resolveTracingLevel(
-      (ctx as { _tracingLevel?: TracingLevel })._tracingLevel
+      ctx._tracingLevel
     );
     if (level === "minimal") return lastStateJson;
     const isPerStep = !terminal && stepIndex >= 0;
@@ -1021,7 +1021,7 @@ function runSequencerOperations(
         // child's content (FIX-413). `inline` is the emitter default and needs
         // no hint — leaves it carried as the raw value.
         if (lastDescriptor.kind !== "inline") {
-          (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = lastDescriptor;
+          ctx._blockOutputHint = lastDescriptor;
         }
 
         return { value: currentValue, lastStepName };
@@ -1071,13 +1071,13 @@ function runSequencerOperations(
         if (rescued !== undefined) {
           // A rescue branch passes through to the handler block's output.
           if (rescued.descriptor.kind !== "inline") {
-            (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = rescued.descriptor;
+            ctx._blockOutputHint = rescued.descriptor;
           }
           // Record the recovery out-of-band so a downstream block can ask
           // `ctx.wasRescued(...)` without the rescued value carrying a marker.
           // Read post-execution by `_withExecutionScope` to stamp this block's
           // sibling-registry result.
-          (ctx as { _didRescue?: boolean })._didRescue = true;
+          ctx._didRescue = true;
           return { value: rescued.value, lastStepName: rescued.name };
         }
 

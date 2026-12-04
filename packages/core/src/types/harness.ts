@@ -86,7 +86,9 @@ export type HarnessSource = string;
  * A fire-and-forget door only ever reports `"dispatched"`; a harness that
  * observes its run reaches `"completed"` or `"errored"`.
  */
-export type HarnessRunStatus = "dispatched" | "running" | "completed" | "errored";
+export type HarnessRunStatus = z.infer<typeof harnessRunStatusSchema>;
+/** Runtime validator for {@link HarnessRunStatus}. */
+const harnessRunStatusSchema = z.enum(["dispatched", "running", "completed", "errored"]);
 
 /**
  * How a run ended, in framework vocabulary — `null` until known.
@@ -95,7 +97,9 @@ export type HarnessRunStatus = "dispatched" | "running" | "completed" | "errored
  * budget, time), or it failed. A vendor's own richer reason stays on the
  * vendor's extension, so no framework code ever branches on a vendor string.
  */
-export type HarnessRunOutcome = "finished" | "stopped-at-limit" | "failed";
+export type HarnessRunOutcome = z.infer<typeof harnessRunOutcomeSchema>;
+/** Runtime validator for {@link HarnessRunOutcome}. */
+const harnessRunOutcomeSchema = z.enum(["finished", "stopped-at-limit", "failed"]);
 
 /** Token usage a harness reported, or `null` when it reported none. */
 export interface HarnessRunUsage {
@@ -110,7 +114,9 @@ export interface HarnessRunUsage {
  * because the harness reports no cost at all. Carried so a report can never
  * show a precision the harness never gave.
  */
-export type HarnessCostBasis = "reported" | "estimated";
+export type HarnessCostBasis = z.infer<typeof harnessCostBasisSchema>;
+/** Runtime validator for {@link HarnessCostBasis}. */
+const harnessCostBasisSchema = z.enum(["reported", "estimated"]);
 
 /** What a run cost, and where the number came from. */
 export interface HarnessRunCost {
@@ -182,7 +188,7 @@ export interface HarnessRunEnvelope {
 /** Runtime validator for {@link HarnessRunEnvelope}. */
 export const harnessRunEnvelopeSchema = z.object({
   source: z.string(),
-  status: z.enum(["dispatched", "running", "completed", "errored"]),
+  status: harnessRunStatusSchema,
   sessionId: z.string().nullable(),
   url: z.string().nullable(),
   dispatchedAt: z.number(),
@@ -217,14 +223,14 @@ export interface HarnessRunHandle extends HarnessRunEnvelope {
  * a vendor added beside it.
  */
 export const harnessRunHandleSchema = harnessRunEnvelopeSchema.extend({
-  outcome: z.enum(["finished", "stopped-at-limit", "failed"]).nullable().default(null),
+  outcome: harnessRunOutcomeSchema.nullable().default(null),
   finalMessage: z.string().nullable().default(null),
   usage: z
     .object({ inputTokens: z.number(), outputTokens: z.number() })
     .nullable()
     .default(null),
   cost: z
-    .object({ usd: z.number(), basis: z.enum(["reported", "estimated"]) })
+    .object({ usd: z.number(), basis: harnessCostBasisSchema })
     .nullable()
     .default(null),
 });
@@ -369,7 +375,9 @@ export type HarnessResolver<T> = (ctx: HarnessCallbackContext) => T | Promise<T>
  * Fed through {@link HarnessFeeds}'s `access`, never on {@link HarnessRunInput}:
  * a model could set a field there.
  */
-export type HarnessAccess = "read-only" | "contained" | "full";
+export type HarnessAccess = z.infer<typeof harnessAccessSchema>;
+/** Runtime validator for {@link HarnessAccess}. */
+const harnessAccessSchema = z.enum(["read-only", "contained", "full"]);
 
 // FIX-2997.
 /** Every {@link HarnessAccess} level, narrowest first. */
@@ -512,7 +520,9 @@ export interface HarnessUsageWindow {
 }
 
 /** How close a {@link HarnessUsageWindow} is to its limit. */
-export type HarnessUsageLevel = "ok" | "warning" | "reached";
+export type HarnessUsageLevel = z.infer<typeof harnessUsageLevelSchema>;
+/** Runtime validator for {@link HarnessUsageLevel}. */
+const harnessUsageLevelSchema = z.enum(["ok", "warning", "reached"]);
 
 /** Runtime validator for {@link HarnessUsageWindow}. `level` defaults to `null`, so a window stored before it existed still parses. */
 export const harnessUsageWindowSchema = z.object({
@@ -520,7 +530,7 @@ export const harnessUsageWindowSchema = z.object({
   label: z.string().nullable().default(null),
   minutes: z.number().nullable().default(null),
   usedPercent: z.number().finite().min(0).max(100).nullable(),
-  level: z.enum(["ok", "warning", "reached"]).nullable().default(null),
+  level: harnessUsageLevelSchema.nullable().default(null),
   resetsAt: z.number().nullable().default(null),
 });
 
@@ -975,6 +985,6 @@ export const harnessSchema: z.ZodType<Harness, z.ZodTypeDef, unknown> = z
     usage: harnessFunction("a harness's `usage` reads its subscription usage").optional(),
     defaultModel: harnessModelSchema.optional(),
     models: harnessFunction("a harness's `models` lists its models").optional(),
-    access: z.enum(["read-only", "contained", "full"]).optional(),
+    access: harnessAccessSchema.optional(),
   })
   .passthrough() as never;

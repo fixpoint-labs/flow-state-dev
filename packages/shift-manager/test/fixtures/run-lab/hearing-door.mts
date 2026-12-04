@@ -16,7 +16,7 @@ import { doorTask } from "@flow-state-dev/workforce";
 import { z } from "zod";
 
 /** What a fixture worker says when it hears `message`. */
-export const fixtureHeardLine = (message: string) => `Heard: ${message}`;
+const fixtureHeardLine = (message: string) => `Heard: ${message}`;
 
 const messageInput = z.object({ message: z.string() });
 

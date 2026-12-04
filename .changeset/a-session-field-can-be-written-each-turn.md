@@ -1,0 +1,12 @@
+---
+"@flow-state-dev/workforce": minor
+---
+
+Session fields move to a slot, and a field can be written again by each of the user's turns (FIX-2879).
+
+- **`workforce.slots.sessionFields` replaces the kit's `sessionFields` config key**, with no alias. Each entry is `{ schema, written }`. `written: "open"` is today's field: the server writes it once, when the user's conversation opens (`setSessionFields`), and every hand-over carries it down. Another kit can fill the slot too, and a field given by two contributors is refused, naming both. The config key, and the refusal of `agent.sessionFields` and `coordinator.sessionFields`, are gone: `workforce({ sessionFields })` is refused as an unknown key. Move each field into `fill: { [workforce.slots.sessionFields]: { repository: { schema: z.string().min(1), written: "open" } } }`.
+- **`written: "turn"`**: a choice the user makes again on each turn. The agent and coordinator flows' `respond` takes it beside the message as an optional `fields`, and the server writes it on the user's own conversation when the turn starts, before anything in the turn reads the session. A turn with no `fields` keeps the last value. `setSessionFields` writes a turn field again too, and it now waits until a turn in flight, and any task notice waiting ahead of it, has ended, so a write never changes a running turn. A write sent before a turn that carries its own pick never lands over that pick: the later-sent value wins. A turn field is never carried at a hand-over: a task's or a delegate's session holds none.
+- **A send whose `fields` the door can't take is refused whole**: a field the app doesn't declare, an open field, or a value its schema doesn't parse. Neither the field nor the message is stored. A `fields` sent into a task's, a delegate's or a workstream lead's session is refused when the turn starts, naming why, and writes nothing.
+- **`client.send(sessionId, message, { fields })`** sends turn fields to a door that takes them. To a door that doesn't, it rejects before sending, naming the door, so a pick is never dropped untold. The worker inventory's new `doorTakesFields` says which doors take them; `workerDoorOf` returns it as `takesFields`.
+
+Docs: packages/workforce/README.md and apps/docs/docs/reference/workforce.md (the `sessionFields` slot replaces the config key, `written`, `respond`'s `fields`, `send(…, { fields })`, `doorTakesFields`), apps/docs/docs/workforce (serving it to your users: session fields), the glossary (*Session field*)

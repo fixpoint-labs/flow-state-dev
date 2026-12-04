@@ -37,7 +37,12 @@ guarantee above does not apply to it. Every host refuses to serve such an app
 on the network, whatever `NODE_ENV` is, including when it is unset. `serve()`
 throws before listening on a non-loopback host and runs the same check on each
 later request, so a flow registered after startup is refused too. Loopback
-hosts stay exempt. Lambda, Vercel (including bare and Next composition
+hosts stay exempt. A host whose resolver refuses unknown callers still lets its
+schedule tick in: `createSchedulerPrincipalResolver`
+(`@flow-state-dev/engine/internal`) answers only on the scheduled source, with
+`CRON_SECRET` as the scheduler, and returns `null` elsewhere, after
+`ensureCronSecret()` has made a `CRON_SECRET` for a process started without
+one. Lambda, Vercel (including bare and Next composition
 handlers), and Next answer 500 with a generic body and log the flow kinds once
 per handler instance. Host options accept `allowUnauthenticated: true` as an
 explicit override; fsdev passes its `--allow-unauthenticated` flag through to

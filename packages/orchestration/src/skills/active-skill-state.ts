@@ -49,6 +49,13 @@ export const activeSkillsArraySchema = z
 /** A single active-skill record produced by the schema. */
 export type ActiveSkillEntry = z.infer<typeof activeSkillsArraySchema>[number];
 
+/** What an inline skill activation answers: the skill, its mode and the message shown. */
+export const inlineActivationOutputSchema = z.object({
+  skill: z.string(),
+  mode: z.literal("inline"),
+  message: z.string(),
+});
+
 /** Zod schema for the session-state fragment the capability declares. */
 export const activeSkillStateSchema = z.object({
   activeSkills: activeSkillsArraySchema,

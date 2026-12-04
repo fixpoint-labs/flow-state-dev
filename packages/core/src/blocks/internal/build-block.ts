@@ -314,7 +314,7 @@ export function buildBlock<
         // Fire the `added` phase trace hook before running connectInput. The
         // server constructs the in_progress block_trace item from this and
         // emits item.added — establishes the row that subsequent phases patch.
-        const inputHint = (ctx as { _blockInputHint?: import("../../items/types").BlockValueInternal<unknown> })._blockInputHint;
+        const inputHint = ctx._blockInputHint;
         ctx._runtimeHooks?.onBlockTraceCapture?.(
           {
             phase: "added",
@@ -405,7 +405,7 @@ export function buildBlock<
               continue;
             }
             const recovered = (await asRuntime(handler.block).run(normalizedError, ctx)) as TOutput;
-            (ctx as { _didRescue?: boolean })._didRescue = true;
+            ctx._didRescue = true;
             return recovered;
           }
         }

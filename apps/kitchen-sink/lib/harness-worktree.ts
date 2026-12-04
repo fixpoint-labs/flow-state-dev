@@ -99,7 +99,7 @@ export function worktreeRoot(repository: string, env: WorktreeEnv = process.env)
  * escape spells either, since `_e` is too short for one and `h` is not a hex
  * digit.
  */
-export function idSegment(value: string): string {
+function idSegment(value: string): string {
   let out = "";
   for (let i = 0; i < value.length; i += 1) {
     const unit = value.charCodeAt(i);

@@ -13,6 +13,9 @@
 // The group probe local bash uses to forget emptied groups.
 export { signalProcessGroup } from "./process-group";
 
+// The base copy a run's screenshots are taken in is archived from the checkout's objects alone.
+export { isolatedArchive } from "./safe-git";
+
 // Reads of a run's checkout that run none of its commands: harness-manager's
 // run-end and plan-run checks. Each git argument they pass is fixed here, in
 // workspace (see `safe-git.ts`). The copy cap is exported for tests.

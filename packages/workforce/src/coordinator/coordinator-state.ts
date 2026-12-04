@@ -20,7 +20,7 @@ import { HOLD_STATE, LANDED_STATE, ROUND_ROBIN_STATE, ROUNDS_STATE } from "./coo
 import { landedAnswersSchema } from "./coordinator-lines";
 
 /** Who best fit holds the user's next post for: the delegate the last one went to. */
-export const bestFitHoldSchema = z.object({ messageRequestId: z.string(), delegate: delegateRefSchema });
+const bestFitHoldSchema = z.object({ messageRequestId: z.string(), delegate: delegateRefSchema });
 
 /**
  * Where round robin's turn stands: the delegate the user's last post went
@@ -37,7 +37,7 @@ export const roundAnswerSchema = delegateRefSchema.extend({ body: z.string() });
 export type RoundAnswer = z.infer<typeof roundAnswerSchema>;
 
 /** A round still open: below the coordinator's limit, and waiting for its answers (`coordinator-rounds.ts`). */
-export const openRoundSchema = z.object({
+const openRoundSchema = z.object({
   messageRequestId: z.string(),
   round: z.number().int().min(0),
   /** Routings still filing rows in it. It doesn't close on its answers while one runs. */

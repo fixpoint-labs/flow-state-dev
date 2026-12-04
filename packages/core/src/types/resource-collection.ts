@@ -9,22 +9,6 @@ import type { ProjectedClient } from "../helpers/client-projection";
 import type { ReactiveBindings } from "./resource-change";
 import type { ResourceIndexDeclaration, ResourceIndexValue } from "./resource-index";
 
-// Re-export pattern utilities for consumers
-export {
-  extractBareTopic,
-  extractPatternParams,
-  getPatternPrefix,
-  isDeepWildcard,
-  isParameterizedPattern,
-  isSingleWildcard,
-  matchesPattern,
-  normalizeResourcePath,
-  resolveCollectionKey,
-  validatePattern,
-  encodeUserSegment,
-  ownerSegment,
-} from "./collection-patterns";
-
 // ---------------------------------------------------------------------------
 // Config & Definition
 // ---------------------------------------------------------------------------

@@ -40,6 +40,8 @@ const NOT_INSTALLED_COMPONENTS = new Set([
   "working-status.ts",
   // The session overlay is the labs' popup over a session; Kitchen Sink opens no such popup.
   "session-overlay.tsx",
+  // Kitchen Sink's coding runs take no screenshots, so it has none to draw.
+  "run-screenshots.tsx",
 ]);
 
 /** Kitchen Sink's registry copies, as both the drift test and the refresh read them. */

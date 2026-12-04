@@ -19,13 +19,15 @@
  * for tool calls.
  */
 import {
+  appendHarnessText,
+  closeHarnessTextItem,
   closeHarnessToolItems,
   emitHarnessError,
-  HARNESS_ITEM_VISIBILITY,
-  harnessItemBase,
   harnessItemProvenance,
+  openHarnessTextItem,
   openHarnessToolItem,
   settleHarnessToolItem,
+  type HarnessOpenText,
   type HarnessOpenTool,
 } from "@flow-state-dev/core/harness";
 import type { ItemProvenance } from "@flow-state-dev/core/items";
@@ -50,11 +52,8 @@ import type { CursorTranslatedEvent } from "./types";
  * reads, or inventing a consumer to justify writing it.
  */
 export interface EmitState {
-  /**
-   * The message or reasoning item still taking chunks, or `null`. `item` is the
-   * in-progress item as added, so closing it keeps every field it was born with.
-   */
-  openText: { kind: "message" | "reasoning"; item: Record<string, unknown> & { id: string }; text: string } | null;
+  /** The message or reasoning item still taking chunks, or `null`; closing it keeps every field it was born with. */
+  openText: HarnessOpenText | null;
   readonly openTools: Map<string, HarnessOpenTool>;
   /** The last completed assistant message, all its chunks — the run's `finalMessage`. */
   finalMessage: string | null;
@@ -125,15 +124,6 @@ export async function emitTranslatedEvent(
   }
 }
 
-/** The item's body for `text`: a message's `content`, a reasoning item's `summary`. */
-function textBody(kind: "message" | "reasoning", text: string) {
-  return kind === "message"
-    ? { role: "assistant" as const, content: [{ type: "output_text" as const, text }] }
-    : { summary: [{ type: "reasoning_text" as const, text }] };
-}
-
-const partTypeOf = (kind: "message" | "reasoning") => (kind === "message" ? ("output_text" as const) : ("reasoning_text" as const));
-
 /**
  * Stream one chunk of a message or reasoning item. The first chunk of a kind
  * opens the item (added(in_progress) → content.added); each chunk is a
@@ -148,31 +138,8 @@ async function emitText(
   provenance: ItemProvenance,
 ): Promise<void> {
   if (state.openText !== null && state.openText.kind !== kind) await closeOpenText(ctx, state);
-  if (state.openText === null) {
-    const base = harnessItemBase(ctx, provenance, kind === "message" ? "msg" : "reason");
-    const item = {
-      ...base,
-      type: kind,
-      status: "in_progress" as const,
-      itemVisibility: HARNESS_ITEM_VISIBILITY,
-      ...textBody(kind, ""),
-    };
-    await ctx.response.emit({ type: "item.added", item });
-    await ctx.response.emit({
-      type: "content.added",
-      itemId: base.id,
-      contentIndex: 0,
-      content: { type: partTypeOf(kind), text: "" },
-    });
-    state.openText = { kind, item, text: "" };
-  }
-  state.openText.text += text;
-  await ctx.response.emit({
-    type: "content.delta",
-    itemId: state.openText.item.id,
-    contentIndex: 0,
-    delta: text,
-  });
+  state.openText ??= await openHarnessTextItem(ctx, provenance, kind);
+  await appendHarnessText(ctx, state.openText, text);
 }
 
 /**
@@ -190,16 +157,7 @@ export async function closeOpenText(
   if (open === null) return;
   // Before the awaits, so a second close can't finish it twice.
   state.openText = null;
-  await ctx.response.emit({
-    type: "content.done",
-    itemId: open.item.id,
-    contentIndex: 0,
-    content: { type: partTypeOf(open.kind), text: open.text },
-  });
-  await ctx.response.emit({
-    type: "item.done",
-    item: { ...open.item, status, ...textBody(open.kind, open.text) } as never,
-  });
+  await closeHarnessTextItem(ctx, open, status);
   if (open.kind === "message" && status === "completed") state.finalMessage = open.text;
 }
 

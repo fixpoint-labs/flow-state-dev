@@ -31,20 +31,9 @@ export type LandedWork = z.infer<typeof landedWorkSchema>;
 
 /** Where an accepted run's work went, from its output's `landed`, or `undefined` when it names none readable. */
 export function landedOf(value: unknown): LandedWork | undefined {
+  // A plain object schema strips extra keys a run wrote beside the shape's fields.
   const parsed = landedWorkSchema.safeParse(value);
-  if (!parsed.success) return undefined;
-  // Only the shape's fields, never extra keys a run wrote beside them.
-  const landed = parsed.data;
-  if (landed.kind === "merge") return { kind: "merge", branch: landed.branch, commit: landed.commit, checkout: landed.checkout, from: landed.from };
-  if (landed.kind === "in-base") return { kind: "in-base", base: landed.base, commit: landed.commit };
-  return {
-    kind: "pull-request",
-    url: landed.url,
-    number: landed.number,
-    branch: landed.branch,
-    base: landed.base,
-    ...(landed.state === undefined ? {} : { state: landed.state }),
-  };
+  return parsed.success ? parsed.data : undefined;
 }
 
 // FIX-2884.

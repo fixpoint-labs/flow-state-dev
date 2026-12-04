@@ -59,7 +59,7 @@ import {
   type TaskWorkerInput
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
-import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY, TASK_ID_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
+import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
 import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
@@ -90,17 +90,6 @@ import { taskBriefMetadata } from "./task-brief";
 function filingOf(ctx: BlockContext): string | undefined {
   const filing = ctx.session.state[FILING_SESSION_STATE_KEY];
   return typeof filing === "string" ? filing : undefined;
-}
-
-/**
- * The task a task session was opened for, as its board's hand-over named it
- * at birth: readonly, and refused at create on any other path, so no caller
- * sets it. The session is keyed by this task and its worker, and the gate
- * admits only the row whose run link names this session, so it is one task.
- */
-export function sessionTaskOf(ctx: BlockContext): string | undefined {
-  const taskId = ctx.session.state[TASK_ID_STATE_KEY];
-  return typeof taskId === "string" ? taskId : undefined;
 }
 
 /**

@@ -27,7 +27,7 @@ import { startOwedSteerTurn } from "./steer-turn-start";
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
 import { AFTER_REPLY_CONCURRENCY } from "./task-settled";
-import { sessionTaskOf } from "./task-entry";
+import { sessionTaskOf } from "./birth-state-board";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import { markEntryPiece } from "../worker-roles";
 

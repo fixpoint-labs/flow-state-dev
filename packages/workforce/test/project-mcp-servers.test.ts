@@ -189,3 +189,46 @@ describe("naming a project's checks", () => {
     expect(refusal(set)).toContain("not-a-member");
   });
 });
+
+describe("naming a project's screenshot commands", () => {
+  const shoot = { command: "pnpm --filter web screenshots", paths: ["web/src/**"] };
+
+  it("stores the commands a project is created with, and none when it names none", async () => {
+    const h = await boot();
+    const named = await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "apollo", title: "Apollo", screenshots: [{ command: ` ${shoot.command} `, paths: [" web/src/** ", ""] }] });
+    const bare = await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "sandbox", title: "Sandbox" });
+    expect(named.project.screenshots).toEqual([shoot]);
+    expect(bare.project.screenshots).toEqual([]);
+  });
+
+  it("replaces the whole list for a member, and changes nothing else on the project", async () => {
+    const h = await boot();
+    await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "apollo", title: "Apollo", members: ["bob"], checks: ["pnpm test"] });
+    const before = (await h.row("apollo"))!;
+    const set = await h.ok("bob", "lab", await h.lab("bob"), "setScreenshots", { project: apollo, screenshots: [shoot] });
+    expect(set.project).toEqual({ ...before, screenshots: [shoot] });
+  });
+
+  it("refuses a command a shell would read as more than one, or one no path runs, and writes nothing", async () => {
+    const h = await boot();
+    const lab = await h.lab("alice");
+    await h.ok("alice", "lab", lab, "createProject", { id: "apollo", title: "Apollo", screenshots: [shoot] });
+    for (const screenshots of [[{ command: "pnpm build && pnpm shots", paths: ["web/**"] }], [{ command: "pnpm shots", paths: [" "] }]]) {
+      const set = await h.act("alice", "lab", lab, "setScreenshots", { project: apollo, screenshots });
+      expect(refusal(set)).toContain("invalid-screenshot");
+    }
+    expect((await h.row("apollo"))!.screenshots).toEqual([shoot]);
+  });
+
+  it("refuses a non-member's change", async () => {
+    const h = await boot();
+    await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "apollo", title: "Apollo" });
+    const set = await h.act("carol", "lab", await h.lab("carol"), "setScreenshots", { project: apollo, screenshots: [shoot] });
+    expect(refusal(set)).toContain("not-a-member");
+  });
+
+  it("names none on a row stored before the field existed", () => {
+    const { screenshots: _dropped, ...old } = projectResourceStateSchema.parse({ id: "apollo", title: "Apollo", ownerUserId: "alice" });
+    expect(projectResourceStateSchema.parse(old).screenshots).toEqual([]);
+  });
+});

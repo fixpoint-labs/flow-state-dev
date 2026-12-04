@@ -19,10 +19,8 @@ import { createHoldTaskForUser, createSuspendForUserTool } from "@flow-state-dev
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
 
 // The board this session's task is on: server-set state (`./birth-state-board`).
-const resolve = ledgerFromBirthState;
-
-const ask = createHoldTaskForUser({ resolve });
-const wait = createSuspendForUserTool({ resolve });
+const ask = createHoldTaskForUser({ resolve: ledgerFromBirthState });
+const wait = createSuspendForUserTool({ resolve: ledgerFromBirthState });
 
 /**
  * `holdTaskForUser` and `suspendForUser`, each on a turn only while it is offered,

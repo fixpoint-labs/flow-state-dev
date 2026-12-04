@@ -19,10 +19,15 @@ const ledger = {
   }
 };
 
-vi.mock("../src/conversation-board/ledger", async (original) => ({
-  ...(await original<typeof import("../src/conversation-board/ledger")>()),
-  conversationLedgerAt: async () => ledger
-}));
+vi.mock("../src/conversation-board/ledger", async (original) => {
+  const { boardSessionFromBirthState } = await import("../src/conversation-board/birth-state-board");
+  return {
+    ...(await original<typeof import("../src/conversation-board/ledger")>()),
+    // The board the birth state names: none without one, else the test's ledger.
+    ledgerFromBirthState: async (ctx: Parameters<typeof boardSessionFromBirthState>[0]) =>
+      boardSessionFromBirthState(ctx) === undefined ? undefined : ledger
+  };
+});
 
 const { queueBehindUser, QUESTION_RECHECK_MS } = await import("../src/messages/queue");
 

@@ -48,7 +48,7 @@ export function linesField(recent: readonly ConversationLine[] | undefined): { r
 }
 
 /** An answer kept as it landed, until every reader's items hold the request that landed it. */
-export const landedAnswerSchema = z.object({
+const landedAnswerSchema = z.object({
   /** The request that landed it: its line in the items is this request's message. */
   requestId: z.string(),
   /** The delegate's worker id. */

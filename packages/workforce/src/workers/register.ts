@@ -33,7 +33,7 @@ import { standardWorkerFlow, workerDisplayName } from "./standard-workers";
  * Whether `flow` runs this installation's workers: it declares the
  * installation's session, whose create check names the session's worker.
  */
-export function runsWorkersOf(flow: { readonly session?: unknown }, installation: WorkerInstallation): boolean {
+function runsWorkersOf(flow: { readonly session?: unknown }, installation: WorkerInstallation): boolean {
   return (flow.session as { createCheck?: unknown } | undefined)?.createCheck === installation.createCheck;
 }
 

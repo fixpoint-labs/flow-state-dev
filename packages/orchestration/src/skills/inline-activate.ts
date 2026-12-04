@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
   pushActiveSkill,
   activeSkillStateSchema,
+  inlineActivationOutputSchema,
   readActiveSkills,
   type ActiveSkillEntry,
 } from "./active-skill-state";
@@ -21,16 +22,10 @@ const inlineActivateInputSchema = z.object({
   input: z.string().optional(),
 });
 
-const inlineActivateOutputSchema = z.object({
-  skill: z.string(),
-  mode: z.literal("inline"),
-  message: z.string(),
-});
-
 export const inlineActivate = handler({
   name: "skillInlineActivate",
   inputSchema: inlineActivateInputSchema,
-  outputSchema: inlineActivateOutputSchema,
+  outputSchema: inlineActivationOutputSchema,
   sessionStateSchema: activeSkillStateSchema,
   execute: async (input, ctx) => {
     const entry: ActiveSkillEntry = {

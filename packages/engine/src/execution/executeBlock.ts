@@ -114,7 +114,7 @@ async function executeByKind(
       // hint capture path picks it up.
       const generatorHint = (generatorCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
       if (generatorHint !== undefined) {
-        (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = generatorHint;
+        ctx._blockOutputHint = generatorHint;
       }
 
       return { output, modelUsage, modelIdentity };
@@ -174,7 +174,7 @@ export async function executeBlock(
   // Resolve the request and structural path. For the root block this falls
   // back to ROOT_BLOCK_PATH; nested blocks inherit their parent's path via
   // `_blockIdentity.blockPath`.
-  const identity = (options.ctx as { _blockIdentity?: { blockPath?: string } })._blockIdentity;
+  const identity = options.ctx._blockIdentity;
   const requestId =
     options.metadata?.requestId ?? options.ctx.requestRuntime.requestId;
   const blockPath =
@@ -203,12 +203,12 @@ export async function executeBlock(
       };
       // Expose attempt counter on ctx so handlers (e.g. FIX-402 runOnce) can
       // read it without reaching into `_blockIdentity`.
-      (options.ctx as { attempt?: number }).attempt = attempt;
+      options.ctx.attempt = attempt;
       // FIX-402: stable idempotency key for this logical block step. Derived
       // from `(requestId, blockPath)` only — intentionally excludes attempt
       // so retries of the same step observe the same key (the cross-attempt
       // stability test in idempotency-runonce.test.ts depends on this).
-      (options.ctx as { idempotencyKey?: string }).idempotencyKey =
+      options.ctx.idempotencyKey =
         `${requestId}:${blockPath}`;
 
       logRuntimeEvent(
@@ -465,9 +465,9 @@ export async function executeBlock(
     // FIX-573: root block_trace emission is handled by the `output` phase of
     // `onBlockTraceCapture`, fired from `_withExecutionScope`'s post-execute
     // path. Clear any leftover hint so a retry or re-entry starts fresh.
-    const capturedHint = (options.ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
+    const capturedHint = options.ctx._blockOutputHint;
     if (capturedHint !== undefined) {
-      (options.ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = undefined;
+      options.ctx._blockOutputHint = undefined;
     }
     void attempt;
 

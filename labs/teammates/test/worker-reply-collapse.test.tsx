@@ -87,9 +87,11 @@ describe("a finished task's line", () => {
   const ENDING = 'Task "Plan the PR tab" (task_a77ed7ba463f48a38320) completed.';
   const REPLY = "## Plan\n\nPoll the pull requests every minute, and mark a stale row.";
   const draw = (reply = REPLY, harness: string | null = null, extra: { task?: Partial<CodingBoardTask>; recorded?: StubData["recorded"] } = {}) => {
-    const task = codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", harness, detail: { answer: reply, answerCut: false }, ...extra.task });
-    const server = stubServer({ board: { wks_cos: [task] }, ...(extra.recorded === undefined ? {} : { recorded: extra.recorded }) });
-    // As the conversation does: one read of the run records for every card, when the test has records.
+    // As the board's row carries them: its run session's recorded pull requests, when the test has records.
+    const recordedPullRequests = (extra.recorded?.[extra.task?.run?.sessionId ?? ""]?.pullRequests ?? []).map((pr) => ({ host: "github.com", repository: null, ...pr, state: pr.state ?? null }));
+    const task = codingTask({ id: "task_y", title: "Plan the PR tab", assignee: WRITER, status: "completed", harness, detail: { answer: reply, answerCut: false }, ...extra.task, ...(extra.recorded === undefined ? {} : { recordedPullRequests }) });
+    const server = stubServer({ board: { wks_cos: [task] } });
+    // As the conversation does: the board's rows for every card, when the test has records.
     const lines = linesOf([result("r", "q1", { taskId: "task_y", from: WRITER, title: "Plan the PR tab", text: ENDING, ending: "completed" })]).map((line) => <Line key={line.id} line={line} />);
     const opened: string[] = [];
     render(

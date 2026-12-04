@@ -111,6 +111,30 @@ describe("runPatchReader", () => {
     expect(call?.body).toMatchObject({ input: { taskId: "t1", path: "a.ts" } });
   });
 
+  // FIX-3038: a read the browser never sends (its connection pool held by streams) sat on "Reading the patch…" for good.
+  it("gives up on a read that stalls, says so, and reads again on Retry", async () => {
+    let reads = 0;
+    const fetcher = (async (url: string) => {
+      if (!new URL(url, "http://x").pathname.endsWith("/views/changes")) return new Response("{}", { status: 404 });
+      // The first read never answers, as a request queued behind six held streams.
+      if (++reads === 1) return new Promise<Response>(() => {});
+      const output = { taskId: "t1", diff: null, patch: { path: "labs/teammates/host.mts", patch: PATCH, truncated: false, lines: 7, verified: true } };
+      return new Response(JSON.stringify({ output, topics: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as ClientFetch;
+    const client = createClient({ userId: "u", baseUrl: "", fetcher });
+    const task = codingTask({ id: "t1", title: "Fix it", status: "in_progress", harness: "claude-code", run: { sessionId: "run1", requestId: "q1", attempt: 1 }, runFlow: CODER_FLOW });
+    render(<ReviewBody review={review()} loadPatch={runPatchReader(client, task, { timeoutMs: 50 })} />);
+    fireEvent.click(screen.getByRole("button", { name: /2 files changed/ }));
+    fireEvent.click(screen.getByRole("button", { name: /labs\/teammates\/host\.mts/ }));
+    expect(screen.getByText("Reading the patch…")).toBeTruthy();
+    expect(await screen.findByText(/couldn't be read: .*didn't answer/)).toBeTruthy();
+    expect(screen.queryByText("Reading the patch…")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("+new line")).toBeTruthy();
+    expect(reads).toBe(2);
+  });
+
   it("offers no reader for a task with no run session, or one not run on the coding flow", () => {
     const h = host();
     const unrun = codingTask({ id: "t1", title: "Fix it", status: "pending", harness: "claude-code", runFlow: CODER_FLOW });

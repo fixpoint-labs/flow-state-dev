@@ -9,7 +9,7 @@
  * (`test/blobs/one-resolver.test.ts` holds that).
  */
 import type { FileContent } from "@flow-state-dev/core/items";
-import { normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
+import { ATTACHMENT_LIMITS, normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { isPdfTextBlobId, pdfTextBlobId } from "./pdf-text";
 import { newBlobId, uploadedBy } from "./shared";
@@ -247,33 +247,86 @@ export async function copyAttachments(
   attachments: ReadonlyArray<FileContent>,
   copy: { owner: string; send: string; read: (file: FileContent) => Promise<ResolvedAttachment> }
 ): Promise<FileContent[]> {
+  // Every file is read before any is stored, so a file the caller can't read leaves nothing behind.
+  const read = [];
+  for (const attachment of attachments) read.push({ attachment, ...(await copy.read(attachment)) });
+  const ids = await putOwned(
+    blobs,
+    read.map(({ record, bytes }) => ({
+      bytes,
+      mediaType: record.mediaType,
+      ...(record.filename !== undefined ? { filename: record.filename } : {}),
+      uploader: record.uploader
+    })),
+    copy
+  );
+  return read.map(({ attachment, record }, i) => ({
+    type: "file",
+    mediaType: record.mediaType,
+    ...(attachment.filename !== undefined ? { filename: attachment.filename } : {}),
+    data: toBlobRef(ids[i]!)
+  }));
+}
+
+/**
+ * Store each file under a new id for its uploader, claimed into `owner` and
+ * confirmed for `send`: the one ownership protocol {@link copyAttachments}
+ * and {@link storeAttachments} share. All or nothing: a file stored before a
+ * later one fails is deleted.
+ *
+ * @returns The new ids, in order.
+ * @throws {AttachmentUnavailableError} When a new file can't be claimed into `owner`.
+ */
+async function putOwned(
+  blobs: BlobStore,
+  files: ReadonlyArray<{ bytes: Uint8Array; mediaType: string; filename?: string; uploader: BlobUploader }>,
+  to: { owner: string; send: string }
+): Promise<string[]> {
   const made: string[] = [];
   try {
-    const out: FileContent[] = [];
-    for (const attachment of attachments) {
-      const { record, bytes } = await copy.read(attachment);
+    for (const file of files) {
       const id = newBlobId();
-      await blobs.put({
-        id,
-        bytes,
-        mediaType: record.mediaType,
-        ...(record.filename !== undefined ? { filename: record.filename } : {}),
-        uploader: record.uploader
-      });
+      await blobs.put({ id, ...file });
       made.push(id);
-      const claim = await blobs.claim(id, { uploader: record.uploader, owner: copy.owner, send: copy.send });
-      if (claim !== "claimed" && claim !== "already-owned") throw new AttachmentUnavailableError(attachment);
-      await blobs.confirm(id, copy.owner, copy.send);
-      out.push({
-        type: "file",
-        mediaType: record.mediaType,
-        ...(attachment.filename !== undefined ? { filename: attachment.filename } : {}),
-        data: toBlobRef(id)
-      });
+      const claim = await blobs.claim(id, { uploader: file.uploader, owner: to.owner, send: to.send });
+      if (claim !== "claimed" && claim !== "already-owned") {
+        throw new AttachmentUnavailableError({ type: "file", mediaType: file.mediaType, ...(file.filename !== undefined ? { filename: file.filename } : {}), data: toBlobRef(id) });
+      }
+      await blobs.confirm(id, to.owner, to.send);
     }
-    return out;
+    return made;
   } catch (error) {
     for (const id of made) await blobs.delete(id).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * New files holding `files`' bytes, stored for `uploader` and owned by
+ * `owner`, as {@link copyAttachments}' copies are: the bytes a block made
+ * itself (a capture it ran), with no reference to copy from. All or nothing:
+ * a file over the size limit refuses the whole call before anything is
+ * stored, and a store failure deletes the files made before it.
+ *
+ * @returns Their references, in order, under each file's name and type.
+ * @throws When a file is over `ATTACHMENT_LIMITS.maxFileBytes`.
+ * @throws {AttachmentUnavailableError} When a new file can't be claimed into `owner`.
+ */
+export async function storeAttachments(
+  blobs: BlobStore,
+  files: ReadonlyArray<{ bytes: Uint8Array; mediaType: string; filename?: string }>,
+  store: { owner: string; send: string; uploader: BlobUploader }
+): Promise<FileContent[]> {
+  const big = files.find((file) => file.bytes.byteLength > ATTACHMENT_LIMITS.maxFileBytes);
+  if (big !== undefined) {
+    throw new Error(`${big.filename ?? "A file"} is ${big.bytes.byteLength} bytes, over the ${ATTACHMENT_LIMITS.maxFileBytes}-byte limit, so nothing was kept.`);
+  }
+  const owned = files.map((file) => ({
+    bytes: file.bytes,
+    mediaType: normalizeMediaType(file.mediaType),
+    ...(file.filename !== undefined ? { filename: file.filename } : {}),
+    uploader: store.uploader
+  }));
+  const ids = await putOwned(blobs, owned, store);
+  return owned.map(({ mediaType, filename }, i) => ({ type: "file", mediaType, ...(filename !== undefined ? { filename } : {}), data: toBlobRef(ids[i]!) }));
 }

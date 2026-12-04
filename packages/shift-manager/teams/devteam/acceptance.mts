@@ -42,7 +42,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The check the brief names, as an absolute path. Outside every checkout. */
-export const ACCEPTANCE_CHECK: string = fileURLToPath(
+const ACCEPTANCE_CHECK: string = fileURLToPath(
   new URL("./acceptance-check.mjs", import.meta.url),
 );
 

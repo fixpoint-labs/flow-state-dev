@@ -47,7 +47,7 @@
  * **is** a string — blanking it leaves `import x from "      "` and the entry resolves to nothing.
  * That was a real defect in the first version of this refactor, caught by the registry tests.
  */
-export function blankNonCode(source, { strings = true } = {}) {
+function blankNonCode(source, { strings = true } = {}) {
   const out = source.split("");
   let index = 0;
   const blank = (from, to) => {
@@ -93,7 +93,7 @@ export function blankNonCode(source, { strings = true } = {}) {
  * Read the value starting at `start`: balanced brackets, ending at a comma or a closing bracket
  * at depth 0. Returns the raw slice of the **original** source, so string contents are intact.
  */
-export function valueAt(source, start) {
+function valueAt(source, start) {
   let depth = 0;
   let quote = null;
   for (let i = start; i < source.length; i++) {

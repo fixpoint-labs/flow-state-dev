@@ -14,11 +14,11 @@
  * pair for tool calls, which is the only correlation Codex's stream has.
  */
 import {
+  closeHarnessTextItem,
   closeHarnessToolItems,
   emitHarnessError,
-  HARNESS_ITEM_VISIBILITY,
-  harnessItemBase,
   harnessItemProvenance,
+  openHarnessTextItem,
   openHarnessToolItem,
   settleHarnessToolItem,
   type HarnessOpenTool,
@@ -122,36 +122,8 @@ async function emitText(
   state: EmitState,
   provenance: ItemProvenance,
 ): Promise<void> {
-  const base = harnessItemBase(ctx, provenance, kind === "message" ? "msg" : "reason");
-  const partType = kind === "message" ? ("output_text" as const) : ("reasoning_text" as const);
-  const body = (partText: string) =>
-    kind === "message"
-      ? { role: "assistant" as const, content: [{ type: partType, text: partText }] }
-      : { summary: [{ type: partType, text: partText }] };
-  const inProgress = {
-    ...base,
-    type: kind,
-    status: "in_progress" as const,
-    itemVisibility: HARNESS_ITEM_VISIBILITY,
-    ...body(""),
-  };
-  await ctx.response.emit({ type: "item.added", item: inProgress });
-  await ctx.response.emit({
-    type: "content.added",
-    itemId: base.id,
-    contentIndex: 0,
-    content: { type: partType, text: "" },
-  });
-  await ctx.response.emit({
-    type: "content.done",
-    itemId: base.id,
-    contentIndex: 0,
-    content: { type: partType, text },
-  });
-  await ctx.response.emit({
-    type: "item.done",
-    item: { ...inProgress, status: "completed", ...body(text) },
-  });
+  const open = await openHarnessTextItem(ctx, provenance, kind);
+  await closeHarnessTextItem(ctx, { ...open, text });
   if (kind === "message") state.finalMessage = text;
 }
 

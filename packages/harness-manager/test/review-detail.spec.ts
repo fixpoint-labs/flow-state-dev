@@ -22,6 +22,7 @@ describe("reviewDetail", () => {
       landFailed: null,
       landAttempts: [],
       checks: null,
+      screenshots: null,
       ...NONE_OF_THE_DECISION,
     });
   });
@@ -59,6 +60,7 @@ describe("reviewDetail", () => {
       landFailed: null,
       landAttempts: [],
       checks: null,
+      screenshots: null,
       ...NONE_OF_THE_DECISION,
     });
     expect(reviewDetail({ branch: "b", commits: -1 })?.commits).toBeNull();
@@ -71,6 +73,7 @@ describe("reviewDetail", () => {
       landFailed: null,
       landAttempts: [],
       checks: null,
+      screenshots: null,
       ...NONE_OF_THE_DECISION,
     });
   });
@@ -87,6 +90,26 @@ describe("reviewDetail", () => {
     const ok = { command: "pnpm test", exitCode: null, timedOut: true, skipped: false, durationMs: 5, tail: "" };
     expect(reviewDetail({ branch: "b", checks: [ok, { command: 4 }, "x", { command: "c", exitCode: "0", timedOut: false, skipped: false }] })?.checks).toEqual([ok]);
     for (const checks of [undefined, null, [], "pnpm test", [{ exitCode: 0 }]]) expect(reviewDetail({ branch: "b", checks })?.checks).toBeNull();
+  });
+});
+
+describe("reviewDetail: the screenshots", () => {
+  it("reads the screens before and after, the problem and how many were left out", () => {
+    const changed = { name: "sidebar", change: "changed", before: "fsd-blob:b_1", after: "fsd-blob:b_2" };
+    const added = { name: "popup", change: "added", before: null, after: "fsd-blob:b_3" };
+    expect(reviewDetail({ branch: "b", screenshots: { screens: [changed, added], leftOut: 2, problem: null } })?.screenshots).toEqual({ screens: [changed, added], leftOut: 2, problem: null });
+    expect(reviewDetail({ branch: "b", screenshots: { screens: [], leftOut: 0, problem: "`pnpm screenshots` exited 1 at the head" } })?.screenshots).toEqual({
+      screens: [],
+      leftOut: 0,
+      problem: "`pnpm screenshots` exited 1 at the head",
+    });
+  });
+
+  it("drops a screen it can't read, and reads a review kept before screenshots existed as none", () => {
+    const ok = { name: "a", change: "unchanged", before: "fsd-blob:b_1", after: "fsd-blob:b_1" };
+    const read = reviewDetail({ branch: "b", screenshots: { screens: [ok, { name: "b", change: "moved", before: "x", after: "y" }, { name: "c", change: "changed", before: null, after: null }, 3] } });
+    expect(read?.screenshots).toEqual({ screens: [ok], leftOut: 0, problem: null });
+    for (const screenshots of [undefined, null, "x", { screens: "x" }]) expect(reviewDetail({ branch: "b", screenshots })?.screenshots).toBeNull();
   });
 });
 

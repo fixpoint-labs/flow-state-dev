@@ -41,7 +41,9 @@ import { isBlockDefinition } from "../blocks/internal/utils";
  * `stateUpdated` (formerly `updated`) names the axis that changed,
  * keeping it parallel to the content axis's `contentUpdated`.
  */
-export type ResourceChangeKind = "created" | "stateUpdated" | "deleted";
+export type ResourceChangeKind = z.infer<typeof resourceChangeKindSchema>;
+/** Runtime validator for {@link ResourceChangeKind}. */
+const resourceChangeKindSchema = z.enum(["created", "stateUpdated", "deleted"]);
 
 /**
  * The full set of author-facing reactive kinds: the three state kinds plus the
@@ -102,7 +104,7 @@ export function resourceChangeSchema(stateSchema: ZodTypeAny): ZodType<ResourceC
   return z.object({
     key: z.string(),
     ref: z.string(),
-    kind: z.enum(["created", "stateUpdated", "deleted"]),
+    kind: resourceChangeKindSchema,
     state: stateSchema.nullable(),
     prevState: stateSchema.nullable(),
     evicted: z.boolean(),

@@ -140,8 +140,8 @@ fields. `kit:56-70`, `:86-98`, `:104-239`, `:262-286`.
 | Field | Type | Default | What it does | Source |
 |---|---|---|---|---|
 | `detectInterruptedOnStartup` | `boolean` | `true` | Scan for requests a previous process abandoned, at start, and mark them `interrupted`. Turn it off on serverless where cold-start queries can contend with the first request. | `fst:252-257`; `cfs:904-943` |
-| `staleSweepIntervalMs` | `number` | `30000` | How often the stale-request sweeper runs. `0` (or a non-finite or negative number) disables it. The sweeper is built by the router, so it runs only in a process that asked for a router (`ready()` or `getRouter()`). | `fst:300-301`; `rc:278`; `ssw:84-98`; `fr:525-531`; `cfs:1080-1101` |
-| `staleSweepThresholdMs` | `number` | `60000` | A running request whose heartbeat is older than this is stale and is marked `interrupted`. A threshold under twice the sweeper's fixed registry heartbeat (`registryHeartbeatMs`, default 10000, so under 20000 ms) logs `stale-request sweeper threshold may be too low`. The sweeper does not read any flow's `request.heartbeatIntervalMs`, because flows can be registered after the router is built. The warning comes from the sweeper, so only a process that built a router logs it. | `fst:302-303`; `rc:280`; `ssw:48-54`, `:87-111` |
+| `staleSweepIntervalMs` | `number` | `30000` | How often the stale-request sweeper runs. `0` (or a non-finite or negative number) disables it. The sweeper is built by the router, so it runs only in a process that asked for a router (`ready()` or `getRouter()`). | `fst:300-301`; `rc:278`; `ssw:85-99`; `fr:525-531`; `cfs:1080-1101` |
+| `staleSweepThresholdMs` | `number` | `60000` | A running request whose heartbeat is older than this is stale and is marked `interrupted`. A threshold under twice the sweeper's fixed registry heartbeat (the internal constant `REGISTRY_HEARTBEAT_MS`, 10000, so under 20000 ms) logs `stale-request sweeper threshold may be too low`. The sweeper does not read any flow's `request.heartbeatIntervalMs`, because flows can be registered after the router is built. The warning comes from the sweeper, so only a process that built a router logs it. | `fst:302-303`; `rc:280`; `ssw:75`, `:100-113` |
 | `queuedGraceMs` | `number` | `600000` (10 min) | How long a request an external queue holds, unclaimed, may sit before a sweep treats it as lost. Queued requests have no heartbeat. Must be finite and non-negative: anything else throws at start. `0` reaps as soon as stale. | `fst:304-312`; `rc:300`, `:328-340` |
 | `maxChildSessionListLimit` | `number` | `100` | The largest `limit` the child-session listing route accepts. A positive safe integer; anything else throws at start. | `fst:327-336`; `rc:252-267` |
 | `publicReentrySources` | `readonly string[]` | none | Sources your own transports stamp, added to the sources allowed on `retry`, `continue` and `resume`. See 10. | `fst:314-325`; `pr:58-62`, `:108-138` |
@@ -211,8 +211,8 @@ and `TransportRouteCollisionError` are likewise not on a public entry [impl: `gr
 | `getRouter()`, `ready()` or `getRuntime()` after `dispose()` (`register()` and `unregister()` do not check and do not throw) | the call (thrown synchronously, not a rejected promise) | `FlowStateDisposedError` (`code` `flowstate_disposed_error`) | `FlowState.getRouter()/ready() called after dispose()` for `getRouter()` and `ready()`; `FlowState.getRuntime() called after dispose()` for `getRuntime()` | `cfs:944-950`, `:960-966`; **[run]** |
 
 Fields with **no** refusal: a negative or non-finite `dispatchDrainTimeoutMs` is read as `0` or the default 30000
-(`cfs:174-179`). A non-finite `staleSweepIntervalMs` disables its sweeper (`ssw:96-98`). A threshold under twice the
-heartbeat only logs a warning (`ssw:100-118`).
+(`cfs:174-179`). A non-finite `staleSweepIntervalMs` disables its sweeper (`ssw:94-96`). A threshold under twice the
+heartbeat only logs a warning (`ssw:100-113`).
 
 ## 4. The `FlowState` handle
 

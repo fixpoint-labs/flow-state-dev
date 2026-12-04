@@ -224,7 +224,7 @@ export async function isAncestor(
  * columns; a tree whose every entry draws from `{" ", "D"}` has had files
  * removed and nothing added, edited, renamed or staged.
  */
-export function everyChangeIsADeletion(porcelain: string): boolean {
+function everyChangeIsADeletion(porcelain: string): boolean {
   for (const line of porcelain.split("\n")) {
     if (line.length === 0) continue;
     if (line[0] !== " " && line[0] !== "D") return false;

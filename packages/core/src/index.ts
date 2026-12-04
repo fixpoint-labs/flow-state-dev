@@ -67,8 +67,8 @@ export type {
 export {
   defineResourceCollection,
   isDefinedResourceCollection,
-  ownerSegment,
 } from "./types/resource-collection";
+export { ownerSegment } from "./types/collection-patterns";
 export { defineFacetedCollection } from "./types/faceted-collection";
 export type {
   FacetedClientConfig,

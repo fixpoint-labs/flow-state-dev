@@ -10,7 +10,8 @@
  *                               approvalId it mints stays identical across the
  *                               suspend/resume boundary and its message is not
  *                               re-emitted.
- *   approvalGate     .step    — emits the prompt and calls ctx.suspend(); this
+ *   approvalGate     .step    — emits the prompt and calls
+ *                               ctx.suspendForUser({ kind: "approval" }); this
  *                               is the block that re-runs on resume. Returns a
  *                               structured decision so the sequencer can branch.
  *   executeApproved  .tapIf   — post-approval work; runs ONLY when approved.
@@ -24,7 +25,7 @@
  * same gate decision (BP-036: conditional step variants, no wrapper sequencer).
  * Kept off the main `run` pipeline so ordinary chat turns stay transient.
  */
-import { handler, sequencer, SuspensionRejectedError } from "@flow-state-dev/core";
+import { handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 
 const approvalGateInputSchema = z.object({
@@ -72,33 +73,28 @@ const approvalGateStep = handler({
   inputSchema: preparedApprovalSchema,
   outputSchema: approvalDecisionSchema,
   execute: async (input, ctx) => {
-    // `ctx.suspend` is only present in a durable action running inside a
-    // sequencer. On first run it throws a SuspensionError the sequencer catches
-    // at this step boundary. On resume the operator's *action* decides the
-    // outcome: "approve" makes ctx.suspend RETURN the resume data; "reject"
-    // makes it THROW SuspensionRejectedError. Reaching past ctx.suspend means
-    // approved — return a structured decision so the sequencer can branch.
+    // `ctx.suspendForUser` needs a durable action running inside a sequencer.
+    // On first run it throws a SuspensionError the sequencer catches at this
+    // step boundary. On resume the operator's *action* decides the outcome:
+    // "approve" comes back `approved: true` with the resume data as `answer`;
+    // "reject" comes back `approved: false` with the rejection data. A cancel
+    // reads as not approved. Return a structured decision so the sequencer can
+    // branch.
     //
     // Emit the prompt directly — do NOT wrap it in ctx.runOnce. On resume the
     // gate re-runs from the top and re-emits this; the canonical item-log view
     // (collapseToCanonicalLog) drops the superseded run-1 copy so history /
     // useSession / the DevTool stream show it once. runOnce is for *awaited*
     // side effects (e.g. "charge the card once"), not emits.
-    try {
-      ctx.emit.message(`Approval ${input.approvalId} requested: "${input.request}"`);
-      const data = (await ctx.suspend!({
-        reason: "user_approval",
-        message: `Approve action: "${input.request}"?`,
-        resumeSchema: approvalResumeSchema,
-      })) as z.infer<typeof approvalResumeSchema> | undefined;
-      return { ...input, approved: true, note: data?.note ?? null };
-    } catch (err) {
-      if (err instanceof SuspensionRejectedError) {
-        const note = (err.rejectionData as { note?: string } | undefined)?.note;
-        return { ...input, approved: false, note: note ?? null };
-      }
-      throw err;
-    }
+    ctx.emit.message(`Approval ${input.approvalId} requested: "${input.request}"`);
+    const asked = await ctx.suspendForUser({
+      kind: "approval",
+      prompt: `Approve action: "${input.request}"?`,
+      resumeSchema: approvalResumeSchema,
+    });
+    if (asked.cancelled) return { ...input, approved: false, note: null };
+    const note = (asked.answer as z.infer<typeof approvalResumeSchema> | undefined)?.note;
+    return { ...input, approved: asked.approved, note: note ?? null };
   },
 });
 

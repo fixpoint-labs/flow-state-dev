@@ -19,6 +19,7 @@
  */
 
 import { handler } from "@flow-state-dev/core";
+import { sleep } from "@flow-state-dev/core/helpers";
 import {
   HARNESS_ACCESS_LEVELS,
   harnessRunHandleSchema,
@@ -167,21 +168,8 @@ export interface HarnessStubMcpTools {
 }
 
 /** Wait `ms`, or reject as soon as `signal` aborts. */
-function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason ?? new Error("aborted"));
-    };
-    // Removed when the timer wins, so a paced run leaves no listener per step.
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
+const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
+  sleep(ms, signal, { onAbort: (reason) => reason ?? new Error("aborted") });
 
 /** The slot, plus the log of what each run was handed. */
 export interface HarnessStub {

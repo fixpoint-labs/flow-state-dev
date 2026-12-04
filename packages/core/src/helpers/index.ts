@@ -63,6 +63,7 @@ export {
   runWithRetryPolicy,
   type ResolvedRetryPolicy,
 } from "./retry-policy";
+export { sleep, type SleepOptions } from "./sleep";
 export { keyPrefixSuccessor } from "./key-prefix-successor";
 export {
   assertSetExpectedVersion,

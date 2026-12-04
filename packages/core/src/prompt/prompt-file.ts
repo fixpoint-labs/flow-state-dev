@@ -20,7 +20,7 @@
 import { Liquid, type Template } from "liquidjs";
 import { z } from "zod";
 import type { BlockContext } from "../types/block";
-import type { CachingConfig } from "../types/model";
+import { cachingBreakpointModeSchema, cachingTtlSchema, type CachingConfig } from "../types/model";
 import {
   parseRoleTaggedMarkdown,
   RoleTaggedMarkdownParseError,
@@ -50,8 +50,8 @@ export type PromptFilePartials = Record<string, string>;
 const CachingConfigSchema = z
   .object({
     enabled: z.boolean().optional(),
-    breakpoints: z.enum(["auto", "manual"]).optional(),
-    ttl: z.enum(["5m", "1h"]).optional(),
+    breakpoints: cachingBreakpointModeSchema.optional(),
+    ttl: cachingTtlSchema.optional(),
   })
   .strict();
 

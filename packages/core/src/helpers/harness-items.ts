@@ -1,8 +1,9 @@
 /**
  * The item scaffolding every harness emitter shares: the run-stable
- * provenance, the base fields each item carries, and the `tool_output`
- * open / settle / close cycle and the error item, built one way so every
- * harness's items look alike in the stream.
+ * provenance, the base fields each item carries, the `message` / `reasoning`
+ * text cycle (open, append, close), the `tool_output` open / settle / close
+ * cycle and the error item, built one way so every harness's items look alike
+ * in the stream.
  *
  * An item opened here carries its `itemIndex` forward to whatever closes it.
  * `getItemCount()` counts items by id, and closing an item the stream already
@@ -51,6 +52,64 @@ export function harnessItemFields(ctx: BlockContext, provenance: ItemProvenance,
 /** The base of a newly opened item: a fresh id ({@link mintHarnessItemId}) and {@link harnessItemFields}. */
 export function harnessItemBase(ctx: BlockContext, provenance: ItemProvenance, kind: string, ownedBy?: string) {
   return { id: mintHarnessItemId(kind), ...harnessItemFields(ctx, provenance, ownedBy) };
+}
+
+/** A `message` (assistant) or `reasoning` item, opened and taking text. */
+export interface HarnessOpenText {
+  kind: "message" | "reasoning";
+  /** The in-progress item's id and fields as added, which its close keeps (`itemIndex`, owner, provenance). */
+  base: ReturnType<typeof harnessItemBase>;
+  /** The text taken so far. */
+  text: string;
+}
+
+/** A text item in one state: a message's `content`, or a reasoning item's `summary`. */
+function textItem(open: Pick<HarnessOpenText, "kind" | "base">, status: "in_progress" | "completed" | "incomplete", text: string) {
+  const common = { ...open.base, status, itemVisibility: HARNESS_ITEM_VISIBILITY };
+  return open.kind === "message"
+    ? { ...common, type: "message" as const, role: "assistant" as const, content: [{ type: "output_text" as const, text }] }
+    : { ...common, type: "reasoning" as const, summary: [{ type: "reasoning_text" as const, text }] };
+}
+
+const textPartType = (kind: HarnessOpenText["kind"]) => (kind === "message" ? ("output_text" as const) : ("reasoning_text" as const));
+
+/** Open an in-progress text item (`item.added`, then an empty `content.added`); `ownedBy`, when passed, replaces the runtime owner. */
+export async function openHarnessTextItem(
+  ctx: BlockContext,
+  provenance: ItemProvenance,
+  kind: HarnessOpenText["kind"],
+  ownedBy?: string,
+): Promise<HarnessOpenText> {
+  const open: HarnessOpenText = { kind, base: harnessItemBase(ctx, provenance, kind === "message" ? "msg" : "reason", ownedBy), text: "" };
+  await ctx.response.emit({ type: "item.added", item: textItem(open, "in_progress", "") });
+  await ctx.response.emit({
+    type: "content.added",
+    itemId: open.base.id,
+    contentIndex: 0,
+    content: { type: textPartType(kind), text: "" },
+  });
+  return open;
+}
+
+/** Add `delta` to an open text item's text and emit it as a `content.delta`. */
+export async function appendHarnessText(ctx: BlockContext, open: HarnessOpenText, delta: string): Promise<void> {
+  open.text += delta;
+  await ctx.response.emit({ type: "content.delta", itemId: open.base.id, contentIndex: 0, delta });
+}
+
+/** Close an open text item with its text so far: `content.done`, then `item.done` as `status`, keeping the fields it was added with. */
+export async function closeHarnessTextItem(
+  ctx: BlockContext,
+  open: HarnessOpenText,
+  status: "completed" | "incomplete" = "completed",
+): Promise<void> {
+  await ctx.response.emit({
+    type: "content.done",
+    itemId: open.base.id,
+    contentIndex: 0,
+    content: { type: textPartType(open.kind), text: open.text },
+  });
+  await ctx.response.emit({ type: "item.done", item: textItem(open, status, open.text) });
 }
 
 /** A `tool_output` item opened by a call and awaiting its result, keyed by call id. */

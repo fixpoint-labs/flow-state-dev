@@ -12,6 +12,7 @@ import {
   SuspensionRejectedError,
   SuspensionTimeoutError,
 } from "../errors/suspension-error";
+import { sleep } from "./sleep";
 import { toError } from "./to-error";
 
 /** Concrete retry settings after the policy merge, with defaults filled in. */
@@ -110,23 +111,7 @@ export async function runWithRetryPolicy<TValue>(
         throw error;
       }
       const delayMs = Math.min(policy.maxDelayMs, policy.baseDelayMs * 2 ** (attempt - 1));
-      await sleep(delayMs, signal);
+      await sleep(delayMs, signal, { onAbort: (reason) => toError(reason, ABORTED) });
     }
   }
-}
-
-function sleep(delayMs: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal?.aborted === true) return Promise.reject(toError(signal.reason, ABORTED));
-  if (delayMs <= 0) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(toError(signal?.reason, ABORTED));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delayMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }

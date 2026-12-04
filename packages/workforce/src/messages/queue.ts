@@ -32,9 +32,8 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WaitGateBinding } from "@flow-state-dev/core/internal";
 import { hasOpenHold, releaseUserStop, tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { externalHoldOf, type Task } from "@flow-state-dev/orchestration/tasks";
-import { boardSessionFromBirthState } from "../conversation-board/birth-state-board";
-import { conversationLedgerAt } from "../conversation-board/ledger";
-import { TASK_ID_STATE_KEY } from "../workers/keys";
+import { sessionTaskOf } from "../conversation-board/birth-state-board";
+import { ledgerFromBirthState } from "../conversation-board/ledger";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
 
 /** How often a message queued behind a task's question looks again, at most. */
@@ -44,21 +43,10 @@ export const QUESTION_RECHECK_MS = 30_000;
 async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
   const stop = await requestHostOf(ctx)?.waits?.userStop?.();
   if (stop !== undefined) return { requestId: stop.requestId };
-  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
-  if (typeof taskId !== "string" || taskId.length === 0) return null;
-  const ledger = await taskBoardOf(ctx);
+  if (sessionTaskOf(ctx) === undefined) return null;
+  const ledger = await ledgerFromBirthState(ctx);
   const held = ledger === undefined ? undefined : tasksInSession(ledger, ctx.session.identity.id).find(hasOpenHold);
   return held === undefined ? null : { board: ledger!.collectionId, taskId: held.id };
-}
-
-/**
- * The board the running task session's task is on: the one the session was
- * opened for, read from its birth state. Never found by the task's id across
- * the owner's sessions: an id can be the filer's choice, held on many boards.
- */
-async function taskBoardOf(ctx: BlockContext) {
-  const session = boardSessionFromBirthState(ctx);
-  return session === undefined ? undefined : conversationLedgerAt(ctx, session);
 }
 
 // FIX-2578.
@@ -80,10 +68,9 @@ async function taskBoardOf(ctx: BlockContext) {
  *   as any other.
  */
 export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<boolean> {
-  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
-  if (typeof taskId !== "string" || taskId.length === 0) return false;
+  if (sessionTaskOf(ctx) === undefined) return false;
   const key = `message:${row.id}`;
-  const ledger = await taskBoardOf(ctx);
+  const ledger = await ledgerFromBirthState(ctx);
   if (ledger?.answer === undefined) return false;
   for (const task of tasksInSession(ledger, ctx.session.identity.id)) {
     if ((task.steers ?? []).some((steer) => steer.id === key)) return true;
@@ -110,9 +97,8 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
 export async function releaseStopOnClose(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
   const closes = message.closes;
   if (closes === undefined) return false;
-  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
-  if (typeof taskId !== "string" || taskId.length === 0) return false;
-  const ledger = await taskBoardOf(ctx);
+  if (sessionTaskOf(ctx) === undefined) return false;
+  const ledger = await ledgerFromBirthState(ctx);
   if (ledger === undefined) return false;
   for (const task of tasksInSession(ledger, ctx.session.identity.id)) {
     if ((await releaseUserStop(ctx, task, closes)) === "released") return true;
@@ -130,9 +116,8 @@ export async function releaseStopOnClose(ctx: BlockContext, message: Pick<Worker
  */
 export async function closesEndedTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
   if (message.closes === undefined) return false;
-  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
-  if (typeof taskId !== "string" || taskId.length === 0) return false;
-  const ledger = await taskBoardOf(ctx);
+  if (sessionTaskOf(ctx) === undefined) return false;
+  const ledger = await ledgerFromBirthState(ctx);
   if (ledger === undefined) return false;
   // A chain's earlier tasks don't count: a completed root under a failed follow-up still wakes nothing.
   const latest = tasksInSession(ledger, ctx.session.identity.id).reduce<Task | undefined>((newest, task) => (newest === undefined || task.createdAt > newest.createdAt ? task : newest), undefined);

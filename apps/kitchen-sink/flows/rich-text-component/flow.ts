@@ -23,7 +23,6 @@ import {
   fixCodeGenerator,
   personalizeGenerator,
 } from "./generators";
-import { mem } from "./memory";
 
 const richTextComponentFlow = defineFlow({
   kind: "rich-text-component",
@@ -38,12 +37,6 @@ const richTextComponentFlow = defineFlow({
     fixCode:     { block: fixCodeGenerator     },
     personalize: { block: personalizeGenerator },
   },
-
-  // FIX-435: resources live in a single flat resources map; their intrinsic
-  // scope routes them to the right storage layer. Spreading mem.userResources
-  // registers `episodicMemory` and `semanticMemory` at user scope so the
-  // personalize generator's memory capability has user-store backing.
-  resources: { ...mem.userResources },
 });
 
 const flow = richTextComponentFlow();

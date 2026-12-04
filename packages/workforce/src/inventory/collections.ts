@@ -86,6 +86,14 @@ export const workerInventoryResourceStateSchema = z.object({
    * rewrites it.
    */
   doorTakesTask: z.boolean().default(false),
+  // BP-030.
+  /**
+   * Whether the door takes the user's turn fields as `fields` (the app
+   * declares a session field `written: "turn"`). An app sends the key only
+   * when this is `true`. Defaulted so a row written before the field reads as
+   * not taking them; the next boot rewrites it.
+   */
+  doorTakesFields: z.boolean().default(false),
   // BP-023, BP-030.
   /**
    * The worker's display name (its `WORKER.md` `name:`), for people only; ids
@@ -156,7 +164,7 @@ const SHARED_ACROSS_FLOWS = false;
  * schema declares today, named rather than defaulted. A key a later
  * change adds to a row stays server-side until it is added here too.
  */
-const WORKER_INVENTORY_CLIENT_FIELDS = ["id", "kind", "door", "rules", "doorTakesTask", "name", "teamName", "hired", "incarnation"] as const;
+const WORKER_INVENTORY_CLIENT_FIELDS = ["id", "kind", "door", "rules", "doorTakesTask", "doorTakesFields", "name", "teamName", "hired", "incarnation"] as const;
 
 /**
  * The worker inventory — one row per registered worker, at `inventory/workers/*`.

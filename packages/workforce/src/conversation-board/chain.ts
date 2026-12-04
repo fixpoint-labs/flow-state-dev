@@ -50,10 +50,10 @@ export const DEFAULT_TASK_CHAIN_LIMIT = 100;
 export const CHAIN_RESERVATION_LEASE_MS = 5 * 60_000;
 
 /** The accessor a flow declares the chain records under. */
-export const TASK_CHAINS_RESOURCE = "workforceTaskChains";
+const TASK_CHAINS_RESOURCE = "workforceTaskChains";
 
 /** Where a chain's top is: the board partition it was filed on, and its id. */
-export const chainTopSchema = z.object({ partition: z.string().min(1), taskId: z.string().min(1) }).strict();
+const chainTopSchema = z.object({ partition: z.string().min(1), taskId: z.string().min(1) }).strict();
 
 export type ChainTop = z.infer<typeof chainTopSchema>;
 
@@ -73,7 +73,7 @@ const chainEntrySchema = z.object({
 });
 
 /** One chain's record: every task filed under its top, by board and id. */
-export const chainRecordSchema = z.object({
+const chainRecordSchema = z.object({
   top: chainTopSchema,
   entries: z.record(chainEntrySchema).default({})
 });

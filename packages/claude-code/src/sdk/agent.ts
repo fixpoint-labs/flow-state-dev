@@ -67,6 +67,7 @@ import {
 import {
   createTranslateState,
   drainUnsettledObservations,
+  tokensOf,
   translateSdkMessage,
 } from "./translate";
 import {
@@ -1400,11 +1401,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 if (typeof message.model === "string" && message.model !== "") spendModel = message.model;
                 reportSpend();
               } else if (message.type === "assistant" && message.message?.usage != null) {
-                const u = message.message.usage;
-                const tokens = {
-                  inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
-                  outputTokens: u.output_tokens ?? 0,
-                };
+                const tokens = tokensOf(message.message.usage);
                 const id = message.message.id ?? `unnamed-${unnamedMessages++}`;
                 const was = usageByMessage.get(id);
                 usageByMessage.set(id, tokens);
