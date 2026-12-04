@@ -29,7 +29,6 @@ import {
   type BackgroundFailure,
   type RequestEnding,
   type RequestSpendSeam,
-  getRequestSideChainPool,
   WAIT_DEADLINE_ENTRY,
   isWaitGate,
   continuesAtExpiry,
@@ -166,7 +165,7 @@ function serializeAbortReason(reason: unknown): string {
  * runActionInternal.
  */
 export async function drainRequestSideChainPool(ctx: ExecutionContext): Promise<void> {
-  const pool = getRequestSideChainPool(ctx);
+  const pool = ctx._requestSideChainPool;
   if (pool === undefined) {
     return;
   }
@@ -217,7 +216,7 @@ async function backgroundFailuresOf(
   ctx: ExecutionContext,
   cancelled: () => Promise<boolean>
 ): Promise<{ backgroundFailures?: BackgroundFailure[] }> {
-  const failed = getRequestSideChainPool(ctx)?.failures() ?? [];
+  const failed = ctx._requestSideChainPool?.failures() ?? [];
   if (failed.length === 0 || (await cancelled())) return {};
   return {
     backgroundFailures: failed.map((f) => ({

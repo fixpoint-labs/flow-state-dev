@@ -43,7 +43,6 @@ import {
   ROOT_BLOCK_PATH
 } from "./internal/block-instance-id";
 import { resolveTracingLevel } from "../helpers/tracing-level";
-import { getRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { getTransientKeys, stripTransientKeys } from "../helpers/transient-slot";
 import { compareZodSchemasStructurally } from "../helpers/zod-introspect";
 import { mapLimit } from "../helpers/concurrency";
@@ -824,7 +823,7 @@ export function dispatchSideChainTask(
   name: string,
   rawPromise: Promise<unknown>
 ): void {
-  const pool = getRequestSideChainPool(ctx);
+  const pool = ctx._requestSideChainPool;
   if (pool !== undefined) {
     pool.addTask({ promise: rawPromise, meta: { name, scopeId: runtime.scopeId } });
     return;
@@ -965,7 +964,7 @@ function runSequencerOperations(
         // the request-scoped pool model, inner sequencers do not block on
         // their own side-chain work — the request executor drains the pool to
         // quiescence before terminal status. See FIX-554, FIX-1001.
-        const hasRequestPool = getRequestSideChainPool(ctx) !== undefined;
+        const hasRequestPool = ctx._requestSideChainPool !== undefined;
         if (!hasRequestPool && runtime.pendingSideChainTasks.length > 0) {
           const pending = runtime.pendingSideChainTasks.splice(0, runtime.pendingSideChainTasks.length);
           let remaining = pending.length;
@@ -1903,7 +1902,7 @@ function createSequencer<
         {
           name: "waitForSideChain",
           run: async (value, ctx, runtime) => {
-            const pool = getRequestSideChainPool(ctx);
+            const pool = ctx._requestSideChainPool;
             if (pool !== undefined) {
               // No early-return on hasPendingForScope: a task can settle
               // (resolve or reject) between dispatch and this barrier, but
