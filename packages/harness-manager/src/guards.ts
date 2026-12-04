@@ -20,14 +20,6 @@ import { repositoryIdentity, resolvesToCommit } from "@flow-state-dev/workspace"
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
- * The repository a directory belongs to, or `undefined` when it is not in one.
- * Re-exported from `@flow-state-dev/workspace`, which holds the one
- * definition of "the same repository" and asks git for it — this package
- * starts no git process of its own.
- */
-export { repositoryIdentity };
-
-/**
  * Where the HOST's own code lives, as repository identities.
  *
  * **The host says; this module does not guess.** An earlier version consulted

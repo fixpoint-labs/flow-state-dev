@@ -636,7 +636,10 @@ export type Git = (cwd: string, args: string[], env?: Record<string, string>) =>
 export const commitAt = (git: Git, cwd: string, ref: string): Promise<string | undefined> =>
   git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => undefined);
 
-/** Whether `ref` names a commit at `cwd`. A probe that failed reads as no. */
+/**
+ * Whether `ref` names a commit at `cwd`. A probe that failed reads as no. Held-work
+ * verification uses `hasCommit` in `local-host.ts` instead, which raises such a failure.
+ */
 export const isCommit = (git: Git, cwd: string, ref: string): Promise<boolean> =>
   git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(() => true, () => false);
 
