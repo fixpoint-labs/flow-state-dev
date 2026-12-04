@@ -11,7 +11,7 @@
 - *pair*: with `TEAMMATES_SCREENSHOTS="node shoot.mjs"` and paths `SCRIPTED-RUN.md,page/**`, Open review draws the `page` pair, its two images loaded from the read route and different.
 - *edit*: in that pair the button is red before and green after.
 - *all*: Open review draws `page` and `still`, each side loaded.
-- *dropped*: every image the page loaded reads 200 again (with the lab's credential, as the page reads it) while the review waits; the review is then accepted through the Inbox, the task completes, and the same reads answer 404.
+- *dropped*: every image the page loaded reads 200 again while the review waits; the review is then accepted through the Inbox, the task completes, and the same reads answer 404.
 - *quiet*: with paths `page/**`, the command never runs, and the review shows no pair, no "No screenshots" line and no `screenshots` in its data.
 - *evidence*: with the command `node fail.mjs` (exits 1), the review still waits, and Open review reads "No screenshots: `node fail.mjs` exited 1 at the head".
 
