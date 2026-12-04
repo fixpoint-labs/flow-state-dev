@@ -62,11 +62,13 @@ function stringifyForLlm(output: unknown, items: ExecutionResult["items"]): stri
 
 function extractTerminalMessage(items: ExecutionResult["items"]): string {
   for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i] as Record<string, unknown> | undefined;
+    const item = items[i];
     if (item === undefined) continue;
-    const itemType = item.type;
-    if (itemType === "message" && typeof item.text === "string") return item.text;
-    if (itemType === "block_trace" && item.output !== undefined) {
+    if (item.type === "message") {
+      const text = item.content.map((part) => (part.type === "output_text" ? part.text : "")).join("");
+      if (text !== "") return text;
+    }
+    if (item.type === "block_trace" && item.output !== undefined) {
       return typeof item.output === "string"
         ? item.output
         : safeJsonStringify(item.output);

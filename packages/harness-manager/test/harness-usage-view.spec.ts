@@ -13,7 +13,8 @@ import { defineFlow } from "@flow-state-dev/core";
 import type { HarnessUsageReader, HarnessUsageReading } from "@flow-state-dev/core/harness";
 import { createFlowApiRouter, createFlowRegistry, disposeFlowApiRouter } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
-import { HARNESS_USAGE, harnessUsageCollection, harnessUsageFlow } from "../src/harness-usage";
+import { harnessUsageCollection, harnessUsageFlow } from "../src/harness-usage";
+import { HARNESS_USAGE } from "../src/usage-keys";
 import { harnessUsageViewRef, recheckHarnessUsage } from "../src/browser";
 
 const routers: ReturnType<typeof createFlowApiRouter>[] = [];
