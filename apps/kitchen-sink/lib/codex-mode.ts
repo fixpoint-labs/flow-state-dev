@@ -275,8 +275,8 @@ export function codexSessionFlow(seams: CodexSeams = {}) {
 
 /** What the mode's check asks of the host. Each a seam for tests. */
 export interface CodexHostChecks {
-  /** Make the worktree root and return it, or throw why it can't be made. */
-  readonly makeRoot: (repository: string) => string;
+  /** Make the worktree root, or throw why it can't be made. */
+  readonly makeRoot: (repository: string) => void;
   /** Whether Codex can run over the run's own environment (its SDK, in the range the package tested, and a sign-in), from the Codex package. No run. */
   readonly readiness: (env: Record<string, string>) => Promise<HarnessReadiness>;
 }
@@ -315,9 +315,7 @@ export async function userMcpServers(env: Record<string, string>): Promise<reado
 /** The host's own answers. */
 export const CODEX_HOST_CHECKS: CodexHostChecks = {
   makeRoot: (repository) => {
-    const root = worktreeRoot(repository);
-    mkdirSync(root, { recursive: true });
-    return root;
+    mkdirSync(worktreeRoot(repository), { recursive: true });
   },
   // A loaded host can take a while to start Codex: give it longer than the package's default.
   // Deliberate: 30 s keeps the limit this check had before it moved, for cold hosts, so it is longer than Claude Code mode's 10 s probe.
@@ -337,9 +335,8 @@ export const CODEX_HOST_CHECKS: CodexHostChecks = {
 export function codexModeCheck(checks: CodexHostChecks = CODEX_HOST_CHECKS): ModeCheck {
   return async ({ repository }): Promise<ModeAvailability> => {
     if (codexIsScripted()) return { available: true };
-    let root: string;
     try {
-      root = checks.makeRoot(repository);
+      checks.makeRoot(repository);
     } catch (error) {
       return {
         available: false,
