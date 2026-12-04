@@ -36,7 +36,7 @@ import { BRANCH_PULL_REQUESTS_TIMEOUT_MS, listBranchPullRequests, type ListedPul
 import { HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
-import { repoOf } from "./land";
+import { isCommit, repoOf } from "./land";
 import { fetchedFile, type LeftBehind, type ListedWorktree, type WorkspaceHost } from "./local-host";
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
@@ -179,7 +179,7 @@ export async function workMerged(options: WorkMergedOptions): Promise<MergedProo
     // Gate 2, git: brought in as a merge's second parent, judged against one ref both times.
     const defaultRef = options.defaultRef ?? undefined;
     let fastForward = false;
-    if (defaultRef !== undefined && (await git(["rev-parse", "--verify", "--quiet", `${defaultRef}^{commit}`]).then(() => true, () => false))) {
+    if (defaultRef !== undefined && (await isCommit((_cwd, args) => git(args), options.repository, defaultRef))) {
       if (await ancestor(tip, defaultRef)) {
         // The first-parent line newer than the tip's parents: the tip is on it only if it was never a side of a merge.
         const line = (await git(["rev-list", "--first-parent", defaultRef, "--not", `${tip}^@`])).split("\n");
