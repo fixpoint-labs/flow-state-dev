@@ -89,7 +89,7 @@ describe("task attribution", () => {
     const state = createEmitState();
 
     await emitTranslatedEvent({ kind: "message_delta", text: "Reading" }, ctx, state, BLOCK);
-    await closeStreamingItems(ctx, state, BLOCK);
+    await closeStreamingItems(ctx, state);
     await emitTranslatedEvent({ kind: "message_complete", text: "Done." }, ctx, state, BLOCK);
     await emitTranslatedEvent({ kind: "reasoning_complete", text: "Thinking" }, ctx, state, BLOCK);
     await emitTranslatedEvent({ kind: "tool_call", callId: "t1", name: "Bash", arguments: "{}" }, ctx, state, BLOCK);
@@ -188,7 +188,7 @@ describe("scope characterization", () => {
 
     await step("top", () => emit({ kind: "reasoning_delta", text: "r1" }));
     await step("top", () => emit({ kind: "message_delta", text: "m1" }));
-    await step("top", () => closeStreamingItems(ctx, state, BLOCK));
+    await step("top", () => closeStreamingItems(ctx, state));
     await step("top", () => emit({ kind: "message_complete", text: "whole" }));
     await step("top", () => emit({ kind: "reasoning_complete", text: "whole" }));
     await step("top", () => emit({ kind: "message_delta", text: "m2" }));
@@ -199,7 +199,7 @@ describe("scope characterization", () => {
     await step("top", () => emit({ kind: "subagent_open", callId: "s1", name: "Task" }));
     await step("inner", () => emit({ kind: "message_delta", text: "im", parentCallId: "s1" }));
     await step("inner", () => emit({ kind: "reasoning_delta", text: "ir", parentCallId: "s1" }));
-    await step("inner", () => closeStreamingItems(ctx, state, BLOCK));
+    await step("inner", () => closeStreamingItems(ctx, state));
     await step("inner", () => emit({ kind: "message_complete", text: "iwhole", parentCallId: "s1" }));
     await step("inner", () => emit({ kind: "reasoning_complete", text: "iwhole", parentCallId: "s1" }));
     await step("inner", () =>

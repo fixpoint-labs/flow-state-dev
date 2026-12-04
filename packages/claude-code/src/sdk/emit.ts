@@ -114,11 +114,11 @@ export async function emitTranslatedEvent(
     case "message_delta":
       return emitMessageDelta(event.text, ctx, state, provenance, event.parentCallId);
     case "message_complete":
-      return emitMessageComplete(event.text, ctx, state, provenance, event.parentCallId);
+      return emitTextComplete("message", event.text, ctx, state, provenance, event.parentCallId);
     case "reasoning_delta":
       return emitReasoningDelta(event.text, ctx, state, provenance, event.parentCallId);
     case "reasoning_complete":
-      return emitReasoningComplete(event.text, ctx, state, provenance, event.parentCallId);
+      return emitTextComplete("reasoning", event.text, ctx, state, provenance, event.parentCallId);
     case "tool_call":
       return emitToolCall(event, ctx, state, provenance, blockName);
     case "tool_result":
@@ -173,7 +173,6 @@ async function emitMessageDelta(
 export async function closeStreamingItems(
   ctx: BlockContext,
   state: EmitState,
-  blockName: string,
 ): Promise<void> {
   await closeStreamingMessage(ctx, state);
   await closeStreamingReasoning(ctx, state);
@@ -189,19 +188,21 @@ async function closeStreamingMessage(ctx: BlockContext, state: EmitState): Promi
 }
 
 /**
- * Emit a complete message item in the whole-message (non-partial) path:
- * added(in_progress) → content.added → content.done → item.done(completed).
+ * Emit a complete message or reasoning item in the whole-message (non-partial)
+ * path: added(in_progress) → content.added → content.done → item.done(completed).
+ * A message is also recorded as the run's final message.
  */
-async function emitMessageComplete(
+async function emitTextComplete(
+  kind: "message" | "reasoning",
   text: string,
   ctx: BlockContext,
   state: EmitState,
   provenance: ItemProvenance,
   parentCallId: string | undefined,
 ): Promise<void> {
-  const open = await openHarnessTextItem(ctx, provenance, "message", resolveOwnedBy(ctx, state, parentCallId));
+  const open = await openHarnessTextItem(ctx, provenance, kind, resolveOwnedBy(ctx, state, parentCallId));
   await closeHarnessTextItem(ctx, { ...open, text });
-  state.finalMessage = text;
+  if (kind === "message") state.finalMessage = text;
 }
 
 /** Open (lazily) the streamed reasoning item and push one text delta. */
@@ -221,18 +222,6 @@ async function closeStreamingReasoning(ctx: BlockContext, state: EmitState): Pro
   if (state.reasoning === null) return;
   await closeHarnessTextItem(ctx, state.reasoning);
   state.reasoning = null;
-}
-
-/** Emit a complete reasoning item in the whole-message path. */
-async function emitReasoningComplete(
-  text: string,
-  ctx: BlockContext,
-  state: EmitState,
-  provenance: ItemProvenance,
-  parentCallId: string | undefined,
-): Promise<void> {
-  const open = await openHarnessTextItem(ctx, provenance, "reasoning", resolveOwnedBy(ctx, state, parentCallId));
-  await closeHarnessTextItem(ctx, { ...open, text });
 }
 
 /** Open a `tool_output` item (in_progress) on a tool call, under the sub-agent it came from. */

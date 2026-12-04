@@ -1487,7 +1487,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               // boundary. translate skips its text/thinking (already streamed), so
               // close the open streaming items here before the next turn's deltas.
               if (includePartialMessages && message.type === "assistant") {
-                inFlightRef.current = closeStreamingItems(ctx, emitState, name);
+                inFlightRef.current = closeStreamingItems(ctx, emitState);
                 try {
                   await inFlightRef.current;
                 } finally {
