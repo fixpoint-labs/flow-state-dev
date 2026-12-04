@@ -22,13 +22,12 @@ import {
   createInMemoryStores
 } from "../src/host";
 import { createResponseEmitter } from "../src/host";
-import { mergeRetryPolicy, retryWithPolicy } from "../src/execution/retry";
+import { retryWithPolicy } from "../src/execution/retry";
 import { normalizeError } from "../src/errors/normalize-error";
-import { isRetryableError } from "../src/execution/retry";
 import {
   NOOP_INTERNAL_EXECUTION_SEAMS
 } from "../src/execution/internal/seams";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { isRetryableUnderPolicy, mergeRetryPolicy, oneOffSessionId } from "@flow-state-dev/core/helpers";
 
 /** A bare model function as a `ModelResolver`; these tests never resolve an id. */
 function stubResolver(resolve: (modelId: string) => GeneratorModel): ModelResolver {
@@ -248,7 +247,7 @@ describe("execution runtime", () => {
     expect(attempts).toBe(3);
 
     expect(
-      isRetryableError(new ValidationError("bad"), retryPolicy)
+      isRetryableUnderPolicy(new ValidationError("bad"), retryPolicy)
     ).toBe(false);
 
     let plainRuns = 0;
@@ -302,7 +301,7 @@ describe("execution runtime", () => {
       maxDelayMs: 0,
       retryableErrors: undefined
     });
-    expect(isRetryableError(new Error("x"), undefined)).toBe(false);
+    expect(isRetryableUnderPolicy(new Error("x"), undefined)).toBe(false);
 
     const onRetryAttempts: number[] = [];
     let attempts = 0;
