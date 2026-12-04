@@ -92,6 +92,8 @@ await goal("attachments › a session keeps a list of its files", { model: "n/a"
         port: PORT,
         ready: "/healthz",
         timeoutMs: 30_000,
+        // Live on stderr, so a failing leg shows what the host said.
+        onOutput: (chunk) => process.stderr.write(chunk),
       });
 
     // Server A: two turns of files into each flow. Then the crash, and Server B on the same store.
