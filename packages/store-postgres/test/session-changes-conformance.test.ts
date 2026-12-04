@@ -1,11 +1,11 @@
 /**
- * The session stream's conformance suite on Postgres, over PGlite. The suite is
+ * The session changes read's conformance suite on Postgres, over PGlite. The suite is
  * the engine's; this file supplies the backends. The shared pair is two
  * registries over one database: two servers on one database, which is the
- * arrangement the stream exists to serve.
+ * arrangement the read exists to serve.
  */
 import type { PGlite } from "@electric-sql/pglite";
-import { createSessionStreamConformanceTests } from "@flow-state-dev/engine/testing";
+import { createSessionChangesConformanceTests } from "@flow-state-dev/engine/testing";
 import { createPostgresStores, type QueryExecutor } from "../src/host";
 import { freshPglite } from "./shared-pglite";
 
@@ -21,7 +21,7 @@ function pgliteExecutor(pglite: PGlite): QueryExecutor {
   };
 }
 
-createSessionStreamConformanceTests({
+createSessionChangesConformanceTests({
   name: "Postgres",
   createStores: async () =>
     createPostgresStores({ executor: pgliteExecutor(await freshPglite()) }),

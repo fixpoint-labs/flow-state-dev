@@ -1,5 +1,5 @@
 /**
- * The two ordered reads the session stream repeats about once a second, and
+ * The two ordered reads the session changes read makes on each notice, and
  * the index each needs.
  *
  * Each read takes a page of one session's requests, or one parent's runs,
@@ -18,13 +18,13 @@
  * search covers every column the read names and leaves only the order to the
  * index. The cost property is measured on Postgres.
  *
- * Planned on the SQL the store itself emits for the options the stream sends
- * (`sessionStreamReads`).
+ * Planned on the SQL the store itself emits for the options the read sends
+ * (`sessionChangesReads`).
  */
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import type { SessionRecord } from "@flow-state-dev/engine/host";
-import { sessionStreamReads } from "@flow-state-dev/engine/testing";
+import { sessionChangesReads } from "@flow-state-dev/engine/testing";
 import { initializeSchema } from "../src/schema";
 import { createSQLiteRequestStore, createSQLiteSessionStore } from "../src/host";
 
@@ -85,7 +85,7 @@ function recorded(handle: Database.Database) {
   };
 }
 
-/** A session the stream follows, as the route read it: alice's, in org `org_a`. */
+/** A session the changes read reads, as the route read it: alice's, in org `org_a`. */
 function followed(id: string, tenantId: string | undefined): SessionRecord {
   return {
     id: tenantId === undefined ? id : `${tenantId}:${id}`,
@@ -114,13 +114,13 @@ async function planOf(read: (stores: ReturnType<typeof recorded>) => Promise<unk
     .join(" | ");
 }
 
-describe("SQLite index selection for the session stream's reads", () => {
+describe("SQLite index selection for the session changes read's reads", () => {
   it.each([
     ["no tenant", "s_3", undefined],
     ["a tenant", "s_3", "acme"]
   ] as const)("the recent-requests read of a caller bound to %s walks the session's own requests in update order", async (_bound, id, tenant) => {
     const detail = await planOf((stores) =>
-      stores.request.list(sessionStreamReads.recentRequests(id, followed(id, tenant), tenant, 20))
+      stores.request.list(sessionChangesReads.recentRequests(id, followed(id, tenant), tenant, 20))
     );
     expect(detail).not.toContain("USE TEMP B-TREE FOR ORDER BY");
     expect(detail).toContain(
@@ -133,7 +133,7 @@ describe("SQLite index selection for the session stream's reads", () => {
     ["a tenant", "s_3", "acme"]
   ] as const)("the recent-runs read of a caller bound to %s walks the parent's own children in update order", async (_bound, id, tenant) => {
     const detail = await planOf((stores) =>
-      stores.session.list(sessionStreamReads.recentRuns(id, followed(id, tenant), tenant, 20))
+      stores.session.list(sessionChangesReads.recentRuns(id, followed(id, tenant), tenant, 20))
     );
     expect(detail).not.toContain("USE TEMP B-TREE FOR ORDER BY");
     expect(detail).toContain(

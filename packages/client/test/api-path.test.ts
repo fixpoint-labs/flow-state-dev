@@ -41,9 +41,8 @@ async function requestedUrls(transport: { baseUrl?: string; apiPath?: string }):
   await client.transcribe({ audio: new Uint8Array([1]) });
 
   client.flow("chat").request("r1").stream({}).close();
-  const session = client.sessions.stream("s1");
-  await vi.waitFor(() => expect(urls.filter((url) => url.includes("/stream"))).toHaveLength(2));
-  session.close();
+  await vi.waitFor(() => expect(urls.filter((url) => url.includes("/stream"))).toHaveLength(1));
+  await client.sessions.changes("s1");
 
   return urls;
 }
@@ -59,7 +58,7 @@ describe("apiPath", () => {
       `${ORIGIN}/api/flows/sessions/s1/manifest`,
       `${ORIGIN}/api/flows/transcribe?userId=u1`,
       `${ORIGIN}/api/flows/chat/requests/r1/stream`,
-      `${ORIGIN}/api/flows/sessions/s1/stream`
+      `${ORIGIN}/api/flows/sessions/s1/changes`
     ]);
   });
 
@@ -73,7 +72,7 @@ describe("apiPath", () => {
       `${ORIGIN}/flows/sessions/s1/manifest`,
       `${ORIGIN}/flows/transcribe?userId=u1`,
       `${ORIGIN}/flows/chat/requests/r1/stream`,
-      `${ORIGIN}/flows/sessions/s1/stream`
+      `${ORIGIN}/flows/sessions/s1/changes`
     ]);
   });
 

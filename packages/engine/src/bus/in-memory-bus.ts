@@ -4,8 +4,8 @@
  *
  * It is the bus for an app that runs as one process. Every change is made in
  * the process its subscribers are in, so it reaches them all and says it
- * crosses processes: the session stream drops its timed read, and a client
- * stops its fallback poll while its socket is open. An app that writes its
+ * crosses processes: a client stops its fallback poll while its socket is
+ * open. An app that writes its
  * stores from several processes (several servers, a worker, `fsdev run` or
  * `fsdev chat` on the same SQLite file) needs a bus that crosses, such as the
  * Postgres bus; on this one, the other processes' changes don't push.

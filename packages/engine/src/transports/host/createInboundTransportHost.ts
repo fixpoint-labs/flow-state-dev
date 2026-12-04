@@ -689,7 +689,7 @@ export function createInboundTransportHost(
     // where the request is first recorded as working, and not when its run
     // starts: the run can wait behind a concurrency key, or in an external
     // queue, for a long time before that. A live view of the parent finds runs
-    // by that time (`routes/session-stream-routes.ts`), and a child whose last
+    // by that time (`routes/session-changes-routes.ts`), and a child whose last
     // run finished long ago is found no other way. After the request record,
     // so a read that finds the moved child finds the request too. Before the
     // entry, so a failure here leaves no entry behind.

@@ -47,7 +47,8 @@ function host() {
   let holdRequests: Promise<void> | undefined;
   const sentIds: string[] = [];
   const aborted: string[] = [];
-  let streams = 0;
+  /** The session's history reads, and its follow's changes reads. */
+  const reads = { history: 0, changes: 0 };
   const fetcher = (async (url: string, init?: RequestInit) => {
     const parsed = new URL(url, "http://x");
     const path = parsed.pathname;
@@ -66,12 +67,12 @@ function host() {
       await holdRequests;
       return json({ requests: parsed.searchParams.get("status") === "in_progress" ? running : [] });
     }
-    if (path.endsWith("/stream")) {
-      streams += 1;
-      const body = new ReadableStream<Uint8Array>({ start: (controller) => init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError"))) });
-      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+    if (path.endsWith("/changes")) {
+      reads.changes += 1;
+      return json({ at: 1, sessionCreatedAt: 1, items: [], runs: [] });
     }
     if (path.endsWith("/state")) {
+      if (parsed.searchParams.get("include_items") !== "false") reads.history += 1;
       const offset = Number(parsed.searchParams.get("offset") ?? 0);
       const limit = Number(parsed.searchParams.get("limit") ?? 500);
       const page = items.slice(offset, offset + limit);
@@ -93,7 +94,7 @@ function host() {
     summary: (next: unknown) => void (summary = next),
     sentIds,
     aborted,
-    streams: () => streams,
+    reads,
     holdRequestReads: () => {
       let release!: () => void;
       holdRequests = new Promise((resolve) => (release = resolve));
@@ -264,6 +265,9 @@ describe("a conversation on several screens", () => {
     const h = host();
     const seen = follow(h, 3);
     await waitFor(() => expect(seen.current?.view.lines).toHaveLength(1));
-    expect(h.streams()).toBe(1);
+    // One history read and one follow: its first read, at once here (no push), then only on its 3 s timer.
+    await waitFor(() => expect(h.reads.changes).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(h.reads).toEqual({ history: 1, changes: 1 });
   });
 });

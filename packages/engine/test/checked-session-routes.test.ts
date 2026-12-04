@@ -213,7 +213,7 @@ const ROUTES: RouteCase[] = [
     okStatus: 200
   },
   { name: "get_session_state", method: "GET", path: ["sessions", SESSION, "state"], okStatus: 200 },
-  { name: "session_stream", method: "GET", path: ["sessions", SESSION, "stream"], okStatus: 200 },
+  { name: "session_changes", method: "GET", path: ["sessions", SESSION, "changes"], okStatus: 200 },
   {
     name: "list_collection_state",
     method: "GET",

@@ -6,7 +6,7 @@
  * opens it, and another worker's message lands there. A session at any other
  * id is not this view's. A project's conversation (`project`) is the one
  * `ensureWorkerSession({ worker, projectId })` opens, on its first line. Items are read when the view opens and then
- * followed on the session stream, through the page's one feed for the session (`useSharedSessionFeed`): a line sent here,
+ * followed live, through the session's feed (`useLabSessionFeed`, one follow for every pane on the session): a line sent here,
  * a reply, another worker's message, each shows as it is stored, from any
  * process, and nothing is read on a clock.
  * Nothing is sent until the first read has landed, and a session
@@ -21,7 +21,7 @@ import { useLab } from "./lab-data";
 import { useReportFeedState } from "./feed-health";
 import { describeFailure, type Failure } from "./failure";
 import { workerOf, type Worker } from "./workers";
-import { useRetrySessionFeed, useSharedSessionFeed } from "./session-feeds";
+import { useLabSessionFeed } from "./session-feed";
 import { useWorkforce } from "./workforce";
 
 /** The flow a coordinator worker runs on, whose conversations carry its delegates' answers. */
@@ -153,8 +153,8 @@ export function useWorkerConversation(
   const [opened, setOpened] = useState<string | null>(null);
   const sessionId = pinned ?? conversationAt(sessions, derived ?? null, opened);
   const resolving = pinned === undefined && opened === null && derived === undefined;
-  // The page's one feed for the session: it reconnects on its own, and a lapse keeps what it read.
-  const feed = useSharedSessionFeed(sessionId);
+  // The session's feed, shared with every pane on it: it reconnects on its own, and a lapse keeps what it read.
+  const feed = useLabSessionFeed(sessionId);
   useReportFeedState(sessionId === null ? undefined : feed?.state);
   const items = feed?.items;
   const hasEarlier = feed?.hasEarlier ?? false;
@@ -165,10 +165,10 @@ export function useWorkerConversation(
   );
   // Only a first read that failed shows: once items landed, a lapse keeps them.
   const failure = read === undefined && feed?.error != null ? describeFailure(feed.error) : undefined;
-  const retry = useRetrySessionFeed(sessionId);
-  // Only a feed with nothing read is opened again: a live one already brings every change.
+  const retry = feed?.retry;
+  // Only a feed with nothing read starts over: a live one already brings every change.
   const reread = useCallback(() => {
-    if (failure !== undefined) retry();
+    if (failure !== undefined) retry?.();
   }, [failure, retry]);
   const ensure = useCallback(async () => {
     if (sessionId !== null) return sessionId;

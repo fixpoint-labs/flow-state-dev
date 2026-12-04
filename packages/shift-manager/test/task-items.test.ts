@@ -11,10 +11,9 @@ import { readTaskClaims, taskItems } from "../src/lib/task-items";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const message = (id: string, text: string, ts: number) => ({ id, type: "message", status: "completed", requestId: `req_${id}`, itemIndex: 0, ts, role: "assistant", content: [{ type: "output_text", text }] });
 
-function host(history: unknown[], options: { failState?: boolean; failStream?: boolean } = {}) {
-  const counts = { state: 0, stream: 0 };
-  let send!: (frame: string) => void;
-  const fetcher = (async (url: string, init?: RequestInit) => {
+function host(history: unknown[], options: { failState?: boolean } = {}) {
+  const counts = { state: 0 };
+  const fetcher = (async (url: string) => {
     if (url.includes("/state")) {
       counts.state += 1;
       if (options.failState === true) return json({ error: "the store is down" }, 503);
@@ -26,24 +25,11 @@ function host(history: unknown[], options: { failState?: boolean; failStream?: b
       const page = kept.slice(offset, offset + limit);
       return json({ sessionId: "s1", flowKind: "f", at: 100, sessionCreatedAt: 1, clientData: {}, items: page, pagination: { offset, limit, total: kept.length, hasMore: offset + page.length < kept.length, nextOffset: offset + page.length } });
     }
-    if (url.includes("/stream")) {
-      counts.stream += 1;
-      if (options.failStream === true) return json({ error: "the stream is down" }, 503);
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          send = (frame) => controller.enqueue(new TextEncoder().encode(frame));
-          init?.signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
-        },
-      });
-      return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
-    }
     return json({});
   }) as ClientFetch;
   return {
     client: createClient({ userId: "u", baseUrl: "", fetcher }),
     counts,
-    push: (at: number, item: { requestId: string }) =>
-      send(`event: session.item\ndata: ${JSON.stringify({ stream: "session", sessionId: "s1", at, type: "session.item", requestId: item.requestId, item })}\n\n`),
   };
 }
 

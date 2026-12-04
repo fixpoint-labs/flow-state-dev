@@ -1,5 +1,5 @@
-// A stand-in for the page's shared session feed (`useSharedSessionFeed`), for a component test:
-// `vi.mock("../src/lib/session-feeds", async () => (await import("./helpers/fake-feed")).fakeFeeds(...))`.
+// A stand-in for react's `useSessionFeed`, for a component test:
+// `vi.mock("@flow-state-dev/react", async (original) => ({ ...(await original<object>()), ...(await import("./helpers/fake-feed")).fakeFeeds(...) }))`.
 import { useEffect, useState } from "react";
 
 /** Where a fake feed reports: what its first read answered, what a case pushes, and a failure. */
@@ -11,19 +11,19 @@ export type FakeFeed = {
 };
 
 /**
- * The session-feeds module with a hook whose first answer is `read(sessionId)`'s (when given), and
- * each feed it opens pushed to `opened`. A failure after items landed keeps them, as the feed does.
+ * A `useSessionFeed` whose first answer is `read(sessionId)`'s (when given), and each feed it
+ * opens pushed to `opened`. A failure after items landed keeps them, as the feed does. Its
+ * `retry` opens every feed on that session anew, as the shared feed starts over for every pane.
  */
 export function fakeFeeds(opened: FakeFeed[], read?: (sessionId: string) => unknown, retried: string[] = []) {
   // Each mounted feed's restart, by session: Retry opens that session's feeds anew.
   const restarts = new Map<string, Set<() => void>>();
+  const retry = (sessionId: string) => () => {
+    retried.push(sessionId);
+    for (const restart of [...(restarts.get(sessionId) ?? [])]) restart();
+  };
   return {
-    useRetrySessionFeed: (sessionId: string | null | undefined) => () => {
-      if (sessionId == null) return;
-      retried.push(sessionId);
-      for (const restart of [...(restarts.get(sessionId) ?? [])]) restart();
-    },
-    useSharedSessionFeed: (sessionId: string | null | undefined) => {
+    useSessionFeed: (sessionId: string | null | undefined) => {
       const [generation, setGeneration] = useState(0);
       useEffect(() => {
         if (sessionId == null) return;
@@ -56,7 +56,7 @@ export function fakeFeeds(opened: FakeFeed[], read?: (sessionId: string) => unkn
         }
         return () => void (entry.closed = true);
       }, [sessionId, generation]);
-      return held === undefined || held.sessionId !== sessionId ? undefined : { ...held, state: "live", runs: null, followResponse: () => {} };
+      return held === undefined || held.sessionId !== sessionId ? undefined : { ...held, state: "live", runs: null, followResponse: () => {}, retry: retry(sessionId!) };
     },
   };
 }

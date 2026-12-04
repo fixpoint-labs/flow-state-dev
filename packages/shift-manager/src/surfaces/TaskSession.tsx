@@ -3,8 +3,8 @@
  * A task's Session tab: the items of the run the task's
  * row names, in stored order, live while the tab is open.
  *
- * The run session's feed, the page's one feed for the session
- * (`useSharedSessionFeed`): its newest items, then each item its stream brings,
+ * The run session's feed (`useLabSessionFeed`, one live follow for every pane on
+ * the session): its newest items, then each item the follow reads,
  * with *Load earlier* while it holds older ones. The run's status is the task's
  * (`TaskProvider`, from the run's own stream). A session shared with
  * other tasks shows only the items stamped with this task's id (a line its
@@ -24,6 +24,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { conversationLines, FlowProvider, ItemsRenderer, useFlowContext, useJumpToLatest } from "@flow-state-dev/react";
+import { useLabSessionFeed } from "../lib/session-feed";
 import { AskCard } from "../components/AskCard";
 import { shiftManagerRenderers } from "../components/lines";
 import { ToolGroup } from "@flow-state-dev/ui/components/tool.tsx";
@@ -40,7 +41,6 @@ import { workerLabel } from "../lib/shift";
 import { useReportFeedState } from "../lib/feed-health";
 import { collectionOfBoard } from "../lib/boards";
 import { describeFailure, type Failure } from "../lib/failure";
-import { useRetrySessionFeed, useSharedSessionFeed } from "../lib/session-feeds";
 import { readTaskClaims, taskItems } from "../lib/task-items";
 import { RouteLink } from "../components/RouteLink";
 import { useTask, type OpenRun } from "../lib/task";
@@ -113,9 +113,9 @@ function RunItems({ run }: { run: OpenRun }) {
   const asks = taskAsks(inbox?.ok === true ? inbox.value.items : [], task.row);
   const feed = useJumpToLatest();
   const [attempt, setAttempt] = useState(0);
-  // The page's one feed for the run session; its connection goes to the page's bar.
-  const session = useSharedSessionFeed(run.sessionId);
-  const retryFeed = useRetrySessionFeed(run.sessionId);
+  // The run session's feed, shared with every pane on the session; its connection goes to the page's bar.
+  const session = useLabSessionFeed(run.sessionId);
+  const retryFeed = session?.retry;
   useReportFeedState(session?.state);
   const sessionItems = session?.items;
   const stored = useMemo(
@@ -192,7 +192,7 @@ function RunItems({ run }: { run: OpenRun }) {
       <div className="p-4">
         <SectionFailure what="This run's session" failure={shownFailure} onRetry={() => {
             // The feed, if its first read gave up, and the claims, if their read failed.
-            if (failure !== undefined) retryFeed();
+            if (failure !== undefined) retryFeed?.();
             setAttempt((n) => n + 1);
           }}
           testId="session-failure" />

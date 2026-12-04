@@ -90,9 +90,9 @@ const ROUTES_BY_KIND: { [K in CoveredKind]: RouteEntry<K>[] } = {
       sessionId: p.sessionId
     }))
   ],
-  session_stream: [
-    entry("GET", "/sessions/:sessionId/stream", (p) => ({
-      kind: "session_stream",
+  session_changes: [
+    entry("GET", "/sessions/:sessionId/changes", (p) => ({
+      kind: "session_changes",
       sessionId: p.sessionId
     }))
   ],

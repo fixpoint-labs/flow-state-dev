@@ -1,14 +1,14 @@
 /**
- * The session stream's conformance suite on SQLite. The suite is the engine's;
+ * The session changes read's conformance suite on SQLite. The suite is the engine's;
  * this file supplies the backends. The shared pair is two registries over one
  * database file: two servers on one database, which is the arrangement the
- * stream exists to serve.
+ * read exists to serve.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll } from "vitest";
-import { createSessionStreamConformanceTests } from "@flow-state-dev/engine/testing";
+import { createSessionChangesConformanceTests } from "@flow-state-dev/engine/testing";
 import { createSQLiteStores, type SQLiteStoreRegistry } from "../src/host";
 
 const open: SQLiteStoreRegistry[] = [];
@@ -19,11 +19,11 @@ function track(registry: SQLiteStoreRegistry): SQLiteStoreRegistry {
   return registry;
 }
 
-createSessionStreamConformanceTests({
+createSessionChangesConformanceTests({
   name: "SQLite",
   createStores: () => track(createSQLiteStores({ filename: ":memory:" })),
   createSharedPair: async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fsd-sqlite-session-stream-"));
+    const dir = mkdtempSync(join(tmpdir(), "fsd-sqlite-session-changes-"));
     dirs.push(dir);
     const filename = join(dir, "test.db");
     return {

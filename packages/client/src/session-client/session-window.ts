@@ -45,11 +45,11 @@ export type SessionItemsWindow = {
   readonly hasEarlier: boolean;
   /**
    * The server time the last read began, to follow the session from with
-   * the session stream's `since`. An older server omits it.
+   * the changes read's `since`. An older server omits it.
    */
   readonly at?: number;
   /**
-   * When the session read was created, for the session stream's
+   * When the session read was created, for the changes read's
    * `sessionCreatedAt`. A later read that finds another session under the id
    * starts the window over. An older server omits it.
    */

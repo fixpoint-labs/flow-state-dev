@@ -1,16 +1,14 @@
 /**
- * `GET /sessions/:sessionId/stream` as a route: where it sits in the table, and
- * that it shows exactly what the session snapshot shows. The store-dependent
- * behaviour (what is read, when, and when it stops) is the conformance suite's,
- * run per adapter.
+ * `GET /sessions/:sessionId/changes` as a route: where it sits in the table,
+ * and that it answers exactly what the session snapshot shows. The
+ * store-dependent behaviour (what is read, and how runs are paged) is the
+ * conformance suite's, run per adapter.
  */
-import v8 from "node:v8";
-import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { DEFAULT_ORG_ID, defineFlow, dispatcher, handler } from "@flow-state-dev/core";
 import { buildBlockInstanceId } from "@flow-state-dev/core/internal";
-import type { OutputItem, SessionStreamEvent } from "@flow-state-dev/core/items";
+import type { OutputItem, SessionChanges } from "@flow-state-dev/core/items";
 import {
   createFlowApiRouter,
   createFlowRegistry,
@@ -22,16 +20,20 @@ import {
 import { parseFlowRoute, withChangeBus } from "../src/host";
 import type { RequestRecord, SessionRecord } from "../src/host";
 import type { StoreRegistry } from "../src";
-import { SESSION_STREAM_TIMINGS } from "../src/routes/session-stream-routes";
+import { SESSION_CHANGES_LIMITS } from "../src/routes/session-changes-routes";
 
 type Router = ReturnType<typeof createFlowApiRouter>;
 
 describe("route registration", () => {
-  it("resolves GET /sessions/:sessionId/stream", () => {
-    expect(parseFlowRoute("GET", ["sessions", "sess_abc", "stream"])).toEqual({
-      kind: "session_stream",
+  it("resolves GET /sessions/:sessionId/changes", () => {
+    expect(parseFlowRoute("GET", ["sessions", "sess_abc", "changes"])).toEqual({
+      kind: "session_changes",
       sessionId: "sess_abc"
     });
+  });
+
+  it("serves no session stream any more", () => {
+    expect(parseFlowRoute("GET", ["sessions", "sess_abc", "stream"]).kind).not.toBe("session_changes");
   });
 
   it("does not shadow the sibling session reads", () => {
@@ -48,7 +50,7 @@ describe("route registration", () => {
 });
 
 // ---------------------------------------------------------------------------
-// V2: the stream and the snapshot show one set
+// V2: the changes read and the snapshot show one set
 // ---------------------------------------------------------------------------
 
 const REQ_A = "req_a";
@@ -164,7 +166,7 @@ function buildRouter(): { router: Router; stores: StoreRegistry } {
     })()
   );
   // Wrapped as the engine wraps them, so the cases' own writes publish the
-  // notices that wake the stream: the default bus keeps no timed read.
+  // notices a client hears.
   const stores = withChangeBus(createInMemoryStores());
   return { router: createFlowApiRouter({ registry, stores, staleSweepIntervalMs: 0 }), stores };
 }
@@ -180,53 +182,44 @@ async function snapshotPairs(router: Router, query = ""): Promise<string[]> {
   return items.map((i) => `${i.requestId}/${i.id}`).sort();
 }
 
-/** Every event the stream sends for `s1` over a few reads. */
-async function streamedEvents(router: Router, query = ""): Promise<SessionStreamEvent[]> {
-  const controller = new AbortController();
+/** One changes read of `s1` with `query` (`&`-prefixed, as the snapshot's). */
+async function readChanges(router: Router, query = ""): Promise<SessionChanges> {
   const res = await router.GET(
-    new Request(`http://localhost/api/flows/sessions/s1/stream${query === "" ? "" : `?${query.slice(1)}`}`, {
-      signal: controller.signal
-    }),
-    { params: { path: ["sessions", "s1", "stream"] } }
+    new Request(`http://localhost/api/flows/sessions/s1/changes${query === "" ? "" : `?${query.slice(1)}`}`),
+    { params: { path: ["sessions", "s1", "changes"] } }
   );
   expect(res.status).toBe(200);
-  setTimeout(() => controller.abort(), SESSION_STREAM_TIMINGS.intervalMs * 4);
-  const body = await res.text();
-  return body
-    .split("\n\n")
-    .map((frame) => frame.split("\n").find((line) => line.startsWith("data: ")))
-    .filter((line): line is string => line !== undefined)
-    .map((line) => JSON.parse(line.slice(6)) as SessionStreamEvent);
+  return (await res.json()) as SessionChanges;
 }
 
-/** The (request, item) pair a `session.item` event names; `undefined` for any other event. */
-function pairOf(event: SessionStreamEvent): string | undefined {
-  return event.type === "session.item" ? `${event.requestId}/${event.item.id}` : undefined;
+/** Every unfinished run under `s1`, following the cursor from `first` as a client does. */
+async function everyRun(router: Router, first: SessionChanges): Promise<string[]> {
+  let answer = first;
+  let ids = answer.runs.map((run) => run.id);
+  while (answer.cursor !== undefined) {
+    answer = await readChanges(router, `&cursor=${encodeURIComponent(answer.cursor)}`);
+    if (answer.restarted === true) ids = [];
+    ids.push(...answer.runs.map((run) => run.id));
+  }
+  return ids;
 }
 
-/** The (request, item) pairs the stream sends for `s1` over a few reads. */
-async function streamedPairs(router: Router, query = ""): Promise<string[]> {
-  return (await streamedEvents(router, query))
-    .map(pairOf)
-    .filter((pair): pair is string => pair !== undefined)
-    .sort();
+/** The (request, item) pairs one changes read of `s1` answers. */
+async function answeredPairs(router: Router, query = ""): Promise<string[]> {
+  return (await readChanges(router, query)).items.map((i) => `${i.requestId}/${i.id}`).sort();
 }
 
-describe("the stream shows what the snapshot shows (V2)", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
+describe("the changes read answers what the snapshot shows (V2)", () => {
+  const shipped = { ...SESSION_CHANGES_LIMITS };
   let router: Router | undefined;
 
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
-
   afterEach(async () => {
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
+    Object.assign(SESSION_CHANGES_LIMITS, shipped);
     if (router !== undefined) await disposeFlowApiRouter(router);
     router = undefined;
   });
 
-  it("streams the same items as a reload, across every item kind", async () => {
+  it("answers the same items as a reload, across every item kind", async () => {
     const built = buildRouter();
     router = built.router;
     await seedSession(built.stores);
@@ -238,7 +231,7 @@ describe("the stream shows what the snapshot shows (V2)", () => {
     expect(snapshot).not.toContain(`${REQ_A}/t2`);
     expect(snapshot).toContain(`${REQ_A}/m_rerun`);
 
-    expect(await streamedPairs(router)).toEqual(snapshot);
+    expect(await answeredPairs(router)).toEqual(snapshot);
   });
 
   it("applies the snapshot's own type filter", async () => {
@@ -253,7 +246,7 @@ describe("the stream shows what the snapshot shows (V2)", () => {
     expect(snapshot).toEqual(
       [`${REQ_A}/m_hidden`, `${REQ_A}/m_rerun`, `${REQ_A}/status`, `${REQ_B}/m_b`].sort()
     );
-    expect(await streamedPairs(router, "&item_types=message,status")).toEqual(snapshot);
+    expect(await answeredPairs(router, "&item_types=message,status")).toEqual(snapshot);
   });
 
   // `item_types` is the caller's to write, so naming a type must not open what
@@ -281,7 +274,7 @@ describe("the stream shows what the snapshot shows (V2)", () => {
 
       const snapshot = await snapshotPairs(router, query);
       expect(snapshot).toEqual([`${REQ_A}/m_rerun`, `${REQ_A}/status`, `${REQ_B}/m_b`].sort());
-      expect(await streamedPairs(router, query)).toEqual(snapshot);
+      expect(await answeredPairs(router, query)).toEqual(snapshot);
     });
 
     it("with observability on, a named type is shown whatever its visibility, as before", async () => {
@@ -301,7 +294,7 @@ describe("the stream shows what the snapshot shows (V2)", () => {
           `${REQ_B}/t_b`
         ].sort()
       );
-      expect(await streamedPairs(router, query)).toEqual(snapshot);
+      expect(await answeredPairs(router, query)).toEqual(snapshot);
     });
   });
 });
@@ -351,16 +344,12 @@ async function snapshotOf(router: Router): Promise<{ at: unknown; pairs: string[
   return { at: body.at, pairs: body.items.map((i) => `${i.requestId}/${i.id}`) };
 }
 
-describe("the snapshot hands over to the stream", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
+describe("the snapshot hands over to the changes read", () => {
+  const shipped = { ...SESSION_CHANGES_LIMITS };
   let router: Router | undefined;
 
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
-
   afterEach(async () => {
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
+    Object.assign(SESSION_CHANGES_LIMITS, shipped);
     if (router !== undefined) await disposeFlowApiRouter(router);
     router = undefined;
   });
@@ -390,11 +379,11 @@ describe("the snapshot hands over to the stream", () => {
   // Without `since` the first read reaches back a fixed window (a minute in
   // production). A snapshot that takes longer than that to reach the client
   // would leave an item kept just after it in neither.
-  it("sends an item kept just after the snapshot, however long the snapshot took, from the snapshot's `at`", async () => {
+  it("answers an item kept just after the snapshot, however long the snapshot took, from the snapshot's `at`", async () => {
     // Both windows shortened, so a 150 ms wait stands in for a snapshot slower
     // than the first read's minute (and than every later read's margin).
-    SESSION_STREAM_TIMINGS.firstReadWindowMs = 50;
-    SESSION_STREAM_TIMINGS.marginMs = 20;
+    SESSION_CHANGES_LIMITS.firstReadWindowMs = 50;
+    SESSION_CHANGES_LIMITS.marginMs = 20;
     const built = buildRouter();
     router = built.router;
     await seedSession(built.stores, Date.now() - 60_000);
@@ -406,22 +395,18 @@ describe("the snapshot hands over to the stream", () => {
     // The snapshot took longer to arrive than the first read's window.
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    expect(await streamedPairs(router)).not.toContain("req_after/m_after");
-    expect(await streamedPairs(router, `&since=${String(at)}`)).toContain("req_after/m_after");
+    expect(await answeredPairs(router)).not.toContain("req_after/m_after");
+    expect(await answeredPairs(router, `&since=${String(at)}`)).toContain("req_after/m_after");
   });
 });
 
 describe("a scan that rows move during", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
+  const shipped = { ...SESSION_CHANGES_LIMITS };
   let router: Router | undefined;
-
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
+    Object.assign(SESSION_CHANGES_LIMITS, shipped);
     if (router !== undefined) await disposeFlowApiRouter(router);
     router = undefined;
   });
@@ -431,8 +416,8 @@ describe("a scan that rows move during", () => {
   // few milliseconds behind rewrites the newest request, which moves it down
   // the order. A second page at an offset would then start one row late, and
   // the request it skips is older than every later read's floor, so its line
-  // would never be sent.
-  it("sends every line when a write moves a row between two reads of one scan", async () => {
+  // would never be answered.
+  it("answers every line when a write moves a row between two reads of one scan", async () => {
     const built = buildRouter();
     router = built.router;
     await seedSession(built.stores, Date.now() - 600_000);
@@ -453,17 +438,17 @@ describe("a scan that rows move during", () => {
       return list(options);
     });
 
-    const pairs = await streamedPairs(router);
+    const pairs = await answeredPairs(router);
     expect(ordered).toBeGreaterThanOrEqual(2);
     expect(ids.filter((id) => !pairs.includes(`${id}/${id}_m`))).toEqual([]);
   });
 
-  // Every run under the session is read once, when the stream opens, to find
-  // the unfinished ones. An old run still working has an old update time, so
-  // no later read finds it. A run deleted while that read goes on shifts the
-  // runs after it, and one read at an offset would then skip the run that
-  // moved onto a page already read.
-  it("names an older unfinished run when another run is deleted during the first read of runs", async () => {
+  // A caller with no runs in hand walks every run under the session, a page
+  // at a time, to find the unfinished ones. An old run still working has an
+  // old update time, so no later read finds it. A run deleted between two
+  // pages shifts the runs after it, and a page at an offset would then skip
+  // the run that moved onto a page already read: the walk starts again.
+  it("names an older unfinished run when another run is deleted between two pages of the walk", async () => {
     const built = buildRouter();
     router = built.router;
     const { stores } = built;
@@ -480,15 +465,15 @@ describe("a scan that rows move during", () => {
     vi.spyOn(stores.session, "list").mockImplementation(async (options) => {
       const rows = await list(options);
       if (options?.orderBy === "createdAt" && ++opening === 1) {
-        // Deleted once the first rows of the read are back.
+        // Deleted once the first page is back.
         await stores.session.delete("run_050");
       }
       return rows;
     });
 
-    const notices = (await streamedEvents(router)).filter((event) => event.type === "session.runs");
-    expect(opening).toBeGreaterThanOrEqual(1);
-    expect(notices[0]?.type === "session.runs" && notices[0].runs.map((run) => run.id)).toEqual(["run_old"]);
+    const runs = await everyRun(router, await readChanges(router));
+    expect(opening).toBeGreaterThanOrEqual(2);
+    expect(runs).toEqual(["run_old"]);
   });
 });
 
@@ -536,129 +521,10 @@ async function keepRun(
   );
 }
 
-describe("a connection that ends", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
-  let router: Router | undefined;
-
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
-
-  afterEach(async () => {
-    vi.restoreAllMocks();
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
-    if (router !== undefined) await disposeFlowApiRouter(router);
-    router = undefined;
-  });
-
-  // A client hands back the last `at` it heard as `since`. Whatever event the
-  // connection dropped after (the opening notice, or an item midway through a
-  // read), the reconnect has to send every item the client had not heard yet.
-  it("sends every item not yet heard, whichever event it dropped after", async () => {
-    const built = buildRouter();
-    router = built.router;
-    // Kept half a minute before the view opens: inside the first read's
-    // window, and well before the time that read starts.
-    await seedSession(built.stores, Date.now() - 30_000);
-
-    const events = await streamedEvents(router);
-    const pairs = events.map(pairOf);
-    const all = pairs.filter((pair): pair is string => pair !== undefined);
-    // The opening notice comes first, then more than one item, so some drop
-    // points fall before the first read and some midway through it.
-    expect(events[0]?.type).toBe("session.runs");
-    expect(all.length).toBeGreaterThan(1);
-
-    for (const [index, event] of events.entries()) {
-      const heard = new Set(pairs.slice(0, index + 1));
-      const resumed = new Set(await streamedPairs(router, `&since=${event.at}`));
-      const missed = all.filter((pair) => !heard.has(pair) && !resumed.has(pair));
-      expect(missed, `dropped after event ${index} (${event.type})`).toEqual([]);
-    }
-  });
-
-  // A failed read ends the connection and the client reconnects, so a store
-  // outage fails every read of every open view. It is worth one line, not one
-  // per read.
-  it("ends the connection on a failed read, and logs each kind of failure once", async () => {
-    const built = buildRouter();
-    router = built.router;
-    await seedSession(built.stores);
-    class StoreDown extends Error {
-      override name = "StoreDownForTest";
-    }
-    vi.spyOn(built.stores.request, "list").mockRejectedValue(new StoreDown("down"));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const events = await streamedEvents(router);
-      // The opening notice, then the failed read ends the connection.
-      expect(events.map((event) => event.type)).toEqual(["session.runs"]);
-    }
-    const logged = warn.mock.calls.filter((call) => call[1] instanceof StoreDown);
-    expect(logged).toHaveLength(1);
-  });
-
-  // A host can say the caller left only by aborting the signal it built the
-  // request with. On Node, a request's own signal hears that abort only while
-  // the request itself is alive, so the route has to hold the request for as
-  // long as the stream is open, not just its signal.
-  it("stops reading when its caller aborts, though nothing else holds the request", async () => {
-    const built = buildRouter();
-    router = built.router;
-    await seedSession(built.stores);
-    const reads = vi.spyOn(built.stores.request, "list");
-    v8.setFlagsFromString("--expose-gc");
-    const gc = vm.runInNewContext("gc") as () => void;
-    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-    const controller = new AbortController();
-    // Built in a scope of its own, so once the route returns only it can hold the request.
-    const res = await (() =>
-      built.router.GET(new Request("http://localhost/api/flows/sessions/s1/stream", { signal: controller.signal }), {
-        params: { path: ["sessions", "s1", "stream"] }
-      }))();
-    expect(res.status).toBe(200);
-    const reader = res.body!.getReader();
-    let ended = false;
-    const drained = (async () => {
-      try {
-        while (!(await reader.read()).done);
-      } catch {
-        // Cancelled below.
-      }
-      ended = true;
-    })();
-
-    try {
-      await until(() => reads.mock.calls.length > 0, "the stream to read");
-      await pause(0);
-      gc();
-      await pause(0);
-      gc();
-
-      controller.abort();
-      await Promise.race([drained, pause(SESSION_STREAM_TIMINGS.intervalMs * 40)]);
-      expect(ended).toBe(true);
-      const readsAtEnd = reads.mock.calls.length;
-      await pause(SESSION_STREAM_TIMINGS.intervalMs * 6);
-      expect(reads.mock.calls.length).toBe(readsAtEnd);
-    } finally {
-      await reader.cancel().catch(() => {});
-    }
-  });
-});
-
 describe("a keyed item emitted again", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
   let router: Router | undefined;
 
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
-
   afterEach(async () => {
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
     if (router !== undefined) await disposeFlowApiRouter(router);
     router = undefined;
   });
@@ -666,7 +532,7 @@ describe("a keyed item emitted again", () => {
   // A keyed item keeps one id through every emission; each emission replaces
   // it, finished, with a later time and index. A view that heard the first
   // copy has to hear the later one too, or it shows the first until a reload.
-  it("sends the later copy of a keyed item already sent on this connection", async () => {
+  it("answers the later copy of a keyed item an earlier answer carried", async () => {
     const built = buildRouter();
     router = built.router;
     await seedSession(built.stores, Date.now() - 600_000);
@@ -678,44 +544,24 @@ describe("a keyed item emitted again", () => {
         value: { step },
         key: "plan"
       });
+    const steps = (answer: SessionChanges): number[] =>
+      answer.items.flatMap((i) => (i.id === "item_data_keyed:plan" ? [(i as unknown as { value: { step: number } }).value.step] : []));
     const first = Date.now();
     await keepRequest(built.stores, "req_k", [plan(1, first, 1)], first);
 
-    const controller = new AbortController();
-    const res = await router.GET(
-      new Request("http://localhost/api/flows/sessions/s1/stream", { signal: controller.signal }),
-      { params: { path: ["sessions", "s1", "stream"] } }
-    );
-    const events = collectEvents(res);
-    const steps = (): number[] =>
-      events.flatMap((event) =>
-        event.type === "session.item" && event.item.id === "item_data_keyed:plan"
-          ? [(event.item as unknown as { value: { step: number } }).value.step]
-          : []
-      );
-    try {
-      await until(() => steps().length > 0, "the first copy");
-      await keepRequest(built.stores, "req_k", [plan(2, first + 1, 3)], Date.now());
-      // Well past the few reads it takes to see a request that moved, and
-      // enough more that a copy sent twice would show.
-      await new Promise((resolve) => setTimeout(resolve, SESSION_STREAM_TIMINGS.intervalMs * 8));
-      expect(steps()).toEqual([1, 2]);
-    } finally {
-      controller.abort();
-    }
+    const opening = await readChanges(router);
+    expect(steps(opening)).toEqual([1]);
+    await keepRequest(built.stores, "req_k", [plan(2, first + 1, 3)], Date.now());
+    expect(steps(await readChanges(router, `&since=${opening.at}`))).toEqual([2]);
   });
 });
 
 describe("a run waiting to start", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
+  const shipped = { ...SESSION_CHANGES_LIMITS };
   let router: Router | undefined;
 
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
-
   afterEach(async () => {
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
+    Object.assign(SESSION_CHANGES_LIMITS, shipped);
     if (router !== undefined) await disposeFlowApiRouter(router);
     router = undefined;
   });
@@ -794,19 +640,10 @@ describe("a run waiting to start", () => {
       await stores.session.set(child, { ...derived!, updatedAt: anHourAgo }, "any");
     }
 
-    const controller = new AbortController();
-    const res = await router.GET(
-      new Request("http://localhost/api/flows/sessions/s1/stream", { signal: controller.signal }),
-      { params: { path: ["sessions", "s1", "stream"] } }
-    );
-    expect(res.status).toBe(200);
-    const events = collectEvents(res);
-    const runNotices = (): string[][] =>
-      events.flatMap((event) => (event.type === "session.runs" ? [event.runs.map((run) => run.id)] : []));
+    const opening = await readChanges(router);
+    expect(opening.runs).toEqual([]);
+    expect(opening.cursor).toBeUndefined();
     try {
-      await until(() => runNotices().length > 0, "the opening notice");
-      expect(runNotices()[0]).toEqual([]);
-
       // Another request of the same user holds the key the delivered run waits on.
       expect((await post(router, "hold", {})).status).toBe(202);
       await until(() => holding, "the other request holds the key");
@@ -816,16 +653,14 @@ describe("a run waiting to start", () => {
         "the run was accepted"
       );
 
-      // Well past the few reads it takes to see a child that moved.
-      await new Promise((resolve) => setTimeout(resolve, SESSION_STREAM_TIMINGS.intervalMs * 8));
-      expect(runNotices().at(-1)).toEqual([child]);
+      const next = await readChanges(router, `&since=${opening.at}&open_runs=${encodeURIComponent("[]")}`);
+      expect(next.runs.map((run) => run.id)).toEqual([child]);
     } finally {
       release();
       await until(
         async () => (await stores.request.list({})).every((r) => r.status !== "in_progress"),
         "every request finished"
       );
-      controller.abort();
     }
   });
 
@@ -1008,7 +843,7 @@ describe("a run waiting to start", () => {
   });
 });
 
-describe("the session a stream or a snapshot opens on", () => {
+describe("the session a changes read or a snapshot reads", () => {
   let router: Router | undefined;
 
   afterEach(async () => {
@@ -1038,12 +873,12 @@ describe("the session a stream or a snapshot opens on", () => {
   }
 
   /**
-   * Open `s1`'s stream or snapshot as `caller`, in an app that authenticates,
+   * Read `s1`'s changes or snapshot as `caller`, in an app that authenticates,
    * running `between` once the owner check has read the session and before
    * the route reads it. Returns the response status.
    */
   async function openAcrossTheCheck(
-    route: "stream" | "state",
+    route: "changes" | "state",
     caller: string,
     seeded: boolean,
     between: (stores: StoreRegistry, checked: SessionRecord | undefined) => Promise<void>
@@ -1095,11 +930,11 @@ describe("the session a stream or a snapshot opens on", () => {
     return { status: res.status, ran };
   }
 
-  // The owner check and the stream each read the session. If the id changes
-  // hands between the two reads, the stream would follow a session nobody
-  // checked, for as long as the connection lasts.
-  it.each(["stream", "state"] as const)(
-    "opens the %s only on the session its caller was checked against, though the id changes hands between the two reads",
+  // The owner check and the read each read the session. If the id changes
+  // hands between the two reads, the read would answer for a session nobody
+  // checked.
+  it.each(["changes", "state"] as const)(
+    "answers the %s only for the session its caller was checked against, though the id changes hands between the two reads",
     async (route) => {
       const opened = await openAcrossTheCheck(route, "alice", true, async (stores, checked) => {
         // Alice's session goes, and mallory's takes its id, with a request of her own.
@@ -1113,8 +948,8 @@ describe("the session a stream or a snapshot opens on", () => {
 
   // The same owner's session under another flow instance is another session
   // too, checked against that flow's rules, not the one the check applied.
-  it.each(["stream", "state"] as const)(
-    "opens the %s only on the session its caller was checked against, though its owner's session of another flow takes the id",
+  it.each(["changes", "state"] as const)(
+    "answers the %s only for the session its caller was checked against, though its owner's session of another flow takes the id",
     async (route) => {
       const opened = await openAcrossTheCheck(route, "alice", true, async (stores, checked) => {
         await stores.session.delete("s1");
@@ -1124,7 +959,7 @@ describe("the session a stream or a snapshot opens on", () => {
     }
   );
 
-  it.each(["stream", "state"] as const)("opens the %s on no session that arrived after the check found none", async (route) => {
+  it.each(["changes", "state"] as const)("answers the %s for no session that arrived after the check found none", async (route) => {
     // Mallory asks for an id nobody holds, and the check lets the route answer
     // its own 404. Before it does, someone else's session takes the id.
     const opened = await openAcrossTheCheck(route, "mallory", false, async (stores, checked) => {
@@ -1137,16 +972,12 @@ describe("the session a stream or a snapshot opens on", () => {
 });
 
 describe("a request the list found, read again by its id", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
+  const shipped = { ...SESSION_CHANGES_LIMITS };
   let router: Router | undefined;
-
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
+    Object.assign(SESSION_CHANGES_LIMITS, shipped);
     if (router !== undefined) await disposeFlowApiRouter(router);
     router = undefined;
   });
@@ -1155,17 +986,17 @@ describe("a request the list found, read again by its id", () => {
     item(requestId, `m_${value}`, "message", 0, buildBlockInstanceId(requestId, "root", 0), text(value));
 
   // Adapters that keep items apart from the record list requests without
-  // them, and the stream reads each one it found again by its id. A request
+  // them, and the read reads each one it found again by its id. A request
   // id is the caller's to choose: retention can delete the request between
   // the two reads, and another request can take its id. What that one holds
-  // is not this session's to send.
+  // is not this session's to answer.
   it.each([
     ["nothing: the request is still there", undefined, ["mine"]],
     ["another user's request", { userId: "mallory" }, []],
     ["a request under another organization", { orgId: "org_other" }, []],
     ["a request in another session", { sessionId: "s2" }, []],
     ["a request under another tenant", { tenantId: "t2" }, []]
-  ] as const)("sends a request's items only while its id still holds it; the id taken by %s", async (_by, replacement, expected) => {
+  ] as const)("answers a request's items only while its id still holds it; the id taken by %s", async (_by, replacement, expected) => {
     const built = buildRouter();
     router = built.router;
     const { stores } = built;
@@ -1193,32 +1024,25 @@ describe("a request the list found, read again by its id", () => {
       return get(id);
     });
 
-    const events = await streamedEvents(router);
+    const answer = await readChanges(router);
     expect(reads).toBeGreaterThan(0);
-    const texts = events.flatMap((event) =>
-      event.type === "session.item" ? [(event.item as unknown as { content: Array<{ text: string }> }).content[0]!.text] : []
-    );
+    const texts = answer.items.map((i) => (i as unknown as { content: Array<{ text: string }> }).content[0]!.text);
     expect(texts).toEqual(expected);
   });
 });
 
-describe("a run the stream already named", () => {
-  const shipped = { ...SESSION_STREAM_TIMINGS };
+describe("a run an earlier answer named", () => {
+  const shipped = { ...SESSION_CHANGES_LIMITS };
   let router: Router | undefined;
 
-  beforeEach(() => {
-    SESSION_STREAM_TIMINGS.intervalMs = 25;
-  });
-
   afterEach(async () => {
-    Object.assign(SESSION_STREAM_TIMINGS, shipped);
+    Object.assign(SESSION_CHANGES_LIMITS, shipped);
     if (router !== undefined) await disposeFlowApiRouter(router);
     router = undefined;
   });
 
-  // A run found once and not since is checked again each read, by its
-  // requests. Its requests can outlive its child: a crash leaves one reading
-  // as working, and the child goes, or another session takes its id. The run
+  // A run the caller hands back is checked again by key, by its requests.
+  // Its requests can outlive its child: a crash leaves one reading as working, and the child goes, or another session takes its id. The run
   // it named then is not under the session any more.
   it.each([
     ["deleted", undefined],
@@ -1228,37 +1052,26 @@ describe("a run the stream already named", () => {
     router = built.router;
     const { stores } = built;
     await seedSession(stores, Date.now() - 600_000);
-    // Found by the first read of runs only: nothing about it has moved in an hour.
     await keepRun(stores, "child1", Date.now() - 3_600_000, "in_progress");
 
-    const controller = new AbortController();
-    const res = await router.GET(
-      new Request("http://localhost/api/flows/sessions/s1/stream", { signal: controller.signal }),
-      { params: { path: ["sessions", "s1", "stream"] } }
-    );
-    const events = collectEvents(res);
-    const runNotices = (): string[][] =>
-      events.flatMap((event) => (event.type === "session.runs" ? [event.runs.map((run) => run.id)] : []));
-    try {
-      await until(() => runNotices().length > 0, "the opening notice");
-      expect(runNotices()[0]).toEqual(["child1"]);
+    // Found by the walk: nothing about it has moved in an hour.
+    const opening = await readChanges(router);
+    expect(opening.runs.map((run) => run.id)).toEqual(["child1"]);
 
-      const child = (await stores.session.get("child1"))!;
-      await stores.session.delete("child1");
-      if (recreatedBy !== undefined) {
-        const anHourAgo = Date.now() - 3_600_000;
-        await stores.session.set(
-          "child1",
-          { ...child, userId: recreatedBy, lineageId: "lin_again", createdAt: anHourAgo + 1, updatedAt: anHourAgo + 1 },
-          "any"
-        );
-      }
-
-      await until(() => runNotices().at(-1)?.length === 0, "the run to go");
-      expect((await stores.request.get("req_child1"))?.status).toBe("in_progress");
-    } finally {
-      controller.abort();
+    const child = (await stores.session.get("child1"))!;
+    await stores.session.delete("child1");
+    if (recreatedBy !== undefined) {
+      const anHourAgo = Date.now() - 3_600_000;
+      await stores.session.set(
+        "child1",
+        { ...child, userId: recreatedBy, lineageId: "lin_again", createdAt: anHourAgo + 1, updatedAt: anHourAgo + 1 },
+        "any"
+      );
     }
+
+    const next = await readChanges(router, `&since=${opening.at}&open_runs=${encodeURIComponent(JSON.stringify(["child1"]))}`);
+    expect(next.runs).toEqual([]);
+    expect((await stores.request.get("req_child1"))?.status).toBe("in_progress");
   });
 });
 
@@ -1270,22 +1083,19 @@ describe("the session a snapshot read", () => {
     router = undefined;
   });
 
-  /** Open `s1`'s stream with `query`; the response status. */
+  /** Read `s1`'s changes with `query`; the response status. */
   async function open(query: string): Promise<number> {
-    const controller = new AbortController();
-    const res = await router!.GET(
-      new Request(`http://localhost/api/flows/sessions/s1/stream${query}`, { signal: controller.signal }),
-      { params: { path: ["sessions", "s1", "stream"] } }
-    );
-    controller.abort();
+    const res = await router!.GET(new Request(`http://localhost/api/flows/sessions/s1/changes${query}`), {
+      params: { path: ["sessions", "s1", "changes"] }
+    });
     return res.status;
   }
 
-  // A view reads the snapshot, then follows the session from it, and
-  // reconnects whenever the connection drops. A session id can be deleted and
-  // used again, here by its own owner: the stream carries on from the
-  // snapshot, so it follows that session and no later one.
-  it("is the one the stream follows: once the id holds a session created later, it answers 404", async () => {
+  // A view reads the snapshot, then follows the session from it with changes
+  // reads. A session id can be deleted and used again, here by its own owner:
+  // the reads carry on from the snapshot, so they read that session and no
+  // later one.
+  it("is the one the changes read reads: once the id holds a session created later, it answers 404", async () => {
     const built = buildRouter();
     router = built.router;
     await seedSession(built.stores, Date.now() - 600_000);
@@ -1300,7 +1110,7 @@ describe("the session a snapshot read", () => {
     await built.stores.session.delete("s1");
     await seedSession(built.stores);
     expect(await open(`?session_created_at=${sessionCreatedAt}`)).toBe(404);
-    // Named by no snapshot, the stream opens on whichever session holds the id.
+    // Named by no snapshot, the read answers for whichever session holds the id.
     expect(await open("")).toBe(200);
   });
 });
@@ -1315,34 +1125,6 @@ function post(router: Router, action: string, input: unknown): Promise<Response>
     }),
     { params: { path: ["chat", "s1", "actions", action] } }
   );
-}
-
-/** Every event the stream sends, as it arrives, until the stream ends or is aborted. */
-function collectEvents(res: Response): SessionStreamEvent[] {
-  const events: SessionStreamEvent[] = [];
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffered = "";
-  void (async () => {
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        buffered += decoder.decode(value, { stream: true });
-        for (let cut = buffered.indexOf("\n\n"); cut >= 0; cut = buffered.indexOf("\n\n")) {
-          const data = buffered
-            .slice(0, cut)
-            .split("\n")
-            .find((line) => line.startsWith("data: "));
-          buffered = buffered.slice(cut + 2);
-          if (data !== undefined) events.push(JSON.parse(data.slice(6)) as SessionStreamEvent);
-        }
-      }
-    } catch {
-      // Aborted.
-    }
-  })();
-  return events;
 }
 
 async function until(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {

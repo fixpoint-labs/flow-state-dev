@@ -566,7 +566,7 @@ export async function buildResourceSnapshot(options: {
  * client-hidden item of a named type only while trace observability is on.
  *
  * The one filter behind both the session snapshot (`GET /sessions/:id/state`)
- * and the session stream (`GET /sessions/:id/stream`), so a live view and a
+ * and the session changes read (`GET /sessions/:id/changes`), so a live view and a
  * reload show the same set.
  *
  * @param items One request record's `items`, as the store returned them.

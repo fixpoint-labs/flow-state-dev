@@ -1,5 +1,5 @@
 /**
- * The session stream's conformance suite on the two stores this package ships:
+ * The session changes read's conformance suite on the two stores this package ships:
  * in memory, and on the filesystem. SQLite and Postgres run the same suite from
  * their own packages.
  */
@@ -8,9 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll } from "vitest";
 import { createFilesystemStores, createInMemoryStores } from "../src/host";
-import { createSessionStreamConformanceTests } from "../src/testing";
+import { createSessionChangesConformanceTests } from "../src/testing";
 
-createSessionStreamConformanceTests({
+createSessionChangesConformanceTests({
   name: "in-memory",
   createStores: () => createInMemoryStores(),
   itemsReadableWhileRunning: false
@@ -19,12 +19,12 @@ createSessionStreamConformanceTests({
 const dirs: string[] = [];
 
 function scratchDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fsd-session-stream-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fsd-session-changes-"));
   dirs.push(dir);
   return dir;
 }
 
-createSessionStreamConformanceTests({
+createSessionChangesConformanceTests({
   name: "filesystem",
   createStores: () => createFilesystemStores({ rootDir: scratchDir(), developmentOnly: true }),
   createSharedPair: async () => {

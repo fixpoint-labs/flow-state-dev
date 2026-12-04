@@ -34,7 +34,7 @@ const client = () => ({
   },
 });
 vi.mock("../src/lib/lab-data", () => ({ useLab: () => ({ client: client() }) }));
-vi.mock("../src/lib/session-feeds", async () => (await import("./helpers/fake-feed")).fakeFeeds([], () => lab.client.sessions.state()));
+vi.mock("@flow-state-dev/react", async (original) => ({ ...(await original<object>()), ...(await import("./helpers/fake-feed")).fakeFeeds([], () => lab.client.sessions.state()) }));
 const { AskCard } = await import("../src/components/AskCard");
 
 /** The same review, raised by the harness kit's coding worker flow. */

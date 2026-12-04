@@ -15,10 +15,7 @@ import type {
   RequestStatus,
   RequestStatusEvent,
   RequestStreamEvent,
-  SessionItemEvent,
-  SessionMetadataChangedEvent,
-  SessionRunsChangedEvent,
-  SessionStreamEvent
+  SessionMetadataChangedEvent
 } from "@flow-state-dev/core/items";
 import type { PushCapability } from "@flow-state-dev/contracts";
 import type { FileContent, OutputItem } from "@flow-state-dev/core/items";
@@ -593,50 +590,3 @@ export type ListDebugCollectionResourcesOptions = {
   topic?: string;
 };
 
-/**
- * Handle returned by a session-stream connection.
- */
-export interface SessionStreamHandle {
-  /** Stop following the session: closes the connection and any pending reconnect. */
-  close(): void;
-  /** The server time of the last event heard, handed back as `since` on a reconnect. */
-  readonly lastAt?: number;
-  /** True once the client stopped for good: closed, or refused by the server. */
-  readonly stopped: boolean;
-}
-
-/**
- * Callback set for session-stream events.
- *
- * The stream starts a few seconds before `since`, so `onItem` can fire for an
- * item it already delivered, or one the snapshot that gave `since` already
- * held, and an item a request emits more than once under one id (a keyed
- * component) fires once per emission. Tell items apart by `requestId` and
- * `item.id` together and keep the copy that sorts later by
- * `compareItemOrder`.
- */
-export type SessionSSECallbacks = {
-  /** A finished item a request in the session kept, from any request. */
-  onItem?: (event: SessionItemEvent) => void;
-  /** The session's unfinished runs, on open and whenever the set changes. */
-  onRuns?: (event: SessionRunsChangedEvent) => void;
-  /** Every event, pings included. */
-  onEvent?: (event: SessionStreamEvent) => void;
-  /**
-   * The server refused the stream (401 or 403), does not have it (404, 501),
-   * cannot say who owns the session until it is migrated (409), or the session
-   * is gone. The client does not retry; the view carries on as it would
-   * without the stream.
-   */
-  onStop?: (reason: { status: number }) => void;
-  /**
-   * The connection dropped and the client will try again after its backoff.
-   * `attempt` counts the tries since the stream last delivered an event: 1 is
-   * the reconnect after an ordinary close, such as the server's own after 15
-   * minutes; 2 or more means a try has failed since. Until a connection
-   * delivers again, what the stream last said may no longer be current.
-   */
-  onReconnecting?: (event: { attempt: number }) => void;
-  /** An event the client could not parse. Connection drops are retried, not reported. */
-  onError?: (error: Error) => void;
-};

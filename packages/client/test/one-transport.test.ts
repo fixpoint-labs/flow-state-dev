@@ -81,12 +81,11 @@ describe("one client is one transport", () => {
     await lost!.continue();
 
     const requestStream = sent.stream({});
-    const sessionStream = fsd.sessions.stream("sess_1");
+    await fsd.sessions.changes("sess_1");
     // The push mint goes through the same fetcher (FIX-2428).
     const subscription = fsd.subscribe([{ scope: "user" }], { onChange: () => {} });
-    await vi.waitFor(() => expect(seen.filter((url) => url.includes("/stream"))).toHaveLength(3));
+    await vi.waitFor(() => expect(seen.filter((url) => url.includes("/stream"))).toHaveLength(2));
     requestStream.close();
-    sessionStream.close();
     subscription.close();
 
     expect(built.transports).toBe(1);
@@ -107,7 +106,7 @@ describe("one client is one transport", () => {
       "/api/flows/users/u1/check-interrupted",
       "/api/flows/users/u1/interrupted-requests",
       "/api/flows/f/requests/req_1/stream",
-      "/api/flows/sessions/sess_1/stream",
+      "/api/flows/sessions/sess_1/changes",
       "/api/flows/users/u1/stream"
     ]) {
       expect(seen.some((url) => url.split("?")[0] === route), route).toBe(true);
