@@ -36,9 +36,7 @@ import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { readTree } from "../../../lib/workers.mts";
 import { claudeCodeHarness, errorReporterHarness, readyHarness } from "../../../../packages/shift-manager/teams/devteam/harness.mts";
-import { LAB_CROWD, LAB_TREE, LAB_USERS, openLab } from "../../../../packages/shift-manager/teams/devteam/host.mts";
-import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
-import { EM_FLOW } from "../../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
+import { LAB_CROWD, LAB_TREE, LAB_USERS, labCoderWorkerId, openLab } from "../../../../packages/shift-manager/teams/devteam/host.mts";
 // @ts-expect-error A plain ES module beside this file, with no types.
 import { pause } from "./pause.mjs";
 
@@ -59,10 +57,7 @@ process.stderr.write(
 export const SANDBOX = { visibility: "shared", id: "sandbox" } as const;
 
 const roster = await readTree(LAB_TREE);
-const workerFlowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
-const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
-const coderWorkerId = ((em?.declared.delegates as string[] | undefined) ?? []).find((id) => workerFlowOf(id) === CODER_FLOW);
-if (coderWorkerId === undefined) throw new Error("the DevTeam tree names no coder");
+const coderWorkerId = labCoderWorkerId(roster);
 
 const setup = () => JSON.parse(readFileSync(SETUP!, "utf8"));
 const tagsIn = (text: string, marker: string) => [...text.matchAll(new RegExp(`\\[\\[${marker}:([a-z0-9-]+)\\]\\]`, "g"))].map((m) => m[1]!);

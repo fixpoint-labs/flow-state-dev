@@ -86,9 +86,8 @@ import type { AskFeature } from "./ask.mts";
 import { claudeCodeEnv, codexEnv, errorReporterHarness, startHarness } from "./harness.mts";
 import { CHECKOUT } from "./fsd-checkouts.mts";
 import { operatorGitHubToken } from "@flow-state-dev/workforce";
-import { LAB_CROWD, LAB_TREE, LAB_USERS, openLab, readDevTeamTree } from "./host.mts";
+import { LAB_CROWD, LAB_TREE, LAB_USERS, labCoderWorkerId, openLab, readDevTeamTree } from "./host.mts";
 import { createBareRemote } from "./scratch-repo.mts";
-import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { EM_FLOW } from "./workforce/flows/workers/em.mts";
 import { setAsideLegacyOrgStore } from "./legacy-org-store.mts";
 
@@ -159,11 +158,9 @@ const DEFAULT_PROJECTS = [
 // Read off the tree: the EM, and the coder its doors file for, its first
 // delegate on the coder worker flow.
 const roster = await readDevTeamTree(LAB_TREE);
-const workerFlowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
 const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
 if (em === undefined) throw new Error("the DevTeam tree declares no EM");
-const coderWorkerId = ((em.declared.delegates as string[] | undefined) ?? []).find((id) => workerFlowOf(id) === CODER_FLOW);
-if (coderWorkerId === undefined) throw new Error(`the DevTeam's EM "${em.id}" names no delegate on the coder worker flow`);
+const coderWorkerId = labCoderWorkerId(roster);
 
 /**
  * Storefront's two workstreams, `feature` and `release`, each led by the EM.

@@ -289,6 +289,20 @@ export async function readDevTeamTree(root: string = LAB_TREE): Promise<Workforc
 }
 
 /**
+ * The coder a tree's EM files for: the EM's first delegate on the coder worker
+ * flow, as a profile or goal passes it to {@link openLab}'s `coderWorkerId`.
+ * Throws when the tree declares no EM, or the EM names no such delegate.
+ */
+export function labCoderWorkerId(roster: WorkforceFolder): string {
+  const flowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
+  const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
+  if (em === undefined) throw new Error("the DevTeam tree declares no EM");
+  const coder = ((em.declared.delegates as string[] | undefined) ?? []).find((id) => flowOf(id) === CODER_FLOW);
+  if (coder === undefined) throw new Error(`the DevTeam's EM "${em.id}" names no delegate on the coder worker flow`);
+  return coder;
+}
+
+/**
  * The lead flows as the workstream writes check them: the built-in `agent`
  * flow and the EM's `em` flow each declare the entry that starts a
  * workstream's session. Read before the flows are built, which need the
