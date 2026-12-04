@@ -71,6 +71,7 @@ async function seedSuspended(
     actionName: "go",
     userId: "u1",
     reason: "user_approval",
+    allow: ["approve", "reject"],
     message: "Approve?",
     status: "pending",
     blockInstanceId: "b1",

@@ -632,8 +632,7 @@ have died while the task still says someone is on it.
 A task waiting on something outside the board is excused the same way: an
 `external` own hold (FIX-2578), such as a coding task's wait on its pull
 request. Its actor is `"system"`, never a
-person, so `holdActorOf(row)` says `"system"`, `waitsOnUser` is false, the Inbox
-does not list it and the filer is not told of it; but nothing in a drain moves
+person, so `holdActorOf(row)` says `"system"`, the Inbox does not list it and the filer is not told of it; but nothing in a drain moves
 it either, so the excuse reads `waitsOnHold` (any open hold), and a board whose
 only open tasks wait so ends `waiting-on-an-event`, after the user rung. Any
 line answers it: a person's line typed in the task's session (`from: "user"`),

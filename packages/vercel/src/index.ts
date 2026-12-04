@@ -11,7 +11,6 @@ export { createVercelHandler, createVercelBareHandler } from "./handler";
 export { vercelScheduler } from "./scheduler";
 export type { VercelScheduler, VercelSchedulerOptions } from "./scheduler";
 export type {
-  FlowApiRouter,
   VercelHandlerInput,
   VercelHandlerOptions
 } from "./types";

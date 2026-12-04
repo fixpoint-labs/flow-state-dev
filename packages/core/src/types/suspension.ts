@@ -88,11 +88,11 @@ export interface SuspensionRecord {
   /**
    * The resolution actions this suspension permits. The resume route rejects an
    * inbound action outside this set (409), and renderers read it to decide which
-   * controls to show (e.g. a Skip button appears iff `"skip"` is present). When
-   * absent — including on records persisted before this field existed — the
-   * suspension is treated as binary `["approve", "reject"]` for back-compat.
+   * controls to show (e.g. a Skip button appears iff `"skip"` is present). A
+   * record stored without it, by an older version, is refused, never read as
+   * approve/reject.
    */
-  allow?: ResumeAction[];
+  allow: ResumeAction[];
 
   status: SuspensionStatus;
 

@@ -4,8 +4,7 @@
  * against registered partials instead of disk.
  */
 
-/** In-memory Liquid filesystem backing `{% render %}` / `{% include %}` against
- * a partials map. Keys are partial names (filename without `.md`). */
+/** Keys are partial names (filename without `.md`). */
 export function liquidPartialFs(partials: Record<string, string>) {
   const lookup = (filepath: string): string | undefined => {
     const key = filepath.replace(/\.md$/, "");

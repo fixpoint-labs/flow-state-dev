@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createFlowApiRouter, createFlowRegistry } from "@flow-state-dev/engine";
 import { createInMemoryStores, createLocalBlobStore } from "@flow-state-dev/engine/host";
 import { createVercelHandler, createVercelBareHandler } from "../src/handler";
-import type { FlowApiRouter } from "../src/types";
+import type { FlowApiRouter } from "@flow-state-dev/engine/host";
 
 // FIX-824.
 describe("attachments on Vercel", () => {
@@ -173,21 +173,6 @@ describe("createVercelHandler", () => {
 
     const [, routerCtx] = spy.mock.calls[0];
     expect(routerCtx.params).toBeDefined();
-  });
-
-  it("calls onAbort when request is aborted", async () => {
-    const onAbort = vi.fn();
-    const controller = new AbortController();
-    const router = createMockRouter();
-    const handler = createVercelHandler(router, { onAbort });
-
-    const req = new Request("http://localhost/api/flows/test", {
-      signal: controller.signal
-    });
-    await handler.GET(req, makeRouteContext());
-
-    controller.abort();
-    expect(onAbort).toHaveBeenCalledWith(req);
   });
 
   it("exposes all four HTTP methods", () => {

@@ -46,7 +46,7 @@ import type { StoreRegistry } from "@flow-state-dev/engine";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { resolveProcessorConnection } from "./connection";
 import type { JobLeaseBackend, JobLeaseTakeInput } from "./lease-backend";
-import type { BullmqConnectionOptions, FlowJobData, RetryConfig } from "./types";
+import type { BullmqConnectionOptions, FlowJobData } from "./types";
 
 /** Dependencies injected into the job processor. */
 export interface JobProcessorDeps {
@@ -82,7 +82,6 @@ export interface JobProcessorDeps {
 
 export interface CreateJobProcessorOptions extends BullmqConnectionOptions {
   queueName?: string;
-  retry?: RetryConfig;
   deps: JobProcessorDeps;
 }
 

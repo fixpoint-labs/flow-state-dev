@@ -100,6 +100,7 @@ function pendingRecord(requestId: string, flowKind: string, over: Partial<Suspen
     actionName: "respond",
     userId: "alice",
     reason: "user_approval",
+    allow: ["approve", "reject"],
     message: "ok?",
     status: "pending",
     blockInstanceId: "b1",

@@ -30,6 +30,7 @@ function seededSuspension(requestId: string): SuspensionRecord {
     actionName: "run",
     userId: "u1",
     reason: "user_approval",
+    allow: ["approve", "reject"],
     message: "stale gate",
     status: "approved",
     blockInstanceId: "seq",

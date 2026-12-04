@@ -1885,11 +1885,10 @@ async function applyGeneratorResume(args: {
   ctx: BlockContext;
   blockName: string;
   toolset: OwnedLoopToolset;
-  initialPrelude: unknown[];
   onMessages: (messages: unknown[]) => void;
   onStep: (step: GeneratorStepResult) => void;
 }): Promise<number | undefined> {
-  const { ctx, blockName, toolset, initialPrelude, onMessages, onStep } = args;
+  const { ctx, blockName, toolset, onMessages, onStep } = args;
   const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog === undefined) return undefined;
 
@@ -1906,12 +1905,9 @@ async function applyGeneratorResume(args: {
   });
   if (reconstruction === undefined) return undefined;
 
-  // Seed the conversation. When the step-0 prelude was persisted, it is the
-  // authoritative prompt/context (dynamic slots are NOT re-resolved). When
-  // absent (older records), fall back to the freshly-assembled prelude.
-  const seeded = reconstruction.preludeIncluded
-    ? [...reconstruction.messages]
-    : [...initialPrelude, ...reconstruction.messages];
+  // Seed the conversation. The persisted step-0 prelude is the authoritative
+  // prompt/context (dynamic slots are NOT re-resolved).
+  const seeded = [...reconstruction.messages];
 
   for (const s of reconstruction.priorSteps) onStep(s);
 
@@ -2005,7 +2001,6 @@ async function runOwnedGenerateLoop(params: {
     ctx,
     blockName,
     toolset,
-    initialPrelude,
     onMessages: (m) => { messages = m; },
     onStep: (s) => { steps.push(s); },
   });
@@ -2593,7 +2588,6 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     ctx,
     blockName,
     toolset,
-    initialPrelude,
     onMessages: (m) => { messages = m; },
     onStep: (st) => { steps.push(st); },
   });
