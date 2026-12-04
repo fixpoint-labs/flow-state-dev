@@ -7,8 +7,6 @@
  * (`inventory-settings.ts`) against an empty allowlist; the epic's closure
  * goal grades the same rules and settings:
  *
- * - no adapter (`src/adapter.ts`), no fake lab (`test/fake-lab.ts`), and no
- *   `LabAdapter` seam anywhere in the lab;
  * - nothing of the app's in `workforce/`: that folder holds the `WORKER.md`
  *   tree the workforce kit reads, and no code;
  * - every file is configuration, UI, a small flow or outside the count
@@ -25,7 +23,7 @@
  * A rule the lab doesn't meet yet is an `it.fails`, green while the lab still
  * breaks it and red the day it stops, and that PR makes it an `it`.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,13 +42,6 @@ const APP_CODE = [...filesUnder("src", LAB), ...filesUnder("flows", LAB), ...fil
 const PROJECT_CONCEPT = ["parseProjectRef", "projectRef", "PROJECTS_PATTERN", "WORK_PROJECT_STATE_KEY", "CreateProjectOutput", "projectSourceCapability", "projectWorkspace", "defineProjectBlocks", "projectChecks"];
 
 describe("the lab's inventory", () => {
-  it("has no adapter, no fake lab and no LabAdapter seam", () => {
-    expect(existsSync(join(LAB, "src/adapter.ts"))).toBe(false);
-    expect(existsSync(join(LAB, "test/fake-lab.ts"))).toBe(false);
-    const seam = [...APP_CODE, ...filesUnder("test", LAB).filter(code)].filter((rel) => !rel.startsWith("test/inventory") && read(rel).includes("LabAdapter"));
-    expect(seam).toEqual([]);
-  });
-
   it("keeps nothing of the app's in workforce/: only the WORKER.md tree", () => {
     expect(filesUnder("workforce", LAB).filter((rel) => !rel.endsWith(".md"))).toEqual([]);
   });

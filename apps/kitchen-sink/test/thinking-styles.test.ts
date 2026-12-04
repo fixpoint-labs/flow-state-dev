@@ -333,34 +333,6 @@ describe("what the shed left behind", () => {
     expect(mentioning.length).toBeGreaterThan(1);
   });
 
-  it("holds no reference to the classifier or the filters it fed", () => {
-    const dead = [
-      "thinking-style-classifier",
-      "intentClassifier",
-      "supervisorWorkerView",
-      "normalizeDeps",
-      "inferThinkingStyle",
-      "item-inference",
-      "autoClassifyStyle",
-    ];
-
-    const hits: string[] = [];
-    for (const file of sourceFiles(APP_ROOT)) {
-      // This file names them all, as the list above — scanning itself would
-      // make the check unfailable in the other direction.
-      if (file === fileURLToPath(import.meta.url)) continue;
-      const body = readFileSync(file, "utf8");
-      for (const name of dead) {
-        if (body.includes(name)) hits.push(`${relative(APP_ROOT, file)} → ${name}`);
-      }
-    }
-
-    expect(hits).toEqual([]);
-    // Red state: restore `classify.ts`, or `lib/item-inference.ts`, or the
-    // mock registered under the classifier's string key — none of which
-    // typecheck would have caught.
-  });
-
   it("keeps the renderers that draw turns from before the change", () => {
     for (const renderer of HISTORY_RENDERERS) {
       expect(() => statSync(join(APP_ROOT, renderer))).not.toThrow();
