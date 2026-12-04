@@ -31,12 +31,12 @@ import { z } from "zod";
 import {
   HARNESS_SESSION_ISSUE_REFUSED,
   harnessSessionFlow,
-  readIssueSpecSection,
   ISSUE_SPEC_MAX_BYTES,
   type HarnessSessionFlowOptions,
   type HarnessSessionPlace,
   type HarnessSessionWorkspace,
 } from "../src";
+import { readIssueSpecSection } from "../src/issue-spec";
 
 const dirs: string[] = [];
 afterAll(() => {

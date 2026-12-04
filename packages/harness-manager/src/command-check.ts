@@ -103,11 +103,6 @@ export function commandChecksBriefSection(commands: readonly string[], decides: 
   ].join("\n");
 }
 
-/** Whether every check passed. An empty list passes. */
-export function commandChecksPassed(results: readonly CommandCheckResult[]): boolean {
-  return results.every(checkoutCommandPassed);
-}
-
 /** "Checks 2/3 passed": how many of `results` passed. */
 export function commandChecksSummary(results: readonly CommandCheckResult[]): string {
   return `Checks ${results.filter(checkoutCommandPassed).length}/${results.length} passed`;

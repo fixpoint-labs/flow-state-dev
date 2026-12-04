@@ -65,8 +65,6 @@ export {
   DONE_STOP_GRACE_MS,
   resolveOwnership,
   requestTenant,
-  describeTenant,
-  withDeadline,
   harnessTaskInputSchema,
   harnessClaimSchema,
   harnessManagerInputSchema,
@@ -90,7 +88,7 @@ export {
   type AnsweredQuestion,
   type RequestIdentityContext,
 } from "./manager";
-export { PROGRESS_NOTE_MS, progressNoteOf } from "./progress-note";
+export { PROGRESS_NOTE_MS } from "./progress-note";
 
 // ── A task waiting on its pull requests (`awaitPullRequests`) ───────────────
 export { CLOSED_WITHOUT_MERGING } from "./await-pull-requests";
@@ -112,9 +110,6 @@ export { RUN_REPORT_HEADINGS, runReport, type RunReport, type RunReportCheck, ty
 export {
   commandCheck,
   commandCheckResultSchema,
-  commandChecksFailure,
-  commandChecksPassed,
-  commandChecksSummary,
   type CommandCheckCommands,
   type CommandCheckModeOptions,
   type CommandCheckOptions,
@@ -148,7 +143,6 @@ export {
 export {
   harnessSessionFlow,
   harnessSessionFeeds,
-  harnessSessionTitle,
   harnessSessionStartSchema,
   harnessSessionStateSchema,
   harnessSessionWorkspaceRecordSchema,
@@ -165,7 +159,6 @@ export {
   HARNESS_SESSION_ATTACH_NOT_YOURS,
   HARNESS_SESSION_ATTACH_NOT_PROVISIONED,
   HARNESS_SESSION_ATTACHED_BRANCH_CHANGED,
-  harnessSessionAttachedTo,
   HARNESS_SESSION_START_INVALID,
   type HarnessSessionFlowOptions,
   type HarnessSessionPlace,
@@ -192,10 +185,7 @@ export {
 
 // ── The issue a coding run is for, and its spec brief ───────────────────
 export {
-  defaultIssueSpecPath,
-  isTrackerIssue,
   ISSUE_SPEC_MAX_BYTES,
-  readIssueSpecSection,
   TRACKER_ISSUE_REFUSED,
   type IssueSpecOption,
   type IssueSpecOptions,
@@ -216,12 +206,7 @@ export { commitScriptedWork, scriptedHarness, type ScriptedHarnessOptions } from
 export {
   ALLOW_FOR_RUN,
   MAX_APPROVAL_STEPS,
-  grantMatches,
-  heldToolCallOf,
   heldToolCallSchema,
-  heldToolDecision,
-  toolApprovalOutcome,
-  toolApprovalStop,
   toolApprovalYesSchema,
   toolGrantSchema,
   type HeldToolCall,
@@ -234,7 +219,6 @@ export {
 export {
   runOwnerClaimOrder,
   HARNESS_RUN_OWNER_KEY,
-  runOwnerOf,
   type RunOwner,
 } from "./run-owner";
 
@@ -255,7 +239,6 @@ export {
   heldSchema,
   placeStatusSchema,
   runTopic,
-  runTopicPrefix,
   type RunRecordState,
   type HeldRecord,
   type PlaceStatus,
@@ -288,8 +271,7 @@ export { ASK_MARKER_IGNORED } from "./workspace";
 // ── Subscription usage left, per person and harness ─────────────────────────
 //
 // A host registers `harnessUsageFlow({ readers })`: its view is the read path
-// and its Re-check the client's write. `recordHarnessUsage` is the
-// collection's one writer, for a harness that reports usage during a run.
+// and its Re-check the client's write.
 export {
   HARNESS_USAGE,
   HARNESS_USAGE_FLOW,
@@ -298,8 +280,6 @@ export {
   harnessUsageCollection,
   harnessUsageFlow,
   harnessUsageStateSchema,
-  readHarnessUsage,
-  recordHarnessUsage,
   type HarnessUsageFlowOptions,
   type HarnessUsageViewDefinition,
   type HarnessUsageView,
@@ -327,7 +307,7 @@ export {
 } from "./readiness";
 
 // ── The ask marker ──────────────────────────────────────────────────────────
-export { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, askMarkerPath, readAskMarker } from "./ask";
+export { ASK_MARKER_DIR, ASK_MARKER_IGNORE_RULE, askMarkerPath } from "./ask";
 export type { ReplyDraft, ReviewReplyPoster } from "./replies";
 
 // ── Construction-time guards a host runs at its own door ─────────────────────
@@ -347,4 +327,4 @@ export {
 export type { OwnershipBounds } from "./workspace";
 
 // Where a run's work went, from a task's output or a worktree row. Browser-safe; FIX-2385's `./browser` entry re-exports it.
-export { shellWord, workPlace, type WorkPlace, type WorkPlaceCommands, type WorkPlaceViewer } from "./work-place";
+export { workPlace, type WorkPlace, type WorkPlaceCommands, type WorkPlaceViewer } from "./work-place";
