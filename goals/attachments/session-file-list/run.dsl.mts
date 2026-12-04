@@ -1,5 +1,4 @@
 /** What this run proves is `goal.md` beside this file. */
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +6,7 @@ import { createClient, type Client } from "@flow-state-dev/client";
 import { ATTACHMENTS, parseBlobRef } from "@flow-state-dev/core/attachments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { makePdf } from "../../../packages/engine/test/blobs/pdf-fixture.ts";
-import { REPO_ROOT, crashAndRestart, refuseIfAnswering, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, crashAndRestart } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
 
 const PORT = 5_000 + Math.floor(Math.random() * 1_000);
@@ -80,29 +79,26 @@ await goal("attachments › a session keeps a list of its files", { model: "n/a"
     mustFail: ["list"],
     alsoRed: [],
   })
-  .setup(async ({ scratch, defer, until }) => {
+  .setup(async ({ scratch, defer, host }) => {
     defer(() => rmSync(scratch, { recursive: true, force: true }));
-    const startHost = async (): Promise<ChildProcess> => {
-      await refuseIfAnswering(ORIGIN);
-      // The working directory is the scratch folder, so the default `.fsdev/blobs` lands there.
-      const child = spawn(TSX, [here(import.meta.url, "host.mts")], {
+    // The working directory is the scratch folder, so the default `.fsdev/blobs` lands there.
+    const start = () =>
+      host({
+        name: "the host",
+        command: TSX,
+        args: [here(import.meta.url, "host.mts")],
         cwd: scratch,
         env: { ...process.env, PORT: String(PORT), GOAL_DB: join(scratch, "store.sqlite") },
-        stdio: ["ignore", "inherit", "inherit"],
-        detached: true,
+        port: PORT,
+        ready: "/healthz",
+        timeoutMs: 30_000,
       });
-      const healthy = () => fetch(`${ORIGIN}/healthz`).then((r) => r.ok, () => false);
-      if (await until(healthy, (up) => up, { ms: 30_000 })) return child;
-      stopProcessGroup(child, "SIGKILL");
-      throw new Error("the host never answered /healthz");
-    };
 
     // Server A: two turns of files into each flow. Then the crash, and Server B on the same store.
-    let host = await startHost();
-    defer(() => stopProcessGroup(host, "SIGKILL"));
+    const served = await start();
     const withBlock = await sendTwoTurns(alice(), "with-block");
     const withoutBlock = await sendTwoTurns(alice(), "without-block");
-    host = await crashAndRestart(host, startHost);
+    await crashAndRestart(served.child, start);
 
     const reader = alice();
     return { reader, withBlock, withoutBlock, listed: await listOf(reader, withBlock.sessionId) };

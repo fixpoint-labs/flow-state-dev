@@ -22,7 +22,7 @@
  *   exit 1.
  * - **Lifecycle.** `setup` builds what the legs share; `defer` registers a
  *   teardown that runs last-in first-out after the legs, whether they passed,
- *   failed or threw.
+ *   failed or threw. `host` starts a server with `startHost` and defers its stop.
  * - **Legs.** `GOAL_LEGS=a,c` runs a subset; `--list` prints the goal's legs and
  *   controls without running anything. A leg that throws ends the run: later legs
  *   read what it left, so they would only echo it.
@@ -36,6 +36,7 @@ import { goalTmpDir } from "./paths.mts";
 import { runPatchedGoal, type ModulePatch } from "./module-patch.mts";
 import { runGoal, type TellOptions } from "./verdict.mts";
 import { sleep } from "./time.mts";
+import { startHost, type Host, type StartHostOptions } from "./server.mts";
 
 /** What a goal is, beside its title. */
 export interface GoalMeta {
@@ -81,6 +82,8 @@ export interface LegContext {
   say(line: string): void;
   /** Register a teardown; teardowns run last-in first-out once the legs end. */
   defer(teardown: () => unknown): void;
+  /** Start a host with `startHost` and defer its stop. */
+  host(options: StartHostOptions): Promise<Host>;
   /** Read `probe` until `done` holds or `ms` runs out; the last value read. */
   until<T>(probe: () => T | Promise<T>, done: (value: T) => boolean, options?: { ms?: number; every?: number }): Promise<T>;
 }
@@ -179,6 +182,11 @@ class Goal<S extends object = object> {
           evidence: (line) => void evidence.push(id === "" ? line : `${id}: ${line}`),
           say,
           defer: (teardown) => void teardowns.push(teardown),
+          host: async (options) => {
+            const started = await startHost(options);
+            ctx.defer(() => started.stop());
+            return started;
+          },
           until: async (probe, done, options) => {
             const deadline = Date.now() + (options?.ms ?? 10_000);
             let value = await probe();
