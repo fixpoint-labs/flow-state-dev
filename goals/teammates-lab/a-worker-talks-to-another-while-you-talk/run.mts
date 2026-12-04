@@ -35,7 +35,7 @@
  * Run:      pnpm tsx goals/teammates-lab/a-worker-talks-to-another-while-you-talk/run.mts
  * Controls: GOAL_CONTROL=no-model | no-lead-send | no-reply-back | no-summary | no-memory (see goal.md)
  */
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
@@ -49,11 +49,11 @@ import {
   intentFreeEnv,
   loadFixture,
   modulePatchEnv,
-  refuseIfAnswering,
   repoPath,
   REPO_ROOT,
   runGoal,
-  stopProcessGroup,
+  startHost,
+  type Host,
   type ModulePatch,
   type Tell,
 } from "../../lib/index.mts";
@@ -197,32 +197,17 @@ function diskOf(checkout: string) {
 }
 
 /** Start the lab's server, refusing a port something already answers on. */
-async function startLab(env: Record<string, string>, log: string): Promise<{ child: ChildProcess; origin: string }> {
-  const origin = `http://127.0.0.1:${fixture.port}`;
-  await refuseIfAnswering(origin);
-  const out: string[] = [];
-  const child = spawn(
-    "npx",
-    ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates", "--port", String(fixture.port), "--no-open"],
-    { cwd: LAB, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  const keep = (chunk: Buffer) => {
-    out.push(chunk.toString());
-    writeFileSync(log, out.join(""));
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  for (const until = Date.now() + 120_000; Date.now() < until; ) {
-    if (child.exitCode !== null) throw new Error(`the lab exited (${child.exitCode}) before it answered; log: ${log}`);
-    try {
-      if ((await fetch(origin, { signal: AbortSignal.timeout(2_000) })).ok) return { child, origin };
-    } catch {
-      // not up yet
-    }
-    await sleep(500);
-  }
-  stopProcessGroup(child);
-  throw new Error(`the lab did not answer on ${origin} within 120s; log: ${log}`);
+async function startLab(env: Record<string, string>, log: string): Promise<Host> {
+  let out = "";
+  return startHost({
+    name: "the lab",
+    command: "npx",
+    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", "@flow-state-dev/teammates", "--port", String(fixture.port), "--no-open"],
+    cwd: LAB,
+    env,
+    port: fixture.port,
+    onOutput: (chunk) => writeFileSync(log, (out += chunk)),
+  });
 }
 
 // ---- reading the screen ----------------------------------------------------
@@ -422,10 +407,10 @@ await runGoal(async (failures, tell_) => {
   console.error(`goal: launch date ${date.text}; typo "${typo.wrong}"; scratch ${dir}`);
 
   const browser = await launchChromium();
-  let server: ChildProcess | undefined;
+  let server: Host | undefined;
   try {
     const lab = await startLab(env, join(dir, "server.log"));
-    server = lab.child;
+    server = lab;
     const client = createClient({ userId: "you", baseUrl: lab.origin });
     const workforce = createWorkforceClient(client);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -634,7 +619,7 @@ await runGoal(async (failures, tell_) => {
     if (patches.length > 0) assertPatched(patches, REPO_ROOT, mark);
   } finally {
     await browser.close();
-    stopProcessGroup(server);
+    server?.stop();
   }
 
   // A control must redden each step it names, and only those.

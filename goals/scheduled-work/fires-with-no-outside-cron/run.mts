@@ -3,7 +3,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, freePort, goalTmpDir, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, freePort, goalTmpDir, runGoal, startHost, stopProcessGroup, type Host } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { CRON_SECRET, PLAIN_FLOW, SCHEDULE_KEY, readLedger, type ClaimRow, type FireRow } from "./app.mts";
 import { sleep } from "../../lib/time.mts";
@@ -64,8 +64,24 @@ function baseEnv(extra: Record<string, string>): Record<string, string> {
   return { ...env, NODE_ENV: "development", CRON_SECRET, ...patchEnv, ...extra };
 }
 
-/** Start one host process; resolve once it prints `__READY__`. */
-async function startHost(name: string, env: Record<string, string>): Promise<ChildProcess> {
+/** Serve one HTTP process of the app on `port`; up once it prints `__READY__` and its flow API answers. */
+function serveApp(name: string, port: number, env: Record<string, string>): Promise<Host> {
+  return startHost({
+    name: `setup: ${name}`,
+    command: TSX,
+    args: [HOST],
+    cwd: process.cwd(),
+    env: baseEnv({ GOAL_PROCESS: name, GOAL_PORT: String(port), ...env }),
+    port,
+    readyLog: /__READY__/,
+    ready: "/api/flows/",
+    timeoutMs: 60_000,
+    ...(process.env.GOAL_VERBOSE === "1" ? { onOutput: (chunk: string) => process.stderr.write(`[${name}] ${chunk}`) } : {}),
+  });
+}
+
+/** Start the job-queue worker, which serves nothing; resolve once it prints `__READY__`. */
+async function startWorker(name: string, env: Record<string, string>): Promise<ChildProcess> {
   const child = spawn(TSX, [HOST], { env: baseEnv({ GOAL_PROCESS: name, ...env }), detached: true, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   return new Promise((resolve, reject) => {
@@ -133,11 +149,11 @@ async function twoServers(label: string, store: Record<string, string>, failures
   spawnSync("mkdir", ["-p", dir]);
   const shared = { GOAL_ROLE: "serve", GOAL_LEDGER: ledger, ...store };
   const p1Port = await freePort();
-  const p1 = await startHost("p1", { ...shared, GOAL_PORT: String(p1Port), GOAL_SEED: "1" });
+  const p1 = await serveApp("p1", p1Port, { ...shared, GOAL_SEED: "1" });
   const noLine = await scheduleRoutes(label, p1Port, failures);
   await sleep(5_000);
-  const p2 = await startHost("p2", { ...shared, GOAL_PORT: String(await freePort()) });
-  const children: Record<string, ChildProcess> = { p1, p2 };
+  const p2 = await serveApp("p2", await freePort(), shared);
+  const children: Record<string, Host> = { p1, p2 };
   try {
     // Let one process tick twice, then kill it between ticks, with no shutdown.
     await until(ledger, 4 * MINUTE, ({ claims }) => claims.length >= 2);
@@ -149,7 +165,7 @@ async function twoServers(label: string, store: Record<string, string>, failures
     }
     await sleep(15_000);
     const killAt = Date.now();
-    stopProcessGroup(children[ticker], "SIGKILL");
+    children[ticker]?.stop("SIGKILL");
     const survivor = ticker === "p1" ? "p2" : "p1";
     await until(ledger, HANDOVER_MS + 2 * MINUTE, ({ claims }) => claims.filter((c) => c.process === survivor && c.at > killAt).length >= 2);
     await sleep(5_000);
@@ -201,8 +217,8 @@ async function twoServers(label: string, store: Record<string, string>, failures
     gradeFiresOnce(label, fires, [...new Set(claims.map((c) => minuteOf(c.at)))], failures);
     return `${label}: ${noLine}; ${ticker} ticked ${before.length}, killed; ${survivor} ticked ${afterKill.length} from ${survivorFirst === undefined ? "never" : `${Math.round((survivorFirst - killAt) / 1000)} s`} later; ${fires.length} fires over ${new Set(fires.map((f) => f.nominal)).size} times`;
   } finally {
-    stopProcessGroup(p1, "SIGKILL");
-    stopProcessGroup(p2, "SIGKILL");
+    p1.stop("SIGKILL");
+    p2.stop("SIGKILL");
   }
 }
 
@@ -288,7 +304,7 @@ async function vercelRoute(failures: string[], tell: { over<T>(n: string, v: rea
   spawnSync("mkdir", ["-p", dir]);
   const ledger = join(dir, "ledger.sqlite");
   const port = await freePort();
-  const host = await startHost("vercel", { GOAL_ROLE: "vercel", GOAL_PORT: String(port), GOAL_DB: join(dir, "app.sqlite"), GOAL_LEDGER: ledger, GOAL_SEED: "1" });
+  const host = await serveApp("vercel", port, { GOAL_ROLE: "vercel", GOAL_DB: join(dir, "app.sqlite"), GOAL_LEDGER: ledger, GOAL_SEED: "1" });
   try {
     const call = async () =>
       (await fetch(`http://127.0.0.1:${port}/api/cron/schedules`, { headers: { Authorization: `Bearer ${CRON_SECRET}` } })).status;
@@ -314,7 +330,7 @@ async function vercelRoute(failures: string[], tell: { over<T>(n: string, v: rea
     for (let i = before; i < failures.length; i++) failures[i] = failures[i]!.replace("a:fires-once", "d:route");
     return `vercel route: ${statuses.length} calls (${statuses.join(", ")}), ${claims.length} ticks, ${fires.length} fires`;
   } finally {
-    stopProcessGroup(host, "SIGKILL");
+    host.stop("SIGKILL");
   }
 }
 
@@ -329,11 +345,11 @@ async function jobQueue(failures: string[], tell: { over<T>(n: string, v: readon
   const redis = spawn("redis-server", ["--port", String(redisPort), "--save", "", "--appendonly", "no"], { detached: true, stdio: "ignore" });
   await sleep(1_000);
   const shared = { GOAL_DB: join(dir, "app.sqlite"), GOAL_LEDGER: ledger, GOAL_REDIS_URL: `redis://127.0.0.1:${redisPort}`, GOAL_QUEUE: "fires-goal" };
-  let web: ChildProcess | undefined;
+  let web: Host | undefined;
   let worker: ChildProcess | undefined;
   try {
-    web = await startHost("web", { ...shared, GOAL_ROLE: "web", GOAL_PORT: String(await freePort()), GOAL_SEED: "1" });
-    worker = await startHost("worker", { ...shared, GOAL_ROLE: "worker" });
+    web = await serveApp("web", await freePort(), { ...shared, GOAL_ROLE: "web", GOAL_SEED: "1" });
+    worker = await startWorker("worker", { ...shared, GOAL_ROLE: "worker" });
     await until(ledger, 4 * MINUTE, ({ claims }) => claims.length >= 3);
     await sleep(10_000);
     const { fires, claims } = readLedger(ledger);
@@ -347,7 +363,7 @@ async function jobQueue(failures: string[], tell: { over<T>(n: string, v: readon
     const ranBy = [...new Set(fires.map((f) => f.process))].join(", ");
     return `job queue: ${claims.length} ticks by ${[...new Set(claims.map((c) => c.process))].join(", ")}, ${fires.length} fires run by ${ranBy}`;
   } finally {
-    stopProcessGroup(web, "SIGKILL");
+    web?.stop("SIGKILL");
     stopProcessGroup(worker, "SIGKILL");
     stopProcessGroup(redis, "SIGKILL");
   }
