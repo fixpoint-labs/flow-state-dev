@@ -156,6 +156,10 @@ const FIELDS_PROBE = { ...PROBE, fields: {} };
 /**
  * Whether `action` takes turn fields, probed as {@link takesTask} is: its
  * input accepts and keeps `fields`. An app sends `fields` only to such a door.
+ * The probe proves only that an empty `fields` survives the parse, not that the
+ * door writes what it is sent: it holds for the doors `doorFields` builds (the
+ * agent and coordinator flows'), and a custom door that declares a loose
+ * `fields` of its own reads as taking them.
  */
 function takesFields(action: ActionLike | undefined): boolean {
   const schema = action?.inputSchema ?? action?.block?.inputSchema;

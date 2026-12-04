@@ -117,14 +117,16 @@ async function writeSessionFields(ctx: BlockContext, fields: SessionFields, valu
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
     if (field === undefined) refuse(`"${name}" is no session field this app declares.`);
     if (field.written === "open" && state[name] !== undefined) refuse(`"${name}" is set when the session opens, and it already has one.`);
-    const parsed = field.schema.safeParse(values[name]);
+    const parsed = await field.schema.safeParseAsync(values[name]);
     if (!parsed.success) refuse(`"${name}": ${parsed.error.issues.map((issue) => issue.message).join("; ")}.`);
     written[name] = parsed.data;
   }
   // When this request was sent. A turn field keeps the send time of the request that wrote it, and
   // a write sent earlier never lands over it: a `setSessionFields` deferred behind a running turn
-  // must not undo a pick a later turn sent. The session's open requests list the running one.
-  const sentAt = (await ctx.session.items.turns()).find((turn) => turn.requestId === ctx.request.identity.id)!.startedAtMs;
+  // must not undo a pick a later turn sent. Read off the running request; a context that carries
+  // none (a hand-built one) finds it among the session's open requests, which list the running one.
+  const sentAt =
+    ctx.requestRuntime?.startedAtMs ?? (await ctx.session.items.turns()).find((turn) => turn.requestId === ctx.request.identity.id)!.startedAtMs;
   // The absence check and the write are one versioned write, rerun on a conflict against the
   // stored state: of two opens that race, the second finds the first's value and is refused.
   const opens = names.filter((name) => fields[name]!.written === "open");
@@ -180,7 +182,10 @@ export function setSessionFieldsAction(fields: SessionFields) {
 /**
  * The door's `fields`: the turn fields, by name, each a value its schema
  * parses, and nothing else. Checked in the action's input parse, so a refused
- * send fails before the engine stores the user's line. The value is kept as
+ * send fails before the engine stores the user's line. A field's schema may
+ * check asynchronously (the harness kit's asks a harness for its models), so
+ * the parse is async whenever a field is sent; an empty `fields` parses
+ * synchronously, as the inventory's probe reads it. The value is kept as
  * sent; {@link writeSessionFields} parses it once more for what it stores.
  */
 function turnFieldsInput(fields: SessionFields): ZodTypeAny | undefined {
@@ -190,17 +195,22 @@ function turnFieldsInput(fields: SessionFields): ZodTypeAny | undefined {
   return z
     .record(z.unknown())
     .superRefine((sent, issues) => {
+      const parses: Promise<void>[] = [];
       for (const [name, value] of Object.entries(sent)) {
         const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
         if (field?.written !== "turn") {
           issues.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: `"${name}" is no field a turn writes; the turn fields are ${names}.` });
           continue;
         }
-        const parsed = field.schema.safeParse(value);
-        if (!parsed.success) {
-          issues.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: parsed.error.issues.map((issue) => issue.message).join("; ") });
-        }
+        parses.push(
+          field.schema.safeParseAsync(value).then((parsed) => {
+            if (!parsed.success) {
+              issues.addIssue({ code: z.ZodIssueCode.custom, path: [name], message: parsed.error.issues.map((issue) => issue.message).join("; ") });
+            }
+          }),
+        );
       }
+      if (parses.length > 0) return Promise.all(parses).then(() => undefined);
     })
     .optional();
 }
@@ -224,8 +234,9 @@ export function doorFields<TShape extends z.ZodRawShape, TKeys extends z.Unknown
   const sent = turnFieldsInput(fields);
   if (sent === undefined) return { inputSchema, writing: <TBlock extends BlockDefinition<any, any>>(block: TBlock): TBlock => block };
   const extended = inputSchema.extend({ fields: sent });
-  // The action's input is the strict one; past it, the blocks pass on what else the door takes (`taskId`).
-  const passed = extended.passthrough();
+  // The action's input is the strict one, and checks the fields; past it, the blocks pass on what else the
+  // door takes (`taskId`), and the fields as they were checked, which the write parses again.
+  const passed = inputSchema.extend({ fields: z.record(z.unknown()).optional() }).passthrough();
   const write = handler({
     name: "write-turn-fields",
     inputSchema: passed,

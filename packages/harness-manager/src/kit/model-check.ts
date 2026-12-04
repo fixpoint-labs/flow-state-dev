@@ -34,7 +34,7 @@ function variantParams(params: unknown): Record<string, unknown> | undefined {
 }
 
 /** Whether `listed` holds `model`: its id, and, for a selection with params, a variant with exactly those. */
-function lists(listed: readonly HarnessModelInfo[], model: HarnessModel): boolean {
+export function listsModel(listed: readonly HarnessModelInfo[], model: HarnessModel): boolean {
   const id = typeof model === "string" ? model : model.id;
   const entry = listed.find((info) => info.id === id);
   if (entry === undefined) return false;
@@ -103,7 +103,7 @@ export async function checkTaskModel(harness: Harness, model: HarnessModel | nul
       ? `harness ${harness.id} lists no models`
       : list.status !== "models"
         ? `harness ${harness.id} couldn't list its models (${list.reason})`
-        : lists(list.models, model)
+        : listsModel(list.models, model)
           ? undefined
           : `harness ${harness.id} doesn't list it`;
   if (why === undefined) return { model, refused: null };
