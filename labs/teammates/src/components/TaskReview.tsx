@@ -83,7 +83,7 @@ export function Fold({ label, children, ...data }: { label: ReactNode; children:
 }
 
 /** A suggested change: `label` on its chip, `text` the request a click puts in the compose box. */
-export interface SuggestedRequest {
+interface SuggestedRequest {
   /** Short plain words: no Markdown, no parentheticals, at most {@link LABEL_MAX} characters. */
   label: string;
   /** The whole request, the check's details included. */
@@ -114,7 +114,10 @@ const chipLabel = (verb: string, title: string) => {
   return `${(at > verb.length ? cut.slice(0, at) : cut).trimEnd()}…`;
 };
 
-/** A failed or not-done check's suggested change: a short label for its chip, the whole request for the compose box. */
+/**
+ * A failed or not-done check's suggested change: a short label for its chip, the whole request for the compose box.
+ * Only the label is stripped; `text` keeps the check's words as the run wrote them, for the run to read back.
+ */
 const checkRequest = (line: ReportCheckLine): SuggestedRequest => {
   const words = (line.detail === null ? line.title : `${line.title} (${line.detail})`).replace(/`/g, "");
   const failed = line.state === "failed";
