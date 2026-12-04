@@ -36,6 +36,7 @@ import { workstreamDelegateChangeSchema } from "../src/projects/project-coordina
 
 import { hearsMessages } from "./conversation-board-harness";
 import { workerMessagesResources } from "../src/messages/message-log";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const message = z.object({ message: z.string() });
 const turn = handler({ name: "roles-turn", inputSchema: message, outputSchema: z.object({}), execute: () => ({}) });
@@ -242,7 +243,7 @@ describe("every hire path reads the roles a flow is registered with", () => {
     try {
       run();
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return errorText(error);
     }
     return "";
   };

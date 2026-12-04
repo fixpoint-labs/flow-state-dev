@@ -27,7 +27,8 @@ import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matc
 import {
   hasClientProjection,
   omitSecretFields,
-  resolveClientData
+  resolveClientData,
+  errorText
 } from "@flow-state-dev/core/helpers";
 import type {
   DebugClientView,
@@ -87,7 +88,7 @@ export function computeClientView(
     return {
       ok: false,
       reason: "threw",
-      error: e instanceof Error ? e.message : String(e)
+      error: errorText(e)
     };
   }
 }

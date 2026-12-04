@@ -19,6 +19,7 @@
 import { CronExpressionParser } from "cron-parser";
 import type { ResolvedPrincipal } from "./auth";
 import type { ActionCore, InstanceOwnerPin } from "./flow";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /**
  * Subset of `StoreRegistry` exposed to dynamic resolvers. Defined
@@ -439,7 +440,7 @@ export function validateScheduleConfig(args: {
   try {
     CronExpressionParser.parse(schedule.cron, schedule.timezone === undefined ? {} : { tz: schedule.timezone });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     throw new Error(
       `Flow "${kind}" schedule "${id}" has an invalid cron expression ${JSON.stringify(schedule.cron)}: ${message}. ` +
         `Expected POSIX 5-field syntax (minute hour day-of-month month day-of-week).`

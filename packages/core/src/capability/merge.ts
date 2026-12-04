@@ -26,6 +26,7 @@ import type {
   PresetContextEntry,
   PresetDef,
 } from "./types";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 // ---------------------------------------------------------------------------
 // Base capability recovery (for diamond-dependency dedup)
@@ -694,7 +695,7 @@ export function resolveConfigSurface(
       blockKind: ctx.blockKind,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     throw new Error(
       `Config resolver for capability "${base.name}" threw: ${message}`
     );

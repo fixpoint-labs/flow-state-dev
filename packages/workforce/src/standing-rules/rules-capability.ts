@@ -15,6 +15,7 @@ import { RULE_TOOLS, STANDING_RULES_LINE } from "./keys";
 import { isUserTurn } from "./user-turn-read";
 import { MAX_RULES, numberedRules, renderRules, type RuleEdit, type StandingRules } from "./rules-list";
 import { STANDING_RULES_RESOURCE, readStandingRules, standingRulesCollection, writeStandingRules } from "./rules-record";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Requests whose failed rules read was already said in the trace. */
 const saidReadFailed = new WeakSet<object>();
@@ -28,7 +29,7 @@ async function rulesContext(ctx: BlockContext): Promise<string | undefined> {
   } catch (error) {
     if (!saidReadFailed.has(ctx.session)) {
       saidReadFailed.add(ctx.session);
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorText(error);
       ctx.emit?.status?.(`This turn runs without standing rules: they couldn't be read (${reason}).`, { transient: false });
     }
     return undefined;
@@ -72,7 +73,7 @@ async function toolWrite(ctx: BlockContext, edit: RuleEdit) {
     const { version } = await readStandingRules(ctx);
     outcome = await writeStandingRules(ctx, version, edit, ctx.session.identity.id);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     const current = await readStandingRules(ctx).catch(() => undefined);
     // An unreadable record is said as such, never shown as an empty list.
     const reason =

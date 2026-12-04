@@ -15,6 +15,7 @@ import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { loadFixture, runGoal, waitForRequestStatus, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { auditDefinition, seatDefinition, seatWork } from "./fixtures/seats";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Seat = { id: string; config: Record<string, unknown> };
 type Fixture = {
@@ -194,7 +195,7 @@ await runGoal(async (failures, tell) => {
       seatDefinition({ id: fixture.typo.id, config: typoBag as never });
       failures.push("a bag with an undeclared key was accepted");
     } catch (err) {
-      refusal = err instanceof Error ? err.message : String(err);
+      refusal = errorText(err);
     }
     for (const fragment of ["seat", fixture.typo.id, fixture.typo.badKey]) {
       if (!refusal.includes(fragment)) {
@@ -209,7 +210,7 @@ await runGoal(async (failures, tell) => {
       auditDefinition({ id: "audit-1", config: { harness: "codex" } as never });
       failures.push("a bag no block could read was accepted");
     } catch (err) {
-      blockRefusal = err instanceof Error ? err.message : String(err);
+      blockRefusal = errorText(err);
     }
     for (const fragment of ["audit", "audit-1"]) {
       if (!blockRefusal.includes(fragment)) {
@@ -236,7 +237,7 @@ await runGoal(async (failures, tell) => {
       }
     } catch (err) {
       failures.push(
-        `a copy that supplies every setting was refused: ${err instanceof Error ? err.message : String(err)}`
+        `a copy that supplies every setting was refused: ${errorText(err)}`
       );
     }
     evidence.push(

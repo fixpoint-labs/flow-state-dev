@@ -5,6 +5,7 @@
  * every harness so each reports the same three kinds the same way.
  */
 import type { HarnessActivity, HarnessActivityHook, HarnessCallbackContext, HarnessEventHook } from "../types/harness";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /** The translated-event kinds the harnesses share that count as activity. */
 type ActivityEvent =
@@ -68,9 +69,9 @@ export function reportHarnessEvent(onEvent: HarnessEventHook | undefined, ctx: H
 }
 
 function warnEventFailed(error: unknown): void {
-  console.warn(`[harness] noting the run's event failed: ${error instanceof Error ? error.message : String(error)}`);
+  console.warn(`[harness] noting the run's event failed: ${errorText(error)}`);
 }
 
 function warnActivityFailed(error: unknown): void {
-  console.warn(`[harness] reporting the run's activity failed: ${error instanceof Error ? error.message : String(error)}`);
+  console.warn(`[harness] reporting the run's activity failed: ${errorText(error)}`);
 }

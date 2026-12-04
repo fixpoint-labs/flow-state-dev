@@ -25,6 +25,7 @@ import { reportCheckLines } from "@flow-state-dev/ui/components/run-report.tsx";
 import { AttentionDot, TerminalIcon } from "./marks";
 import { TaskRow } from "./TaskCard";
 import { checkCounts, ReviewNote } from "./TaskReview";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A button on the card. */
 const BUTTON =
@@ -168,7 +169,7 @@ function Answer({ task, holdId, sessionId, onAnswered }: { task: CodingBoardTask
       await actions.answer(task, { text }, holdId);
       onAnswered(text);
     } catch (failed) {
-      setError(failed instanceof Error ? failed.message : String(failed));
+      setError(errorText(failed));
     } finally {
       setPending(false);
     }

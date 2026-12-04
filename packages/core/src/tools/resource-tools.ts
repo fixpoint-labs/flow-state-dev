@@ -12,6 +12,7 @@ import {
   matchesPattern,
   normalizeResourcePath,
 } from "../types/collection-patterns";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 type CollectionEntry = {
   name: string;
@@ -234,7 +235,7 @@ export async function resolveResourceByPath(
       try {
         return await ns.ref.get(key);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = errorText(err);
         if (/not found/i.test(msg)) continue;
         throw err;
       }

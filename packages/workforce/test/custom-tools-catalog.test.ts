@@ -30,6 +30,7 @@ import { createWorkerHireBlocks } from "../src/workers/hire-blocks";
 import { createWorkerInstallation } from "../src/workers/installation";
 import type { WorkerManifest } from "../src/manifest";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 function record(over: Partial<WorkerManifest> & { id: string }): WorkerManifest {
   return { declared: {}, body: "", ...over };
@@ -88,7 +89,7 @@ describe("one tool, one name — the app's catalog", () => {
     try {
       defineAgentWorkerFlow({ catalog: { "lookup-customer": mismatched } });
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorText(error);
     }
     expect(message).toContain("lookupCustomer");
     expect(message).toContain("lookup-customer");
@@ -138,7 +139,7 @@ describe("a catalog tool's declared stores are installed on the worker flow", ()
           await res.patchState({ lines: 1 });
           seen.outcome = "handle worked";
         } catch (error) {
-          seen.outcome = `threw: ${error instanceof Error ? error.message : String(error)}`;
+          seen.outcome = `threw: ${errorText(error)}`;
         }
         return { ok: true };
       },
@@ -260,7 +261,7 @@ describe("a block renamed with .as() to its catalog key", () => {
     try {
       defineAgentWorkerFlow({ catalog: { hire: hireBlock().as({ name: "hireWorker" }) } });
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorText(error);
     }
     expect(message).toContain('"hire"');
     expect(message).toContain("hireWorker");

@@ -20,6 +20,7 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { FlowActionTarget } from "./targets";
 import type { ChatRenderer } from "./render";
 import { heldStop } from "../commands/run";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Retry cadence for the abort record-patch and controller lookup. */
 const ABORT_RETRY_MS = 25;
@@ -166,7 +167,7 @@ export function executeTurn(params: ExecuteTurnParams): RunningTurn {
       errored = true;
       // Thrown before/around emission (e.g. input validation) — no error item was
       // streamed, so surface it ourselves.
-      renderer.onSystem(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      renderer.onSystem(`Error: ${errorText(err)}`);
       if (isInputValidationError(err)) renderer.onSystem(NOT_CHAT_SHAPED_HINT);
     } finally {
       settled = true;

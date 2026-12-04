@@ -29,7 +29,7 @@ import { ConcurrencyRejectedError, PrincipalResolutionError } from "../errors";
 import type { InboundRequestEnvelope, InboundTransportHost } from "../types";
 import { findScheduledRequest } from "./findScheduledRequest";
 import { scheduleSessionId } from "./schedule-session-id";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId, errorText } from "@flow-state-dev/core/helpers";
 import { claimScheduledTime, firedRecordAddress, scheduledTimeOf } from "./scheduledTime";
 
 // Wider than the static-id pattern in core. A dynamic id is
@@ -137,7 +137,7 @@ export async function handleDispatch(
     } catch (err) {
       return jsonResponse(500, {
         error: "resolver_failed",
-        message: err instanceof Error ? err.message : String(err)
+        message: errorText(err)
       });
     }
   }
@@ -156,7 +156,7 @@ export async function handleDispatch(
   } catch (err) {
     return jsonResponse(400, {
       error: "invalid_schedule",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -260,7 +260,7 @@ export async function handleDispatch(
   } catch (err) {
     return notAdmitted(500, {
       error: "dispatch_failed",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -323,7 +323,7 @@ export async function handleDispatch(
     }
     return notAdmitted(503, {
       error: "flow_unregistered",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -341,7 +341,7 @@ export async function handleDispatch(
     }
     return notAdmitted(503, {
       error: "dispatch_failed",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 

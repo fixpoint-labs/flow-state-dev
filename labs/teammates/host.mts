@@ -18,6 +18,7 @@ import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCo
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
@@ -90,7 +91,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const models = [...new Set([options.model, ...(options.models ?? [])])];
   const folderProblem = workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
     (answer) => (answer.usable ? null : answer.problem),
-    (error: unknown) => `couldn't check the folder: ${error instanceof Error ? error.message : String(error)}`,
+    (error: unknown) => `couldn't check the folder: ${errorText(error)}`,
   );
   void folderProblem.then((problem) => problem !== null && console.warn(`teammates: ${problem}`));
   const scripted = options.scriptedHarnessStepMs;

@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-manager.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
 export interface Person {
@@ -64,7 +65,7 @@ export function connect(shipped: Shipped, origin: string, person: Person): Conne
 
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => errorText(error);
 const hex = () => randomBytes(3).toString("hex");
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 /** A held-out word, fresh per run. */

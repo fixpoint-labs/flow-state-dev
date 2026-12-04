@@ -50,6 +50,7 @@ import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote }
 import type { KeptFetchPins } from "./repository";
 import { hostGit, hostGitText, remoteCallConfig } from "./host-git";
 import { firstLine } from "./worktree";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long one landing may take, by default: every command in it shares this one deadline. */
 const LAND_TIMEOUT_MS = 2 * 60_000;
@@ -406,7 +407,7 @@ async function refuseCorruptObjects(
   }
   const landing = tip ?? `refs/heads/${branch}`;
   const args = ["rev-list", "--objects", "--verify-objects", landing, ...(exclude.length > 0 ? ["--not", ...exclude] : []), "--"];
-  const said = await gitErr(target.cwd, args).catch((err: unknown) => (err instanceof Error ? err.message : String(err)) || "rev-list failed");
+  const said = await gitErr(target.cwd, args).catch((err: unknown) => errorText(err) || "rev-list failed");
   if (said !== "") {
     throw new WorkspaceRefusedError(
       "corrupt-object",

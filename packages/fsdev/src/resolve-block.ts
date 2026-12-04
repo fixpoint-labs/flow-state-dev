@@ -6,6 +6,7 @@ import { resolve, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
 import type { BlockDefinition, BlockKind } from "@flow-state-dev/core/types";
 import { EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR } from "./exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const VALID_BLOCK_KINDS: ReadonlySet<string> = new Set<BlockKind>([
   "handler",
@@ -61,7 +62,7 @@ export async function resolveBlock(specifier: string): Promise<BlockDefinition> 
   try {
     mod = await import(filePath);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     throw new CliError(`Failed to import block file: ${message}`, EXIT_DISCOVERY_ERROR);
   }
 

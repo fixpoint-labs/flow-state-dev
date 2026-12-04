@@ -107,6 +107,7 @@ import {
 } from "./internal/message-assembly";
 import { buildToolExecutor } from "./internal/tool-executor";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 const DEFAULT_MAX_ITERATIONS = 8;
 const DEFAULT_REPAIR_ATTEMPTS = 1;
@@ -1145,7 +1146,7 @@ async function attemptCoercionRepair(
   } catch (err) {
     if (isAbortLike(err)) throw err;
     console.warn(
-      `[generator:repair] "${blockName}" coercion repair failed: ${err instanceof Error ? err.message : String(err)}`
+      `[generator:repair] "${blockName}" coercion repair failed: ${errorText(err)}`
     );
     return undefined;
   }
@@ -1228,7 +1229,7 @@ function buildSourceItem(
 function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: string): never {
   if (isAbortLike(err) && ctx.signal?.aborted) {
     const root = rootCause(err);
-    const message = root instanceof Error ? root.message : String(root);
+    const message = errorText(root);
     // eslint-disable-next-line no-console
     console.warn(`[generator] "${blockName}" model call aborted: ${message}`);
     throw new Error(message, { cause: err });
@@ -1762,7 +1763,7 @@ async function runResumeStep(
             // model is told, and the run goes on. The tool executor already
             // recorded it as a failed `tool_output`, so a later resume replays
             // the same text.
-            const message = err instanceof Error ? err.message : String(err);
+            const message = errorText(err);
             output = { type: "error-text", value: failedToolResultText(c.toolName, message) };
           }
         }

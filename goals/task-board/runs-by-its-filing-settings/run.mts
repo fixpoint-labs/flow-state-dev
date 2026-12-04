@@ -72,6 +72,7 @@ import {
 import { PATCHES } from "./controls.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER = "u_filing_settings";
 const ORG = "org_filing_settings";
@@ -169,7 +170,7 @@ function buildHost(filename: string) {
           if (script.op === "settings") return { ok: true, outcome: await ref.patchSettings(script.id, script.patch) };
           return await waitOnTask(ctx as never, ref, script.taskId, { key: `goal.wait:${script.taskId}` });
         } catch (error) {
-          return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          return { ok: false, error: errorText(error) };
         }
       }
     });
@@ -205,7 +206,7 @@ function buildHost(filename: string) {
               ...(match[1] === "-conversation" ? { resultTo: "conversation" as const } : {})
             });
           } catch (error) {
-            refused.push(error instanceof Error ? error.message : String(error));
+            refused.push(errorText(error));
           }
         }
         const proof: Proof = {
@@ -321,7 +322,7 @@ await runGoal(async (failures, tell) => {
     try {
       await body();
     } catch (error) {
-      failures.push(`${name}:threw — ${error instanceof Error ? error.message : String(error)}`);
+      failures.push(`${name}:threw — ${errorText(error)}`);
     }
   };
   try {

@@ -24,6 +24,7 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { PRIVATE_WORKSTREAMS_RESOURCE, WORKSTREAM_RESOURCES, WORKSTREAMS_RESOURCE, workstreamEntryKey } from "@flow-state-dev/workforce";
 import { z } from "zod";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The kind the flow registers under. */
 export const ENTRY_WRITER_KIND = "goal-entry-writer";
@@ -59,7 +60,7 @@ const writeEntry = handler({
         await run();
         return "landed";
       } catch (error) {
-        return `refused: ${error instanceof Error ? error.message : String(error)}`;
+        return `refused: ${errorText(error)}`;
       }
     };
     const at = new Date().toISOString();

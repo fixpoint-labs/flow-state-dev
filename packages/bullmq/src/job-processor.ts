@@ -47,6 +47,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import { resolveProcessorConnection } from "./connection";
 import type { JobLeaseBackend, JobLeaseTakeInput } from "./lease-backend";
 import type { BullmqConnectionOptions, FlowJobData, RetryConfig } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Dependencies injected into the job processor. */
 export interface JobProcessorDeps {
@@ -500,7 +501,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
       }
       if (publisher && !terminalPublished && !willRetry) {
         const errorResult = {
-          error: { message: err instanceof Error ? err.message : String(err) }
+          error: { message: errorText(err) }
         };
         await publisher.publishTerminal(errorResult as any).catch(() => {});
       }

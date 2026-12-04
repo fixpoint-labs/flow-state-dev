@@ -23,6 +23,7 @@ import type {
   ResolveCursorClient,
   ResolvedCursorClient,
 } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The SDK module path. A variable so bundlers don't eagerly resolve it. */
 const SDK_MODULE = "@cursor/sdk";
@@ -123,7 +124,7 @@ export function createDefaultResolveCursorClient(
       // something that is not an `Error`, and the install hint reading
       // "undefined" would waste the one message a host gets here.
       throw new CursorSdkNotInstalledError(undefined, {
-        cause: err instanceof Error ? err.message : String(err),
+        cause: errorText(err),
       });
     }
     const Agent = mod.Agent as SdkAgentStatics | undefined;

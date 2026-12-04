@@ -9,6 +9,7 @@ import { resolveBlock, CliError } from "../resolve-block";
 import { parseInputArg } from "../parse-input";
 import { formatOutput } from "../format-output";
 import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Structured output shape for `fsdev block`. */
 export interface BlockExecResult {
@@ -74,7 +75,7 @@ export function registerBlockCommand(program: Command): void {
           return;
         }
         process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
+          `Unexpected error: ${errorText(err)}\n`,
         );
         process.exitCode = EXIT_INTERNAL_ERROR;
       }
@@ -121,7 +122,7 @@ export async function executeBlockCommand(
   } catch (err) {
     success = false;
     error = {
-      message: err instanceof Error ? err.message : String(err),
+      message: errorText(err),
       stack: err instanceof Error ? err.stack : undefined,
     };
   }

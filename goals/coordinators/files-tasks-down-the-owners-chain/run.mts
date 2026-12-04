@@ -33,6 +33,7 @@ import { buildShiftManagerPages, devteamShiftCoordinatorModel, startShiftManager
 import { SHIFT_COORDINATOR, legE, loadShipped, type LegE, type Person } from "./devteam.mts";
 import { loadScriptedClients, scriptedLegs } from "./scripted.mts";
 import { allTaskRows, items, requests, sessions, taskRows, textOf, toolOutput, type StoredItem, type StoredTask } from "./store.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SCRATCH = goalTmpDir("coordinators-tasks");
@@ -454,7 +455,7 @@ await runGoal(async () => {
         try {
           results[l] = graders[l]!(o, store);
         } catch (error) {
-          results[l] = { failures: [`${l}:grade — grading threw: ${error instanceof Error ? error.message : String(error)}`], notes: [] };
+          results[l] = { failures: [`${l}:grade — grading threw: ${errorText(error)}`], notes: [] };
         }
       }
       evidence.push(`the goal-local Lab on Shift Manager as ${o.people.alice.userId} and ${o.people.bob.userId}`);
@@ -490,7 +491,7 @@ await runGoal(async () => {
           say(`leg e attempt ${attempt}: hired ${show(observed.hired.map((h) => h.output ?? h.error ?? h.status))}; added ${show(observed.added.map((h) => h.status))}; the turn ${observed.turn.status}`);
           graded = gradeE(observed, store, alice.userId, host.LAB_ORG_ID);
         } catch (error) {
-          graded = { failures: [`e:setup — ${error instanceof Error ? error.message : String(error)}`], notes: [] };
+          graded = { failures: [`e:setup — ${errorText(error)}`], notes: [] };
         } finally {
           await served.stop();
         }

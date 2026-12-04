@@ -97,6 +97,7 @@ import { withSessionFields, type SessionFields } from "./session-fields";
 import { noteTaskInputSource, registerTaskDoor, registerTaskInputSource, type TaskInputSource } from "../task-input/checked-ledger";
 import { conversationTaskDoorOf, taskEntryNameOf } from "../worker-task-entry";
 import { declarationOfFlow } from "../task-input/declaration";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 export { verifiedWorkerOf } from "./verified-worker";
 
@@ -1085,7 +1086,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         try {
           await seed(ctx);
         } catch (error) {
-          console.warn(`[workforce] could not seed the app's routines: ${error instanceof Error ? error.message : String(error)}`);
+          console.warn(`[workforce] could not seed the app's routines: ${errorText(error)}`);
         }
       }
       return verdict;

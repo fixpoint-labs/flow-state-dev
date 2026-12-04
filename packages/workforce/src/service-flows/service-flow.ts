@@ -60,7 +60,7 @@
  * The runs a closing names to end subscriptions are not capped.
  */
 import { defineFlow, handler, sequencer } from "@flow-state-dev/core";
-import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
+import { readCommitted, updateStateWith, errorText } from "@flow-state-dev/core/helpers";
 import {
   subscriptionEventSchema,
   type BlockContext,
@@ -713,7 +713,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         );
       } catch (error) {
         // The fire fails after its dispatch was accepted, so nothing else says why. Said once per reason, not every poll.
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = errorText(error);
         if (pollFailures.get(failureKey) !== reason) console.warn(`[workforce] polling ${thread} failed, and each poll tries again: ${reason}`);
         pollFailures.set(failureKey, reason);
         throw error;

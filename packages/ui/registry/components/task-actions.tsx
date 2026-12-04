@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { errorText } from "@flow-state-dev/contracts/helpers";
 
 /**
  * A task's action row, drawn in the opened task: **Cancel**, **Steer** and
@@ -111,7 +112,7 @@ export function TaskActions({
     try {
       setSaid({ id, outcome: await call() });
     } catch (error) {
-      setSaid({ id, refusal: error instanceof Error ? error.message : String(error) });
+      setSaid({ id, refusal: errorText(error) });
     } finally {
       setBusy(null);
       onSettled?.();

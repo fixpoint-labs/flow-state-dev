@@ -120,7 +120,7 @@ import {
 } from "@flow-state-dev/core/harness";
 import { taskSpendViewSchema, type TaskSpendView } from "@flow-state-dev/orchestration/tasks";
 import { requestSpendView } from "@flow-state-dev/orchestration/internal";
-import { withOutcome } from "@flow-state-dev/core/helpers";
+import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type {
   HarnessAccess,
@@ -1036,7 +1036,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
               ...(baseTip === undefined ? {} : { baseTip }),
             });
           } catch (error) {
-            ctx.emit.status(`The worktree's resource was not updated: ${error instanceof Error ? error.message : String(error)}`, {
+            ctx.emit.status(`The worktree's resource was not updated: ${errorText(error)}`, {
               transient: false,
             });
           }
