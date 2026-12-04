@@ -46,6 +46,7 @@ describe("SuspensionRecord", () => {
       userId: "user_1",
       reason: "user_approval" as SuspensionReason,
       message: "Please approve this action",
+      allow: ["approve", "reject"],
       status: "pending" as SuspensionStatus,
       blockInstanceId: "block_1",
       stepIndex: 2,

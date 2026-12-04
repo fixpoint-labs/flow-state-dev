@@ -53,7 +53,7 @@ function workerFor(collection: TaskCollectionRef): TaskWorker {
     outputSchema: z.object({ done: z.boolean() }),
     execute: async (input, ctx) => {
       if (input.goal === "ask") {
-        const asked = await askMidway(ctx, collection, [{ kind: "question", prompt: "Which date column?" }]);
+        const asked = await askMidway(ctx, collection, [{ prompt: "Which date column?" }]);
         if (!asked.ok) throw new Error(`askMidway declined: ${asked.reason}`);
       }
       if (input.goal === "fail") throw new Error("this row fails");

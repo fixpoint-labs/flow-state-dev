@@ -48,9 +48,9 @@ const openRoundSchema = z.object({
   answers: z.array(roundAnswerSchema),
   /**
    * How many routings have started filing rows in it, so a close can tell a
-   * read of its rows went stale. A round saved before it reads as none.
+   * read of its rows went stale.
    */
-  begun: z.number().int().min(0).default(0)
+  begun: z.number().int().min(0)
 });
 
 export type OpenRound = z.infer<typeof openRoundSchema>;

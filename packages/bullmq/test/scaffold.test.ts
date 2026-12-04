@@ -4,18 +4,6 @@
 import { describe, it, expect } from "vitest";
 
 describe("@flow-state-dev/bullmq exports", () => {
-  it("exports connection helpers", async () => {
-    const mod = await import("../src/index");
-    expect(typeof mod.resolveProducerConnection).toBe("function");
-    expect(typeof mod.resolveProcessorConnection).toBe("function");
-  });
-
-  it("exports retry helpers", async () => {
-    const mod = await import("../src/index");
-    expect(typeof mod.toJobOptions).toBe("function");
-    expect(typeof mod.resolveDlqName).toBe("function");
-  });
-
   it("exports runtime factory", async () => {
     const mod = await import("../src/index");
     expect(typeof mod.createBullmqRuntime).toBe("function");

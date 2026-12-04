@@ -510,7 +510,7 @@ async function readBaseTip(workspace: HarnessSessionWorkspace, place: HarnessSes
 }
 
 /** The session a start attaches to, when it attaches (`{ worktreeOf }`). */
-export function harnessSessionAttachedTo(start: HarnessSessionStart | undefined): string | null {
+function harnessSessionAttachedTo(start: HarnessSessionStart | undefined): string | null {
   return start !== undefined && "worktreeOf" in start ? start.worktreeOf : null;
 }
 

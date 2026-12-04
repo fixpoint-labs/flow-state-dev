@@ -23,6 +23,7 @@ describe("projectUserSuspension", () => {
       userId: "alice",
       reason: "user_input",
       message: "?",
+      allow: ["approve", "reject"],
       data: { secret: 1 },
       status: "pending",
       blockInstanceId: "b1",
@@ -33,7 +34,7 @@ describe("projectUserSuspension", () => {
       createdAt: 5
     };
     const entry = projectUserSuspension(record);
-    expect(entry).toEqual({ suspensionId: "s1", requestId: "r1", flowKind: "worker", flowId: "worker", sessionId: "sess_1", kind: "input", shape: "approval", message: "?", createdAt: 5 });
+    expect(entry).toEqual({ suspensionId: "s1", requestId: "r1", flowKind: "worker", flowId: "worker", sessionId: "sess_1", kind: "input", shape: "approval", message: "?", allow: ["approve", "reject"], createdAt: 5 });
   });
 
   it("derives kind from a raw stop's reason, and reads SQL's nulls as absent", () => {

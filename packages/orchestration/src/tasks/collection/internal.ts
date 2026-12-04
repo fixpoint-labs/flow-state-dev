@@ -1027,9 +1027,8 @@ export function isReady(
 /**
  * **The one admission predicate** — "should the claim path look at this row?".
  *
- * Shared by all three producers that used to answer it independently: the
- * claim path, the board's wake probe (`task-board/shared.ts`), and the
- * ready-task preview (`blocks/select-next-ready-task.ts`). Move a subset and a
+ * Shared by both producers that used to answer it independently: the claim
+ * path and the board's wake probe (`task-board/shared.ts`). Move a subset and a
  * board recovers rows it never wakes for, or wakes for work it will not take.
  *
  * It answers **admission only**. What to *do* with an admitted row —

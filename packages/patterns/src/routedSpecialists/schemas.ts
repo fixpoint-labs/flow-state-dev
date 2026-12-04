@@ -47,28 +47,12 @@ export function createWorkspace<TStateSchema extends ZodTypeAny>(
  * increments `attempts`, so the pre-claim task reads `0` where the
  * claimed one reads `1`, and a ticket built from the wrong one would
  * decline every normal completion.
- *
- * Optional, so a run resumed from a checkpoint taken before this field
- * existed still completes its tasks.
- *
- * `currentAttempt` is that earlier checkpoint's shape, **read, never
- * set**. Before the ticket, the step stored the claim's
- * `attempts` here and the write-back fenced on it. A legacy record has no
- * ticket and cannot rebuild one from its own state — the ticket also needs
- * the task's `createdAt` — so the write-back reads that one field off the
- * row and fences on the stored attempt instead (`writeBackGuard` in
- * `index.ts`). Its identity arm is vacuous, as the old guard never asked;
- * the attempt, status and lease arms are enforced. Declared so a parse
- * through this schema keeps it rather than stripping it; cleared by the
- * next iteration, which writes a real ticket.
  */
 export const routedSpecialistsControlSchema = z.object({
   iteration: z.number().default(0),
   currentSpecialist: z.string().optional(),
   currentTaskId: z.string().optional(),
   currentClaim: taskClaimTicketSchema.optional(),
-  // TODO(FIX-1025): remove currentAttempt, the writeBackGuard legacy branch, its reset and the two legacy tests once no checkpoints written before FIX-981 can still be resumed.
-  currentAttempt: z.number().nullish(),
   done: z.boolean().default(false),
   tasks: z.record(z.string(), z.unknown()).default({}),
 });
