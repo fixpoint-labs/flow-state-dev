@@ -587,3 +587,27 @@ export function createFilesystemRecordStore<
 
   return record;
 }
+
+/**
+ * A user- or org-shaped store over a filesystem record store: CRUD plus the
+ * `patchField` / `incField` / `pushToArray` delta verbs. It does not offer
+ * `deleteField`, so a field removal there is written as a full `set`.
+ */
+export function createFilesystemScopeRecordStore<
+  TRecord extends RecordWithIdentity,
+  TListOptions extends StoreListOptions
+>(options: CreateFilesystemRecordStoreOptions<TRecord, TListOptions>) {
+  const store = createFilesystemRecordStore<TRecord, TListOptions>(options);
+  return {
+    get: store.get,
+    set: (id: string, value: TRecord, expectedVersion: ExpectedVersion): Promise<SetResult<TRecord>> =>
+      store.set(id, value, expectedVersion),
+    patchField: store.patchField<TRecord>,
+    incField: store.incField<TRecord>,
+    pushToArray: store.pushToArray<TRecord>,
+    delete: async (id: string): Promise<void> => {
+      await store.delete(id);
+    },
+    list: store.list
+  };
+}
