@@ -50,8 +50,11 @@ export async function conversationOf(ctx: BlockContext): Promise<ConversationTra
     }
     // Links are readonly fields, which `read` answers; the conversation's own values are read from the list.
     if (linkedSessionOf(view.state) === undefined) {
+      // The same incarnation the link was checked against: one made again between the two reads isn't it.
       const listed = (await sessions.list({ ids: [id] })).sessions[0];
-      if (listed === undefined) return { kind: "unresolved", why: `the conversation it was filed from, "${id}", is gone` };
+      if (listed === undefined || listed.lineageId !== view.lineageId) {
+        return { kind: "unresolved", why: `the conversation it was filed from, "${id}", is gone` };
+      }
       return { kind: "conversation", state: listed.state, through };
     }
     state = view.state;

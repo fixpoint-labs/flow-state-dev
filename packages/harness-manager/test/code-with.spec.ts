@@ -27,6 +27,7 @@ import { scriptedHarness } from "../src/scripted-harness";
 import { harnesses } from "../src/kit";
 import { resolveCoderModes } from "../src/kit/coder-modes";
 import { codingTaskInput } from "../src/kit/coding-task-input";
+import { instructedPick } from "../src/kit/code-with";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -164,7 +165,8 @@ describe("a pick, where it is written", () => {
 describe("a coding task filed from a session no user writes to", () => {
   const resolved = resolveCoderModes({}, { name: "default", instructions: () => "kit", doneWhen: { check: () => true } }, "coder");
   const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"], defaultPlan: false });
-  type Peer = { state: Record<string, unknown>; lineageId: string; shown?: Record<string, unknown> };
+  /** `listedLineageId`: the incarnation the list finds, when the session was made again between the two reads. */
+  type Peer = { state: Record<string, unknown>; lineageId: string; shown?: Record<string, unknown>; listedLineageId?: string };
   /**
    * A filing in a session whose state is `state`, under a host that reads the principal's
    * other sessions, `peers`, by id: readonly fields through `read`, and what the session
@@ -179,7 +181,7 @@ describe("a coding task filed from a session no user writes to", () => {
           list: async ({ ids }: { ids: string[] }) => ({
             sessions: ids
               .filter((id) => peers[id] !== undefined)
-              .map((id) => ({ id, flowKind: "agent", lineageId: peers[id]!.lineageId, createdAt: 0, updatedAt: 0, state: { ...peers[id]!.state, ...peers[id]!.shown } })),
+              .map((id) => ({ id, flowKind: "agent", lineageId: peers[id]!.listedLineageId ?? peers[id]!.lineageId, createdAt: 0, updatedAt: 0, state: { ...peers[id]!.state, ...peers[id]!.shown } })),
             more: false,
           }),
         },
@@ -206,9 +208,25 @@ describe("a coding task filed from a session no user writes to", () => {
   it.each([
     ["is gone", {}],
     ["was deleted and made again under its id", { conversation: { state: { workerId: "core.lead" }, lineageId: "l9", shown: { codeWith: { harness: "cursor" } } } }],
+    [
+      "was made again under its id between the link's check and the pick's read",
+      { conversation: { state: { workerId: "core.lead" }, lineageId: "l1", listedLineageId: "l9", shown: { codeWith: { harness: "cursor" } } } },
+    ],
   ])("refuses by name when the conversation it was filed from %s, and never falls to a default", async (_case, peers) => {
     const state = { workerId: "core.researcher", taskId: "t1", filingSessionId: await link("conversation", "l1") };
     await expect(fill(filing(state, peers as Record<string, Peer>))).rejects.toMatchObject({ code: "no_root" });
+  });
+});
+
+describe("the pick the coordinator's context names", () => {
+  it("is none where a filing would be refused as no_root, and a failed read is not taken for no pick", async () => {
+    const at = (read: (id: string) => Promise<unknown>) =>
+      ({
+        session: { state: { workerId: "core.researcher", taskId: "t1", filingSessionId: "conversation~0000" }, identity: { id: "task-session" } },
+        requestHost: { sessions: { read, list: async () => ({ sessions: [], more: false }) } },
+      }) as unknown as BlockContext;
+    expect(await instructedPick(at(async () => undefined))).toBeUndefined();
+    await expect(instructedPick(at(async () => Promise.reject(new Error("store unreachable"))))).rejects.toThrow("store unreachable");
   });
 });
 

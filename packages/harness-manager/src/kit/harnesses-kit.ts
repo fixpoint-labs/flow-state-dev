@@ -36,7 +36,7 @@ import {
   harnessReadinessView,
   type HarnessReadinessRead,
 } from "../readiness";
-import { CODE_WITH_FIELD, codeWithField, conversationPick, harnessModelLists, harnessModelsView, type HarnessModelLists } from "./code-with";
+import { CODE_WITH_FIELD, codeWithField, harnessModelLists, instructedPick, harnessModelsView, type HarnessModelLists } from "./code-with";
 import { CODER_FLOW, coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
 import { assertBranchPrefix } from "../workspace";
 
@@ -176,7 +176,7 @@ export const harnesses = defineKit({
     return {
       [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow(config, filled, (id) => readiness.refusal(id)) },
       // The turn's pick is named by its label; a session whose filings would be refused names none.
-      [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness, (ctx) => conversationPick(ctx).catch(() => undefined))],
+      [workforce.slots.uses]: [harnessReadinessCapability(readiness, config.defaultHarness, instructedPick)],
       // FIX-2879: the user's *Code with* pick, written by each of their turns.
       [workforce.slots.sessionFields]: { [CODE_WITH_FIELD]: codeWithField(filled, models) },
       // FIX-2725 D2: built on workforce's installation, so the coding board
