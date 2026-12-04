@@ -42,6 +42,7 @@ import { teammatesRenderers } from "./lines";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { durationText, tokenTotal } from "@flow-state-dev/ui/components/spend.tsx";
 import { knownToolVerbs } from "@flow-state-dev/ui/components/tool-grouping.ts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * What a popup shows: a task one conversation filed, or one message a worker sent.
@@ -520,7 +521,7 @@ function TaskMenu({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"
       await cancel(id);
       shut();
     } catch (error) {
-      setRefusal(error instanceof Error ? error.message : String(error));
+      setRefusal(errorText(error));
     } finally {
       setBusy(false);
     }
@@ -741,7 +742,7 @@ function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task:
       await answer(task, { text });
       setWords("");
     } catch (failed) {
-      setError(failed instanceof Error ? failed.message : String(failed));
+      setError(errorText(failed));
     } finally {
       setPending(false);
     }

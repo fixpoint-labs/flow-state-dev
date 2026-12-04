@@ -26,6 +26,7 @@ import { resolveSessionStorageKey } from "../stores/scope-keys";
 import type { SessionStore, WakeRecord, WakeStore } from "../stores/types";
 import { dispatchInternalAs } from "./dispatch-internal";
 import type { InboundTransportHost } from "../transports/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Listener = (dueAt: number) => void;
 
@@ -119,7 +120,7 @@ export async function fireWakeThrough(
       logRuntimeEvent(host.logger, "warn", "[flow-state] a wake whose run was refused for good couldn't be cleared: it fires again", {
         sessionId: wake.sessionId,
         entry: wake.entry,
-        error: clearError instanceof Error ? clearError.message : String(clearError)
+        error: errorText(clearError)
       });
     }
   });

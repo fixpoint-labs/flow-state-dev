@@ -39,11 +39,11 @@ import {
   harnessSessionFlow,
   harnessSessionStartSchema,
   harnessSessionStateSchema,
-  harnessSessionTitle,
   type HarnessSessionPlace,
   type HarnessSessionState,
   type HarnessSessionWorkspace,
 } from "../src";
+import { harnessSessionTitle } from "../src/session-flow";
 
 /** A harness that asks which conversation to continue, as every harness does, then runs nothing. */
 const stubAgent = (feeds: HarnessFeeds) =>

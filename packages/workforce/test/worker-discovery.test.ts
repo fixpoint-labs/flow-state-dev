@@ -24,6 +24,7 @@ import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { mintWorkers } from "../src/hire";
 import { markVerifiedWorker } from "../src/workers/verified-worker";
 import type { WorkerManifest } from "../src/manifest";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * A source that answers for one domain with one entry, so a domain's presence
@@ -188,7 +189,7 @@ describe("the `discover:` worker-file key", () => {
     try {
       hire([record({ id: "engineering.lead", declared: { discover: ["seets"] } })]);
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
+      message = errorText(error);
     }
     // The refusal has to point at THIS key and list the real names, or an
     // author reading it learns only that something about their file is wrong.

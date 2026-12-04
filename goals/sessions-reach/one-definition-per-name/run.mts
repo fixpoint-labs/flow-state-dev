@@ -40,6 +40,7 @@ import {
 } from "@flow-state-dev/core";
 import { createFlowRegistry, createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // Model-free: an ambient model ladder would only make the host refuse to build its resolver.
 stripIntentOverrides();
@@ -194,7 +195,7 @@ function host(flows: unknown[]) {
   };
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const message = (error: unknown) => errorText(error);
 
 await runGoal(async (failures, tell) => {
   const evidence: string[] = [];

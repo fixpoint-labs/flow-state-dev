@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const root = process.argv[2];
 if (root === undefined) throw new Error("usage: hire-check.mts <checkout root>");
@@ -52,7 +53,7 @@ async function hire(internal: (installation: any) => Record<string, unknown>): P
     await state.ready();
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   } finally {
     await state.dispose();
   }

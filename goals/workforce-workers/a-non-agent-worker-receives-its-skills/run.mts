@@ -32,6 +32,7 @@ import {
   twinFlows,
   twinTree
 } from "./fixtures/flows";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type SeatFixture = {
   id: string;
@@ -104,7 +105,7 @@ async function ranOn(router: Router, sessionId: string) {
 }
 
 const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+  errorText(error);
 
 await runGoal(async (failures) => {
   const evidence: string[] = [];

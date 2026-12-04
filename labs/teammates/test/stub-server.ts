@@ -21,6 +21,7 @@ import { AppProvider, useAppClient } from "../src/app";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { ConversationView, WindowMark } from "../src/lib/conversation";
 import type { ScriptedServer } from "./scripted-server";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
@@ -186,7 +187,7 @@ export function stubServer(data: StubData = {}) {
         outputs.set(id, (await data.answer?.(posted)) ?? { ok: true });
       } catch (error) {
         if (error instanceof Refused) return new Response(JSON.stringify({ error: error.message, refused: error.refused }), { status: error.status, headers: { "content-type": "application/json" } });
-        outputs.set(id, { ok: false, error: error instanceof Error ? error.message : String(error) });
+        outputs.set(id, { ok: false, error: errorText(error) });
       }
       return json({ request: { id, flowId: path.split("/")[3], status: "completed" }, requestId: id, id, status: "completed", output: outputs.get(id) });
     }

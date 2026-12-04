@@ -46,7 +46,7 @@ import type {
   ConcurrencyKeyContext,
   ConcurrencyPolicyName
 } from "@flow-state-dev/core";
-import { sleep } from "@flow-state-dev/core/helpers";
+import { sleep, errorText } from "@flow-state-dev/core/helpers";
 import { resolveEntry } from "../../execution/resolve-entry";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, type RuntimeLogger } from "../../execution/logging";
 import { ConcurrencyDeferLimitError, ConcurrencyRejectedError } from "../errors";
@@ -497,7 +497,7 @@ export function createConcurrencyArbiter(
             {
               key: place.key,
               ticket: place.ticket,
-              error: error instanceof Error ? error.message : String(error)
+              error: errorText(error)
             }
           );
         } catch {

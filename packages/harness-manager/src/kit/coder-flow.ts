@@ -91,6 +91,8 @@ import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode,
 import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
+import { CODING_RUN_FIELD } from "./code-with";
+import { deepEqual } from "@flow-state-dev/core/helpers";
 
 import { CODER_FLOW } from "../coder-flow-name";
 import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
@@ -635,11 +637,14 @@ export function coderWorkerFlow(
               const missing = await refusal(chosen.id);
               if (missing !== undefined) throw new Error(missing);
             }
-            noteRunSettings((ctx as { session: object }).session, {
+            const run = {
               harness: chosen.id,
               ...(settings.model === null ? {} : { model: settings.model }),
               ...(settings.plan === null ? {} : { plan: settings.plan }),
-            });
+            };
+            noteRunSettings((ctx as { session: object }).session, run);
+            // What each hand-over below this run carries (FIX-2879 D3 step 2).
+            if (!deepEqual(ctx.session.state[CODING_RUN_FIELD], run)) await ctx.session.patchState({ [CODING_RUN_FIELD]: run });
             return pick(chosen);
           },
         });

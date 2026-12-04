@@ -11,6 +11,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { CliError } from "./resolve-block";
 import { EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR } from "./exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Structural check for a FlowInstance. Uses duck-typing because flow instances
@@ -278,7 +279,7 @@ export async function resolveFlow(specifier: string): Promise<FlowInstance> {
   try {
     mod = await import(filePath);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     throw new CliError(`Failed to import flow file: ${message}`, EXIT_DISCOVERY_ERROR);
   }
 

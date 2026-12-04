@@ -295,6 +295,7 @@ describe("external dispatch — enqueue failure at the route boundary (FIX-828)"
       actionName: "run",
       userId: "u_1",
       reason: "user_approval",
+      allow: ["approve", "reject"],
       message: "Approve?",
       status: "pending",
       blockInstanceId: "b1",

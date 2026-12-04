@@ -14,6 +14,7 @@
  * recovering abandoned work the day that rule widens.
  */
 import type { Task } from "../schema/task";
+import { defaultOrder } from "../collection/internal";
 import type { ClaimOrder } from "./types";
 
 function priorityOf(task: Task): number {
@@ -25,9 +26,7 @@ export const priorityClaimOrder: ClaimOrder = {
     return collection.claim(workerId, {
       order: (a, b) => {
         const dp = priorityOf(b) - priorityOf(a);
-        if (dp !== 0) return dp;
-        if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
-        return a.id.localeCompare(b.id);
+        return dp !== 0 ? dp : defaultOrder(a, b);
       },
     });
   },

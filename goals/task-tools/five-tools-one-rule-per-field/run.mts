@@ -67,6 +67,7 @@ import {
   workforceTree
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const ALICE = "u_tools_alice";
 const BOB = "u_tools_bob";
@@ -285,7 +286,7 @@ await runGoal(async (failures) => {
     try {
       await body();
     } catch (error) {
-      failures.push(`${name}:threw — ${error instanceof Error ? error.message : String(error)}`);
+      failures.push(`${name}:threw — ${errorText(error)}`);
     }
   };
   try {

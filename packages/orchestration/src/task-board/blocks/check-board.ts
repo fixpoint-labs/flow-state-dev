@@ -42,32 +42,19 @@ import {
   taskBoardWorkerStateSchema,
   type CheckBoardOutput,
 } from "../schemas";
-import { boardQuiescence } from "../quiescence";
-import type { RunsElsewhere } from "../shared";
+import { boardQuiescence, type BoardQuiescenceOptions } from "../quiescence";
 
-export interface CheckBoardOptions {
+/**
+ * The exit question's options, forwarded verbatim to `boardQuiescence` (the
+ * only thing that reads them), plus the block's name and collection.
+ */
+export interface CheckBoardOptions extends BoardQuiescenceOptions {
   name: string;
   collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
-  onIdle: "wait" | "complete" | "complete-or-blocked";
-  shouldExit?: (collection: TaskCollectionRef) => boolean;
-  // FIX-982.
-  /**
-   * Rows a child session is running. Forwarded verbatim to
-   * `boardQuiescence`, which is the only thing that reads it — this block
-   * keeps mapping the verdict straight onto its `reason` and holds no second
-   * opinion about what counts as in-flight.
-   */
-  runsElsewhere?: RunsElsewhere;
 }
 
 export function createCheckBoard(options: CheckBoardOptions) {
-  const {
-    name,
-    collection: collectionFactory,
-    onIdle,
-    shouldExit,
-    runsElsewhere,
-  } = options;
+  const { name, collection: collectionFactory, ...quiescence } = options;
 
   return handler({
     name,
@@ -84,11 +71,7 @@ export function createCheckBoard(options: CheckBoardOptions) {
       // One classifier, shared with the worker's idle-wait predicate
       // (FIX-990). Each terminal verdict is this block's exit `reason`
       // verbatim, so the mapping carries no second opinion of its own.
-      const verdict = boardQuiescence(collection, {
-        onIdle,
-        ...(shouldExit !== undefined ? { shouldExit } : {}),
-        ...(runsElsewhere !== undefined ? { runsElsewhere } : {}),
-      });
+      const verdict = boardQuiescence(collection, quiescence);
       if (verdict !== "continue") return { shouldContinue: false, reason: verdict };
       return { shouldContinue: true, reason: claimed ? "claimed" : "idle" };
     },

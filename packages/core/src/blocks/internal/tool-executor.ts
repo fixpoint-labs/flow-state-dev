@@ -36,6 +36,7 @@ import {
   ROOT_BLOCK_PATH,
 } from "./block-instance-id";
 import type { MaybePromise } from "../../schema/common";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 export interface ToolExecutorConfig {
   flowTools: ToolsConfig | undefined;
@@ -141,7 +142,7 @@ export function buildToolExecutor(
         return output;
       } catch (err) {
         if (debugTools) {
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = errorText(err);
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] fail  ${tool.name} callId=${options?.toolCallId ?? "-"} dur=${Date.now() - toolStartedAt}ms err=${msg}`);
         }
@@ -210,7 +211,7 @@ export function buildToolExecutor(
         writeToolObservation(ctx, {
           toolName: tool.name,
           args,
-          error: err instanceof Error ? err.message : String(err),
+          error: errorText(err),
           cached: false,
         });
         throw err;

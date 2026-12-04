@@ -20,6 +20,12 @@
  *   `fields` ({@link doorFields}), written when the turn starts; and again by
  *   `setSessionFieldsAction`. Never carried at a hand-over: a linked session
  *   holds none, so nothing reads a copy that went stale.
+ * - **`"server"`**: by the app's own code only, on the session it runs in
+ *   (`ctx.session.patchState`); never by a request, so `setSessionFieldsAction`
+ *   and a turn's `fields` refuse it. Stamped on each task filed below the
+ *   session that wrote it, through sessions that never wrote one, and read
+ *   for the task a turn works (`serverFieldOf`); never copied into a
+ *   session's state, since an ongoing session works tasks from several filers.
  *
  * Every field is visible to the session's browser. Never put a secret here.
  */
@@ -30,8 +36,8 @@ import { z, type AnyZodObject, type ZodTypeAny } from "zod";
 import { linkedSessionOf } from "../projects/work-project";
 import { WORKER_ID_STATE_KEY } from "./keys";
 
-/** When the server writes a session field: once at open, or again by each of the user's turns. */
-export type SessionFieldWritten = "open" | "turn";
+/** When the server writes a session field: once at open, again by each of the user's turns, or only by the app's own code. */
+export type SessionFieldWritten = "open" | "turn" | "server";
 
 /** One session field: the schema its value parses with, and when it is written. */
 export interface SessionField {
@@ -49,7 +55,7 @@ const TURN_FIELDS_SENT_AT = "sessionFieldsSentAt";
 export const sessionFieldSchema = z
   .object({
     schema: z.custom<ZodTypeAny>((value) => value instanceof z.ZodType, { message: "a session field's `schema` is a zod schema" }),
-    written: z.enum(["open", "turn"]),
+    written: z.enum(["open", "turn", "server"]),
   })
   .strict();
 
@@ -82,7 +88,7 @@ export function withSessionFields(session: SessionConfig, fields: SessionFields 
   };
 }
 
-/** The app's open fields `state` holds, for a hand-over to carry down. A turn field is never carried. */
+/** The app's open fields `state` holds, for a hand-over to carry down. A turn or server field is never carried. */
 export function carriedSessionFields(fields: SessionFields, state: unknown): Record<string, unknown> {
   const held = (state ?? {}) as Record<string, unknown>;
   return Object.fromEntries(
@@ -116,6 +122,7 @@ async function writeSessionFields(ctx: BlockContext, fields: SessionFields, valu
   for (const name of names) {
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
     if (field === undefined) refuse(`"${name}" is no session field this app declares.`);
+    if (field.written === "server") refuse(`"${name}" is written only by the app's own code, and can't be set.`);
     if (field.written === "open" && state[name] !== undefined) refuse(`"${name}" is set when the session opens, and it already has one.`);
     const parsed = await field.schema.safeParseAsync(values[name]);
     if (!parsed.success) refuse(`"${name}": ${parsed.error.issues.map((issue) => issue.message).join("; ")}.`);

@@ -20,6 +20,7 @@
 import type { LeaseStore } from "../stores/types";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, type RuntimeLogger } from "./logging";
 import { SCHEDULE_TICK_INTERVAL_MS } from "./schedule-tick";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * How long `stop()` waits for a running tick and a pending renewal to settle,
@@ -87,7 +88,7 @@ export function createLocalScheduler(options: CreateLocalSchedulerOptions): Loca
         // Contention or a store hiccup: not holding, idle this minute. Said, so
         // a store that keeps failing doesn't idle the cron unnoticed.
         logRuntimeEvent(logger, "warn", "[flow-state] schedule-tick lease renewal failed; not ticking until it succeeds", {
-          error: err instanceof Error ? err.message : String(err)
+          error: errorText(err)
         });
       } finally {
         clearTimeout(timer);
@@ -121,7 +122,7 @@ export function createLocalScheduler(options: CreateLocalSchedulerOptions): Loca
         () => undefined,
         (err: unknown) => {
           logRuntimeEvent(logger, "error", "[flow-state] schedule tick failed; the next tick tries again", {
-            error: err instanceof Error ? err.message : String(err)
+            error: errorText(err)
           });
         }
       )
@@ -174,7 +175,7 @@ export function createLocalScheduler(options: CreateLocalSchedulerOptions): Loca
         // Bounded too: a release the store never answers leaves the lease to run out.
         const released = leases.release(SCHEDULE_TICK_LEASE_KEY, held).catch((err: unknown) => {
           logRuntimeEvent(logger, "error", "[flow-state] schedule-tick lease release failed", {
-            error: err instanceof Error ? err.message : String(err)
+            error: errorText(err)
           });
         });
         const releaseGrace = new Promise<void>((resolve) => {

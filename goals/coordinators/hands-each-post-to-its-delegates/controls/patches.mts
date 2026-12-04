@@ -29,6 +29,7 @@
  * served code fails the run instead of passing on it.
  */
 import { describePatches, modulePatchEnv } from "../../../lib/module-patch.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The controls this goal understands. */
 export const CONTROL_NAMES = [
@@ -130,7 +131,7 @@ export function controlEnv(control: Control, root: string, mark: string): Record
   try {
     return modulePatchEnv([{ module: control.module, from: control.from, to: control.to }], root, mark);
   } catch (error) {
-    throw new Error(`control ${control.name}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`control ${control.name}: ${errorText(error)}`);
   }
 }
 

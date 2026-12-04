@@ -56,6 +56,7 @@ import { RAISE_ASK_STEP, raiseAsk, workerSessionId } from "../../../packages/shi
 import { ASK_ENTRY } from "../../../packages/shift-manager/teams/devteam/worker-config.mts";
 import { sleep } from "../../lib/time.mts";
 import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 stripIntentOverrides();
 
@@ -446,7 +447,7 @@ await runGoal(async (failures) => {
       const { lab } = await open("ask-no-em", inMemoryStores(), { root });
       await lab.dispose();
     } catch (error) {
-      refused = error instanceof Error ? error.message : String(error);
+      refused = errorText(error);
     }
     if (refused === undefined) note("6", "an open that could not raise the ask succeeded");
     else if (!refused.startsWith(`${RAISE_ASK_STEP}:`)) note("6", `the open failed without naming the step: ${refused}`);
@@ -537,7 +538,7 @@ await runGoal(async (failures) => {
       const { lab } = await open("ask-store-refuses", refusing);
       await lab.dispose();
     } catch (error) {
-      refused = error instanceof Error ? error.message : String(error);
+      refused = errorText(error);
     }
     if (refused === undefined) note("9", "an open over a store that refuses reads succeeded");
     else if (!refused.startsWith(`${RAISE_ASK_STEP}:`)) {
@@ -589,7 +590,7 @@ await runGoal(async (failures) => {
       const { lab } = await open("ask-refused-1", stores, { ask: { issue: feature.issue, goal: "" } });
       await lab.dispose();
     } catch (error) {
-      refused = error instanceof Error ? error.message : String(error);
+      refused = errorText(error);
     }
     if (refused === undefined || !refused.startsWith(`${RAISE_ASK_STEP}:`)) {
       note("11", `an ask the run refused did not fail the open naming the step: ${refused}`);

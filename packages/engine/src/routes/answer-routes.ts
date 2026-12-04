@@ -42,7 +42,7 @@ import {
   SSE_HEADERS,
   unattributedRequestResponse
 } from "./route-utils";
-import { isResumeAction, RESUME_ACTIONS, validateResumePayload } from "./resume-routes";
+import { actionRefusal, isResumeAction, RESUME_ACTIONS, validateResumePayload } from "./resume-routes";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 
 type AnswerRouteContext = {
@@ -129,12 +129,8 @@ export async function handleAnswerSuspension(
     await expireUnderLease(provider, suspension);
     return jsonResponse(410, { error: `Suspension "${suspensionId}" expired at ${suspension.expiresAt}` });
   }
-  const allowed = suspension.allow ?? ["approve", "reject"];
-  if (!allowed.includes(action)) {
-    return jsonResponse(409, {
-      error: `Action "${action}" not permitted for this suspension (allowed: ${allowed.join(", ")})`
-    });
-  }
+  const refused = actionRefusal(suspension, suspensionId, action);
+  if (refused !== undefined) return refused;
   if (action === "submit" || (action === "approve" && data !== undefined)) {
     const validationErrors = validateResumePayload(suspension.resumeSchema, data);
     if (validationErrors !== null) {

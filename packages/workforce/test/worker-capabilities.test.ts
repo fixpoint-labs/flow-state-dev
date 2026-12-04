@@ -21,6 +21,7 @@ import { createTestContext, mockGenerator } from "@flow-state-dev/testing";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
 import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // Markers, not prose: each appears in exactly one preset on one capability, so
 // "carried", "not carried" and "carried twice" are three different readings of
@@ -153,7 +154,7 @@ function refusalOf(manifests: WorkerManifest[], flows: HireOptions["workerFlows"
   try {
     mintWorkers(manifests, { workerFlows: flows });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }

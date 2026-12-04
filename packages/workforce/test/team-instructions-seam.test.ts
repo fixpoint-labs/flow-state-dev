@@ -41,6 +41,7 @@ import {
 } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import { workerDoor } from "./worker-door";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER_ID = "one-human";
 
@@ -82,7 +83,7 @@ const refusalOf = (roster: WorkerManifest[]): string => {
     mintWorkers(roster);
     return "";
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
 };
 

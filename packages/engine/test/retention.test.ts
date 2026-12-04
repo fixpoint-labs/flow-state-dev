@@ -605,6 +605,7 @@ describe("applyRetentionPolicy", () => {
       sessionId: SESSION_ID,
       userId: "user1",
       reason: "user_approval" as const,
+      allow: ["approve" as const, "reject" as const],
       message: "Approve?",
       status,
       blockInstanceId: "inst",

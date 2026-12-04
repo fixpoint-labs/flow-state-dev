@@ -26,6 +26,7 @@ import type { Edge } from '@flow-state-dev/core/graph'
 import { edgeToMemoryItem } from './types'
 import type { RecallResultItem, RecallToolResult } from './types'
 import { canonicalizeSubject, edgesOf } from '../internal/helpers'
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Default traversal depth when the agent omits `depth`. */
 export const DEFAULT_CONNECT_DEPTH = 2
@@ -141,7 +142,7 @@ export function createConnectTool(opts: CreateConnectToolOptions = {}) {
       } catch (err) {
         // All failures are non-fatal — the agent sees a recoverable envelope.
         return {
-          error: err instanceof Error ? err.message : String(err),
+          error: errorText(err),
           query,
           strategy: strategyName,
         }

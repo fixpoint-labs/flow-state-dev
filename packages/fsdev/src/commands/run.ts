@@ -11,7 +11,7 @@ import {
   SessionCreateRefusedError,
   type SessionRecord
 } from "@flow-state-dev/engine/host";
-import { getReadonlyStateKeys } from "@flow-state-dev/core/helpers";
+import { getReadonlyStateKeys, errorText } from "@flow-state-dev/core/helpers";
 import { UNRESOLVED_INTENT_CODE } from "@flow-state-dev/core/errors/unresolved-intent-error";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, isAbsolute } from "node:path";
@@ -157,7 +157,7 @@ export function registerRunCommand(program: Command): void {
           return;
         }
         process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
+          `Unexpected error: ${errorText(err)}\n`,
         );
         process.exitCode = EXIT_INTERNAL_ERROR;
       }
@@ -254,7 +254,7 @@ export async function executeRunCommand(
             await resolved.flowState.dispose();
           } catch (err) {
             process.stderr.write(
-              `Warning: failed to dispose fsdev config: ${err instanceof Error ? err.message : String(err)}\n`,
+              `Warning: failed to dispose fsdev config: ${errorText(err)}\n`,
             );
           }
         }
@@ -280,7 +280,7 @@ export async function executeRunCommand(
         runtime = await resolved.flowState.getRuntime();
       } catch (err) {
         throw new CliError(
-          `Failed to initialize fsdev config ${resolved.configPath}: ${err instanceof Error ? err.message : String(err)}`,
+          `Failed to initialize fsdev config ${resolved.configPath}: ${errorText(err)}`,
           EXIT_CONFIG_ERROR,
         );
       }
@@ -557,7 +557,7 @@ export async function executeRunCommand(
       success = false;
       result = { output: undefined, items: [], durationMs: Date.now() - startMs };
       error = {
-        message: err instanceof Error ? err.message : String(err),
+        message: errorText(err),
         stack: err instanceof Error ? err.stack : undefined,
       };
     }
@@ -623,7 +623,7 @@ export async function executeRunCommand(
         });
       } catch (err) {
         process.stderr.write(
-          `Failed to write --capture file: ${err instanceof Error ? err.message : String(err)}\n`
+          `Failed to write --capture file: ${errorText(err)}\n`
         );
       }
     }

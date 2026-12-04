@@ -43,7 +43,7 @@ import {
 } from "@flow-state-dev/core/types";
 import type { ResourceLoadRecord } from "@flow-state-dev/core/items";
 import { OWNER_RESOURCE_REFUSAL, ownerKeyAdmits, ownerWritesRefusalForKey } from "../resources/owner-private";
-import { cloneValue, resolveClientData } from "@flow-state-dev/core/helpers";
+import { cloneValue, resolveClientData, errorText } from "@flow-state-dev/core/helpers";
 import { isTraceObservabilityEnabled } from "@flow-state-dev/core/internal";
 import { createResourceEdgeApi } from "@flow-state-dev/core/graph";
 import type {
@@ -583,7 +583,7 @@ export function normalizeScopeResourceContent(
       try {
         normalized[storageKey] = readFileSync(filePath, "utf8");
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = errorText(err);
         throw new Error(
           `Failed to load contentFile for resource "${accessor}" (path: ${filePath}): ${message}`
         );
@@ -622,7 +622,7 @@ export function resolveStringContentTemplates(
       (config as { contentTemplate: unknown }).contentTemplate =
         loadResourceTemplate(filePath, pathToFileURL(filePath).href);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = errorText(cause);
       throw new Error(
         `Failed to load contentTemplate for resource "${accessor}" (path: ${filePath}): ${message}`
       );

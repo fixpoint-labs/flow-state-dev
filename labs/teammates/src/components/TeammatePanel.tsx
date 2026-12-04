@@ -23,6 +23,7 @@ import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
 import { waitsOnYou } from "../lib/status";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * How many cards a section shows before *Show N more*: enough to answer
@@ -443,7 +444,7 @@ export function ResetButton({ name, onReset }: { name: string; onReset: () => Pr
     try {
       await onReset();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }

@@ -6,8 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STATUS_NOTE_LIMIT } from "@flow-state-dev/orchestration/internal";
-import { PROGRESS_NOTE_MS, progressNoteOf } from "../src";
-import { throttledNotes } from "../src/progress-note";
+import { PROGRESS_NOTE_MS } from "../src";
+import { progressNoteOf, throttledNotes } from "../src/progress-note";
 
 describe("a run's activity as a note", () => {
   it("reads a message as its first non-empty line", () => {

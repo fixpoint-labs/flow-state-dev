@@ -64,7 +64,7 @@ import {
   type RequestStreamHandle,
 } from "@flow-state-dev/client";
 import { useFlowContext } from "@flow-state-dev/react";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId, errorText } from "@flow-state-dev/core/helpers";
 
 import {
   CodeBlockContainer,
@@ -429,7 +429,7 @@ function ArtifactDialogBody({
           });
           handleRef.current = handle;
         } catch (err) {
-          setStreamError(err instanceof Error ? err.message : String(err));
+          setStreamError(errorText(err));
           setStreamState(null);
         }
       })();

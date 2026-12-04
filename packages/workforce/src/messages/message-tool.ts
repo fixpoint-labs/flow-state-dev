@@ -29,6 +29,7 @@ import { conversationLedgerResources } from "../conversation-board/ledger";
 import { sendMessage } from "./send-message";
 import { workerRecipients } from "./recipients";
 import { sendAndWaitForReply } from "./wait-for-reply";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The longest description the list quotes for one worker. */
 const MAX_DESCRIPTION = 160;
@@ -177,7 +178,7 @@ export function defineSendMessageCapability(installation: WorkerInstallation, fl
           } catch (error) {
             // A park is the wait holding, not ending: the line stays waiting. Anything else ends it, so the line says so.
             if (!(error instanceof SuspensionError)) {
-              writeSentLine(ctx, { ...line, wait: { status: "failed", error: error instanceof Error ? error.message : String(error) } });
+              writeSentLine(ctx, { ...line, wait: { status: "failed", error: errorText(error) } });
             }
             throw error;
           }

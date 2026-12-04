@@ -12,9 +12,6 @@
  * No caller and no model writes it, so a delegate reads the words its user
  * wrote, never a paraphrase (kept).
  *
- * A post row stored by an older version carries the same fields in its payload,
- * so its brief reads the same way (the task map reads the rest of the row).
- *
  * **The lines.** The `work` entry notes a brief's lines for its request
  * ({@link noteRoutedLines}), and {@link routedTaskHistory} hands them to the
  * turn's model as one user-role message just before the message, on that turn
@@ -65,8 +62,7 @@ export function routedBriefOf(task: { readonly sealed?: Readonly<Record<string, 
 /**
  * Whether a routed task was filed by the judgment turn's own `createTask`
  * (its brief names the call), so that turn is its filer and hears its failure.
- * A policy's filing, and a post row stored by an older version, name
- * none.
+ * A policy's filing names none.
  */
 export function filedByTurn(brief: RoutedBrief | undefined): boolean {
   return brief?.call !== undefined;
@@ -85,8 +81,8 @@ function said(brief: RoutedBrief): string {
 export function routedMessage(brief: RoutedBrief, goal: string): string {
   const message = said(brief);
   const own = goal.trim();
-  // A policy files the message as its goal; a post row stored before FIX-2083 filed this very line.
-  if (own === "" || own === brief.body.trim() || own === message.trim()) return message;
+  // A policy files the message as its goal.
+  if (own === "" || own === brief.body.trim()) return message;
   return `${message}\n\nYour task: ${goal}`;
 }
 

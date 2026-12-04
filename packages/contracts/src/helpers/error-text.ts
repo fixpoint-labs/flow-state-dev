@@ -1,5 +1,6 @@
 /**
- * Read a thrown value as text.
+ * Read a thrown value as text. The ternary below is written nowhere else:
+ * `fsd/one-error-text` (scripts/eslint-rules/one-error-text.mjs) reports a copy.
  */
 
 /**

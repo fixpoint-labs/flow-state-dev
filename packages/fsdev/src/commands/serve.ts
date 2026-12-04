@@ -17,6 +17,7 @@ import { resolveRuntimeSource } from "../resolve-runtime";
 import { CliError } from "../resolve-block";
 import { collectValues } from "../cli-options";
 import { EXIT_SUCCESS, EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 interface ServeCommandOptions {
   /** `-p, --port` — omit to let `$PORT ?? 3000` apply via serve(). */
@@ -53,7 +54,7 @@ export function registerServeCommand(program: Command): void {
           return;
         }
         process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
+          `Unexpected error: ${errorText(err)}\n`,
         );
         process.exitCode = EXIT_INTERNAL_ERROR;
       }
@@ -117,7 +118,7 @@ export async function executeServeCommand(options: ServeCommandOptions): Promise
     await resolved.flowState.dispose().catch(() => {});
     throw new CliError(
       `Failed to start server on ${host}:${port ?? process.env.PORT ?? 3000}: ` +
-        `${err instanceof Error ? err.message : String(err)}`,
+        `${errorText(err)}`,
       EXIT_CONFIG_ERROR,
     );
   });
@@ -154,7 +155,7 @@ export async function executeServeCommand(options: ServeCommandOptions): Promise
     process.off("SIGTERM", onSignal);
     if (!shuttingDown) await handle.close().catch(() => {});
     throw new CliError(
-      `Server failed to initialize: ${err instanceof Error ? err.message : String(err)}`,
+      `Server failed to initialize: ${errorText(err)}`,
       EXIT_CONFIG_ERROR,
     );
   }

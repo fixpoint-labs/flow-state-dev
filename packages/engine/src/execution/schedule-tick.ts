@@ -30,6 +30,7 @@ import { formatScheduleId } from "@flow-state-dev/core/types";
 import { latestScheduledTime } from "@flow-state-dev/core/internal";
 import type { ResourceStateStore } from "../stores/types";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, type RuntimeLogger } from "./logging";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How often the local cron ticks, and how far back a first tick looks: a minute, the finest cadence a cron names. */
 export const SCHEDULE_TICK_INTERVAL_MS = 60_000;
@@ -155,7 +156,7 @@ export async function runScheduleTick(options: RunScheduleTickOptions): Promise<
   // claimed, not owed twice. The endpoint's record backs a write that failed.
   await writeLastTick(options.resourceState, now).catch((err) => {
     logRuntimeEvent(logger, "error", "[flow-state] schedule tick: the last-tick record was not written", {
-      error: err instanceof Error ? err.message : String(err)
+      error: errorText(err)
     });
   });
 
@@ -177,7 +178,7 @@ export async function runScheduleTick(options: RunScheduleTickOptions): Promise<
       }
     } catch (err) {
       logRuntimeEvent(logger, "error", `[flow-state] schedule dispatch failed for ${fire.flowKind}/${fire.scheduleId}`, {
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText(err)
       });
     }
     dispatched.push({ ...fire, status });

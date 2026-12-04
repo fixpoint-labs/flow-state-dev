@@ -176,7 +176,7 @@ export function suspensionItem(
     requestId = "req-1",
     reason = "user_approval",
     resumeSchema,
-    allow,
+    allow = reason === "user_input" ? ["submit"] : ["approve", "reject"],
   } = options;
   return {
     id,
@@ -192,7 +192,7 @@ export function suspensionItem(
     message,
     ...(data !== undefined ? { data } : {}),
     ...(resumeSchema !== undefined ? { resumeSchema } : {}),
-    ...(allow !== undefined ? { allow } : {}),
+    allow,
   };
 }
 

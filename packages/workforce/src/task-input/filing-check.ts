@@ -27,6 +27,7 @@ import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import type { ZodIssue } from "zod";
 import type { TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // FIX-2894; BP-030.
 /**
@@ -356,7 +357,7 @@ function clone<T>(value: T, refuse: (what: string) => Error): T {
     return structuredClone(value);
   } catch (error) {
     // Never an alias: a hook handed the original could change the baseline it is compared with.
-    throw refuse(error instanceof Error ? error.message : String(error));
+    throw refuse(errorText(error));
   }
 }
 

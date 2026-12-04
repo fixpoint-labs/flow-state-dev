@@ -7,10 +7,11 @@
  */
 import { z } from "zod";
 import { taskHoldSchema, taskSchema, taskSpendViewSchema } from "../tasks";
+import { taskKeptOpenBySchema } from "../tasks/schema/task";
 
 /** A task's waiting state, as `getTask` and `listTasks` both answer it. */
 export const waitingShape = {
-  keptOpenBy: z.enum(["suspended", "filed", "steer"]).optional(),
+  keptOpenBy: taskKeptOpenBySchema.optional(),
   /** What the task waits on now, oldest first; absent when nothing does. Answer a question with `updateTask({ id, answers, message })`. */
   holds: z.array(taskHoldSchema).optional(),
 };

@@ -1,6 +1,7 @@
 // A stand-in for react's `useSessionFeed`, for a component test:
 // `vi.mock("@flow-state-dev/react", async (original) => ({ ...(await original<object>()), ...(await import("./helpers/fake-feed")).fakeFeeds(...) }))`.
 import { useEffect, useState } from "react";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Where a fake feed reports: what its first read answered, what a case pushes, and a failure. */
 export type FakeFeed = {
@@ -51,7 +52,7 @@ export function fakeFeeds(opened: FakeFeed[], read?: (sessionId: string) => unkn
         if (read !== undefined) {
           Promise.resolve(read(sessionId)).then(
             (got) => entry.onRead(got as never),
-            (error: unknown) => entry.onFailure({ message: error instanceof Error ? error.message : String(error) }),
+            (error: unknown) => entry.onFailure({ message: errorText(error) }),
           );
         }
         return () => void (entry.closed = true);

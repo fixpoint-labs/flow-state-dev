@@ -14,7 +14,8 @@
  * - **The run settings** (`harness`, `model`, `plan`) are server-owned: a
  *   filer's are dropped, and the filler writes them, decided once per call so
  *   a replay stores what the first attempt filled. From inside a coding run
- *   they are that run's; otherwise the conversation's *Code with* pick
+ *   they are that run's; below one, the run's stamped on each task filed
+ *   below it (`carriedRun`), once the filing traces to its conversation; otherwise the conversation's *Code with* pick
  *   (`conversationPick`), and with none the server's default, the kit's
  *   `defaultHarness`, its default model and the plan setting it implies (on
  *   only for a plan harness, {@link isPlanHarness}). A plan harness runs every
@@ -48,7 +49,7 @@ import { isTrackerIssue, TRACKER_ISSUE_REFUSED } from "../issue-spec";
 import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
-import { conversationPick } from "./code-with";
+import { carriedRun, conversationPick } from "./code-with";
 
 /** The run settings a coding task carries, written by the server only. */
 const RUN_SETTINGS = ["harness", "model", "plan"] as const;
@@ -357,10 +358,15 @@ async function filledSettings(
   ctx: BlockContext,
   { defaultHarness, defaultModel, defaultPlan }: Pick<CodingTaskInputOptions, "defaultHarness" | "defaultModel" | "defaultPlan">,
 ): Promise<RunSettings> {
+  // D3's order: the run this request runs; the root check; the run above; the conversation's pick; the default.
   const decide = async (): Promise<RunSettings> => {
     const run = runSettingsOf(ctx.session as object);
     if (run !== undefined) return run;
+    // Walked first, so a filing with no root is refused whatever runs above it.
     const picked = await conversationPick(ctx);
+    // Below a coding run: its settings, stamped on each task filed below it, over any pick and never a default.
+    const above = await carriedRun(ctx);
+    if (above !== undefined) return above;
     if (picked !== undefined) return picked.model === undefined ? { harness: picked.harness } : { harness: picked.harness, model: picked.model };
     if (defaultHarness === undefined) return {};
     const model = defaultModel?.();

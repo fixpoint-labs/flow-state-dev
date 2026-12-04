@@ -43,7 +43,7 @@ import { basename, join, resolve } from "node:path";
 import { checkoutCommandPassed, runCheckoutCommands } from "./checkout-commands";
 import { childEnv, HOST_GIT_PASS } from "./child-env";
 import { runToEnd } from "./exec";
-import { checkoutGits, mergeInCheckout, operationsInProgress, type Git } from "./land";
+import { checkoutGits, commitAt, currentBranch, mergeInCheckout, operationsInProgress, type Git } from "./land";
 import type { ListedWorktree, WorkspaceHost } from "./local-host";
 import { HOST_LOCK_BOUNDS, releaseLock, tryAcquireLock, type LockBounds } from "./lock";
 import { worktreeLockPath } from "./occupancy";
@@ -243,7 +243,7 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
   const flight = await inFlight(options, primary, git, branch, baseRef);
 
   // Turn on: the primary moves to the preview, carrying the person's edits across.
-  const current = await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
+  const current = (await currentBranch(git, primary)) ?? "";
   const existed = await ok(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
   if (current !== branch) {
     const switched = await git(primary, existed ? ["switch", "--quiet", branch] : ["switch", "--quiet", "--no-track", "-c", branch, base]).then(
@@ -399,8 +399,8 @@ export async function previewStatus(options: PreviewOptions): Promise<PreviewSta
   const git = previewGit;
   const common = await git(primary, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const state = readState(join(common, "fsdev-preview", `${options.user}.json`));
-  const current = await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
-  const tipOf = (name: string) => git(primary, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}^{commit}`]).catch(() => null);
+  const current = (await currentBranch(git, primary)) ?? "";
+  const tipOf = async (name: string) => (await commitAt(git, primary, `refs/heads/${name}`)) ?? null;
   const last = state.lastBuild;
   const moved: string[] = [];
   for (const entry of last?.merged ?? []) if ((await tipOf(entry.branch)) !== entry.tip) moved.push(entry.branch);
@@ -474,7 +474,7 @@ async function inFlight(
     const theirs = await git(entry.repository, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).catch(() => "");
     if (resolve(theirs) === resolve(common)) worktrees.push(entry);
   }
-  const current = await git(primary, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
+  const current = (await currentBranch(git, primary)) ?? "";
   const skip = new Set(["", previewBranch, baseRef.replace(/^refs\/heads\//, "")]);
   const names = [...new Set([...listed, ...worktrees.map((entry) => entry.branch!), current])].filter((name) => !skip.has(name) && !name.startsWith("preview/"));
   const out = {

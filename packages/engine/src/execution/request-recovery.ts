@@ -19,6 +19,7 @@ import { settledRecordFields } from "./request-action-result";
 import { runFrameworkAction } from "./runAction";
 import { resolveRecordOwner } from "../context/record-owner";
 import { bringSessionWakesForward } from "../durability/request-wakes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * The heartbeat-age threshold {@link detectInterruptedRequests} applies when its
@@ -127,7 +128,7 @@ export async function detectInterruptedRequests(options: {
     } catch (error) {
       logRuntimeEvent(logger, "warn", "[flow-state] an interrupted request's session wakes weren't brought forward: they fire at their own due time", {
         requestId: record.id,
-        error: error instanceof Error ? error.message : String(error)
+        error: errorText(error)
       });
     }
   };
@@ -377,7 +378,7 @@ export async function retryRequest(
         newRequestId,
         flowKind,
         actionName,
-        error: error instanceof Error ? error.message : String(error)
+        error: errorText(error)
       });
     })
     .finally(() => {

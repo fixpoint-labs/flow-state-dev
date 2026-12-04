@@ -29,6 +29,7 @@ import {
 } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import { hearsMessages, installWorkers, loadFixture, runGoal, workerDoor, workforceTree } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Fixture = { typos: Record<string, string>[] };
 
@@ -124,7 +125,7 @@ async function hireUnder(leg: Leg, key: string): Promise<string | null> {
     await installWorkers(workforceTree([]), { [kind]: workerFlow(build, leg.roles === undefined ? {} : { roles: leg.roles }) });
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
 }
 
