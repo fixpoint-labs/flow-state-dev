@@ -25,13 +25,15 @@
 import type { RuntimeItem } from "./internal";
 import type { ItemVisibility } from "./types";
 
-const CONVERSATIONAL_TYPES = new Set<string>([
+/** Item types whose visibility comes from the item's own `itemVisibility` stamp. */
+export const CONVERSATIONAL_TYPES: ReadonlySet<string> = new Set<string>([
   "message",
   "reasoning",
   "tool_output",
 ]);
 
-const TRACE_TYPES = new Set<string>([
+/** Structural trace item types: never shown to a client, never in history. */
+export const TRACE_TYPES: ReadonlySet<string> = new Set<string>([
   "block_trace",
   "router_decision",
   "state_snapshot",

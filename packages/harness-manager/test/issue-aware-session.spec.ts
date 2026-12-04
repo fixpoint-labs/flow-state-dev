@@ -31,12 +31,12 @@ import { z } from "zod";
 import {
   HARNESS_SESSION_ISSUE_REFUSED,
   harnessSessionFlow,
-  readIssueSpecSection,
   ISSUE_SPEC_MAX_BYTES,
   type HarnessSessionFlowOptions,
   type HarnessSessionPlace,
   type HarnessSessionWorkspace,
 } from "../src";
+import { readIssueSpecSection } from "../src/issue-spec";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -206,6 +206,14 @@ describe("the spec section", () => {
   it("refuses a path that leaves the checkout, and reads nothing", async () => {
     const section = await readIssueSpecSection(specWorkspace().dir, ISSUE, { path: () => "../outside.md" });
     expect(section).toContain("is outside this checkout");
+  });
+
+  // Only a `..` segment leaves the checkout; a directory whose name starts with two dots is inside it.
+  it("reads a spec under a directory whose name starts with two dots", async () => {
+    const dir = specWorkspace().dir;
+    mkdirSync(join(dir, "..specs"));
+    writeFileSync(join(dir, "..specs", "SPEC.md"), `Dotted spec says ${MARKER}.\n`);
+    expect(await readIssueSpecSection(dir, ISSUE, { path: () => "..specs/SPEC.md" })).toContain(MARKER);
   });
 
   // A repository's spec can be a link; following one out of the checkout would put any file the host can read in the prompt.

@@ -40,7 +40,7 @@ export interface ReviewRound {
 }
 
 const isStop = (item: OutputItem): item is SuspensionItem => isSuspensionItem(item) && item.kind === "review";
-const isReply = (item: OutputItem) => item.type === "message" && (item as { role?: string }).role === "assistant";
+const isReply = (item: OutputItem) => item.type === "message" && item.role === "assistant";
 
 function stopOf(item: SuspensionItem): ReviewStop {
   return { item, holdId: suspensionHoldId(item.requestId, item.suspensionId), requestId: item.requestId, review: reviewDetail(item.data) };

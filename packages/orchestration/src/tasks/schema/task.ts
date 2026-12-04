@@ -14,8 +14,10 @@ import { taskSteerSchema } from "./steer";
 import { taskHoldSchema } from "./hold";
 import { taskSpendSchema } from "./spend";
 
-/** The base Task schema. */
+/** What keeps a task open with no lease: the values of a row's `keptOpenBy`. */
+export const taskKeptOpenBySchema = z.enum(["suspended", "filed", "steer"]);
 
+/** The base Task schema. */
 export const taskSchema = z.object({
   id: z.string(),
   goal: z.string(),
@@ -523,7 +525,7 @@ export const taskSchema = z.object({
    * (`setKeptOpenBy`), never by a caller. **Absent, or `null`, reads as kept
    * open by nothing**.
    */
-  keptOpenBy: z.enum(["suspended", "filed", "steer"]).nullable().optional(),
+  keptOpenBy: taskKeptOpenBySchema.nullable().optional(),
 
   // FIX-2183; FIX-2133 D2, FIX-2317.
   /**

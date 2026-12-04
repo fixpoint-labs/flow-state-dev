@@ -576,9 +576,9 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    *
    * **Exposed because a lease is a comparison, and a comparison needs one
    * clock.** `leaseUntil` is written by the claim write against this clock, so
-   * anything asking "has this lease run out" — the board's wake probe, the
-   * ready-task preview, a claim order's candidate scan, the renewal driver
-   * deciding when to write next — has to ask the same one. Reading
+   * anything asking "has this lease run out" — the board's wake probe, a
+   * claim order's candidate scan, the renewal driver deciding when to write
+   * next — has to ask the same one. Reading
    * `Date.now()` instead works right up until a collection is built on an
    * injected clock, at which point the two sides silently answer different
    * questions: a live task can read as abandoned and an abandoned one as live.

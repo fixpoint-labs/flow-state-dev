@@ -14,7 +14,7 @@ export type { BullmqRuntime, CreateBullmqRuntimeOptions } from "./runtime";
 export { createJobProcessor, createFlowJobProcessor } from "./job-processor";
 export type { JobProcessorDeps, CreateJobProcessorOptions } from "./job-processor";
 export { createJobQueueRunner } from "./runner";
-export { createRedisLeaseBackend, leaseJobId, DEFAULT_LEASE_MS } from "./lease-backend";
+export { createRedisLeaseBackend } from "./lease-backend";
 export type {
   CreateRedisLeaseBackendOptions,
   JobLeaseBackend,
@@ -24,9 +24,6 @@ export type {
 export type { CreateJobQueueRunnerOptions } from "./runner";
 export { createRedisStreamBridge } from "./stream-bridge";
 export type { CreateRedisStreamBridgeOptions } from "./stream-bridge";
-export { resolveProducerConnection, resolveProcessorConnection } from "./connection";
-export type { ResolvedConnection } from "./connection";
-export { toJobOptions, resolveDlqName } from "./retry";
 export type {
   BullmqConnectionOptions,
   FlowJobData,

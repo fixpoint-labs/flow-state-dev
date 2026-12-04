@@ -61,10 +61,8 @@ export type { HeldWork, HeldWorkMismatchField, HeldWorkStore, RecordedHold, Skip
 export type { IgnoredDirectory, MovedBack, OffBranch } from "./worktree";
 export type { PlaceSetup, WorkspaceSetup } from "./setup";
 export { isStrictlyInside } from "./worktree";
-export { CHECKOUT_CLEANUP_TIMEOUT_MS, GIT_TIMEOUT_MS, run, runBytes, runToEnd } from "./exec";
-export type { RunToEndResult } from "./exec";
+export { CHECKOUT_CLEANUP_TIMEOUT_MS, GIT_TIMEOUT_MS, run, runBytes } from "./exec";
 export {
-  CHECK_OUTPUT_TAIL_CHARS,
   checkCommandsFrom,
   checkoutCommandPassed,
   checkoutCommandProblem,
@@ -74,7 +72,7 @@ export {
   splitCheckoutCommand,
 } from "./checkout-commands";
 export type { CheckoutCommandResult, RunCheckoutCommandsOptions } from "./checkout-commands";
-export { BRANCH_PULL_REQUESTS_TIMEOUT_MS, pullRequestHead, readPullRequest, recordBranchPullRequests } from "./branch-pull-requests";
+export { pullRequestHead, readPullRequest, recordBranchPullRequests } from "./branch-pull-requests";
 export { mergeTarget, remoteDefaultBranch, removeMergedWorktrees, workMerged } from "./merged";
 export type { MergedProof, MergeTarget, RemoveMergedOptions, RemoveMergedReport, SweptWorktree, UnmergedCode, WorkMergedOptions } from "./merged";
 export type {
@@ -89,14 +87,10 @@ export type {
 export type { RunOptions } from "./exec";
 export {
   WORKTREES,
-  worktreeAttachedSchema,
   worktreeKey,
-  worktreeName,
   worktreeOwnerSchema,
-  worktreePullRequestSchema,
   worktreeResourceStateSchema,
   worktreesCollection,
-  worktreeStatusSchema,
 } from "./worktrees";
 export type { CheckoutSnapshot } from "./worktrees";
 export type { WorktreeAttached, WorktreeCollection, WorktreeOwner, WorktreePullRequest, WorktreeRecording, WorktreeResourceState, WorktreeStatus } from "./worktrees";
@@ -107,7 +101,7 @@ export { declaredProcesses } from "./processes";
 export type { HostProcess, WorkspaceProcess } from "./processes";
 export { checkedOutBranch, occupyWorktree, worktreeLockPath } from "./occupancy";
 export type { AcquireOptions, LockBounds, LockHolder, LockLease } from "./lock";
-export { identityFromCommonDir, repositoryIdentity, resolvesToCommit } from "./repository";
+export { repositoryIdentity, resolvesToCommit } from "./repository";
 export { checkoutGitDirs, type CheckoutGitDirsRequest } from "./checkout-git-dirs";
 export { redactRemote } from "./remotes";
 export type { ExistingPullRequest, Landed, LandRequest, LandTarget, PullRequestTip } from "./land";
@@ -151,7 +145,7 @@ export type {
   WorkspacePlace,
   WorktreeRemovalHook,
 } from "./local-host";
-export { SOURCE_READ_FRESH_MS, SOURCE_READ_LIMITS } from "./source-read";
+export { SOURCE_READ_LIMITS } from "./source-read";
 export type { GrepDialect, SourceReadAt, SourceReadCut, SourceReadRequest, SourceReadResult } from "./source-read";
 export { listedRepository, sessionRepositorySource, type SessionRepositorySourceOptions } from "./session-repository";
 export type {
