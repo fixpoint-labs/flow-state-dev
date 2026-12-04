@@ -40,13 +40,24 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
     name: "taker-turn",
     inputSchema: doorInput,
     resources: { ...installation.resources, ...board.resources },
-    execute: async (_input, rawCtx) => {
+    execute: async (input, rawCtx) => {
       const ctx = rawCtx as unknown as BlockContext;
       await installation.resolveWorker(rawCtx, "taker");
-      const held = (await claimedTask(ctx))?.row;
+      // A step in a session of its own is on the plan ledger, not the conversation's: its goal leads its message.
+      const step = /step of [^\n"]+/.exec(input.message)?.[0];
+      const held = (await claimedTask(ctx))?.row ?? (step === undefined ? undefined : { goal: step, assignee: undefined });
       // A notice wakes the turn again holding the same task: take only its first.
       if (held === undefined || runs.some((run) => run.goal === held.goal)) return "idle";
       runs.push({ goal: held.goal, sessionId: ctx.session.identity.id, state: { ...(ctx.session.state as object) }, run: await serverFieldOf(ctx, "run") });
+      if (held.goal.startsWith("split") && held.goal.includes("stepped")) {
+        // A step for itself is filed through the turn's own resolver, as the model's task tools file it.
+        const ref = await board.board.turnResolver(ctx as never);
+        await ref!.createTask({ goal: `step of ${held.goal}`, assignee: held.assignee, session: "new", input: { message: "step" } });
+      }
+      if (held.goal.startsWith("step of")) {
+        const ref = await board.board.resolver(ctx as never);
+        await ref!.createTask({ goal: `piece of ${held.goal}`, assignee: "eng.coder", input: { message: "piece" } });
+      }
       if (held.goal.startsWith("run")) {
         await ctx.session.patchState({ run: held.goal.includes("writable") ? { harness: "codex" } : { harness: "codex", plan: true } });
         const ref = await board.board.resolver(ctx as never);
@@ -85,7 +96,7 @@ const standardWorkers: WorkerManifest[] = [
   worker("eng.coder", { flow: "taker", description: "Codes." })
 ];
 
-async function boot(sessionFields: SessionFields = { repository: { schema: z.string().min(1), written: "open" } }) {
+async function boot(sessionFields: SessionFields = { repository: { schema: z.string().min(1), written: "open" } }, durable = false) {
   const runs: Run[] = [];
   const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
   const h = await bootProjectsHost({
@@ -96,7 +107,8 @@ async function boot(sessionFields: SessionFields = { repository: { schema: z.str
       taker: { flow: takerFlow(installation, runs), roles: ["contributor", "manager"] },
       [COORDINATOR_FLOW]: defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev" })
     }),
-    models: { generators: { "coordinator-judgment": judgment } }
+    models: { generators: { "coordinator-judgment": judgment } },
+    ...(durable ? { durable: true } : {})
   });
   const settled = async () => {
     const deadline = Date.now() + 10_000;
@@ -218,6 +230,21 @@ describe("a session field the app's own code writes (`written: \"server\"`)", ()
     expect(of("split run writable ongoing").run).toEqual({ harness: "codex" });
     expect(of("split run plan ongoing").run).toEqual({ harness: "codex", plan: true });
     expect(of("piece of split run plan ongoing").run).toEqual({ harness: "codex", plan: true });
+  });
+
+  // A step in a session of its own sits on the plan ledger: it carries its filer's value as a delegate's task does.
+  it("reaches a step filed in a session of its own below the session that wrote it, and the work that step files", { timeout: 30_000 }, async () => {
+    // Durable: the step's drain waits on its session.
+    const h = await boot(fields, true);
+    const session = await h.open("repo-b");
+    await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "run stepped fix", assignee: "eng.taker" });
+    await h.settled();
+    const of = (goal: string) => h.runs.find((run) => run.goal === goal);
+    expect(of("split run stepped fix")?.run).toEqual({ harness: "codex", plan: true });
+    const step = of("step of split run stepped fix");
+    expect(step?.sessionId).not.toBe(of("split run stepped fix")?.sessionId);
+    expect(step?.run).toEqual({ harness: "codex", plan: true });
+    expect(of("piece of step of split run stepped fix")?.run).toEqual({ harness: "codex", plan: true });
   });
 
   it("is written by no request: a set on the user's own conversation is refused, and a create can't seed it", { timeout: 30_000 }, async () => {

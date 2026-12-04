@@ -1747,7 +1747,10 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     const fileReservedStep = async (init: TaskInit, reserved: { id: string; markAdded: () => Promise<void> }, checked?: CheckedInput): Promise<Task> => {
       const { id, markAdded } = reserved;
       const given = callerMetadata(init.metadata);
-      const metadata = checked === undefined ? given : { ...(given ?? {}), [FILLED_FOR]: checked.filledFor };
+      // A step carries its filer's server fields as a delegate's task does: its own session reads them off it.
+      const server = await serverFieldsStamp(ctx, options.sessionFields ?? {});
+      const metadata =
+        checked === undefined && Object.keys(server).length === 0 ? given : { ...(given ?? {}), ...server, ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor }) };
       // The project the step's own session is handed, so a guess in its input
       // matches it (FIX-2161).
       const input = checked !== undefined ? checked.input : ownProjectIn(init.input, (await filedProjectFor(ctx)).own);

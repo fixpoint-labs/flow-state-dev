@@ -11,6 +11,7 @@ import { FILED_PROJECT, FILED_SERVER_FIELDS } from "./board-entries";
 import type { SessionFields } from "../workers/session-fields";
 import { filingProjectOf } from "./filing-session";
 import { conversationLedgerAt } from "./ledger";
+import { planLedgerAt } from "./plan";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 
 // FIX-2077; FIX-2083.
@@ -91,7 +92,9 @@ export async function serverFieldOf(ctx: BlockContext, name: string): Promise<un
   const session = boardSessionFromBirthState(ctx);
   const owner = await pieceOwnerOf(ctx);
   if (session === undefined || owner === undefined) return undefined;
-  const stamp = (await conversationLedgerAt(ctx, session))?.get(owner)?.metadata?.[FILED_SERVER_FIELDS];
+  // The task is on the board above, or, for a step in a session of its own, on that board's plan.
+  const task = (await conversationLedgerAt(ctx, session))?.get(owner) ?? (await planLedgerAt(ctx, session))?.get(owner);
+  const stamp = task?.metadata?.[FILED_SERVER_FIELDS];
   return typeof stamp === "object" && stamp !== null ? (stamp as Record<string, unknown>)[name] : undefined;
 }
 
