@@ -48,7 +48,7 @@ export interface GoalMeta {
 }
 
 /** One named control: what it degrades, and the tags that must go red. */
-export interface ControlSpec {
+interface ControlSpec {
   /** Load-time patches. Omit for a control the goal reads itself (`ctx.control`). */
   patches?: ModulePatch[];
   /** The tags it must fail, by name (`a:served`, or a bare tag from `.it`). */
@@ -94,7 +94,7 @@ interface Leg<S> {
 }
 
 /** The goal being declared. Every method returns the builder; `run` ends it. */
-export class Goal<S extends object = object> {
+class Goal<S extends object = object> {
   readonly #title: string;
   readonly #meta: GoalMeta;
   readonly #controls = new Map<string, ControlSpec>();
