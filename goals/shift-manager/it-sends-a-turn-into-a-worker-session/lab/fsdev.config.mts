@@ -29,9 +29,8 @@ import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { readTree } from "../../../lib/workers.mts";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import type { AskFeature } from "../../../../packages/shift-manager/teams/devteam/ask.mts";
-import { LAB_TREE, openLab } from "../../../../packages/shift-manager/teams/devteam/host.mts";
+import { LAB_TREE, labCoderWorkerId, openLab } from "../../../../packages/shift-manager/teams/devteam/host.mts";
 import { BASE_REF, createScratchRepo } from "../../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { EM_FLOW, EM_TURN } from "../../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { recordingHarness } from "./recording-harness.mts";
 import { EM_ANSWER, ROWS, STORE_ENV } from "./rows.mts";
@@ -47,12 +46,10 @@ const ASK_FEATURE = (
 ).feature;
 
 const roster = await readTree(LAB_TREE);
-const workerFlowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
 const ems = roster.workers.filter((w) => w.declared.flow === EM_FLOW);
 if (ems.length !== 1) throw new Error(`wanted one EM worker in the DevTeam tree, found ${ems.length}`);
 const emSeatId = ems[0]!.id;
-const coderWorkerId = ((ems[0]!.declared.delegates as string[] | undefined) ?? []).find((id) => workerFlowOf(id) === CODER_FLOW);
-if (coderWorkerId === undefined) throw new Error(`the DevTeam's EM "${emSeatId}" names no delegate on the coder kind`);
+const coderWorkerId = labCoderWorkerId(roster);
 
 /** The EM's turn, scripted: one answer, no tool call. Every other model is left unresolved. */
 const scriptedEm: GeneratorModel = {

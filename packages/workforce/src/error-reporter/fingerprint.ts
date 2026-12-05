@@ -8,6 +8,7 @@
  * that fail at the same block with the same code and words are merged until
  * someone splits them; that is the decision's known price.
  */
+import { sha256Hex } from "../sha256-hex";
 
 /** The parts a fingerprint is made from. */
 export interface FingerprintParts {
@@ -44,20 +45,13 @@ export function normalizeErrorMessage(message: string): string {
   return text.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-/** Hex of the SHA-256 of `text`, first 16 bytes. */
-async function digest(text: string): Promise<string> {
-  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  let hex = "";
-  for (const byte of bytes.subarray(0, 16)) hex += byte.toString(16).padStart(2, "0");
-  return hex;
-}
-
 /**
  * A failure's fingerprint: a digest of its flow kind, action, block path, code
  * and normalized message.
  */
 export async function fingerprintOf(parts: FingerprintParts): Promise<string> {
-  return digest(
-    JSON.stringify([parts.flowKind, parts.actionName, parts.blockPath ?? "", parts.code ?? "", normalizeErrorMessage(parts.message)])
+  return sha256Hex(
+    JSON.stringify([parts.flowKind, parts.actionName, parts.blockPath ?? "", parts.code ?? "", normalizeErrorMessage(parts.message)]),
+    16
   );
 }

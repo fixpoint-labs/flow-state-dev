@@ -119,6 +119,9 @@ describe("what a worker is told first", () => {
   });
 });
 
+/** The running request a turn's context always carries. */
+const requestOf = (id: string) => ({ identity: { id }, incarnation: "inc_1" });
+
 describe("the delegates the layer marks", () => {
   // The board takes a task for the conversation's own list once an add or a
   // remove has set it, so the mark follows that list, not the worker's file.
@@ -132,8 +135,9 @@ describe("the delegates the layer marks", () => {
         { id: "eng.di", name: null, teamName: null, description: null, flow: "chat", delegates: [] }
       ] as unknown as RosterWorker[]
   } as unknown as WorkerInstallation;
+  let requests = 0;
   const layerFor = (state: Record<string, unknown>) =>
-    workerIdentityPrompt({ session: { state: { workerId: "eng.ana", ...state } } } as never, installation);
+    workerIdentityPrompt({ request: requestOf(`req_layer_${++requests}`), session: { state: { workerId: "eng.ana", ...state } } } as never, installation);
 
   it("marks the file's delegates while the conversation has set none", async () => {
     const layer = (await layerFor({}))!;
@@ -166,7 +170,7 @@ describe("a teammate list cut at its cap", () => {
       workerFlows: () => ({ agent: { roles: ["contributor"] } }),
       roster: async () => [{ id: "eng.ana", name: null, teamName: null, description: null, flow: "agent", delegates: [] }, ...many] as unknown as RosterWorker[]
     } as unknown as WorkerInstallation;
-    const layer = (await workerIdentityPrompt({ session: { state: { workerId: "eng.ana" } } } as never, installation))!;
+    const layer = (await workerIdentityPrompt({ request: requestOf("req_cap"), session: { state: { workerId: "eng.ana" } } } as never, installation))!;
     expect(layer).toContain("call listDelegates for the rest");
     expect(layer).not.toContain("no tool call is needed");
   });

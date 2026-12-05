@@ -33,6 +33,7 @@ import { workerMessagesResources } from "../../messages/message-log";
 import { payPlace } from "../../messages/send-message";
 import { SUBSCRIPTION_ROUTE_ENTRY } from "../../subscriptions/keys";
 import { INTERNAL_PROVIDER, internalThreadKey, undeclared, type InternalTopics } from "./topics";
+import { sha256Hex } from "../../sha256-hex";
 
 /** The verb's name, as a tool and as the dispatch's sending block. */
 const PUBLISH_EVENT_TOOL = "publishEvent";
@@ -68,9 +69,7 @@ const newEventId = () => `evt_${globalThis.crypto.randomUUID().replaceAll("-", "
 
 /** What one publish says, as one key: the same publish in one request is one event. */
 async function publishKey(input: PublishEventInput, data: unknown): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify([input.topic, input.kind, input.title, input.text, data ?? null]));
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
-  return [...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return sha256Hex(JSON.stringify([input.topic, input.kind, input.title, input.text, data ?? null]), 12);
 }
 
 /** The event's id for this publish in this request: the one kept for it, or a new one, kept. */

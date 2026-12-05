@@ -11,7 +11,8 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useDirectoryReads, type CollectionRead, type Sessions } from "./directory-reads";
-import type { Failure, Section } from "./failure";
+import type { ViewReadFailure } from "@flow-state-dev/react/internal";
+import type { Section } from "./failure";
 import type { Project } from "./project";
 import type { RosterRead } from "./roster";
 import { joinWorkers, type Worker } from "./workers";
@@ -20,7 +21,7 @@ import { joinWorkers, type Worker } from "./workers";
 const WORKER_INVENTORY_PATTERN = "inventory/workers/*";
 
 /** What a read the Lab answered with no inventory says: none of its flows declares one, or none holds a worker. */
-const NO_INVENTORY: Failure = {
+const NO_INVENTORY: ViewReadFailure = {
   message: `No inventory to read: none of this Lab's flows declares the organization's worker inventory (${WORKER_INVENTORY_PATTERN}) with a worker in it. Either the Lab booted without opening its inventory, or these pages are an older build than the Lab and look for keys it no longer uses: rebuild them (pnpm --filter @flow-state-dev/shift-manager build) and reload.`,
 };
 

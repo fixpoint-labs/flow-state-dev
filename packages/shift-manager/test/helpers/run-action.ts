@@ -12,7 +12,7 @@
 import { ClientHttpError } from "@flow-state-dev/client";
 import type { Client, RequestResult, SentRequest } from "@flow-state-dev/client";
 import { newSessionId } from "../../src/lib/ids";
-import { describeFailure } from "../../src/lib/failure";
+import { failureOf } from "@flow-state-dev/react/internal";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
@@ -63,7 +63,7 @@ export async function runAction(
   } catch (error) {
     // The Lab said no, with a reason. A 5xx or no answer at all is not a refusal.
     if (error instanceof ClientHttpError && error.status >= 400 && error.status < 500) {
-      throw new ActionRefused(describeFailure(error).message);
+      throw new ActionRefused(failureOf(error).message);
     }
     throw error;
   }

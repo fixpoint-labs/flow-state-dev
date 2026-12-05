@@ -6,7 +6,7 @@ describe("the sidebar role label", () => {
   it("hides when the id's last segment is the same words as the display name", () => {
     expect(showRoleLabel(rosterEntry({ id: "teammates.researcher", name: "Researcher" }))).toBe(false);
     expect(showRoleLabel(rosterEntry({ id: "team.note-taker", name: "Note Taker" }))).toBe(false);
-    expect(showRoleLabel(rosterEntry({ id: "team.writer", name: "writer" }))).toBe(false);
+    expect(showRoleLabel(rosterEntry({ id: "team.writer", name: "Writer" }))).toBe(false);
   });
 
   it("shows when the display name differs from the id's last segment", () => {

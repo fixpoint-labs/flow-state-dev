@@ -41,7 +41,7 @@ import { createCaptureAndPlan } from "./blocks/capture-and-plan";
 import { resolveGoalSynthesisStep } from "../shared/planning-entry";
 import { pickTaskCapOverrides } from "../shared/task-caps";
 import { buildReviewedWorker } from "./blocks/reviewer-check";
-import { createSynthesize } from "./blocks/synthesize";
+import { createSynthesize, synthesisInputSchema } from "./blocks/synthesize";
 import { createLabelFailedReviews } from "./blocks/label-failed-reviews";
 
 export {
@@ -184,13 +184,11 @@ function buildDefaultReviewer(opts: {
  * input contract.
  */
 function collectUniqueSources(
-  resultItems?: Array<{ taskId: string; goal: string; items: unknown[] }>,
+  resultItems: z.infer<typeof synthesisInputSchema>["resultItems"],
 ): Array<{ url: string; title?: string }> {
-  if (resultItems === undefined) return [];
   const out: Array<{ url: string; title?: string }> = [];
   const seen = new Set<string>();
   for (const entry of resultItems) {
-    if (!Array.isArray(entry.items)) continue;
     for (const it of entry.items) {
       if (it === null || typeof it !== "object") continue;
       const item = it as { type?: unknown; url?: unknown; title?: unknown };
@@ -232,26 +230,15 @@ function buildDefaultSynthesizer(opts: {
     ...(opts.uses ? { uses: opts.uses as any } : {}),
     itemVisibility: opts.itemVisibility ?? { client: true, history: true },
     prompt: [opts.instructions, basePrompt],
-    user: (input: unknown) => {
-      if (typeof input === "string") return input;
-      const data = input as {
-        goal?: string;
-        results?: unknown[];
-        resultItems?: Array<{
-          taskId: string;
-          goal: string;
-          items: unknown[];
-        }>;
-      };
+    inputSchema: synthesisInputSchema,
+    user: (data) => {
       const parts: string[] = [];
       if (data.goal) parts.push(`Goal: ${data.goal}`);
-      if (Array.isArray(data.results)) {
-        data.results.forEach((r, i) => {
-          parts.push(
-            `--- Task ${i + 1} Result ---\n${typeof r === "string" ? r : JSON.stringify(r, null, 2)}`,
-          );
-        });
-      }
+      data.results.forEach((r, i) => {
+        parts.push(
+          `--- Task ${i + 1} Result ---\n${typeof r === "string" ? r : JSON.stringify(r, null, 2)}`,
+        );
+      });
       // Surface `source` items collected by workers so the synthesizer can
       // cite URLs without the LLM repeating them inside structured output. The
       // block is appended only when sources exist; with none, the prompt

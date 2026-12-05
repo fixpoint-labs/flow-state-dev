@@ -20,11 +20,12 @@ import type {
   InferBlockResources,
   InferFlowConfigFromSchema,
   InferStateFromSchema,
+  InternalBlockContext,
   RetryPolicy
 } from "../types/block";
 import { asRuntime } from "../types/block";
 import type { ItemQuery } from "../types/scope";
-import type { ItemVisibility } from "../items/types";
+import type { GeneratorStepItem, ItemVisibility } from "../items/types";
 import type { AnyResourceRef } from "../types/resource";
 import type { DeclaredResourceEntry } from "../types/block";
 import type {
@@ -88,7 +89,6 @@ import {
   type PromptFileBrand,
 } from "../prompt/prompt-file";
 import { getEmitterItemCount, toError } from "./internal/utils";
-import type { ReplayLog } from "./internal/replay-log";
 import type { RuntimeItem } from "../items/internal";
 import { ROOT_BLOCK_PATH } from "./internal/block-instance-id";
 import {
@@ -1612,10 +1612,10 @@ async function emitGeneratorStep(
   const identity = ctx._blockIdentity;
   const blockInstanceId = identity?.blockInstanceId ?? identity?.blockName ?? "generator";
   const itemId = `item_generator_step_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  const item: any = {
+  const item: GeneratorStepItem = {
     id: itemId,
-    type: "generator_step" as const,
-    status: "completed" as const,
+    type: "generator_step",
+    status: "completed",
     requestId: ctx.request.identity.id,
     itemIndex: getEmitterItemCount(ctx.response),
     provenance: {
@@ -1890,7 +1890,7 @@ async function applyGeneratorResume(args: {
   onStep: (step: GeneratorStepResult) => void;
 }): Promise<number | undefined> {
   const { ctx, blockName, toolset, onMessages, onStep } = args;
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog === undefined) return undefined;
 
   const generatorPath = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
@@ -3103,7 +3103,7 @@ export function generator<
         // `systemPrefixCount`, which a dynamic prompt/context could have changed
         // during the approval wait (FIX-814). Falls back to the fresh count on a
         // normal (non-resume) run.
-        const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+        const replayLog = (ctx as InternalBlockContext)._replayLog;
         const persistedPrefixCount = replayLog !== undefined
           ? readPersistedPreludePrefixCount(
               replayLog.items() as readonly RuntimeItem[],

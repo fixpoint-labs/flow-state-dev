@@ -44,8 +44,68 @@ export interface BashMount {
   collectionId: string;
 }
 import type { JsonObject } from "@flow-state-dev/core/types";
+import { getPatternPrefix } from "@flow-state-dev/core/types";
 import { createSandboxPlace, KEEP_MARKER, TMP_DIR } from "./sandbox-place";
+import type { BashCollectionSpec } from "./blocks";
 import type { Sandbox } from "./types";
+
+/** Duck-type check: is this entry on ctx.*.resources a collection ref? */
+function isCollectionRef(value: unknown): value is ResourceCollectionRef<JsonObject> {
+  if (value === null || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.pattern === "string" && typeof v.list === "function";
+}
+
+/** A collection the bash blocks mount: its key, its folder in the workspace, and whether a flush writes back to it. */
+export interface CollectionMount {
+  key: string;
+  collection: ResourceCollectionRef<JsonObject>;
+  prefix: string;
+  writable: boolean;
+}
+
+/** Why a collection gets no mount: its pattern names no folder, or it names the run's scratch folder. */
+export type MountSkip = "no-prefix" | "scratch";
+
+/**
+ * The mount rule, shared by the bash blocks, the capability's prompt and
+ * `createBashTool`: every collection ref in `resources`, narrowed by an
+ * explicit `collections` spec or an `exclude` list, mounted at its pattern
+ * prefix. A collection with no prefix would own every loose file, and one at
+ * `tmp/` would have its entries deleted by the first flush, so both are
+ * skipped (`onSkip` hears why).
+ *
+ * Sorted longest prefix first, so nested prefixes (`a/b/**`) are checked
+ * before their parents (`a/**`) at flush time.
+ */
+export function mountsOf(
+  resources: object | undefined,
+  explicit: BashCollectionSpec[] | undefined,
+  exclude: string[] | undefined,
+  onSkip?: (key: string, pattern: string, why: MountSkip) => void,
+): CollectionMount[] {
+  const excludeSet = new Set(exclude ?? []);
+  const wantByKey = explicit ? new Map(explicit.map(normalizeSpec).map((s) => [s.key, s])) : undefined;
+  const mounts: CollectionMount[] = [];
+  for (const [key, value] of Object.entries(resources ?? {})) {
+    if (wantByKey ? !wantByKey.has(key) : excludeSet.has(key)) continue;
+    // Also skips the registry's own helper functions (`get`, `list`).
+    if (!isCollectionRef(value)) continue;
+    const prefix = getPatternPrefix(value.pattern);
+    if (!prefix || prefix === TMP_DIR) {
+      onSkip?.(key, value.pattern, prefix ? "scratch" : "no-prefix");
+      continue;
+    }
+    mounts.push({ key, collection: value, prefix, writable: wantByKey?.get(key)?.writable ?? true });
+  }
+  mounts.sort((a, b) => b.prefix.length - a.prefix.length);
+  return mounts;
+}
+
+/** A collection spec as its key and write flag. */
+export function normalizeSpec(spec: BashCollectionSpec): { key: string; writable?: boolean } {
+  return typeof spec === "string" ? { key: spec } : spec;
+}
 
 /**
  * Lay down the directory markers a walk needs to find.

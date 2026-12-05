@@ -6,7 +6,8 @@ import type {
   ConnectorFn,
   InferBlockResources,
   InferFlowConfigFromSchema,
-  InferStateFromSchema
+  InferStateFromSchema,
+  InternalBlockContext
 } from "../types/block";
 import type { AnyResourceRef } from "../types/resource";
 import type { DeclaredResourceEntry } from "../types/block";
@@ -25,7 +26,6 @@ import { buildBlock, extractDeclaredResources, mergeDeclaredResources } from "./
 import { resolveCapabilities } from "./internal/resolve-capabilities";
 import { foldSequencerStateRequirements } from "./internal/sequencer-state";
 import { findBlockTraceIdByInstance } from "./internal/find-block-trace";
-import type { ReplayLog } from "./internal/replay-log";
 import {
   blockPathBranch,
   buildBlockInstanceId,
@@ -301,7 +301,7 @@ export function router<
       // silent branch switch.
       const requestId = ctx.request.identity.id;
       const routerPath = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
-      const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+      const replayLog = (ctx as InternalBlockContext)._replayLog;
       const recordedDecision = replayLog?.recordedRouterDecision(`${requestId}:${routerPath}`);
       if (recordedDecision !== undefined && recordedDecision.selectedRoute !== selected.name) {
         throw new RouteUnavailableError({

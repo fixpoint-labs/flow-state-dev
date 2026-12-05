@@ -47,7 +47,7 @@ import { ensureSessionRecord } from "@flow-state-dev/engine/host";
 import { resolveUserStorageKey, runAction, type FlowState } from "@flow-state-dev/engine";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
 import type { FlowInstance } from "@flow-state-dev/core/types";
-import { ASK_ENTRY } from "./worker-config.mts";
+import { ASK_ENTRY, messageOf } from "./worker-config.mts";
 
 /** The step's name, as every refusal spells it. */
 export const RAISE_ASK_STEP = "raiseAsk";
@@ -145,15 +145,6 @@ export async function openWorkerSession(
     }),
   );
   return sessionId;
-}
-
-/** One wording for whatever an error turns out to be. */
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return String(error);
 }
 
 /**

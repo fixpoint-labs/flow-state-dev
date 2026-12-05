@@ -53,10 +53,9 @@ import { kitchenSinkHarnessFlow } from "./harness-session-flow";
 import { worktreeRoot } from "./harness-worktree";
 import { flowKindOf, modeById } from "./modes";
 import type { ModeAvailability, ModeCheck } from "./harness-gate";
-import { fromReadiness } from "./mode-readiness";
+import { fromReadiness, harnessIsScripted, worktreeRootProblem } from "./mode-readiness";
 import type { ModelChoices } from "./harness-models";
 import { scriptedClaudeCode } from "./scripted-claude-code";
-import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Claude Code mode's flow kind, from the mode list: the rail lists its sessions by it. */
 export const CLAUDE_CODE_SESSION = flowKindOf(modeById("claude-code"));
@@ -103,11 +102,6 @@ export function claudeCodeRepoLine(trust: HarnessTrust = harnessTrust()): RepoLi
   return { conventions, keys: trust.pass };
 }
 
-/** Whether this server runs the scripted Claude Code instead of the SDK. */
-function claudeCodeIsScripted(env: Record<string, string | undefined> = process.env): boolean {
-  return env.KITCHEN_SINK_TEST_MODE === "1" && env.KITCHEN_SINK_REAL_HARNESS !== "1";
-}
-
 /**
  * The tools a Claude Code run uses without asking: the read-only ones. Any
  * other call waits on the user's answer (see the header). Widen it here.
@@ -134,7 +128,7 @@ export interface ClaudeCodeSeams {
  * and the plan panel would never fill.
  */
 function claudeCodeBlock(feeds: HarnessFeeds, seams: ClaudeCodeSeams = {}): HarnessBlock {
-  const resolveClaudeAgent = seams.resolveClaudeAgent ?? (claudeCodeIsScripted() ? scriptedClaudeCode() : undefined);
+  const resolveClaudeAgent = seams.resolveClaudeAgent ?? (harnessIsScripted() ? scriptedClaudeCode() : undefined);
   const trust = harnessTrust();
   return claudeCodeAgent({
     cwd: feeds.cwd,
@@ -203,7 +197,7 @@ const MODEL_LIST_TIMEOUT_MS = 60_000;
 export async function claudeCodeModelChoices(
   list: (env: Record<string, string>) => Promise<HarnessModelList> = (env) => listClaudeCodeModels({ env, timeoutMs: MODEL_LIST_TIMEOUT_MS }),
 ): Promise<ModelChoices> {
-  if (claudeCodeIsScripted()) {
+  if (harnessIsScripted()) {
     return {
       models: [{ id: SCRIPTED_CLAUDE_MODEL, label: "Scripted Claude Code", isDefault: true }],
       defaultId: SCRIPTED_CLAUDE_MODEL,
@@ -258,19 +252,13 @@ const HOST_CHECKS: ClaudeCodeHostChecks = {
  */
 export function claudeCodeModeCheck(checks: ClaudeCodeHostChecks = HOST_CHECKS): ModeCheck {
   return async ({ repository }): Promise<ModeAvailability> => {
-    if (claudeCodeIsScripted()) return { available: true };
+    if (harnessIsScripted()) return { available: true };
     if (checks.isRoot()) {
       return { available: false, reason: "The server runs as root. Claude Code runs without approval prompts only as an ordinary user." };
     }
     const env = claudeCodeEnv();
-    try {
-      checks.makeRoot(repository);
-    } catch (error) {
-      return {
-        available: false,
-        reason: `The folder for session worktrees can't be made: ${errorText(error)}`,
-      };
-    }
+    const rootProblem = worktreeRootProblem(checks.makeRoot, repository);
+    if (rootProblem !== null) return rootProblem;
     return fromReadiness(await checks.readiness(env));
   };
 }

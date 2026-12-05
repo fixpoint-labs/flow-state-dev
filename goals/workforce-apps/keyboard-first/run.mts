@@ -25,9 +25,8 @@ import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "nod
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { parseDeclaredWorkerId } from "@flow-state-dev/workforce";
-import { LAB_TREE, LAB_USERS, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
+import { LAB_TREE, LAB_USERS, labCoderWorkerId, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
-import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { LAB as CLAUDE_CODE_STYLE, startLab } from "../../claude-code-style-lab/lab.mts";
 import { startTeammates } from "../../teammates-lab/lab.mts";
 import { REPO_ROOT, goalTmpDir, readTree, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
@@ -528,8 +527,7 @@ async function legC(browser: Browser, pages: string) {
     const roster = await readTree(LAB_TREE);
     const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
     if (em === undefined) throw new Error("setup: the DevTeam tree declares no EM");
-    const coder = ((em.declared.delegates as string[] | undefined) ?? []).find((id) => roster.workers.find((w) => w.id === id)?.declared.flow === CODER_FLOW);
-    if (coder === undefined) throw new Error("setup: the EM names no coder delegate");
+    const coder = labCoderWorkerId(roster);
     const coderTeam = parseDeclaredWorkerId(coder)?.team;
     const api = labRoutes(served.origin, LAB_USERS.owner);
     const projects = await api.call("POST", `/${PROJECTS_FLOW}/sessions`, { userId: LAB_USERS.owner.userId });

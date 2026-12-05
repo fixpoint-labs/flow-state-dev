@@ -27,7 +27,8 @@ import { CONVERSATION_BOARD_COLLECTION } from "./boards";
 import type { ConnectionFeedStatus } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { useReportFeedState } from "./feed-health";
 import { useLab } from "./lab-data";
-import { describeFailure, type Failure, type Section } from "./failure";
+import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import type { Section } from "./failure";
 import { sessionOfHold } from "./inbox-list";
 
 export type { InboxAsk, InboxBoardTask, InboxViewValue };
@@ -47,7 +48,7 @@ type InboxRead = {
   /** `true` while the last read failed, though an earlier answer is still drawn. */
   stale: boolean;
   /** While `stale`, why the latest read failed: the server's reason and status, drawn beside the older answer. */
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
   /** Read the view again now: Retry, R and *as of · refresh*. */
   refresh(): void;
   /** When the view's answer last landed here, epoch ms: what *as of* says. `undefined` before. */
@@ -62,7 +63,7 @@ type InboxRead = {
  * limit, which the next read won't change), `lapsed` when it couldn't be
  * reached, and nothing while the first read is still running.
  */
-function inboxFeedState(answered: boolean, lapsed: boolean, failure: Failure | undefined): ConnectionFeedStatus | undefined {
+function inboxFeedState(answered: boolean, lapsed: boolean, failure: ViewReadFailure | undefined): ConnectionFeedStatus | undefined {
   if (answered) return lapsed ? "lapsed" : "live";
   if (failure === undefined) return undefined;
   const status = failure.httpStatus;
@@ -81,16 +82,16 @@ export function useInbox(enabled = true): InboxRead {
   const { client } = useLab();
   const { value, stale, failure, refresh } = useView(inboxViewRef, {}, { client, pollIntervalMs: INBOX_POLL_MS, enabled });
   const section = useMemo<Section<InboxViewValue> | undefined>(
-    () => (value !== undefined ? { ok: true, value } : failure !== undefined ? { ok: false, failure: failure as Failure } : undefined),
+    () => (value !== undefined ? { ok: true, value } : failure !== undefined ? { ok: false, failure: failure as ViewReadFailure } : undefined),
     [value, failure],
   );
   const lapsed = value !== undefined && stale && failure !== undefined;
-  useReportFeedState(enabled ? inboxFeedState(value !== undefined, lapsed, failure as Failure | undefined) : undefined);
+  useReportFeedState(enabled ? inboxFeedState(value !== undefined, lapsed, failure as ViewReadFailure | undefined) : undefined);
   const [readAt, setReadAt] = useState<number | undefined>(undefined);
   useEffect(() => {
     if (value !== undefined) setReadAt(Date.now());
   }, [value]);
-  return { section, stale, failure: lapsed ? (failure as Failure) : undefined, refresh, readAt };
+  return { section, stale, failure: lapsed ? (failure as ViewReadFailure) : undefined, refresh, readAt };
 }
 
 /**
@@ -223,7 +224,7 @@ export type ReviewData =
   | { state: "none" }
   | { state: "reading" }
   | { state: "read"; data: Record<string, unknown> | undefined }
-  | { state: "failed"; failure: Failure; retry(): void };
+  | { state: "failed"; failure: ViewReadFailure; retry(): void };
 
 /**
  * A review's data (what the run committed and the landing choices offered), which the view's projection never carries: read from the
@@ -246,7 +247,7 @@ export function useReviewData(hold: InboxViewHold): ReviewData {
       const found = items.find((item): item is SuspensionItem => item.type === "suspension" && suspensionHoldId(item.requestId, (item as SuspensionItem).suspensionId) === hold.id);
       return { state: "read", data: found?.data };
     }
-    if (error !== null) return { state: "failed", failure: describeFailure(error), retry: retry ?? (() => {}) };
+    if (error !== null) return { state: "failed", failure: failureOf(error), retry: retry ?? (() => {}) };
     return { state: "reading" };
   }, [review, items, error, hold.id, retry]);
 }

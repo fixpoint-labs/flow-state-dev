@@ -186,7 +186,7 @@ function appScript(failing: { next: boolean }): ModelResolver {
     {
       "agent-answer": async ({ said, step, signal }) => {
         const who = worker(said);
-        if (who === "researcher") {
+        if (who === "Researcher") {
           if (said.includes("Ask the user")) return step === 0 ? { call: { name: "holdTaskForUser", args: { question: QUESTION } } } : { text: "Fixed line 1." };
           // A long task: it runs until it is cancelled.
           await waitFor(30_000, signal);

@@ -33,11 +33,11 @@ import type {
   CreateBashToolOptions,
   CreateBashToolResult,
 } from "./types";
-import { getPatternPrefix } from "@flow-state-dev/core/types";
 import { unscopedCollectionId, type ProjectedEntryState } from "@flow-state-dev/workspace";
 import {
   createBashProjection,
   flushWithDiagnostics,
+  mountsOf,
   seedWorkspaceMarkers,
   refusalReason,
   warnUnsettled,
@@ -94,16 +94,10 @@ export async function createBashTool(
   //    sandbox. A collection whose pattern has no prefix cannot be routed to
   //    without guessing, so it is skipped loudly rather than made the default
   //    owner of every loose file.
-  const mounts: BashMount[] = [];
-  for (const [name, collection] of Object.entries(collections)) {
-    const prefix = getPatternPrefix(collection.pattern);
-    if (!prefix) {
-      console.warn(
-        `[bash] collection "${name}" has pattern "${collection.pattern}", which gives no directory to mount it at — skipped.`,
-      );
-      continue;
-    }
-    if (prefix === TMP_DIR) {
+  const mounts: BashMount[] = mountsOf(collections, undefined, undefined, (name, pattern, why) => {
+    if (why === "no-prefix") {
+      console.warn(`[bash] collection "${name}" has pattern "${pattern}", which gives no directory to mount it at — skipped.`);
+    } else {
       // Not a mount that fails to sync — a mount that DELETES. `tmp/` is the
       // run's scratch, so the place filters everything under it out of the
       // listing; hydrate would lay the entries down and baseline them, the
@@ -112,17 +106,15 @@ export async function createBashTool(
       console.warn(
         `[bash] collection "${name}" mounts at "${TMP_DIR}/", which is the run's scratch prefix and never syncs — skipped. Give it a different pattern.`,
       );
-      continue;
     }
-    mounts.push({
-      prefix,
-      collection,
-      // No execution context here, so no scope instance to name — see
-      // `unscopedCollectionId` for why that resolves toward arbitrating.
-      collectionId: unscopedCollectionId(collection),
-      writable: true,
-    });
-  }
+  }).map(({ prefix, collection, writable }) => ({
+    prefix,
+    collection,
+    // No execution context here, so no scope instance to name — see
+    // `unscopedCollectionId` for why that resolves toward arbitrating.
+    collectionId: unscopedCollectionId(collection),
+    writable,
+  }));
   const session = createBashProjection(sandbox, destination, mounts);
 
   // 3. Hydrate: resources → sandbox. The markers go down FIRST, so an empty

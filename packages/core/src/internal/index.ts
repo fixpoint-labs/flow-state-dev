@@ -136,7 +136,6 @@ export { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, publishBoardChange, publishBoardIns
 export type { BoardChange, BoardInsert, BoardNoticeSeam, BoardRead, BoardReadSeam } from "../types/board-notice";
 
 /** The request's side-chain pool: detached work a request drains before it ends. */
-export { getRequestSideChainPool } from "../execution/request-side-chain-pool";
 export type {
   RequestSideChainPool,
   RequestSideChainPoolDrainAllOptions,

@@ -10,7 +10,8 @@ import { useEffect, useState } from "react";
 import type { Client, ResourceManifest, SessionSummary } from "@flow-state-dev/client";
 import { useLab } from "./lab-data";
 import { useSessions } from "./directory";
-import { describeFailure, type Section } from "./failure";
+import { failureOf } from "@flow-state-dev/react/internal";
+import type { Section } from "./failure";
 
 /** A declared document the Lab serves to a browser, and a listed session whose flow serves it, to read it through. */
 type DeclaredDocument = { ref: string; sessionId: string };
@@ -77,7 +78,7 @@ export function useDocuments(): Section<DeclaredDocument[]> | undefined {
     let live = true;
     documentsOf(client, sessions).then(
       (documents) => live && setRead({ addresses, section: { ok: true, value: documents } }),
-      (error: unknown) => live && setRead({ addresses, section: { ok: false, failure: describeFailure(error) } }),
+      (error: unknown) => live && setRead({ addresses, section: { ok: false, failure: failureOf(error) } }),
     );
     return () => {
       live = false;
