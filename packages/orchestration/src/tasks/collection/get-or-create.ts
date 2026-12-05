@@ -13,7 +13,7 @@
  * these items, filter by `value.collectionId`, and render the board.
  */
 import type { JsonObject } from "@flow-state-dev/core";
-import { requestHostOf, publishBoardChange, publishBoardInsert, recordBoardRead } from "@flow-state-dev/core/internal";
+import { requestHostOf, publishBoardChange, publishBoardInsert, recordBoardRead, runningSessionOf } from "@flow-state-dev/core/internal";
 import type { ItemVisibility, OutputItem } from "@flow-state-dev/core/items";
 import type {
   BlockContext,
@@ -286,21 +286,6 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
     ledger: options.collection,
   });
   return ref;
-}
-
-// FIX-2725 D2.
-/**
- * The running session's identity, or `undefined` where there is none: a
- * mock context, or a user or org view, whose `ctx.session` refuses every use
- * (`NoSessionError`). Any other failure propagates.
- */
-function runningSessionOf(ctx: BlockContext): BlockContext["session"]["identity"] | undefined {
-  try {
-    return ctx.session?.identity;
-  } catch (error) {
-    if (error instanceof Error && error.name === "NoSessionError") return undefined;
-    throw error;
-  }
 }
 
 /**
