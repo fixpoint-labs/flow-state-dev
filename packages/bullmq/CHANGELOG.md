@@ -1,5 +1,67 @@
 # @flow-state-dev/bullmq
 
+## 0.5.0
+
+### Minor Changes
+
+- a4e84fe: Removes unused public API from `@flow-state-dev/bullmq` (FIX-3099).
+
+  - **`CreateJobProcessorOptions.retry` is removed.** `createJobProcessor` never read it: a job's attempts and backoff come from the options it was enqueued with. Set `retry` on `createBullmqRuntime` or `bullmqJobQueue`, as before; nothing replaces the processor option.
+  - **The connection, retry and lease internals are no longer exported from the root:** `resolveProducerConnection`, `resolveProcessorConnection`, `ResolvedConnection`, `toJobOptions`, `resolveDlqName`, `leaseJobId` and `DEFAULT_LEASE_MS`. Only the package's own tests read them. No replacement: pass a connection and `retry` to `createBullmqRuntime` or `bullmqJobQueue`, which apply them.
+
+### Patch Changes
+
+- Updated dependencies [837c908]
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [409cd9f]
+- Updated dependencies [2f1597b]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a6b090]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+- Updated dependencies [e6236d8]
+- Updated dependencies [096f58d]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/engine@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes
