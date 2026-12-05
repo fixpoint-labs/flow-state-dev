@@ -3,7 +3,8 @@
  *
  * Two projects can be worked in one checkout. Each run gets a worktree of it
  * on a branch of its own, with its kept files beside it, and neither waits on
- * the other: there is no lock over the repository, only git's own. What is
+ * the other's work: there is no lock over the repository, only git's own and
+ * a turn each for the `worktree add` itself, which git can't run two of. What is
  * graded is git's view in the operator's repository (`git worktree list`,
  * `git branch`), never what a provision returned, so a host that reported two
  * places but shared one directory would fail here.
@@ -145,6 +146,35 @@ describe("two projects on one checkout (ER-4)", () => {
     // One `worktree add` per run: nothing waited and tried again.
     expect(gitCalls("worktree", "add")).toHaveLength(20);
   }, 120_000);
+
+  it("never runs two `worktree add`s on the checkout at once, while both runs still settle (BR-17)", async () => {
+    // Git doesn't keep them apart: one can read the other's half-written
+    // `.git/worktrees/<id>/commondir` and die. Each add is held open a while,
+    // so two that overlap are seen to.
+    const actual = spawned.getMockImplementation()!;
+    let adding = 0;
+    let most = 0;
+    spawned.mockImplementation(async (file, args, options) => {
+      const [verb, sub] = subcommand(args);
+      if (verb !== "worktree" || sub !== "add") return await actual(file, args, options);
+      adding += 1;
+      most = Math.max(most, adding);
+      try {
+        await new Promise((settle) => setTimeout(settle, 100));
+        return await actual(file, args, options);
+      } finally {
+        adding -= 1;
+      }
+    });
+    try {
+      const outcome = await twoProjectsAtOnce(0, false);
+      expect(bothSettled(0, outcome)).toEqual([]);
+    } finally {
+      spawned.mockImplementation(actual);
+    }
+    expect(gitCalls("worktree", "add")).toHaveLength(2);
+    expect(most).toBe(1);
+  }, 60_000);
 
   it("control: given one place, the second run is refused and both-settle fails (BR-18)", async () => {
     const outcome = await twoProjectsAtOnce(0, true);
