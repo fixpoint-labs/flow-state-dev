@@ -38,16 +38,16 @@ export type Project = {
 export function toProject(value: unknown, visibility: ProjectVisibility = "shared"): Project | undefined {
   const parsed = projectResourceStateSchema.safeParse(value);
   if (!parsed.success) return undefined;
-  const row = parsed.data;
+  const entry = parsed.data;
   return {
-    id: row.id,
+    id: entry.id,
     visibility,
-    title: row.title,
-    brief: row.brief,
-    status: row.status,
-    ownerUserId: row.ownerUserId,
-    members: row.members,
-    repository: row.repository,
+    title: entry.title,
+    brief: entry.brief,
+    status: entry.status,
+    ownerUserId: entry.ownerUserId,
+    members: entry.members,
+    repository: entry.repository,
   };
 }
 
