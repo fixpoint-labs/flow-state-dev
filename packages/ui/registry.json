@@ -494,6 +494,11 @@
         },
         {
           "type": "registry:component",
+          "path": "registry/components/entry-markdown.tsx",
+          "target": "components/flow-state/entry-markdown.tsx"
+        },
+        {
+          "type": "registry:component",
           "path": "registry/components/suspension-card.tsx",
           "target": "components/flow-state/suspension-card.tsx"
         },

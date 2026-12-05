@@ -50,7 +50,7 @@ Package facts:
 | `task-signals` | `task-signals.tsx` | `orchestration` (value: `leaseLapsed`, `R/task-signals.tsx:4`) | 412 |
 | `approval` | `approval.tsx` | `core`, `react` (value: `useApproval`, `approveOptionsOf`, `R/approval.tsx:8`) | 426 |
 | `review-hold` | `review-hold.tsx` | `core`, `react` (value: `resolveApprovalOutcome`, `useSuspensionResolver`, `R/review-hold.tsx:6`) | 440 |
-| `chat-assistant` | `chat-assistant.tsx`, `debate.tsx`, `evented-actors.tsx`, `routed-specialists.tsx`, `suspension-card.tsx`, `suspension-card-shell.tsx`, `suspension-resolution.ts`, `question.tsx`, `selection.tsx`, `form.tsx` | `core`, `react` | 454 |
+| `chat-assistant` | `chat-assistant.tsx`, `debate.tsx`, `evented-actors.tsx`, `routed-specialists.tsx`, `entry-markdown.tsx`, `suspension-card.tsx`, `suspension-card-shell.tsx`, `suspension-resolution.ts`, `question.tsx`, `selection.tsx`, `form.tsx` | `core`, `react` | 454 |
 | `streaming-indicator` | `streaming-indicator.tsx` | none | 515 |
 | `request-group` | `request-group.tsx` | `core`, `react` (value: `conversationLines`, `ItemsRenderer`, `useFlowContext`, `R/request-group.tsx:19`) | 529 |
 | `stuck-request-banner` | `stuck-request-banner.tsx` | none | 543 |
