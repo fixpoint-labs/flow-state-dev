@@ -51,7 +51,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
 ];
 
 /** The menu entry for `value`. */
-export function getStyleOption(value: ThinkingStyle): StyleOption {
+function getStyleOption(value: ThinkingStyle): StyleOption {
   return STYLE_OPTIONS.find((o) => o.value === value)!;
 }
 
