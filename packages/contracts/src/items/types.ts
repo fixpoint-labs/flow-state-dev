@@ -300,11 +300,6 @@ export type BlockTraceItem = OutputItemBase & {
    * observability.
    */
   declaredResources?: string[];
-  toolCall?: {
-    callId: string;
-    arguments: string;
-    generatorBlock: string;
-  };
   startedAt?: number;
   completedAt?: number;
   duration?: number;
