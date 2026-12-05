@@ -40,7 +40,7 @@ import { forceModelResolver } from "../model-override";
 import { parseInputArg } from "../parse-input";
 import { CliError } from "../resolve-block";
 import { CONFIG_FILENAMES } from "../load-config";
-import { collectValues } from "../cli-options";
+import { cliAction, collectValues } from "../cli-options";
 import {
   askFlowState,
   checkSessionOwner,
@@ -51,7 +51,7 @@ import {
   type PinOf,
 } from "../principal";
 import { openLocalStores, parseStoreFlag, STORE_FLAG_HELP, type LocalStoreKind } from "../local-store";
-import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR } from "../exit-codes";
 
 /** NDJSON event types emitted to stdout during flow execution. */
 export type FlowEvent =
@@ -147,21 +147,9 @@ export function registerRunCommand(program: Command): void {
     .option("--log-level <level>", "Stderr log level: debug | info | warn | error (default: info)")
     .option("--capture <path>", "Write the full structured run output to a JSON file")
     .option("--store <kind>", STORE_FLAG_HELP)
-    .action(async (flowKind: string, action: string, options: RunCommandOptions) => {
-      try {
-        await executeRunCommand(flowKind, action, options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${errorText(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (flowKind: string, action: string, options: RunCommandOptions) => {
+      await executeRunCommand(flowKind, action, options);
+    }));
 }
 
 export interface RunCommandOptions {

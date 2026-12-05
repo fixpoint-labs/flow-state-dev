@@ -187,7 +187,7 @@ function buildDefaultController(config: {
     sequencerStateSchema: routedSpecialistsControlSchema,
     itemVisibility: config.itemVisibility ?? { client: true, history: false },
     ...(config.context !== undefined ? { context: config.context } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     prompt: async (_input, ctx) => {
       const instructionsBlock = await overallInstructions(config.instructions, _input, ctx);
 
@@ -268,7 +268,7 @@ function buildDefaultSynthesizer(config: {
     itemVisibility: config.itemVisibility ?? { client: true, history: true },
     ...(config.outputSchema ? { outputSchema: config.outputSchema } : {}),
     ...(config.context !== undefined ? { context: config.context } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     prompt: [config.instructions, basePrompt],
     user: (input) => {
       const data = input as {

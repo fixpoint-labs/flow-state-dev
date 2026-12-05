@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateCostUsd } from "../src/benchmark/pricing";
+import { estimateCostUsd } from "../src/eval/cost";
 
 describe("estimateCostUsd", () => {
   it("prices a known cheap-paid model from token usage", () => {
