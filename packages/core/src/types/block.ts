@@ -217,8 +217,6 @@ export type StateRef<TState extends object = Record<string, unknown>> = {
   | "atomicState"
 >;
 
-/** Stable typed reference to a target block's stateful instance. */
-export type TargetRef<TState extends object = Record<string, unknown>> = StateRef<TState>;
 
 
 export type BlockResult<TOutput> =

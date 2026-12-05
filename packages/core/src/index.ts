@@ -237,7 +237,6 @@ export {
   type ModelLookupEntry
 } from "./adapters/model-lookup";
 export { createEstimateTokenCounter, estimateTokenCounter } from "./adapters/token-counter";
-export { createTiktokenCounter } from "./adapters/tiktoken";
 export * as utility from "./utility";
 export type {
   BranchStep,

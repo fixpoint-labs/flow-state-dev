@@ -201,11 +201,6 @@ export type MessageQuery = {
   limit?: MessageLimit;
 };
 
-export type MessageViews = {
-  ui: (query?: MessageQuery) => Message[];
-  history: (query?: MessageQuery) => LLMMessage[];
-};
-
 export type JournalEntry = {
   id: string;
   ts: number;

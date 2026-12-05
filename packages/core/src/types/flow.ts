@@ -1,14 +1,8 @@
 import type { ZodTypeAny } from "zod";
 import type { AuthenticationConfig } from "./auth";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, RetryPolicy } from "./block";
-import type {
-  ResourceConfig,
-  ResourceRef
-} from "./resource";
-import type {
-  ResourceCollectionConfig,
-  ResourceCollectionRef
-} from "./resource-collection";
+import type { ResourceRef } from "./resource";
+import type { ResourceCollectionRef } from "./resource-collection";
 import type { ProjectedResourceCollectionRef } from "./projected-resource-collection";
 import type { SchedulesConfig } from "./schedules";
 import type { ConcurrencyConfig } from "./concurrency";
@@ -23,9 +17,6 @@ import type { SessionCreateCheck } from "./session-create";
 import type { ResourceVisibilityRule } from "./resource-visibility";
 import type { ViewDefinition } from "./view";
 import type { FileContent } from "../items/content";
-
-/** Legacy scope-keyed config alias preserved for type-internal usage. */
-export type ScopeResourceConfig = ResourceConfig | ResourceCollectionConfig;
 
 /** Union of handle types that can appear in a resource registry. */
 export type AnyResourceHandle =
@@ -960,10 +951,3 @@ export type InferFlowBlockContext<TDefinition extends FlowDefinition> = BlockCon
 export type FlowActionInput<TAction extends ActionConfig> = TAction["block"]["inputSchema"]["_output"];
 
 export type FlowActionBlock<TAction extends ActionConfig> = TAction["block"];
-
-export type FlowToolContext<
-  TResources extends Record<string, AnyResourceHandle> = Record<string, AnyResourceHandle>
-> = {
-  resources?: TResources;
-  retry?: RetryPolicy;
-};
