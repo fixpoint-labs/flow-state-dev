@@ -221,8 +221,8 @@ import {
   refreshCheckout,
   releaseCheckout,
   runBoardSegment,
-  worktreeNameFor,
   runIdentityKey,
+  runName,
   taskIssueSegment,
   followUpRootId,
   type RunLocation,
@@ -2394,7 +2394,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     const before = recordedHost ?? (holding ? host.hostId() : null);
     if (holding) await recordPlace(ctx, before!, "provisioning");
     const worktrees = worktreesOf(ctx);
-    const name = worktreeNameFor(location);
     try {
       const place = await host.provision(answer, {
         ...(worktrees !== undefined
@@ -2403,7 +2402,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 collection: worktrees,
                 owner: { kind: "run" as const, id: state.taskId ?? placeFor(location).join("/") },
                 // Its entry in the worktrees resource reads as the branch and folder do (FIX-2657).
-                ...(name !== undefined ? { name } : {}),
+                name: runName(location),
               },
             }
           : {}),

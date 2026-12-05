@@ -35,7 +35,6 @@ export {
   sameSegment,
   assertSafeSegment,
   tenantSegment,
-  worktreeNameFor,
   type CheckoutLease,
   type RunLocation,
   type RunPrincipal,
