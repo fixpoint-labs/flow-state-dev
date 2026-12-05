@@ -61,7 +61,7 @@ import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-re
 import { ENDING_FOR_THE_MODEL, resultLineOf, writeResultLine } from "./result-line";
 
 /** One task that finished while the turn ran, as {@link takeFinishedTasks} hands it back. */
-export const finishedTaskSchema = z.object({
+const finishedTaskSchema = z.object({
   taskId: z.string(),
   /** How it ended. */
   ending: z.enum(["completed", "errored", "cancelled"]),

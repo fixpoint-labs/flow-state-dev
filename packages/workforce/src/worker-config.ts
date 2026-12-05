@@ -252,7 +252,7 @@ export const workerToolSchema = z.custom<BlockDefinition<any, any>>(
  * {@link workerSkillSchema}: the hire built it from records the loader already
  * validated.
  */
-export const workerPackageSchema = z
+const workerPackageSchema = z
   .object({
     /** The package's folder name. */
     name: z.string().min(1),

@@ -31,7 +31,7 @@ import {
   placeOfReference,
   placeOfWorker,
   referenceReachableByWorker,
-} from "../src/index";
+} from "../src/worker-references";
 
 let root: string;
 
