@@ -139,7 +139,7 @@ const CONCURRENT_INDEXES = [
   // ordering to `IS NULL`: measured before owner and org joined the key, the
   // planner walked the global `updated_at` index and discarded 100,508 rows
   // after a burst elsewhere. `session-changes-indexes.test.ts` measures both
-  // callers, on the options the stream sends, against a long history, a burst
+  // callers, on the options the changes read sends, against a long history, a burst
   // elsewhere, another tenant, and another owner's and another org's newer
   // rows under the same ids.
   "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_requests_session_owner_updated ON requests(session_id, user_id, org_id, updated_at)",
