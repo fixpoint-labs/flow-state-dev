@@ -23,7 +23,7 @@ afterEach(() => {
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
 const coder = { flow: CODER_FLOW };
-const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, model: "m", harness: "cursor", delegates });
+const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, githubProblem: null, model: "m", models: [], harness: "cursor", setup: null, checks: [], delegates });
 
 describe("the first run's lines", () => {
   it("names the delegates the roster and the declared list give, so two rosters read differently", () => {

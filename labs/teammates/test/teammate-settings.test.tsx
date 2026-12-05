@@ -150,7 +150,7 @@ describe("the lab's context", () => {
   // The page gets each model's route from the server, which has the keys; the page never does.
   it("gives each model its route by key name, and never the key", () => {
     const env = { AI_GATEWAY_API_KEY: "gateway-secret" };
-    const answer = withModelRoutes({ folder: "/w", folderProblem: null, model: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "openrouter:openai/gpt-6-sol"], harness: "cursor", delegates: {} }, env);
+    const answer = withModelRoutes({ folder: "/w", folderProblem: null, githubProblem: null, setup: null, checks: [], model: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "openrouter:openai/gpt-6-sol"], harness: "cursor", delegates: {} }, env);
     expect(answer).toMatchObject({
       models: [
         { id: "openai/gpt-6-luna", available: true, via: "Vercel AI Gateway" },
