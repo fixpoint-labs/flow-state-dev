@@ -9,7 +9,6 @@
 import { resolve, isAbsolute } from "node:path";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import type { FlowInstance } from "@flow-state-dev/core/types";
-import { EXIT_INVALID_ARGS } from "./exit-codes";
 
 /**
  * Structural check for a FlowInstance. Uses duck-typing because flow instances
