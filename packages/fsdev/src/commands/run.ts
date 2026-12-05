@@ -36,7 +36,7 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { FlowInstance, ModelResolver, JsonObject } from "@flow-state-dev/core/types";
 import { formatFailedImportSection } from "../resolve-flow";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig, createCliLogger, resolveLogLevel } from "../resolve-runtime";
-import { forceModelResolver } from "../model-override";
+import { forceModelResolver } from "@flow-state-dev/core/internal";
 import { parseInputArg } from "../parse-input";
 import { CliError } from "../resolve-block";
 import { CONFIG_FILENAMES } from "../load-config";

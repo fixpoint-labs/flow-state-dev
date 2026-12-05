@@ -74,7 +74,7 @@ Notes on shared flags:
 
 - `-i` and `-f` together exit 2: `Cannot specify both --input and --input-file`. Invalid inline JSON exits 2: `Invalid JSON in --input flag`. An unreadable input file exits 2: `Cannot read input file: <path>`. Invalid JSON in the file exits 2. `parse-input.ts:31-75`, `[doc]` `rdoc:20`.
 - With neither `-i` nor `-f`, the action receives `{}` (`run:539`, `parse-input.ts:75` returns `undefined`, `run:360`).
-- `--model` with a config: on `run` and `chat`, the id is routed through the config's own resolver, so its gateways and providers still apply (`run:482-488`, `chat:234-242`, `model-override.ts:91-104`). On `dev`, `--model` with a config exits 2: `--model can't be combined with fsdev.config.*` (`dev:325-331`, `dct:37-49`). `--model` does not override evaluator model strings (`model-override.ts:84-90,96-102`).
+- `--model` with a config: on `run` and `chat`, the id is routed through the config's own resolver, so its gateways and providers still apply (`run:482-488`, `chat:234-242`, `force-model-resolver.ts`). On `dev`, `--model` with a config exits 2: `--model can't be combined with fsdev.config.*` (`dev:325-331`, `dct:37-49`). `--model` does not override evaluator model strings (`force-model-resolver.ts`).
 - `--model` reaches only generators that run in the command's own process. Background work a config hands to a queue runs elsewhere under that process's model configuration. `[doc]` `ov:56-70`. A line on stderr says so at each dispatch that loses the override; `--quiet` silences it. `ov:63-70`.
 - `--dotenv` is `--dotenv`, not `--env-file`, because Node and tsx consume `--env-file` before the CLI sees it (`le:317-326`, `[doc]` `cf:73`).
 
