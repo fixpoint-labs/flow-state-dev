@@ -896,22 +896,6 @@ export interface BlockContext<
    */
   _toolInFlight?: Map<string, Promise<unknown>>;
 
-  // FIX-610 Wave 2.
-  /**
-   * @internal Optional hook invoked by `wrapToolExecuteWithCache` after a
-   * tool call resolves (hit or miss). The tool-call cache wires this up to
-   * write into the Task Board observation ledger so a later worker's
-   * flow policy can see prior tool traffic. Absent in Wave 1 and in any
-   * runtime that has no observation ledger installed.
-   */
-  _writeToolObservation?: (entry: {
-    toolName: string;
-    args: unknown;
-    result?: unknown;
-    error?: string;
-    cached: boolean;
-  }) => void;
-
   /**
    * @internal Resolved identity of the model currently producing this block's
    * output. Written by the generator block during execute; read by build-block
