@@ -22,7 +22,7 @@ import {
 import { resolveCallerRequestId } from "../context/request-principal";
 import { UnattributedOrgError } from "../context/org-attribution";
 import type { Principal } from "../context/principal";
-import type { ResolvedPrincipal } from "@flow-state-dev/core/types";
+import type { ActionCore, ResolvedPrincipal } from "@flow-state-dev/core/types";
 import { UnknownFlowError } from "../context/instance-pin";
 import {
   asObject,
@@ -36,7 +36,7 @@ import {
 } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import { claimRequestAttachments } from "./attachment-claim";
-import { resolveActionCore } from "../execution/resolve-action-core";
+import { resolveEntry } from "../execution/resolve-entry";
 import { asServerResourceSend, DEFAULT_WRITE_FLOW, isWriteSessionId, WRITE_SESSION_PREFIX } from "../resources/default-write-flow";
 import { isScheduleSessionId, ScheduleSessionIdError } from "../transports/scheduled/schedule-session-id";
 import type { ResourceSend } from "./scope-routes";
@@ -190,7 +190,7 @@ export async function handleExecuteAction(
     sessionId,
     tenantId,
     uploader: { userId: principal.userId, orgId: principal.orgId },
-    takesFiles: resolveActionCore(flow, route.actionName, "http", undefined)?.userMessage !== undefined
+    takesFiles: resolveEntry<ActionCore>(flow, route.actionName, "http", undefined)?.userMessage !== undefined
   });
   if ("refused" in claimed) return claimed.refused;
   const built = {

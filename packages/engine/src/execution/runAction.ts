@@ -13,7 +13,7 @@ import type {
 } from "@flow-state-dev/core/types";
 import { isValidOrgId } from "@flow-state-dev/core";
 import { OrgRequiredError, SessionRequiredError } from "../transports/errors";
-import { resolveActionCore } from "./resolve-action-core";
+import { resolveEntry } from "./resolve-entry";
 import { readDispatchStamp } from "./dispatch-metadata";
 import { isTerminalStartRefusal } from "./terminal-refusal";
 import { deliveryOriginMetadata, readDeliveryOrigin, withoutDeliveryOrigin } from "./delivery-origin";
@@ -385,7 +385,7 @@ function assertDispatchersRoutable(
  * is resolved from the flow: a genuine event dispatch (`source === "webhook" |
  * "scheduled"`) carries its coordinate in `metadata.<transport>`, so
  * the handler is found on the matching transport map rather than `flow.actions`.
- * See `resolveActionCore` — the source gate is what stops a caller-addressed
+ * See `resolveEntry` — the source gate is what stops a caller-addressed
  * request from pivoting into an event handler via injected metadata.
  */
 function resolveAction(
@@ -400,7 +400,7 @@ function resolveAction(
     return carriedCore;
   }
 
-  const action = resolveActionCore(flow, actionName, source, metadata);
+  const action = resolveEntry<ActionCore>(flow, actionName, source, metadata);
   if (action === undefined) {
     throw new ValidationError(
       `Flow "${flow.kind}" does not define action "${actionName}"`

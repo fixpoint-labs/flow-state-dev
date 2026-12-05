@@ -68,7 +68,7 @@ import {
   buildBlockInstanceId,
   ROOT_BLOCK_PATH
 } from "@flow-state-dev/core/internal";
-import type { BlockContext, EmitDataOptions, EmitMessageOptions, BlockResult, ExecutionParent, ProjectedResourceContext, StateRef } from "@flow-state-dev/core/types";
+import type { ActionCore, BlockContext, EmitDataOptions, EmitMessageOptions, BlockResult, ExecutionParent, ProjectedResourceContext, StateRef } from "@flow-state-dev/core/types";
 import { createScopeStateOps, createStateContainer } from "../stores/state-container";
 import { attachBuiltInHost } from "./built-in-host";
 import {
@@ -114,7 +114,7 @@ import { ensureSessionRecord, refuseReadonlyStateChange } from "./session-birth"
 import { applyScopeStateDefaults, scopeStateSchema } from "./scope-state-defaults";
 import { clientVisibleStateKeys } from "./client-visible-state";
 import { foreignRecordRefusal, ownsRecord } from "./record-owner";
-import { resolveActionCore } from "../execution/resolve-action-core";
+import { resolveEntry } from "../execution/resolve-entry";
 import { estimateTokenCounter, isValidOrgId } from "@flow-state-dev/core";
 import { cloneValue, getTransientKeys, getReadonlyStateKeys } from "@flow-state-dev/core/helpers";
 import { AmbiguousBlockNameError } from "../errors/flow-error";
@@ -2374,7 +2374,7 @@ export async function createExecutionContext<
   // Form-aware: a webhook dispatch's handler lives on `flow.webhooks`, not
   // `flow.actions`, so resolve through the shared seam (gated on the webhook
   // source + keyed on `metadata.webhook`) rather than indexing `flow.actions`.
-  const dispatchedActionBlock = resolveActionCore(
+  const dispatchedActionBlock = resolveEntry<ActionCore>(
     flow,
     options.actionName,
     options.source,
@@ -3241,7 +3241,7 @@ export async function createExecutionContext<
     const { byModel } = requestSpendLedger.total();
 
     const totalConsumed = Object.values(byModel).reduce((acc, model) => acc + model.total, 0);
-    const maxBudget = resolveActionCore(
+    const maxBudget = resolveEntry<ActionCore>(
       flow,
       options.actionName,
       options.source,
