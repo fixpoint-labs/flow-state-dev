@@ -6,8 +6,7 @@
  * The dispatch endpoint a schedule fires through is the engine's own, mounted
  * by the router on every app (`/api/flows/:kind/schedules/*id/dispatch`); a
  * flow declares `schedules` and nothing more is wired. This package imports no
- * engine. `./collection` is the same surface without `createBadCronWarner`,
- * and `./testing` holds the schedule-index conformance suite.
+ * engine, and `./testing` holds the schedule-index conformance suite.
  */
 export {
   createResourceCollectionScheduleResolver,

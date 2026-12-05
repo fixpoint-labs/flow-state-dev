@@ -8,7 +8,7 @@
  * it was.
  */
 import type { KitStartedHost } from "@flow-state-dev/core";
-import { reassertSchedules, type ScheduleIndex } from "@flow-state-dev/scheduled/collection";
+import { reassertSchedules, type ScheduleIndex } from "@flow-state-dev/scheduled";
 import { SCHEDULES_PATTERN } from "../schedules/keys";
 import { SUBSCRIPTION_POLLS_PATTERN } from "../subscriptions/keys";
 

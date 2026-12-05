@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { KitStartedHost } from "@flow-state-dev/core";
-import type { ScheduleIndex, ScheduleIndexEntry } from "@flow-state-dev/scheduled/collection";
+import type { ScheduleIndex, ScheduleIndexEntry } from "@flow-state-dev/scheduled";
 import { reassertRoutineIndexes } from "../src/routines/reassert-indexes";
 
 function memoryIndex(): ScheduleIndex & { entries: Map<string, ScheduleIndexEntry> } {

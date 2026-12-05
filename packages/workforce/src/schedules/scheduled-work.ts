@@ -45,7 +45,7 @@ import {
   parseNextFireAt,
   type ScheduleCollectionState,
   type ScheduleIndex
-} from "@flow-state-dev/scheduled/collection";
+} from "@flow-state-dev/scheduled";
 import { z } from "zod";
 import { deriveWorkerSessionId, criteriaState } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";

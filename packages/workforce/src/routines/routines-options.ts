@@ -5,7 +5,7 @@
  * without being told twice. A worker flow is built before `hireWorkforce`
  * runs, so the capability reads them when a verb runs, not when it is built.
  */
-import type { ScheduleIndex, ScheduleIndexEntry } from "@flow-state-dev/scheduled/collection";
+import type { ScheduleIndex, ScheduleIndexEntry } from "@flow-state-dev/scheduled";
 import type { SubscriptionProvider } from "../subscriptions/subscribe";
 
 /** The options the capability reads: the schedule index and the providers. */
