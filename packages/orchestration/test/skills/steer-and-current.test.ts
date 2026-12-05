@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-capability";
 import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
 import { MAX_STEERS } from "../../src/tasks/schema/steer";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
@@ -20,7 +20,7 @@ function toolNamed(tools: readonly unknown[], name: string): GeneratorTool {
 /** An empty board, its tools, and a reader for its rows. */
 async function board() {
   const { ctx } = buildDelegationCtx({ self: false });
-  const tools = buildTaskToolsList(ownStateResolver);
+  const tools = buildTaskTools(ownStateResolver);
   const ref = (await ownStateResolver(ctx as never))!;
   const call = (name: string, input: unknown) => runForTest(toolNamed(tools, name), input, ctx) as Promise<any>;
   return { ctx, ref, call, get: (id: string) => ref.get(id) as Task | undefined };

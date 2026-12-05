@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-capability";
 import { openHolds, ticketForClaim, type Task } from "../../src/tasks";
 import { MAX_STEERS } from "../../src/tasks/schema/steer";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
@@ -28,7 +28,7 @@ const COLUMN = "Which date column?";
 /** An empty board, its tools (the filer's) and its actions (a screen's), as user u1. */
 async function board() {
   const { ctx } = buildDelegationCtx({ self: false });
-  const tools = buildTaskToolsList(ownStateResolver);
+  const tools = buildTaskTools(ownStateResolver);
   const actions = taskToolActions("desk", ownStateResolver);
   const ref = (await ownStateResolver(ctx as never))!;
   const call = (name: string, input: unknown) => runForTest(toolNamed(tools, name), input, ctx) as Promise<any>;
@@ -115,7 +115,7 @@ describe("updateTask's answers", () => {
     // A row filed under an org is reached only from it.
     const { ctx } = buildDelegationCtx({ self: false });
     (ctx as any).request.identity.orgId = "org-a";
-    const filed = await runForTest(toolNamed(buildTaskToolsList(ownStateResolver), "createTask"), { goal: "g", questions: [CSV] } as never, ctx) as any;
+    const filed = await runForTest(toolNamed(buildTaskTools(ownStateResolver), "createTask"), { goal: "g", questions: [CSV] } as never, ctx) as any;
     const ref = (await ownStateResolver(ctx as never))!;
     const hold = openHolds(ref.get(filed.taskId)!)[0]!.id;
     const actions = taskToolActions("desk", ownStateResolver);

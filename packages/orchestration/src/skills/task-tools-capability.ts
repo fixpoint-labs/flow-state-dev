@@ -1144,7 +1144,21 @@ export function taskListEntriesFor(
   return listedTaskEntries(collection.list(filter), board, true);
 }
 
-function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskToolsOptions = {}) {
+/**
+ * Build the `taskTools` handler tools directly (for pushing into a
+ * generator's `tools:` array rather than composing the capability via `uses:`).
+ *
+ * These are a model's tools: only a generator's turn should call them. A
+ * cancel through them counts as the model's own, so it owes the
+ * filing session no notice. An app's or a person's move goes through
+ * {@link taskToolActions}, whose cancel does owe one.
+ *
+ * `options.roster` is an optional roster of the board's workers, fixed or read
+ * per call from the running context ({@link AssigneeRosterSource}). Supply it and
+ * `createTask` and `updateTask` reject an assignee it does not name.
+ * Omit it and assignment is unvalidated.
+ */
+export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskToolsOptions = {}) {
   const { roster, nameSuffix, uses, claimless = false, wait = false, dispatches = false } = options;
   const defineTool = uses === undefined ? handler : handler.withDefaults({ uses: [...uses] });
   /**
@@ -2276,32 +2290,6 @@ function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: 
       }
       return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed or was cancelled is retried. Cancel it, or send it a message, while it is open.`);
   }
-}
-
-// FIX-2078 D2.
-/**
- * Build the `taskTools` handler tools directly (for pushing into a
- * generator's `tools:` array rather than composing the capability via `uses:`).
- *
- * These are a model's tools: only a generator's turn should call them. A
- * cancel through them counts as the model's own, so it owes the
- * filing session no notice. An app's or a person's move goes through
- * {@link taskToolActions}, whose cancel does owe one.
- *
- * @param roster Optional roster of the board's workers, fixed or read per call
- *   from the running context ({@link AssigneeRosterSource}). Supply it and
- *   `createTask` and `updateTask` reject an assignee it does not name.
- *   Omit it and assignment is unvalidated, as before.
- */
-export function buildTaskToolsList(
-  resolveCollection: TaskCollectionResolver,
-  roster?: AssigneeRosterSource,
-  nameSuffix?: string,
-) {
-  return buildTaskTools(resolveCollection, {
-    ...(roster !== undefined ? { roster } : {}),
-    ...(nameSuffix !== undefined ? { nameSuffix } : {}),
-  });
 }
 
 // ---------------------------------------------------------------------------

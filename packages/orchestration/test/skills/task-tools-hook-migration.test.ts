@@ -30,12 +30,12 @@ import { generator, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { runForTest } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { buildTaskToolsList } from "../../src/skills/task-tools-capability";
+import { buildTaskTools } from "../../src/skills/task-tools-capability";
 import { BOARD_FIELD, buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
 
 /** The real `updateTask` task tool, built from the real tool list. */
 function updateTaskTool(): GeneratorTool {
-  const tool = buildTaskToolsList(ownStateResolver).find((t) => t.config?.name === "updateTask");
+  const tool = buildTaskTools(ownStateResolver).find((t) => t.config?.name === "updateTask");
   if (!tool) throw new Error("tool not found: updateTask");
   return tool as GeneratorTool;
 }

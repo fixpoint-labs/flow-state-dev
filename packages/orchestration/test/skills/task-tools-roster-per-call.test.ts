@@ -18,7 +18,7 @@ import { runForTest } from "@flow-state-dev/testing";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
-  buildTaskToolsList,
+  buildTaskTools,
   type AssigneeRoster,
 } from "../../src/skills/task-tools-capability";
 import {
@@ -46,9 +46,11 @@ describe("a roster read per call (T1)", () => {
   it("checks each call against the team as it stands, so a member added between two calls is accepted on the second", async () => {
     const team = new Set(["researcher"]);
     const seen: unknown[] = [];
-    const tools = buildTaskToolsList(ownStateResolver, (ctx) => {
-      seen.push(ctx);
-      return rosterOf(team);
+    const tools = buildTaskTools(ownStateResolver, {
+      roster: (ctx) => {
+        seen.push(ctx);
+        return rosterOf(team);
+      },
     });
     const { ctx } = buildDelegationCtx({ self: false });
 
@@ -65,7 +67,7 @@ describe("a roster read per call (T1)", () => {
 
   it("holds updateTask to the same per-call roster", async () => {
     const team = new Set(["researcher"]);
-    const tools = buildTaskToolsList(ownStateResolver, async () => rosterOf(team));
+    const tools = buildTaskTools(ownStateResolver, { roster: async () => rosterOf(team) });
     const { ctx } = buildDelegationCtx({
       self: false,
       preTasks: { a: { id: "a", goal: "x", status: "pending", attempts: 0, createdAt: 1, updatedAt: 1 } },

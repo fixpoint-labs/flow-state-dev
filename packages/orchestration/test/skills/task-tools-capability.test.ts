@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runForTest } from "@flow-state-dev/testing";
 import {
-  buildTaskToolsList,
+  buildTaskTools,
   checkAssignee,
   createTaskToolsCapability,
   READ_OUTPUT_LIMIT,
@@ -540,7 +540,7 @@ const testRoster: AssigneeRoster = {
 
 /** The roster-carrying tools, as a caller supplying a roster builds them. */
 function rosterTool(name: string): GeneratorTool {
-  const tool = buildTaskToolsList(ownStateResolver, testRoster).find(
+  const tool = buildTaskTools(ownStateResolver, { roster: testRoster }).find(
     (t) => (t as { config?: { name?: string } }).config?.name === name,
   );
   if (!tool) throw new Error(`tool not found: ${name}`);
