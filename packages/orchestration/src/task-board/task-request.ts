@@ -192,8 +192,7 @@ const admitted = new Map<string, Admitted>();
  * `undefined` when the request was admitted for no task.
  */
 export function admittedTaskOf(ctx: BlockContext): { readonly ref: TaskCollectionRef; readonly taskId: string } | undefined {
-  const requestId = ctx.request?.identity?.id;
-  const record = requestId === undefined ? undefined : admitted.get(requestId);
+  const record = admitted.get(ctx.request.identity.id);
   return record === undefined ? undefined : { ref: record.ref, taskId: record.ticket.taskId };
 }
 

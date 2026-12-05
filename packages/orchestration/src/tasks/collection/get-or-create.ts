@@ -245,12 +245,12 @@ export async function getOrCreateTaskCollection<TInput = unknown, TOutput = unkn
   // (FIX-2078), bound to this request; and stamps the filer on each row it files.
   const sessionId = runningSessionOf(ctx)?.id;
   // The engine's identity of the running request (FIX-2123), never input (BP-031).
-  const requestId = ctx.request?.identity?.id;
+  const requestId = ctx.request.identity.id;
   const delivery =
     declaredDelivery !== undefined && sessionId !== undefined
       ? {
           ownSession: sessionId,
-          ...(requestId !== undefined ? { ownRequest: requestId } : {}),
+          ownRequest: requestId,
           hooks: createDelivery(ctx, declaredDelivery, {
             collectionId: options.collectionId,
             ...(session !== undefined ? { session } : {}),
@@ -356,14 +356,13 @@ function assertKnownBacking(options: GetOrCreateTaskCollectionOptions): void {
  * `BlockContext` members carrying a `ScopeIdentity`. Nothing here reaches the
  * store registry or a request-host seam.
  *
- * Returns `undefined` when either handle is missing — a mock context in a unit
- * test. Absent is a supported state that means "no coordinate", so a
- * partial identity is never synthesized from one half.
+ * Returns `undefined` where no session runs (a user view), so a partial
+ * identity is never synthesized from the request alone.
  */
 function readClaimIdentity(ctx: BlockContext): TaskClaimIdentity | undefined {
-  const requestId = ctx.request?.identity?.id;
+  const requestId = ctx.request.identity.id;
   const sessionId = runningSessionOf(ctx)?.id;
-  if (requestId === undefined || sessionId === undefined) return undefined;
+  if (sessionId === undefined) return undefined;
   const tenantId = ctx.request.identity.tenantId;
   return {
     sessionId,

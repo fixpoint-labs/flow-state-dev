@@ -685,8 +685,8 @@ async function claimedRowOf(
     return { claim: stamped, ledger, row: ledger.get(stamped.taskId) };
   }
   const sessionId = ctx.session?.identity?.id;
-  const requestId = ctx.request?.identity?.id;
-  if (sessionId === undefined || requestId === undefined) return undefined;
+  const requestId = ctx.request.identity.id;
+  if (sessionId === undefined) return undefined;
   // Any status: a row this turn held and that has since settled or been
   // cancelled is still this turn's, and a write declines naming it.
   const row = ledger
@@ -1545,7 +1545,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         if (!result.ok) await discardAttachmentsForUser(ctx, kept.files);
         return result;
       };
-      return input.followUpOf === undefined ? oneFilingAtATime(`${ctx.request?.identity?.id ?? ""}\u0000${collection.collectionId}\u0000${collection.session ?? ""}`, file) : file();
+      return input.followUpOf === undefined ? oneFilingAtATime(`${ctx.request.identity.id}\u0000${collection.collectionId}\u0000${collection.session ?? ""}`, file) : file();
     },
   });
 
