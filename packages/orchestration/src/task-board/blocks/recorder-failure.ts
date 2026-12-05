@@ -34,7 +34,7 @@
  * after the run — and it is emitted through `ctx._emitDataAwaited`, which
  * rejects rather than discarding its promise. `ctx.emit.data` returns `void`
  * and voids both emitter calls, so a report emitted that way could fail in
- * exactly the silence this issue is about.
+ * silently.
  *
  * It is stamped with the task it was recording, which would otherwise make it
  * read as that worker's output; `task-attribution.ts` excludes this type for

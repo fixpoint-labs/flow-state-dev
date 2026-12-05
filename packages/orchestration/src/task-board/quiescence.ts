@@ -5,14 +5,8 @@
  * Two blocks need to know whether a board still has work to do: the worker's
  * idle-wait predicate (`predicates.ts`), which decides whether a sleeping
  * worker should stir, and the exit check (`blocks/check-board.ts`), which
- * decides whether the worker loop keeps iterating. They used to answer it with
- * two hand-written spellings, and those had already drifted — the wake test
- * treated "no in-flight worker" as terminal while the exit check additionally
- * required "and nothing is claimable" before calling a board `blocked`.
- *
- * Collapsing them here is behaviour-preserving DRY, not part of the fix for
- * the stale-view bug this issue is about. It earns its place by removing a live
- * drift risk in the exact pair of functions that bug taught us to distrust.
+ * decides whether the worker loop keeps iterating. Both read this one
+ * classifier, so the two can't drift apart.
  *
  * Verdicts:
  *
@@ -25,18 +19,16 @@
  * - `exit` — `onIdle: "wait"` and the caller's `shouldExit` said to stop.
  * - `continue` — there is still something to wait on.
  *
- * ## "for this drain" is the change, and it is not a widening
+ * ## "for this drain"
  *
- * `drained` used to mean "every task reached a terminal status", which was the
- * same sentence as the one above while every worker ran inside the claiming
- * request. A board with a `dispatcher({ type: "task" })` assignee breaks that
- * equivalence: the dispatch leaves the row `in_progress`, owned by a child session
- * that settles it from its own session, and the launching request has no more
- * work to do on it. Counting it kept that request parked in `idleWait` until
- * the child finished — the whole point of dispatching, undone by the exit
- * question.
+ * `drained` is not "every task reached a terminal status". A board with a
+ * `dispatcher({ type: "task" })` assignee leaves the row `in_progress`, owned
+ * by a child session that settles it from its own session, and the launching
+ * request has no more work to do on it. Counting it would keep that request
+ * parked in `idleWait` until the child finished — the whole point of
+ * dispatching, undone by the exit question.
  *
- * So the classifier now takes `runsElsewhere` and both of its counting arms
+ * So the classifier takes `runsElsewhere` and both of its counting arms
  * honour it. It is supplied by the board from its declared mode,
  * and is `undefined` for a plan board — whose `in_progress` row still holds
  * the drain open, unchanged and deliberately so.

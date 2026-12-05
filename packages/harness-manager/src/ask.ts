@@ -62,13 +62,12 @@
  * silently stop covering the marker if the path ever nested. `.fsdev/` is also
  * the framework's own namespace.
  *
- * **Which repository's rule, which is where this was wrong.** The guarantee was
- * written against THIS repository's `.gitignore` — the one dispatching the run.
- * The marker lands in the product checkout, a worktree of `sourceRepo`, which
- * this lab requires be a different repository, and a target that never adopted
- * the pattern has no such rule. So the rule is now checked where the marker
- * lands rather than assumed from where the code lives, and a repository that
- * lacks it is refused with the line to add.
+ * **Which repository's rule.** The marker lands in the product checkout, a
+ * worktree of `sourceRepo`, which can be a different repository from the one
+ * dispatching the run, and a target that never adopted the pattern has no such
+ * rule. So the rule is checked where the marker lands rather than assumed from
+ * where the code lives, and a repository that lacks it is refused with the
+ * line to add.
  */
 import { basename, dirname, join, sep } from "node:path";
 import { readRegularFileBounded } from "@flow-state-dev/workspace/internal";
