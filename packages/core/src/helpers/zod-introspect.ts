@@ -6,7 +6,7 @@
  * The grep guard in `zod-introspect.test.ts` enforces this invariant.
  */
 import { z, type ZodTypeAny } from "zod";
-import { deepEqual } from "./deep-equal";
+import { deepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
 
 // ---------------------------------------------------------------------------
 // Primitive accessors

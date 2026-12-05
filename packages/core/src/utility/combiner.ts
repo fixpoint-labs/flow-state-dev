@@ -1,7 +1,7 @@
 import { z, type ZodTypeAny } from "zod";
 import { handler } from "../blocks";
 import { stableStringify } from "../blocks/internal/message-assembly";
-import { isPlainObject } from "../helpers/deep-equal";
+import { isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 
 export const combinerOutputSchema = z.object({
   combined: z.unknown(),
