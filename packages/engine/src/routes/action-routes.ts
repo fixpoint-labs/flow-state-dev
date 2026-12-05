@@ -42,20 +42,6 @@ import { isScheduleSessionId, ScheduleSessionIdError } from "../transports/sched
 import type { ResourceSend } from "./scope-routes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
-type ActionRunInput = {
-  flowKind: string;
-  actionName: string;
-  input: unknown;
-  userId: string;
-  sessionId: string;
-  requestId: string;
-  /** Always set — it comes from the resolved principal, which requires one. */
-  orgId: string;
-  tenantId?: string;
-  metadata?: Record<string, unknown>;
-  signal?: AbortSignal;
-};
-
 type ActionRouteContext = {
   host: InboundTransportHost;
   /** Convenience aliases — same instances the host holds. */
@@ -67,16 +53,6 @@ type ActionRouteContext = {
 };
 
 // FIX-2624: `resourceSend`.
-// FIX-2942.
-/** The door's `resolvedBy`, kept for the run only while the seam left the caller as resolved. */
-function doorPrincipalFields(
-  door: ResolvedPrincipal & Partial<Pick<Principal, "resolvedBy">>,
-  run: { userId: string; orgId: string }
-): Partial<Pick<Principal, "resolvedBy">> {
-  const same = door.userId === run.userId && door.orgId === run.orgId;
-  return same && door.resolvedBy !== undefined ? { resolvedBy: door.resolvedBy } : {};
-}
-
 /**
  * Run an action. `resourceSend` is a send addressed to a user or org resource
  * (`scope-routes.ts`): the writing flow, the writer's session and the caller,
@@ -132,7 +108,7 @@ export async function handleExecuteAction(
   // Build principal-resolution context. The body is exposed under
   // `metadata.body` so the default body-userId resolver can read it
   // without re-parsing the request.
-  let principal;
+  let principal: ResolvedPrincipal & Pick<Principal, "resolvedBy">;
   try {
     principal = resourceSend?.principal ?? await ctx.host.resolvePrincipal({
       source: "http",
@@ -172,13 +148,20 @@ export async function handleExecuteAction(
           tenantId
         });
 
-  const actionInput: ActionRunInput = {
+  // Intentionally no `signal: request.signal`. The HTTP request signal
+  // is a wire-level concern (closes the SSE readable on disconnect);
+  // propagating it into runAction would tie execution durability to
+  // the originating connection and kill the run on a tab refresh,
+  // breaking resume-via-GET-stream. Explicit cancellation flows
+  // through `runAction`'s registered abort controller (the abort
+  // endpoint), not through this signal.
+  const envelope = {
+    source: "http" as const,
     // The address — the instance's exact id — so the host resolves this same
     // instance, not whichever shares its kind.
     flowKind: flow.id,
-    actionName: route.actionName,
+    action: route.actionName,
     input: body.input,
-    userId: principal.userId,
     sessionId,
     requestId,
     // Org identity comes from the resolved principal only — never from
@@ -188,35 +171,13 @@ export async function handleExecuteAction(
     // See `docs/architecture/authentication.md`.
     orgId: principal.orgId,
     tenantId,
-    metadata: { ...(metadata ?? {}) }
-    // Intentionally no `signal: request.signal`. The HTTP request signal
-    // is a wire-level concern (closes the SSE readable on disconnect);
-    // propagating it into runAction would tie execution durability to
-    // the originating connection and kill the run on a tab refresh,
-    // breaking resume-via-GET-stream. Explicit cancellation flows
-    // through `runAction`'s registered abort controller (the abort
-    // endpoint), not through this signal.
-  };
-
-  const envelope = {
-    source: "http" as const,
-    flowKind: actionInput.flowKind,
-    action: actionInput.actionName,
-    input: actionInput.input,
-    sessionId: actionInput.sessionId,
-    requestId: actionInput.requestId,
-    orgId: actionInput.orgId,
-    tenantId: actionInput.tenantId,
-    // FIX-2942: the door's principal, carried unchanged. A seam that moves the
-    // run to another user or org drops the resolver identity, which named the
-    // caller the door resolved.
+    // FIX-2942: the door's principal, carried unchanged.
     principal: {
-      userId: actionInput.userId,
-      orgId: actionInput.orgId,
-      ...doorPrincipalFields(principal, actionInput)
+      userId: principal.userId,
+      orgId: principal.orgId,
+      ...(principal.resolvedBy !== undefined ? { resolvedBy: principal.resolvedBy } : {})
     },
-    metadata: actionInput.metadata,
-    signal: actionInput.signal
+    metadata: metadata ?? {}
   };
 
   // The files this message names: checked against the limits and the
@@ -228,7 +189,7 @@ export async function handleExecuteAction(
     stores: ctx.stores,
     sessionId,
     tenantId,
-    uploader: { userId: actionInput.userId, orgId: actionInput.orgId },
+    uploader: { userId: principal.userId, orgId: principal.orgId },
     takesFiles: resolveActionCore(flow, route.actionName, "http", undefined)?.userMessage !== undefined
   });
   if ("refused" in claimed) return claimed.refused;
@@ -363,7 +324,7 @@ export async function handleExecuteAction(
           "cache-control": "no-cache, no-transform",
           "x-accel-buffering": "no",
           "x-request-id": handle.requestId,
-          "x-session-id": actionInput.sessionId ?? ""
+          "x-session-id": sessionId
         }
       });
     }
@@ -377,15 +338,10 @@ export async function handleExecuteAction(
         id: handle.requestId,
         flowKind: flow.kind,
         flowId: flow.id,
-        actionName: actionInput.actionName,
+        actionName: route.actionName,
         status: "in_progress"
       },
-      session:
-        actionInput.sessionId === undefined
-          ? undefined
-          : {
-              id: actionInput.sessionId
-            }
+      session: { id: sessionId }
     });
     // The id the request runs under, as the SSE path sends it: a caller whose
     // supplied id was already another principal's reads its own here.
