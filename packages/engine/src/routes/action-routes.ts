@@ -319,10 +319,6 @@ export async function handleExecuteAction(
         status: 200,
         headers: {
           ...SSE_HEADERS,
-          // Vercel/Nginx proxy anti-buffering headers — needed here because
-          // the Vercel adapter skips heartbeat wrapping for POST responses.
-          "cache-control": "no-cache, no-transform",
-          "x-accel-buffering": "no",
           "x-request-id": handle.requestId,
           "x-session-id": sessionId
         }

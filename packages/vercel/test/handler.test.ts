@@ -124,16 +124,6 @@ describe("createVercelHandler", () => {
     expect(await response.text()).toBe(jsonBody);
   });
 
-  it("adds Vercel SSE headers to GET event-stream responses", async () => {
-    const router = createMockRouter({ GET: async () => createSSEResponse() });
-    const handler = createVercelHandler(router);
-    const response = await handler.GET(makeRequest(), makeRouteContext());
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-cache, no-transform");
-    expect(response.headers.get("x-accel-buffering")).toBe("no");
-  });
-
   it("skips heartbeat wrapping for POST SSE responses", async () => {
     const router = createMockRouter({ POST: async () => createSSEResponse() });
     const handler = createVercelHandler(router);
@@ -201,15 +191,6 @@ describe("createVercelBareHandler", () => {
     const handler = createVercelBareHandler(createMockRouter());
     expect(handler.GET).toBeTypeOf("function");
     expect(handler.POST).toBeTypeOf("function");
-  });
-
-  it("wraps SSE responses with Vercel headers", async () => {
-    const router = createMockRouter({ GET: async () => createSSEResponse() });
-    const handler = createVercelBareHandler(router);
-    const response = await handler.GET(makeRequest());
-
-    expect(response.headers.get("cache-control")).toBe("no-cache, no-transform");
-    expect(response.headers.get("x-accel-buffering")).toBe("no");
   });
 
   it("accepts a factory function for lazy router creation", async () => {

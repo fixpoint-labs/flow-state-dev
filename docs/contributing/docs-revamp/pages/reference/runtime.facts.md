@@ -592,7 +592,7 @@ A host takes the handle (or the router) and answers HTTP. The router speaks Web 
 | Portable app | `createServerApp(app, options)` from `@flow-state-dev/node/app` | same | `createServerApp` returns a `ServerApp` `{ app, tryDedicatedRoute, dispose }`; the Hono app is its `.app` property, and `.app.fetch` is the Web Fetch handler (Bun: `export default createServerApp(...).app`; Deno: `Deno.serve(createServerApp(...).app.fetch)`). Corrected in pass 8 (`node/src/app.ts:48-52`, `:211-222`). Serves no static files and does not import `@hono/node-server`. Resolves the router at construction. | `nap:1-14`, `:92-125` |
 | AWS Lambda | `createLambdaHandler(app, { allowUnauthenticated?, basePath?, healthPath?, servesPush? })` from `@flow-state-dev/node/aws-lambda` | same | Wraps the portable app with Hono's `streamHandle`. Configure the Function URL with `invokeMode: RESPONSE_STREAM` so SSE streams. Serves the same routes and `/healthz`. Runs the network authentication guard on every request. | `nlam:1-59` |
 | Next.js | `createNextHandler(flowstate, { allowUnauthenticated? })` from `@flow-state-dev/next`; returns `{ GET, POST, PATCH, DELETE }` | the `FlowState` handle, not `getRouter()` | Needs Next.js 15 (async `params`; peer `next >=15.0.0`). Resolves the router on the first request. No Vercel header shaping. | `nx:1-60`; `packages/next/package.json:58-60` |
-| Vercel + Next.js | `createVercelNextHandler(flowstate, options?)` from `@flow-state-dev/vercel/next` | the `FlowState` handle | Adds `cache-control: no-cache, no-transform` and `x-accel-buffering: no` to every SSE response it wraps. Options: `allowUnauthenticated`. On Vercel it declares the router's disk ephemeral, so attachment uploads to a blob store that keeps bytes on the host are refused by name. | `vn:18-22`; `vh:17-50`, `:92-137`; `vt:22-42` |
+| Vercel + Next.js | `createVercelNextHandler(flowstate, options?)` from `@flow-state-dev/vercel/next` | the `FlowState` handle | Options: `allowUnauthenticated`. On Vercel it declares the router's disk ephemeral, so attachment uploads to a blob store that keeps bytes on the host are refused by name. | `vn:18-22`; `vh:17-50`, `:92-137`; `vt:22-42` |
 | Vercel, low level | `createVercelHandler(app, options?)`, `createVercelBareHandler(app, options?)` from `@flow-state-dev/vercel` | a router or `() => router \| Promise<router>` | `createVercelBareHandler` exports `{ GET, POST }` only, for the zero-segment `/api/flows` path. | `vh:111-176`; `vt:18-20` |
 | In process | `createInProcessFetch(app, { basePath? })` from `@flow-state-dev/engine` | `FlowState` or `FlowApiRouter` | See 17. | `ipf:18-143` |
 
@@ -653,13 +653,9 @@ set; on a non-loopback host it forces the first two to `0`. `fsd:commands/dev.ts
 
 The framework reads no proxy setting. What it sets:
 
-- The live stream a `POST` returns (action, resume, answer, continue): `cache-control: no-cache, no-transform` and
-  `x-accel-buffering: no`. `packages/engine/src/routes/action-routes.ts:339-340`; `resume-routes.ts:255-256`;
-  `recovery-routes.ts:284-285`; `answer-routes.ts:163`.
-- The plain `GET` streams: `cache-control: no-cache` and `connection: keep-alive`, no `x-accel-buffering`.
-  `packages/engine/src/routes/route-utils.ts:39-43`.
-- The Vercel adapter adds `no-cache, no-transform` and `x-accel-buffering: no` to every SSE response it wraps.
-  `vh:23-31`, `:78-87`.
+- Every SSE response, the live stream a `POST` returns (action, resume, answer, continue) and the `GET` streams alike:
+  `cache-control: no-cache, no-transform`, `x-accel-buffering: no` and `connection: keep-alive`.
+  `packages/engine/src/routes/route-utils.ts` (`SSE_HEADERS`).
 - SSE pings (`: ping`) every `defaultSseHeartbeatMs` (15 s) or the flow's `request.sseHeartbeatMs` keep a connection from
   looking idle. 2.5.
 
@@ -805,7 +801,7 @@ part was wrong and the corrected text is the one to carry; "dropped" is named wi
 | 12 | `waitDeadlines` fields, `0 < minMs <= defaultMs <= maxMs`, throws at start, host that can hold a wait | Carried | 11.3 |
 | 13 | `chat.default` and `devtool`, types, which command reads each | Carried | 2.9 |
 | 14 | What a loaded `FlowState` supplies vs what the CLI adds | Carried | 16 |
-| 15 | Proxy settings for streams | Carried as a short section | 14. The guide's `add_header X-Accel-Buffering` and its explanation are **dropped** (the framework sets the header itself on the upstream `POST` streams; `proxy_buffering off` covers the `GET` streams) |
+| 15 | Proxy settings for streams | Carried as a short section | 14. The guide's `add_header X-Accel-Buffering` and its explanation are **dropped** (the framework sets the header itself on every SSE response) |
 | 16 | Hosts: package and entry, port and bind defaults, `staticDir`, Lambda invoke mode, Next.js 15, `shutdownGraceMs`, in-process failures | Carried | 13, 13.1, 17.1 |
 | 17 | Next.js mounting: `[[...path]]` vs `[...path]` plus sibling, adapter precedence, `TransportRouteCollisionError`; `baseUrl` and `apiPath` rules | Carried, `baseUrl` half dropped | 13. The client's `baseUrl` (origin, or `""` for the page's own origin; required without a `fetcher`) and `apiPath` (default `/api/flows`; set to the server's mount, such as `serve()`'s `basePath`) are R-14's options (`packages/client/src/client.ts:55-73`); R-12 keeps one line: match `apiPath` to the mount |
 | 18 | Flow registry: one instance per id, duplicate refused | Carried | 3 |
