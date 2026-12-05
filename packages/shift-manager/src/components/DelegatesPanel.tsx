@@ -19,7 +19,7 @@ import { useView } from "@flow-state-dev/react";
 import { delegatesViewRef } from "@flow-state-dev/workforce/browser";
 import { workerLabel } from "../lib/shift";
 import { useLab } from "../lib/lab-data";
-import { failureOf } from "@flow-state-dev/react/internal";
+import { failureOf } from "../lib/failure";
 import type { Worker } from "../lib/workers";
 import { useWorkers } from "../lib/directory";
 import { useWorkforce } from "../lib/workforce";

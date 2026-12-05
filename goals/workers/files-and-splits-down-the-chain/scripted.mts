@@ -27,7 +27,6 @@ const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "inter
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 /** A word nobody wrote down before the run. */
 export const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${randomBytes(3).toString("hex")}`;
-const messageOf = (error: unknown) => errorText(error);
 
 /** The shipped clients, as the checkout under test exports them. */
 export interface Shipped {
@@ -67,7 +66,7 @@ export function connect(shipped: Shipped, origin: string, store: string, person:
       requestId = (await client.send(action, input, { sessionId })).id;
     } catch (error) {
       const status = (error as { status?: unknown }).status;
-      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error), startedAt, endedAt: Date.now() };
+      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error), startedAt, endedAt: Date.now() };
     }
     let status = "timed-out";
     for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(50)) {

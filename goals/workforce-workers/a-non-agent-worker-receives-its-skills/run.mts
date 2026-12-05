@@ -104,9 +104,6 @@ async function ranOn(router: Router, sessionId: string) {
   return { status: res.status, ...(body.clientData?.session ?? {}) };
 }
 
-const messageOf = (error: unknown): string =>
-  errorText(error);
-
 await runGoal(async (failures) => {
   const evidence: string[] = [];
   const dir = mkdtempSync(join(tmpdir(), "fsd-non-agent-skills-"));
@@ -227,7 +224,7 @@ await runGoal(async (failures) => {
       try {
         hired = (await installWorkers(controlTree, controlFlows)).copies;
       } catch (error) {
-        refusal = messageOf(error);
+        refusal = errorText(error);
       }
       if (hired !== undefined) {
         failures.push(`the flow with no contract registered ${hired.length} cop(ies) instead of refusing`);
@@ -253,7 +250,7 @@ await runGoal(async (failures) => {
       try {
         hired = (await installWorkers(twinTree, twinFlows)).copies;
       } catch (error) {
-        refusal = messageOf(error);
+        refusal = errorText(error);
       }
       if (hired === undefined) {
         failures.push(`a hand-written schema that takes the bag was refused: ${refusal}`);

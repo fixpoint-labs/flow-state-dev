@@ -11,7 +11,7 @@ import { useState, type ReactNode } from "react";
 import type { Column } from "../lib/columns";
 import type { ShiftStatus } from "../lib/shift";
 import { clockTime } from "../lib/shell";
-import type { ViewReadFailure } from "@flow-state-dev/react/internal";
+import type { ViewReadFailure } from "../lib/failure";
 import { cn } from "../lib/utils";
 
 /**

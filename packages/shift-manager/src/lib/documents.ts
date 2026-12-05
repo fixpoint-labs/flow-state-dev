@@ -10,8 +10,7 @@ import { useEffect, useState } from "react";
 import type { Client, ResourceManifest, SessionSummary } from "@flow-state-dev/client";
 import { useLab } from "./lab-data";
 import { useSessions } from "./directory";
-import { failureOf } from "@flow-state-dev/react/internal";
-import type { Section } from "./failure";
+import { type Section, failureOf } from "./failure";
 
 /** A declared document the Lab serves to a browser, and a listed session whose flow serves it, to read it through. */
 type DeclaredDocument = { ref: string; sessionId: string };

@@ -27,8 +27,7 @@ import { CONVERSATION_BOARD_COLLECTION } from "./boards";
 import type { ConnectionFeedStatus } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { useReportFeedState } from "./feed-health";
 import { useLab } from "./lab-data";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
-import type { Section } from "./failure";
+import { type Section, failureOf, type ViewReadFailure } from "./failure";
 import { sessionOfHold } from "./inbox-list";
 
 export type { InboxAsk, InboxBoardTask, InboxViewValue };

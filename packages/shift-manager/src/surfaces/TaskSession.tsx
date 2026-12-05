@@ -40,7 +40,7 @@ import { useLab } from "../lib/lab-data";
 import { workerLabel } from "../lib/shift";
 import { useReportFeedState } from "../lib/feed-health";
 import { collectionOfBoard } from "../lib/boards";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "../lib/failure";
 import { readTaskClaims, taskItems } from "../lib/task-items";
 import { RouteLink } from "../components/RouteLink";
 import { useTask, type OpenRun } from "../lib/task";

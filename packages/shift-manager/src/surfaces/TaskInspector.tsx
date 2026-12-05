@@ -19,7 +19,7 @@ import { useWorkers } from "../lib/directory";
 import { askWord, itemIdHolding, taskAsks, useInbox } from "../lib/inbox";
 import { suspensionIdOfHold } from "../lib/inbox-list";
 import { useLab } from "../lib/lab-data";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "../lib/failure";
 import { GENERAL_TEAM } from "../lib/workers";
 import type { Route } from "../lib/routes";
 import { RouteLink } from "../components/RouteLink";

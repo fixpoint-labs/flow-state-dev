@@ -209,10 +209,11 @@ export type SuspensionShape = "approval" | "question" | "selection" | "form";
  * suspensions, so they never diverge:
  *  - `user_approval` → approval.
  *  - `user_input` whose permitted actions don't include `submit` → approval.
- *    This covers a legacy record persisted before `allow` existed (the resume
- *    route treats a missing `allow` as binary approve/reject) and an explicitly
- *    binary `user_input` gate — rendering a submit-only card for either would
- *    show a button the server 409s.
+ *    This covers an explicitly binary `user_input` gate, where a submit-only
+ *    card would show a button the server 409s. A missing `allow` reads as
+ *    approve/reject too, deliberately, so an old item stored before `allow`
+ *    was required still draws; that is display only, since the resume and
+ *    answer routes refuse a suspension without `allow` (409).
  *  - otherwise `user_input` → form (flat object) / selection (enum) / question
  *    (everything else, including a schema richer than the bounded set).
  * Pure.
@@ -223,7 +224,7 @@ export function suspensionShape(item: {
   allow?: ResumeAction[];
 }): SuspensionShape {
   if (currentReason(item.reason) !== "user_input") return "approval";
-  // No submit path → render the binary approval card so the gate stays resolvable.
+  // No submit path (or no `allow`, an old item) → render the binary approval card.
   if (item.allow === undefined || !item.allow.includes("submit")) return "approval";
   const analysis = analyzeResumeSchema(item.resumeSchema);
   if (analysis !== null && analysis.kind === "object") return "form";

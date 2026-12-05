@@ -12,7 +12,7 @@ import type { ConnectorKeyStatus } from "@flow-state-dev/workforce/browser";
 import { EmptyState, SectionFailure } from "../components/ui";
 import { useLab } from "../lib/lab-data";
 import { useMcpKeys, writeMcpKey } from "../lib/mcp-credentials";
-import type { ViewReadFailure } from "@flow-state-dev/react/internal";
+import type { ViewReadFailure } from "../lib/failure";
 
 export function SettingsView() {
   const { read, reread } = useMcpKeys();

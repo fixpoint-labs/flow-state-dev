@@ -36,7 +36,7 @@ import { doorOf, waited, workerLabel } from "../lib/shift";
 import { useWorkers, type Workers } from "../lib/directory";
 import { suspensionHoldId, type InboxHold, type InboxAnswer, type InboxItem as OrchestrationInboxItem } from "@flow-state-dev/orchestration/inbox";
 import type { SuspensionItem } from "@flow-state-dev/core/items";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "../lib/failure";
 import { useInbox, useInboxAnswer, type InboxAsk } from "../lib/inbox";
 import { groupedByWorker, itemAtRoute, sessionOfHold, workerOfHold } from "../lib/inbox-list";
 import { navigate } from "../lib/routes";
