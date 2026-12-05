@@ -13,8 +13,8 @@
  * conversation and person, so only a file the request can read is copied,
  * and the copy has an owner of its own: the turn's file and the kept copy
  * live and die apart. A block that made the bytes itself (a capture it ran)
- * keeps them through {@link keepBytesForUser}: new files, owned the same way
- * and read through the same route. Nothing here names a task (ER-7: no task
+ * keeps them through {@link keepBytesForUser}: new files, owned the same way,
+ * read through the same route and deleted through the same discard. Nothing here names a task (ER-7: no task
  * noun in core).
  */
 import type { FileContent } from "../items/content";
@@ -97,10 +97,12 @@ export async function keepBytesForUser(ctx: object, files: ReadonlyArray<NewUser
 }
 
 /**
- * Delete copies {@link keepAttachmentsForUser} made, for a record that was
- * never written (a filing refused after its files were kept): a kept copy is
- * owned, so nothing else ever sweeps it. Only the running user's copies, kept
- * by this flow, go; any other reference is left alone. A context with no
+ * Delete files {@link keepAttachmentsForUser} or {@link keepBytesForUser}
+ * kept, for a record that no longer needs them: one that was never written (a
+ * filing refused after its files were kept), or one nothing shows any more (a
+ * review that ended). A kept file is owned, so nothing else ever sweeps it.
+ * Only the running user's files, kept by this flow, go; any other reference
+ * (another scope's, another user's, gone) is left alone. A context with no
  * keeper kept nothing, so there is nothing to delete.
  */
 export async function discardAttachmentsForUser(ctx: object, files: ReadonlyArray<FileContent>): Promise<void> {

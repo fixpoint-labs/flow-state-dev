@@ -35,6 +35,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
+  SuspensionError,
   SuspensionTimeoutError,
   defineCapability,
   handler,
@@ -174,7 +175,7 @@ import { withSettledState } from "./landed-work";
 import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
-import { screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
+import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
 import { keepReport } from "./run-report";
@@ -3463,34 +3464,42 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
         }
         const verdict = readVerdict(doneAnswer);
-        // **The checks it ran go on the run record, whatever the verdict**, so
-        // a failed attempt's row says which command was red and how.
-        if (verdict.checks !== undefined) {
-          await fenced(writeRunRecord(ctx, identity, { checks: verdict.checks }), "the checks were recorded");
-        }
-        notDoneReason = verdict.done ? undefined : verdict.reason;
-        if (verdict.done) {
-          // **Not completed on files it could not save.** Completing is the
-          // last save point a run has, so a failed save here would settle the
-          // row with the run's work only on this machine. Failing the attempt
-          // makes the retry the next save point (`lastSave` names why).
-          if (!saved) {
-            throw new HarnessAttemptFailed(
-              `the ${state.phase} phase is done, but the run's kept files could not be saved, ` +
-                `so it is not completed on work that exists only in its workspace`,
-            );
+        // FIX-3074: a done verdict's screenshots are kept already, but on no state until `keep` writes them:
+        // a throw before that (a failed save, work held nowhere) deletes them, as no review will ever show them.
+        try {
+          // **The checks it ran go on the run record, whatever the verdict**, so
+          // a failed attempt's row says which command was red and how.
+          if (verdict.checks !== undefined) {
+            await fenced(writeRunRecord(ctx, identity, { checks: verdict.checks }), "the checks were recorded");
           }
-          // **Nor on work held nowhere** (BR-8): the retry holds it.
-          if (!held) {
-            throw new HarnessAttemptFailed(
-              `the ${state.phase} phase is done, but the run's work could not be held, ` +
-                `so it is not completed on work that exists only on this machine`,
-            );
+          notDoneReason = verdict.done ? undefined : verdict.reason;
+          if (verdict.done) {
+            // **Not completed on files it could not save.** Completing is the
+            // last save point a run has, so a failed save here would settle the
+            // row with the run's work only on this machine. Failing the attempt
+            // makes the retry the next save point (`lastSave` names why).
+            if (!saved) {
+              throw new HarnessAttemptFailed(
+                `the ${state.phase} phase is done, but the run's kept files could not be saved, ` +
+                  `so it is not completed on work that exists only in its workspace`,
+              );
+            }
+            // **Nor on work held nowhere** (BR-8): the retry holds it.
+            if (!held) {
+              throw new HarnessAttemptFailed(
+                `the ${state.phase} phase is done, but the run's work could not be held, ` +
+                  `so it is not completed on work that exists only on this machine`,
+              );
+            }
+            // Arm 1 returned on every run that asked, so reaching here with a
+            // succeeded verdict means the marker was empty. The row is completed
+            // by `settle`.
+            // Awaited, so a throw inside `keep` before its state write (the fenced cut record, the write itself) reaches the catch.
+            return await keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
           }
-          // Arm 1 returned on every run that asked, so reaching here with a
-          // succeeded verdict means the marker was empty. The row is completed
-          // by `settle`.
-          return keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
+        } catch (error) {
+          await discardScreenshots(ctx, verdict.screenshots);
+          throw error;
         }
       }
 
@@ -4099,6 +4108,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
+    // FIX-3074: a round's kept screenshots live only while its review waits. Every other way out of
+    // this step (an answer, an end, a review not asked, a failure) deletes them; a wait keeps them.
+    onCompleted: (_output, ctx) => discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots),
+    onErrored: (error, ctx) => (error instanceof SuspensionError ? undefined : discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots)),
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided;
