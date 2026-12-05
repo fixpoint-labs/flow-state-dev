@@ -3,8 +3,9 @@
  * the user's initials in the footer (v2:110), a clock time on a line
  * (v2:135), and the lines Shift Coordinator offers to start a message with
  * (v2:174). Each is drawn from what the Lab already holds; none invents a
- * value the Lab doesn't.
+ * value the Lab doesn't. Beside the clock time, the clock that ticks it.
  */
+import { useEffect, useState } from "react";
 
 /**
  * Up to two initials for a user id: the first letter of each of its first two
@@ -23,4 +24,15 @@ export function initialsOf(userId: string): string {
 /** A time of day as 24-hour `HH:MM`, in the page's time zone. */
 export function clockTime(epochMs: number): string {
   return new Date(epochMs).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/** The time now, ticking each second while `running`: a time on screen is read by a clock, not a refresh. */
+export function useNow(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [running]);
+  return now;
 }
