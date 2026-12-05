@@ -29,7 +29,6 @@ const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
 const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "interrupted"]);
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${randomBytes(3).toString("hex")}`;
-const messageOf = (error: unknown) => errorText(error);
 
 /** The shipped clients, as the checkout under test exports them. */
 export interface ScriptedClients {
@@ -81,7 +80,7 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
       requestId = (await client.send(action, input, { sessionId })).id;
     } catch (error) {
       const status = (error as { status?: unknown }).status;
-      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error), startedAt, endedAt: Date.now() };
+      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error), startedAt, endedAt: Date.now() };
     }
     let status = "timed-out";
     for (const until = Date.now() + 60_000; Date.now() < until; await sleep(25)) {
@@ -132,7 +131,7 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
       const found = await who.workforce.findWorkerSession(criteria);
       return { id: found?.id ?? null };
     } catch (error) {
-      return { id: null, error: messageOf(error) };
+      return { id: null, error: errorText(error) };
     }
   };
 
