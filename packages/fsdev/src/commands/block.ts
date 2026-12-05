@@ -8,7 +8,6 @@ import { createTestContext } from "@flow-state-dev/testing";
 import { resolveBlock } from "../resolve-block";
 import { cliAction } from "../cli-options";
 import { parseInputArg } from "../parse-input";
-import { formatOutput } from "../format-output";
 import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR } from "../exit-codes";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -140,7 +139,7 @@ export async function executeBlockCommand(
     ...(error !== undefined ? { error } : {}),
   };
 
-  process.stdout.write(formatOutput(result) + "\n");
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   process.exitCode = success ? EXIT_SUCCESS : EXIT_EXECUTION_ERROR;
 
   return result;
