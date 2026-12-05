@@ -10,7 +10,7 @@ import { sequencer } from "@flow-state-dev/core";
 import { biasAnalyzer, type BiasAnalyzerOutput } from "@thought-fabric/core/metacognition";
 import { AnalyzerResultSchema, auditorInputSchema, responseAuditor } from "@flow-state-dev/patterns/response-auditor";
 import { z } from "zod";
-import type { featuresSchema } from "../shared/schemas";
+import type { featuresSchema } from "../shared/features-schema";
 import { DEFAULT_KITCHEN_SINK_MODEL } from "../../../lib/models";
 
 // Adapter: bridges biasAnalyzer (userInput/aiResponse → BiasAnalyzerOutput)

@@ -2,9 +2,8 @@
  * chat-agent flow — the two values its page watches, as views.
  *
  * - `modeStatus` (session): what the session last ran with, for the top
- *   bar and the composer's controls. It is the one surface that reads the
- *   stored thinking style raw, so a style this app removed is folded to
- *   `default` here, before it leaves the server (BP-030).
+ *   bar and the composer's controls. Its output schema refuses a stored mode
+ *   or thinking style this app no longer has, naming the field.
  * - `preferences` (user): the user's display name, model and extended-thinking
  *   toggle, from user state.
  *
@@ -14,9 +13,8 @@
 import { defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 
+import { featuresSchema } from "./shared/features-schema";
 import {
-  coalesceThinkingStyle,
-  featuresSchema,
   modeSchema,
   sessionStateSchema,
   thinkingStyleSchema,
@@ -45,12 +43,8 @@ export const modeStatusView = defineView({
     execute: (_input, ctx) => {
       const state = ctx.session.state;
       return {
-        // A retired mode stored before the enum changed is refused here
-        // rather than reaching the browser raw (BP-030).
-        currentMode: modeSchema.parse(state.mode),
-        // A session written before FIX-1478 holds a style this app removed:
-        // folded to `default`, not sent to a browser with no entry for it.
-        thinkingStyle: coalesceThinkingStyle(state.thinkingStyle),
+        currentMode: state.mode,
+        thinkingStyle: state.thinkingStyle ?? null,
         requestCount: state.requestCount,
         features: state.features,
         activeSkills: state.activeSkills.map((s) => ({

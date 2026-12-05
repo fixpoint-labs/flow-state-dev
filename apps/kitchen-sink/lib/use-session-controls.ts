@@ -17,9 +17,9 @@ import { useCallback, useState } from "react";
 import type { z } from "zod";
 
 import type { Mode } from "@/components/mode-selector";
-import type { ThinkingStyle } from "@/components/thinking-style-selector";
 import { DEFAULT_FEATURES, type Features } from "@/components/feature-selector";
-import type { featuresSchema } from "@/flows/chat-agent/shared/schemas";
+import type { featuresSchema } from "@/flows/chat-agent/shared/features-schema";
+import type { ThinkingStyle } from "@/flows/chat-agent/shared/schemas";
 
 /** What the session last ran with, as the `modeStatus` view answers it. */
 export interface RecordedSessionControls {
