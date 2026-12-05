@@ -43,8 +43,6 @@ import { createClient, type Client, type FlowListEntry } from "@flow-state-dev/c
 import { withBearerToken, type DevToolConfig } from "../lib/client";
 import { describeReadError, isConclusiveRefusal, recordBelongsTo } from "../lib/instance-ownership";
 import {
-  clearLegacySingletonSessionHint,
-  readLegacySingletonSessionHint,
   readSessionHint,
   writeSessionHint,
   writeUserId,
@@ -374,15 +372,7 @@ export function DevToolProvider({
     restoreAttemptRef.current = attempt;
 
     const scope: SessionHintScope = { baseUrl, userId: state.config.userId, flowId: instance.id };
-    const scoped = readSessionHint(scope);
-    // A singleton has exactly one possible owner, so an older kind-keyed hint
-    // can be offered for it. A collection member's kind names its whole family,
-    // so no legacy hint is ever offered there.
-    const legacy =
-      scoped === null && instance.cardinality === "singleton"
-        ? readLegacySingletonSessionHint(instance.id)
-        : null;
-    const hint = scoped ?? legacy;
+    const hint = readSessionHint(scope);
     if (hint === null) return;
 
     const client = state.client;
@@ -408,14 +398,12 @@ export function DevToolProvider({
       }
       if (verdict === "indeterminate") return;
       if (verdict === "foreign") {
-        if (scoped !== null) writeSessionHint(scope, null);
-        if (legacy !== null) clearLegacySingletonSessionHint(instance.id);
+        writeSessionHint(scope, null);
         return;
       }
       // The workspace may have moved while the read was in flight. Installing
       // now would open a session under whichever copy is on screen instead.
       if (restoreAttemptRef.current !== attempt) return;
-      if (legacy !== null) writeSessionHint(scope, hint);
       dispatch({ type: "SELECT_SESSION", sessionId: hint });
     })();
   }, [
