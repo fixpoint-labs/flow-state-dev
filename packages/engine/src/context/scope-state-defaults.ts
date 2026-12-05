@@ -24,8 +24,16 @@
  * swap or resize what lands in the record. Any other composition (a union,
  * discriminated union, intersection, lazy, pipe or catch) is left as stored:
  * defaults inside it may stay unfilled, but it is never given a wrong value.
- * A top-level field whose present value fails its schema is left exactly as
- * stored.
+ *
+ * A top-level field whose present value fails its schema is abandoned: it
+ * reads as if the record never held it, so it takes the field's static
+ * default, or no value when it has none. A record older than the schema is
+ * not migrated or tolerated, and the next full-record write drops what it
+ * held. Only the field goes, never the whole record: an absent required field
+ * is already a state a run reads (a session created half-filled on purpose),
+ * and refusing the record would lose its siblings and another flow's keys. A
+ * field that can't be parsed without running a factory can't be shown to
+ * fail, and is read as stored.
  *
  * Cost: each top-level field is parsed on every read of a stored record (the
  * load, and the record a write or a conflict hands back), so a schema's
@@ -61,10 +69,11 @@ export function scopeStateSchema(
 
 /**
  * Return `state` with the defaults of `schema` filled in where `state` has no
- * value. Each top-level field is checked on its own, so a field that fails its
- * schema (a session created half-filled on purpose, a record older than the
- * schema) is left as stored and does not stop its siblings getting theirs.
- * Returns `state` itself when nothing was missing.
+ * value. Each top-level field is checked on its own: a present value that
+ * fails its schema (a record older than the schema) is replaced by the field's
+ * static default, or dropped when it has none, and an absent one that fails (a
+ * session created half-filled on purpose) stays absent. Neither stops its
+ * siblings getting theirs. Returns `state` itself when nothing changed.
  */
 export function applyScopeStateDefaults(
   schema: ZodTypeAny | undefined,
@@ -75,13 +84,23 @@ export function applyScopeStateDefaults(
 
   const shape = rootShapeOf(schema);
   if (shape === undefined) {
-    return parsesWithoutFactories(schema, stored) ? (fillDefaults(schema, stored) as JsonObject) : stored;
+    return checkWithoutFactories(schema, stored) === "fits" ? (fillDefaults(schema, stored) as JsonObject) : stored;
   }
 
   let out: JsonObject | undefined;
   for (const [key, field] of Object.entries(shape)) {
     const current = stored[key];
-    if (!parsesWithoutFactories(field, current)) continue;
+    const check = checkWithoutFactories(field, current);
+    if (check === "unchecked") continue;
+    if (check === "fails") {
+      if (current === undefined) continue;
+      // Abandoned: read as if never stored.
+      const fallback = fillDefaults(field, undefined);
+      out ??= { ...stored };
+      if (fallback === undefined) delete out[key];
+      else out[key] = fallback as JsonObject[string];
+      continue;
+    }
     const filled = fillDefaults(field, current);
     if (filled === current || filled === undefined) continue;
     out ??= { ...stored };
@@ -95,17 +114,16 @@ export function applyScopeStateDefaults(
  *
  * A parse runs every default it reaches, so a schema that declares an
  * author's factory anywhere, or holds a `z.lazy` (whose contents can't be
- * read), is never parsed: its value doesn't count as fitting, and the field is
- * left exactly as stored, static defaults inside it included. Any other
- * schema is parsed; a refinement that throws on stored junk means it doesn't
- * fit.
+ * read), is never parsed: `"unchecked"`, and the field is left exactly as
+ * stored, static defaults inside it included. Any other schema is parsed; a
+ * refinement that throws on stored junk means it `"fails"`.
  */
-function parsesWithoutFactories(schema: ZodTypeAny, value: unknown): boolean {
-  if (dynamicDefaultFactories(schema).size > 0 || containsZodLazy(schema)) return false;
+function checkWithoutFactories(schema: ZodTypeAny, value: unknown): "fits" | "fails" | "unchecked" {
+  if (dynamicDefaultFactories(schema).size > 0 || containsZodLazy(schema)) return "unchecked";
   try {
-    return schema.safeParse(value).success;
+    return schema.safeParse(value).success ? "fits" : "fails";
   } catch {
-    return false;
+    return "fails";
   }
 }
 
