@@ -14,7 +14,7 @@ import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localWorkspaceHost, WorkspaceRefusedError } from "../src/local-host";
-import { switchedBranch } from "../src/land";
+import { programsOff, switchedBranch } from "../src/land";
 import { createRemote, git, tempDir, type Remote } from "./git-fixtures";
 
 const PR_URL = "https://github.com/acme/widgets/pull/42";
@@ -547,6 +547,20 @@ describe("a merge never runs a program the run could have planted in the shared 
     chmodSync(script, 0o755);
     return script;
   }
+
+  it("hands back only its own overrides, numbered after the config the host already passes", async () => {
+    const noConfig = async () => "";
+    const own = { GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false" };
+    // A host config of its own is kept: the overrides go after it, and the rest of the env isn't echoed back.
+    expect(await programsOff(noConfig, "/x", { GIT_CONFIG_COUNT: "2", PATH: "/bin" })).toEqual({
+      GIT_CONFIG_COUNT: "3",
+      GIT_CONFIG_KEY_2: "core.fsmonitor",
+      GIT_CONFIG_VALUE_2: "false",
+    });
+    // A negative or unreadable count is no config: numbering starts at 0, never at a negative slot.
+    expect(await programsOff(noConfig, "/x", { GIT_CONFIG_COUNT: "-2" })).toEqual({ GIT_CONFIG_COUNT: "1", ...own });
+    expect(await programsOff(noConfig, "/x", { GIT_CONFIG_COUNT: "lots" })).toEqual({ GIT_CONFIG_COUNT: "1", ...own });
+  });
 
   it("runs no planted fsmonitor or filter while it checks and merges the person's checkout", async () => {
     const marker = join(tempDir("land-marker"), "ran");
