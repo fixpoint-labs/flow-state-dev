@@ -28,7 +28,8 @@
 import { handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 
-const approvalGateInputSchema = z.object({
+/** Input to the approval gate: the action awaiting approval. */
+export const approvalGateInputSchema = z.object({
   /** Human-readable description of the action awaiting approval. */
   request: z.string().min(1),
 });
@@ -134,7 +135,6 @@ const recordRejection = handler({
 
 // Exported (with its input schema) so the durable resume / approve-vs-reject
 // branching can be driven in a focused test against the real runtime.
-export const approvalGateInput = approvalGateInputSchema;
 export const approvalGate = sequencer({
   name: "approval-gate-seq",
   inputSchema: approvalGateInputSchema,
