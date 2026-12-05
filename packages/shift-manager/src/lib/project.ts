@@ -38,7 +38,16 @@ export type Project = {
 export function toProject(value: unknown, visibility: ProjectVisibility = "shared"): Project | undefined {
   const parsed = projectResourceStateSchema.safeParse(value);
   if (!parsed.success) return undefined;
-  const { id, title, brief, status, ownerUserId, members, repository } = parsed.data;
-  return { id, visibility, title, brief, status, ownerUserId, members, repository };
+  const row = parsed.data;
+  return {
+    id: row.id,
+    visibility,
+    title: row.title,
+    brief: row.brief,
+    status: row.status,
+    ownerUserId: row.ownerUserId,
+    members: row.members,
+    repository: row.repository,
+  };
 }
 
