@@ -37,10 +37,9 @@ import {
   type HarnessReadinessRead,
 } from "../readiness";
 import { CODE_WITH_FIELD, CODING_RUN_FIELD, codeWithField, codingRunField, harnessModelLists, instructedPick, harnessModelsView, type HarnessModelLists } from "./code-with";
-import { CODER_FLOW, coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
+import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
+import { CODER_FLOW } from "../coder-flow-name";
 import { assertBranchPrefix } from "../workspace";
-
-export { HARNESSES_FLOW };
 
 /** The harness kit's config: where runs work, and the coding worker flow's policy. */
 export type HarnessesConfig = CoderFlowOptions & {

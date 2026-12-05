@@ -81,9 +81,6 @@ import { singleFlight } from "./single-flight";
 import { assertSafeSegment, hashKeySegment } from "./workspace";
 import { HARNESS_USAGE, HARNESS_USAGE_FLOW, HARNESS_USAGE_PATTERN, HARNESS_USAGE_RECHECK, HARNESS_USAGE_VIEW } from "./usage-keys";
 
-// manager.ts still reads HARNESS_USAGE through here.
-export { HARNESS_USAGE };
-
 /** How often a registered reader may be tried, per person and harness: once a minute. */
 export const USAGE_REFRESH_EVERY_MS = 60_000;
 

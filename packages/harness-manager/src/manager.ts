@@ -172,7 +172,8 @@ import {
   type TaskPullRequest,
 } from "./await-pull-requests";
 import { withSettledState } from "./landed-work";
-import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { HARNESS_USAGE } from "./usage-keys";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
