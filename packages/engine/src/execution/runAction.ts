@@ -69,7 +69,7 @@ import { normalizeError, displayCause } from "../errors/normalize-error";
 import { safeCaptureError, toFinalErrorCaptureEvent } from "../errors/error-capture";
 import type { RequestRecord, StoreRegistry, WakeKey } from "../stores/types";
 import { mergeItemsById } from "../stores/shared";
-import { createResponseEmitter } from "../streaming/response-emitter";
+import { createResponseEmitter, type ResponseEmitter } from "../streaming/response-emitter";
 import { executeBlock } from "./executeBlock";
 import { recordOutput, settledRecordFields, type RecordedOutput, type RequestSettlement } from "./request-action-result";
 import { getResponseItems, getResponseItemCount } from "./internal/response";
@@ -885,29 +885,22 @@ function requestTaskStamp(taskId: string | undefined): { taskId?: string } {
   return taskId !== undefined ? { taskId } : {};
 }
 
+/** Emit an item the runtime builds itself, whole: added, then done. */
+async function emitRuntimeItem(response: ResponseEmitter, item: RuntimeItem): Promise<void> {
+  await response.emitItemAdded(item);
+  await response.emitItemDone(item);
+}
+
 /**
- * Emits an internal terminal error item when the response emitter supports item events.
+ * Emits an internal terminal error item.
  * `taskId` is the request's task (the action's `taskOf`), stamped on the item.
  */
 async function emitTerminalError(
-  ctx: ExecutionContext,
+  response: ResponseEmitter,
+  requestId: string,
   error: FlowError,
   taskId?: string
 ): Promise<void> {
-  if (
-    typeof ctx.response !== "object" ||
-    ctx.response === null ||
-    typeof (ctx.response as { emitItemAdded?: unknown }).emitItemAdded !== "function" ||
-    typeof (ctx.response as { emitItemDone?: unknown }).emitItemDone !== "function"
-  ) {
-    return;
-  }
-
-  const response = ctx.response as unknown as {
-    emitItemAdded: (item: ErrorItem) => Promise<unknown>;
-    emitItemDone: (item: ErrorItem) => Promise<unknown>;
-  };
-
   // Fold the error cause chain into details so intermediate failures aren't
   // swallowed on the terminal error item. `displayCause` unwraps the synthetic
   // layer normalizeError adds for plain throws, matching the tool-output seam.
@@ -919,8 +912,8 @@ async function emitTerminalError(
     id: `item_error_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     type: "error",
     status: "failed",
-    requestId: ctx.requestRuntime.requestId,
-    itemIndex: getResponseItemCount(ctx.response),
+    requestId,
+    itemIndex: response.getItemCount(),
     provenance: RUNTIME_PROVENANCE,
     ts: Date.now(),
     message: error.message,
@@ -929,8 +922,7 @@ async function emitTerminalError(
     ...requestTaskStamp(taskId)
   };
 
-  await response.emitItemAdded(item);
-  await response.emitItemDone(item);
+  await emitRuntimeItem(response, item);
 }
 
 
@@ -951,31 +943,18 @@ function getActionTokenBudget(action: ActionCore): {
 }
 
 async function emitBudgetWarning(
-  ctx: ExecutionContext,
+  response: ResponseEmitter,
+  requestId: string,
   message: string,
   taskId?: string
 ): Promise<void> {
-  if (
-    typeof ctx.response !== "object" ||
-    ctx.response === null ||
-    typeof (ctx.response as { emitItemAdded?: unknown }).emitItemAdded !== "function" ||
-    typeof (ctx.response as { emitItemDone?: unknown }).emitItemDone !== "function"
-  ) {
-    return;
-  }
-
-  const response = ctx.response as unknown as {
-    emitItemAdded: (item: any) => Promise<unknown>;
-    emitItemDone: (item: any) => Promise<unknown>;
-  };
-
-  const item = {
+  const item: StatusItem = {
     id: `item_status_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     type: "status",
     status: "completed",
     transient: true,
-    requestId: ctx.requestRuntime.requestId,
-    itemIndex: getResponseItemCount(ctx.response),
+    requestId,
+    itemIndex: response.getItemCount(),
     provenance: RUNTIME_PROVENANCE,
     ts: Date.now(),
     message,
@@ -983,8 +962,7 @@ async function emitBudgetWarning(
     ...requestTaskStamp(taskId)
   };
 
-  await response.emitItemAdded(item);
-  await response.emitItemDone(item);
+  await emitRuntimeItem(response, item);
 }
 
 /**
@@ -992,29 +970,16 @@ async function emitBudgetWarning(
  * `taskId` is the request's task (the action's `taskOf`), stamped on the item.
  */
 async function emitAbortedMessage(
-  ctx: ExecutionContext,
+  response: ResponseEmitter,
+  requestId: string,
   taskId?: string
 ): Promise<void> {
-  if (
-    typeof ctx.response !== "object" ||
-    ctx.response === null ||
-    typeof (ctx.response as { emitItemAdded?: unknown }).emitItemAdded !== "function" ||
-    typeof (ctx.response as { emitItemDone?: unknown }).emitItemDone !== "function"
-  ) {
-    return;
-  }
-
-  const response = ctx.response as unknown as {
-    emitItemAdded: (item: StatusItem) => Promise<unknown>;
-    emitItemDone: (item: StatusItem) => Promise<unknown>;
-  };
-
   const item: StatusItem = {
     id: `item_status_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     type: "status",
     status: "completed",
-    requestId: ctx.requestRuntime.requestId,
-    itemIndex: getResponseItemCount(ctx.response),
+    requestId,
+    itemIndex: response.getItemCount(),
     provenance: RUNTIME_PROVENANCE,
     ts: Date.now(),
     message: "Request was stopped.",
@@ -1022,8 +987,7 @@ async function emitAbortedMessage(
     ...requestTaskStamp(taskId)
   };
 
-  await response.emitItemAdded(item);
-  await response.emitItemDone(item);
+  await emitRuntimeItem(response, item);
 }
 
 // BP-031.
@@ -2780,7 +2744,8 @@ async function runActionAttempt<
         }
 
         await emitBudgetWarning(
-          ctx,
+          response,
+          requestId,
           `Token budget exceeded: consumed ${consumed} of ${tokenBudget.maxTotalTokens}`,
           requestTaskId
         );
@@ -2790,7 +2755,8 @@ async function runActionAttempt<
         }
       } else if (warningThreshold !== undefined && consumed >= warningThreshold) {
         await emitBudgetWarning(
-          ctx,
+          response,
+          requestId,
           `Token budget warning: consumed ${consumed} of ${tokenBudget.maxTotalTokens}`,
           requestTaskId
         );
@@ -3175,9 +3141,9 @@ async function runActionAttempt<
       // The item, not the status event: the status event ends the stream for
       // every subscriber, so it has to wait until the record is written.
       if (wasIntentionalAbort) {
-        await emitAbortedMessage(ctx, requestTaskId);
+        await emitAbortedMessage(response, requestId, requestTaskId);
       } else if (!signalAborted) {
-        await emitTerminalError(ctx, normalizedError!, requestTaskId);
+        await emitTerminalError(response, requestId, normalizedError!, requestTaskId);
       }
 
       // Stop synthesis before the drain, not after the record write. The drain
