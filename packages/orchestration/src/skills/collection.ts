@@ -24,8 +24,8 @@ import { SKILLS_PARTITION_KEY, type SkillsPartitionFn } from "./partition";
 /**
  * The Zod schema for a SKILL.md resource's state. `contextMode` accepts only
  * `"inline"`, the one mode the parser emits. Stored rows are not parsed
- * through this schema on read, so a retired mode stays as stored and nothing
- * acts on it.
+ * through this schema on read, so a retired mode stays as stored, and the
+ * runtime treats the skill as inline like every other.
  */
 export const skillStateSchema = z.object({
   name: z.string().optional(),
