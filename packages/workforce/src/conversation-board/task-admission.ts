@@ -26,7 +26,7 @@ import { taskRequestAdmission, type TaskEndRules } from "@flow-state-dev/orchest
 import { filedWorkKeepsOpen, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { CHECK_TASK_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
-import { conversationLedgerAt, conversationLedgerResources, ledgerFromBirthState, ownConversationLedger } from "./ledger";
+import { conversationLedgerAt, conversationLedgerResources, ledgerFromBirthState } from "./ledger";
 import { anotherTurnWaitsOnItsPlan } from "./plan";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
@@ -52,7 +52,7 @@ export async function worksConversationResultTask(ctx: BlockContext): Promise<bo
  */
 export const conversationEndRules: TaskEndRules = {
   filedWorkKeepsOpen: async (ctx, task) => {
-    const own = await ownConversationLedger(ctx);
+    const own = await conversationLedgerAt(ctx);
     return own !== undefined && filedWorkKeepsOpen(own, task.id);
   },
   steerTurn: { entry: STEER_TURN_ENTRY }

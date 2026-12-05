@@ -72,7 +72,7 @@ import { filedByTurn, routedBriefOf, routedBriefSchema } from "../coordinator/ro
 import { triggerPass, wakeIfStartable } from "./board";
 import { deleteChain, taskChainOf, taskChainResources } from "./chain";
 import { filingSessionIdOf } from "./filing-session";
-import { CONVERSATION_LEDGER_ID, ownConversationLedger } from "./ledger";
+import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "./ledger";
 import { sendTaskReport } from "./report-owed";
 import { noteTaskAnswer } from "@flow-state-dev/orchestration/task-board";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
@@ -226,7 +226,7 @@ export function noteSeen(ctx: NoticeContext, key: string) {
  * chain count of a top task that ended.
  */
 async function onEnding(ctx: BlockContext, notice: TaskNotice): Promise<void> {
-  const ref = await ownConversationLedger(ctx);
+  const ref = await conversationLedgerAt(ctx);
   if (ref === undefined) return;
   if (notice.ending !== "retried") await wakeIfStartable(ctx, ref);
   if (notice.ending !== "retried" && taskChainOf(ctx) === undefined) {
@@ -244,7 +244,7 @@ async function onEnding(ctx: BlockContext, notice: TaskNotice): Promise<void> {
  */
 async function reportFailure(ctx: BlockContext, notice: TaskNotice): Promise<void> {
   if (notice.ending !== "errored") return;
-  const ref = await ownConversationLedger(ctx);
+  const ref = await conversationLedgerAt(ctx);
   const row = ref?.get(notice.taskId);
   if (row === undefined) return;
   const outcome = await sendTaskReport(
@@ -440,7 +440,7 @@ export function taskSettledEntry(options: TaskSettledOptions) {
     resources: { ...taskChainResources, ...subscriptionResources },
     execute: async (notice: TaskNotice, ctx): Promise<Settled> => {
       if (notice.boardId !== CONVERSATION_LEDGER_ID) return { act: "none" };
-      const ref = await ownConversationLedger(ctx);
+      const ref = await conversationLedgerAt(ctx);
       const row = ref?.get(notice.taskId);
       if (ref === undefined || row === undefined) return { act: "none" };
       // Before any path that may wake a turn: the task says how that turn runs.
@@ -480,7 +480,7 @@ export function taskSettledEntry(options: TaskSettledOptions) {
     sessionStateSchema: conversationBoardStateSchema,
     execute: async (settled: Settled, ctx) => {
       const notice = settled.notice as TaskNotice;
-      const ref = await ownConversationLedger(ctx);
+      const ref = await conversationLedgerAt(ctx);
       await noteSeen(ctx, noticeKey(notice));
       await ref?.patchMetadata(notice.taskId, clearNotice(notice));
       return {};

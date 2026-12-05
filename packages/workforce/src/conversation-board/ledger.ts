@@ -228,11 +228,6 @@ export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, t
   return (await boardEntriesAcrossSessions(ctx, ledgerId, { key: `${ledgerId}/${taskId}` }, 2)).map((entry) => entry.session);
 }
 
-/** The running session's own board. */
-export async function ownConversationLedger(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
-  return conversationLedgerAt(ctx);
-}
-
 // FIX-1802 S4; FIX-2080; FIX-2106; FIX-2161; FIX-2894.
 /**
  * Metadata a caller hands in, without any marker this board keeps: a filing
