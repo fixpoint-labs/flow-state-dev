@@ -77,6 +77,7 @@ import type {
 import { harnessUsageWindowSchema } from "@flow-state-dev/core/harness";
 import { z } from "zod";
 import { answerWithin } from "./answer-within";
+import { singleFlight } from "./single-flight";
 import { assertSafeSegment, hashKeySegment } from "./workspace";
 import { HARNESS_USAGE, HARNESS_USAGE_FLOW, HARNESS_USAGE_PATTERN, HARNESS_USAGE_RECHECK, HARNESS_USAGE_VIEW } from "./usage-keys";
 
@@ -416,20 +417,19 @@ export function harnessUsageFlow(options: HarnessUsageFlowOptions) {
   // One call in flight per organization, person and harness, shared by every Re-check that asks meanwhile.
   // The map lives in this process: another host process keeps its own, and only the
   // once-a-minute claim on the stored row holds across them.
-  const inFlight = new Map<string, Promise<boolean>>();
+  const once = singleFlight<boolean>();
 
+  // A Re-check that joins another's call didn't ask, so it answers false.
   const recheckOne = (ctx: BlockContext, harness: string, reader: HarnessUsageReader): Promise<boolean> => {
     const flight = `${ctx.request?.identity?.orgId ?? ""}\u0000${ctx.user?.identity?.userId ?? ""}\u0000${harness}`;
-    const running = inFlight.get(flight);
-    if (running !== undefined) return running.then(() => false);
-    const started = (async () => {
+    let started = false;
+    return once(flight, async () => {
+      started = true;
       if (!(await claimAttempt(ctx, harness, Date.now()))) return false;
       const reading = await readWithin(reader, harness, timeoutMs);
       await recordHarnessUsage(ctx, harness, reading, Date.now());
       return true;
-    })().finally(() => inFlight.delete(flight));
-    inFlight.set(flight, started);
-    return started;
+    }).then((asked) => started && asked);
   };
 
   const usage = defineView({
