@@ -1,4 +1,6 @@
-import { runForTest } from "@flow-state-dev/testing";
+import { createTestContext, mockGenerator, runForTest, testFlow } from "@flow-state-dev/testing";
+import { defineFlow, handler, sequencer } from '@flow-state-dev/core'
+import type { Content } from '@flow-state-dev/core/items'
 import { describe, it, expect } from 'vitest'
 import type { ResourceRef } from '@flow-state-dev/core/types'
 import {
@@ -17,6 +19,7 @@ import {
 import type { SemanticFact, SemanticMemoryState } from '../src/semantic-memory.js'
 import {
   memorySystemStateSchema,
+  buildItemsConnector,
   memorySystemResource,
   system,
 } from '../src/memory-system.js'
@@ -35,7 +38,7 @@ import {
   prunePersist,
   memorySystemPrune,
 } from '../src/memory-system-blocks.js'
-import type { z } from 'zod'
+import { z } from 'zod'
 import type { consolidationPersistInputSchema, PruneOutput } from '../src/memory-system-blocks.js'
 import { partialRef } from './partial-ref.js'
 
@@ -397,11 +400,11 @@ describe('memory/memorySystem', () => {
     // block_trace/state_change/router_decision leak).
     const turnItems = [
       { type: 'block_trace', output: { kind: 'inline' } },
-      { type: 'message', role: 'user', content: 'I live in Woodstock NY' },
+      { type: 'message', role: 'user', payload: 'I live in Woodstock NY' },
       { type: 'router_decision', selectedRoute: 'assistant-generator' },
       { type: 'state_change', operation: 'patch', delta: { resolved: true } },
       { type: 'reasoning', summary: [{ text: 'internal chain of thought' }] },
-      { type: 'message', role: 'assistant', content: 'Got it, you live in Woodstock, NY.' },
+      { type: 'message', role: 'assistant', payload: 'Got it, you live in Woodstock, NY.' },
     ]
 
     it('keeps only message items and drops all trace/state/reasoning noise', () => {
@@ -878,152 +881,106 @@ describe('memory/memorySystem', () => {
     })
   })
 
-  describe('buildItemsConnector (via system internals)', () => {
-    // We test the connector behavior by calling it directly through the
-    // captureFromItems block's connectInput connector. Since buildItemsConnector
-    // is private, we verify behavior through integration-style tests.
+  describe('captureFromItems connector (real session items)', () => {
+    // The connector runs inside a real flow turn, so the session items it reads
+    // have the runtime shape (`SessionItem`), not a hand-written stand-in.
+    type Reply = string | Content[]
 
-    // buildItemsConnector is private, so we replicate the same logic for unit testing.
-    function simulateConnector(maxAssistantChars: number, items: any[]): string {
-      if (items.length === 0) return ''
-
-      const lastUser = [...items].reverse().find(
-        (item: any) => item.type === 'message' && item.role === 'user',
+    async function connectorOutputs(turns: Array<{ user: string; replies: Reply[] }>): Promise<string[]> {
+      const mem = system({ model: 'openai/gpt-5.4-mini', working: true })
+      // The connector `captureFromItems` is built with, at the shipped limit.
+      const connect = buildItemsConnector(500)
+      const turn = sequencer({ name: 'turn', inputSchema: z.string() }).step(
+        handler({
+          name: 'reply-then-connect',
+          inputSchema: z.any(),
+          execute: (_input, ctx) => {
+            for (const reply of replies) ctx.emit.message(reply as any)
+            return connect(undefined, ctx)
+          },
+        }),
       )
-      if (!lastUser) return ''
-
-      const userText = typeof lastUser.payload === 'string'
-        ? lastUser.payload
-        : typeof lastUser.content === 'string'
-          ? lastUser.content
-          : ''
-
-      const lastUserIdx = items.indexOf(lastUser)
-      const assistantItems = items.slice(lastUserIdx + 1).filter(
-        (item: any) => item.type === 'message' && item.role === 'assistant',
-      )
-
-      let result = `[user] ${userText}`
-
-      if (assistantItems.length > 0) {
-        const assistantText = assistantItems
-          .map((item: any) => typeof item.payload === 'string' ? item.payload : '')
-          .filter(Boolean)
-          .join('\n')
-
-        if (assistantText) {
-          const truncated = assistantText.length > maxAssistantChars
-            ? assistantText.slice(0, maxAssistantChars) + ' [truncated]'
-            : assistantText
-
-          result += `\n[assistant] ${truncated}`
-        }
+      let replies: Reply[] = []
+      const flow = defineFlow({
+        kind: 'items-connector-test',
+        actions: { say: { block: turn, userMessage: (text: string) => text } },
+        resources: { ...mem.sessionResources },
+      } as any)()
+      const stores = (await createTestContext()).stores
+      const outputs: string[] = []
+      for (const t of turns) {
+        replies = t.replies
+        const result = await testFlow({ flow, action: 'say', input: t.user, userId: 'u1', sessionId: 's1', stores })
+        expect(result.error).toBeUndefined()
+        outputs.push(result.output as string)
       }
-
-      return result
+      return outputs
     }
 
-    it('extracts last user message in full', () => {
-      const items = [
-        { type: 'message', role: 'user', payload: 'Hello, how are you?' },
-        { type: 'message', role: 'assistant', payload: 'I am fine!' },
-        { type: 'message', role: 'user', payload: 'Tell me about TypeScript' },
-      ]
-
-      const result = simulateConnector(500, items)
-      expect(result).toBe('[user] Tell me about TypeScript')
+    it('reads the current user message and the assistant reply after it', async () => {
+      const [out] = await connectorOutputs([{ user: 'What is TypeScript?', replies: ['A typed superset of JavaScript.'] }])
+      expect(out).toBe(
+        'Currently told us:\n[user] What is TypeScript?\n\nAssistant response:\n[assistant] A typed superset of JavaScript.',
+      )
     })
 
-    it('includes assistant response after user message', () => {
-      const items = [
-        { type: 'message', role: 'user', payload: 'What is TypeScript?' },
-        { type: 'message', role: 'assistant', payload: 'TypeScript is a typed superset of JavaScript.' },
-      ]
-
-      const result = simulateConnector(500, items)
-      expect(result).toBe('[user] What is TypeScript?\n[assistant] TypeScript is a typed superset of JavaScript.')
+    it('carries earlier user messages as context, so the observer can resolve references', async () => {
+      const outs = await connectorOutputs([
+        { user: 'My wife is a doctor', replies: [] },
+        { user: 'Her name is Jane', replies: [] },
+      ])
+      expect(outs[1]).toBe('Recently said:\n[user] My wife is a doctor\n\nCurrently told us:\n[user] Her name is Jane')
     })
 
-    it('truncates assistant response at maxAssistantChars', () => {
-      const longResponse = 'A'.repeat(600)
-      const items = [
-        { type: 'message', role: 'user', payload: 'Explain something' },
-        { type: 'message', role: 'assistant', payload: longResponse },
-      ]
+    it('joins several assistant messages and truncates them at the default limit', async () => {
+      const [joined] = await connectorOutputs([{ user: 'Tell me things', replies: ['First part.', 'Second part.'] }])
+      expect(joined).toContain('[assistant] First part.\nSecond part.')
 
-      const result = simulateConnector(500, items)
-      expect(result).toContain('[user] Explain something')
-      expect(result).toContain('[assistant] ')
-      expect(result).toContain(' [truncated]')
-      // Assistant portion should be 500 chars + ' [truncated]'
-      const assistantPart = result.split('\n[assistant] ')[1]
-      expect(assistantPart).toBe('A'.repeat(500) + ' [truncated]')
+      const [long] = await connectorOutputs([{ user: 'Explain', replies: ['A'.repeat(600)] }])
+      expect(long.split('[assistant] ')[1]).toBe('A'.repeat(500) + ' [truncated]')
     })
 
-    it('does not add [truncated] when assistant response fits within limit', () => {
-      const items = [
-        { type: 'message', role: 'user', payload: 'Hi' },
-        { type: 'message', role: 'assistant', payload: 'Hello there!' },
-      ]
-
-      const result = simulateConnector(500, items)
-      expect(result).not.toContain('[truncated]')
+    it('reads no text from a message that has none (a file-only reply)', async () => {
+      const file: Content[] = [{ type: 'file', mediaType: 'image/png', data: 'iVBORw0KGgoBASE64' }]
+      const [out] = await connectorOutputs([{ user: 'Draw me a cat', replies: [file] }])
+      expect(out).toBe('Currently told us:\n[user] Draw me a cat')
     })
+  })
 
-    it('returns empty string when no items', () => {
-      const result = simulateConnector(500, [])
-      expect(result).toBe('')
-    })
-
-    it('returns empty string when no user message found', () => {
-      const items = [
-        { type: 'message', role: 'assistant', payload: 'Hello!' },
-      ]
-
-      const result = simulateConnector(500, items)
-      expect(result).toBe('')
-    })
-
-    it('concatenates multiple assistant messages', () => {
-      const items = [
-        { type: 'message', role: 'user', payload: 'Tell me things' },
-        { type: 'message', role: 'assistant', payload: 'First part.' },
-        { type: 'message', role: 'assistant', payload: 'Second part.' },
-      ]
-
-      const result = simulateConnector(500, items)
-      expect(result).toBe('[user] Tell me things\n[assistant] First part.\nSecond part.')
-    })
-
-    it('ignores non-message items', () => {
-      const items = [
-        { type: 'message', role: 'user', payload: 'Hello' },
-        { type: 'tool-call', role: 'assistant', payload: 'tool stuff' },
-        { type: 'message', role: 'assistant', payload: 'Response' },
-      ]
-
-      const result = simulateConnector(500, items)
-      expect(result).toBe('[user] Hello\n[assistant] Response')
-    })
-
-    it('respects custom maxAssistantChars', () => {
-      const items = [
-        { type: 'message', role: 'user', payload: 'Hi' },
-        { type: 'message', role: 'assistant', payload: 'A'.repeat(200) },
-      ]
-
-      const result = simulateConnector(100, items)
-      const assistantPart = result.split('\n[assistant] ')[1]
-      expect(assistantPart).toBe('A'.repeat(100) + ' [truncated]')
-    })
-
-    it('falls back to content field when payload is not a string', () => {
-      const items = [
-        { type: 'message', role: 'user', content: 'Hello via content' },
-      ]
-
-      const result = simulateConnector(500, items)
-      expect(result).toBe('[user] Hello via content')
+  describe('observer prompt on real session items', () => {
+    // A message with no text part (a file-only reply) carries its content
+    // parts as the session item's payload. The observer prompt must not
+    // receive those parts serialized: a file part is base64 data, not words
+    // to remember.
+    it('leaves a file-only message out of the observer prompt', async () => {
+      const mem = system({ model: 'openai/gpt-5.4-mini', working: true })
+      const file: Content[] = [{ type: 'file', mediaType: 'image/png', data: 'iVBORw0KGgoBASE64' }]
+      const turn = sequencer({ name: 'turn', inputSchema: z.string() })
+        .tap(handler({ name: 'reply', inputSchema: z.any(), execute: (_input, ctx) => { ctx.emit.message(file) } }))
+        .sideChain(mem.capture)
+      const flow = defineFlow({
+        kind: 'observer-prompt-test',
+        actions: { say: { block: turn, userMessage: (text: string) => text } },
+        resources: { ...mem.sessionResources },
+      } as any)()
+      const observer = mockGenerator({
+        name: 'memory/observe',
+        script: [{ when: () => true, then: { structuredOutput: { items: [] } } }],
+      })
+      const result = await testFlow({
+        flow,
+        action: 'say',
+        input: 'Draw me a cat',
+        userId: 'u1',
+        sessionId: 's1',
+        stores: (await createTestContext()).stores,
+        generators: { 'memory/observe': observer },
+      })
+      expect(result.status).toBe('completed')
+      const prompt = JSON.stringify(observer.calls[0]?.input)
+      expect(prompt).toContain('[user] Draw me a cat')
+      expect(prompt).not.toContain('BASE64')
+      expect(prompt).not.toContain('[assistant]')
     })
   })
 

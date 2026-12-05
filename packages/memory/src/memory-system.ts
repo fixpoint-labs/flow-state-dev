@@ -44,7 +44,7 @@ import {
   allFacts,
   query,
 } from './semantic-memory-helpers'
-import { memorySystemCapture, memorySystemConsolidate, memorySystemPrune } from './memory-system-blocks'
+import { memorySystemCapture, memorySystemConsolidate, memorySystemPrune, messageText } from './memory-system-blocks'
 import type { CaptureEvaluatorBlock } from './capture-evaluator'
 import { memorySystemJanitor } from './janitor-blocks'
 import {
@@ -645,17 +645,6 @@ export interface MemorySystem {
 // ---------------------------------------------------------------------------
 
 /**
- * Extract text content from a session item.
- */
-function extractItemText(item: any): string {
-  return typeof item.payload === 'string'
-    ? item.payload
-    : typeof item.content === 'string'
-      ? item.content
-      : ''
-}
-
-/**
  * Build a connector function that reads recent conversation context,
  * the current user message, and truncated assistant response from session
  * items. Used by `captureFromItems`.
@@ -664,7 +653,7 @@ function extractItemText(item: any): string {
  * observer can resolve pronouns and references (e.g., "her name is Jane"
  * makes sense when the prior message mentioned "my wife").
  */
-function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
+export function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
   return (_input: unknown, ctx: any): string => {
     const items = ctx.session?.items?.all?.() ?? []
     if (items.length === 0) return ''
@@ -676,7 +665,7 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
     if (userMessages.length === 0) return ''
 
     const lastUser = userMessages[userMessages.length - 1]
-    const currentText = extractItemText(lastUser)
+    const currentText = messageText(lastUser)
     if (!currentText) return ''
 
     // Build result with recent context → current message → assistant response
@@ -690,7 +679,7 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
       )
       if (priorMessages.length > 0) {
         const priorTexts = priorMessages
-          .map((item: any) => extractItemText(item))
+          .map((item: any) => messageText(item))
           .filter(Boolean)
         if (priorTexts.length > 0) {
           parts.push('Recently said:\n' + priorTexts.map((t: string) => `[user] ${t}`).join('\n'))
@@ -709,7 +698,7 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
 
     if (assistantItems.length > 0) {
       const assistantText = assistantItems
-        .map((item: any) => extractItemText(item))
+        .map((item: any) => messageText(item))
         .filter(Boolean)
         .join('\n')
 

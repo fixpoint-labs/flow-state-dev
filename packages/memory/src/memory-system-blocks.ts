@@ -483,20 +483,21 @@ function messagesAfterWatermark(
   return allItems.filter((item, idx) => idx > lastProcessedIndex && item.type === 'message')
 }
 
-/** `[role] text` per message, one per line; `undefined` when there are none. */
+/**
+ * The text of a session `message` item: the engine joins a message's text
+ * parts into its `payload`. A message with no text part (a file-only reply)
+ * keeps its content parts there instead, and has no text: `''`.
+ */
+export function messageText(item: Record<string, any>): string {
+  return typeof item.payload === 'string' ? item.payload : ''
+}
+
+/** `[role] text` per message with text, one per line; `undefined` when there are none. */
 function formatMessages(messages: ReadonlyArray<Record<string, any>>): string | undefined {
-  if (messages.length === 0) return undefined
-  return messages
-    .map((item) => {
-      const label = item.role ?? item.type ?? 'unknown'
-      const text = typeof item.payload === 'string'
-        ? item.payload
-        : typeof item.content === 'string'
-          ? item.content
-          : JSON.stringify(item.payload ?? item.content ?? item)
-      return `[${label}] ${text}`
-    })
-    .join('\n')
+  const lines = messages
+    .filter((item) => messageText(item) !== '')
+    .map((item) => `[${item.role ?? item.type ?? 'unknown'}] ${messageText(item)}`)
+  return lines.length > 0 ? lines.join('\n') : undefined
 }
 
 /**
