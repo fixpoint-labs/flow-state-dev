@@ -159,13 +159,13 @@ describe("a style stored on a session written before the shed", () => {
   });
 
   it.each(REMOVED_STYLES.filter((s) => s !== "auto"))(
-    "reports default rather than %s",
+    "reads %s as never stored: the field's default, null",
     async (style) => {
       const out = await modeStatus({ mode: "ask", thinkingStyle: style });
 
-      expect(out.thinkingStyle).toBe("default");
-      // Red state: drop `coalesceThinkingStyle` from the view in
-      // `flows/chat-agent/views.ts` and this reports "supervisor".
+      // The engine abandons a stored value that fails its schema on read, so
+      // the page never sees a style it has no entry for.
+      expect(out.thinkingStyle).toBeNull();
     },
   );
 
