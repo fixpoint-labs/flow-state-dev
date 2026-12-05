@@ -15,25 +15,18 @@
 import { z } from "zod";
 import { skillActivationSourceSchema } from "./skill-activation-types";
 
-// FIX-918; BP-030.
 /**
  * Zod schema for a single active-skill array field. Reused by the v2
  * per-generator binding (`skills.with({ activeState })` contributes this
  * as the field schema at the chosen scope, and a block-state default binds it
  * onto the generator's own `stateSchema`, through the fragment below).
- *
- * Parsing normalizes retired `"fork"` and `"pattern"` modes to `"inline"`.
- * The raw storage reader below preserves the original modes.
  */
 export const activeSkillsArraySchema = z
   .array(
     z.object({
       /** Name of the skill directory in the collection. */
       name: z.string(),
-      mode: z
-        .enum(["inline", "fork", "pattern"])
-        .catch("inline")
-        .transform(() => "inline" as const),
+      mode: z.literal("inline"),
       /** Substituted for $ARGUMENTS in the skill body. */
       input: z.string().optional(),
       /** Milliseconds since epoch. */
@@ -60,11 +53,7 @@ export const activeSkillStateSchema = z.object({
   activeSkills: activeSkillsArraySchema,
 });
 
-/**
- * Return the stored array unchanged. Its entries are unvalidated and older
- * records may carry a retired mode or lack an activation timestamp. Consumers
- * that render skills or collect their tools must check `mode === "inline"`.
- */
+/** Return the stored array unchanged; its entries are not validated. */
 export function readActiveSkills(state: unknown, field = "activeSkills"): ActiveSkillEntry[] {
   if (state === null || typeof state !== "object") return [];
   const entries = (state as Record<string, unknown>)[field];
@@ -90,11 +79,10 @@ export function unionAllowedTools(
   active: ActiveSkillEntry[],
   perSkillAllowed: Record<string, string[] | undefined>,
 ): string[] | undefined {
-  const inline = active.filter((e) => e.mode === "inline");
-  if (inline.length === 0) return undefined;
+  if (active.length === 0) return undefined;
   const out = new Set<string>();
   let anyDeclared = false;
-  for (const entry of inline) {
+  for (const entry of active) {
     // BP-031: a skill name is caller/authoring-supplied, so a plain `[]` lookup could
     // resolve an inherited `Object.prototype` member (e.g. "constructor",
     // whose `.length` is its arity, so it passes the guard below and then
@@ -108,6 +96,6 @@ export function unionAllowedTools(
       for (const t of list) out.add(t);
     }
   }
-  // If no active inline skill declared `allowed-tools`, treat as unrestricted.
+  // If no active skill declared `allowed-tools`, treat as unrestricted.
   return anyDeclared ? Array.from(out) : undefined;
 }

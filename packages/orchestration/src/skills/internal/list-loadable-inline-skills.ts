@@ -3,9 +3,8 @@
  *
  * `listEnabledSkills` is the reader, but it is not the answer. It drops
  * `disable-model-invocation` and nothing else, while the load tool accepts a
- * name only when the skill is also `inline` — fork/pattern skills are dispatch
- * routes, not context injections — and also inside the binding's `allowed` set
- * when it declares one.
+ * name only when it is also inside the binding's `allowed` set when it declares
+ * one.
  *
  * That second filter is read by three surfaces: the discovery door
  * (`skillsManifestSource`), the ambient catalog listing
@@ -37,7 +36,7 @@ export interface ListLoadableInlineSkillsOptions {
  *
  * @param collection The skills collection to read.
  * @param options The binding's `allowed` set, when it declares one.
- * @returns The enabled, `inline`, in-set skills, in `listEnabledSkills` order.
+ * @returns The enabled, in-set skills, in `listEnabledSkills` order.
  */
 export async function listLoadableInlineSkills(
   collection: ResourceCollectionRef,
@@ -46,6 +45,6 @@ export async function listLoadableInlineSkills(
   const { allowed } = options;
   const enabled = await listEnabledSkills(collection);
   return enabled.filter(
-    (skill) => skill.mode === "inline" && (allowed === undefined || allowed.has(skill.name)),
+    (skill) => allowed === undefined || allowed.has(skill.name),
   );
 }

@@ -10,9 +10,7 @@
  * `ctx.parent` (the child→ancestor handle).
  *
  * It is named `loadSkill` because it does one thing — load an inline skill's
- * body. A stored manifest from before inline became the only mode can still
- * name `fork` / `pattern`: a binding rejects such skills from `allowed` at
- * build time, and this tool rejects them again at call time as a backstop.
+ * body.
  */
 
 import { z } from "zod";
@@ -127,8 +125,8 @@ export function createLoadSkillTool(opts: LoadSkillToolOptions) {
       const manifest = await collection.getOptional(skillManifestKey(input.name));
       if (!manifest) {
         // The loadable set, not every enabled skill: this line tells the
-        // model what to ask for next, so listing a fork/pattern skill or one
-        // outside `allowed` would send it straight into the next refusal.
+        // model what to ask for next, so listing a skill outside `allowed`
+        // would send it straight into the next refusal.
         const loadable = await listLoadableInlineSkills(collection, { allowed: allowedSet });
         const available = loadable.map((s) => s.name).join(", ") || "(none)";
         throw new Error(`Unknown skill "${input.name}". Available: ${available}`);
@@ -137,14 +135,6 @@ export function createLoadSkillTool(opts: LoadSkillToolOptions) {
       if (manifest.state.disableModelInvocation) {
         throw new Error(
           `Skill "${input.name}" has \`disable-model-invocation: true\` and cannot be loaded by the agent`,
-        );
-      }
-
-      const mode = manifest.state.contextMode ?? "inline";
-      if (mode !== "inline") {
-        throw new Error(
-          `Skill "${input.name}" is a ${mode}-mode skill and cannot be loaded inline. ` +
-            `Only inline skills can be loaded.`,
         );
       }
 

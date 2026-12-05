@@ -16,9 +16,9 @@
  */
 
 import type { ResourceCollectionRef, InitialSkill, SkillsCollectionMeta } from "@flow-state-dev/core/types";
-import { META_KEY, skillManifestKey } from "./collection";
+import { META_KEY } from "./collection";
 import { writeSkillFolder } from "./internal/write-skill-folder";
-import { parseSkillMd, validateSkillName } from "./skill-md";
+import { validateSkillName } from "./skill-md";
 
 /** Per-(collection-ref, processInstance) sentinel — seed at most once. */
 const sentinel = new WeakMap<object, Promise<void>>();
@@ -66,8 +66,7 @@ async function doSeed(
       console.warn(`[skills] skipped initial skill: ${(err as Error).message}`);
       continue;
     }
-    if (alreadySeeded.has(skill.name) && !(await needsResed(collection, skill)))
-      continue;
+    if (alreadySeeded.has(skill.name)) continue;
 
     try {
       await seedOne(collection, skill);
@@ -85,51 +84,6 @@ async function doSeed(
     };
     await writeMeta(collection, next);
   }
-}
-
-/**
- * Decide whether an already-seeded skill needs to be re-seeded because
- * the persisted state has drifted from what the source SKILL.md would
- * now produce. This catches the schema-evolution case: when the
- * collection's state schema gains a new field (e.g. pattern binding),
- * older persisted records lack it and `normalizeResourceState` would
- * have wiped them at write time. The bare presence-check below is the
- * minimum signal — a parsed SKILL.md with a `contextMode` or
- * `patternBinding` whose persisted record is missing them is stale.
- *
- * Intentionally conservative: returns `false` on any parse error or
- * unknown state shape so a malformed source skill doesn't loop the
- * seeder. Returns `false` when both source and persisted agree on
- * having (or lacking) the fields.
- */
-async function needsResed(
-  collection: ResourceCollectionRef,
-  skill: InitialSkill,
-): Promise<boolean> {
-  let parsed: ReturnType<typeof parseSkillMd>;
-  try {
-    parsed = parseSkillMd(skill.skillMd);
-  } catch {
-    return false;
-  }
-  const ref = await collection.getOptional(skillManifestKey(skill.name));
-  // A missing manifest on an already-seeded skill means the user
-  // deleted it deliberately — preserve that decision, do not re-seed.
-  if (!ref) return false;
-  const persisted = ref.state as Record<string, unknown> | undefined;
-  if (!persisted) return false;
-  // Migration (FIX-918): the source dropped `contextMode`/`patternBinding`,
-  // but a pre-migration persisted record still carries the old shape.
-  // `renderActiveSkillBody` skips a non-inline manifest, so the migrated body
-  // would never render until manual delete/reimport. Reseed when the persisted
-  // record still carries a legacy (non-inline) contextMode the source dropped.
-  if (persisted.contextMode !== undefined && persisted.contextMode !== "inline") {
-    return true;
-  }
-  if (parsed.state.contextMode !== undefined && persisted.contextMode !== parsed.state.contextMode) {
-    return true;
-  }
-  return false;
 }
 
 /**

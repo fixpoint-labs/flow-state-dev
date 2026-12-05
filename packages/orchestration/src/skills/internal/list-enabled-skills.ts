@@ -10,8 +10,6 @@ import type { SkillsCollectionState } from "../collection";
 export interface EnabledSkill {
   name: string;
   description: string;
-  /** The skill's declared context mode (`inline` when undeclared). */
-  mode: NonNullable<SkillsCollectionState["contextMode"]>;
 }
 
 /** List enabled (non-disabled) skills for a tool surface. */
@@ -34,7 +32,7 @@ export async function listEnabledSkills(
     seen.add(name);
     let desc = state.description ?? "";
     if (state.whenToUse) desc = `${desc}\n${state.whenToUse}`;
-    out.push({ name, description: desc, mode: state.contextMode ?? "inline" });
+    out.push({ name, description: desc });
   }
   return out;
 }
