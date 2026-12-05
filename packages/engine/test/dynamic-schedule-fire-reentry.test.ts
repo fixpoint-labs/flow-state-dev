@@ -19,11 +19,12 @@ import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { createFlowApiRouter, createFlowRegistry, disposeFlowApiRouter, type StoreRegistry } from "../src";
 import { createInMemoryStores } from "../src/host";
-import { recentTimes } from "./transports/scheduled/recent-times";
+import { pinClock, recentTimes } from "./transports/scheduled/recent-times";
 
 const ORG = "org-a";
 const SECRET = "scheduler-secret";
 const HOURLY = "0 * * * *";
+pinClock();
 const { previous: PREVIOUS } = recentTimes(HOURLY);
 
 const poll = handler({
