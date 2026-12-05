@@ -54,10 +54,9 @@ import {
   segmentDigest,
 } from "@flow-state-dev/workspace";
 import type { ProjectedEntryExtra, ProjectionSession, ScopeName, ScopePrincipal } from "@flow-state-dev/workspace";
-import { KEEP_MARKER, isScratch } from "./sandbox-place";
+import { KEEP_MARKER, TMP_DIR, isScratch } from "./sandbox-place";
 import { holdRunFolder, releaseRunFolder, sweepRunFoldersOnce } from "./run-folders";
 import {
-  TMP_DIR,
   createBashProjection,
   createMountedProjection,
   flushWithDiagnostics,
@@ -291,8 +290,6 @@ function armIdleRelease(key: string, finalStop: (() => Promise<void>) | null): v
 function isPending(value: RegistryValue): value is { pending: Promise<SandboxEntry> } {
   return (value as { pending?: Promise<SandboxEntry> }).pending !== undefined;
 }
-
-/** Reserved workspace subdirectory for agent scratch space. Never persisted. */
 
 /**
  * Per-session host dir backing the container's `/workspace`, mirroring

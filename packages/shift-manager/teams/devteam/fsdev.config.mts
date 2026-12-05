@@ -214,7 +214,6 @@ const lab = await openLab({
   },
   // A routine that follows a GitHub pull request reads GitHub with the operator's token, for the Lab's owner alone.
   githubToken: operatorGitHubToken(),
-  // The GitHub logins whose reviews on a coder's pull request reach its run.
   // Clock routines and GitHub's polls, each from its own file beside the store.
   scheduleIndexes: { clock: join(dirname(STORE), "devteam-clock.sqlite"), poll: join(dirname(STORE), "devteam-poll.sqlite") },
 });

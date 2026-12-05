@@ -46,7 +46,6 @@ import {
 import { FILED_HOP, FILED_MARKER, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, PIECE_OF, SPLIT_MARKER } from "./board-entries";
 import { filedCascadeOver } from "./cascade";
 import { boardSessionFromBirthState } from "./birth-state-board";
-import { withoutReportMarkers } from "./report-owed";
 import { conversationDelivery } from "./delivery";
 import { INFERRED_FORWARD_METADATA } from "../messages/hop";
 import { FILLED_FOR } from "../task-input/filing-check";
@@ -237,7 +236,7 @@ export async function ownConversationLedger(ctx: BlockContext): Promise<TaskColl
 // FIX-1802 S4; FIX-2080; FIX-2106; FIX-2161; FIX-2894.
 /**
  * Metadata a caller hands in, without any marker this board keeps: a filing
- * or a patch can't forge an owed notice or an owed report, or clear one, or
+ * or a patch can't forge an owed notice, or clear one, or
  * make a row a piece of a task, or point a row at a
  * session as its split or as the session that filed its work,
  * or set the hop count its turn starts at, or the
@@ -250,7 +249,6 @@ export function callerMetadata(
 ): Record<string, unknown> | undefined {
   const unmarked = withoutNoticeMarkers(metadata);
   if (unmarked === undefined) return unmarked;
-  const kept = withoutReportMarkers(unmarked);
-  const { [SPLIT_MARKER]: _split, [PIECE_OF]: _piece, [FILED_MARKER]: _filed, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [FILED_SERVER_FIELDS]: _serverFields, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = kept;
+  const { [SPLIT_MARKER]: _split, [PIECE_OF]: _piece, [FILED_MARKER]: _filed, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [FILED_SERVER_FIELDS]: _serverFields, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
   return rest;
 }

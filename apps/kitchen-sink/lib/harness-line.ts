@@ -8,8 +8,6 @@
  */
 import { sendHarnessLine, type HarnessLineOutcome, type HarnessLineSender } from "@flow-state-dev/client";
 
-export type LineSender = HarnessLineSender;
-
 /** What became of a line. `dropped` only under a goal control that breaks the fallback on purpose. */
 export type LineOutcome = HarnessLineOutcome | "dropped";
 
@@ -23,7 +21,7 @@ export type LineOutcome = HarnessLineOutcome | "dropped";
  *   line the running turn refused; `drop-fallback` drops one no running turn
  *   could take. Each exists so the parity row can be seen to fail.
  */
-export async function sendLine(prompt: string, running: boolean, sender: LineSender, control?: string): Promise<LineOutcome> {
+export async function sendLine(prompt: string, running: boolean, sender: HarnessLineSender, control?: string): Promise<LineOutcome> {
   let answer: { readonly taken: boolean; readonly live: boolean } | undefined;
   let dropped = false;
   const outcome = await sendHarnessLine(prompt, running, {

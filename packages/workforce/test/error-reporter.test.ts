@@ -22,7 +22,6 @@ import { ensureSessionRecord } from "@flow-state-dev/engine/host";
 import { runAction } from "@flow-state-dev/engine";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { callerMetadata } from "../src/conversation-board/ledger";
 import {
   createErrorReporter,
   defineErrorHistoryCollection,
@@ -1235,8 +1234,6 @@ describe("a task that ended errored", () => {
     await lab.reporter.idle();
     await lab.host.settled();
     const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "errored");
-    // The ledger row carries no owed mark: the report rode the task's ending.
-    expect(Object.keys(task!.metadata ?? {}).filter((key) => key.startsWith("reportOwed:"))).toEqual([]);
     const rows = await lab.rows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ source: "task", status: "previewing", task: { assignee: "eng.tasker" } });
@@ -1438,11 +1435,7 @@ describe("a message the reporter sends", () => {
   }, 30_000);
 });
 
-describe("the ledger's owed report", () => {
-  it("can't be forged or cleared by a caller's metadata", () => {
-    expect(callerMetadata({ "reportOwed:1": { attempt: 1, error: "x" }, keep: 1 })).toEqual({ keep: 1 });
-  });
-
+describe("a failed task's report", () => {
   it("is dropped in a Lab with no reporter", async () => {
     const host = bootBoardHost();
     open = host;
@@ -1451,6 +1444,5 @@ describe("the ledger's owed report", () => {
     await host.settled();
     const ledger = await host.rows("alice");
     expect(ledger.some((r) => r.status === "errored")).toBe(true);
-    expect(ledger.every((r) => !Object.keys(r.metadata ?? {}).some((key) => key.startsWith("reportOwed:")))).toBe(true);
   });
 });

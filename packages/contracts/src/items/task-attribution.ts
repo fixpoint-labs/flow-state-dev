@@ -42,13 +42,8 @@ import type { OutputItem, DataItem } from "./types";
 export const TASK_CHANGE_DATA_TYPE = "task-change";
 /** The `dataType` of the data item a task board's meta blocks emit. */
 export const TASK_BOARD_META_DATA_TYPE = "task-board-meta";
-/**
- * Mirrors `TASK_BOARD_RECORDER_FAILURE_DATA_TYPE` in
- * `@flow-state-dev/orchestration`. Duplicated as a literal for the same reason
- * the two above are: this package is the zero-dependency layer and cannot
- * import the producer.
- */
-const TASK_BOARD_RECORDER_FAILURE_DATA_TYPE = "task-board-recorder-failure";
+/** The `dataType` of the report a task board emits when it saved a result and could not announce it. */
+export const TASK_BOARD_RECORDER_FAILURE_DATA_TYPE = "task-board-recorder-failure";
 
 type TaskChangeData = {
   collectionId?: string;

@@ -33,8 +33,8 @@ import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
  * Deliberately the bash shape rather than the projection's: its collections
  * are `JsonObject`-stated because an application decides what a file entry
  * carries, while the projection wants the three fields it maintains itself.
- * The cast between them lives in `createMountedProjection` and nowhere else —
- * it used to be written out at both entry points.
+ * The cast between them lives in `createMountedProjection` and nowhere else,
+ * not at each entry point.
  */
 export interface BashMount {
   prefix: string;
@@ -48,9 +48,6 @@ import { getPatternPrefix } from "@flow-state-dev/core/types";
 import { createSandboxPlace, KEEP_MARKER, TMP_DIR } from "./sandbox-place";
 import type { BashCollectionSpec } from "./blocks";
 import type { Sandbox } from "./types";
-
-/** Re-exported so both bash doors reach the scratch prefix through one module. */
-export { TMP_DIR } from "./sandbox-place";
 
 /** Duck-type check: is this entry on ctx.*.resources a collection ref? */
 function isCollectionRef(value: unknown): value is ResourceCollectionRef<JsonObject> {

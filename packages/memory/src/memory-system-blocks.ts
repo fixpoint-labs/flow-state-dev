@@ -1347,7 +1347,7 @@ export function consolidationPersist(config: MemorySystemBlocksConfig) {
         await applyEdges(edgeApi, knownSubjects(semRef), relations, proposals)
       }
 
-      // Fact-consolidation bookkeeping (FIX-745 follow-up): mark episodes
+      // Fact-consolidation bookkeeping: mark episodes
       // consolidated, bump the consolidation count, and reset the episodic
       // consolidation counters. This is tied to FACT consolidation and must run
       // ONLY when facts were processed. Edge proposals carry no episode ids, so
@@ -1356,8 +1356,7 @@ export function consolidationPersist(config: MemorySystemBlocksConfig) {
       // episodes consolidated would corrupt the consolidation cadence (it would
       // reset the counter that triggers consolidation while leaving the episodes
       // unconsolidated). When `facts` is empty we apply edges additively above
-      // and leave this bookkeeping untouched, matching the pre-FIX-745 no-facts
-      // behaviour.
+      // and leave this bookkeeping untouched.
       if (input.facts.length > 0) {
         // Mark episodes as consolidated
         if (epRef && consolidatedEpisodeIds.size > 0) {

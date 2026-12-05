@@ -488,10 +488,9 @@ export interface ClaudeCodeAgentOptions {
    * is called once per invocation, before `query`, and is handed the block's
    * context and nothing else.
    *
-   * **The prompt is deliberately not reachable from here.** It used to be the
-   * resolver's first argument, which undid the paragraph below: the prompt is
-   * the one value a caller — or a model holding this block as a tool — controls,
-   * so a resolver that could see it could be written to put the run's directory
+   * **The prompt is deliberately not reachable from here.** The prompt is the
+   * one value a caller — or a model holding this block as a tool — controls, so
+   * a resolver that could see it could be written to put the run's directory
    * wherever the caller asked. `HarnessResolver` in
    * `@flow-state-dev/core/types` carries the full argument.
    *
@@ -1027,17 +1026,12 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
 
       // **No resolver on this block is told the prompt.**
       //
-      // It used to be handed to all three, and the reasoning was about keeping
-      // them consistent with each other — `cwd` saw what the caller sent while
-      // `sandbox` saw what the run runs, so coordinated paths derived from the
-      // two could confine a run to a directory it was never given. Consistency
-      // was the wrong fix for that: the prompt is the one value a caller or a
-      // tool-using model controls, and every one of these three decides where a
-      // run writes, what fences it, or which conversation it continues. Handing
-      // it to them at all is the BP-031 defect the resolver exists to prevent.
-      //
-      // So it is not passed. A host cannot derive a directory or a session from
-      // the caller's text, because it does not have the caller's text.
+      // The prompt is the one value a caller or a tool-using model controls, and
+      // every one of these three resolvers decides where a run writes, what
+      // fences it, or which conversation it continues. Handing it to them at all
+      // would be the BP-031 defect the resolver exists to prevent. A host cannot
+      // derive a directory or a session from the caller's text, because it does
+      // not have the caller's text.
 
       // Resolved ONCE per invocation, before the query and before the recorder
       // is opened, so the directory the SDK is handed and the directory the
@@ -1224,15 +1218,12 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // after the race below has been lost to the signal.
       let loop: Promise<void> | undefined;
 
-      // Recorder shutdown is STRUCTURAL, not per-path. It used to be written out
-      // on the success path and again on the throw path, which made it one more
-      // step that anything running before it could skip — and three separate
-      // review findings were exactly that: a throwing report hook, an
-      // unanswered plan create, and `finalizeOpenItems` rejecting while
-      // persisting an incomplete item. Each was a different upstream step
-      // preventing the same shutdown from running.
+      // Recorder shutdown is STRUCTURAL, not per-path. Written out per path, it
+      // is one more step that anything running before it can skip: a throwing
+      // report hook, an unanswered plan create, or `finalizeOpenItems` rejecting
+      // while persisting an incomplete item.
       //
-      // One `finally` retires the whole class. It runs on the success path, the
+      // One `finally` covers the whole class. It runs on the success path, the
       // SDK-throw path, an abort, and a throw from anything between the loop and
       // the return — and it cannot drift out of sync with a sibling copy,
       // because there isn't one.
@@ -1488,7 +1479,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               // boundary. translate skips its text/thinking (already streamed), so
               // close the open streaming items here before the next turn's deltas.
               if (includePartialMessages && message.type === "assistant") {
-                inFlightRef.current = closeStreamingItems(ctx, emitState, name);
+                inFlightRef.current = closeStreamingItems(ctx, emitState);
                 try {
                   await inFlightRef.current;
                 } finally {

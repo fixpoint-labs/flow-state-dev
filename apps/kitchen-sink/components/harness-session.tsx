@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { SquareIcon } from "lucide-react";
-import { createClient } from "@flow-state-dev/client";
+import { createClient, type HarnessLineSender } from "@flow-state-dev/client";
 import {
   FlowProvider,
   useResourceCollectionList,
@@ -67,7 +67,7 @@ import { PlanRowLine } from "@/components/plan-row";
 import { PullRequestsPanel } from "@/components/pull-requests-panel";
 import { SessionConversationLoading } from "@/components/session-conversation-loading";
 import { SessionItemsProvider } from "@/components/flow-state/session-items-context";
-import { sendLine, type LineOutcome, type LineSender } from "@/lib/harness-line";
+import { sendLine, type LineOutcome } from "@/lib/harness-line";
 import type { ModelChoices } from "@/lib/harness-models";
 import type { RepoLine } from "@/lib/harness-trust";
 import { pageGoalControl } from "@/lib/goal-control";
@@ -100,9 +100,6 @@ export interface HarnessSessionViewProps {
   /** What the session's harness loads from the repository, from the server. Unset, the header leaves the line out. */
   readonly repoLine?: RepoLine;
 }
-
-/** How the page sends one line: the framework's rule, with Kitchen Sink's goal controls on it. */
-const sendLineOnce = (prompt: string, running: boolean, sender: LineSender) => sendLine(prompt, running, sender);
 
 /** The registry's renderers, with a line's files read from this app's server, under its base path. */
 const harnessRenderers: RendererRegistry = {
@@ -173,8 +170,8 @@ function SessionBody({
   const feed = useJumpToLatest({ resetKey: sessionId });
   const { sent } = feed;
   const sendOne = useCallback(
-    (prompt: string, running: boolean, sender: LineSender) =>
-      sendLineOnce(prompt, running, {
+    (prompt: string, running: boolean, sender: HarnessLineSender) =>
+      sendLine(prompt, running, {
         ...sender,
         turn: async (text) => {
           sent();

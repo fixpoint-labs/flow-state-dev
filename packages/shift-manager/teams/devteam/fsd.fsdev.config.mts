@@ -103,7 +103,6 @@ export const lab = await openLab({
   },
   // As DevTeam's profile: GitHub routines on the operator's token, the two schedule indexes beside the store.
   githubToken: operatorGitHubToken(),
-  // The GitHub logins whose reviews on a coder's pull request reach its run.
   scheduleIndexes: { clock: join(dirname(STORE), "fsd-clock.sqlite"), poll: join(dirname(STORE), "fsd-poll.sqlite") },
 });
 

@@ -28,7 +28,7 @@ import { availableHarnessFlows, resetModeAvailabilityForTests } from "@/lib/harn
 type InstalledSdkVersion = ReturnType<NonNullable<CodexReadinessOptions["readInstalledSdkVersion"]>>;
 
 const able: CodexHostChecks = {
-  makeRoot: () => "/worktrees",
+  makeRoot: () => undefined,
   readiness: async () => ({ ready: true }),
 };
 

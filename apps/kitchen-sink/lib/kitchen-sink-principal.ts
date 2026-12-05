@@ -12,11 +12,8 @@
  * That is what makes a hire and the read that follows it land in the same
  * organization.
  *
- * Two flows keep a resolver of their own. `workforce-admin` authenticates an
- * operator by bearer token, and every token must name
- * {@link KITCHEN_SINK_ORG_ID} (`lib/workforce-admin-auth.ts`). `weekly-digest`
- * runs its scheduled path on its own test org; it neither hires nor reads the
- * roster.
+ * One flow keeps a resolver of its own. `weekly-digest` runs its scheduled
+ * path on its own test org; it neither hires nor reads the roster.
  *
  * **Both values are constants, and that is the point (BP-031).** Nothing on a
  * request — body, query, header, cookie — can name another organization or
@@ -30,7 +27,7 @@
  */
 import type { ResolvePrincipalFn } from "@flow-state-dev/core/types";
 
-/** The one organization this app runs as. The only one `WORKFORCE_ADMIN_TOKENS` may name. */
+/** The one organization this app runs as. */
 export const KITCHEN_SINK_ORG_ID = "kitchen-sink";
 
 /** The one user every caller of this app is. */
