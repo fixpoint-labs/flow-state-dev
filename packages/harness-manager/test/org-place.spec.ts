@@ -49,3 +49,39 @@ describe("one person, two organizations, one host", () => {
     expect(inB?.workspacePath).toBe(b!.cwd);
   }, 60_000);
 });
+
+// A record whose branch is not a run's name is not adopted: the run derives a
+// fresh name, and a fresh name is only safe once reserved, or it can land in
+// another run's tree. Drop the reservation for this case and no name is reserved.
+describe("a run whose record names a branch that is not a run's name", () => {
+  it("reserves the fresh name it derives instead of taking it unchecked", async () => {
+    const reserved: string[] = [];
+    const lab = claimHost({
+      mode: "fixed",
+      script: [{ commits: 1 }],
+      workspace: (host) => ({
+        ...host,
+        reserve: (answer, request) => {
+          reserved.push(request.branch);
+          return host.reserve!(answer, request);
+        },
+      }),
+    });
+    const stale = "conductor/t0/feature-board/fix-1--implement";
+
+    await lab.seed({ ledgerId: FIXED_BOARD, id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE } });
+    await lab.putRecord(TOPIC, {
+      attempt: 0,
+      taskId: TASK_ID,
+      workspacePath: join(lab.dir, "checkouts", "t0", "feature-board", "fix-1--implement"),
+      branch: stale,
+      outcome: "failed",
+    });
+    const { result } = await lab.runAttempt(FIXED_BOARD, TASK_ID);
+    expect(result.error, messageOf(result.error)).toBeUndefined();
+
+    const branch = (await lab.record(TOPIC))?.branch;
+    expect(branch).not.toBe(stale);
+    expect(reserved, "the fresh name was taken without reserving it").toContain(branch);
+  }, 60_000);
+});

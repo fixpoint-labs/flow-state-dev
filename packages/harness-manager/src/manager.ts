@@ -2728,7 +2728,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         },
         recorded?.branch,
       );
-      if (recorded?.branch == null && host.reserve !== undefined) {
+      // Reserve unless the record's branch was adopted: a recorded branch that
+      // is not a run's name derives afresh, and a fresh name must be reserved.
+      if (branchFor(location) !== recorded?.branch && host.reserve !== undefined) {
         const reserve = host.reserve;
         const holder = runIdentityKey(location);
         location = await freeRunLocation(location, (candidate) =>
