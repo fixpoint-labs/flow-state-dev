@@ -209,10 +209,6 @@ export {
   type InternalDispatcherConfig,
   type TaskDispatcherConfig
 } from "./blocks";
-// Exported for a seam that dispatches a worker WITHOUT going through the
-// sequencer kernel, so it composes a subtree's background signal by the same
-// rule the kernel uses rather than a second copy of it.
-export { composeSideChainSignal } from "./blocks/sequencer";
 export {
   defineFlow,
   resolveEntry,
