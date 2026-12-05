@@ -33,7 +33,6 @@ import { modeStatusView, preferencesView } from "./views";
 
 const chatAgentFlow = defineFlow({
   kind: "chat-agent",
-  requireUser: true,
 
   // The background-work board's task entries. The `background-work` thinking
   // style dispatches each filed row to a child session, and this is where the

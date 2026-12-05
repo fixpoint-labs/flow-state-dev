@@ -105,7 +105,7 @@ The stored part is the task list the pattern writes to its internal board.
 ## 11. Composing
 
 - F45. As a `.step()` inside a larger sequencer, `parallelTasks` takes `{ goal }` as input, so the step before it must output `{ goal: string }` (or a superset). `schemas.ts:9-11`; existing page 229-237 (note: its `.step(parallelTasks({ name: "synthesis", worker: synthesisWorker }))` as a second step feeds it `combined` output, not `{ goal }`; do not reuse that example, it would not type-check or run as written).
-- F46. A flow exposes it with `defineFlow({ kind, requireUser: true, actions: { research: { inputSchema: z.object({ goal: z.string() }), block, userMessage: (input) => input.goal } }, session: { stateSchema } })`. Existing page lines 57-75. Check this snippet against `defineFlow` before reuse; the page's example app uses `src/flows/<flow>/flow.ts`.
+- F46. A flow exposes it with `defineFlow({ kind, actions: { research: { inputSchema: z.object({ goal: z.string() }), block, userMessage: (input) => input.goal } }, session: { stateSchema } })`. Existing page lines 57-75. Check this snippet against `defineFlow` before reuse; the page's example app uses `src/flows/<flow>/flow.ts`.
 
 ## 12. Example for the page
 

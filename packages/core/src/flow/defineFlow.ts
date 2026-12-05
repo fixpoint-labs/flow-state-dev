@@ -211,6 +211,21 @@ function rejectInstanceCardinality(value: object | undefined, flowKind: string):
 }
 
 /**
+ * One spelling for the user requirement: `authentication.requireUser`. The
+ * top-level field is refused by name, on the definition and on a copy, so a
+ * flow that still sets it fails at build time instead of running on a
+ * setting nobody reads.
+ */
+function rejectTopLevelRequireUser(value: object | undefined, flowKind: string): void {
+  if (value !== undefined && Object.hasOwn(value, "requireUser")) {
+    throw new Error(
+      `Flow "${flowKind}" sets top-level "requireUser", which is not a flow option. ` +
+      `Set "authentication: { requireUser }" instead.`
+    );
+  }
+}
+
+/**
  * A copy supplies config VALUES; the shape they are parsed against belongs to
  * the definition. Refused by name rather than folded into
  * {@link rejectDefinitionOnlyOptions}: that guard's message explains why a
@@ -1277,24 +1292,24 @@ function validateRequireUserFalseConsistency(
 ): void {
   if (user?.stateSchema !== undefined) {
     throw new Error(
-      `Flow "${flowKind}" sets requireUser: false but declares user.stateSchema. ` +
-      `Drop the user-scope state or set requireUser: true.`
+      `Flow "${flowKind}" sets authentication.requireUser: false but declares user.stateSchema. ` +
+      `Drop the user-scope state or set authentication.requireUser: true.`
     );
   }
   const userClient = user?.client;
   const userHasClient = userClient !== undefined && (userClient.expose?.length ?? 0) > 0;
   if (userHasClient) {
     throw new Error(
-      `Flow "${flowKind}" sets requireUser: false but declares user.client. ` +
-      `Drop user.client or set requireUser: true.`
+      `Flow "${flowKind}" sets authentication.requireUser: false but declares user.client. ` +
+      `Drop user.client or set authentication.requireUser: true.`
     );
   }
   if (resources !== undefined) {
     for (const [accessor, entry] of Object.entries(resources)) {
       if (entry.scope === "user") {
         throw new Error(
-          `Flow "${flowKind}" sets requireUser: false but the resource "${accessor}" ` +
-          `is scope: "user". Drop the user-scope resource or set requireUser: true.`
+          `Flow "${flowKind}" sets authentication.requireUser: false but the resource "${accessor}" ` +
+          `is scope: "user". Drop the user-scope resource or set authentication.requireUser: true.`
         );
       }
     }
@@ -1405,6 +1420,8 @@ function normalizeFlowConfig(
   definition: AnyFlowDefinition,
   options: AnyFlowInstanceOptions | undefined
 ): NormalizedFlowConfig {
+  rejectTopLevelRequireUser(definition, definition.kind);
+  rejectTopLevelRequireUser(options, definition.kind);
   rejectDefinitionOnlyOptions(options, definition.kind);
   rejectInstanceCardinality(options, definition.kind);
   rejectInstanceConfigSchema(options, definition.kind);
@@ -1415,16 +1432,7 @@ function normalizeFlowConfig(
     options?.authentication
   );
 
-  // `authentication.requireUser` wins over the top-level shorthand. Top-level
-  // `requireUser` stays as the legacy entry point so existing flows keep
-  // working unchanged. Both can coexist and a passed instance override on
-  // either field is applied as expected.
-  const requireUser =
-    options?.authentication?.requireUser ??
-    definition.authentication?.requireUser ??
-    options?.requireUser ??
-    definition.requireUser ??
-    true;
+  const requireUser = authentication?.requireUser ?? true;
 
   const tools = mergeToolsConfig(definition.tools, options?.tools);
   const kind = options?.kind ?? definition.kind;

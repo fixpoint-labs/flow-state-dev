@@ -26,7 +26,6 @@ import {
 
 const richTextComponentFlow = defineFlow({
   kind: "rich-text-component",
-  requireUser: true,
   actions: {
     copyedit:    { block: copyeditGenerator    },
     improve:     { block: improveGenerator     },

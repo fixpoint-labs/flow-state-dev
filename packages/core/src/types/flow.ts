@@ -572,10 +572,10 @@ export type FlowDefinition<
    */
   configSchema?: TConfigSchema;
   /**
-   * Top-level shorthand for `authentication.requireUser`. When both are set,
-   * `authentication.requireUser` wins. Default: true.
+   * Refused: set `authentication: { requireUser }` instead. `defineFlow`
+   * throws on it.
    */
-  requireUser?: boolean;
+  requireUser?: never;
 
   /**
    * Per-flow authentication hook. The framework owns the resolution contract
@@ -739,7 +739,8 @@ export type FlowInstanceOptions<
    * field refuses.
    */
   config?: FlowConfigInput<TConfigSchema>;
-  requireUser?: boolean;
+  /** Refused: set `authentication: { requireUser }` instead. The mint throws on it. */
+  requireUser?: never;
   authentication?: AuthenticationConfig;
   /**
    * Per-instance action overrides, merged over the definition's. Each is a

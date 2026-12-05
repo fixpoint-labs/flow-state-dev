@@ -1298,7 +1298,6 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
 
   return defineFlow({
     kind: options.kind,
-    requireUser: true,
     actions: {
       turn: {
         block: turn,

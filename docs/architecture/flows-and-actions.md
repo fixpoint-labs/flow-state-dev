@@ -10,7 +10,6 @@ import { z } from "zod";
 
 const chatFlow = defineFlow({
   kind: "hello-chat",
-  requireUser: true,
   actions: {
     chat: {
       inputSchema: z.object({ message: z.string().min(1) }),
@@ -113,7 +112,6 @@ Flows configure state across four scopes. Resources live in a single flat `resou
 ```ts
 defineFlow({
   kind: "my-flow",
-  requireUser: true,
   actions: { /* ... */ },
 
   resources: { /* accessor → defineResource / defineResourceCollection */ },

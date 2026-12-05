@@ -48,7 +48,6 @@ function flowWith(place: "before" | "after", seen: boolean[]) {
   const turn = place === "before" ? base.tap(pullRequestRecorder()).step(assistant) : base.step(assistant).tap(pullRequestRecorder());
   return defineFlow({
     kind: `pr-recorder-${place}`,
-    requireUser: true,
     actions: { chat: { inputSchema: z.object({ message: z.string() }), block: turn } },
   })();
 }

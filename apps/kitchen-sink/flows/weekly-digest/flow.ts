@@ -87,7 +87,6 @@ const clearSchedules = handler({
 
 const weeklyDigestFlow = defineFlow({
   kind: "weekly-digest",
-  requireUser: true,
 
   authentication: {
     resolvePrincipal: async (ctx) => {
