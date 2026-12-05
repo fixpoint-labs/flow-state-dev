@@ -13,11 +13,7 @@ export const STORE_SUBSCRIPTION_ERROR_CODES = [
 export type StoreSubscriptionErrorCode =
   (typeof STORE_SUBSCRIPTION_ERROR_CODES)[number];
 
-/**
- * Subscription-time failures from a `RequestStore.subscribeToEvents`
- * iterator. `liveness_timeout` is internal — the iterator surfaces it as
- * a synthetic `request.interrupted` event rather than as an error.
- */
+/** Subscription-time failures from a `RequestStore.subscribeToEvents` iterator. */
 export class StoreSubscriptionError extends FlowError {
   readonly subCode: StoreSubscriptionErrorCode;
 
