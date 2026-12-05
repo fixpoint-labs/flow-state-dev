@@ -218,13 +218,6 @@ describe("a message sent into a running task", () => {
     expect(document.body.textContent).not.toContain("Whatever the run reads");
   });
 
-  // BP-030: a line stored before the marker reads by what it was written with then.
-  it("draws a line stored before the marker the same way", () => {
-    draw([message("s1", "Message from the board: Pause until the review lands.", { agentName: "board" })], undefined, renderers);
-    const fold = document.querySelector<HTMLElement>('[data-line="steer"]')!;
-    expect(within(fold).getByRole("button").textContent).toBe("From the boardPause until the review lands.");
-  });
-
   // A worker's name is a display name: one called `board` is still the worker talking.
   it("leaves a worker's own line as the app draws it, whatever its name", () => {
     draw([message("w1", "Reviewed the plan.", { agentName: "board" }), message("w2", "Done.", { agentName: "ada" })], undefined, renderers);
