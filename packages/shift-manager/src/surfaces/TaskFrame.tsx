@@ -323,7 +323,6 @@ function Composer({ gaps, worker, workerId }: { gaps: Gaps; worker: string | nul
     <TurnComposer
       testId="task-composer"
       draftKey={taskDraftKey(task.boardRef, task.taskId)}
-      legacyDraftKey={legacyTaskDraftKey(task.taskId)}
       label={`Message ${worker ?? "this worker"}`}
       placeholder={`Message ${worker ?? "this worker"}…`}
       blocked={blocked}
