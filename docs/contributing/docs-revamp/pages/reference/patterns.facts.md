@@ -241,7 +241,7 @@ Plan a task graph, run it on a board, evaluate, optionally replan, synthesize. `
 | `synthesizerVisibility` | `ItemVisibility` | `{ client: true, history: true }` | Default synthesizer | `pae:223,687` |
 | `resources` | `Record<string, any>` | none | Declared on the default executor | `pae:225,358` |
 
-Exports from `P`plan-and-execute/index.ts: `PlanSchema`, `PlanTaskSchema`, `planAndExecuteStateSchema`, `planAndExecuteInputSchema`, `iterationOutputSchema`, `evaluatorVerdictSchema`, helpers `evaluatePlanProgress`, `createTaskEvaluator`, `createLLMEvaluator`, `createCaptureAndPlan`, `createApplyReplan`, `createSynthesize`, `createBuildPlanOutput`, `normalizeOutputStatus` and types. `pae:65-95`; the root re-exports a subset (`P`index.ts:13-37). R-41 keeps the input and output shapes and links to the generated API section for the list. (`PlanTaskSchema` has a `dependencies` field the output does not carry; do not call it the output shape.)
+Exports from `P`plan-and-execute/index.ts: `planAndExecuteStateSchema`, `planAndExecuteInputSchema`, `iterationOutputSchema`, `evaluatorVerdictSchema`, helpers `evaluatePlanProgress`, `createTaskEvaluator`, `createLLMEvaluator`, `createCaptureAndPlan`, `createApplyReplan`, `createSynthesize`, `createBuildPlanOutput`, `normalizeOutputStatus` and types. `pae:65-95`; the root re-exports a subset (`P`index.ts:13-37). R-41 keeps the input and output shapes and links to the generated API section for the list.
 
 ## 6. `routedSpecialists`
 

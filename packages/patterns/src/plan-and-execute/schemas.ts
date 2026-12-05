@@ -8,41 +8,8 @@
  * and the outer sequencer only tracks the original goal, an optional
  * pattern-specific status, and the iteration counter consumed by the
  * replan loop.
- *
- * `PlanTaskSchema` and `PlanSchema` are kept as legacy exports so
- * external consumers that imported them before the migration keep
- * compiling. New code should depend on the substrate `Task` type from
- * `@flow-state-dev/orchestration` instead.
  */
 import { z } from "zod";
-
-// ---------------------------------------------------------------------------
-// Legacy plan task / plan shapes (kept for backward compat)
-// ---------------------------------------------------------------------------
-
-/** Legacy P&E task shape — preserved for output compatibility. */
-export const PlanTaskSchema = z.object({
-  id: z.string(),
-  goal: z.string(),
-  status: z.enum(["pending", "in-progress", "completed", "failed", "skipped"]),
-  dependencies: z.array(z.string()).default([]),
-  result: z.any().optional(),
-  error: z.string().optional(),
-});
-
-export type PlanTask = z.infer<typeof PlanTaskSchema>;
-
-/** Legacy plan shape — preserved for the synthesizer's input contract. */
-export const PlanSchema = z.object({
-  goal: z.string(),
-  tasks: z.array(PlanTaskSchema),
-  status: z.enum(["planning", "executing", "replanning", "completed", "failed"]),
-  currentStepIndex: z.number().default(0),
-  iteration: z.number().default(0),
-  maxIterations: z.number().default(3),
-});
-
-export type Plan = z.infer<typeof PlanSchema>;
 
 // ---------------------------------------------------------------------------
 // Sequencer state (post-migration: minimal)
