@@ -36,17 +36,13 @@ export interface ToolCacheEntry {
 
 /**
  * Store accessor surface. The substrate's `compileToolsWithExecute`
- * (in `generator.ts`) only calls `get` and `set` on the resolved store;
- * `delete` / `invalidate` / `size` are for a host that holds the store.
+ * (in `generator.ts`) calls `get` and `set` on the resolved store.
  */
 export interface ToolCacheStore {
   defaultTtl?: number;
   defaultScope?: "run" | "request" | "session";
   get(key: string): ToolCacheEntry | undefined;
   set(key: string, entry: ToolCacheEntry): void;
-  delete(key: string): void;
-  invalidate(keyOrPrefix: string): number;
-  size(): number;
 }
 
 // ---------------------------------------------------------------------------
@@ -117,44 +113,17 @@ function createLruStore(opts: {
       attachHead(entry);
       evictIfNeeded();
     },
-    delete(key) {
-      const e = map.get(key);
-      if (e === undefined) return;
-      detach(e);
-      map.delete(key);
-    },
-    invalidate(keyOrPrefix) {
-      let count = 0;
-      for (const k of Array.from(map.keys())) {
-        if (k === keyOrPrefix || k.startsWith(keyOrPrefix)) {
-          const e = map.get(k);
-          if (e !== undefined) {
-            detach(e);
-            map.delete(k);
-            count++;
-          }
-        }
-      }
-      return count;
-    },
-    size() {
-      return map.size;
-    },
   };
 }
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_MAX_ENTRIES = 5000;
 
-/** Create a fresh in-memory LRU store. */
-export function createInMemoryToolCacheStore(opts: {
-  defaultTtl?: number;
-  maxEntries?: number;
-  defaultScope?: "run" | "request" | "session";
-} = {}): ToolCacheStore {
+/** Create a fresh in-memory LRU store: 5-minute TTL, 5000 entries, `run` scope. */
+export function createInMemoryToolCacheStore(): ToolCacheStore {
   return createLruStore({
-    defaultTtl: opts.defaultTtl ?? DEFAULT_TTL_MS,
-    maxEntries: opts.maxEntries ?? DEFAULT_MAX_ENTRIES,
-    defaultScope: opts.defaultScope ?? "run",
+    defaultTtl: DEFAULT_TTL_MS,
+    maxEntries: DEFAULT_MAX_ENTRIES,
+    defaultScope: "run",
   });
 }
