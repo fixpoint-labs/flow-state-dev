@@ -1122,11 +1122,10 @@ export function createInboundTransportHost(
             .catch(releaseHeldAdmission);
 
           // This branch defers a start, so it needs the same acceptance signal the
-          // external branch has (FIX-999). `accepted` was previously left
-          // `undefined` here, so a caller that awaits "where one exists" awaited
-          // nothing on the one in-process path that can defer — reporting Started
-          // before the record was discoverable, and before a failed materialization
-          // was known. Awaiting an absent promise is not a weaker guarantee, it is
+          // external branch has (FIX-999). Left `undefined` here, a caller that
+          // awaits "where one exists" would await nothing on the one in-process
+          // path that can defer — reporting Started before the record is
+          // discoverable, and before a failed materialization is known. Awaiting an absent promise is not a weaker guarantee, it is
           // no guarantee.
           accepted = materialized.then(() => undefined);
 
@@ -1590,12 +1589,11 @@ export function createInboundTransportHost(
     if (flow === undefined) {
       throw new UnknownFlowError(envelope.flowKind);
     }
-    // Organization identity is no longer a per-flow opt-in to check here
+    // Organization identity is not a per-flow opt-in to check here
     // (FIX-1442). Every envelope reaching dispatch carries one: `resolve`
     // validated it for inbound callers, and a trusted direct submitter is
     // validated at its own seam. What remains is the envelope's own
-    // completeness, checked for the same reason it always was — before
-    // anything is written.
+    // completeness, checked before anything is written.
     const orgId = envelope.orgId ?? envelope.principal.orgId;
     if (!isValidOrgId(orgId)) {
       throw new OrgRequiredError(envelope.flowKind, "dispatch");

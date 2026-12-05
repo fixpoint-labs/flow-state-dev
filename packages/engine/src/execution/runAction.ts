@@ -3131,11 +3131,9 @@ async function runActionAttempt<
         );
 
     // Everything from here to the heartbeat clear runs with the heartbeat
-    // still live. The `finally` is what makes that safe: before this change
-    // the timer was cleared on the first line of the catch, so a throwing
-    // emit or TTS cancel could not leak it. Now that it has to outlive the
-    // drain, an unguarded throw in this section would leave a timer polling
-    // the request store for the life of the process.
+    // still live. The `finally` is what makes that safe: the timer has to
+    // outlive the drain, so an unguarded throw in this section would leave a
+    // timer polling the request store for the life of the process.
     try {
       // --- Client-visible outcome item, before the drain ---
       // The item, not the status event: the status event ends the stream for

@@ -282,7 +282,7 @@ async function runCommutative<TState extends object>(
     // adapter that advertises no verb falls through to that function's
     // full-record `set` at the raw numeric version, so this branch is reached
     // by an ordinary lost version race against a LIVE record just as readily
-    // as by the missing record it used to name. Measured: a store with no
+    // as by a missing record. Measured: a store with no
     // delta verbs holding version 7 against a container at version 0 refused
     // three `deleteStateRecord` calls in a row, every `set` sent
     // `expectedVersion: 0`, and the record was there the whole time.
