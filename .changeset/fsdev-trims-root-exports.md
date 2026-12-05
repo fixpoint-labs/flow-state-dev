@@ -1,0 +1,5 @@
+---
+"@flow-state-dev/fsdev": minor
+---
+
+Root exports nothing imports are removed from `@flow-state-dev/fsdev` (FIX-3099): `program`, `resolveBlock`, `isBlockDefinition`, `resolveFlow`, `discoverFlows`, `getSearchedDirs`, `isFlowInstance`, `declaredDevtoolConfig`, `parseInputArg`, `formatOutput`, the `register*Command` functions, `executeGenCommand`, `executeServeCommand`, `executeChatCommand`, `executeWorktreesCommand`, `resolveGenerator`, `GENERATOR_SUBPATH`, `DEVTOOL_URL_META`, and the types `DiscoverFlowsOptions`, `FlowImportFailure`, `BlockExecResult`, `GenCommandOptions`, `GenResult`, `FlowRunResult`, `FlowEvent`, `ChatCommandOptions`, `ParsedInput`, `FlowActionTarget`, `ChatRenderer` and `WorktreesCommandOptions`. Run the `fsdev` command for what they did. The root keeps `loadFsdevConfig`, `locateConfig`, `executeDevCommand`, the `EXIT_*` codes, the generator contract types `FsdevGenerator` and `GeneratedModule` (a package exports its generator on `./fsdev-gen`), and the next-steps block (`CANONICAL_NEXT_STEPS`, `renderNextSteps`, `assertCanonicalNextSteps`).
