@@ -1067,8 +1067,27 @@ describe("applyScopeStateDefaults", () => {
   it("still fills the static defaults of a field that declares no factory and no lazy", () => {
     const schema = z.object({ prefs: z.object({ theme: z.string().default("plain"), size: z.number() }) });
     expect(applyScopeStateDefaults(schema, { prefs: { size: 2 } })).toEqual({ prefs: { size: 2, theme: "plain" } });
-    // A stored value that fails, with no default to fall back to, is dropped.
-    expect(applyScopeStateDefaults(schema, { prefs: { size: "bad" } })).toEqual({});
+    // A stored child that fails, with no default to fall back to, is dropped; its object stays and fills.
+    expect(applyScopeStateDefaults(schema, { prefs: { size: "bad" } })).toEqual({ prefs: { theme: "plain" } });
+  });
+
+  it("abandons only the failing child of a declared object, keeping its valid siblings and another flow's keys", () => {
+    const schema = z.object({
+      prefs: z.object({ theme: z.string().default("plain"), size: z.number(), inner: z.object({ n: z.number() }) })
+    });
+    // Another flow's compatible schema extends `prefs` with `legacyKey`; a write after this read must not lose it.
+    expect(
+      applyScopeStateDefaults(schema, {
+        prefs: { theme: "dark", size: "bad", inner: { n: "bad", keep: 1 }, legacyKey: "x" }
+      })
+    ).toEqual({ prefs: { theme: "dark", inner: { keep: 1 }, legacyKey: "x" } });
+  });
+
+  it("abandons a refined or strict object whole: its rule is about the object, not one child", () => {
+    const refined = z.object({ p: z.object({ a: z.number(), b: z.number() }).refine((v) => v.a < v.b) });
+    expect(applyScopeStateDefaults(refined, { p: { a: "bad", b: 1, other: true } })).toEqual({});
+    const strict = z.object({ p: z.object({ a: z.number() }).strict().default({ a: 0 }) });
+    expect(applyScopeStateDefaults(strict, { p: { a: 1, extra: true } })).toEqual({ p: { a: 0 } });
   });
 
   it("treats a refinement that throws on stored junk as not fitting", () => {

@@ -27,7 +27,9 @@
  *
  * A top-level field whose present value fails its schema is abandoned: it
  * reads as if the record never held it, so it takes the field's static
- * default, or no value when it has none. A record older than the schema is
+ * default, or no value when it has none. Inside a declared object only the
+ * failing children are abandoned, so their siblings and another flow's keys
+ * stay; a refined object, and any other value, goes whole. A record older than the schema is
  * not migrated or tolerated, and the next full-record write drops what it
  * held. Only the field goes, never the whole record: an absent required field
  * is already a state a run reads (a session created half-filled on purpose),
@@ -82,7 +84,7 @@ export function applyScopeStateDefaults(
   const stored: JsonObject = isJsonObject(state) ? state : {};
   if (schema === undefined) return stored;
 
-  const shape = rootShapeOf(schema);
+  const shape = shapeUnder(schema, WRAPPERS);
   if (shape === undefined) {
     return checkWithoutFactories(schema, stored) === "fits" ? (fillDefaults(schema, stored) as JsonObject) : stored;
   }
@@ -94,11 +96,10 @@ export function applyScopeStateDefaults(
     if (check === "unchecked") continue;
     if (check === "fails") {
       if (current === undefined) continue;
-      // Abandoned: read as if never stored.
-      const fallback = fillDefaults(field, undefined);
+      const kept = fillDefaults(field, abandonFailing(field, current));
       out ??= { ...stored };
-      if (fallback === undefined) delete out[key];
-      else out[key] = fallback as JsonObject[string];
+      if (kept === undefined) delete out[key];
+      else out[key] = kept as JsonObject[string];
       continue;
     }
     const filled = fillDefaults(field, current);
@@ -127,16 +128,43 @@ function checkWithoutFactories(schema: ZodTypeAny, value: unknown): "fits" | "fa
   }
 }
 
+/**
+ * `value`, which fails `schema`, with what fails abandoned: read as if never
+ * stored. Inside a declared object (not a refined one) only the failing
+ * children go, each to its own static default or to no value, and its valid
+ * siblings and undeclared keys stay, as at the top level. A child left
+ * missing is not checked again. Any other failing value goes whole:
+ * `undefined`, for the caller to fill.
+ */
+function abandonFailing(schema: ZodTypeAny, value: unknown): unknown {
+  const shape = shapeUnder(schema, PLAIN_WRAPPERS);
+  if (shape === undefined || !isJsonObject(value)) return undefined;
+  let out: JsonObject | undefined;
+  for (const [key, child] of Object.entries(shape)) {
+    const current = value[key];
+    if (current === undefined || checkWithoutFactories(child, current) !== "fails") continue;
+    const kept = fillDefaults(child, abandonFailing(child, current));
+    out ??= { ...value };
+    if (kept === undefined) delete out[key];
+    else out[key] = kept as JsonObject[string];
+  }
+  // No child failed, so the object itself does (an unknown key in a strict one).
+  return out;
+}
+
 /** Wrappers the fill reads through to their inner schema (a transform's: its input). */
 const WRAPPERS = new Set(["ZodOptional", "ZodNullable", "ZodReadonly", "ZodDefault", "ZodEffects"]);
 
-/** The shape of the `z.object` under the root schema's wrappers, or `undefined` when there is none. */
-function rootShapeOf(schema: ZodTypeAny): Record<string, ZodTypeAny> | undefined {
+/** The wrappers that never fail a value their inner schema accepts: no refinement or transform. */
+const PLAIN_WRAPPERS = new Set(["ZodOptional", "ZodNullable", "ZodReadonly", "ZodDefault"]);
+
+/** The shape of the `z.object` under `schema`'s `wrappers`, or `undefined` when there is none. */
+function shapeUnder(schema: ZodTypeAny, wrappers: ReadonlySet<string>): Record<string, ZodTypeAny> | undefined {
   const seen = new Set<ZodTypeAny>();
   for (let s: ZodTypeAny | undefined = schema; s !== undefined && !seen.has(s); s = getZodInnerType(s)) {
     seen.add(s);
     if (isZodObject(s)) return getZodObjectShape(s);
-    if (!WRAPPERS.has(getZodTypeName(s) ?? "")) return undefined;
+    if (!wrappers.has(getZodTypeName(s) ?? "")) return undefined;
   }
   return undefined;
 }
