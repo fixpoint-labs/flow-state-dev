@@ -17,7 +17,7 @@
  * language models only, so when the evaluator fails on a model string the
  * check asks the same question once more as a language model. When that fails
  * too, or the model is no string, the check's answer is its failure, as a
- * value ({@link failedFitSchema}), never a throw: each caller decides what a
+ * value ({@link failedCallSchema}), never a throw: each caller decides what a
  * failed call means. A cancelled request is not a failed call, so its error
  * goes on up.
  */
@@ -25,9 +25,6 @@ import { choice, evaluator, generator, sequencer } from "@flow-state-dev/core";
 import type { BlockDefinition, ChoiceAnswer, EvaluationInput, EvaluationModel } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { callFailed, failedCallSchema } from "./model-call-failed";
-
-/** What a failed fit call leaves: the reason, as a value. */
-export const failedFitSchema = failedCallSchema;
 
 /**
  * What an answered call leaves, as far as a caller reads it: the `worker`
@@ -53,7 +50,7 @@ export type FitOutcome = { failed: string } | { choice: unknown; confidence?: nu
  * reads it; a confidence is never made up.
  */
 export function fitOutcome(answer: unknown): FitOutcome {
-  const failed = failedFitSchema.safeParse(answer);
+  const failed = failedCallSchema.safeParse(answer);
   if (failed.success) return failed.data;
   const answered = answeredFitSchema.safeParse(answer);
   if (!answered.success) return { choice: undefined };
@@ -62,7 +59,7 @@ export function fitOutcome(answer: unknown): FitOutcome {
 }
 
 /** Whether the check's answer is its failure. */
-const isFailedFit = (answer: unknown) => failedFitSchema.safeParse(answer).success;
+const isFailedFit = (answer: unknown) => failedCallSchema.safeParse(answer).success;
 
 /** What one fit check is built from. */
 export interface FitCheckOptions<TInput> {
@@ -83,12 +80,12 @@ export interface FitCheckOptions<TInput> {
   /** The work, as the language-model ask reads it. */
   work: (input: TInput) => string;
   /** Run with the evaluator's failure before the check asks again as a language model. */
-  onEvaluationFailed?: BlockDefinition<typeof failedFitSchema, z.ZodTypeAny>;
+  onEvaluationFailed?: BlockDefinition<typeof failedCallSchema, z.ZodTypeAny>;
 }
 
 /**
  * Build one fit check. Its answer is the evaluator's (`{ answers: { worker } }`)
- * or a failure ({@link failedFitSchema}); read it with {@link fitOutcome}.
+ * or a failure ({@link failedCallSchema}); read it with {@link fitOutcome}.
  */
 export function defineFitCheck<TInput>(options: FitCheckOptions<TInput>) {
   const { name, model, inputSchema, question, candidates } = options;

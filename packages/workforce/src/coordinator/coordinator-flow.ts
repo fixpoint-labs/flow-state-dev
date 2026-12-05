@@ -93,7 +93,8 @@ import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
 import { requestHostOf, dispatchThroughSeam, logicalBlockIdOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition, EvaluationModel, LLMMessage } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { defineFitCheck, failedFitSchema } from "../fit-check";
+import { defineFitCheck } from "../fit-check";
+import { failedCallSchema } from "../model-call-failed";
 import {
   needsBestFitCall,
   placeBestFit,
@@ -1039,7 +1040,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   /** Keep the evaluator's error on the post before asking again, so the record says the call failed. */
   const noteEvaluationFailed = handler({
     name: "coordinator-route-note-failed",
-    inputSchema: failedFitSchema,
+    inputSchema: failedCallSchema,
     outputSchema: z.object({}),
     requestStateSchema,
     execute: async (evaluated, ctx) => {
