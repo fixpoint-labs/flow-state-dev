@@ -52,7 +52,7 @@ export const landingMarkup = String.raw`<div class="fs-root" style="font-family:
 <div class="fs-hero-install" style="display: flex; flex-direction: column; gap: 8px; padding-top: 4px;">
 <span style="font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: #8d8777;">Or add it to an app you have</span>
 <div style="display: inline-flex; align-self: flex-start; max-width: 100%; overflow-x: auto; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 12px 18px; background: #1c1b15; border: 1px solid rgba(236,231,218,.3); font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 13px; font-weight: 500; color: #ece7da;">
-<span aria-hidden="true" style="color: #8d8777;">$</span><code style="font-family: inherit; white-space: nowrap;">pnpm add @flow-state-dev/core @flow-state-dev/engine zod</code>
+<span aria-hidden="true" style="color: #8d8777;">$</span><code style="font-family: inherit; white-space: nowrap;">pnpm add @flow-state-dev/core @flow-state-dev/engine zod@3</code>
 </div>
 </div>
 </div>
