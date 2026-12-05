@@ -46,6 +46,8 @@ import { RESPOND_ACTION } from "../worker-door";
 import { TURN_ACTIONS } from "./turn-actions";
 import { watchView } from "@flow-state-dev/client/internal";
 import { rosterView } from "./roster-view-ref";
+import type { rosterEntrySchema } from "./roster-view";
+import type { z } from "zod";
 import { workerInstructionsView } from "./worker-instructions-view-ref";
 import type { WorkerInstructions } from "./worker-instructions";
 import { STANDING_RULES_ACTION } from "../standing-rules/keys";
@@ -61,37 +63,7 @@ import type { SetWorkProjectOutput } from "../projects/work-project";
 export type WorkforceClientSource = Pick<Client, "userId" | "flow" | "sessions" | "resource" | "view" | "subscribe">;
 
 /** One worker on a user's roster. */
-export type RosterEntry = {
-  /** The worker's id: what `ensureWorkerSession({ worker })` takes. */
-  id: string;
-  /** The flow it runs on, and the flow its sessions are created on. */
-  flow: string;
-  /** Whether it is a standard worker (from the installation's files) rather than the user's own. */
-  standard: boolean;
-  /** What it is for, or `null`. */
-  description: string | null;
-  /**
-   * Its display name, or `null` when it has none (a view shows its id): the
-   * user's own row's `name`, else a standard worker's file's `name:`. Display
-   * only; the id stays its address.
-   */
-  name: string | null;
-  /** Its team's display name, or `null` when the team has none or the worker has no team. */
-  teamName: string | null;
-  /** For one of the user's own workers forked from a standard one: that worker's id. `null` otherwise. */
-  forkedFrom: string | null;
-  /**
-   * A standard worker the user has edited: the row read is their own copy of
-   * it, under its id, until {@link WorkforceClient.reset}. `false` otherwise.
-   */
-  edited: boolean;
-  /**
-   * The settings its flow shows (`showSettings` where the app registers the
-   * flow), with the worker's values: a coding worker's `harness`, say. Only
-   * the keys the worker sets; `{}` when its flow shows none.
-   */
-  settings: Readonly<Record<string, unknown>>;
-};
+export type RosterEntry = z.infer<typeof rosterEntrySchema>;
 
 /**
  * A new worker of the user's own, as {@link WorkforceClient.hire} takes it:
