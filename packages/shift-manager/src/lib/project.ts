@@ -4,6 +4,7 @@
  * snapshot's reader and the directory's reads both parse with it without
  * reaching the page's connection through `projects.ts`.
  */
+import { projectResourceStateSchema } from "@flow-state-dev/workforce/browser";
 
 /** Where a project lives: the organization's, or the user's own. */
 export type ProjectVisibility = "shared" | "private";
@@ -29,38 +30,15 @@ export type Project = {
   repository: string | null;
 };
 
-function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
-}
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-}
-
-// BP-030.
 /**
- * A project entry, as the projects collection's browser read publishes it. One
- * missing its id, title or owner is not a project anyone can address or own,
- * and is left out; every other field reads as empty when absent, so an entry an
- * earlier version wrote still reads.
+ * A project entry, as the projects collection's browser read publishes it,
+ * parsed by Workforce's own schema. One that doesn't parse (missing its id,
+ * title or owner, say) is not a project anyone can address or own, and is left out.
  */
 export function toProject(value: unknown, visibility: ProjectVisibility = "shared"): Project | undefined {
-  const id = text(field(value, "id"));
-  const title = text(field(value, "title"));
-  const ownerUserId = text(field(value, "ownerUserId"));
-  if (id === null || title === null || ownerUserId === null) return undefined;
-  return {
-    id,
-    visibility,
-    title,
-    // An empty brief is still the brief the row was given; only a missing or non-string one is none.
-    brief: typeof field(value, "brief") === "string" ? (field(value, "brief") as string) : null,
-    status: text(field(value, "status")) ?? "active",
-    ownerUserId,
-    members: strings(field(value, "members")),
-    repository: text(field(value, "repository")),
-  };
+  const parsed = projectResourceStateSchema.safeParse(value);
+  if (!parsed.success) return undefined;
+  const { id, title, brief, status, ownerUserId, members, repository } = parsed.data;
+  return { id, visibility, title, brief, status, ownerUserId, members, repository };
 }
 

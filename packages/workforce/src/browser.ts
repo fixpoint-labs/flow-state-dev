@@ -118,8 +118,8 @@ export type { ProjectSetup, ProjectSetupView } from "./projects/project-coordina
 export { CONNECTOR_KEYS_PATH, PROJECTS_FLOW, PROJECTS_PATTERN } from "./projects/project-keys";
 export type { ConnectorKeyStatus } from "./projects/mcp-credentials";
 // FIX-2775: the collections an app reads whole, typed by their client data.
-export { privateProjectsResource, projectsResource } from "./projects/collections";
-export { workerInventoryResource } from "./inventory/collections";
+export { privateProjectsResource, projectResourceStateSchema, projectsResource } from "./projects/collections";
+export { workerInventoryResource, workerInventoryResourceStateSchema } from "./inventory/collections";
 export { workerMessagesResource } from "./messages/message-log";
 export {
   listedRoutineSchema,
