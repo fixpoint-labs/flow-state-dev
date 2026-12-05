@@ -51,7 +51,7 @@ import {
   type ScreenRead,
   type WorkstreamEntry,
 } from "../lib/projects";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "../lib/failure";
 import type { RosterRead } from "../lib/roster";
 import { workerOf, type Worker } from "../lib/workers";
 import { navigate, PROJECT_TABS, type ProjectTab, type Route } from "../lib/routes";

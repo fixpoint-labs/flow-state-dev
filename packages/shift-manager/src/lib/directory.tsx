@@ -11,8 +11,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useDirectoryReads, type CollectionRead, type Sessions } from "./directory-reads";
-import type { ViewReadFailure } from "@flow-state-dev/react/internal";
-import type { Section } from "./failure";
+import type { Section, ViewReadFailure } from "./failure";
 import type { Project } from "./project";
 import type { RosterRead } from "./roster";
 import { joinWorkers, type Worker } from "./workers";

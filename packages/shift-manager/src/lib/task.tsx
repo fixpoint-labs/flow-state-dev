@@ -37,7 +37,7 @@ import { useConversationTasks, type ConversationTask } from "./conversation-task
 import { useLab } from "./lab-data";
 import { useSessions } from "./directory";
 import { useBoardActions } from "./inbox";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 import { resolveRunFlow } from "./task-items";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";

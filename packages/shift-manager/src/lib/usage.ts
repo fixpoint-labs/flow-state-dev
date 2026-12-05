@@ -20,7 +20,7 @@ import { harnessUsageViewRef, recheckHarnessUsage } from "@flow-state-dev/harnes
 import { workerUsageView } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "./failure";
 
 /** The harness usage view, read with no session. */
 const HARNESS_USAGE = harnessUsageViewRef();

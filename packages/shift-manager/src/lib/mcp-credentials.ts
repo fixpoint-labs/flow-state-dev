@@ -10,7 +10,7 @@ import { withBearerToken } from "@flow-state-dev/devtool/react";
 import { useCallback, useEffect, useState } from "react";
 import { CONNECTOR_KEYS_PATH, type ConnectorKeyStatus } from "@flow-state-dev/workforce/browser";
 import type { Connection } from "./connection";
-import type { ViewReadFailure } from "@flow-state-dev/react/internal";
+import type { ViewReadFailure } from "./failure";
 import { useLab } from "./lab-data";
 import { errorText } from "@flow-state-dev/core/helpers";
 
