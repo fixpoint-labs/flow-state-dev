@@ -134,15 +134,17 @@ function checkWithoutFactories(schema: ZodTypeAny, value: unknown): "fits" | "fa
  * children go, each to its own static default or to no value, and its valid
  * siblings and undeclared keys stay, as at the top level. A child left
  * missing is not checked again. Inside a declared array only the failing
- * elements go, whole, so a stored list is never read as unset. Any other
+ * elements go, whole, so a stored list is never read as unset, unless what
+ * survives breaks the array's own rules, when the array goes whole. Any other
  * failing value goes whole: `undefined`, for the caller to fill.
  */
 function abandonFailing(schema: ZodTypeAny, value: unknown): unknown {
   const element = elementUnder(schema);
   if (element !== undefined && Array.isArray(value)) {
     const kept = value.filter((item) => checkWithoutFactories(element, item) !== "fails");
-    // No element failed, so the array itself does (a length rule): it goes whole.
-    return kept.length < value.length ? kept : undefined;
+    // No element failed, or what survives breaks the array's own rules (a length
+    // rule): it goes whole.
+    return kept.length < value.length && checkWithoutFactories(schema, kept) !== "fails" ? kept : undefined;
   }
   const shape = shapeUnder(schema, PLAIN_WRAPPERS);
   if (shape === undefined || !isJsonObject(value)) return undefined;

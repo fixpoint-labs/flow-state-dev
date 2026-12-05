@@ -1096,6 +1096,12 @@ describe("applyScopeStateDefaults", () => {
     });
   });
 
+  it("abandons an array whole when what survives breaks its own rules, so it reads its default", () => {
+    const roster = [{ worker: "eng.lead" }];
+    const schema = z.object({ delegates: z.array(z.object({ worker: z.string().min(1) })).min(1).default(roster) });
+    expect(applyScopeStateDefaults(schema, { delegates: [{ worker: "" }] })).toEqual({ delegates: roster });
+  });
+
   it("abandons a refined or strict object whole: its rule is about the object, not one child", () => {
     const refined = z.object({ p: z.object({ a: z.number(), b: z.number() }).refine((v) => v.a < v.b) });
     expect(applyScopeStateDefaults(refined, { p: { a: "bad", b: 1, other: true } })).toEqual({});
