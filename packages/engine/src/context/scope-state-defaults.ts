@@ -133,10 +133,17 @@ function checkWithoutFactories(schema: ZodTypeAny, value: unknown): "fits" | "fa
  * stored. Inside a declared object (not a refined one) only the failing
  * children go, each to its own static default or to no value, and its valid
  * siblings and undeclared keys stay, as at the top level. A child left
- * missing is not checked again. Any other failing value goes whole:
- * `undefined`, for the caller to fill.
+ * missing is not checked again. Inside a declared array only the failing
+ * elements go, whole, so a stored list is never read as unset. Any other
+ * failing value goes whole: `undefined`, for the caller to fill.
  */
 function abandonFailing(schema: ZodTypeAny, value: unknown): unknown {
+  const element = elementUnder(schema);
+  if (element !== undefined && Array.isArray(value)) {
+    const kept = value.filter((item) => checkWithoutFactories(element, item) !== "fails");
+    // No element failed, so the array itself does (a length rule): it goes whole.
+    return kept.length < value.length ? kept : undefined;
+  }
   const shape = shapeUnder(schema, PLAIN_WRAPPERS);
   if (shape === undefined || !isJsonObject(value)) return undefined;
   let out: JsonObject | undefined;
@@ -165,6 +172,18 @@ function shapeUnder(schema: ZodTypeAny, wrappers: ReadonlySet<string>): Record<s
     seen.add(s);
     if (isZodObject(s)) return getZodObjectShape(s);
     if (!wrappers.has(getZodTypeName(s) ?? "")) return undefined;
+  }
+  return undefined;
+}
+
+/** The element schema of the `z.array` under `schema`'s plain wrappers, or `undefined` when there is none. */
+function elementUnder(schema: ZodTypeAny): ZodTypeAny | undefined {
+  const seen = new Set<ZodTypeAny>();
+  for (let s: ZodTypeAny | undefined = schema; s !== undefined && !seen.has(s); s = getZodInnerType(s)) {
+    seen.add(s);
+    const name = getZodTypeName(s) ?? "";
+    if (name === "ZodArray") return defChild(s, "type");
+    if (!PLAIN_WRAPPERS.has(name)) return undefined;
   }
   return undefined;
 }
