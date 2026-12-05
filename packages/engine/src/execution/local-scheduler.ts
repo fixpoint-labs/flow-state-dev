@@ -81,7 +81,7 @@ export function createLocalScheduler(options: CreateLocalSchedulerOptions): Loca
           leases.acquire(SCHEDULE_TICK_LEASE_KEY, { holder, durationMs: leaseMs }),
           new Promise<null>((resolve) => {
             timer = setTimeout(() => resolve(null), intervalMs / 2);
-            (timer as { unref?: () => void }).unref?.();
+            timer.unref?.();
           })
         ]);
       } catch (err) {
@@ -145,7 +145,7 @@ export function createLocalScheduler(options: CreateLocalSchedulerOptions): Loca
 
   const every = (ms: number, fn: () => unknown): void => {
     const timer = setInterval(() => void fn(), ms);
-    (timer as { unref?: () => void }).unref?.();
+    timer.unref?.();
     timers.push(timer);
   };
 
@@ -165,7 +165,7 @@ export function createLocalScheduler(options: CreateLocalSchedulerOptions): Loca
       let timer: ReturnType<typeof setTimeout> | undefined;
       const grace = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, STOP_GRACE_MS);
-        (timer as { unref?: () => void }).unref?.();
+        timer.unref?.();
       });
       await Promise.race([Promise.all([running?.done, renewing]), grace]);
       clearTimeout(timer);
@@ -180,7 +180,7 @@ export function createLocalScheduler(options: CreateLocalSchedulerOptions): Loca
         });
         const releaseGrace = new Promise<void>((resolve) => {
           timer = setTimeout(resolve, STOP_GRACE_MS);
-          (timer as { unref?: () => void }).unref?.();
+          timer.unref?.();
         });
         await Promise.race([released, releaseGrace]);
         clearTimeout(timer);

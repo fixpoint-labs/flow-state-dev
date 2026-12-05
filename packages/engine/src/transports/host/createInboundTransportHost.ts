@@ -1159,9 +1159,7 @@ export function createInboundTransportHost(
                 queuedHeartbeat = setInterval(() => {
                   stores.activeRequests.heartbeat(requestId).catch(() => {});
                 }, queuedHeartbeatMs);
-                if (typeof (queuedHeartbeat as { unref?: () => void }).unref === "function") {
-                  (queuedHeartbeat as unknown as { unref: () => void }).unref();
-                }
+                queuedHeartbeat.unref?.();
               }
               // Whether the run reached its turn. A wait that fails first — the
               // budget spent, or a shared backend unreachable mid-wait — never
@@ -1515,7 +1513,7 @@ export function createInboundTransportHost(
       heartbeat = setInterval(() => {
         stores.activeRequests.heartbeat(record.id).catch(() => {});
       }, heartbeatMs);
-      (heartbeat as { unref?: () => void }).unref?.();
+      heartbeat.unref?.();
     }
     try {
       const admission = await arbiter.admit(decision, record.id);
