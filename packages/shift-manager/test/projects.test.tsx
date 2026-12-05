@@ -244,12 +244,12 @@ describe("a project's tabs (BR-25 to BR-29)", () => {
 });
 
 describe("a project, as PROJECTS reads it (V4)", () => {
-  it("a row's brief: an empty one stays an empty string; absent or not a string is no brief", () => {
+  it("a row's brief: an empty one stays an empty string; absent is no brief; a row Workforce's schema refuses is no project", () => {
     const row = { id: "p", title: "P", ownerUserId: ASK_LAB_USER_ID };
     expect(toProject({ ...row, brief: "" })?.brief).toBe("");
     expect(toProject({ ...row, brief: "Ship it." })?.brief).toBe("Ship it.");
     expect(toProject(row)?.brief).toBeNull();
-    expect(toProject({ ...row, brief: 7 })?.brief).toBeNull();
+    expect(toProject({ ...row, brief: 7 })).toBeUndefined();
   });
 
   it("a row's repository: a remote reads as written; a row from before the field, or null, is none", () => {
