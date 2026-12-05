@@ -112,7 +112,7 @@ export {
   type WorkerLookupOptions
 } from "./worker-lookup";
 export { mergeWorkerFlows } from "./merge-worker-flows";
-export { doorTask, type WorkerDoor } from "./worker-door";
+export { doorTask } from "./worker-door";
 export type { SessionField, SessionFields, SessionFieldWritten } from "./workers/session-fields";
 export { resourcesFromDocs } from "./resources-from-docs";
 export { sourceReadCapability, type SourceReadCapabilityOptions } from "./source-read";

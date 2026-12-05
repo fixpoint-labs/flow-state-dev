@@ -25,8 +25,6 @@ import {
   recentTurnsConfig,
 } from "./skill-evaluator-turns";
 
-export type { RecentMessage } from "./skill-evaluator-turns";
-
 /**
  * What the activator hands its evaluator: the user's message and the skills
  * this binding may activate (allowed, model-invocable, capped).
