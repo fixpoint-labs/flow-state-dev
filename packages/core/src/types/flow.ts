@@ -1,9 +1,6 @@
 import type { ZodTypeAny } from "zod";
 import type { AuthenticationConfig } from "./auth";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, RetryPolicy } from "./block";
-import type { ResourceRef } from "./resource";
-import type { ResourceCollectionRef } from "./resource-collection";
-import type { ProjectedResourceCollectionRef } from "./projected-resource-collection";
 import type { SchedulesConfig } from "./schedules";
 import type { ConcurrencyConfig } from "./concurrency";
 import type { WebhookConfig } from "./webhooks";
@@ -17,12 +14,6 @@ import type { SessionCreateCheck } from "./session-create";
 import type { ResourceVisibilityRule } from "./resource-visibility";
 import type { ViewDefinition } from "./view";
 import type { FileContent } from "../items/content";
-
-/** Union of handle types that can appear in a resource registry. */
-export type AnyResourceHandle =
-  | ResourceRef<any>
-  | ResourceCollectionRef<any>
-  | ProjectedResourceCollectionRef<any>;
 
 /**
  * Scope-level client config. Declares what state crosses the
