@@ -23,7 +23,7 @@ export interface ToolCacheEntry {
   storedAt: number;
   /** Resolved TTL applied to this entry, in ms. `undefined` falls back to the store's default. */
   ttl?: number;
-  /** Name of the tool that produced the entry — used for invalidate-by-prefix. */
+  /** Name of the tool that produced the entry. */
   toolName: string;
   /**
    * Attribution back to the task whose original call populated this

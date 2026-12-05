@@ -220,7 +220,7 @@ function rejectTopLevelRequireUser(value: object | undefined, flowKind: string):
   if (value !== undefined && Object.hasOwn(value, "requireUser")) {
     throw new Error(
       `Flow "${flowKind}" sets top-level "requireUser", which is not a flow option. ` +
-      `Set "authentication: { requireUser }" instead.`
+      `Set "authentication: { requireUser }" instead, or leave it out: a flow requires a user by default.`
     );
   }
 }
