@@ -12,16 +12,16 @@ import type { SessionSummary } from "@flow-state-dev/client";
 import { useResource, useSessionList } from "@flow-state-dev/react";
 import { privateProjectsResource, projectsResource, workerInventoryResource } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
-import type { Failure } from "./failure";
+import type { ViewReadFailure } from "@flow-state-dev/react/internal";
 import { toProject, type Project } from "./project";
 import { useRoster, type RosterRead } from "./roster";
 import { toWorker, type Worker } from "./workers";
 
 /** One whole-collection read: its entries' parsed values once read (`undefined` before), why the last read failed, and a read on demand. */
-export type CollectionRead<T> = { values: T[] | undefined; failure: Failure | undefined; refresh: () => void };
+export type CollectionRead<T> = { values: T[] | undefined; failure: ViewReadFailure | undefined; refresh: () => void };
 
 /** The user's listed sessions: `undefined` until a list lands, why the last list failed, and a list on demand. */
-export type Sessions = { list: readonly SessionSummary[] | undefined; failure: Failure | undefined; refresh: () => void };
+export type Sessions = { list: readonly SessionSummary[] | undefined; failure: ViewReadFailure | undefined; refresh: () => void };
 
 /** What the directory reads. */
 export type DirectoryReads = {
@@ -36,7 +36,7 @@ export type DirectoryReads = {
 };
 
 /** A failure, held by what it says: a hook words a failure afresh each render. */
-function useSameFailure(failure: Failure | undefined): Failure | undefined {
+function useSameFailure(failure: ViewReadFailure | undefined): ViewReadFailure | undefined {
   const message = failure?.message;
   const status = failure?.httpStatus;
   return useMemo(
@@ -47,7 +47,7 @@ function useSameFailure(failure: Failure | undefined): Failure | undefined {
 
 /** A whole-collection read's entries, each parsed by `parse` (one that doesn't parse is left out), held while the read's value is. */
 function useParsed<T>(
-  read: { value: readonly { value: unknown }[] | null; failure?: Failure; refresh(): void },
+  read: { value: readonly { value: unknown }[] | null; failure?: ViewReadFailure; refresh(): void },
   parse: (value: unknown) => T | undefined,
 ): CollectionRead<T> {
   const value = read.value;

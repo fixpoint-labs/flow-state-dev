@@ -136,7 +136,7 @@ import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
-import { defineReadOwnFacts, INSPECT_ENTRY, WORKER_FACTS_DATA_TYPE, workerOf, workerSettingsSchema } from "./worker-config.mts";
+import { defineReadOwnFacts, INSPECT_ENTRY, messageOf, WORKER_FACTS_DATA_TYPE, workerOf, workerSettingsSchema } from "./worker-config.mts";
 import { editedTree } from "./edited-tree.mts";
 import { defineAnswerPhase, defineImplementPhase, noteStartingFiles } from "./phase.mts";
 import {
@@ -286,6 +286,20 @@ const labPrincipalResolver = (scheduler: PrincipalResolver): PrincipalResolver =
  */
 export async function readDevTeamTree(root: string = LAB_TREE): Promise<WorkforceFolder> {
   return readWorkforceFolder({ path: root, claim: () => undefined });
+}
+
+/**
+ * The coder a tree's EM files for: the EM's first delegate on the coder worker
+ * flow, as a profile or goal passes it to {@link openLab}'s `coderWorkerId`.
+ * Throws when the tree declares no EM, or the EM names no such delegate.
+ */
+export function labCoderWorkerId(roster: WorkforceFolder): string {
+  const flowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
+  const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
+  if (em === undefined) throw new Error("the DevTeam tree declares no EM");
+  const coder = ((em.declared.delegates as string[] | undefined) ?? []).find((id) => flowOf(id) === CODER_FLOW);
+  if (coder === undefined) throw new Error(`the DevTeam's EM "${em.id}" names no delegate on the coder worker flow`);
+  return coder;
 }
 
 /**
@@ -1939,12 +1953,4 @@ function refusalOf(error: unknown): { error: string; code?: string } {
     .map((at) => (typeof at === "object" && at !== null ? (at as { code?: unknown }).code : undefined))
     .find((at): at is string => typeof at === "string");
   return { error: messageOf(error), ...(code === undefined ? {} : { code }) };
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return String(error);
 }

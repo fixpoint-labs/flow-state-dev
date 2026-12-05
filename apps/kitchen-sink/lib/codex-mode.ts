@@ -43,7 +43,7 @@
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { delimiter } from "node:path";
-import { harnessEnv, harnessModelId } from "@flow-state-dev/core/harness";
+import { harnessAbortRace, harnessEnv, harnessModelId } from "@flow-state-dev/core/harness";
 import {
   CODEX_PASS,
   CodexAgentAbortedError,
@@ -65,7 +65,7 @@ import type { HarnessBlock, HarnessModelList, HarnessReadiness } from "@flow-sta
 import { kitchenSinkHarnessFlow } from "./harness-session-flow";
 import { worktreeRoot } from "./harness-worktree";
 import type { ModeAvailability, ModeCheck } from "./harness-gate";
-import { fromReadiness } from "./mode-readiness";
+import { fromReadiness, harnessIsScripted, worktreeRootProblem } from "./mode-readiness";
 import type { ModelChoices } from "./harness-models";
 import { flowKindOf, modeById } from "./modes";
 import { scriptedCodex } from "./scripted-codex";
@@ -87,7 +87,7 @@ const SCRIPTED_CODEX_MODEL = "scripted-codex";
 export async function codexModelChoices(
   list: (env: Record<string, string>) => Promise<HarnessModelList> = (env) => listCodexModels({ env }),
 ): Promise<ModelChoices> {
-  if (codexIsScripted()) {
+  if (harnessIsScripted()) {
     return { models: [{ id: SCRIPTED_CODEX_MODEL, label: "Scripted Codex", isDefault: true }], defaultId: SCRIPTED_CODEX_MODEL, reason: null, fallbackId: null };
   }
   const found = await list(codexEnv());
@@ -121,11 +121,6 @@ export function codexRepoLine(trust: HarnessTrust = harnessTrust()): RepoLine {
     conventions: trust.trusted ? "AGENTS.md, with your Codex MCP servers on" : "AGENTS.md only, your Codex MCP servers off",
     keys: trust.pass,
   };
-}
-
-/** Whether this server runs the scripted Codex instead of the SDK. */
-function codexIsScripted(env: Record<string, string | undefined> = process.env): boolean {
-  return env.KITCHEN_SINK_TEST_MODE === "1" && env.KITCHEN_SINK_REAL_HARNESS !== "1";
 }
 
 /** A listed MCP server and the transport needed to keep a disabled override valid. */
@@ -196,18 +191,11 @@ export function codexClient(
         return createDefaultResolveCodexClient(codexClientOptions(process.env, [], trust));
       },
     );
-    const stopped = ctx.signal;
-    if (stopped === undefined) return (await resolver)(ctx, overrides);
-    let onAbort: (() => void) | undefined;
-    const aborted = new Promise<never>((_, reject) => {
-      onAbort = () => reject(new CodexAgentAbortedError(null, stopped.reason));
-      if (stopped.aborted) onAbort();
-      else stopped.addEventListener("abort", onAbort, { once: true });
-    });
+    const race = harnessAbortRace(ctx.signal, (reason) => new CodexAgentAbortedError(null, reason));
     try {
-      return (await Promise.race([resolver, aborted]))(ctx, overrides);
+      return (await Promise.race([resolver, race.promise]))(ctx, overrides);
     } finally {
-      stopped.removeEventListener("abort", onAbort!);
+      race.dispose();
     }
   };
 }
@@ -233,7 +221,7 @@ export function codexBlockOptions(feeds: HarnessFeeds, seams: CodexSeams = {}): 
     model: async (ctx) => harnessModelId(await feeds.model?.(ctx)) ?? (await codexDefaultModel(seams)),
     // The place's level (`full`: Kitchen Sink confines no run), mapped by the Codex package alone.
     access: feeds.access,
-    resolveCodexClient: seams.resolveCodexClient ?? (codexIsScripted() ? scriptedCodex() : codexClient()),
+    resolveCodexClient: seams.resolveCodexClient ?? (harnessIsScripted() ? scriptedCodex() : codexClient()),
     // Records no pull request in the turn, so goal leg **r1** can be seen to fail.
     recordPullRequests: goalControl() !== "no-pr-record",
     name: "codex",
@@ -259,7 +247,7 @@ function codexBlock(feeds: HarnessFeeds, seams: CodexSeams = {}): HarnessBlock {
  *   a run that names no model would take the one your Codex settings name.
  */
 async function codexDefaultModel(seams: CodexSeams): Promise<string> {
-  if (codexIsScripted() && seams.listCodexModels === undefined) return SCRIPTED_CODEX_MODEL;
+  if (harnessIsScripted() && seams.listCodexModels === undefined) return SCRIPTED_CODEX_MODEL;
   const list = seams.listCodexModels ?? ((env) => listCodexModels({ env }));
   const found = await list(codexEnv());
   if (found.status === "failed") {
@@ -337,16 +325,9 @@ export const CODEX_HOST_CHECKS: CodexHostChecks = {
  */
 export function codexModeCheck(checks: CodexHostChecks = CODEX_HOST_CHECKS): ModeCheck {
   return async ({ repository }): Promise<ModeAvailability> => {
-    if (codexIsScripted()) return { available: true };
-    let root: string;
-    try {
-      root = checks.makeRoot(repository);
-    } catch (error) {
-      return {
-        available: false,
-        reason: `The folder for session worktrees can't be made: ${errorText(error)}`,
-      };
-    }
+    if (harnessIsScripted()) return { available: true };
+    const rootProblem = worktreeRootProblem(checks.makeRoot, repository);
+    if (rootProblem !== null) return rootProblem;
     // A key in the run's environment counts, though `codex login status` says otherwise.
     return fromReadiness(await checks.readiness(codexEnv()));
   };

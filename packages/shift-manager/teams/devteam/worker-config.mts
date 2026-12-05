@@ -142,3 +142,15 @@ export function defineReadOwnFacts(workerOfTurn: WorkerOf) {
     },
   });
 }
+
+/**
+ * One wording for whatever an error turns out to be: an `Error`'s message, a
+ * serialized error's `message` (an `ExecutionResult.error`), else its string.
+ */
+export function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return String(error);
+}

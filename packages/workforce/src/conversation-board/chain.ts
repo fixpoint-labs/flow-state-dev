@@ -36,6 +36,7 @@ import { collectionAt } from "../declared-collection";
 import { retryOnConflict } from "../projects/cas-retry";
 import { isResourceDeleted } from "../projects/store-errors";
 import { TASK_CHAIN_STATE_KEY } from "../workers/keys";
+import { sha256Hex } from "../sha256-hex";
 
 /** The deepest board a chain reaches: the top's board is the first. Fixed. */
 export const MAX_TASK_DEPTH = 5;
@@ -127,12 +128,7 @@ export function chainOfFiling(
 
 /** A chain record's key: one per top board partition and top task id. */
 async function chainKey(top: ChainTop): Promise<string> {
-  const bytes = new Uint8Array(
-    await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([top.partition, top.taskId])))
-  );
-  let hex = "";
-  for (const byte of bytes.subarray(0, 16)) hex += byte.toString(16).padStart(2, "0");
-  return hex;
+  return sha256Hex(JSON.stringify([top.partition, top.taskId]), 16);
 }
 
 /** The key a task holds in its chain's record: its board and its id. */

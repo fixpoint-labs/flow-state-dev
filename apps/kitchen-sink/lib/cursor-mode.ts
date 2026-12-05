@@ -47,11 +47,10 @@ import type { HarnessBlock, HarnessModelInfo, HarnessReadiness } from "@flow-sta
 import { kitchenSinkHarnessFlow } from "./harness-session-flow";
 import { worktreeRoot } from "./harness-worktree";
 import type { ModeAvailability, ModeCheck } from "./harness-gate";
-import { fromReadiness } from "./mode-readiness";
+import { fromReadiness, harnessIsScripted, worktreeRootProblem } from "./mode-readiness";
 import type { ModelChoices } from "./harness-models";
 import { flowKindOf, modeById } from "./modes";
 import { scriptedCursor } from "./scripted-cursor";
-import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Cursor mode's flow kind, from the mode list: the rail lists its sessions by it. */
 export const CURSOR_SESSION = flowKindOf(modeById("cursor"));
@@ -83,11 +82,6 @@ export function cursorRepoLine(trust: HarnessTrust = harnessTrust()): RepoLine {
   };
 }
 
-/** Whether this server runs the scripted Cursor instead of the SDK. */
-function cursorIsScripted(env: Record<string, string | undefined> = process.env): boolean {
-  return env.KITCHEN_SINK_TEST_MODE === "1" && env.KITCHEN_SINK_REAL_HARNESS !== "1";
-}
-
 /** Test seams for the block: a stand-in for the Cursor SDK. */
 export interface CursorSeams {
   /** Replaces the SDK (and the scripted one test mode picks). The block then runs in this process, with no `env`. */
@@ -100,7 +94,7 @@ export interface CursorSeams {
  * the classification of a refused agent are the Cursor package's.
  */
 export function cursorBlockOptions(feeds: HarnessFeeds, seams: CursorSeams = {}): CursorAgentOptions {
-  const resolveCursorClient = seams.resolveCursorClient ?? (cursorIsScripted() ? scriptedCursor() : undefined);
+  const resolveCursorClient = seams.resolveCursorClient ?? (harnessIsScripted() ? scriptedCursor() : undefined);
   return {
     cwd: feeds.cwd,
     resume: feeds.resume,
@@ -200,7 +194,7 @@ function pickerEntries(found: Extract<Awaited<ReturnType<typeof listCursorModels
 export async function cursorModelChoices(
   list: (env: Record<string, string>) => ReturnType<typeof listCursorModels> = (env) => listCursorModels({ env }),
 ): Promise<ModelChoices> {
-  if (cursorIsScripted()) {
+  if (harnessIsScripted()) {
     return { models: [SCRIPTED_CURSOR_MODEL], defaultId: SCRIPTED_CURSOR_MODEL.id, reason: null, fallbackId: CURSOR_DEFAULT_MODEL };
   }
   const found = await list(cursorEnv());
@@ -258,15 +252,9 @@ export const CURSOR_HOST_CHECKS: CursorHostChecks = {
  */
 export function cursorModeCheck(checks: CursorHostChecks = CURSOR_HOST_CHECKS): ModeCheck {
   return async ({ repository }): Promise<ModeAvailability> => {
-    if (cursorIsScripted()) return { available: true };
-    try {
-      checks.makeRoot(repository);
-    } catch (error) {
-      return {
-        available: false,
-        reason: `The folder for session worktrees can't be made: ${errorText(error)}`,
-      };
-    }
+    if (harnessIsScripted()) return { available: true };
+    const rootProblem = worktreeRootProblem(checks.makeRoot, repository);
+    if (rootProblem !== null) return rootProblem;
     const env = cursorEnv();
     const child = checks.childStarts(env);
     if (child !== null) {

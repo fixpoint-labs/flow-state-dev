@@ -178,6 +178,7 @@ describe("a coding task filed from a session no user writes to", () => {
   const filing = (state: Record<string, unknown>, peers: Record<string, Peer>): BlockContext =>
     ({
       session: { state, identity: { id: "task-session" } },
+      request: { identity: { id: "filing-request" } },
       // The board above holds no row this request works: no run above stamped one.
       resources: { at: () => ({}) },
       requestHost: {

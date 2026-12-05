@@ -33,7 +33,6 @@
  */
 
 import { handler, sequencer } from "@flow-state-dev/core";
-import { getPatternPrefix } from "@flow-state-dev/core/types";
 import type {
   BlockContext,
   ResourceCollectionRef,
@@ -62,6 +61,8 @@ import {
   createBashProjection,
   createMountedProjection,
   flushWithDiagnostics,
+  mountsOf,
+  normalizeSpec,
   refusalReason,
   seedWorkspaceMarkers,
 } from "./projection-setup";
@@ -451,81 +452,24 @@ function workspaceFolder(scope: WorkspaceScope, identity: ScopePrincipal): strin
 // Mount discovery
 // ---------------------------------------------------------------------------
 
-/** Duck-type check: is this entry on ctx.*.resources a collection ref? */
-function isCollectionRef(value: unknown): value is ResourceCollectionRef<JsonObject> {
-  if (value === null || typeof value !== "object") return false;
-  const v = value as Record<string, unknown>;
-  return typeof v.pattern === "string" && typeof v.list === "function";
-}
-
-/**
- * Discover every `ResourceCollectionRef` installed on the block context,
- * optionally narrowed by an explicit `collections` spec or an `exclude` list.
- *
- * Ordering matters for longest-prefix-first matching at flush time: nested
- * prefixes (e.g. `a/b/**`) must be checked before their parents (`a/**`).
- * Sort descending by prefix length.
- */
+/** Every collection mount on the block context (see {@link mountsOf}), with its durable collection id. */
 function discoverMounts(
   ctx: BlockContext,
   explicit: BashCollectionSpec[] | undefined,
   exclude: string[] | undefined,
 ): Mount[] {
   const principal = principalFromContext(ctx);
-  const excludeSet = new Set(exclude ?? []);
-  const specs = explicit?.map(normalizeSpec);
-  const wantByKey = specs ? new Map(specs.map((s) => [s.key, s])) : undefined;
-
-  const seen = new Set<string>();
-  const mounts: Mount[] = [];
-
-  const bag = ctx?.resources;
-  if (bag && typeof bag === "object") {
-    for (const [key, value] of Object.entries(bag)) {
-      // Skip the registry's own helper functions (`get`, `list`).
-      if (typeof value === "function") continue;
-      if (wantByKey) {
-        if (!wantByKey.has(key)) continue;
-      } else if (excludeSet.has(key)) {
-        continue;
-      }
-      if (seen.has(key)) continue;
-      if (!isCollectionRef(value)) continue;
-      const prefix = getPatternPrefix(value.pattern);
-      // Collections without a meaningful prefix (e.g. pattern "*" at root)
-      // would collide with orphan writes — require a prefix to mount.
-      if (!prefix || prefix === TMP_DIR) continue;
-      const spec = wantByKey?.get(key);
-      mounts.push({
-        collection: value,
-        collectionId: collectionIdFor(value, principal),
-        key,
-        prefix,
-        writable: spec?.writable ?? true,
-      });
-      seen.add(key);
+  const mounts = mountsOf(ctx?.resources, explicit, exclude).map((m) => ({ ...m, collectionId: collectionIdFor(m.collection, principal) }));
+  // Warn on explicit keys that weren't found in ctx — usually a config mistake.
+  for (const spec of explicit ?? []) {
+    const { key } = normalizeSpec(spec);
+    if (!mounts.some((m) => m.key === key)) {
+      console.warn(`[bash] collection "${key}" was requested but not found on ctx.resources — skipped`);
     }
   }
-
-  if (wantByKey) {
-    // Warn on explicit keys that weren't found in ctx — usually a config mistake.
-    for (const [key] of wantByKey) {
-      if (!seen.has(key)) {
-        console.warn(
-          `[bash] collection "${key}" was requested but not found on ctx.resources — skipped`,
-        );
-      }
-    }
-  }
-
-  // Longest-prefix-first so nested mounts match before their parent.
-  mounts.sort((a, b) => b.prefix.length - a.prefix.length);
   return mounts;
 }
 
-function normalizeSpec(spec: BashCollectionSpec): { key: string; writable?: boolean } {
-  return typeof spec === "string" ? { key: spec } : spec;
-}
 
 // ---------------------------------------------------------------------------
 // Sandbox lifecycle helpers

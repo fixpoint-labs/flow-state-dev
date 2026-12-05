@@ -60,7 +60,7 @@ export { commitScriptedWork } from "@flow-state-dev/harness-manager";
 export const HARNESS_ENV = "DEVFORCE_LAB_HARNESS";
 
 /** The harnesses a served Lab can run. */
-export const HARNESS_CHOICES = ["stub", "claude-code", "codex", "cursor"] as const;
+const HARNESS_CHOICES = ["stub", "claude-code", "codex", "cursor"] as const;
 export type HarnessChoice = (typeof HARNESS_CHOICES)[number];
 
 /**

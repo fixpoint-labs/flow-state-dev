@@ -49,6 +49,7 @@ import {
 } from "./rows";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import type { SubscriptionScreens } from "./screens";
+import { sha256Hex } from "../sha256-hex";
 
 /**
  * A provider a session can subscribe on: its key, who may read a thread, and
@@ -290,9 +291,7 @@ function endedEntry(current: SubscriptionResourceState, reason: SubscriptionEnd,
  */
 async function subscriptionIdOf(sessionId: string, provider: string, thread: string, tenantId: string | undefined): Promise<string> {
   const tenant = tenantId === undefined ? "" : `\n${tenantId}`;
-  const bytes = new TextEncoder().encode(`${sessionId}\n${provider}\n${thread}${tenant}`);
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
-  return `sub_${[...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `sub_${await sha256Hex(`${sessionId}\n${provider}\n${thread}${tenant}`, 12)}`;
 }
 
 /** The tenant the running session is under, or none. */

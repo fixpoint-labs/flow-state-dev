@@ -99,7 +99,7 @@ type ValidatedWorkspace = { baseRef: string } | { host: true };
  * @throws If the worker declares a document it does not hold — a worker reading
  *   nothing is the silent pass this whole lab exists to refuse, so it is loud.
  */
-export async function buildWorkerPrompt(
+async function buildWorkerPrompt(
   run: PromptRunContext,
   options: ImplementPhaseOptions,
 ): Promise<string> {
@@ -341,7 +341,7 @@ export function defineImplementPhase(options: ImplementPhaseOptions): ModeSpec {
 
 
 /** The phase segment of an answer task's run record: a task a conversation filed naming no feature work. */
-export const ANSWER_PHASE = "answer";
+const ANSWER_PHASE = "answer";
 
 /** What the answer phase is built from. */
 export interface AnswerPhaseOptions {
@@ -361,7 +361,7 @@ export interface AnswerPhaseOptions {
  * @param options How the run's worker is loaded.
  * @returns The prompt.
  */
-export async function buildAnswerPrompt(run: PromptRunContext, options: AnswerPhaseOptions): Promise<string> {
+async function buildAnswerPrompt(run: PromptRunContext, options: AnswerPhaseOptions): Promise<string> {
   const parts = await workerParts(run, options.workerOf);
   // A project with no repository runs on its files (`workspace/`), which have no branch.
   return codingBrief(basename(run.workspacePath) === "workspace" ? { ...run, branch: "" } : run, {
