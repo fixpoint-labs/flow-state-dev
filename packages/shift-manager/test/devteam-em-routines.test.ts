@@ -14,11 +14,10 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import type { Client } from "@flow-state-dev/client";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { createWorkforceClient, LIST_ROUTINES_ACTION, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
+import { createWorkforceClient, LIST_ROUTINES_ACTION, ROSTER_FLOW, routinesOfView } from "@flow-state-dev/workforce/browser";
 import { runAction } from "./helpers/run-action";
 import { connect } from "../src/lib/connection";
 import { readProject, type ProjectAddress } from "../src/lib/projects";
-import { toRoutines } from "../src/lib/routines";
 import { LAB_USERS, openLab, type Lab } from "../teams/devteam/host.mts";
 import { createBareRemote } from "../teams/devteam/scratch-repo.mts";
 import { EM_FLOW, EM_TURN } from "../teams/devteam/workforce/flows/workers/em.mts";
@@ -109,7 +108,7 @@ describe("the EM manages its routines", () => {
     expect(offered[0], "the tools the EM's turn was offered").toEqual(expect.arrayContaining(ROUTINE_TOOLS));
     // Alice's routines, as her roster lists them: the EM's clock routine, made by the EM.
     const roster = (await client.flow(ROSTER_FLOW).createSession({})).id;
-    const listed = toRoutines((await runAction(client, ROSTER_FLOW, roster, LIST_ROUTINES_ACTION, {})).output);
+    const listed = routinesOfView((await runAction(client, ROSTER_FLOW, roster, LIST_ROUTINES_ACTION, {})).output);
     expect(listed.find((r) => r.name === "pr-sweep")?.madeBy).toEqual({ by: "worker", worker: EM });
   }, 60_000);
 });

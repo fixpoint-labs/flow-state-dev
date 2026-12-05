@@ -8,13 +8,12 @@ import Database from "better-sqlite3";
 import { createClient, type Client, type ClientFetch } from "@flow-state-dev/client";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { LIST_ROUTINES_ACTION, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
+import { LIST_ROUTINES_ACTION, ROSTER_FLOW, routinesOfView } from "@flow-state-dev/workforce/browser";
 import { REPO_ROOT, goalTmpDir, loadFixture, runGoal, silentLogger, sleep } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import * as contract from "../../../labs/test-support/contract.ts";
 import type { ScriptedCall, ScriptedStep } from "../../../labs/test-support/contract.ts";
 import type { ListedRoutine as Routine } from "@flow-state-dev/workforce/browser";
-import { build } from "esbuild";
 import { openTeammates } from "../../../labs/teammates/host.mts";
 import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
 import { LAB_USERS, openLab as openDevTeam } from "../../../packages/shift-manager/teams/devteam/host.mts";
@@ -97,27 +96,6 @@ function nextWeekly(cron: string, from: number): number {
     if (at > from && new Date(at).getUTCDay() === dow) return at;
   }
   throw new Error(`setup: ${cron} names no time in the next week`);
-}
-
-/**
- * Shift Manager's own `toRoutines`, what its Routines view draws from the
- * roster's answer. Its module sits beside the view's React hooks, which
- * import through the app's `@/` alias: bundled here with that alias, not copied.
- */
-async function shiftManagerToRoutines(): Promise<(output: unknown) => Routine[]> {
-  const outfile = join(SCRATCH, "shift-manager-routines.mjs");
-  await build({
-    entryPoints: [join(REPO_ROOT, "packages/shift-manager/src/lib/routines.ts")],
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    outfile,
-    alias: { "@": join(REPO_ROOT, "packages/shift-manager/src") },
-    jsx: "automatic",
-    loader: { ".css": "empty" },
-    logLevel: "error"
-  });
-  return ((await import(outfile)) as { toRoutines: (output: unknown) => Routine[] }).toRoutines;
 }
 
 // ---- the scripted model -----------------------------------------------------
@@ -401,7 +379,6 @@ async function beat(hosts: Host[], to: number) {
 await runGoal(async (failures, tell) => {
   for (const entry of ["teammates", "claude-code-style", "devteam", "real"]) rmSync(join(SCRATCH, entry), { recursive: true, force: true });
   mkdirSync(SCRATCH, { recursive: true });
-  const toRoutines = await shiftManagerToRoutines();
   const stub = await startStubGitHub({
     tokens: Object.fromEntries(NAMES.map((name) => [tokenOf(name), F.operatorLogin])),
     pulls: NAMES.map((name) => F.hosts[name].pr)
@@ -445,10 +422,10 @@ await runGoal(async (failures, tell) => {
     evidence.push(`a: ${madeEvent.size} hosts saved an event routine and a clock routine through the worker's tools`);
     if (madeEvent.size === 0) return { failures, evidence: evidence.join("; ") };
 
-    // ---- (b) the roster's listRoutines, read through Shift Manager's toRoutines ----
+    // ---- (b) the roster's listRoutines, read through Workforce's routinesOfView (what Shift Manager's Routines view draws from) ----
     const listed = async (h: Host): Promise<Routine[]> => {
       const roster = (await h.as(h.operator).flow(ROSTER_FLOW).createSession({})).id;
-      return toRoutines(await h.act(h.operator, ROSTER_FLOW, roster, LIST_ROUTINES_ACTION, {}));
+      return routinesOfView(await h.act(h.operator, ROSTER_FLOW, roster, LIST_ROUTINES_ACTION, {}));
     };
     for (const h of hosts) {
       const routines = tell.over(`b · ${h.name} listed routines`, await listed(h));

@@ -17,13 +17,6 @@ import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal"
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
 
-/**
- * The routines a list read answered, in the order it answered them (clock
- * routines soonest next run first, then event routines). Each is parsed by
- * Workforce's own schema; one that doesn't parse is left out.
- */
-export const toRoutines = (output: unknown): ViewedRoutine[] => routinesOfView(output);
-
 /** A clock routine's cron, zone and next run; `null` for an event routine. */
 export function clockOf(routine: ListedRoutine): { cron: string; timezone: string; nextRunAt: string | null } | null {
   return "clock" in routine.trigger ? routine.trigger.clock : null;
@@ -53,7 +46,7 @@ export function taskOf(routine: ListedRoutine): { goal: string | null; assignee:
 export function useRoutineFollows(enabled: boolean): ViewedRoutine[] | undefined {
   const { client } = useLab();
   const { value } = useView(routinesView, {}, { client, enabled });
-  return useMemo(() => (value === undefined ? undefined : toRoutines(value)), [value]);
+  return useMemo(() => (value === undefined ? undefined : routinesOfView(value)), [value]);
 }
 
 /** What a pause, resume or delete came to: `undefined` when it went through, or why it didn't. */
@@ -74,7 +67,7 @@ export function useRoutines(): {
   const { client } = useLab();
   const { value, failure, refresh } = useView(routinesView, {}, { client });
   useReadAgainOnR(refresh);
-  const routines = useMemo(() => (value === undefined ? (failure?.httpStatus === 404 ? null : undefined) : toRoutines(value)), [value, failure?.httpStatus]);
+  const routines = useMemo(() => (value === undefined ? (failure?.httpStatus === 404 ? null : undefined) : routinesOfView(value)), [value, failure?.httpStatus]);
   const change = useCallback<RoutineChange>(
     async (wanted) => {
       const [verb, input] = "delete" in wanted ? [ROUTINE_VERBS.delete, { id: wanted.delete }] : [ROUTINE_VERBS.pause, { id: wanted.pause, paused: wanted.paused }];
