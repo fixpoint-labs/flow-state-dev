@@ -24,7 +24,7 @@
  *                                      row, for a standard id: must FAIL at a
  *           GOAL_CONTROL=one-user      the host takes Bob as Alice: must FAIL at c
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,10 +37,8 @@ import {
   goalTmpDir,
   intentFreeEnv,
   modulePatchEnv,
-  refuseIfAnswering,
   runGoal,
-  sleep,
-  stopProcessGroup,
+  startHost,
   type ModulePatch,
 } from "../../lib/index.mts";
 import { signedInClient } from "../lab.mts";
@@ -88,15 +86,14 @@ await runGoal(async (failures) => {
   writeFileSync(prompts, "");
   const mark = join(dir, "patched.txt");
   const port = 47_000 + randomInt(0, 9_000);
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
   if (control !== undefined) say(`control ${CONTROL}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
 
   let log = "";
-  const child: ChildProcess = spawn("npx", ["tsx", HOST], {
+  const host = await startHost({
+    name: "setup: the host",
+    command: "npx",
+    args: ["tsx", HOST],
     cwd: REPO_ROOT,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
     env: intentFreeEnv(process.env, {
       GOAL_CONTROL: "",
       GOAL_PORT: String(port),
@@ -107,18 +104,14 @@ await runGoal(async (failures) => {
       ...(control === undefined || control.patches.length === 0 ? {} : modulePatchEnv(control.patches, REPO_ROOT, mark)),
       ...control?.env,
     }),
+    port,
+    // The host prints this once it serves; the flow API is the path that answers 200.
+    readyLog: /ready on/,
+    ready: "/api/flows",
+    onOutput: (chunk) => writeFileSync(join(dir, "server.log"), (log += chunk)),
   });
-  const keep = (chunk: Buffer) => {
-    log += chunk.toString();
-    writeFileSync(join(dir, "server.log"), log);
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
+  const { origin } = host;
   try {
-    for (const until = Date.now() + 120_000; !log.includes("ready on"); await sleep(250)) {
-      if (child.exitCode !== null || Date.now() > until) throw new Error(`setup: the host never came up; log tail:\n${log.slice(-2000)}`);
-    }
-
     const as = (userId: string) => {
       const fsd = signedInClient(userId, origin);
       return { fsd, workforce: createWorkforceClient(fsd) };
@@ -197,6 +190,6 @@ await runGoal(async (failures) => {
       evidence: `edited ${CHIEF} as "${NEW_NAME}": next turn "You are ${identity(edited.said)}" with the new text, same session ${first.session}; Bob saw "${identity(bobTurn.said)}"; after Reset "You are ${identity(back.said)}"; tester renamed "${identity(renamed.said)}" on ${renamed.session}`,
     };
   } finally {
-    stopProcessGroup(child, "SIGKILL");
+    host.stop("SIGKILL");
   }
 });

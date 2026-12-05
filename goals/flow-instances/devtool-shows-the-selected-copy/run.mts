@@ -12,7 +12,7 @@
  *
  * Run: pnpm tsx goals/flow-instances/devtool-shows-the-selected-copy/run.mts
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,9 +22,9 @@ import {
   REPO_ROOT,
   goalTmpDir,
   loadFixture,
-  refuseIfAnswering,
   runGoal,
-  stopProcessGroup,
+  startHost,
+  type Host,
 } from "../../lib/index.mts";
 
 type Copy = { id: string; marker: string };
@@ -55,25 +55,6 @@ async function shot(page: Page, name: string): Promise<string> {
   const path = join(SHOTS, `${name}.png`);
   await page.screenshot({ path, fullPage: false });
   return path;
-}
-
-/**
- * Wait for OUR dev server to answer its health check, or give up loudly.
- *
- * Only a 200 counts, and only while the child is alive: a child that exited
- * (EADDRINUSE, say) did not produce whatever is answering.
- */
-async function waitForServer(server: ChildProcess): Promise<void> {
-  for (let i = 0; i < 240 && server.exitCode === null && server.signalCode === null; i += 1) {
-    try {
-      const res = await fetch(`${ORIGIN}/healthz`);
-      if (res.status === 200) return;
-    } catch {
-      // not listening yet
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`dev server never became ready on ${ORIGIN}`);
 }
 
 /**
@@ -223,7 +204,7 @@ async function main() {
     stdio: "inherit",
   });
 
-  let server: ChildProcess | undefined;
+  let server: Host | undefined;
   let browser: Browser | undefined;
   try {
     // Run from a scratch cwd: `fsdev dev` puts its SQLite file under
@@ -232,14 +213,10 @@ async function main() {
     // (or by whoever last ran `fsdev dev` here). Each run starts empty.
     const workDir = join(SHOTS, "server");
     mkdirSync(workDir, { recursive: true });
-    // Refuse beside anything already on the port: our child would fail to
-    // bind and the readiness probe below would grade the incumbent.
-    await refuseIfAnswering(ORIGIN);
-    // Detached, so the stop in `finally` reaches the whole group: `tsx` runs
-    // `fsdev dev` in a child, and signalling only `tsx` can leave it listening.
-    server = spawn(
-      join(REPO_ROOT, "node_modules", ".bin", "tsx"),
-      [
+    server = await startHost({
+      name: "the dev server",
+      command: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
+      args: [
         join(REPO_ROOT, "packages", "fsdev", "bin", "fsdev.ts"),
         "dev",
         "--flow-dir",
@@ -249,16 +226,12 @@ async function main() {
         "--port",
         String(PORT),
       ],
-      {
-        cwd: workDir,
-        env: { ...process.env, FSDEV_DEBUG_ENDPOINTS: "1" },
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: true,
-      },
-    );
-    server.stdout?.on("data", () => {});
-    server.stderr?.on("data", () => {});
-    await waitForServer(server);
+      cwd: workDir,
+      env: { ...process.env, FSDEV_DEBUG_ENDPOINTS: "1" },
+      port: PORT,
+      ready: "/healthz",
+      timeoutMs: 60_000,
+    });
 
     // The catalog is the ground truth the navigator renders. Grading it here
     // means a navigator failure below is the UI's, not the server's.
@@ -441,7 +414,7 @@ async function main() {
     };
   } finally {
     await browser?.close().catch(() => {});
-    stopProcessGroup(server);
+    server?.stop();
   }
 }
 

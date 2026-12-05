@@ -3,13 +3,13 @@
  * over a scratch git checkout as its working folder, and a session's items
  * read through the public client.
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { intentFreeEnv, refuseIfAnswering, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
+import { intentFreeEnv, repoPath, sleep, startHost, type Host } from "../lib/index.mts";
 
 const LAB = repoPath("labs", "teammates");
 export { sleep };
@@ -30,18 +30,17 @@ export async function startTeammates(
   workdir = join(dir, "workdir"),
   app = "@flow-state-dev/teammates",
   port = 46_000 + randomInt(0, 9_000)
-): Promise<{ child: ChildProcess; origin: string }> {
+): Promise<Host> {
   if (!existsSync(workdir)) {
     mkdirSync(workdir, { recursive: true });
     execFileSync("git", ["init", "-q", workdir]);
   }
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
   let log = "";
-  const child = spawn("npx", ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", app, "--port", String(port), "--no-open"], {
+  return startHost({
+    name: "setup: the lab",
+    command: "npx",
+    args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", app, "--port", String(port), "--no-open"],
     cwd: LAB,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
     env: intentFreeEnv(process.env, {
       GOAL_CONTROL: "",
       TEAMMATES_STORE: join(dir, "teammates.sqlite"),
@@ -49,20 +48,10 @@ export async function startTeammates(
       TEAMMATES_WORKDIR: workdir,
       ...env,
     }),
+    port,
+    // The log of this serve alone, rewritten as it grows.
+    onOutput: (chunk) => writeFileSync(join(dir, "server.log"), (log += chunk)),
   });
-  const keep = (chunk: Buffer) => {
-    log += chunk.toString();
-    writeFileSync(join(dir, "server.log"), log);
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  for (const until = Date.now() + 120_000; Date.now() < until; ) {
-    if (child.exitCode !== null) throw new Error(`setup: the lab exited (${child.exitCode}); log tail:\n${log.slice(-2000)}`);
-    if (await fetch(origin, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) return { child, origin };
-    await sleep(500);
-  }
-  stopProcessGroup(child);
-  throw new Error(`setup: the lab did not answer on ${origin} within 120s; log tail:\n${log.slice(-2000)}`);
 }
 
 /**

@@ -17,16 +17,19 @@
  * `crashAndRestart`: SIGKILL to the whole group, checked gone, then served
  * again by the goal's own start, on the store that start keeps.
  *
- * Pre-flight and readiness are OPPOSITE predicates and stay separate. This
- * module owns the first: ANY answer means stop. Readiness stays in the goal,
- * and wants a real 200 from the process it spawned — a shared "is it up?"
- * helper would reopen whichever half it did not serve.
+ * Pre-flight and readiness are OPPOSITE predicates and stay separate: before
+ * the spawn, ANY answer means stop; after it, only a 200 means up, and only
+ * while the spawned process is still alive. `startHost` runs both, in that
+ * order, around its own spawn, which is the only way a shared start can serve
+ * both halves. A bare "is it up?" probe, with no spawn of its own, would reopen
+ * whichever half it did not serve.
  *
  * `freePort` is an unused TCP port on 127.0.0.1, for a goal that binds its own.
  */
-import type { ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { sleep } from "./time.mts";
 
 /**
  * An unused TCP port on 127.0.0.1.
@@ -200,4 +203,95 @@ export function onClosed(child: ChildProcess, done: (code: number | null, signal
       finish(code, signal);
     }, CLOSE_GRACE_MS);
   });
+}
+
+/** What {@link startHost} spawns, and how it knows the spawn is serving. */
+export interface StartHostOptions {
+  /** Names the host in errors, e.g. `"setup: the lab"`. */
+  name: string;
+  command: string;
+  args: readonly string[];
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  /** The 127.0.0.1 port the host binds. */
+  port: number;
+  /** The path that must answer 200 before the host counts as up. Default `/`. */
+  ready?: string;
+  /** Probe only once the log matches this, for a host that answers before it is ready. */
+  readyLog?: RegExp;
+  /** How long the host has to answer. Default 120 s. */
+  timeoutMs?: number;
+  /** Every chunk the host writes, as it arrives: for a goal that keeps the log on disk. */
+  onOutput?: (chunk: string) => void;
+}
+
+/** A host {@link startHost} started and saw answer. */
+export interface Host {
+  /** `http://127.0.0.1:<port>`. */
+  readonly origin: string;
+  /** The spawned command, leader of its own process group: what `crashAndRestart` kills. */
+  readonly child: ChildProcess;
+  /** Resolves once the command has exited and its output is read. */
+  readonly exited: Promise<void>;
+  /** Everything the host has written to stdout and stderr so far. */
+  log(): string;
+  /** Stop the whole process group. Safe to call twice. */
+  stop(signal?: NodeJS.Signals): void;
+}
+
+/**
+ * Spawn a host and wait until that process serves.
+ *
+ * Refuses first when anything already answers on the port (`refuseIfAnswering`),
+ * spawns `detached` so `stop` reaches the whole group, then polls `ready` until it
+ * answers 200. A spawn that exits, fails to start or never answers within
+ * `timeoutMs` is stopped and throws, with the tail of its log.
+ */
+export async function startHost(options: StartHostOptions): Promise<Host> {
+  const { name, command, args, cwd, env, port, ready = "/", readyLog, timeoutMs = 120_000, onOutput } = options;
+  const origin = `http://127.0.0.1:${port}`;
+  const url = `${origin}${ready}`;
+  await refuseIfAnswering(origin);
+
+  const child = spawn(command, [...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  let log = "";
+  let error: Error | undefined;
+  let gone = false;
+  const keep = (chunk: Buffer) => {
+    const text = chunk.toString();
+    log += text;
+    onOutput?.(text);
+  };
+  child.stdout.on("data", keep);
+  child.stderr.on("data", keep);
+  child.once("error", (cause) => (error = cause));
+  const exited = new Promise<void>((resolve) => onClosed(child, () => ((gone = true), resolve())));
+  let stopped = false;
+  const stop = (signal: NodeJS.Signals = "SIGTERM") => {
+    if (stopped) return;
+    stopped = true;
+    stopProcessGroup(child, signal);
+  };
+
+  try {
+    for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(500)) {
+      if (error !== undefined) throw error;
+      if (gone || child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`${name} exited (${child.exitCode ?? child.signalCode}) before it served ${url}. Log tail:\n${log.slice(-2000)}`);
+      }
+      if (readyLog !== undefined && !readyLog.test(log)) continue;
+      const status = await fetch(url, { signal: AbortSignal.timeout(2_000) }).then(
+        (response) => {
+          void response.body?.cancel().catch(() => undefined);
+          return response.status;
+        },
+        () => undefined,
+      );
+      if (status === 200) return { origin, child, exited, log: () => log, stop };
+    }
+    throw new Error(`${name} never served ${url} within ${timeoutMs / 1000}s. Log tail:\n${log.slice(-2000)}`);
+  } catch (cause) {
+    stop();
+    throw cause;
+  }
 }

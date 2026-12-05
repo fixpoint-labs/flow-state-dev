@@ -5,13 +5,13 @@
  * checks, a control planted in the lab's source, the session's board read
  * through the public client, and a session opened on a new project.
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ClientHttpError, type Client } from "@flow-state-dev/client";
 import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import type { Page } from "playwright";
-import { intentFreeEnv, onClosed, refuseIfAnswering, repoPath, REPO_ROOT, sleep, stopProcessGroup } from "../lib/index.mts";
+import { intentFreeEnv, repoPath, REPO_ROOT, sleep, startHost, type Host } from "../lib/index.mts";
 
 export const LAB = repoPath("labs", "claude-code-style");
 export { sleep };
@@ -30,46 +30,27 @@ export async function startLab(
   env: Record<string, string>,
   app = "@flow-state-dev/claude-code-style",
   port = 45_000 + Math.floor(Math.random() * 10_000),
-): Promise<{ origin: string; child: ChildProcess; log: () => string }> {
-  const origin = `http://127.0.0.1:${port}`;
-  await refuseIfAnswering(origin);
-  let log = "";
-  const child = spawn(
-    repoPath("node_modules", ".bin", "tsx"),
-    ["packages/fsdev/src/bin.ts", "dev", "--config", join(LAB, "fsdev.config.mts"), "--app", app, "--port", String(port), "--no-open"],
-    {
-      cwd: REPO_ROOT,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: intentFreeEnv(process.env, {
-        GOAL_CONTROL: "",
-        CLAUDE_CODE_STYLE_DATA: data,
-        CLAUDE_CODE_STYLE_USER: user,
-        ...(process.env.ANTHROPIC_API_KEY === undefined && process.env.MY_ANTHROPIC_API_KEY !== undefined
-          ? { ANTHROPIC_API_KEY: process.env.MY_ANTHROPIC_API_KEY }
-          : {}),
-        ...env,
-      }),
-    },
-  );
-  // Kept beside the data folder, so a run that loses its server can be read afterwards.
-  const keep = (d: unknown) => {
-    log += String(d);
-    appendFileSync(join(data, "..", "server.log"), String(d));
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  let gone = false;
-  onClosed(child, () => (gone = true));
-  for (let waited = 0; waited < 120_000 && !gone; waited += 500) {
-    if (/Data:/.test(log)) {
-      const answered = await fetch(origin).then((r) => r.status, () => 0);
-      if (answered === 200) return { origin, child, log: () => log };
-    }
-    await sleep(500);
-  }
-  stopProcessGroup(child);
-  throw new Error(`setup: the lab never served. Log tail:\n${log.slice(-2000)}`);
+): Promise<Host> {
+  return startHost({
+    name: "setup: the lab",
+    command: repoPath("node_modules", ".bin", "tsx"),
+    args: ["packages/fsdev/src/bin.ts", "dev", "--config", join(LAB, "fsdev.config.mts"), "--app", app, "--port", String(port), "--no-open"],
+    cwd: REPO_ROOT,
+    env: intentFreeEnv(process.env, {
+      GOAL_CONTROL: "",
+      CLAUDE_CODE_STYLE_DATA: data,
+      CLAUDE_CODE_STYLE_USER: user,
+      ...(process.env.ANTHROPIC_API_KEY === undefined && process.env.MY_ANTHROPIC_API_KEY !== undefined
+        ? { ANTHROPIC_API_KEY: process.env.MY_ANTHROPIC_API_KEY }
+        : {}),
+      ...env,
+    }),
+    port,
+    // The lab answers before its store is open; it prints its data folder once it is.
+    readyLog: /Data:/,
+    // Kept beside the data folder, so a run that loses its server can be read afterwards.
+    onOutput: (chunk) => appendFileSync(join(data, "..", "server.log"), chunk),
+  });
 }
 
 /** A bare-bones `file://` project repository that ignores `.fsdev/`, as the lab requires, holding `files` too. */
