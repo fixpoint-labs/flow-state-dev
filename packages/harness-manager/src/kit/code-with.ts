@@ -19,7 +19,7 @@
  * check and the harnesses flow's `models` view share.
  */
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
-import { deepEqual, withTimeout } from "@flow-state-dev/core/helpers";
+import { deepEqual, withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import { harnessModelLabel, harnessModelSchema, type Harness, type HarnessModel, type HarnessModelList } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { SessionField } from "@flow-state-dev/workforce";
@@ -130,7 +130,7 @@ export function harnessModelLists(filled: Readonly<Record<string, Harness>>): Ha
       ? Promise.resolve({ status: "failed", reason: `harness ${harness.id} lists no models` })
       : withTimeout(harness.models(), NETWORK_CALL_TIMEOUT_MS, `${harness.id}'s model list`).catch((error: unknown) => ({
           status: "failed" as const,
-          reason: error instanceof Error ? error.message : String(error),
+          reason: errorText(error),
         }));
   return {
     async list(id, options = {}) {
