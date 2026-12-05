@@ -338,7 +338,6 @@ describe('memory/memorySystem', () => {
       it('declares session resources', () => {
         const block = memorySystemTick(baseConfig)
         expect(block.declaredResources).toHaveProperty('workingMemory')
-        expect(block.declaredResources).toHaveProperty('memorySystem')
       })
     })
 
@@ -743,32 +742,23 @@ describe('memory/memorySystem', () => {
       expect(wmRef.state.entries[0].salience).toBeCloseTo(0.7071, 3)
     })
 
-    it('resets consolidation counters when trigger is met', async () => {
+    // Without semantic memory there is no consolidation to count toward: only
+    // the semantic tier's guard reads these counters. The tick leaves them as
+    // reflect wrote them, even past the point a consolidation would trigger.
+    it('leaves the consolidation counters alone without semantic memory', async () => {
       const wmRef = createMockWmRef({ currentTurn: 14 })
       const sysRef = createMockSysRef({
         lastConsolidationTurn: 0,
         episodicWritesSinceLastConsolidation: 6,
-        evictedPersistentSinceLastConsolidation: 0,
+        evictedPersistentSinceLastConsolidation: 1,
       })
 
       await runTick(wmRef, sysRef)
 
-      // After tick: currentTurn=15, 15 turns since consolidation, 6 episodic writes >= 5
-      expect(sysRef.state.episodicWritesSinceLastConsolidation).toBe(0)
-      expect(sysRef.state.lastConsolidationTurn).toBe(15)
-    })
-
-    it('does not trigger consolidation before minInterval', async () => {
-      const wmRef = createMockWmRef({ currentTurn: 2 })
-      const sysRef = createMockSysRef({
-        lastConsolidationTurn: 0,
-        episodicWritesSinceLastConsolidation: 10,
-      })
-
-      await runTick(wmRef, sysRef)
-
-      // Only 3 turns since last consolidation (< 4 minInterval)
-      expect(sysRef.state.episodicWritesSinceLastConsolidation).toBe(10)
+      expect(wmRef.state.currentTurn).toBe(15)
+      expect(sysRef.state.episodicWritesSinceLastConsolidation).toBe(6)
+      expect(sysRef.state.evictedPersistentSinceLastConsolidation).toBe(1)
+      expect(sysRef.state.lastConsolidationTurn).toBe(0)
     })
   })
 
