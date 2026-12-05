@@ -138,13 +138,12 @@ import { fileURLToPath } from "node:url";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
 import { defineReadOwnFacts, INSPECT_ENTRY, messageOf, WORKER_FACTS_DATA_TYPE, workerOf, workerSettingsSchema } from "./worker-config.mts";
 import { editedTree } from "./edited-tree.mts";
-import { defineAnswerPhase, defineImplementPhase, noteStartingFiles } from "./phase.mts";
+import { defineAnswerPhase, defineImplementPhase, featureIssueOfTask, noteStartingFiles } from "./phase.mts";
 import {
   DRAIN_ENTRY,
   EM_FLOW,
   FILE_ENTRY,
   defineEmWorkerFlow,
-  featureIssueOf,
 } from "./workforce/flows/workers/em.mts";
 import type { HarnessFeeds as LabHarnessFeeds } from "./harness.mts";
 import { coordinatorMemory } from "./memory.mts";
@@ -1786,7 +1785,7 @@ function checkoutSource(checkouts: LabWorkspaceHost["checkouts"]) {
 
 /** The row filed for `issue` among `rows`, by the issue its payload names. */
 function featureRowOf(rows: Record<string, Task>, issue: string): Task | undefined {
-  return Object.values(rows).find((row) => featureIssueOf(row) === issue);
+  return Object.values(rows).find((row) => featureIssueOfTask(row) === issue);
 }
 
 /** One wording for whatever a refusal turns out to be. */

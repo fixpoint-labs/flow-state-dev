@@ -122,14 +122,6 @@ const askInputSchema = z.object({
   project: projectAddressSchema.optional(),
 });
 
-/**
- * The feature a row is filed for: its checked `issue` (`featureIssueOfTask`), or `undefined`
- * for a row that names none.
- */
-export function featureIssueOf(row: { input?: unknown; metadata?: Record<string, unknown> }): string | undefined {
-  return featureIssueOfTask(row);
-}
-
 export interface EmWorkerFlowOptions {
   /** The installation whose workers run on this worker flow, and whose delegates take its tasks. */
   installation: WorkerInstallation;
@@ -233,7 +225,7 @@ export function defineEmWorkerFlow(options: EmWorkerFlowOptions) {
     if (tasks === undefined) {
       throw new Error("this session files no tasks: none of its worker's delegates takes one");
     }
-    const filed = tasks.list().find((row) => featureIssueOf(row) === input.issue);
+    const filed = tasks.list().find((row) => featureIssueOfTask(row) === input.issue);
     if (filed !== undefined) return { taskId: filed.id, existed: true };
     const added = await tasks.createTask({
       goal: input.goal,
