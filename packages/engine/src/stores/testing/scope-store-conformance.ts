@@ -451,7 +451,7 @@ export function createScopeStoreConformanceTests(
         });
       });
 
-      // BP-030: a record from before the field has none, and none is invented.
+      // A store passes the token through: it never invents one.
       it("leaves a record stored without one without one", async () => {
         await withStore(async (store) => {
           await store.set("s1", withToken(makeSession("s1", 0), undefined), "absent");

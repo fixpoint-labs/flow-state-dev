@@ -961,7 +961,7 @@ describe("delta-verb refusal against a rewriting schema (FIX-1269)", () => {
   describe.each(HANDLE_KINDS)("on a %s", (kind) => {
     it("refuses without writing when the schema fills a default the row lacks", async () => {
       const onChange = vi.fn();
-      // The legacy-row case (BP-030): `tier` joined the schema after this row
+      // An older row of the app's schema: `tier` joined the schema after this row
       // was written, so every parse of it adds the field back.
       const schema = z.object({ tier: z.string().default("free") }).passthrough();
       const { providers, ref, key } = await seedRefOfKind(

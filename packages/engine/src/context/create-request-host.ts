@@ -769,8 +769,7 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
           // The instance the entry was resolved on, stamped only when the
           // dispatch actually crossed an instance boundary — so a reader can
           // tell a cross-instance arrival from an ordinary one without
-          // inferring it, and an old record with neither field still reads as
-          // same-flow (BP-030). `flowId` here is the same value the request
+          // inferring it; a stamp with neither field is same-flow. `flowId` here is the same value the request
           // record's own top-level `flowId` carries, by construction: both come
           // off the one instance this seam resolved.
           ...(crossInstance(targetFlow)
@@ -1089,8 +1088,8 @@ async function isDispatchRunOfCaller(
   );
   if (record === undefined) return false;
   // `== null` rather than a truthiness check: a store that nulls absent keys
-  // hands back `null` where an older record reads `undefined`, and both mean
-  // a session nobody dispatched (BP-030).
+  // hands back `null` where another reads `undefined`, and both mean a session
+  // nobody dispatched.
   if (record.parentSessionId == null) return false;
   if (record.userId !== identity.userId) return false;
   if ((record.tenantId ?? undefined) !== identity.tenantId) return false;

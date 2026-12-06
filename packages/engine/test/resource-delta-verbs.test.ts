@@ -355,7 +355,7 @@ describe.each(HANDLE_KINDS)("FIX-1269 delta verbs on a %s", (kind) => {
  */
 describe("FIX-1269 delta refusal on a rewriting schema", () => {
   // `tier` joined the schema after these rows were written — the ordinary
-  // BP-030 drift, not an exotic schema.
+  // drift of an app's own schema, not an exotic one.
   const drifted = z.object({ tier: z.string().default("free") }).passthrough();
 
   function makeDriftedFlow() {

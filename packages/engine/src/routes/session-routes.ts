@@ -289,11 +289,11 @@ export async function handleListSessions(
   // filter at all — and handed out exactly the rows `handleGetSession` answers
   // with `409 migration-required`. A refusal the listing beside it routes
   // around is not a refusal.
-  // `isOrgAttributed`, not a presence check: the legacy shape is dual-read as
-  // `orgId?: string | null` (BP-030), so a presence check withholds the rows
-  // that stored nothing and hands out the ones that stored `null` — which is
-  // what a legacy row usually holds. Same predicate the addressed routes
-  // refuse on, so the two cannot disagree.
+  // `isOrgAttributed`, not a presence check: an unattributed row reads as
+  // `orgId?: string | null`, so a presence check withholds the rows that
+  // stored nothing and hands out the ones that stored `null` — which is what
+  // such a row usually holds. Same predicate the addressed routes refuse on,
+  // so the two cannot disagree.
   //
   // `allowed !== undefined` means nothing authenticated this caller, and such
   // an app's identity is the framework default (D3). A row stamped with some

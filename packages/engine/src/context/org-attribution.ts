@@ -24,7 +24,6 @@ import { isValidOrgId } from "@flow-state-dev/core";
 
 /** The organization fact every admitted record carries. */
 export type OrgAttributedRecord = {
-  // BP-030.
   /** `null` and `undefined` both mean "written before organization was required". */
   orgId?: string | null;
 };

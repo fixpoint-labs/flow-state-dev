@@ -158,7 +158,6 @@ function isDynamicScheduleFire(request: {
   return scheduleMeta?.origin === "dynamic";
 }
 
-// BP-030.
 /**
  * Validate a host's `publicReentrySources` at construction, throwing on a
  * source the framework never re-enters.

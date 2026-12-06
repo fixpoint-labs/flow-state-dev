@@ -858,10 +858,10 @@ function admitIdentity(
   flowsById: ReadonlyMap<string, FlowInstance>
 ): FlowInstance {
   const declared = (input as { cardinality?: unknown }).cardinality;
-  // A structural singleton with no `id` at all — a hand-built literal from
-  // before ids were required, or a singleton definition handed over in place
-  // of an instance. Its identity is its kind, the same default `defineFlow`
-  // applies, so it is admitted under that id (BP-030). A collection with no id
+  // A structural singleton with no `id` at all — a hand-built literal, or a
+  // singleton definition handed over in place of an instance. Its identity is
+  // its kind, the same default `defineFlow` applies, so it is admitted under
+  // that id. A collection with no id
   // is a blueprint, not an instance, and refuses below; so does an empty or
   // non-string id.
   const singletonWithoutId =
@@ -938,12 +938,11 @@ function admitIdentity(
     });
   }
 
-  // BP-030: an instance written before the config bag existed carries no
-  // `config` at all, and is admitted on the ordinary path rather than the
-  // blueprint branch above — it has an id. The contract every block relies on
-  // is that `ctx.flow.config` is a value and never `undefined`, so the old
-  // shape is normalized here, where the registry already tolerates a missing
-  // `cardinality` for the same reason.
+  // A hand-built instance may carry no `config` at all, and is admitted on the
+  // ordinary path rather than the blueprint branch above — it has an id. The
+  // contract every block relies on is that `ctx.flow.config` is a value and
+  // never `undefined`, so it is filled here, where the registry already fills
+  // a missing `cardinality` for the same reason.
   const needsConfig = (flow as { config?: unknown }).config === undefined;
   if (needsConfig) {
     return { ...flow, cardinality, config: EMPTY_INSTANCE_CONFIG };

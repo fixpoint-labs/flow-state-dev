@@ -25,7 +25,6 @@ import type { FlowRegistry } from "../registry/flow-registry";
 /** The two owner facts every owned record carries. `flowId` is absent on legacy rows. */
 export type OwnedRecord = {
   flowKind: string;
-  // BP-030.
   /** `null` and `undefined` both mean "written before the field existed". */
   flowId?: string | null;
 };
@@ -98,7 +97,7 @@ export function resolveRecordOwner(
         };
   }
   // A hand-built structural instance may omit `cardinality`; it is the
-  // singleton of its kind, exactly as the registry admits it (BP-030).
+  // singleton of its kind, exactly as the registry admits it.
   if ((flow.cardinality ?? "singleton") !== "singleton" || flow.kind !== record.flowKind) {
     return {
       ok: false,
@@ -134,7 +133,7 @@ export type OwnerIdentity = Pick<FlowInstance, "kind"> &
  */
 export function ownsRecord(flow: OwnerIdentity, record: OwnedRecord): boolean {
   // A hand-built structural instance may carry neither field; its identity is
-  // the singleton of its kind, exactly as the registry admits it (BP-030).
+  // the singleton of its kind, exactly as the registry admits it.
   const flowId = flow.id ?? flow.kind;
   const cardinality = flow.cardinality ?? "singleton";
   if (record.flowId != null) {
