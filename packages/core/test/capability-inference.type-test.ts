@@ -5,7 +5,7 @@
  * - ctx.cap resolves to the declared fns return type
  * - ctx.cap is Record<string, never> when uses is absent
  * - Two-capability intersection produces correct merged namespace
- * - .presets() builder only accepts known preset names
+ * - .with() builder only accepts known preset names
  */
 import { z } from "zod";
 import { defineCapability } from "../src/capability/define-capability";
@@ -78,7 +78,7 @@ type NoCaps = InferCapabilities<readonly []>;
 const _empty: NoCaps = {};
 void _empty;
 
-// ── .presets() builder types ─────────────────────────────────────────
+// ── .with() builder types (preset keys) ──────────────────────────────
 
 const capWithPresets = defineCapability({
   name: "test",
@@ -93,13 +93,16 @@ const capWithPresets = defineCapability({
   },
 });
 
-// .presets() accepts known preset names
-const _configured1 = capWithPresets.presets({ alpha: true });
-const _configured2 = capWithPresets.presets({ beta: false });
-const _configured3 = capWithPresets.presets({ alpha: true, beta: true });
+// .with() accepts known preset names
+const _configured1 = capWithPresets.with({ alpha: true });
+const _configured2 = capWithPresets.with({ beta: false });
+const _configured3 = capWithPresets.with({ alpha: true, beta: true });
+
+// @ts-expect-error - `gamma` is not a declared preset
+capWithPresets.with({ gamma: true });
 
 // Function-form override should accept the preset's shape
-const _configured4 = capWithPresets.presets({
+const _configured4 = capWithPresets.with({
   alpha: (preset) => {
     void preset.resources;
     return {};

@@ -107,7 +107,7 @@ describe("capability history preset key", () => {
       model: "mock",
       prompt: "p",
       history: true,
-      uses: [afterTurnThree.presets({ history: false })]
+      uses: [afterTurnThree.with({ history: false })]
     });
 
     await runForTest(block, "hi", contextRecording(queries));

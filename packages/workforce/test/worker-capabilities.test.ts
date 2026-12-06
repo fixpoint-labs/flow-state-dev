@@ -52,7 +52,7 @@ const research = defineCapability({
  */
 const desk = defineCapability({
   name: "desk",
-  uses: [research.presets({ briefing: true })],
+  uses: [research.with({ briefing: true })],
   presets: { default: [] }
 });
 
@@ -455,11 +455,11 @@ describe("a worker picks presets from what its worker flow carries", () => {
     expect(occurrences(said.prompt, BRIEFING)).toBe(1);
   });
 
-  // The app's own `.presets()` is not lost when a worker adds to the capability:
+  // The app's own `.with()` is not lost when a worker adds to the capability:
   // the worker's ref is cloned from the app's, so a preset the app left on stays
   // on for the worker that named a different one.
   it("keeps what the app turned on when a worker adds a preset beside it", async () => {
-    const flow = defineAgentWorkerFlow({ uses: [research.presets({ ledger: true })] });
+    const flow = defineAgentWorkerFlow({ uses: [research.with({ ledger: true })] });
     const worker = hire(
       [record({ id: "engineering.lead", declared: { capabilities: { research: ["briefing"] } } })],
       { [AGENT_FLOW]: flow }
@@ -530,7 +530,7 @@ describe("a worker's capability selection is refused at the hire, never mid-turn
   // whole worker flow — the recipe that keeps a tool-bearing preset away from the
   // model is written exactly this way — and a worker file does not reverse it.
   it("refuses a preset the app turned off where it installed the capability", () => {
-    const flow = defineAgentWorkerFlow({ uses: [research.presets({ briefing: false })] });
+    const flow = defineAgentWorkerFlow({ uses: [research.with({ briefing: false })] });
     const message = refusalOf(
       [record({ id: "engineering.lead", declared: { capabilities: { research: ["briefing"] } } })],
       { [AGENT_FLOW]: flow }
@@ -619,7 +619,7 @@ describe("a worker's capability selection is refused at the hire, never mid-turn
   // resolves.
   it("reads a repeated capability off the first entry, as the framework does", () => {
     const flow = defineAgentWorkerFlow({
-      uses: [research.presets({ briefing: false }), research]
+      uses: [research.with({ briefing: false }), research]
     });
     const message = refusalOf(
       [record({ id: "engineering.lead", declared: { capabilities: { research: ["briefing"] } } })],

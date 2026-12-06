@@ -211,7 +211,7 @@ that half is fenced normally. The exemption is per-contribution, not per-capabil
 one capability can be on both sides of the fence at once.
 
 **The consumer-level opt-outs are no longer load-bearing as a fence.** FIX-1364's memory recipe
-(`mem.presets({ recall: false, connect: false })`) and `registerCatalogTools: false` still work and
+(`mem.with({ recall: false, connect: false })`) and `registerCatalogTools: false` still work and
 can still be reasonable defaults on cost or behaviour grounds, but a worker's `tools:` no longer
 depends on them for safety. Do not add a per-consumer fence: core is the one structural
 enforcement point, and a second would be another door to forget.

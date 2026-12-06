@@ -172,7 +172,7 @@ async function collectOwnPresets(
   // directly by a dynamic resolver, or nested in a dynamically-resolved
   // capability's own `uses` — is only known at request time, and this path
   // resolves presets only, so its resolver surface would be silently dropped.
-  // Reject it (whether explicitly `.config()`-ed or relying on a schema
+  // Reject it (whether configured via `.with()` or relying on a schema
   // default) with a clear error; v1 supports config on static uses only
   // (FIX-915).
   const base = getBaseCapability(cap);

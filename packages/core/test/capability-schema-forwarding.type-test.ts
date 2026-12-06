@@ -13,7 +13,7 @@
  *   - Multi-capability intersection merges non-overlapping keys
  *   - Wrong-slot regression: a capability declaring only resources must
  *     not leak into the session-state inference (slot-position check)
- *   - `.presets()` forwarding preserves inferred shapes
+ *   - `.with()` forwarding preserves inferred shapes
  *   - `sessionStateType` escape hatch overrides the inferred shape
  *   - Setting an escape hatch field without its schema is a compile error
  */
@@ -111,7 +111,7 @@ type ResourcesOnlySession = InferCapabilitySessionState<
 const _resourcesOnlySession: ResourcesOnlySession = {};
 void _resourcesOnlySession;
 
-// ── .presets() forwarding preserves session-state shape ──────────────
+// ── .with() forwarding preserves session-state shape ─────────────────
 
 const presetCap = defineCapability({
   name: "preset",
@@ -123,10 +123,10 @@ const presetCap = defineCapability({
 
 type RawCap = InferCapabilitySessionState<readonly [typeof presetCap]>;
 type ConfiguredCapShape = InferCapabilitySessionState<
-  readonly [ReturnType<typeof presetCap.presets>]
+  readonly [ReturnType<typeof presetCap.with>]
 >;
 
-// Both must accept the same value — i.e. the inferred shape survives .presets().
+// Both must accept the same value — i.e. the inferred shape survives .with().
 const _raw: RawCap["ticker"] = "AAPL";
 const _configured: ConfiguredCapShape["ticker"] = "AAPL";
 
