@@ -24,8 +24,18 @@
  * swap or resize what lands in the record. Any other composition (a union,
  * discriminated union, intersection, lazy, pipe or catch) is left as stored:
  * defaults inside it may stay unfilled, but it is never given a wrong value.
- * A top-level field whose present value fails its schema is left exactly as
- * stored.
+ *
+ * A top-level field whose present value fails its schema is abandoned: it
+ * reads as if the record never held it, so it takes the field's static
+ * default, or no value when it has none. Inside a declared object only the
+ * failing children are abandoned, so their siblings and another flow's keys
+ * stay; a refined object, and any other value, goes whole. A record older than the schema is
+ * not migrated or tolerated, and the next full-record write drops what it
+ * held. Only the field goes, never the whole record: an absent required field
+ * is already a state a run reads (a session created half-filled on purpose),
+ * and refusing the record would lose its siblings and another flow's keys. A
+ * field that can't be parsed without running a factory can't be shown to
+ * fail, and is read as stored.
  *
  * Cost: each top-level field is parsed on every read of a stored record (the
  * load, and the record a write or a conflict hands back), so a schema's
@@ -61,10 +71,11 @@ export function scopeStateSchema(
 
 /**
  * Return `state` with the defaults of `schema` filled in where `state` has no
- * value. Each top-level field is checked on its own, so a field that fails its
- * schema (a session created half-filled on purpose, a record older than the
- * schema) is left as stored and does not stop its siblings getting theirs.
- * Returns `state` itself when nothing was missing.
+ * value. Each top-level field is checked on its own: a present value that
+ * fails its schema (a record older than the schema) is replaced by the field's
+ * static default, or dropped when it has none, and an absent one that fails (a
+ * session created half-filled on purpose) stays absent. Neither stops its
+ * siblings getting theirs. Returns `state` itself when nothing changed.
  */
 export function applyScopeStateDefaults(
   schema: ZodTypeAny | undefined,
@@ -73,15 +84,24 @@ export function applyScopeStateDefaults(
   const stored: JsonObject = isJsonObject(state) ? state : {};
   if (schema === undefined) return stored;
 
-  const shape = rootShapeOf(schema);
+  const shape = shapeUnder(schema, WRAPPERS);
   if (shape === undefined) {
-    return parsesWithoutFactories(schema, stored) ? (fillDefaults(schema, stored) as JsonObject) : stored;
+    return checkWithoutFactories(schema, stored) === "fits" ? (fillDefaults(schema, stored) as JsonObject) : stored;
   }
 
   let out: JsonObject | undefined;
   for (const [key, field] of Object.entries(shape)) {
     const current = stored[key];
-    if (!parsesWithoutFactories(field, current)) continue;
+    const check = checkWithoutFactories(field, current);
+    if (check === "unchecked") continue;
+    if (check === "fails") {
+      if (current === undefined) continue;
+      const kept = fillDefaults(field, abandonFailing(field, current));
+      out ??= { ...stored };
+      if (kept === undefined) delete out[key];
+      else out[key] = kept as JsonObject[string];
+      continue;
+    }
     const filled = fillDefaults(field, current);
     if (filled === current || filled === undefined) continue;
     out ??= { ...stored };
@@ -95,30 +115,77 @@ export function applyScopeStateDefaults(
  *
  * A parse runs every default it reaches, so a schema that declares an
  * author's factory anywhere, or holds a `z.lazy` (whose contents can't be
- * read), is never parsed: its value doesn't count as fitting, and the field is
- * left exactly as stored, static defaults inside it included. Any other
- * schema is parsed; a refinement that throws on stored junk means it doesn't
- * fit.
+ * read), is never parsed: `"unchecked"`, and the field is left exactly as
+ * stored, static defaults inside it included. Any other schema is parsed; a
+ * refinement that throws on stored junk means it `"fails"`.
  */
-function parsesWithoutFactories(schema: ZodTypeAny, value: unknown): boolean {
-  if (dynamicDefaultFactories(schema).size > 0 || containsZodLazy(schema)) return false;
+function checkWithoutFactories(schema: ZodTypeAny, value: unknown): "fits" | "fails" | "unchecked" {
+  if (dynamicDefaultFactories(schema).size > 0 || containsZodLazy(schema)) return "unchecked";
   try {
-    return schema.safeParse(value).success;
+    return schema.safeParse(value).success ? "fits" : "fails";
   } catch {
-    return false;
+    return "fails";
   }
+}
+
+/**
+ * `value`, which fails `schema`, with what fails abandoned: read as if never
+ * stored. Inside a declared object (not a refined one) only the failing
+ * children go, each to its own static default or to no value, and its valid
+ * siblings and undeclared keys stay, as at the top level. A child left
+ * missing is not checked again. Inside a declared array only the failing
+ * elements go, whole, so a stored list is never read as unset, unless what
+ * survives breaks the array's own rules, when the array goes whole. Any other
+ * failing value goes whole: `undefined`, for the caller to fill.
+ */
+function abandonFailing(schema: ZodTypeAny, value: unknown): unknown {
+  const element = elementUnder(schema);
+  if (element !== undefined && Array.isArray(value)) {
+    const kept = value.filter((item) => checkWithoutFactories(element, item) !== "fails");
+    // No element failed, or what survives breaks the array's own rules (a length
+    // rule): it goes whole.
+    return kept.length < value.length && checkWithoutFactories(schema, kept) !== "fails" ? kept : undefined;
+  }
+  const shape = shapeUnder(schema, PLAIN_WRAPPERS);
+  if (shape === undefined || !isJsonObject(value)) return undefined;
+  let out: JsonObject | undefined;
+  for (const [key, child] of Object.entries(shape)) {
+    const current = value[key];
+    if (current === undefined || checkWithoutFactories(child, current) !== "fails") continue;
+    const kept = fillDefaults(child, abandonFailing(child, current));
+    out ??= { ...value };
+    if (kept === undefined) delete out[key];
+    else out[key] = kept as JsonObject[string];
+  }
+  // No child failed, so the object itself does (an unknown key in a strict one).
+  return out;
 }
 
 /** Wrappers the fill reads through to their inner schema (a transform's: its input). */
 const WRAPPERS = new Set(["ZodOptional", "ZodNullable", "ZodReadonly", "ZodDefault", "ZodEffects"]);
 
-/** The shape of the `z.object` under the root schema's wrappers, or `undefined` when there is none. */
-function rootShapeOf(schema: ZodTypeAny): Record<string, ZodTypeAny> | undefined {
+/** The wrappers that never fail a value their inner schema accepts: no refinement or transform. */
+const PLAIN_WRAPPERS = new Set(["ZodOptional", "ZodNullable", "ZodReadonly", "ZodDefault"]);
+
+/** The shape of the `z.object` under `schema`'s `wrappers`, or `undefined` when there is none. */
+function shapeUnder(schema: ZodTypeAny, wrappers: ReadonlySet<string>): Record<string, ZodTypeAny> | undefined {
   const seen = new Set<ZodTypeAny>();
   for (let s: ZodTypeAny | undefined = schema; s !== undefined && !seen.has(s); s = getZodInnerType(s)) {
     seen.add(s);
     if (isZodObject(s)) return getZodObjectShape(s);
-    if (!WRAPPERS.has(getZodTypeName(s) ?? "")) return undefined;
+    if (!wrappers.has(getZodTypeName(s) ?? "")) return undefined;
+  }
+  return undefined;
+}
+
+/** The element schema of the `z.array` under `schema`'s plain wrappers, or `undefined` when there is none. */
+function elementUnder(schema: ZodTypeAny): ZodTypeAny | undefined {
+  const seen = new Set<ZodTypeAny>();
+  for (let s: ZodTypeAny | undefined = schema; s !== undefined && !seen.has(s); s = getZodInnerType(s)) {
+    seen.add(s);
+    const name = getZodTypeName(s) ?? "";
+    if (name === "ZodArray") return defChild(s, "type");
+    if (!PLAIN_WRAPPERS.has(name)) return undefined;
   }
   return undefined;
 }

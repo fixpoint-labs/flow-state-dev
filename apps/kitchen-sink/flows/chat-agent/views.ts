@@ -2,8 +2,8 @@
  * chat-agent flow — the two values its page watches, as views.
  *
  * - `modeStatus` (session): what the session last ran with, for the top
- *   bar and the composer's controls. Its output schema refuses a stored mode
- *   or thinking style this app no longer has, naming the field.
+ *   bar and the composer's controls. A stored mode or thinking style this
+ *   app no longer has reads as never stored: the engine abandons it on load.
  * - `preferences` (user): the user's display name, model and extended-thinking
  *   toggle, from user state.
  *

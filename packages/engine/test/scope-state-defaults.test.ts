@@ -138,6 +138,19 @@ describe("scope state defaults on load", () => {
     expect(ctx.session.state.mode).toBe("chat");
   });
 
+  it("abandons a stored field that fails its schema: a run reads its default, or no value at all", async () => {
+    const stores = createInMemoryStores();
+    // A user record older than the schema: `count` once held a string, `prefs` an array.
+    await stores.user.set(
+      USER_KEY,
+      { id: USER_KEY, userId: USER, state: { count: "3", prefs: ["dark"], otherFlow: 1 }, version: 0, createdAt: 0, updatedAt: 0 },
+      "any"
+    );
+    const ctx = await open(stores, "req_stale");
+    // Each failing field reads its default; an undeclared key is another flow's and stays.
+    expect(ctx.user.state).toEqual({ count: 0, prefs: { theme: "light" }, otherFlow: 1 });
+  });
+
   it("the re-read after a concurrent write reads defaults too", async () => {
     const stores = createInMemoryStores();
     const ctx = await open(stores, "req_cas");
@@ -1054,14 +1067,53 @@ describe("applyScopeStateDefaults", () => {
   it("still fills the static defaults of a field that declares no factory and no lazy", () => {
     const schema = z.object({ prefs: z.object({ theme: z.string().default("plain"), size: z.number() }) });
     expect(applyScopeStateDefaults(schema, { prefs: { size: 2 } })).toEqual({ prefs: { size: 2, theme: "plain" } });
-    expect(applyScopeStateDefaults(schema, { prefs: { size: "bad" } })).toEqual({ prefs: { size: "bad" } });
+    // A stored child that fails, with no default to fall back to, is dropped; its object stays and fills.
+    expect(applyScopeStateDefaults(schema, { prefs: { size: "bad" } })).toEqual({ prefs: { theme: "plain" } });
+  });
+
+  it("abandons only the failing child of a declared object, keeping its valid siblings and another flow's keys", () => {
+    const schema = z.object({
+      prefs: z.object({ theme: z.string().default("plain"), size: z.number(), inner: z.object({ n: z.number() }) })
+    });
+    // Another flow's compatible schema extends `prefs` with `legacyKey`; a write after this read must not lose it.
+    expect(
+      applyScopeStateDefaults(schema, {
+        prefs: { theme: "dark", size: "bad", inner: { n: "bad", keep: 1 }, legacyKey: "x" }
+      })
+    ).toEqual({ prefs: { theme: "dark", inner: { keep: 1 }, legacyKey: "x" } });
+  });
+
+  it("abandons only the failing elements of an array, so a stored list never falls back to its default", () => {
+    // `null` would mean "never set" and re-seed a worker's whole default roster.
+    const delegates = z.object({ delegates: z.array(z.object({ worker: z.string().min(1) })).nullable().default(null) });
+    expect(applyScopeStateDefaults(delegates, { delegates: [{ worker: "eng.coder" }, { worker: "" }] })).toEqual({
+      delegates: [{ worker: "eng.coder" }]
+    });
+    // An element older than its schema goes whole; its valid sibling stays.
+    const rounds = z.object({ openRounds: z.array(z.object({ id: z.string(), begun: z.number() })).default([]) });
+    expect(applyScopeStateDefaults(rounds, { openRounds: [{ id: "old" }, { id: "new", begun: 1 }] })).toEqual({
+      openRounds: [{ id: "new", begun: 1 }]
+    });
+  });
+
+  it("abandons an array whole when what survives breaks its own rules, so it reads its default", () => {
+    const roster = [{ worker: "eng.lead" }];
+    const schema = z.object({ delegates: z.array(z.object({ worker: z.string().min(1) })).min(1).default(roster) });
+    expect(applyScopeStateDefaults(schema, { delegates: [{ worker: "" }] })).toEqual({ delegates: roster });
+  });
+
+  it("abandons a refined or strict object whole: its rule is about the object, not one child", () => {
+    const refined = z.object({ p: z.object({ a: z.number(), b: z.number() }).refine((v) => v.a < v.b) });
+    expect(applyScopeStateDefaults(refined, { p: { a: "bad", b: 1, other: true } })).toEqual({});
+    const strict = z.object({ p: z.object({ a: z.number() }).strict().default({ a: 0 }) });
+    expect(applyScopeStateDefaults(strict, { p: { a: 1, extra: true } })).toEqual({ p: { a: 0 } });
   });
 
   it("treats a refinement that throws on stored junk as not fitting", () => {
     const schema = z.object({
       p: z.object({ name: z.string().optional(), theme: z.string().default("plain") }).refine((v) => v.name!.length > 0)
     });
-    expect(applyScopeStateDefaults(schema, { p: {} })).toEqual({ p: {} });
+    expect(applyScopeStateDefaults(schema, { p: {} })).toEqual({});
   });
 
   it("leaves a field holding a lazy as stored, never parsing it: a generative recursive tree reads without expanding", () => {
@@ -1115,6 +1167,39 @@ describe("applyScopeStateDefaults", () => {
     expect(applyScopeStateDefaults(schema, { prefs: { mode: "bad" } })).toEqual({ prefs: { mode: "bad" } });
     // A field that declares a factory is left as stored, valid or not.
     expect(applyScopeStateDefaults(schema, { prefs: { mode: "dark" } })).toEqual({ prefs: { mode: "dark" } });
+    expect(calls).toBe(0);
+  });
+
+  it("replaces a present value that fails its schema with the field's default", () => {
+    // A round stored before `begun` existed, read by a schema that requires it.
+    const round = z.object({ id: z.string(), begun: z.number().int().min(0) });
+    const schema = z.object({
+      rounds: z.array(round).default([]),
+      mode: z.enum(["a", "b"]).default("a"),
+      prefs: z.object({ theme: z.string().default("plain") }).default({}),
+      kept: z.number()
+    });
+    const stored = { rounds: [{ id: "r1" }], mode: "gone", prefs: "flat", kept: 2, other: "x" };
+    expect(applyScopeStateDefaults(schema, stored)).toEqual({
+      rounds: [],
+      mode: "a",
+      prefs: { theme: "plain" },
+      kept: 2,
+      other: "x"
+    });
+  });
+
+  it("drops a present value that fails a schema with no default, and leaves an absent one absent", () => {
+    const schema = z.object({ topic: z.string(), note: z.string().optional(), flag: z.boolean().default(false) });
+    expect(applyScopeStateDefaults(schema, { topic: 5, note: 7 })).toEqual({ flag: false });
+    expect(applyScopeStateDefaults(schema, {})).toEqual({ flag: false });
+  });
+
+  it("replaces a failing value with a static default only, never running a factory", () => {
+    let calls = 0;
+    const schema = z.object({ id: z.string().default(() => `id-${++calls}`) });
+    // A factory-bearing field is never parsed, so it can't be told to fail: kept as stored.
+    expect(applyScopeStateDefaults(schema, { id: 5 })).toEqual({ id: 5 });
     expect(calls).toBe(0);
   });
 

@@ -3,9 +3,9 @@
  *
  * Five in-request coordination routes, the `auto` entry and the intent
  * classifier behind it were removed. What is left is the direct answer and
- * the durable dispatch. A removed style is refused by name wherever it
- * arrives: on the action input, and from a stored session through the
- * `modeStatus` view's output schema.
+ * the durable dispatch. A removed style is refused by name on the action
+ * input, and a stored one is abandoned when the session is read: it reads as
+ * never stored.
  *
  * Every check below names the change that makes it fail. Each red state was
  * produced before the check was committed — a deletion pass is exactly where
@@ -129,22 +129,18 @@ describe("a style stored on a session", () => {
    * The real view off the real flow, not a copy of it.
    *
    * `modeStatus` is the one surface that reads `session.state.thinkingStyle`
-   * raw: the engine fills in `stateSchema`'s defaults on load but keeps a
-   * stored value as stored, and `resolveThinkingStyle` overwrites the value
-   * every turn before the router reads it.
+   * as loaded: the engine fills in `stateSchema`'s defaults on load and
+   * abandons a stored value that fails its schema, and `resolveThinkingStyle`
+   * overwrites the value every turn before the router reads it.
    */
   const view = chatAgentFlow.views?.modeStatus;
 
-  /** The view run over a stored session: the schema's defaults, then what was stored. */
-  const runView = (stored: Record<string, unknown>) =>
-    testBlock(view!.block, {
+  /** The view's answer for a stored session: the schema's defaults, then what was stored. */
+  const modeStatus = async (stored: Record<string, unknown>) => {
+    const result = await testBlock(view!.block, {
       input: {},
       session: { state: { ...sessionStateSchema.parse({}), ...stored } },
     });
-
-  /** The view's answer for a stored session. */
-  const modeStatus = async (stored: Record<string, unknown>) => {
-    const result = await runView(stored);
     expect(result.error).toBeNull();
     return result.output as { thinkingStyle: string | null };
   };
@@ -156,12 +152,13 @@ describe("a style stored on a session", () => {
   });
 
   it.each(REMOVED_STYLES.filter((s) => s !== "auto"))(
-    "refuses %s, naming the field, rather than sending it to the page",
+    "reads %s as never stored: the field's default, null",
     async (style) => {
-      const result = await runView({ mode: "ask", thinkingStyle: style });
+      const out = await modeStatus({ mode: "ask", thinkingStyle: style });
 
-      expect(result.error).not.toBeNull();
-      expect(String(result.error?.message ?? result.error)).toContain("thinkingStyle");
+      // The engine abandons a stored value that fails its schema on read, so
+      // the page never sees a style it has no entry for.
+      expect(out.thinkingStyle).toBeNull();
     },
   );
 
