@@ -38,7 +38,7 @@ import type { ScheduleIndex, ScheduleIndexEntry } from "./scheduleIndex";
  * the persisted record shape.
  */
 const SCHEDULE_RESOURCE_SCHEMA = z.object({
-  // FIX-1442; BP-030.
+  // FIX-1442.
   /**
    * The organization this schedule fires into.
    *
@@ -49,9 +49,7 @@ const SCHEDULE_RESOURCE_SCHEMA = z.object({
    * (`stampOrgId`). A row whose organization still disagrees with the
    * execution writing it (a legacy row, or one written from another
    * organization) is refused from the index below and therefore never fires.
-   * Optional on the schema
-   * because callers omit it and because a pre-attribution row has to stay
-   * readable to be diagnosed.
+   * Optional on the schema because callers omit it.
    */
   orgId: z.string().optional(),
   cron: z.string(),
@@ -61,11 +59,11 @@ const SCHEDULE_RESOURCE_SCHEMA = z.object({
   onOverlap: z.enum(["skip", "allow"]).optional(),
   description: z.string().optional(),
   enabled: z.boolean().default(true),
-  // FIX-2614; BP-030.
+  // FIX-2614.
   /**
    * The writer's own fields, kept with the schedule and never read here: the
-   * resolver, the index and dispatch ignore them. Optional, so a schedule from
-   * before it reads as it always did.
+   * resolver, the index and dispatch ignore them. Optional: a writer may keep
+   * none.
    */
   metadata: z.record(z.string(), z.unknown()).optional()
 });

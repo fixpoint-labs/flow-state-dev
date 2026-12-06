@@ -59,10 +59,9 @@ export async function adoptLapsedLease(
   // did not make.
   const span = committedLeaseSpan(task);
   if (span === undefined || span <= 0) {
-    // Reachable on a row claimed before the duration was stored, where the
-    // fallback subtraction has since been overtaken by an ordinary field
-    // mutation, and on a hand-written collection. `undefined` is not reachable
-    // at all — the lapse that got us here required a deadline.
+    // Reachable on a row that stored no duration (an old record, or one a
+    // hand-written collection wrote): the lapse that got us here required a
+    // deadline, so `undefined` means the duration is missing.
     //
     // Refused rather than guessed at: taking the row back for a duration
     // nothing committed to would either install a deadline already in the past

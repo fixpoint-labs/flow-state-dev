@@ -89,12 +89,11 @@ export interface CursorAgentHandle extends HarnessRunHandle {
   failureMessage: string | null;
 }
 
-// BP-030.
 /**
  * Runtime validator for {@link CursorAgentHandle}.
  *
- * The extension's own two fields default to `null` for the same reason the
- * neutral schema's four do: a handle persisted before they existed still parses.
+ * The extension's own two fields are required: a handle without them is
+ * refused, never filled in.
  */
 export const cursorAgentHandleSchema = harnessRunHandleSchema.extend({
   source: z.literal(CURSOR_SOURCE),
@@ -108,9 +107,8 @@ export const cursorAgentHandleSchema = harnessRunHandleSchema.extend({
       totalTokens: z.number(),
       reasoningTokens: z.number(),
     })
-    .nullable()
-    .default(null),
-  failureMessage: z.string().nullable().default(null),
+    .nullable(),
+  failureMessage: z.string().nullable(),
 });
 
 // ---------------------------------------------------------------------------
@@ -171,7 +169,7 @@ export type CursorSdkMessage =
   | { type: "task"; status?: string; text?: string }
   | { type: "usage"; usage: CursorWireUsage }
   // Same reason as the content-block union's open branch: translation needs a
-  // branch to fall into rather than a cast (BP-030).
+  // branch to fall into rather than a cast, since the wire drifts.
   | { type: string };
 
 /** What the SDK says a run's failure was. */

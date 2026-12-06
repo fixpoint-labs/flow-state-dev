@@ -53,29 +53,17 @@ export function untakenSteers(task: Pick<Task, "steers" | "attempts">): TaskStee
   return (task.steers ?? []).filter((steer) => steer.takenBy !== task.attempts);
 }
 
-// FIX-2795.
-/**
- * Whether the read named `takenIn` is request `requestId`'s: one of its
- * `:`-separated segments is the id, whole. Never a substring: `req_1` is not
- * in `step:req_10`. Only for a steer taken before `takenFor` was recorded.
- */
-export function readFor(takenIn: string | undefined, requestId: string): boolean {
-  return takenIn !== undefined && takenIn.split(":").includes(requestId);
-}
-
-// FIX-2899; BP-030.
+// FIX-2899.
 /**
  * Whether request `requestId` took `steer` on `task`'s current attempt: its
- * recorded `takenFor`, or, on a steer taken before that was recorded, its
- * `takenIn` label ({@link readFor}).
+ * recorded `takenFor`. A steer that records no request was taken by none.
  */
 export function takenByRequest(
   task: Pick<Task, "attempts">,
-  steer: Pick<TaskSteer, "takenBy" | "takenIn" | "takenFor">,
+  steer: Pick<TaskSteer, "takenBy" | "takenFor">,
   requestId: string
 ): boolean {
-  if (steer.takenBy !== task.attempts) return false;
-  return steer.takenFor !== undefined ? steer.takenFor === requestId : readFor(steer.takenIn, requestId);
+  return steer.takenBy === task.attempts && steer.takenFor === requestId;
 }
 
 /**

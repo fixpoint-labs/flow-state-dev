@@ -398,7 +398,7 @@ function ownerForUnassigned(
   };
 }
 
-// FIX-940; BP-030; FIX-923 / FIX-641.
+// FIX-940; FIX-923 / FIX-641.
 /**
  * The single gate deciding whether an assignee may be written to a task.
  * Returns an error result when the assignee is invalid, `undefined` when it is
@@ -412,8 +412,7 @@ function ownerForUnassigned(
  *   something will take it. Only reaching a worker by *accident* (a typo) is
  *   closed here.
  * - **No roster.** A caller that passes none supplies none — there is nothing to validate against, so
- *   validation is inert and every assignee is accepted as before (the old,
- *   roster-less shape is tolerated).
+ *   validation is inert and every assignee is accepted.
  *
  * This is the one place the definition of "a valid assignee" lives. A later
  * change widens it here (to admit an explicit ad-hoc agent spec) rather than
@@ -1397,12 +1396,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       const owner = await decideOnce(ctx, memoize, "unassigned", async () =>
         ownerForUnassigned(await rosterFor(roster, ctx), input.held === true) ?? null,
       );
-      // A replay of a call an older build filed carries no such decision
-      // (BP-030): its row is on the board, so `fileReady` answers it rather
-      // than this refusal telling the model nothing was filed.
-      const filed = owner !== null && "error" in owner && memoize ? await recordedFiling(ctx) : undefined;
-      if (owner !== null && "error" in owner && (filed === undefined || collection.get(filed) === undefined)) return owner;
-      if (owner !== null && !("error" in owner)) assignee = owner.assignee;
+      if (owner !== null && "error" in owner) return owner;
+      if (owner !== null) assignee = owner.assignee;
     }
     // One piece of work, one task (FIX-2350): the same goal for the same
     // worker while a task for it is open is a second start, from a call sent
@@ -1589,23 +1584,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       const task = await collection.createTask(init);
       return { ok: true as const, taskId: task.id };
     }
-    // Whether this run recorded the call's id, or a replay read it back.
-    let recordedNow = false;
-    const id = await ctx.runOnce(`fsd.dispatch.plan:${call.logicalId}`, async () => {
-      recordedNow = true;
-      return init.id ?? mintTaskId();
-    });
+    const id = await ctx.runOnce(`fsd.dispatch.plan:${call.logicalId}`, async () => init.id ?? mintTaskId());
     // An id minted here is this call's alone, so a row with it is its own. A
     // follow-up's id is picked from the board, so another call can have
     // filed it: such a row names the call that filed it, and is this call's
     // only when it names this one; otherwise the add refuses the id as taken.
-    // A row filed before rows named their call (BP-030) is this call's on a
-    // replay, as it was then. That holds while every filer of a picked id on
-    // a dispatching board goes through this function.
     const picked = init.id !== undefined;
     const existing = collection.get(id);
-    const filedBy = existing?.metadata?.[FILED_BY_CALL_KEY];
-    if (existing !== undefined && (!picked || filedBy === call.logicalId || (filedBy === undefined && !recordedNow))) {
+    if (existing !== undefined && (!picked || existing.metadata?.[FILED_BY_CALL_KEY] === call.logicalId)) {
       return { ok: true as const, taskId: id };
     }
     const task = await collection.createTask(
@@ -1790,7 +1776,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         // when the filer cancelled through its own tool (FIX-2078 D2): named here.
         const cancelledRow = collection.get(input.id);
         // By the board's own filer rule, the one the cascade suppressed their
-        // notices by, so a row filed before the upgrade is read right (BP-030).
+        // notices by.
         const filerOf = collection.filerOf?.bind(collection);
         const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list(), filerOf);
         return cancelled.length > 0 ? { ok: true as const, cancelled } : { ok: true as const };

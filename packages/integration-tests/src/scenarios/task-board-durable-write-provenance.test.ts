@@ -283,11 +283,11 @@ describe("durable task board: telling a committed write from one that never land
     expect(row?.incarnationId).toBe(seededIncarnation);
   });
 
-  it("answers cannot-tell for a durable task written before provenance existed", async () => {
-    // A row already in the store with none of the four fields — the legacy
-    // shape (BP-030). It must read as "cannot tell", never as "your write did
-    // not land", which is the answer that would make a recorder swallow a real
-    // post-commit failure.
+  it("answers cannot-tell for a durable task that carries no provenance", async () => {
+    // A row already in the store with none of the four fields, as a
+    // hand-written ref that maintains no provenance leaves it. It must read as
+    // "cannot tell", never as "your write did not land", which is the answer
+    // that would make a recorder swallow a real post-commit failure.
     const { stores, sessionId } = await seedBoard(["a"]);
     const seeded = (await durableTask(stores, sessionId, "a"))!;
 

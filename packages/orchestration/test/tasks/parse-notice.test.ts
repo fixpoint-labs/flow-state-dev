@@ -2,8 +2,8 @@
  * A notice's line, read back as data (FIX-2378): `noticeMetadata` is what the
  * line's message item carries, and `parseNotice` reads it. An app reads which
  * task ended and how from the item, so a change to `noticeText`'s words can't
- * break it. A line stored before the item carried the data is read off its
- * words, by the parser that sits beside the function that writes them.
+ * break it. A line whose item carries no data is no notice, whatever its
+ * words say.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -63,21 +63,11 @@ describe("a notice's line carries its notice as data", () => {
   });
 });
 
-describe("a line stored before its item carried the data is read off its words", () => {
-  it.each<[string, Partial<TaskNotice>, Record<string, unknown>]>([
-    ["a completion", { ending: "completed", output: "12 licenses" }, { detail: "12 licenses" }],
-    ["a final failure", { ending: "errored", error: "no network" }, { detail: "no network" }],
-    [
-      "a final failure that cancelled its dependents",
-      { ending: "errored", error: "no network", cancelled: ["task_b"] },
-      { detail: "no network", cancelled: ["task_b"] }
-    ],
-    ["a failure that runs again", { ending: "retried", error: "flaky" }, { detail: "flaky" }],
-    ["a cancel", { ending: "cancelled" }, {}],
-    ["a cancel that cancelled its dependents", { ending: "cancelled", cancelled: ["task_b", "task_c"] }, { cancelled: ["task_b", "task_c"] }]
-  ])("%s, exactly as noticeText wrote it", (_label, patch, expected) => {
-    const n = notice(patch);
-    expect(parseNotice(item(noticeText(n, task)))).toEqual({ taskId: "task_abc", ending: n.ending, title: "License count", ...expected });
+describe("a line whose item carries no data", () => {
+  it("is not a notice, even in a notice's exact words: an old line is abandoned, not read off its text", () => {
+    const n = notice({ ending: "errored", error: "no network", cancelled: ["task_b"] });
+    expect(parseNotice(item(noticeText(n, task)))).toBeUndefined();
+    expect(parseNotice(item(noticeText(notice({ ending: "cancelled" }), task)))).toBeUndefined();
   });
 
   it("is not a notice when the words aren't a notice's", () => {

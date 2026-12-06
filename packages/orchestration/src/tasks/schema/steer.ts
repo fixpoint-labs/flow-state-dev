@@ -45,12 +45,10 @@ export const taskSteerSchema = z.object({
    * claim took it, as part of the brief.
    */
   takenIn: z.string().optional(),
-  // FIX-2899; BP-030.
+  // FIX-2899.
   /**
    * The request whose read took it in that attempt: what a stopped request
-   * matches to give its steers back. **Absent** when the claim took it, and on
-   * a steer taken before this field was written, whose request is read off
-   * `takenIn` instead.
+   * matches to give its steers back. **Absent** when the claim took it.
    */
   takenFor: z.string().optional(),
 });

@@ -82,9 +82,9 @@ export interface PayBoardDebtsOptions {
    */
   readonly resend?: boolean;
   /**
-   * The session that filed a row, as the board's delivery resolves it (a row
-   * filed before `Task.filer` by its legacy filer). Names a notice's cancelled
-   * dependents by the same rule the cascade suppressed their notices by.
+   * The session that filed a row, as the board's delivery resolves it. Names a
+   * notice's cancelled dependents by the same rule the cascade suppressed their
+   * notices by.
    */
   readonly filerOf?: (row: Task) => string | undefined;
   // FIX-2849.
@@ -142,10 +142,6 @@ export async function payBoardDebts(
     log("a pass's lapsed wait slots stay for the next pass", { error: (error as Error).message });
     lapsedCheck = now + LAPSED_SLOT_CHECK_MS;
   }
-
-  // A notice stored before FIX-2078 has no due time: it is due now, the
-  // upgrade's, and its age counts from here (BP-030).
-  await stampLegacyNotices(ref, now);
 
   // 5: notices past due, sent again here; one too old ends. A notice last
   // turned away for its filing request, which has since parked or ended, is
@@ -246,19 +242,6 @@ async function stoppedFilingRequests(ctx: BlockContext, ref: TaskCollectionRef, 
       error: (error as Error).message
     });
     return new Set();
-  }
-}
-
-// FIX-2078.
-/** Give each owed-notice marker that carries no due time (stored by an older version) one: `now`. */
-async function stampLegacyNotices(ref: TaskCollectionRef, now: number): Promise<void> {
-  for (const row of ref.list()) {
-    const stamped: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(row.metadata ?? {})) {
-      if (!key.startsWith("noticeOwed:") || value === null || typeof value !== "object") continue;
-      if ((value as { due?: unknown }).due === undefined) stamped[key] = { ...(value as object), due: now };
-    }
-    if (Object.keys(stamped).length > 0) await ref.patchMetadata(row.id, stamped);
   }
 }
 

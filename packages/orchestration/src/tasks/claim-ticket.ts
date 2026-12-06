@@ -62,7 +62,6 @@ export interface TaskClaimTicket {
    * write, at `transitionDeclineReason`.
    */
   readonly turn: number;
-  // BP-030.
   /**
    * `task.incarnationId` as of the claim — the row's identity nonce, and the
    * only one of these fields that survives a same-millisecond recreate.
@@ -73,8 +72,8 @@ export interface TaskClaimTicket {
    * has to re-verify its claim *across a process boundary* — the child's task
    * gate is the one that does — can ask the question `createdAt` cannot answer.
    *
-   * **Absent on a row persisted before `incarnationId` shipped, and on any
-   * hand-written `TaskCollectionRef` that maintains no provenance**.
+   * **Absent on a row a hand-written `TaskCollectionRef` that maintains no
+   * provenance wrote**.
    * A reader compares it only when both sides carry one, exactly as
    * `didWriteLand`'s incarnation arm does; absent is "cannot tell", never "does
    * not match".
@@ -126,7 +125,7 @@ export const taskClaimTicketSchema = z.object({
   // Declared, not merely allowed: a Zod object strips keys it does not name, so
   // an undeclared field would be dropped the moment the board patches the
   // ticket onto its worker-body state. Optional because the row it is copied
-  // from may not carry one (BP-030).
+  // from may not carry one (a hand-written ref's).
   incarnationId: z.string().optional(),
   /** The claimed row's assignee, when it has one. See {@link TaskClaimTicket.assignee}. */
   assignee: z.string().optional(),

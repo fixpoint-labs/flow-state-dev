@@ -154,7 +154,7 @@ describe("recordEnding: the row to write, with the notice owed", () => {
     expect(heldWhileRunning(resent, notice)).toBeUndefined();
     // Turned away for it again after that resend: named again.
     expect(heldWhileRunning(withMeta(resent, deferredNoticePatch(resent, notice, 25_010, "req_filing")), notice)).toBe("req_filing");
-    // A busy session's turn-away (defer), and one recorded before FIX-2149 (BP-030), name none.
+    // A busy session's turn-away (defer), and a record naming no request, name none.
     expect(heldWhileRunning(withMeta(written, deferredNoticePatch(written, notice, 20_000)), notice)).toBeUndefined();
     expect(heldWhileRunning(withMeta(written, { "noticeDeferred:1:completed": { at: 20_000 } }), notice)).toBeUndefined();
     // A notice no longer owed names none.
@@ -302,8 +302,8 @@ describe("a failure or a cancel names the dependents it cancelled (FIX-2078 D2)"
     expect(cancelledDependents(top, chain).sort()).toEqual(["b", "c"]);
   });
 
-  it("names a dependent filed after the upgrade by a cause filed before it, by the board's filer rule (BP-030)", () => {
-    // The cause predates `Task.filer`; its board's legacy rule reads the conversation.
+  it("names a dependent by the board's filer rule when the cause names no filer", () => {
+    // The cause carries no `Task.filer`; its board's rule reads the conversation.
     const legacy = row({ id: "old", status: "errored", error: "boom" } as Partial<Task>);
     const later = row({ id: "new", status: "cancelled", causedBy: "old", filer } as Partial<Task>);
     const filerOf = (task: Task) => task.filer?.sessionId ?? "conversation";

@@ -262,6 +262,38 @@ describe("createTask's followUpOf (S4)", () => {
     expect(ref.get(filed.taskId)!.metadata).toMatchObject({ filedByCall: marker, note: "kept" });
   });
 
+  it("refuses a replay whose follow-up row names no call: an old row is never read as the replay's own", async () => {
+    const memo = new Map<string, unknown>();
+    const ctx = {
+      _blockIdentity: { blockName: "createTask", blockInstanceId: "req_1:root/step[0]/tool[createTask][0%3Ac1]:0" },
+      session: { identity: { type: "session", id: "s_1", userId: "alice" }, state: {} },
+      request: { identity: { type: "request", id: "req_1" } },
+      runOnce: async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+        if (!memo.has(key)) memo.set(key, await fn());
+        return memo.get(key) as T;
+      }
+    } as never;
+    const boardWithRoot = async () => {
+      const ref = await createResourceBackedTaskCollection({
+        collectionId: "tasks",
+        collection: createFakeResourceCollection(),
+        onChange: createCapturedChanges().onChange
+      });
+      await ranAndCompleted(ref, "root");
+      const tool = taskToolsForTurn(async () => ref, undefined, { dispatches: true })({}).find((t) => (t as { name?: string }).name === "createTask")!;
+      return { ref, file: () => runForTest(tool as never, { goal: "next", followUpOf: "root" } as never, ctx) as Promise<any> };
+    };
+    // The call ran once and recorded the id it picked.
+    const first = await boardWithRoot();
+    const filed = await first.file();
+    expect(filed).toMatchObject({ ok: true });
+    // The board as an older build left it: the row under that id, naming no call.
+    const replayed = await boardWithRoot();
+    await replayed.ref.createTask({ id: filed.taskId, goal: "next", followUpOf: "root" });
+    expect(replayed.ref.get(filed.taskId)!.metadata?.filedByCall).toBeUndefined();
+    expect(await replayed.file()).toMatchObject({ ok: false, error: expect.stringMatching(/^task_id_taken: /) });
+  });
+
   it("files a follow-up while the session has an unfinished task: it waits, never refused (FIX-2080)", async () => {
     const b = await board([
       row("root", { status: "completed", assignee: "researcher", attempts: 1, run: { sessionId: "s-root", requestId: "r-root", attempt: 1 } }),

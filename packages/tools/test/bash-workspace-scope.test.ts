@@ -112,7 +112,7 @@ describe("workspace scope", () => {
   it("gives them ONE workspace when the scope is left at its default", async () => {
     // The half that must not change. Everything shipped today is on this
     // branch, and a session whose runs stopped sharing a workspace would be a
-    // silent behaviour change for every existing deployment (BP-030).
+    // silent behaviour change for every existing deployment.
     await runOnce(undefined, ctxFor("s1", "r1"));
     await runOnce(undefined, ctxFor("s1", "r2"));
 

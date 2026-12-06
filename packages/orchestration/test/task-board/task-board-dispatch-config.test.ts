@@ -10,9 +10,8 @@
  * Two properties carry most of the weight:
  *
  * - **The off state.** A bare worker value and a board that dispatches nothing
- *   behave exactly as they do today. This is the flag's second state (BP-035)
- *   and the BP-030 promise that no existing board needs editing — asserted,
- *   not assumed, because every refusal below is one bad predicate away from
+ *   behave exactly as they do today. This is the flag's second state (BP-035):
+ *   no existing board needs editing — asserted, not assumed, because every refusal below is one bad predicate away from
  *   firing on an ordinary board.
  * - **Refusals are loud and by name.** A silent degrade fails the criterion
  *   this issue inherited from the epic. Each assertion pins the *reason* in the
@@ -58,7 +57,7 @@ function assignee(action = "implement"): TaskWorker {
 
 const durable = defineTaskCollection({ id: "dispatch-config-tasks", scope: "user" });
 
-describe("task dispatch — the off state (BP-030 / BP-035)", () => {
+describe("task dispatch — the off state (BP-035)", () => {
   it("leaves a bare-worker board untouched: no boardId, nothing dispatched", () => {
     const board = taskBoard({
       name: "inline-board",

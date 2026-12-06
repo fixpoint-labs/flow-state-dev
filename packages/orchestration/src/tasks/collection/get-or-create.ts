@@ -332,7 +332,7 @@ function assertKnownBacking(options: GetOrCreateTaskCollectionOptions): void {
   }
 }
 
-// FIX-1005; BP-030.
+// FIX-1005.
 /**
  * Read the execution coordinate a claim on this board should record
  * — `{ sessionId, requestId, tenantId? }`.

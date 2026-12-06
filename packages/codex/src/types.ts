@@ -81,12 +81,11 @@ export interface CodexAgentHandle extends HarnessRunHandle {
   failureMessage: string | null;
 }
 
-// BP-030.
 /**
  * Runtime validator for {@link CodexAgentHandle}.
  *
- * The extension's own two fields default to `null` for the same reason the
- * neutral schema's four do: a handle persisted before they existed still parses.
+ * The extension's own two fields are required: a handle without them is
+ * refused, never filled in.
  */
 export const codexAgentHandleSchema = harnessRunHandleSchema.extend({
   source: z.literal(CODEX_SOURCE),
@@ -99,9 +98,8 @@ export const codexAgentHandleSchema = harnessRunHandleSchema.extend({
       outputTokens: z.number(),
       reasoningOutputTokens: z.number(),
     })
-    .nullable()
-    .default(null),
-  failureMessage: z.string().nullable().default(null),
+    .nullable(),
+  failureMessage: z.string().nullable(),
 });
 
 // ---------------------------------------------------------------------------
@@ -154,7 +152,8 @@ export type CodexThreadItem =
   | { id: string; type: "todo_list"; items: Array<{ text: string; completed: boolean }> }
   | { id: string; type: "error"; message: string }
   // Anything the tested wire gains that this package does not know. Kept in the
-  // union so translation has a branch to fall into rather than a cast (BP-030).
+  // union so translation has a branch to fall into rather than a cast: the
+  // wire is experimental and drifts.
   | { id: string; type: string };
 
 /** Codex's per-turn token report, in the wire's own snake_case spelling. */

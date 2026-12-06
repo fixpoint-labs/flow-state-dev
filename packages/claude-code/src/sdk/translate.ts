@@ -113,11 +113,11 @@ function readNestedString(source: unknown, outer: string, inner: string): string
   return readString((source as Record<string, unknown>)[outer], inner);
 }
 
-// BP-030.
 /**
  * Which fields the harness says it actually applied (`TaskUpdateOutput`'s
- * `updatedFields`). `null` when absent — an older or unknown shape, where the
- * tolerant reading is "no opinion", not "applied nothing".
+ * `updatedFields`). `null` when absent: the SDK's Output shape is the
+ * vendor's and drifts, so a missing or unknown one reads as "no opinion", not
+ * "applied nothing".
  */
 function readAppliedFields(structured: unknown): ReadonlySet<string> | null {
   if (typeof structured !== "object" || structured === null) return null;

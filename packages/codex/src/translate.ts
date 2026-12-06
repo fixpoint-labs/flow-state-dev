@@ -1,4 +1,4 @@
-// LAB-154; BP-030.
+// LAB-154.
 /**
  * The pure interpretation layer: one Codex wire event in, the framework's
  * vocabulary out. No side effects, no context, no vendor word past this
