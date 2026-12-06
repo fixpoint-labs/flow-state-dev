@@ -90,8 +90,8 @@ export function createPostgresScheduleIndex(executor: QueryExecutor): ScheduleIn
           const userId = row.user_id as string;
           const key = row.key as string;
           const cron = row.cron as string;
-          // A row written before schedules carried one reads back NULL, which
-          // the resolver quarantines rather than dispatching (BP-030).
+          // A row with no organization reads back NULL, which the resolver
+          // quarantines by name rather than dispatching.
           const orgId = (row.org_id as string | null) ?? undefined;
           const timezone = (row.timezone as string | null) ?? undefined;
           const fired = Number(row.next_fire_at);
