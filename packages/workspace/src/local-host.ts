@@ -134,7 +134,7 @@ import { WorkspaceRefusedError } from "./refused";
 import { setUpCheckout, type PlaceSetup, type WorkspaceSetup } from "./setup";
 import { hostProcesses, recordDeclaredProcesses, startHostProcess, stopHostProcesses, type HostProcess, type WorkspaceProcess } from "./processes";
 import { hostGit, remoteCallConfig } from "./host-git";
-import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, remainingBudget, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
+import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, queueBehind, remainingBudget, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
 
 /** The directory names inside a place. People and agents read them. */
 const CHECKOUT_DIR = "checkout";
@@ -921,15 +921,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * on disk.
    */
   function serially<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = queues.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(operation);
-    queues.set(key, next);
-    void next
-      .catch(() => undefined)
-      .finally(() => {
-        if (queues.get(key) === next) queues.delete(key);
-      });
-    return next;
+    return queueBehind(queues, key, operation);
   }
 
   /**
@@ -1264,9 +1256,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * clone: the run's branch stays in the repository. A new branch is cut
    * from the base, or from its upstream when that is ahead (`fetchUpstream`);
    * the repository's own branches, index and files never move. No lock over
-   * the repository: each run has its own place and branch, git keeps
-   * concurrent worktrees apart, and a fetch that loses a ref lock to another
-   * falls back like any failed fetch. Called holding the place's lock.
+   * the repository: each run has its own place and branch, only the
+   * `worktree add` itself waits its turn (`provisionWorktree`), and a fetch
+   * that loses a ref lock to another falls back like any failed fetch. Called
+   * holding the place's lock.
    */
   async function provisionLocalCheckout(
     repo: string,

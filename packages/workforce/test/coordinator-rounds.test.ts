@@ -41,7 +41,7 @@ import {
   routeOnAfterClose
 } from "../src/coordinator/coordinator-rounds";
 import type { RoundTask, RoundTasks } from "../src/coordinator/coordinator-rounds";
-import type { OpenRound } from "../src/coordinator/coordinator-state";
+import { coordinatorSessionStateSchema, type OpenRound } from "../src/coordinator/coordinator-state";
 import { bootHost, messageOf, quiet, standardWorkers } from "./coordinator-harness";
 
 type Host = ReturnType<typeof bootHost>;
@@ -277,6 +277,18 @@ describe("a round, on its own (V5)", () => {
     expect(again).toMatchObject({ kept: false, again: true });
     expect(again.rounds[0]!.answers).toEqual([{ worker: "eng.em", body: "on time" }]);
     expect(routeOnAfterAnswer(posted, "on time", again.kept, "best-fit", 1)).toBeUndefined();
+  });
+
+  // An older version saved a round with no `begun` (and with `ended`). Those rounds are abandoned, not read as
+  // `begun: 0`: the schema gives `begun` no default. This pins the schema only; the scope read path leaves a
+  // field that fails its schema as stored, so a stored old round still reaches the flow's code unrefused.
+  it("fails the session state schema for a round saved without begun, and parses one saved with it", () => {
+    const current = { messageRequestId: "p1", round: 0, opening: 0, answers: [], begun: 1 };
+    const { begun: _begun, ...older } = current;
+    expect(coordinatorSessionStateSchema.safeParse({ openRounds: [{ ...older, ended: true }] }).success).toBe(false);
+    expect(coordinatorSessionStateSchema.safeParse({ openRounds: [older] }).success).toBe(false);
+    const parsed = coordinatorSessionStateSchema.parse({ openRounds: [current] });
+    expect(parsed.openRounds).toEqual([current]);
   });
 });
 

@@ -10,8 +10,9 @@ import { PrincipalResolutionError } from "../../../src";
 import { createInMemoryResourceStateStore } from "../../../src/host";
 import { SCHEDULED_TRANSPORT_SOURCE } from "../../../src";
 import { createScheduledEndpointAdapter } from "../../../src/transports/scheduled/createScheduledEndpointAdapter";
-import { recentTimes } from "./recent-times";
+import { pinClock, recentTimes } from "./recent-times";
 
+pinClock();
 /** The latest time of the flows' monthly cron ("0 0 1 * *") already due. */
 const MONTH_START = recentTimes("0 0 1 * *").latest;
 

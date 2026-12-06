@@ -25,10 +25,11 @@ import {
 import { createInMemoryStores } from "../../../src/host";
 import { admitNamedSession } from "../../../src/context/named-session";
 import type { Principal } from "../../../src/context/principal";
-import { recentTimes } from "./recent-times";
+import { pinClock, recentTimes } from "./recent-times";
 
 const SECRET = "scheduler-secret";
 const HOURLY = "0 * * * *";
+pinClock();
 const { latest: LATEST } = recentTimes(HOURLY);
 const ORG = "org_sys";
 const GATEWAY = { userId: "cron-gateway", orgId: ORG };
