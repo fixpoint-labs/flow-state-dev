@@ -39,7 +39,7 @@ describe("KeysSheet", () => {
   it("lists every key it is given, under the title Keys", async () => {
     render(<Page initiallyOpen />);
     const sheet = await screen.findByRole("dialog", { name: "Keys" });
-    expect([...sheet.querySelectorAll("[data-key-row]")].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent])).toEqual(KEYS.map(([key, what]) => [key, what]));
+    expect([...sheet.querySelectorAll("[data-key-row]")].map((entry) => [entry.querySelector("dt")?.textContent, entry.querySelector("dd")?.textContent])).toEqual(KEYS.map(([key, what]) => [key, what]));
   });
 
   it("puts focus back where it was when Esc closes it", async () => {
