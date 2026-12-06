@@ -55,7 +55,7 @@ import {
 import { formatFailedImportSection } from "../resolve-flow";
 import { locateConfig } from "../load-config";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig } from "../resolve-runtime";
-import { forceModelResolver } from "../model-override";
+import { forceModelResolver } from "@flow-state-dev/core/internal";
 import { CliError } from "../resolve-block";
 import { cliAction, collectValues } from "../cli-options";
 import { EXIT_SUCCESS, EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR } from "../exit-codes";

@@ -54,7 +54,7 @@ import type {
 } from "../capability/types";
 import { parseModelString } from "../models/providerDetection";
 import { runEvaluation } from "../models/evaluate";
-import { isPlainObject } from "../helpers/deep-equal";
+import { isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 import { buildBlock } from "./internal/build-block";
 import { resolveCapabilities } from "./internal/resolve-capabilities";
 

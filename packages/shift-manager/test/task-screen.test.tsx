@@ -17,6 +17,7 @@ import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import { boardTaskOf } from "@flow-state-dev/workforce/browser";
 import type { BoardTaskView } from "../src/lib/boards";
 import { CONVERSATION_BOARD_COLLECTION, conversationBoardRef } from "../src/lib/boards";
+import { clockTime } from "../src/lib/shell";
 import { openRunLab, RUN_LAB_ASK, RUN_LAB_FAILURE, RUN_LAB_SPEND, RUN_LAB_USER_ID } from "./fixtures/run-lab/lab.mts";
 import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
 
@@ -198,8 +199,8 @@ describe("interrupting takes a deliberate gesture, never one Esc", () => {
     // And the line says when the run's record says it stopped.
     const record = (await runtime.stores.request.get(row.run!.requestId)) as { abortedAt?: number };
     expect(record.abortedAt).toBeTypeOf("number");
-    const clock = new Date(record.abortedAt!).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    expect((await screen.findByTestId("run-stopped-at")).textContent).toBe(`· run stopped at ${clock}`);
+    // In the 24-hour form every other time in the Lab is drawn in.
+    expect((await screen.findByTestId("run-stopped-at")).textContent).toBe(`· run stopped at ${clockTime(record.abortedAt!)}`);
   }, 30_000);
 
   it("Cmd+. stops it at once, even from the composer", async () => {

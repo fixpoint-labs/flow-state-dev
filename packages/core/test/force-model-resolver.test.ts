@@ -1,12 +1,12 @@
 /**
- * `--model` forces every generator onto one model. Evaluators keep resolving
+ * `fsdev --model` and the benchmark force every generator onto one model. Evaluators keep resolving
  * their own model strings through the base resolver's evaluation hook; a base
  * without the hook stays without it, so evaluator strings are refused rather
  * than silently resolved elsewhere.
  */
 import { describe, expect, it, vi } from "vitest";
-import type { EvaluationModel, GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
-import { forceModelResolver } from "../src/model-override";
+import type { EvaluationModel, GeneratorModel, ModelResolver } from "../src/types";
+import { forceModelResolver } from "../src/internal";
 
 function baseResolver(withHook: boolean) {
   const generate = vi.fn((id: string): GeneratorModel => ({ modelId: id, generate: async () => ({}) }));

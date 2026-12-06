@@ -48,7 +48,7 @@ Governs team folders, worker folders, documents, skills and the files that decla
 - Lowercase letters and digits in runs joined by single hyphens: `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`, so no leading or trailing hyphen, no double hyphen, no `.`, `_` or uppercase (`packages/core/src/helpers/segment-name.ts:21`). **[test]** `rwdt:417,441`.
 - At most 64 characters (`segment-name.ts:24`; `seg:58-60`). **[test]** `rwdt:468`.
 - Reserved: `_meta` (`segment-name.ts:27`; `seg:61-63`). **[test]** `rwdt:458`.
-- Windows device names, with or without an extension: `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9` (`seg:80-88`; list is in `packages/core/src/helpers/windows-reserved-name.ts`; the page already lists them, `wod:160`). The check runs in this order: length, reserved, pattern, device name (`segment-name.ts:46-54`).
+- Windows device names, with or without an extension: `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9` (`seg:80-88`; list is in `packages/contracts/src/helpers/windows-reserved-name.ts`; the page already lists them, `wod:160`). The check runs in this order: length, reserved, pattern, device name (`segment-name.ts:46-54`).
 - Refusal wording for a worker: `Worker folder name "<x>" must be lowercase letters, digits, and single hyphens (not at the start or end) — it becomes part of the worker's identity, which is joined with a "."` (`seg:64-78`). A team folder says `Team folder name "<x>"...` (`seg:53`). Refusal is reported in `errors`, keyed by path (`rwd:216` then `:184-187`). **[source]**
 
 ## 3. What makes a file unusable

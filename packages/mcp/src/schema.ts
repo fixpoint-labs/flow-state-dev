@@ -1,16 +1,18 @@
 /**
  * Zod → JSON Schema conversion for MCP tool input schemas.
  *
- * Wraps `zod-to-json-schema` with options tuned to MCP expectations:
- *   - Draft 2020-12 dialect (current MCP spec).
- *   - No definitions / refs (MCP clients want self-contained tool schemas).
- *   - Strip the `$schema` and `$ref` keys we never use.
- *   - Empty Zod objects produce `{ type: "object" }` with explicit
+ * Core's `inlinedJsonSchema` (draft-07, every reference inlined, so the
+ * schema is self-contained as MCP clients want it), with:
+ *   - the `$schema` key dropped: MCP clients tolerate it but it's noise;
+ *   - empty Zod objects produce `{ type: "object" }` with explicit
  *     `additionalProperties: false`, which is what the spec requires for
  *     parameterless tools.
+ *
+ * Draft-07 output is also valid JSON Schema 2020-12, the dialect MCP reads
+ * when a schema names none: an exclusive bound is a number in both.
  */
 import type { ZodTypeAny } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { inlinedJsonSchema } from "@flow-state-dev/core/internal";
 
 /** JSON Schema object shape — minimal, only the fields we touch. */
 export type JsonSchemaObject = {
@@ -27,10 +29,7 @@ export type JsonSchemaObject = {
  * — MCP requires tool inputs to be objects.
  */
 export function toolInputJsonSchema(schema: ZodTypeAny): JsonSchemaObject {
-  const json = zodToJsonSchema(schema, {
-    target: "jsonSchema2019-09",
-    $refStrategy: "none"
-  }) as Record<string, unknown>;
+  const json = inlinedJsonSchema(schema);
 
   // Drop `$schema` — MCP clients tolerate it but it's noise.
   delete json.$schema;
