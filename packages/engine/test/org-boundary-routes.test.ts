@@ -101,9 +101,9 @@ async function seedSession(
     flowId?: string;
     userId: string;
     /**
-     * `null` is admitted deliberately: a store that predates the requirement
-     * dual-reads as `orgId?: string | null` (BP-030), so `null` is what a
-     * legacy row actually holds most of the time, not an exotic case. The
+     * `null` is admitted deliberately: a store that nulls absent keys reads an
+     * unattributed row back as `orgId: null`, so `null` is what such a row
+     * actually holds most of the time, not an exotic case. The
      * record type only says `string`, hence the cast below.
      */
     orgId?: string | null;
@@ -405,9 +405,8 @@ describe("C4 · the organization boundary on the management surface", () => {
       // around by listing instead of reading.
       // All three shapes a row can be unattributed in, because the listing has
       // to agree with the addressed read on EVERY one of them. `null` is not an
-      // edge case: the legacy shape is dual-read as `orgId?: string | null`
-      // (BP-030), so a row written before the requirement holds `null` as often
-      // as it holds nothing at all. A whitespace-only id is the third — it is a
+      // edge case: a store that nulls absent keys reads an unattributed row
+      // back as `null` as often as with nothing at all. A whitespace-only id is the third — it is a
       // string, so a presence check admits it, while `isValidOrgId` does not.
       const { router, stores } = buildRouter([twoAxisFlow(), openFlow()]);
       await seedSession(stores, { id: "legacy-missing", flowKind: "open", userId: "u1" });

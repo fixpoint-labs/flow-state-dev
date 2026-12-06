@@ -29,8 +29,8 @@
  *   namespace one harness conversation's plan lives under, which every turn of
  *   that conversation writes, so a plan lasts as long as the conversation.
  * - {@link readPlanTarget} — where a reader finds a run's plan: its
- *   conversation's, or, for a run recorded before plans were kept per
- *   conversation, the run's own rows.
+ *   conversation's, or, for a run that never confirmed one, the run's own
+ *   rows.
  *
  * It sits beside `./harness` (the run contract) rather than inside it: the
  * handle is what a run reports back, this is what a run records while it
@@ -442,7 +442,6 @@ export interface PlanMarkerRead {
   readonly conversation?: string | null;
 }
 
-// BP-030.
 /**
  * Where to read one request's plan, from that request's run markers (the
  * markers listed under {@link planResourcesPrefix}`(requestId, OBSERVED_PLAN_LIST)`).
@@ -450,10 +449,9 @@ export interface PlanMarkerRead {
  * - `conversation` — a run of the request left a pointer: the plan is the
  *   conversation's, its rows under `resourcesPrefix` and its marker keyed
  *   `namespace`.
- * - `run` — no run left one: the request was recorded before plans were kept
- *   per conversation, or it never confirmed a conversation. Its own
- *   rows are under `resourcesPrefix` and its markers are the ones passed in, as
- *   before.
+ * - `run` — no run left one: the request never confirmed a conversation. Its
+ *   own rows are under `resourcesPrefix` and its markers are the ones passed
+ *   in.
  *
  * With several pointers (a retried block), the last run's wins, by key order.
  * The one reader rule both apps share, so the fallback never forks.

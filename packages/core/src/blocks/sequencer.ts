@@ -896,7 +896,7 @@ function runSequencerOperations(
           stateSchema
         );
 
-        // Checkpoint over schema defaults, so a field the checkpoint lacks keeps its default (BP-030).
+        // Checkpoint over schema defaults, so a field the checkpoint lacks (a transient one) keeps its default.
         // Only the sequencer the checkpoint belongs to restores it: a nested one sees it too.
         const ownsResumeState =
           resumeState?.blockInstanceId === undefined || resumeState.blockInstanceId === ctx._blockIdentity?.blockInstanceId;

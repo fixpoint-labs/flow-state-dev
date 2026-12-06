@@ -117,10 +117,8 @@ describe("the provenance a dispatch stamps on the request record", () => {
   });
 
   it("OMITS the key entirely when the caller has no row behind it", async () => {
-    // The pre-field shape, byte for byte. A reader written against records that
-    // predate `taskId` sees exactly what it always saw, and one written after it
-    // gets `undefined` from a plain property read rather than a present key
-    // holding nothing (BP-030).
+    // No `taskId` key at all: a reader gets `undefined` from a plain property
+    // read rather than a present key holding nothing.
     const metadata = await metadataFor({});
 
     expect(metadata).toEqual({

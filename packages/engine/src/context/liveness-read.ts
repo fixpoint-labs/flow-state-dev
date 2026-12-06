@@ -145,8 +145,8 @@ export async function readLiveness(
         return;
       }
       // The same null-vs-undefined-tolerant comparison every other
-      // tenant-boundary check in the engine uses (BP-030), rather than a
-      // second hand-rolled copy of it.
+      // tenant-boundary check in the engine uses, rather than a second
+      // hand-rolled copy of it.
       if (!tenantMatches(entry.tenantId, inputs.principal.tenantId)) {
         answers[requestId] = false;
         return;

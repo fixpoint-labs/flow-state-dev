@@ -279,7 +279,7 @@ describe("whether a request has stopped running its own work", () => {
 
 describe("the stamp a waited dispatch leaves on its child", () => {
   const stamp = (waitedBy: unknown) => ({
-    dispatch: { type: "internal", action: "probe", from: { block: "b", sessionId: "s" }, waitedBy }
+    dispatch: { type: "internal", action: "probe", from: { block: "b", sessionId: "s", lineageId: "lin_s" }, waitedBy }
   });
 
   it("is read only off a request the runtime dispatched", () => {

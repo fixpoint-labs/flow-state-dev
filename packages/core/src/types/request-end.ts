@@ -198,21 +198,18 @@ export interface RequestSpendSeam {
    * engine's seam names that run before it counts it.
    */
   reportHarnessRun(run: HarnessRunSpend): void;
-  // FIX-2288; BP-030.
+  // FIX-2288.
   /**
    * What the request has spent since its last ending: the part its next
-   * ending hands on. Reads, never takes: the ending still hands it
-   * on. Optional, so a seam built before it keeps compiling.
+   * ending hands on. Reads, never takes: the ending still hands it on.
    */
-  pending?(): RequestSpend;
-  // BP-030.
+  pending(): RequestSpend;
   /**
    * Everything the request has spent across all its runs: every model call,
    * and every harness run, including those an earlier run's suspension or
-   * interruption already handed on. Reads, never takes. Optional, so a seam
-   * built before it keeps compiling.
+   * interruption already handed on. Reads, never takes.
    */
-  total?(): RequestSpend;
+  total(): RequestSpend;
 }
 
 // FIX-2288.
@@ -231,7 +228,7 @@ export interface RequestSpendSeam {
  */
 export function readRequestSpend(ctx: object): RequestSpend | undefined {
   const seam = (ctx as Pick<InternalBlockContext, typeof REQUEST_SPEND_SEAM>)[REQUEST_SPEND_SEAM];
-  return seam?.pending?.();
+  return seam?.pending();
 }
 
 /**
@@ -243,12 +240,11 @@ export function readRequestSpend(ctx: object): RequestSpend | undefined {
  *
  * Framework-facing, like {@link readRequestSpend}.
  *
- * @returns `undefined` when the context carries no spend ledger, or one built
- *   before it could read a total.
+ * @returns `undefined` when the context carries no spend ledger.
  */
 export function readRequestTotalSpend(ctx: object): RequestSpend | undefined {
   const seam = (ctx as Pick<InternalBlockContext, typeof REQUEST_SPEND_SEAM>)[REQUEST_SPEND_SEAM];
-  return seam?.total?.();
+  return seam?.total();
 }
 
 // FIX-2145, shared by FIX-2288.
