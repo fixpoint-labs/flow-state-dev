@@ -419,6 +419,7 @@ export function harnessUsageFlow(options: HarnessUsageFlowOptions) {
   // A Re-check that joins another's call didn't ask, so it answers false.
   const recheckOne = (ctx: BlockContext, harness: string, reader: HarnessUsageReader): Promise<boolean> => {
     const flight = `${ctx.request?.identity?.orgId ?? ""}\u0000${ctx.user?.identity?.userId ?? ""}\u0000${harness}`;
+    // Only the callback that actually runs the read sets this; a joiner's stays false.
     let started = false;
     return once(flight, async () => {
       started = true;

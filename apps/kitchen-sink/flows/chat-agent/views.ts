@@ -28,7 +28,7 @@ const modeStatusSchema = z.object({
   thinkingStyle: thinkingStyleSchema.nullable(),
   requestCount: z.number(),
   features: featuresSchema,
-  activeSkills: z.array(z.object({ name: z.string(), source: z.string(), mode: z.enum(["inline", "fork", "pattern"]).optional() })),
+  activeSkills: z.array(z.object({ name: z.string(), source: z.string() })),
 });
 
 /** The session's mode, thinking style, features and active skills. */
@@ -47,11 +47,7 @@ export const modeStatusView = defineView({
         thinkingStyle: state.thinkingStyle ?? null,
         requestCount: state.requestCount,
         features: state.features,
-        activeSkills: state.activeSkills.map((s) => ({
-          name: s.name,
-          source: s.source ?? "tool",
-          ...(s.mode !== undefined ? { mode: s.mode } : {}),
-        })),
+        activeSkills: state.activeSkills.map((s) => ({ name: s.name, source: s.source ?? "tool" })),
       };
     },
   }),

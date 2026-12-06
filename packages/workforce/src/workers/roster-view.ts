@@ -52,6 +52,9 @@ export const rosterEntrySchema = z.object({
   settings: z.record(z.unknown())
 });
 
+/** One worker on a user's roster. */
+export type RosterEntry = z.infer<typeof rosterEntrySchema>;
+
 const rosterSchema = z.array(rosterEntrySchema);
 
 /** The roster view, as {@link defineRosterView} builds it. Import as a type in client code. */
@@ -115,7 +118,7 @@ export async function readRosterEntries(
   };
   const byPath = (a: StoredEntry, b: StoredEntry) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const [ownEntriesStored, standardStored] = (await Promise.all([resources[WORKERS_RESOURCE].list(), everyStandard()])).map((entries) => [...entries].sort(byPath));
-  const entryOf = (stored: StoredEntry, data: Record<string, unknown>, isStandard: boolean): z.infer<typeof rosterEntrySchema> => ({
+  const entryOf = (stored: StoredEntry, data: Record<string, unknown>, isStandard: boolean): RosterEntry => ({
     id: stored.path.slice(stored.path.lastIndexOf("/") + 1),
     flow: String(data.flow),
     standard: isStandard,
