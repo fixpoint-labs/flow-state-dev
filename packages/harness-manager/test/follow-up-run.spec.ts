@@ -221,7 +221,7 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
     expect(root.status, JSON.stringify(root)).toBe("completed");
     expect(root.input).toMatchObject({ harness: "stub" });
-    // The person moves the pick; the follow-up is filed after.
+    // The user moves the pick; the follow-up is filed after.
     expect((await pick("other")).status).toBe("completed");
     const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
     expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
