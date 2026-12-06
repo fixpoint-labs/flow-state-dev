@@ -622,7 +622,7 @@ type RequestRecordFields = Omit<Partial<RequestRecord>, "status" | "result">;
 
 /** Every harness run the request has spent so far, as its ledger holds them, for its record. */
 function spentHarnessRunsOf(ctx: object): HarnessRunSpend[] | undefined {
-  const runs = (ctx as { readonly [REQUEST_SPEND_SEAM]?: RequestSpendSeam })[REQUEST_SPEND_SEAM]?.total?.().harnessRuns;
+  const runs = (ctx as { readonly [REQUEST_SPEND_SEAM]?: RequestSpendSeam })[REQUEST_SPEND_SEAM]?.total().harnessRuns;
   return runs === undefined || runs.length === 0 ? undefined : runs.map((run) => ({ ...run }));
 }
 
