@@ -99,7 +99,7 @@ describe("a pull request's close delivered to a task session", () => {
     expect(resumes).toEqual([]);
   });
 
-  // BP-030: a stop mirrored before stops named their events names none, and waits for the user as before.
+  // A stop that names no events waits for the user.
   it("leaves a stored stop that names no events to the queue", async () => {
     heldOnReview();
     const { ctx, resumes } = context();

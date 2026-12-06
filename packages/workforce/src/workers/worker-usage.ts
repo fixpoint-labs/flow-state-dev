@@ -57,7 +57,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** One source's spend, as a record and a query row carry it: the shape a task's spend counts by. */
 export type WorkerSourceSpend = z.infer<typeof taskSpendSourceSchema>;
 
-// BP-023/BP-030.
+// BP-023.
 /** One worker's record for one UTC day. Every field defaults. */
 export const workerUsageStateSchema = z.object({
   worker: z.string().default(""),

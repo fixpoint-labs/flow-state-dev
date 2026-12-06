@@ -397,7 +397,7 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
   return Array.isArray(listed) ? listed.filter((name): name is string => typeof name === "string") : [];
 }
 
-// BP-030.
+// BP-034.
 /**
  * The settings a row hands its flow: its own settings, keyed as a `WORKER.md`
  * frontmatter. When the row is the user's copy of the standard worker `file`,
@@ -524,7 +524,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       return undefined;
     }
   };
-  // BP-030.
+  // BP-034.
   /** The settings `flow` retired, which a stored row is read without. */
   const retiredOf = (flow: string): readonly string[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
   let resolvedFlows: Record<string, ResolvedWorkerFlow> | undefined;

@@ -249,7 +249,7 @@ describe("the skills index", () => {
     expect(activated(runtime)).toEqual([]);
   });
 
-  // BP-030: a config written before the default flipped keeps what it set.
+  // A value the worker's file sets wins over `defaults`.
   it("keeps a worker's own `skills.activateTool: false`, whatever `defaults` says", async () => {
     const [worker] = hire([
       record({ id: "qa.tester", declared: { skills: { activateTool: false } }, body: "You test.", skills: [writeRegression] }),

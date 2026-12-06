@@ -1550,16 +1550,6 @@ export interface EndingRecording {
  */
 export const CASCADE_DUE_MS = 2_000;
 
-// FIX-2080 D2; BP-030.
-/**
- * When the ending that owes `owed` was written: its own stamp,
- * or, on a debt that recorded only its due time, that time less
- * {@link CASCADE_DUE_MS}.
- */
-export function cascadeEndedAt(owed: NonNullable<Task["cascadeOwed"]>): number {
-  return owed.endedAt ?? owed.due - CASCADE_DUE_MS;
-}
-
 // FIX-2080 D2.
 /**
  * Orchestration's cascade recorder: stamp the cascade owed,
