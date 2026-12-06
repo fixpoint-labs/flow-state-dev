@@ -46,7 +46,7 @@ describe("discarding a dispatched child a restart cut off", () => {
         userId: "u1",
         sessionId: "s_child",
         source: INTERNAL_SOURCE,
-        metadata: { dispatch: { type: "internal", action: "probe", from: { block: "b", sessionId: "s_parent" } } },
+        metadata: { dispatch: { type: "internal", action: "probe", from: { block: "b", sessionId: "s_parent", lineageId: "lin_s_parent" } } },
         status: "interrupted",
         interruptedAt: Date.now(),
         startedAtMs: Date.now(),
