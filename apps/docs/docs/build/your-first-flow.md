@@ -25,7 +25,7 @@ The flow is called `hello-chat`. A flow is a self-contained system in your app: 
 There is no scaffolding command. Start in a Next.js app on Node 22.3 or newer and install the packages.
 
 ```bash
-pnpm add @flow-state-dev/core @flow-state-dev/engine @flow-state-dev/next @flow-state-dev/react zod @ai-sdk/openai
+pnpm add @flow-state-dev/core @flow-state-dev/engine @flow-state-dev/next @flow-state-dev/react zod@3 @ai-sdk/openai
 pnpm add -D @flow-state-dev/fsdev @flow-state-dev/testing vitest --allow-build=better-sqlite3
 ```
 
