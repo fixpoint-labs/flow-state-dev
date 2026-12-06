@@ -1,21 +1,16 @@
 /**
  * A scripted harness for the slot: no model, no network, no vendor SDK.
  *
- * It records the two things a check grades — the prompt it was handed and the
- * directory it was told to work in — optionally does some real work in that
- * directory, and returns a handle that parses against core's neutral contract.
- * A host's model-free checks put it where a coding agent would go, so a
- * change that hard-codes a harness inside a coding flow breaks the check, not
- * just a test.
+ * It records the prompt and the directory it was handed, optionally does real
+ * work there, and returns a handle that parses against core's neutral
+ * contract. A host's model-free checks put it where a coding agent would go.
  *
  * Its slot takes the manager's {@link HarnessFeeds}, plus an optional
- * `mcpTools` feed a host relays MCP servers through. The stub takes no relayed
- * tools: handed one, it says in the run's session which servers it runs
- * without. Given `toolCalls`, it makes them as a coding run does, asking
- * through `onToolApproval` when the manager hands it (`approveTools`). It
- * lists every level in `enforcesAccess`, and a run the `access` feed makes
- * `read-only` does nothing in its checkout. It fences nothing itself: under
- * `contained` its `duringRun` is the check's, and writes where it writes.
+ * `mcpTools` feed; handed relayed tools, it says in the run's session which
+ * servers it runs without. Given `toolCalls`, it asks through
+ * `onToolApproval` when the manager hands it. It lists every level in
+ * `enforcesAccess`, and a `read-only` run does nothing in its checkout. It
+ * fences nothing itself: under `contained` its `duringRun` is the check's.
  */
 
 import { handler } from "@flow-state-dev/core";
@@ -87,12 +82,8 @@ export interface StubToolCallRecord {
 
 export interface HarnessStubOptions {
   /**
-   * What the run "did" in its checkout, if anything.
-   *
-   * A check's point is often that the directory is real: the honest way to
-   * show a run was given its own checkout is to have it write there and then
-   * read the result out of git. Absent means a run that produced nothing —
-   * which is what a check's red half needs.
+   * What the run "did" in its checkout, if anything: a check writes there and
+   * reads the result out of git. Absent is a run that produced nothing.
    */
   duringRun?: (run: StubRun) => void | Promise<void>;
   /**
@@ -101,11 +92,8 @@ export interface HarnessStubOptions {
    */
   status?: HarnessRunStatus;
   /**
-   * The handle's `outcome` word.
-   *
-   * Note what this does **not** do on its own: the manager reads `status` for
-   * success and then asks the mode's done check, so the outcome word is
-   * recorded rather than decisive.
+   * The handle's `outcome` word. Recorded rather than decisive: the manager
+   * reads `status` and then the mode's done check.
    */
   outcome?: HarnessRunOutcome | null;
   /**
@@ -222,11 +210,8 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
           runs.push(run);
           try {
 
-            // A conforming harness names its session the moment it has one, so
-            // the manager can resume it after a kill. The stub does the same
-            // rather than skipping it: `onSession` is the write side of the
-            // resume feed, and a stub that never called it would leave that half
-            // of the contract unexercised in the one check that runs model-free.
+            // Named at once, as a conforming harness does, so the resume feed's
+            // write side is exercised model-free.
             await onSession(session, ctx);
 
             // The scripted run takes no relayed tools: a project that names MCP

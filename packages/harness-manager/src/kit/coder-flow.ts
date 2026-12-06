@@ -3,46 +3,33 @@
  * whatever app it is in. The harness kit contributes it to workforce's
  * `workerFlows` slot, built over every harness the app filled.
  *
- * A task handed to a worker on it becomes a supervised coding run through the
- * harness its run settings name: the one the server filled on the task at
- * filing, else the worker's own `harness:`, else the kit's `defaultHarness`.
- * The first claim freezes them on the run record, with the review mode and
- * the task's mode, and every later attempt, steer, message and line in the
- * run's session reads them there. What a task takes is declared on the
- * flow's `work` entry (`./coding-task-input`): the mode it runs in and the
- * issue it works on, which the filer writes and the filing check checks, and
- * the run settings, which only the server writes. A worker's `lock:` refuses a
- * task that differs on a locked field. It builds one `harnessManager` per
- * harness, and one more that waits for your review, and routes each task by
- * the worker its session runs, so another coding worker is one more
- * `WORKER.md`, never another flow. A harness this machine isn't set up for
- * fails the task at once, saying why; it never moves to another.
+ * A task becomes a supervised coding run through the harness its run settings
+ * name: the one the server filled at filing, else the worker's `harness:`,
+ * else the kit's `defaultHarness`. The first claim freezes the settings on the
+ * run record, and every later attempt, steer, message and session line reads
+ * them there. The task's input is declared on the `work` entry
+ * (`./coding-task-input`); a worker's `lock:` refuses a task that differs on a
+ * locked field. One `harnessManager` per harness (and one more that waits for
+ * review), routed by the worker the session runs, so another coding worker is
+ * one more `WORKER.md`. A harness this machine isn't set up for fails the task
+ * at once, saying why.
  *
- * Its policy is the kit's config, not code an app copies:
+ * Its policy is the kit's config:
  *
- * - **Review.** A run that committed waits for your review before its task
- *   completes when the kit's `review` says so, or the worker's `review:` line
- *   does; a worker can turn review on, never off.
- * - **Pull requests.** A task whose run opened a pull request is done when it
- *   merges, cancelled when it closes unmerged (`pullRequests`, on by default).
- * - **Checks.** A run that changed files is done only when the kit's `checks`
- *   pass in its worktree (or, with `project`, its project's checks); a red one
- *   sends it back, its brief naming the command. A run that changed nothing
- *   (a question) skips them.
- * - **Screenshots.** With `screenshots`, a run whose checks passed and whose
- *   changed files match a command's paths is photographed before and after
- *   by the project's own command (or, with `project`, its project's); the
- *   pairs go on its review, never decide done.
- * - **Projects.** Off unless `project` is set: then a task needs its session's
- *   project, the run works in its checkout, and its checks are the project's.
- * - **Modes.** How a run is told what to do, when it is done and where it
- *   works, by name (`modes`, `defaultMode`): the kit's one `default` mode
- *   unless the app registers its own (`./coder-modes`). A task runs the mode
- *   its checked input names. The checks wrap whichever mode runs.
- * - **Tool approval.** A run asks the user before its tool calls when
- *   `approveTools` is on.
- * - **The app's own worker extension** (`worker`): settings a worker's file
- *   may set, documents and actions, which the flow carries and never reads.
+ * - **Review**: the kit's `review` or the worker's `review:`; a worker can turn
+ *   it on, never off.
+ * - **Pull requests**: done when it merges, cancelled when it closes unmerged
+ *   (`pullRequests`, on by default).
+ * - **Checks**: a run that changed files is done only when `checks` (or, with
+ *   `project`, its project's) pass in its worktree.
+ * - **Screenshots**: photographed before and after for the review, never
+ *   deciding done.
+ * - **Projects**: with `project`, a task needs its session's project and runs
+ *   in its checkout.
+ * - **Modes**: `modes`, `defaultMode` (`./coder-modes`); the checks wrap
+ *   whichever mode runs.
+ * - **Tool approval**: with `approveTools`.
+ * - **The app's own worker extension** (`worker`), carried and never read.
  *
  * A line typed in a task's session talks to that run's coding session (the
  * door), and a delivered message wakes it the same way.
@@ -102,11 +89,8 @@ import { treeChangedSince } from "@flow-state-dev/workspace/internal";
 
 /**
  * How long a shutdown waits for a run's harness when the kit names no cap on
- * run time, or turns it off (`0`). The default cap (4 hours) is a stop for a
- * looping run, not a wait a shutdown should hold a host for, and no cap has
- * no length to wait out; either way a shutdown gives the run this long and
- * then cancels it, as it would at any cap. Equal to `DEFAULT_IDLE_TIMEOUT_MS`
- * by policy, not derived from it: a host's own silence window does not move it.
+ * run time, or turns it off (`0`). Equal to `DEFAULT_IDLE_TIMEOUT_MS` by
+ * policy, not derived from it.
  */
 const SHUTDOWN_RUN_WAIT_MS = 20 * 60_000;
 
@@ -134,13 +118,10 @@ export interface CoderFlowOptions {
   checks?: { readonly commands: readonly string[]; readonly timeoutMs?: number };
   /**
    * Photograph the screens a run changed, before and after, once its checks
-   * pass: each command runs at the run's head and in a clean copy of its base,
-   * only when a changed file matches its `paths`, and writes one PNG per
-   * screen into `FSD_SCREENSHOTS_DIR`. The pairs go on the review; they never
-   * decide done. With `project`, the commands are the project's own and
-   * `commands` is ignored. `timeoutMs` bounds the whole capture (default 10
-   * minutes) and is added to every run's done check, so name it only on a
-   * host that takes screenshots. `env` is passed to the commands. Absent: none.
+   * pass, for any changed file matching a command's `paths`; each command
+   * writes one PNG per screen into `FSD_SCREENSHOTS_DIR`. With `project`, the
+   * project's commands replace `commands`. `timeoutMs` (default 10 minutes) is
+   * added to every run's done check. `env` is passed to the commands.
    */
   screenshots?: { readonly commands?: readonly ScreenshotCommand[]; readonly timeoutMs?: number; readonly env?: Readonly<Record<string, string>> };
   /** A task works in its session's project: it needs one, runs in its checkout, and runs the project's checks. Default false. A mode's own `project` overrides the last two for its runs. */
@@ -478,8 +459,7 @@ export function coderWorkerFlow(
       };
       /**
        * A manager for one harness and one mode; `reviewChanges` makes a run
-       * that committed wait for your review. The kit's own mode keeps the
-       * names its runs were always recorded under; another mode's carry its name.
+       * that committed wait for your review.
        */
       const manager = (id: string, harness: Harness, modeName: string, reviewChanges: boolean) => {
         const name = `${CODER_FLOW}-${id}${modeName === KIT_MODE ? "" : `-${modeName}`}${reviewChanges ? "-reviewed" : ""}`;
@@ -520,9 +500,8 @@ export function coderWorkerFlow(
       };
       const modeNames = Object.keys(resolved.modes);
       /**
-       * One harness's managers, by the mode each task runs. With one mode
-       * there is nothing to pick, and its manager is used as it is: the block
-       * tree stays what it was before an app could register modes.
+       * One harness's managers, by the mode each task runs. With one mode, its
+       * manager is used as it is.
        */
       const byMode = (id: string, harness: Harness, reviewChanges: boolean) => {
         const managers = Object.fromEntries(modeNames.map((modeName) => [modeName, manager(id, harness, modeName, reviewChanges)]));
