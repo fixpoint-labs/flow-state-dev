@@ -14,7 +14,7 @@ import type {
 import { isValidOrgId } from "@flow-state-dev/core";
 import { OrgRequiredError, SessionRequiredError } from "../transports/errors";
 import { resolveEntry } from "./resolve-entry";
-import { readDispatchStamp } from "./dispatch-metadata";
+import { UNREADABLE_DISPATCH_STAMP, hasUnreadableDispatchStamp, readDispatchStamp } from "./dispatch-metadata";
 import { isTerminalStartRefusal } from "./terminal-refusal";
 import { deliveryOriginMetadata, readDeliveryOrigin, withoutDeliveryOrigin } from "./delivery-origin";
 import { isFrameworkStampedSource } from "./transport-sources";
@@ -1574,6 +1574,23 @@ async function runActionAttempt<
     // delivery and reconciles the acceptance-time writes. A recreate landing
     // AFTER this check is narrower and is not promised against — closing that
     // needs a predicate CAS the scope store does not have.
+    // A stamp the runtime wrote but can't read (an earlier release's) carries
+    // a recipient guard nobody can check, so it is dropped and reconciled as a
+    // mismatch is, never run unguarded.
+    if (hasUnreadableDispatchStamp(options.source, options.metadata)) {
+      logRuntimeEvent(
+        logger,
+        "warn",
+        "[flow-state] dropping a delivery: its dispatch stamp is in an earlier release's shape",
+        { requestId, sessionId: options.sessionId, flowKind: options.flow.kind }
+      );
+      stopHeartbeatTimer();
+      await reconcileDroppedDelivery(options.stores, requestId);
+      throw new Error(
+        `${UNREADABLE_DISPATCH_STAMP}: delivery "${requestId}" was dropped: its dispatch stamp is in an ` +
+          "earlier release's shape, so its recipient can't be checked. Dispatch it again."
+      );
+    }
     const stamp = readDispatchStamp(options.source, options.metadata);
     if (stamp?.recipientLineageId !== undefined) {
       const actualLineage = resolveLineageId({ id: sessionKey, lineageId: session?.lineageId });

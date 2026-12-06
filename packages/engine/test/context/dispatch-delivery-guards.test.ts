@@ -267,6 +267,36 @@ describe("a delivery into an existing session", () => {
     }
   });
 
+  it("is dropped, not run, when its stamp is in an earlier release's shape", async () => {
+    const { observed, flow, runtime, state } = await boot("guard-old-stamp");
+    try {
+      await seedSession(runtime, "s_r", "guard-old-stamp", "lin_original");
+      // A delivery queued by an earlier release: its entry stored as `target`
+      // and its sender named with no lineage, so its recipient guard is unreadable.
+      const run = runAction({
+        orgId: DEFAULT_ORG_ID,
+        flow,
+        actionName: "work" as never,
+        input: { note: "queued before the upgrade" },
+        userId: USER_ID,
+        sessionId: "s_r",
+        requestId: "req_old_stamp",
+        source: "internal",
+        metadata: {
+          dispatch: { type: "internal", target: "work", from: { block: "deliver-work", sessionId: "s_sender" }, recipientLineageId: "lin_original" }
+        },
+        stores: runtime.stores,
+        runtimeConfig: { ...runtime.runtimeConfig }
+      });
+
+      await expect(run).rejects.toThrow(/^unreadable_dispatch_stamp: /);
+      expect(observed.runs).toEqual([]);
+      expect(await runtime.stores.request.get("req_old_stamp")).toBeUndefined();
+    } finally {
+      await state.dispose();
+    }
+  });
+
   it("is refused by name under an external runner, while a derived child is not", async () => {
     const enqueued: unknown[] = [];
     // A runner with no `dispatchLocal` is external by the host's own test:

@@ -70,8 +70,11 @@ export type DispatchStamp = {
  *
  * Shape-checked rather than cast: the bag has survived a store round-trip, so
  * a stamp in any other shape (one an earlier release wrote included) reads as
- * none, and every consumer treats "no stamp" as "not a dispatched request",
- * which is the safe reading.
+ * none. "No stamp" is not safe on its own for a request the runtime did
+ * stamp: the recipient guard and a waiter both read the stamp, so a run
+ * checks {@link hasUnreadableDispatchStamp} first and refuses such a request
+ * by name. A waiter on it is not resumed by its end and waits out its
+ * deadline.
  */
 export function readDispatchStamp(
   source: string | undefined,
@@ -102,4 +105,19 @@ export function readDispatchStamp(
     return undefined;
   }
   return candidate as DispatchStamp;
+}
+
+/** The reason a framework-stamped request whose stamp can't be read is refused. */
+export const UNREADABLE_DISPATCH_STAMP = "unreadable_dispatch_stamp" as const;
+
+/**
+ * Whether the runtime stamped this request (a dispatch source carrying
+ * `metadata.dispatch`) but {@link readDispatchStamp} can't read the stamp: one
+ * an earlier release wrote. Such a request is refused by name, never run as an
+ * unguarded one.
+ */
+export function hasUnreadableDispatchStamp(source: string | undefined, metadata: unknown): boolean {
+  if (!isFrameworkStampedSource(source)) return false;
+  const dispatch = (metadata as { dispatch?: unknown } | null | undefined)?.dispatch;
+  return dispatch !== undefined && readDispatchStamp(source, metadata) === undefined;
 }
