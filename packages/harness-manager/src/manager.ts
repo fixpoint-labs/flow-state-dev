@@ -69,7 +69,7 @@ import {
   narrowestAccess,
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
-import { withTimeout } from "@flow-state-dev/core/helpers";
+import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, StateRef } from "@flow-state-dev/core/types";
 import {
   currentLeaseRenewal,
@@ -1503,7 +1503,7 @@ async function recordLandedPullRequest(ctx: BlockContext, landed: Extract<Landed
       onRecorded: pullRequestRecordedOf(ctx.response),
     });
   } catch (error) {
-    ctx.emit.status(`The pull request was not recorded: ${error instanceof Error ? error.message : String(error)}`, { transient: false });
+    ctx.emit.status(`The pull request was not recorded: ${errorText(error)}`, { transient: false });
   }
 }
 
@@ -2201,7 +2201,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const board = await runBoard(ctx);
       await board.reportProgress?.(taskId, { statusNote }, { claim });
     } catch (error) {
-      console.warn(`[harness-manager] noting the run's phase failed: ${error instanceof Error ? error.message : String(error)}`);
+      console.warn(`[harness-manager] noting the run's phase failed: ${errorText(error)}`);
     }
   };
 
@@ -2279,7 +2279,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const report = await host.save(place);
       leftAlone = [...report.conflicts, ...report.contested].map((outcome) => outcome.path);
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      error = errorText(cause);
     }
     if (state?.topic != null && state.taskId != null && state.attempt != null) {
       await fenced(
@@ -2326,7 +2326,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         host.checkpoint(place, recorded === null ? null : { snapshot: recorded.snapshot, sha256: recorded.sha256, bytes: previous!.bytes ?? 0 }),
       );
     } catch (cause) {
-      const failed = failedHeldRecord(previous, identity.attempt, Date.now(), cause instanceof Error ? cause.message : String(cause));
+      const failed = failedHeldRecord(previous, identity.attempt, Date.now(), errorText(cause));
       await writeHeld(failed, "a failed hold was recorded");
       await ctx.sequencer!.patchState({ held: failed });
       return false;
@@ -2895,7 +2895,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // A null read means the place has no row.
       return read === null ? null : worktreeKey(host.hostId(), place);
     } catch (error) {
-      ctx.emit.status(`The run's worktree resource was not updated: ${error instanceof Error ? error.message : String(error)}`, {
+      ctx.emit.status(`The run's worktree resource was not updated: ${errorText(error)}`, {
         transient: false,
       });
       return null;
@@ -2926,7 +2926,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       try {
         await onPullRequestRecorded(ctx, pr, run);
       } catch (error) {
-        ctx.emit.status(`The pull request ${pr.url} is not being followed: ${error instanceof Error ? error.message : String(error)}`, {
+        ctx.emit.status(`The pull request ${pr.url} is not being followed: ${errorText(error)}`, {
           transient: false,
         });
       }
@@ -3602,7 +3602,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
       await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorText(error);
       const state = ctx.sequencer?.state;
       // **A run held on its owner's question is waiting, not failed.** The
       // task is already held, and a held row settles only by cancel; the
@@ -4161,7 +4161,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const ours = link !== null && landed.includes(pullRequestKey(link));
           return ours ? { open, unread: null, notOurs: null } : { open: null, unread: null, notOurs: open };
         } catch (error) {
-          return { open: null, unread: error instanceof Error ? error.message : String(error), notOurs: null };
+          return { open: null, unread: errorText(error), notOurs: null };
         }
       };
       const probed =
@@ -4693,7 +4693,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         return { landed };
       } catch (error) {
         return {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorText(error),
           ...(error instanceof WorkspaceRefusedError ? { reason: error.reason } : {}),
         };
       }
@@ -4915,7 +4915,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             const fired = harnessStops.takeFired(ctx.request.identity.id);
             if (watch?.stopped !== true) {
               // FIX-2878: a plan turn that wrote and then threw is named, its own error kept beside it.
-              const failed = await planWriteFailure(ctx as ManagerContext, fired?.message ?? (error instanceof Error ? error.message : String(error)));
+              const failed = await planWriteFailure(ctx as ManagerContext, fired?.message ?? errorText(error));
               if (failed !== undefined) throw failed;
             }
             if (fired !== undefined && watch?.stopped !== true) throw new HarnessAttemptFailed(fired.message);
@@ -5246,7 +5246,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             const ref = found === null || found.branch !== state.branch ? null : pullRequestRefFromUrl(found.url);
             if (ref !== null) open = { host: ref.host, repository: `${ref.owner}/${ref.name}`, number: ref.number };
           } catch (error) {
-            say(`Couldn't tell whether a pull request is open from ${state.branch}, so replies go only to one this task landed on: ${error instanceof Error ? error.message : String(error)}`);
+            say(`Couldn't tell whether a pull request is open from ${state.branch}, so replies go only to one this task landed on: ${errorText(error)}`);
           }
         }
         const prs = [...landed, ...(open === null ? [] : [open])].filter((pr) => pr.host.toLowerCase() === "github.com");
@@ -5259,7 +5259,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           say(outcome.posted !== undefined ? `Replied to ${outcome.link}: ${outcome.posted}` : `Reply to ${outcome.link} was not posted: ${outcome.refused ?? "no reason given"}.`);
         }
       } catch (error) {
-        say(`The run's replies were not posted: ${error instanceof Error ? error.message : String(error)}.`);
+        say(`The run's replies were not posted: ${errorText(error)}.`);
       }
     },
   });

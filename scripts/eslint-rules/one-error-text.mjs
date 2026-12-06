@@ -28,16 +28,12 @@ export const ERROR_TEXT_SOURCE = {
     // Standalone scripts spawned by path, which import no workspace package.
     "packages/cursor/runtime/*.mjs",
     "packages/shift-manager/teams/devteam/acceptance-check.mjs",
-    // Still write the ternary out; drop each entry once its file calls `errorText`.
-    "packages/harness-manager/src/kit/code-with.ts",
-    "packages/harness-manager/src/manager.ts",
-    "packages/harness-manager/src/screenshots.ts",
   ],
 };
 
 const rule = {
   meta: {
-    type: "suggestion",
+    type: "problem",
     docs: { description: "Read a thrown value's text with errorText instead of writing the ternary inline" },
     schema: [],
     messages: {

@@ -33,6 +33,7 @@ import type { screenshotCommandSchema } from "@flow-state-dev/workforce/internal
 import picomatch from "picomatch";
 import { z } from "zod";
 import type { CompletionRunContext } from "./manager";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The variable naming the folder a screenshot command writes its PNGs into. */
 export const FSD_SCREENSHOTS_DIR = "FSD_SCREENSHOTS_DIR";
@@ -151,7 +152,7 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
     });
   } catch (error) {
     // Choosing the commands is part of the capture: it never fails the verdict either.
-    return failed(error instanceof Error ? error.message : String(error));
+    return failed(errorText(error));
   }
   if (commands.length === 0) return undefined;
 
@@ -192,7 +193,7 @@ export async function captureScreenshots<TContext extends CompletionRunContext>(
   } catch (error) {
     if (run.signal?.aborted === true) return failed(RUN_STOPPED);
     if (signal.aborted) return failed("the capture ran out of time");
-    return failed(error instanceof Error ? error.message : String(error));
+    return failed(errorText(error));
   } finally {
     if (work !== undefined) await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
