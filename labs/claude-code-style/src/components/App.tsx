@@ -6,7 +6,7 @@ import { PaneResizer } from "./PaneResizer";
 import { PanelToggle } from "./PanelToggle";
 import { ProjectPicker } from "./ProjectPicker";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
-import { KeysSheet } from "./KeysSheet";
+import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
 import { SessionsList } from "./SessionsList";
 import { Switcher } from "./Switcher";
 import { TasksPane } from "./TasksPane";
