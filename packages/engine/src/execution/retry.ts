@@ -26,22 +26,12 @@ import {
  */
 export async function retryWithPolicy<TValue>(
   run: () => Promise<TValue>,
-  policy: ResolvedRetryPolicy | undefined,
+  policy: ResolvedRetryPolicy,
   options: {
     signal?: AbortSignal;
     onRetry?: (attempt: number, error: Error) => Promise<void> | void;
   } = {}
 ): Promise<TValue> {
-  if (policy === undefined) {
-    return run();
-  }
-
-  // Defensive guard against an unmerged policy with maxAttempts <= 0;
-  // mergeRetryPolicy clamps to 1, so this is unreachable in normal paths.
-  if (policy.maxAttempts <= 0) {
-    throw new Error("Retry loop exited unexpectedly");
-  }
-
   // p-retry doesn't short-circuit on a pre-aborted signal (it only attaches
   // its abort listener when `!signal.aborted`), so the caller's expectation
   // of "abort means abort" wouldn't hold without this pre-flight check.

@@ -244,9 +244,7 @@ export function createDurabilitySweeper(
     nextAt = Date.now() + delay;
     timer = setTimeout(tick, delay);
     // Don't keep a Node process alive solely for the sweeper.
-    if (typeof (timer as unknown as { unref?: () => void }).unref === "function") {
-      (timer as unknown as { unref: () => void }).unref();
-    }
+    timer.unref?.();
   };
 
   // When the next tick is due, from the pending gates with a deadline (the

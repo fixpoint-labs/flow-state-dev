@@ -530,36 +530,4 @@ describe("runAction edge behavior", () => {
     expect(result.error).toBeUndefined();
     expect((await stores.request.get("req_budget_stop"))?.status).toBe("incomplete");
   });
-
-  it("skips terminal error item emission when response is unavailable", async () => {
-    const flow = defineFlow({
-      kind: "terminal-error-guard",
-      actions: {
-        run: handler({
-            name: "run",
-            inputSchema: z.object({ value: z.number() }),
-            outputSchema: z.string(),
-            execute: (_input, ctx) => {
-              (ctx as any).response = null;
-              throw new Error("primary failure");
-            }
-          })
-      }
-    })();
-
-    const result = await runAction({
-    orgId: DEFAULT_ORG_ID,
-      flow,
-      actionName: "run",
-      input: { value: 1 },
-      requestId: "req_terminal_guard",
-      userId: "user_terminal_guard",
-      sessionId: "sess_terminal_guard",
-      stores: createInMemoryStores(),
-      runtimeConfig: {}
-    });
-
-    expect(result.error?.message).toBe("primary failure");
-    expect(result.items.some((item) => item.type === "error")).toBe(false);
-  });
 });

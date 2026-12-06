@@ -14,7 +14,6 @@
  * by its owner.
  */
 import type {
-  CollectionClientConfig,
   ProjectedResourceCollectionConfig,
   JsonObject,
   ResourceQuery,
@@ -471,19 +470,6 @@ export async function handleUpdateResourceContent(
 const STATE_LIST_DEFAULT_LIMIT = 50;
 const STATE_LIST_MAX_LIMIT = 200;
 
-/**
- * One collection entry as a client sees it: its projection, secrets dropped.
- * The one projection both the session-addressed collection routes and the
- * scope-addressed entries routes (`scope-routes.ts`) give an entry, each after
- * its `client.state.read` gate.
- */
-export async function applyClientData(
-  config: { client?: CollectionClientConfig; secret?: ReadonlyArray<string> },
-  state: JsonObject
-): Promise<unknown> {
-  return await resolveClientData(config, state);
-}
-
 function hasTruthyFlag(record: Record<string, unknown> | undefined): boolean {
   if (!record) return false;
   for (const v of Object.values(record)) if (v === true) return true;
@@ -563,7 +549,7 @@ export async function handleListCollectionState(
         .map(async (hit) => ({
           topic: extractBareTopic(config.pattern, hit.storageKey),
           storageKey: hit.storageKey,
-          clientData: await applyClientData(config, hit.state as JsonObject),
+          clientData: await resolveClientData(config, hit.state as JsonObject),
         }))
     );
     return jsonResponse(200, { items, ...(nextCursor !== undefined ? { nextCursor } : {}) });
@@ -611,7 +597,7 @@ export async function handleListCollectionState(
     items.push({
       topic: extractBareTopic(config.pattern, key),
       storageKey: key,
-      clientData: await applyClientData(config, state),
+      clientData: await resolveClientData(config, state),
     });
   }
 
@@ -705,7 +691,7 @@ export async function handleGetCollectionResourceState(
   }
 
   const state = isJsonObject(value) ? (value as JsonObject) : {};
-  const clientData = await applyClientData(config, state);
+  const clientData = await resolveClientData(config, state);
   const bareTopic = extractBareTopic(config.pattern, storageKey);
   if (clientData === undefined) {
     // No client.data projection (and no expose/exclude). The production

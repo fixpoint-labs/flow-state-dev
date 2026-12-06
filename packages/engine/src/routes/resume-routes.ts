@@ -274,8 +274,6 @@ export async function handleResumeSuspension(
       status: 200,
       headers: {
         ...SSE_HEADERS,
-        "cache-control": "no-cache, no-transform",
-        "x-accel-buffering": "no",
         "x-request-id": handle.requestId
       }
     });

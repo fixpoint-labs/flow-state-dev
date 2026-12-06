@@ -3,9 +3,6 @@
  * late-attach reconnect path. Wraps a `TransformStream` so the writable
  * side is a pull-friendly surface (`writeFrame` / `writeRaw` /
  * `writeComment`) and the readable side plugs straight into a `Response`.
- *
- * The unified primitive replaces three code paths that previously hand-built
- * `ReadableStream` controllers and a separate heartbeat wrapper.
  */
 import { serializeSSEFrame, type SSEFrame } from "./sse";
 

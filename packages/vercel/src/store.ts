@@ -11,7 +11,7 @@
  *
  * It also backs the `bus` slot with the stores' Postgres bus. With no tail
  * pool it never listens, so it says it doesn't cross processes and open
- * session views keep their once-a-second read across the deployment's
+ * session views keep reading every 3 seconds across the deployment's
  * instances; its writes still send their notices.
  *
  * It also exposes a `scheduleIndex` backed by the same pool. No profile slot

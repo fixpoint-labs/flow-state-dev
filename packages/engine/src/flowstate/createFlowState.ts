@@ -184,12 +184,12 @@ function resolveDispatchDrainTimeout(configured: number | undefined): number {
  * an answer rather than an error.
  *
  * The timer is deliberately **referenced**, and that is load-bearing rather than
- * incidental. An earlier version `unref`'d it to avoid "holding the process
- * open", which inverted the whole mechanism: a child that never settles usually
- * owns no referenced handle either, an awaited promise keeps nothing alive on
- * its own, so Node drained the loop and exited *immediately* — before the
- * timeout fired, before the truncation was reported, and before the job processing and
- * store adapters were closed. The budget existed and was never reached.
+ * incidental. Unref'ing it to avoid "holding the process open" inverts the
+ * whole mechanism: a child that never settles usually owns no referenced
+ * handle either, an awaited promise keeps nothing alive on its own, so Node
+ * would drain the loop and exit *immediately* — before the timeout fired,
+ * before the truncation was reported, and before the job processing and store
+ * adapters were closed. The budget would exist and never be reached.
  *
  * Keeping it referenced is safe because every exit from this function goes
  * through `finish`, which clears the timer, so a drain that completes early
@@ -731,13 +731,12 @@ class InternalFlowState<TSettings extends object>
     // NOT terminalized here, deliberately — this drain does not write terminal
     // status on a child's behalf.
     //
-    // An earlier version did, to stop an abandoned row reading `in_progress`
-    // forever. Three separate defects followed, and all of them were the same
-    // mistake wearing different clothes: the write raced the child's own
-    // (overwriting a real `completed` with `aborted`), it mislabelled the
+    // Writing it here, to stop an abandoned row reading `in_progress`
+    // forever, is one mistake with three faces: the write races the child's
+    // own (overwriting a real `completed` with `aborted`), it mislabels the
     // event (`runAction` writes the resumable `interrupted` for a signal with
-    // no persisted intent, and the drain's `aborted` fought it), and doing
-    // store I/O inside a bounded shutdown made the bound unenforceable.
+    // no persisted intent, and the drain's `aborted` would fight it), and
+    // store I/O inside a bounded shutdown makes the bound unenforceable.
     //
     // The substrate already answers this, and answers it better. A detached
     // child outliving its parent process is the NORMAL case for durable work,
@@ -871,27 +870,26 @@ class InternalFlowState<TSettings extends object>
   /**
    * Sweep requests a previous process abandoned, on EVERY initialization.
    *
-   * This used to be reachable only through `createFlowRouteHandlers`, so it ran
-   * for a deployment that built a router and for nobody else. Every producer of
-   * the `interrupted` status sat behind that same door — startup detection, the
-   * periodic sweeper, and the recovery route — which left the router-less
+   * Reachable only through `createFlowRouteHandlers`, it would run for a
+   * deployment that built a router and for nobody else. Every other producer
+   * of the `interrupted` status sits behind that same door — the periodic
+   * sweeper and the recovery route — which would leave the router-less
    * topologies (`fsdev run`, `fsdev chat`) with no way for an abandoned record
-   * to ever be reclassified. A run cut short there stayed `in_progress`
-   * forever, and later invocations against the same store swept nothing.
+   * to ever be reclassified: a run cut short there would stay `in_progress`
+   * forever.
    *
-   * That is the exact topology detached work now runs in, and shutdown
+   * That is the exact topology detached work runs in, and shutdown
    * deliberately does not settle a child's record — it aborts and leaves the
    * substrate to recover. That division only holds if something recovers, so
-   * this is the half that was missing rather than an extra safety net.
+   * this is a required half rather than an extra safety net.
    *
    * Cost is one `listStale` against the active-request registry, which holds
    * IN-FLIGHT requests only — bounded by concurrency, not by history — plus a
    * read and a write per genuinely stale entry. Fire-and-forget, so it never
    * delays startup, and on a clean store it is a single empty query. It honours
-   * the `detectInterruptedOnStartup` option, which already exists and already
-   * means precisely this; the runtime path simply never implemented it.
+   * the `detectInterruptedOnStartup` option.
    *
-   * A router deployment now sweeps twice at startup, once here and once in
+   * A router deployment sweeps twice at startup, once here and once in
    * `createFlowRouteHandlers`. That is deliberate and costs an empty scan: the
    * detection is idempotent (only a still-`in_progress` record is touched), so
    * the second pass finds the first pass's work already done. The alternative
@@ -1066,9 +1064,9 @@ class InternalFlowState<TSettings extends object>
     // router's copy of it. This config is handed to `jobQueue.startProcessing` below
     // and to `createFlowApiRouter` in `#doInit`, so a colocated or process-only
     // execution reaches `createExecutionContext` through the same construction
-    // inputs an HTTP request does. Stamping it only in the router left every
-    // processing-side `runAction` without the seam, so `requireRequestHost(ctx)`
-    // threw there for exactly the reason it used to throw everywhere.
+    // inputs an HTTP request does. Stamped only in the router, every
+    // processing-side `runAction` would run without the seam, and
+    // `requireRequestHost(ctx)` would throw there.
     //
     // The sweeper facts come from `resolveStaleSweep` — the same rule the
     // router applies to the pair it builds its own sweeper from — so the gate
