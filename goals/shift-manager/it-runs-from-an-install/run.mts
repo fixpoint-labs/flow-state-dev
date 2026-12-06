@@ -43,13 +43,13 @@
  * `GOAL_LAB=<dir>` swaps the held-out Lab: a folder with an `fsdev.config.mts`
  * and its tree under `workforce/`, importing only installed packages.
  */
-import { freePort, onClosed } from "../../lib/server.mts";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { freePort, startHost, type Host } from "../../lib/server.mts";
+import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Page } from "playwright";
 import { sessionIdOfFiling } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath, runGoal } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -133,33 +133,22 @@ function dropPageConfig(project: string): void {
 
 // ---- the command ------------------------------------------------------------------
 
-type Served = { origin: string; child: ChildProcess; log: () => string; exited: Promise<void> };
-
 /** The installed command over the Lab, from the project, as its user types it. */
-async function serve(project: string, dev: boolean): Promise<Served> {
+async function serve(project: string, dev: boolean): Promise<Host> {
   const bin = join(project, "node_modules", ".bin", "shift-manager");
   if (!realpathSync(bin).startsWith(realpathSync(project) + sep)) throw new Error(`the shift-manager command resolves outside the project: ${realpathSync(bin)}`);
   const port = await freePort();
   const env = intentFreeEnv(process.env, { INIT_CWD: project, GOAL_CONTROL: "", SHIFT_MANAGER_SHIFT: "" });
   delete env.NODE_OPTIONS;
-  let log = "";
-  const child = spawn(bin, ["--config", "./lab/fsdev.config.mts", "--port", String(port), "--no-open", ...(dev ? ["--dev"] : [])], {
+  return startHost({
+    name: "shift-manager",
+    command: bin,
+    args: ["--config", "./lab/fsdev.config.mts", "--port", String(port), "--no-open", ...(dev ? ["--dev"] : [])],
     cwd: project,
     env,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
+    port,
+    timeoutMs: 90_000,
   });
-  child.stdout!.on("data", (d) => (log += String(d)));
-  child.stderr!.on("data", (d) => (log += String(d)));
-  const exited = new Promise<void>((r) => onClosed(child, () => r()));
-  const origin = `http://127.0.0.1:${port}`;
-  for (const until = Date.now() + 90_000; Date.now() < until; await sleep(250)) {
-    if (child.exitCode !== null) throw new Error(`shift-manager exited ${child.exitCode}. Log tail:\n${log.slice(-2000)}`);
-    const status = await fetch(`${origin}/`).then((r) => r.status, () => 0);
-    if (status === 200) return { origin, child, log: () => log, exited };
-  }
-  stopProcessGroup(child);
-  throw new Error(`shift-manager never answered on ${origin}. Log tail:\n${log.slice(-2000)}`);
 }
 
 // ---- the page -----------------------------------------------------------------------
@@ -288,7 +277,7 @@ await runGoal(async (failures) => {
     if (pageErrors.length > 0) evidence.push(`page errors: ${pageErrors.slice(0, 3).join(" | ")}`);
   } finally {
     await browser.close();
-    stopProcessGroup(served.child);
+    served.stop();
     await Promise.race([served.exited, sleep(10_000)]);
   }
 
