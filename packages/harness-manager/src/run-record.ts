@@ -1,4 +1,3 @@
-// FIX-1179 / FIX-1246; LAB-139; LAB-154.
 /**
  * `runs/**` — one row per issue-phase, and the fence that keeps it honest.
  *
@@ -119,7 +118,6 @@ export const heldSchema = z.object({
 });
 export type HeldRecord = z.infer<typeof heldSchema>;
 
-// BR-27.
 /**
  * Refuse a record whose two place roots cannot occur together: `held` set
  * with `place` `null`. `place` is written before any hold, so this pair is a
@@ -134,7 +132,6 @@ export function assertPlaceAndHeld(record: { place?: unknown; held?: unknown } |
   }
 }
 
-// BP-023.
 /**
  * One issue-phase's run record.
  *
@@ -151,7 +148,6 @@ export const runRecordStateSchema = z.object({
    * itself. See {@link writeRunRecord}.
    */
   attempt: z.number().nullable().default(null),
-  // FIX-2133 D3.
   /**
    * The row's turn generation when this run opened the record.
    * Two turns can share an attempt (an answered question owes one more), so a
@@ -172,7 +168,6 @@ export const runRecordStateSchema = z.object({
   runKey: z.string().nullable().default(null),
   /** The board task this row describes. */
   taskId: z.string().nullable().default(null),
-  // FIX-2578; BP-030.
   /**
    * The requests that ran this task's turns, oldest first, kept across its
    * attempts and turns: a pull request on the session's record
@@ -181,7 +176,6 @@ export const runRecordStateSchema = z.object({
    * before it was kept, or by a manager that doesn't.
    */
   requestIds: z.array(z.string()).nullable().default(null),
-  // FIX-2781; BP-030.
   /**
    * The pull requests a person's accept on this task landed on (their
    * `pullRequestKey`s), kept across its attempts and turns: the only ones a
@@ -191,7 +185,6 @@ export const runRecordStateSchema = z.object({
    * over. `null` on a record written before it was kept, read as none.
    */
   landedPullRequests: z.array(z.string()).nullable().default(null),
-  // FIX-2578; BP-030.
   /**
    * The output the turn that held the task on its pull requests would have
    * settled with, on that attempt: what a wake that finds them
@@ -200,7 +193,6 @@ export const runRecordStateSchema = z.object({
    * `null` until a turn holds.
    */
   waitOutput: z.object({ attempt: z.number(), output: z.unknown() }).nullable().default(null),
-  // FIX-2578; BP-030.
   /**
    * The external wait whose wake a turn last read the pull requests for:
    * a wait is woken once, so a later turn of the task (a retry,
@@ -208,7 +200,6 @@ export const runRecordStateSchema = z.object({
    * wake.
    */
   wokeFor: z.string().nullable().default(null),
-  // FIX-2900; BP-030.
   /**
    * What the wake {@link wokeFor} names found, written in the same write: the
    * lead a person's words reach the run under when its pull requests had
@@ -224,7 +215,6 @@ export const runRecordStateSchema = z.object({
   workspacePath: z.string().nullable().default(null),
   /** The branch that checkout is on. */
   branch: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The repository the run's branch was cut from, as the workspace host's
    * source named it when the run was first provisioned.
@@ -237,7 +227,6 @@ export const runRecordStateSchema = z.object({
    * row asks the source.
    */
   remote: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The repository on this machine the checkout is a worktree of (the
    * place's `repo.clone`), written each time the checkout is provisioned. A
@@ -247,7 +236,6 @@ export const runRecordStateSchema = z.object({
   repository: z.string().nullable().default(null),
   /** The branch {@link remote}'s run branch was cut from, recorded with it. */
   baseRef: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The commit {@link baseRef} named when the run's branch was cut, recorded
    * with it. Unlike a ref, nothing a run does can move it, so it is what a
@@ -255,7 +243,6 @@ export const runRecordStateSchema = z.object({
    * field existed.
    */
   baseCommit: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The branch {@link baseRef} named when the run's branch was cut (for
    * `"HEAD"`, the branch the repository had checked out then): the one whose
@@ -263,7 +250,6 @@ export const runRecordStateSchema = z.object({
    * field existed, or when the host didn't say.
    */
   baseBranch: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The cut the run's last settle read it against (`effectiveCut`): the base
    * branch's tip then, when the base came into the run's branch after
@@ -274,7 +260,6 @@ export const runRecordStateSchema = z.object({
    * a record written before it was kept, and the read keeps the cut.
    */
   effectiveCut: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The run was first provisioned with no repository: its kept files alone.
    * Kept across attempts for the reason {@link remote} is, so a project that
@@ -299,7 +284,6 @@ export const runRecordStateSchema = z.object({
     })
     .nullable()
     .default(null),
-  // BP-030.
   /**
    * Which host the run's place is on, and where that place stands. Written
    * only where the workspace host holds a run's work; `null` with holding off,
@@ -313,7 +297,6 @@ export const runRecordStateSchema = z.object({
     })
     .nullable()
     .default(null),
-  // BR-27.
   /**
    * The run's last hold, written after its pack was stored and before the pack
    * it replaced is dropped. A failed hold keeps the last good one's fields and
@@ -335,7 +318,6 @@ export const runRecordStateSchema = z.object({
    * incidental — see the module header.
    */
   sessionId: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The harness handle's `source` an older build wrote beside the session.
    * Never written now, and read by nothing: `source` can't tell two harnesses
@@ -343,7 +325,6 @@ export const runRecordStateSchema = z.object({
    * Kept so a row stored with it still parses.
    */
   source: z.string().nullable().default(null),
-  // FIX-2878 D1, D2; BP-030.
   /**
    * The run settings the task's first claim froze: the harness, the model
    * (`null` for the harness's default), the plan setting (always `true` on a
@@ -353,14 +334,13 @@ export const runRecordStateSchema = z.object({
    * message and door talk reads them, so a change to a worker's file or an
    * app's default never reaches a task already claimed. All `null` on a row
    * stored before this change, whose next claim freezes them and starts a
-   * fresh session (D2).
+   * fresh session.
    */
   frozenHarness: z.string().nullable().default(null),
   frozenModel: harnessModelSchema.nullable().default(null),
   frozenPlan: z.boolean().nullable().default(null),
   frozenReview: z.boolean().nullable().default(null),
   frozenMode: z.string().nullable().default(null),
-  // FIX-2878.
   /**
    * Why the first claim refused the model the task carried (one its harness
    * doesn't list, or a list that failed), naming it: the run froze the
@@ -368,7 +348,6 @@ export const runRecordStateSchema = z.object({
    * stored before the check.
    */
   frozenModelRefusal: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The root of the follow-up chain the task that last opened the record is
    * of: its `Task.followUpOf`, or its own id for a root. A follow-up takes a
@@ -390,7 +369,6 @@ export const runRecordStateSchema = z.object({
     .default(null),
   /** What the run cost, when the harness reported it. No decision reads this. */
   costUsd: z.number().nullable().default(null),
-  // BP-030.
   /**
    * The checks the phase's completion check ran on this attempt
    * (`commandCheck`): each command, how it ended, and the end of its output.
@@ -492,7 +470,6 @@ export interface AttemptIdentity {
   taskId: string;
   /** `attempts` as the board packed it into this worker's input at claim time. */
   attempt: number;
-  // FIX-2133 D3.
   /**
    * The turn generation of the claim this run holds. Two turns
    * can share an attempt, so a write is refused once a later turn is claimed.
@@ -678,7 +655,7 @@ export async function writeRunRecord(
   // nothing (a stale attempt 1 of the root beside the follow-up's attempt 1 passes it). A
   // stale attempt of another task of the chain is refused by the board fence above, on its
   // own task: its claim moved on, its lease lapsed, or it settled. A record that names no task
-  // (written before records named theirs) is compared with no task's either (BP-030): under
+  // (written before records named theirs) is compared with no task's either: under
   // a follow-up's root key it is the root's, and the fence above holds for a task's own.
   // **Across tasks, only an open takes a record over.** A follow-up's opening write
   // continues its root's record; every other write is to a record its own open made.
@@ -713,7 +690,6 @@ export async function writeRunRecord(
   return "applied";
 }
 
-// FIX-1690.
 /**
  * Open the row for a new attempt: record what this attempt already knows, and
  * clear everything it cannot yet report.
@@ -793,7 +769,6 @@ export function chainRootOf(task: { readonly id: string; readonly followUpOf?: s
   return task.followUpOf ?? task.id;
 }
 
-// FIX-2878 D1.
 /** The run settings a task's first claim freezes on its run record. */
 export const frozenRunSettingsSchema = z.object({
   harness: z.string(),
@@ -801,7 +776,6 @@ export const frozenRunSettingsSchema = z.object({
   plan: z.boolean().nullable(),
   review: z.boolean(),
   mode: z.string(),
-  // FIX-2878.
   /** Why the claim refused the task's own model, naming it, when it froze the harness's default instead. */
   modelRefused: z.string().nullable().optional(),
 });
@@ -809,7 +783,6 @@ export const frozenRunSettingsSchema = z.object({
 /** What {@link frozenRunSettingsSchema} holds. */
 export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
 
-// BP-030. FIX-2878 amendment, 2026-11-29: follow-up chains.
 /**
  * The run settings a run record froze, or `undefined` for a row that froze
  * none: one stored before this change, or one no claim opened yet. With
@@ -859,7 +832,6 @@ export async function readRunRecord(
   return ref?.state as RunRecordState | undefined;
 }
 
-// BP-030.
 /**
  * Find one issue's run of a mode: under `<epic>/<issue>/<name>` first, then,
  * when that key is absent, under `spelled`, the segment as the task itself
@@ -910,7 +882,6 @@ function sessionConfirmedBy(
   return record.sessionId;
 }
 
-// FIX-1735.
 /**
  * The session attempt `attempt` (or a later one) has confirmed, as STORED now,
  * or `null` while it has confirmed none.

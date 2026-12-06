@@ -1,4 +1,3 @@
-// FIX-2274.
 /**
  * One task of a follow-up chain runs at a time.
  *

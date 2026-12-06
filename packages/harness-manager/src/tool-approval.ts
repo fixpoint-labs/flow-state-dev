@@ -1,4 +1,3 @@
-// FIX-2389.
 /**
  * A coding run's tool calls, approved by a person.
  *
@@ -24,7 +23,7 @@
  *   answer means for the run ({@link toolApprovalOutcome}).
  *
  * The feed's types live here rather than in core's harness contract, because
- * the epic's ER-1 keeps new harness nouns out of core.
+ * new harness nouns stay out of core.
  */
 import type { ApprovalAnswer, SuspendForUserOptions } from "@flow-state-dev/core/types";
 import type { HarnessToolApprovalDecision, HarnessToolApprovalHook, HarnessToolApprovalRequest } from "@flow-state-dev/core/harness";
@@ -68,7 +67,6 @@ export const toolApprovalStateSchema = z.object({
   steps: z.number().int().default(0),
 });
 
-// FIX-2445.
 /**
  * What a harness step stopped for a held call hands on in place of its
  * handle: the call, and the `once` grants the step spent, by their index in

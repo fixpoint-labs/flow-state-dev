@@ -52,10 +52,8 @@ export interface StubRun {
    * stub makes; optional so a host's own `StubRun` (a fixture) needs none.
    */
   session?: string;
-  // FIX-2900.
   /** What the runner's `access` feed answered, or `undefined` when it handed none. */
   access?: HarnessAccess;
-  // FIX-2878.
   /** What the runner's `model` feed answered, or `undefined` when it handed none or it named none. */
   model?: HarnessModel;
 }
@@ -152,7 +150,6 @@ export interface HarnessStubOptions {
    * Absent, the run reports nothing.
    */
   spend?: { inputTokens: number; outputTokens: number; costUsd: number | null };
-  // FIX-2900, FIX-2997.
   /**
    * The levels the stub lists in `enforcesAccess`. Default all three. A run
    * fed `read-only`, listed, makes none of its `toolCalls` and skips

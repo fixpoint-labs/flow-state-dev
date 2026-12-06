@@ -1,4 +1,3 @@
-// FIX-150; FIX-1179; BP-031.
 /**
  * The run's own checkout: where it is, how it is made, and who holds it.
  *
@@ -572,7 +571,6 @@ export function checkoutPathFor(root: string, location: RunLocation): string {
 /** An encoded {@link taskIssueSegment}: `h-` and a {@link hashKeySegment}. */
 const ENCODED_TASK_ISSUE = /^h-[0-9a-f]{16}$/i;
 
-// BP-030.
 /**
  * The issue a task's own id stands in for, on a board that mints its ids:
  * the id itself when it is a usable segment, else `h-` and its hash.
@@ -765,7 +763,6 @@ export function releaseCheckout(lease: CheckoutLease | undefined): void {
   }
 }
 
-// FIX-2794.
 /**
  * Mark a held checkout live now: its run is still sending events. Touches
  * nothing that isn't this acquisition's, and never throws.

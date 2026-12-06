@@ -1,4 +1,3 @@
-// FIX-2384; FIX-2398; FIX-2389, FIX-2432.
 /**
  * One session flow for any coding harness: a person talks to a harness over
  * many turns of one session, and the session continues one conversation.
@@ -205,7 +204,6 @@ export const harnessTurnRecordSchema = z.object({
     })
     .nullable()
     .default(null),
-  // BP-030.
   /**
    * The commit the session's checkout was on when the turn first reached it:
    * where the turn's changes start. `null` when the checkout isn't a git
@@ -214,7 +212,6 @@ export const harnessTurnRecordSchema = z.object({
   base: z.string().nullable().default(null),
   /** The commit the checkout was on when the turn ended: where its changes end. `null` while it runs. */
   head: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The newest commit of the base branch the turn merged in, read at its end
    * against the host's base tip (`HarnessSessionWorkspace.baseTip`), so its
@@ -234,14 +231,12 @@ export const harnessTurnRecordSchema = z.object({
   spend: taskSpendViewSchema.nullable().default(null),
   /** When the turn ended, in epoch millis: its duration is `endedAt - at`. */
   endedAt: z.number().nullable().default(null),
-  // BP-030.
   /**
    * Whether the turn is waiting now for a user's answer about a tool call
    * (`approveTools`). No other turn of the session runs while it is. `null`
    * on a turn that never waited, and on one recorded before this field.
    */
   waitsOnApproval: z.boolean().nullable().default(null),
-  // BP-030.
   /**
    * Whether the turn ended because its harness ran past the flow's deadline
    * (`turnTimeoutMs`) and was stopped. `null` on a turn that didn't, and on
@@ -272,7 +267,6 @@ export const harnessSessionStartSchema = z.union([
 /** Where a session starts. */
 export type HarnessSessionStart = z.infer<typeof harnessSessionStartSchema>;
 
-// BP-030.
 /**
  * Where a session works: a pointer to its worktree's row in the user's list
  * (`worktreesCollection`), which owns the path, branch, base, commit count,
@@ -568,7 +562,6 @@ export interface HarnessSessionFlowOptions {
    * fail the turn. Unset, nothing runs.
    */
   readonly verify?: CommandCheckOptions<HarnessSessionVerifyContext>;
-  // FIX-2432.
   /**
    * A user approves each tool call the harness hasn't been told it may make:
    * the turn waits on them, and their answer resumes its
@@ -582,7 +575,6 @@ export interface HarnessSessionFlowOptions {
    * default: a turn's prompt is the person's words alone.
    */
   readonly issueSpec?: IssueSpecOption;
-  // FIX-2680.
   /**
    * A cap on how long the harness may run in one turn, in ms, however busy
    * it is: past it, it is stopped and the turn ends timed out. Time a turn
@@ -592,7 +584,6 @@ export interface HarnessSessionFlowOptions {
    * cap off.
    */
   readonly turnTimeoutMs?: number;
-  // FIX-2794.
   /**
    * How long the harness may send nothing, in ms, before it is stopped and the
    * turn ends timed out. Every event it sends starts the window again.
@@ -768,7 +759,7 @@ export function harnessSessionFeeds(
             : await workspace.attach(workPlaceOf(kind, ctx), { worktrees, by: { kind: "session", id: ctx.session.identity.id } });
         if (attached === null) throw new Error(HARNESS_SESSION_ATTACH_NOT_YOURS);
         const { worktree, access }: HarnessSessionAttached = typeof attached === "string" ? { worktree: attached } : attached;
-        // FIX-2997: the owner's place level, for this turn's `access` feed.
+        // The owner's place level, for this turn's `access` feed.
         levels?.set(requestId, access ?? null);
         if (inUse !== undefined && !inUse.has(requestId)) inUse.set(requestId, await occupyWorktree(path, { owner: requestId, signal: ctx.signal }));
         // Read once the owner's turn has let go, so it is the branch this turn starts on.
@@ -804,7 +795,7 @@ export function harnessSessionFeeds(
           : {}),
       });
       const made: HarnessSessionProvisioned = typeof provisioned === "string" ? { path: provisioned } : provisioned;
-      // FIX-2997: the place's level, for this turn's `access` feed.
+      // The place's level, for this turn's `access` feed.
       levels?.set(requestId, made.access ?? null);
       if (made.setup !== undefined) {
         await recordSetup(
@@ -879,7 +870,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     options.harnessLabel,
     resolveRunCap("harnessSessionFlow's turnTimeoutMs", options.turnTimeoutMs),
   );
-  // FIX-2997. Each turn's place level, by request id, as its provision recorded it; gone with the turn's directory.
+  // Each turn's place level, by request id, as its provision recorded it; gone with the turn's directory.
   const levels = new Map<string, HarnessAccess | null>();
   const sessionFeeds = harnessSessionFeeds(options.kind, options.workspace, options.defaultModel, steering, inUse, attachedHeads, levels);
   // One working directory per turn, by request id: the turn's brief and its harness both ask
@@ -900,7 +891,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       made.catch(() => turnCwds.delete(requestId));
       return made;
     },
-    // FIX-2997. The place's level, read once the turn's directory is provisioned. A level the
+    // The place's level, read once the turn's directory is provisioned. A level the
     // harness doesn't list refuses the turn before the harness runs.
     access: async (ctx) => {
       await feeds.cwd!(ctx);
@@ -1161,7 +1152,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       if (record === undefined) throw new Error(`This session keeps no turn "${input.turn}".`);
       const cwd = options.workspace.locate(workPlaceOf(options.kind, ctx));
       // A turn that never reached a git checkout has no base: an unverified, empty answer.
-      // `== null`: a turn recorded before these fields has neither, and reads unverified (BP-030).
+      // `== null`: a turn recorded before these fields has neither, and reads unverified.
       const base = record.base ?? null;
       const checkout = existsSync(cwd) ? cwd : "";
       // From the commit the turn started on, with the base it merged in merged into it: what that merge brought isn't the turn's.
@@ -1260,7 +1251,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   // The brief can provision the checkout, so a failure there is the turn's
   // failure too, recorded the way the harness's own is.
   const brief = withBrief?.rescue([{ block: recordFailure }]);
-  // FIX-2519. The person's files, handed to the harness beside the prompt, in
+  // The person's files, handed to the harness beside the prompt, in
   // reference form: the harness reads their bytes itself. A harness that
   // declares what it takes refuses any other type itself, by name, before its
   // run starts; one that declares nothing is never handed a file. Either
@@ -1311,7 +1302,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
     request: { onFinished: turnEnd },
     // The user's worktree rows: the host writes them through this flow's
     // workspace, and every session and agent of the user reads them.
-    // And the person's usage record, which `onUsage` writes (FIX-2624: read through `harnessUsageFlow`).
+    // And the person's usage record, which `onUsage` writes (read through `harnessUsageFlow`).
     resources: { [WORKTREES]: worktreesCollection, [HARNESS_USAGE]: harnessUsageCollection },
     // The model may read the rows through core's resource tools, never write
     // them: only the workspace host writes a row.
@@ -1368,7 +1359,6 @@ function turnEndOf(ctx: object, requestId: string): { spend: TaskSpendView | nul
 /** Each running harness step's stops, by request: its silence stop, and its cap on run time when the host set one. */
 type TurnDeadlines = RunStops;
 
-// FIX-2432.
 /**
  * A turn's tool approvals, on the turn's sequencer state so a
  * resume after a restart reads them: the call the turn waits on, the grants

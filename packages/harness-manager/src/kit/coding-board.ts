@@ -1,4 +1,3 @@
-// FIX-2725 D2.
 /**
  * A conversation's coding board as a user view on the harness kit's own
  * `harnesses` flow: the board's task-list rows, each with its title and the
@@ -75,7 +74,6 @@ const codingTaskSchema = listedTaskSchema.extend({
   asks: z.array(z.custom<InboxHold>((value) => typeof value === "object" && value !== null)),
   /** The harness it runs through: its run's, else its worker's `harness:` setting. `null` for a plain worker's task. */
   harness: z.string().nullable(),
-  // FIX-2878.
   /** Why its first claim refused the model it carried, naming it, when the run took its harness's default instead; `null` otherwise. */
   modelRefused: z.string().nullable(),
   /** How a coding run's review ended: `accepted`, `deadline` (nobody answered); `null` when none was asked or it isn't done. */
@@ -102,14 +100,12 @@ const codingTaskSchema = listedTaskSchema.extend({
    * `getTask` cuts output, with `answerCut` set when it was.
    */
   detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
-  // FIX-3019.
   /**
    * `detail`'s answer read as the run's report (`runReport`), on every read, so
    * a task stored before this field gets one too. `null` without an answer, or
    * when it has none of the report's headings.
    */
   report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
-  // FIX-3019.
   /**
    * Only on the task the input's `taskId` names, `null` on every other: the
    * requests its runs were admitted under, every attempt's, once each (its
@@ -179,8 +175,8 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         // The harness its runs reported, as the list folds the stored spend into the entry's view of it;
         // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
         // follow-up's chain's, which it continues), then the harness the server filled on it, which its
-        // first claim runs (FIX-2878), and only one that carries none takes its worker's setting.
-        // Beside it, the model refusal its run froze (FIX-2878), whatever reported the harness.
+        // first claim runs, and only one that carries none takes its worker's setting.
+        // Beside it, the model refusal its run froze, whatever reported the harness.
         const runOf = async (entry: (typeof listed)[number], task: Task): Promise<{ harness: string | null; modelRefused: string | null }> => {
           const reported = entry.spend?.harness;
           const stamped = isCheckedCodingTask(task);

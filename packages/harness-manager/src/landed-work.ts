@@ -1,4 +1,3 @@
-// FIX-2725.
 /**
  * Where an accepted coding run's work went, as its output's `landed` records
  * it: a pull request opened, a merge into the user's checkout, or the base the
@@ -16,12 +15,10 @@ export const landedWorkSchema = z.union([
     number: z.number(),
     branch: z.string(),
     base: z.string(),
-    // FIX-2884.
     /** What became of the pull request, as the settle that ended the task on it stamped it; absent while open or unread. */
     state: z.enum(["merged", "closed"]).optional(),
   }),
   z.object({ kind: z.literal("merge"), branch: z.string(), commit: z.string(), checkout: z.string(), from: z.string() }),
-  // FIX-3022.
   /** The run's commits were on its base already: `commit` is the run's head. */
   z.object({ kind: z.literal("in-base"), base: z.string(), commit: z.string() }),
 ]);
@@ -36,7 +33,6 @@ export function landedOf(value: unknown): LandedWork | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-// FIX-2884.
 /**
  * `landed` with what became of its pull request, from `read`, the settle's
  * reads: `state` once it merged or closed, nothing added while open or when

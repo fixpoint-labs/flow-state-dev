@@ -1,4 +1,3 @@
-// FIX-2794.
 /**
  * The stops a harness run's step runs under: stopped once its harness has
  * gone silent, and, when the host sets one, at a cap on its run time. The

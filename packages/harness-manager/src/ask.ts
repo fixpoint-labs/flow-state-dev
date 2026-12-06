@@ -1,4 +1,3 @@
-// BP-031.
 /**
  * How a run surfaces a question — a file in its own checkout, at a path that
  * carries the attempt and the run.

@@ -61,7 +61,6 @@ export interface ReviewDetail {
    * Optional so a review built by hand needn't.
    */
   screenshots?: ReviewScreenshots | null;
-  // FIX-2782.
   /**
    * What was asked: the task's goal. The reader always sets this and the
    * fields below; optional so a review built by hand (a test double) needn't.
@@ -69,7 +68,6 @@ export interface ReviewDetail {
   goal?: string | null;
   /** The run's own summary of what it did and why: its final message. */
   answer?: string | null;
-  // FIX-3019.
   /**
    * {@link answer} read as the run's report (`runReport`), on every read, so a
    * review stored before this field draws one too. `null` when there is no
@@ -78,7 +76,6 @@ export interface ReviewDetail {
   report?: RunReport | null;
   /** The task's pull requests, oldest first: where a person looks at the work. */
   pullRequests?: ReviewPullRequest[];
-  // FIX-2920.
   /**
    * The pull request already open from the run's branch, which a
    * `pull-request` accept puts the work on rather than opening a second one.
@@ -103,7 +100,6 @@ export interface ReviewDetail {
    * Optional, as `lands` is.
    */
   pullRequest?: ReviewWorkPullRequest | null;
-  // FIX-3023.
   /**
    * Whether an accept that lands nothing waits on the task's pull requests until they merge
    * or close (the manager's `awaitPullRequests`); an accept with `close` then completes it at

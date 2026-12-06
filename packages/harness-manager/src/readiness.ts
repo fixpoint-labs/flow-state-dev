@@ -257,7 +257,6 @@ export interface HarnessReadinessViewOptions {
   exposeAccount?: boolean;
 }
 
-// FIX-2624.
 /**
  * The readiness read, as a user-scope view a host installs on a flow:
  * `views: { readiness: harnessReadinessView(readiness) }`. A screen reads it
@@ -294,7 +293,6 @@ export const READINESS_GUIDANCE =
   "say it isn't set up and what to run, and offer a ready one. One marked ? didn't answer its check: say so, and offer a ready one. " +
   "If the user says they have just set a harness up, start the task: starting it checks that harness again.";
 
-// FIX-2877.
 /**
  * The line under the rows naming the app's default coder, by its label, so
  * the coordinator starts coding work there unless the user names another.
@@ -303,7 +301,6 @@ function defaultCoderLine(label: string): string {
   return `${label} is this app's default coder: start coding work on the coding worker that runs on ${label}, unless the user names another.`;
 }
 
-// FIX-2879 D1.
 /**
  * The line under the rows naming the conversation's *Code with* pick, by its
  * harness's label, in place of the default coder's: coding work runs there,
