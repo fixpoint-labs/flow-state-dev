@@ -12,7 +12,8 @@
 import { ClientHttpError } from "@flow-state-dev/client";
 import type { Client, RequestResult, SentRequest } from "@flow-state-dev/client";
 import { newSessionId } from "../../src/lib/ids";
-import { describeFailure } from "../../src/lib/failure";
+import { failureOf } from "../../src/lib/failure";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * An action the Lab answered with a refusal and its reason: a request that
@@ -32,7 +33,7 @@ class ActionRefused extends Error {
  */
 class ActionAnswerUnread extends Error {
   constructor(action: string, cause: unknown) {
-    super(`The Lab finished ${action}, but its answer could not be read: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    super(`The Lab finished ${action}, but its answer could not be read: ${errorText(cause)}`, { cause });
     this.name = "ActionAnswerUnread";
   }
 }
@@ -62,7 +63,7 @@ export async function runAction(
   } catch (error) {
     // The Lab said no, with a reason. A 5xx or no answer at all is not a refusal.
     if (error instanceof ClientHttpError && error.status >= 400 && error.status < 500) {
-      throw new ActionRefused(describeFailure(error).message);
+      throw new ActionRefused(failureOf(error).message);
     }
     throw error;
   }

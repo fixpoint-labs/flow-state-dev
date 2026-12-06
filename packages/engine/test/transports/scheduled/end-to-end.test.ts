@@ -15,8 +15,9 @@ import {
 import {
   createInMemoryStores
 } from "../../../src/host";
-import { recentTimes } from "./recent-times";
+import { pinClock, recentTimes } from "./recent-times";
 
+pinClock();
 /** The latest time of the monthly cron below already due. */
 const MONTH_START = recentTimes("0 0 1 * *").latest;
 

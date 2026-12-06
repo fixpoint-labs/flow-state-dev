@@ -19,7 +19,8 @@
  * checkout, at its head; must FAIL pair. `GOAL_CONTROL=swapped` keeps the base's shots as the
  * "after" and the head's as the "before"; must FAIL edit alone. `GOAL_CONTROL=every-run` captures
  * whatever the run touched; must FAIL quiet alone. `GOAL_CONTROL=off` drops the capture,
- * as main was before this change; must FAIL pair.
+ * as main was before this change; must FAIL pair. `GOAL_CONTROL=keep-images` keeps a review's images
+ * after it is accepted; must FAIL dropped alone.
  *
  * Run: pnpm tsx goals/teammates-lab/a-review-shows-its-screenshots/run.mts
  */
@@ -28,7 +29,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { reviewDetail } from "@flow-state-dev/harness-manager/browser";
-import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
+import { createInboxClient, inboxItems, taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, Locator, Page } from "playwright";
 import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
@@ -53,6 +54,8 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "every-run": [{ module: "packages/harness-manager/src/screenshots.ts", from: String.raw`return cut \|\| diff\.files\.some\(\(file\) => matches\(file\.path\)\);`, to: "return true;" }],
   // No capture at all, as main was before this change.
   off: [{ module: "packages/harness-manager/src/command-check.ts", from: String.raw`const screenshots = options\.screenshots === undefined \? undefined :`, to: "const screenshots = true ? undefined :" }],
+  // The review's images kept after it ends, as main was before they were deleted.
+  "keep-images": [{ module: "packages/harness-manager/src/screenshots.ts", from: String.raw`if \(refs\.length === 0\) return;`, to: "return;" }],
 };
 if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).filter(Boolean).join(", ")}`);
 const PATCHES = CONTROLS[CONTROL]!;
@@ -122,6 +125,8 @@ interface Seen {
   review: ReturnType<typeof reviewDetail>;
   /** Every place the screenshot command ran. */
   ranIn: string[];
+  /** With `drop`: the task's status once its review was accepted, and the read route's answer to each image the page loaded. */
+  dropped: { status: string; waiting: number[]; reads: number[] } | null;
 }
 interface Shown {
   pairs: Array<{ name: string; before: Image | null; after: Image | null }>;
@@ -171,8 +176,8 @@ async function shown(root: Locator): Promise<Shown> {
   });
 }
 
-/** One lab with `screenshots` set as given: file the task, wait for its review, and open its review from the feed in the browser. */
-async function leg(name: string, browser: Browser, setting: { command: string; paths: string }): Promise<Seen> {
+/** One lab with `screenshots` set as given: file the task, wait for its review, and open its review from the feed in the browser; with `drop`, accept it and read its images again. */
+async function leg(name: string, browser: Browser, setting: { command: string; paths: string }, drop = false): Promise<Seen> {
   const dir = goalTmpDir(`a-review-shows-its-screenshots-${name}${CONTROL === "" ? "" : `-${CONTROL}`}`);
   const log = join(dir, "shots.log");
   const mark = join(dir, "patched.txt");
@@ -199,10 +204,10 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer.id });
     const flow = session.flowId ?? session.flowKind;
     await (await fsd.flow(flow).send(taskActionName("createTask", BOARD), { assignee: fixture.coder, ...fixture.task }, { sessionId: session.id })).wait();
-    type TaskState = { status: string; error?: string | null; run?: { sessionId: string } | null; holds?: Array<{ ask: { kind: string } }> };
-    let task: TaskState | undefined;
+    const rows = async () => (await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: session.id })).value;
+    let task: Awaited<ReturnType<typeof rows>>[number] | undefined;
     for (const end = Date.now() + 180_000; Date.now() < end; await sleep(1_000)) {
-      task = ((await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: session.id })).value as TaskState[])[0];
+      task = (await rows())[0];
       if (task?.holds?.some((hold) => hold.ask.kind === "review") || ["completed", "errored", "cancelled"].includes(task?.status ?? "")) break;
     }
     if (!task?.holds?.some((hold) => hold.ask.kind === "review")) throw new Error(`setup (${name}): the task never waited for its review: ${JSON.stringify(task)}`);
@@ -210,13 +215,16 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     const review = reviewDetail((stops.at(-1) as { data?: unknown } | undefined)?.data);
 
     const blobs: number[] = [];
+    const loaded = new Set<string>();
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     // tsx compiles this file with esbuild's keepNames, which wraps the functions `evaluate` ships in `__name(…)`.
     await context.addInitScript("window.__name = (fn) => fn");
     page = await context.newPage();
     page.setDefaultTimeout(30_000);
     page.on("response", (response) => {
-      if (new URL(response.url()).pathname.startsWith("/api/flows/blobs/")) blobs.push(response.status());
+      if (!new URL(response.url()).pathname.startsWith("/api/flows/blobs/")) return;
+      blobs.push(response.status());
+      if (response.status() === 200) loaded.add(response.url());
     });
     await page.goto(lab.origin);
     await page.locator(`nav[aria-label="Workers"] button[data-worker="${fixture.filer.name}"]`).click();
@@ -225,8 +233,25 @@ async function leg(name: string, browser: Browser, setting: { command: string; p
     const body = page.locator('[role="dialog"] [data-review-body]').first();
     await body.waitFor();
     const inOpen = await shown(body);
+    let dropped: Seen["dropped"] = null;
+    if (drop) {
+      // Read every image the page loaded again while the review waits;
+      // then accept it as the Inbox answers it, wait for the task to end, and read them once more.
+      const reread = async () => Promise.all([...loaded].map(async (url) => (await fetch(url)).status));
+      const waiting = await reread();
+      const runFlow = await fsd.sessions.get(task.run!.sessionId).then((d) => d.flowId ?? d.flowKind ?? null);
+      const [item] = inboxItems({ rows: [{ ...task, board: session.id, holder: { sessionId: session.id, action: taskActionName("updateTask", BOARD) } }], suspensions: [], flowOf: (id) => (id === session.id ? flow : runFlow) });
+      const hold = item?.holds.find((h) => h.ask.kind === "review");
+      if (hold === undefined) throw new Error(`setup (${name}): the Inbox reads no review on the task`);
+      await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
+      let status = task.status;
+      for (const end = Date.now() + 60_000; Date.now() < end && !["completed", "errored", "cancelled"].includes(status); await sleep(500)) {
+        status = (await rows())[0]?.status ?? status;
+      }
+      dropped = { status, waiting, reads: await reread() };
+    }
     if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
-    return { open: inOpen, blobs, review, ranIn: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
+    return { open: inOpen, blobs, review, ranIn: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [], dropped };
   } finally {
     await page?.context().close().catch(() => undefined);
     stopProcessGroup(lab.child);
@@ -244,7 +269,7 @@ await runGoal(async (failures, tell) => {
   const notes: string[] = [];
   try {
     // ── pair, edit, all: a run whose edit touches a screenshot path.
-    const ui = await leg("ui", browser, { command: "node shoot.mjs", paths: "SCRIPTED-RUN.md,page/**" });
+    const ui = await leg("ui", browser, { command: "node shoot.mjs", paths: "SCRIPTED-RUN.md,page/**" }, true);
     tell.over("ui · where the command ran", ui.ranIn);
     const first = ui.open.pairs.find((p) => p.name === "page");
     // pair: Open review draws the changed page as two images that loaded from the read route, decoded, and differ.
@@ -265,6 +290,14 @@ await runGoal(async (failures, tell) => {
     if (JSON.stringify(named) !== JSON.stringify(["page", "still"]) || ui.open.pairs.some((p) => p.before === null || p.after === null)) {
       failures.push(`all: Open review draws ${JSON.stringify(ui.open.pairs.map((p) => ({ name: p.name, before: p.before !== null, after: p.after !== null })))}, not page and still, each loaded`);
     }
+    // dropped: once the review is accepted and the task done, no image it showed can be read any more.
+    // The same reads answer 200 while the review waits, so a 404 after is the delete, not a read that can't reach them.
+    if (ui.dropped === null || ui.dropped.waiting.length < 2 || ui.dropped.waiting.some((status) => status !== 200)) {
+      failures.push(`dropped: while the review waits the read route answers ${JSON.stringify(ui.dropped?.waiting)} for the images the page loaded, not 200 for each`);
+    } else if (ui.dropped.status !== "completed" || ui.dropped.reads.some((status) => status !== 404)) {
+      failures.push(`dropped: after Accept the task is ${ui.dropped.status} and the read route answers ${JSON.stringify(ui.dropped.reads)} for the images the page loaded, not 404 for each`);
+    }
+    notes.push(`dropped: reads while waiting ${JSON.stringify(ui.dropped?.waiting)}, task ${ui.dropped?.status}, reads after ${JSON.stringify(ui.dropped?.reads)}`);
     notes.push(`ui: ${first?.name} before ${JSON.stringify(first?.before?.centre)} after ${JSON.stringify(first?.after?.centre)}; open review ${named.join(", ")}; ${ui.blobs.length} blob reads; command ran ${ui.ranIn.length}×`);
 
     // ── quiet: a run whose edit touches no screenshot path: no command, no images, no line.

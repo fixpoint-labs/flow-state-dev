@@ -28,7 +28,7 @@ import { defineCapability, defineView, handler, type ViewDefinition } from "@flo
 import { deepEqual, updateStateWith, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
 import { retryOnConflict } from "../projects/cas-retry";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
+import type { ScheduleIndex } from "@flow-state-dev/scheduled";
 import { z } from "zod";
 import { deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
@@ -68,6 +68,7 @@ import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type List
 import { routineProvidersOf } from "./routines-options";
 import { routineResourcesOf, type RoutineResources } from "./routine-resources";
 import { pollSchedulesOf, pollingOn, type PollScheduleState, type SubscriptionPolling } from "../subscriptions/poll";
+import { sha256Hex } from "../sha256-hex";
 
 // ---- inputs ------------------------------------------------------------------
 
@@ -206,8 +207,7 @@ export function checkDeclaredRoutines(declared: readonly DeclaredRoutine[]): voi
 
 /** The stored key of a declared entry: `cfg_<hash of the roster flow kind and the entry id>`. */
 export async function declaredRoutineKey(entryId: string): Promise<string> {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${ROSTER_FLOW}\n${entryId}`)));
-  return `${DECLARED_ROUTINE_KEY_PREFIX}${[...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `${DECLARED_ROUTINE_KEY_PREFIX}${await sha256Hex(`${ROSTER_FLOW}\n${entryId}`, 12)}`;
 }
 
 // ---- reading -----------------------------------------------------------------

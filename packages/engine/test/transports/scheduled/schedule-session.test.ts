@@ -19,10 +19,11 @@ import {
 import { createInMemoryStores } from "../../../src/host";
 import { isScheduleSessionId } from "../../../src/transports/scheduled/schedule-session-id";
 import { isOneOffSessionId } from "@flow-state-dev/core/helpers";
-import { recentTimes } from "./recent-times";
+import { pinClock, recentTimes } from "./recent-times";
 
 const SECRET = "scheduler-secret";
 const HOURLY = "0 * * * *";
+pinClock();
 const { latest: LATEST, previous: PREVIOUS } = recentTimes(HOURLY);
 
 /** Held fires wait here until a test lets them finish. */

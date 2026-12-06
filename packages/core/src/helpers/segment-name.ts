@@ -8,7 +8,7 @@
  * thing that cannot be addressed, or address one that cannot be loaded. Pure
  * and browser-safe, so code that only checks a name never pulls in `node:fs`.
  */
-import { isWindowsReservedName } from "./windows-reserved-name";
+import { isWindowsReservedName } from "@flow-state-dev/contracts/helpers/windows-reserved-name";
 
 /**
  * Lowercase `a-z`/`0-9` runs joined by single hyphens.

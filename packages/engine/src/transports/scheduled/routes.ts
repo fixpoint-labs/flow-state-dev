@@ -23,13 +23,14 @@ import {
   type SchedulesConfig
 } from "@flow-state-dev/core/types";
 import { SCHEDULED_SOURCE as SCHEDULED_TRANSPORT_SOURCE } from "../../execution/transport-sources";
+import { jsonResponse } from "../../routes/route-utils";
 import type { Principal } from "../../context/principal";
 import { resolveSharedUserCellKey } from "../../stores";
 import { ConcurrencyRejectedError, PrincipalResolutionError } from "../errors";
 import type { InboundRequestEnvelope, InboundTransportHost } from "../types";
 import { findScheduledRequest } from "./findScheduledRequest";
 import { scheduleSessionId } from "./schedule-session-id";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId, errorText } from "@flow-state-dev/core/helpers";
 import { claimScheduledTime, firedRecordAddress, scheduledTimeOf } from "./scheduledTime";
 
 // Wider than the static-id pattern in core. A dynamic id is
@@ -137,7 +138,7 @@ export async function handleDispatch(
     } catch (err) {
       return jsonResponse(500, {
         error: "resolver_failed",
-        message: err instanceof Error ? err.message : String(err)
+        message: errorText(err)
       });
     }
   }
@@ -156,7 +157,7 @@ export async function handleDispatch(
   } catch (err) {
     return jsonResponse(400, {
       error: "invalid_schedule",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -260,7 +261,7 @@ export async function handleDispatch(
   } catch (err) {
     return notAdmitted(500, {
       error: "dispatch_failed",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -323,7 +324,7 @@ export async function handleDispatch(
     }
     return notAdmitted(503, {
       error: "flow_unregistered",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -341,7 +342,7 @@ export async function handleDispatch(
     }
     return notAdmitted(503, {
       error: "dispatch_failed",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -464,11 +465,4 @@ function parseDispatchBody(raw: Uint8Array): DispatchBody {
   } catch {
     return {};
   }
-}
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" }
-  });
 }

@@ -37,8 +37,9 @@
  * works, and a harness may do either without the other.
  */
 import { z } from "zod";
-import type { BlockContext } from "./block";
+import type { BlockContext, DeclaredResourceEntry } from "./block";
 import { defineResourceCollection } from "./resource-collection";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /** Accessor key AND storage prefix for the run's plan rows. */
 export const OBSERVED_PLAN = "observed-plan" as const;
@@ -157,6 +158,18 @@ export const observedPlanListCollection = defineResourceCollection({
     live: true,
   },
 });
+
+/**
+ * The plan record's two collections, for a harness block to declare when it
+ * records plans. Declared statically because `defineFlow` collects resources
+ * off block definitions at build time; a collection nobody declared is never
+ * registered. Typed as the widened entry map so the block's `ctx.resources`
+ * stays a plain `BlockContext`'s.
+ */
+export const planRecordResources: Record<string, DeclaredResourceEntry> = {
+  [OBSERVED_PLAN]: observedPlanCollection,
+  [OBSERVED_PLAN_LIST]: observedPlanListCollection,
+};
 
 /**
  * Escape one value into ONE key segment of the plan record: `/`, `\`, control
@@ -326,7 +339,7 @@ export async function replacePlanList(
     return { status: "complete" };
   } catch (err) {
     const reason = `the plan list could not be written in full: ${
-      err instanceof Error ? err.message : String(err)
+      errorText(err)
     }`;
     try {
       await marker.upsert(namespace, { status: "incomplete", count, reason });
@@ -497,7 +510,7 @@ export async function openHarnessPlanWriter(
     await marker.upsert(harnessRunNamespace(ctx), { conversation: namespace });
   } catch (err) {
     ctx.emit.status(
-      `${label}'s plan pointer was not recorded: ${err instanceof Error ? err.message : String(err)}`,
+      `${label}'s plan pointer was not recorded: ${errorText(err)}`,
       { transient: false },
     );
   }

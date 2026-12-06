@@ -532,7 +532,7 @@ describe("createSkillsLibrary — explicit activeState", () => {
     expect(toolNames).toEqual([]);
   });
 
-  it("reader reads dynamic entries from the explicit field, inline only", async () => {
+  it("reader reads dynamic entries from the explicit field", async () => {
     const skills = createSkillsLibrary({
       initialSkills: [inlineSkill("s", "S-BODY-MARKER"), inlineSkill("f", "F-BODY-MARKER")],
     });
@@ -549,7 +549,6 @@ describe("createSkillsLibrary — explicit activeState", () => {
         state: {
           activeAnalystSkills: [
             { name: "s", mode: "inline", activatedAt: 1 },
-            { name: "f", mode: "fork", activatedAt: 2 }, // must not render
           ],
         },
       },

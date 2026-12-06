@@ -46,11 +46,11 @@ import type { FileContent, OutputItem } from "@flow-state-dev/core/items";
 import { isUserSuspension } from "@flow-state-dev/core/types";
 import { useView } from "@flow-state-dev/react";
 import { deriveSuspensions } from "@flow-state-dev/react/internal";
+import { failureOf } from "./failure";
 import { sessionTurnsViewRef, type ListedTurn } from "@flow-state-dev/workforce/browser";
 import type { Client } from "@flow-state-dev/client";
 import { useLab } from "./lab-data";
 import { useLabSessionFeed } from "./session-feed";
-import { describeFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 
 /** Why a line was not delivered. */
@@ -190,7 +190,7 @@ async function settleDetached(client: Pick<Client, "sessions">, send: Pending): 
     }
     send.reject(unconfirmed("The worker did not answer in time; the message may still arrive."));
   } catch (error) {
-    send.reject(unconfirmed(`Couldn't read back whether the message arrived: ${describeFailure(error).message}.`));
+    send.reject(unconfirmed(`Couldn't read back whether the message arrived: ${failureOf(error).message}.`));
   }
 }
 
@@ -275,7 +275,7 @@ export function useDeliverLine() {
             }
           },
           (error: unknown) => {
-            if (pending.current.has(send)) settle(() => send.reject(unconfirmed(`Couldn't read back whether the message arrived: ${describeFailure(error).message}.`)));
+            if (pending.current.has(send)) settle(() => send.reject(unconfirmed(`Couldn't read back whether the message arrived: ${failureOf(error).message}.`)));
           },
         );
         if (now - send.answeredAt >= HOLD_GRACE_MS) settle(() => send.reject(unconfirmed("The worker answered, but its session doesn't hold your message.")));
@@ -327,7 +327,7 @@ export function useDeliverLine() {
         }));
       } catch (error) {
         inFlight.current = false;
-        throw new TurnNotDelivered("not-sent", describeFailure(error).message);
+        throw new TurnNotDelivered("not-sent", failureOf(error).message);
       }
       options.onStarted?.(requestId);
       const settled = new Promise<Delivered>((resolve, reject) => {

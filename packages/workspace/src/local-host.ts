@@ -84,7 +84,6 @@ import {
   type Git,
   HeldWorkMismatchError,
   type HeldWork,
-  type HeldWorkMismatchField,
   type HeldWorkStore,
   packFromBase,
   placeKeyPrefix,
@@ -135,7 +134,7 @@ import { WorkspaceRefusedError } from "./refused";
 import { setUpCheckout, type PlaceSetup, type WorkspaceSetup } from "./setup";
 import { hostProcesses, recordDeclaredProcesses, startHostProcess, stopHostProcesses, type HostProcess, type WorkspaceProcess } from "./processes";
 import { hostGit, remoteCallConfig } from "./host-git";
-import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, remainingBudget, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
+import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, queueBehind, remainingBudget, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
 
 /** The directory names inside a place. People and agents read them. */
 const CHECKOUT_DIR = "checkout";
@@ -922,15 +921,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * on disk.
    */
   function serially<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = queues.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(operation);
-    queues.set(key, next);
-    void next
-      .catch(() => undefined)
-      .finally(() => {
-        if (queues.get(key) === next) queues.delete(key);
-      });
-    return next;
+    return queueBehind(queues, key, operation);
   }
 
   /**
@@ -990,8 +981,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       );
     }
     const dir = resolve(root, ...segments);
-    const rel = relative(root, dir);
-    if (rel === "" || rel.startsWith(`..${sep}`) || rel === ".." || isAbsolute(rel)) {
+    if (!isStrictlyInside(dir, root)) {
       throw new Error(`the place ${JSON.stringify(segments)} is not inside the host's root ${root}.`);
     }
     return dir;
@@ -1266,9 +1256,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * clone: the run's branch stays in the repository. A new branch is cut
    * from the base, or from its upstream when that is ahead (`fetchUpstream`);
    * the repository's own branches, index and files never move. No lock over
-   * the repository: each run has its own place and branch, git keeps
-   * concurrent worktrees apart, and a fetch that loses a ref lock to another
-   * falls back like any failed fetch. Called holding the place's lock.
+   * the repository: each run has its own place and branch, only the
+   * `worktree add` itself waits its turn (`provisionWorktree`), and a fetch
+   * that loses a ref lock to another falls back like any failed fetch. Called
+   * holding the place's lock.
    */
   async function provisionLocalCheckout(
     repo: string,
@@ -1946,13 +1937,13 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
 
     // Checked before anything moves: a mismatch changes nothing.
     if (recorded?.remote != null && recorded.remote !== answer.repo) {
-      throw mismatch("remote", `the run's record names another remote than "${redactRemote(answer.repo)}".`);
+      throw new HeldWorkMismatchError("remote", `the run's record names another remote than "${redactRemote(answer.repo)}".`);
     }
     if (recorded?.branch != null && recorded.branch !== branch) {
-      throw mismatch("branch", `the run's record names branch "${recorded.branch}", not "${branch}".`);
+      throw new HeldWorkMismatchError("branch", `the run's record names branch "${recorded.branch}", not "${branch}".`);
     }
     if (held !== null && !(held.key.startsWith(keyPrefix) && !held.key.slice(keyPrefix.length).includes("/"))) {
-      throw mismatch("scope", `the recorded held work (${held.key}) is not under this run's prefix (${keyPrefix}).`);
+      throw new HeldWorkMismatchError("scope", `the recorded held work (${held.key}) is not under this run's prefix (${keyPrefix}).`);
     }
 
     // **Live here: used as it is**, exactly as without holding. So is a place
@@ -2021,23 +2012,23 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // On the remote as just fetched: reachable from one of its branches, not
     // merely an object this clone kept from before a force-push.
     if (!(await hasCommit(g, clone, held.base)) || (await g(clone, ["for-each-ref", "--contains", held.base, "--format=%(refname)", "refs/remotes/origin/"])) === "") {
-      throw mismatch("base", `the run's base commit ${held.base} is not on the remote.`);
+      throw new HeldWorkMismatchError("base", `the run's base commit ${held.base} is not on the remote.`);
     }
     const bytes = await heldWork!.get(held.key);
-    if (bytes === undefined) throw mismatch("pack", `the held pack ${held.key} is missing from the held-work store.`);
+    if (bytes === undefined) throw new HeldWorkMismatchError("pack", `the held pack ${held.key} is missing from the held-work store.`);
     if (sha256(bytes) !== held.sha256) {
-      throw mismatch("pack", `the held pack ${held.key} is not the one recorded: its hash differs.`);
+      throw new HeldWorkMismatchError("pack", `the held pack ${held.key} is not the one recorded: its hash differs.`);
     }
     try {
       await g(clone, ["index-pack", "--stdin"], { input: bytes });
     } catch {
-      throw mismatch("pack", `the held pack ${held.key} could not be read as a git pack.`);
+      throw new HeldWorkMismatchError("pack", `the held pack ${held.key} could not be read as a git pack.`);
     }
     if (!(await hasCommit(g, clone, held.head))) {
-      throw mismatch("head", `the run's head commit ${held.head} is in neither the held pack nor the remote.`);
+      throw new HeldWorkMismatchError("head", `the run's head commit ${held.head} is in neither the held pack nor the remote.`);
     }
     if (!(await hasCommit(g, clone, held.snapshot)) || (await g(clone, ["rev-parse", `${held.snapshot}^`])) !== held.head) {
-      throw mismatch("snapshot", `the held snapshot ${held.snapshot} is not in the held pack on top of the run's head.`);
+      throw new HeldWorkMismatchError("snapshot", `the held snapshot ${held.snapshot} is not in the held pack on top of the run's head.`);
     }
   }
 
@@ -2069,7 +2060,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       const rebuilt = await snapshotWorkingTree(g, checkout, scratch);
       const expected = await g(clone, ["rev-parse", `${held.snapshot}^{tree}`]);
       if (rebuilt.tree !== expected || rebuilt.head !== held.head) {
-        throw mismatch("tree", `the rebuilt checkout does not match the held snapshot ${held.snapshot}.`);
+        throw new HeldWorkMismatchError("tree", `the rebuilt checkout does not match the held snapshot ${held.snapshot}.`);
       }
       // The same check a new or handed-back checkout gets: a run that dropped
       // the ignore rule, or began tracking the caller's files, is refused
@@ -2895,10 +2886,6 @@ function notCompiled(error: unknown, pattern: string): boolean {
 /** The file beside a clone that says when it was last fetched. */
 export function fetchedFile(clone: string): string {
   return `${clone.replace(/\.git$/, "")}${FETCHED_SUFFIX}`;
-}
-
-function mismatch(field: HeldWorkMismatchField, message: string): HeldWorkMismatchError {
-  return new HeldWorkMismatchError(field, message);
 }
 
 /** Whether `commit` is a commit in the repository at `cwd`. A probe that failed is raised, never read as no. */

@@ -69,20 +69,21 @@ the same block reference. The `action` recorded on the dispatched request is
 the handler block's `name`, for provenance only — it is never used to resolve
 the handler.
 
-## The resolution seam: `resolveActionCore`
+## The resolution seam: the engine's `resolveEntry`
 
-`resolveActionCore(flow, actionName, source, metadata)` (in
-`@flow-state-dev/engine`, `execution/resolve-action-core.ts`) is the single
+`resolveEntry(flow, actionName, source, metadata)` (in
+`@flow-state-dev/engine`, `execution/resolve-entry.ts`) is the single
 function that finds the core to run:
 
 ```ts
-function resolveActionCore(flow, actionName, source, metadata): ActionCore | undefined {
+function resolveEntry<TEntry>(flow, actionName, source, metadata): TEntry | undefined {
   const type = dispatchTypeOf(source);                         // public | webhook | schedule | task | internal
-  return resolveEntry(flow, type, actionName, metadata);       // ONE map, no fallback
+  if (type === undefined) return undefined;
+  return resolveTypedEntry(flow, type, actionName, metadata);  // core's resolveEntry: ONE map, no fallback
 }
 ```
 
-`resolveEntry` reads exactly one map for the dispatch's type: `flow.actions`
+Core's `resolveEntry` reads exactly one map for the dispatch's type: `flow.actions`
 by name for `public`; `flow.webhooks[md.webhook.provider].on[md.webhook.eventType]`
 and `flow.schedules.static[md.schedule.scheduleId]`
 by their **namespaced** metadata coordinate for the event forms;
@@ -133,7 +134,7 @@ refused by name, and both maps are definition-only like the transport maps.
 reads exactly one map — `flow.actions` for `public`, `flow.internal.actions`
 for `internal`, `flow.task.actions` for `task`, and the transport maps by their
 coordinate for `webhook` / `schedule` — and returns `undefined` when
-the name is not there. `resolveActionCore` delegates to `resolveEntry` for
+the name is not there. The engine's `resolveEntry` delegates to it for
 every source, so the event branches no longer fall through to `flow.actions`
 when their coordinate misses: an absent binding is a refusal, not a pivot into
 a caller-addressed handler. `dispatchTypeOf(source)`

@@ -52,6 +52,7 @@ import type { BlockDispatchType } from "@flow-state-dev/core/types";
 import type { InboundTransportHost } from "../transports/types";
 import type { RuntimeConfig } from "../runtime-config";
 import { asFrameworkDispatch } from "../execution/delivery-origin";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Starts a request the seam has already resolved the session for. Supplied by
@@ -269,7 +270,7 @@ export function createDispatchOperation(inputs: DispatchOperationInputs): Dispat
     } catch (error) {
       return {
         notStarted: true,
-        reason: error instanceof Error ? error.message : String(error)
+        reason: errorText(error)
       };
     }
 
@@ -313,7 +314,7 @@ export function createDispatchOperation(inputs: DispatchOperationInputs): Dispat
       } catch (error) {
         return {
           notStarted: true,
-          reason: error instanceof Error ? error.message : String(error)
+          reason: errorText(error)
         };
       }
     }

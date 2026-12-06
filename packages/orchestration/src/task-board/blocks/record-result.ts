@@ -22,8 +22,8 @@
  * worker's `claim`, so a result that arrives after the task was settled by
  * someone else — a coordinator cancelled it, the worker settled it through
  * its own task tools, a lease reclaim handed it to another worker — is
- * dropped instead of throwing. The throw is what used to escape the rescue
- * and abandon every sibling task on the board.
+ * dropped instead of throwing. A throw would escape the rescue and abandon
+ * every sibling task on the board.
  *
  * The write's target comes from the ticket rather than being named separately,
  * so "which task do I settle" and "which task may I settle" are one
@@ -203,9 +203,8 @@ export interface RecorderFailureWiring {
    * fails the run; a recorder composed without a tail — these blocks are
    * exported, and `taskBoard()` is not the only way to reach them — would
    * otherwise report into a stream nobody checks and return successfully,
-   * leaving that caller *quieter* than it was before any of this existed,
-   * where the announcement's rejection simply propagated. That is this issue's
-   * own defect, reintroduced one caller over. So the only site that defers is
+   * leaving that caller quieter than if the announcement's rejection simply
+   * propagated. So the only site that defers is
    * the one that can name what will pick the report up.
    */
   onRecorderFailure?: "defer" | "raise";
@@ -449,7 +448,7 @@ export function createRecordError(options: RecordErrorOptions) {
     sequencerStateSchema: taskBoardWorkerBodyStateSchema,
     execute: async (error: unknown, ctx) => {
       const claim = ctx.sequencer!.state.currentClaim;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       const forGood =
         error instanceof TaskEndsForGoodError && claim !== undefined && error.taskId === claim.taskId
           ? error.ending

@@ -20,15 +20,35 @@ import { isCopyOf, withFileLocked } from "./copy-settings";
 import { STANDARD_WORKERS_RESOURCE, WORKERS_RESOURCE } from "./keys";
 
 /** One worker on a user's roster, as the roster view answers it. */
-const rosterEntrySchema = z.object({
+export const rosterEntrySchema = z.object({
+  /** The worker's id: what `ensureWorkerSession({ worker })` takes. */
   id: z.string(),
+  /** The flow it runs on, and the flow its sessions are created on. */
   flow: z.string(),
+  /** Whether it is a standard worker (from the installation's files) rather than the user's own. */
   standard: z.boolean(),
+  /** What it is for, or `null`. */
   description: z.string().nullable(),
+  /**
+   * Its display name, or `null` when it has none (a view shows its id): the
+   * user's own row's `name`, else a standard worker's file's `name:`. Display
+   * only; the id stays its address.
+   */
   name: z.string().nullable(),
+  /** Its team's display name, or `null` when the team has none or the worker has no team. */
   teamName: z.string().nullable(),
+  /** For one of the user's own workers forked from a standard one: that worker's id. `null` otherwise. */
   forkedFrom: z.string().nullable(),
+  /**
+   * A standard worker the user has edited: the row read is their own copy of
+   * it, under its id, until `WorkforceClient.reset`. `false` otherwise.
+   */
   edited: z.boolean(),
+  /**
+   * The settings its flow shows (`showSettings` where the app registers the
+   * flow), with the worker's values: a coding worker's `harness`, say. Only
+   * the keys the worker sets; `{}` when its flow shows none.
+   */
   settings: z.record(z.unknown())
 });
 

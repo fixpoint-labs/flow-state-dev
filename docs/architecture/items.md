@@ -307,10 +307,6 @@ With `transient: false` (the default), this is the **keyed snapshot** pattern: o
 
 `PlanView` receives `{ item: DataItem }` and reads `item.value`. An unregistered data item renders nothing, never the JSON fallback. `renderers.component` is not an item slot: it holds the renderers a `suspension` item names with `render.component`.
 
-### Stored `component` items
-
-Sessions stored before structured content became data items can hold `{ type: "component", component, data, key? }`. The one read migration (`packages/engine/src/stores/legacy-component-items.ts`, applied by the change-bus wrapper every entry puts on the request store: `resolveStores`, `runAction`, `fsdev run` and `chat`) hands every such item back as `{ type: "data", dataType: component, value: data, key? }`, with the same status and key, from a record read and from the `item.added` and `item.done` events a replayed or resumed stream reads. A keyed item's id `item_component_keyed:<key>` reads back as `item_data_keyed:<key>`, the id a keyed data emit of that key gets, so a resumed request's next snapshot replaces it. Nothing above the request store reads the old shape, and nothing is rewritten in the store.
-
 ### Container ownership
 
 When a sequencer or router declares `container: { component: "my-container" }`, it emits a `ContainerItem` at execution start. Items emitted inside the container scope carry `ownedBy: containerBlockInstanceId`.

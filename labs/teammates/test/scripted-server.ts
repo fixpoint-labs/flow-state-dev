@@ -135,8 +135,8 @@ const RECEIVE = TURN_ACTIONS.find((action) => action !== RESPOND && /receive/i.t
 
 const ROSTER: ScriptedTeammate[] = [
   { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
-  { id: "teammates.researcher", name: "researcher", icon: "hex", color: "teal", role: "Finds facts for the team, and replies to whoever asked." },
-  { id: "teammates.writer", name: "writer", icon: "tally", color: "violet", role: "Drafts and tightens copy when you or another worker asks." },
+  { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team, and replies to whoever asked." },
+  { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy when you or another worker asks." },
   { id: "teammates.claude-code", name: "Claude Code", role: "Runs coding tasks on Claude Code.", takesTasks: true, harness: "claude-code" },
   { id: "teammates.codex", name: "Codex", role: "Runs coding tasks on Codex.", takesTasks: true, harness: "codex" },
   { id: "teammates.cursor", name: "Cursor", role: "Runs coding tasks on Cursor.", takesTasks: true, harness: "cursor" },
@@ -582,7 +582,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return rosterEntries();
     },
-    context: () => ({ folder: "/work/launch-site", folderProblem: null, model: "openai/gpt-6-luna", harness: "cursor", delegates: { [LEAD]: "all" as const } }),
+    context: () => ({ folder: "/work/launch-site", folderProblem: null, githubProblem: null, model: "openai/gpt-6-luna", models: [], harness: "cursor", setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },

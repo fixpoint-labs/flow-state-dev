@@ -292,7 +292,7 @@ The file is YAML frontmatter (strict-validated) over a body split into line-anch
 Generators auto-emit items based on model output — but only when `itemVisibility` is set:
 - Reasoning/thinking → `reasoning` item
 - Text response → `message` item (role: "assistant"), streamed via `content.delta`
-- Tool invocation → `block_trace` with `toolCall` (two-phase: in_progress → completed)
+- Tool invocation → `tool_output` with `toolCall` (in_progress → completed or failed)
 - Final return value → `block_trace` (internal/devtools only)
 
 To run a generator silently (no session items, only `block_trace` via graph edges), omit `itemVisibility`. See [Item Visibility](#item-visibility) for the visibility model.

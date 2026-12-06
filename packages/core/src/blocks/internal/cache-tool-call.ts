@@ -30,20 +30,10 @@ import type { ToolCacheEntry, ToolCacheStore } from "../tool-cache";
 export type { ToolCacheEntry, ToolCacheStore } from "../tool-cache";
 
 /**
- * Per-ctx source-task hook. Declared here as an intersection rather than on
- * `BlockContext` to keep the substrate-only contract out of the public
- * surface.
- */
-type CtxWithCacheStore = BlockContext & {
-  _resolveCacheSourceTask?: () => { collectionId: string; taskId: string } | undefined;
-};
-
-/**
  * Hidden bag attached to `ctx.request` by Task Board wiring: it shares the
  * cache store and source-task resolver across the nested execution scopes a
  * board run creates. The board writes it once per run; this module reads it
- * on every cacheable call. A per-ctx source-task hook, when set, takes
- * precedence over the bag. The
+ * on every cacheable call. The
  * request handle is shared by reference across every nested
  * execution scope, so reading the same bag from a deeply nested
  * worker ctx returns whatever the outer board's install handler
@@ -62,7 +52,7 @@ function readResolverBag(ctx: BlockContext): Record<string, unknown> | undefined
   return typeof bag === "object" && bag !== null ? (bag as Record<string, unknown>) : undefined;
 }
 
-/** Observation payload accepted by `_writeToolObservation` / its request-state fallback. */
+/** Observation payload accepted by the request-state observation writer. */
 export interface ToolObservationPayload {
   toolName: string;
   args: unknown;
@@ -211,8 +201,6 @@ export function resolveToolCacheStore(ctx: BlockContext): ToolCacheStore | undef
 export function resolveCacheSourceTask(
   ctx: BlockContext,
 ): { collectionId: string; taskId: string } | undefined {
-  const fromCtx = (ctx as CtxWithCacheStore)._resolveCacheSourceTask?.();
-  if (fromCtx !== undefined) return fromCtx;
   return readBagResolver<{ collectionId: string; taskId: string }>(
     ctx,
     SLOT_CACHE_SOURCE_TASK_RESOLVER,
@@ -220,18 +208,10 @@ export function resolveCacheSourceTask(
 }
 
 /**
- * Write a tool observation, preferring the per-ctx hook and falling
- * back to a request-state writer installed by Task Board wiring. Both
- * are best-effort: a missing writer is silent.
+ * Write a tool observation through the request-state writer installed by
+ * Task Board wiring. Best-effort: a missing writer is silent.
  */
 export function writeToolObservation(ctx: BlockContext, payload: ToolObservationPayload): void {
-  const fromCtx = (
-    ctx as { _writeToolObservation?: (p: ToolObservationPayload) => void }
-  )._writeToolObservation;
-  if (fromCtx !== undefined) {
-    fromCtx(payload);
-    return;
-  }
   const bag = readResolverBag(ctx);
   const writer = bag?.[SLOT_OBSERVATION_WRITER];
   if (typeof writer === "function") {

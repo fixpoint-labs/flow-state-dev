@@ -192,8 +192,7 @@ const admitted = new Map<string, Admitted>();
  * `undefined` when the request was admitted for no task.
  */
 export function admittedTaskOf(ctx: BlockContext): { readonly ref: TaskCollectionRef; readonly taskId: string } | undefined {
-  const requestId = ctx.request?.identity?.id;
-  const record = requestId === undefined ? undefined : admitted.get(requestId);
+  const record = admitted.get(ctx.request.identity.id);
   return record === undefined ? undefined : { ref: record.ref, taskId: record.ticket.taskId };
 }
 
@@ -1116,18 +1115,13 @@ export type MidwayAsk =
 export async function askMidway(
   ctx: BlockContext,
   ledger: TaskCollectionRef,
-  questions: readonly { readonly kind?: "question" | "confirm"; readonly prompt: string; readonly title?: string; readonly onNo?: "cancel" | "continue" }[]
+  questions: readonly { readonly prompt: string }[]
 ): Promise<MidwayAsk> {
   const { record, claim } = heldClaimOn(ctx, ledger);
   if (claim === undefined) return { ok: false, reason: "no-claim" };
   const ask = ledger.ask;
   if (ask === undefined) return { ok: false, reason: "not-supported" };
-  const asks = questions.map((question) => ({
-    kind: question.kind ?? ("question" as const),
-    prompt: question.prompt,
-    ...(question.title !== undefined ? { title: question.title } : {}),
-    ...(question.onNo !== undefined ? { onNo: question.onNo } : {}),
-  }));
+  const asks = questions.map((question) => ({ kind: "question" as const, prompt: question.prompt }));
   const write = async (): Promise<MidwayAsk> => {
     const outcome = await ask(claim.taskId, asks, { claim });
     return outcome.outcome === "declined" ? { ok: false, reason: outcome.reason } : { ok: true, questions: outcome.questions ?? [] };

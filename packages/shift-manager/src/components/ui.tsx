@@ -11,7 +11,7 @@ import { useState, type ReactNode } from "react";
 import type { Column } from "../lib/columns";
 import type { ShiftStatus } from "../lib/shift";
 import { clockTime } from "../lib/shell";
-import type { Failure } from "../lib/failure";
+import type { ViewReadFailure } from "../lib/failure";
 import { cn } from "../lib/utils";
 
 /**
@@ -72,7 +72,7 @@ export function SectionFailure({
   testId,
 }: {
   what: string;
-  failure: Failure;
+  failure: ViewReadFailure;
   onRetry: () => void;
   testId?: string;
 }) {

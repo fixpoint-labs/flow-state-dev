@@ -56,9 +56,7 @@ import { FSD_DOCUMENTS, FSD_MCP_SERVERS, FSD_PROJECTS, FSD_SKILLS } from "./fsd-
 import { readClaudeCodeUsage } from "@flow-state-dev/claude-code";
 import { claudeCodeEnv, errorReporterHarness, startHarness } from "./harness.mts";
 import { operatorGitHubToken } from "@flow-state-dev/workforce";
-import { LAB_TREE, openLab, readDevTeamTree } from "./host.mts";
-import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
-import { EM_FLOW } from "./workforce/flows/workers/em.mts";
+import { LAB_TREE, labCoderWorkerId, openLab, readDevTeamTree } from "./host.mts";
 
 /** Where this Lab keeps what it was told, across restarts. */
 const STORE = process.env.FSD_STORE ?? fileURLToPath(new URL("../../.fsdev/fsd.sqlite", import.meta.url));
@@ -67,11 +65,7 @@ mkdirSync(dirname(STORE), { recursive: true });
 // Read off the tree, as DevTeam's profile reads it: the EM, and the coder its
 // doors file for, its first delegate on the coder worker flow.
 const roster = await readDevTeamTree(LAB_TREE);
-const workerFlowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
-const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
-if (em === undefined) throw new Error("the DevTeam tree declares no EM");
-const coderWorkerId = ((em.declared.delegates as string[] | undefined) ?? []).find((id) => workerFlowOf(id) === CODER_FLOW);
-if (coderWorkerId === undefined) throw new Error(`the DevTeam's EM "${em.id}" names no delegate on the coder worker flow`);
+const coderWorkerId = labCoderWorkerId(roster);
 
 // Before anything is opened: logs whether Claude Code can run here, with what to run when it can't.
 const harness = await startHarness("claude-code");
@@ -109,7 +103,6 @@ export const lab = await openLab({
   },
   // As DevTeam's profile: GitHub routines on the operator's token, the two schedule indexes beside the store.
   githubToken: operatorGitHubToken(),
-  // The GitHub logins whose reviews on a coder's pull request reach its run.
   scheduleIndexes: { clock: join(dirname(STORE), "fsd-clock.sqlite"), poll: join(dirname(STORE), "fsd-poll.sqlite") },
 });
 

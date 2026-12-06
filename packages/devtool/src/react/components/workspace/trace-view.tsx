@@ -793,7 +793,7 @@ function getItemPreview(item: DevtoolItem): string {
       return "";
     }
     case "block_trace":
-      return item.blockName + (item.toolCall ? ` → ${item.toolCall.callId}` : "");
+      return item.blockName;
     case "reasoning": {
       const rText = item.summary
         .map((c) => ("text" in c ? (c as { text: string }).text : ""))

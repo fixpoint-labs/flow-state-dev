@@ -54,14 +54,14 @@ import {
 import { z } from "zod";
 import { isUserTurn } from "../standing-rules/user-turn-read";
 import { taskChainResources } from "./chain";
-import { CONVERSATION_LEDGER_ID, conversationLedgerResources, ownConversationLedger } from "./ledger";
+import { CONVERSATION_LEDGER_ID, conversationLedgerResources, conversationLedgerAt } from "./ledger";
 import { conversationBoardStateSchema, settleTakenNotice } from "./task-settled";
 import { subscriptionResources } from "../subscriptions/rows";
 import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-read";
 import { ENDING_FOR_THE_MODEL, resultLineOf, writeResultLine } from "./result-line";
 
 /** One task that finished while the turn ran, as {@link takeFinishedTasks} hands it back. */
-export const finishedTaskSchema = z.object({
+const finishedTaskSchema = z.object({
   taskId: z.string(),
   /** How it ended. */
   ending: z.enum(["completed", "errored", "cancelled"]),
@@ -99,7 +99,7 @@ export const takeFinishedTasks = handler({
   resources: { ...conversationLedgerResources, ...taskChainResources, ...subscriptionResources },
   execute: async (_input, ctx): Promise<FinishedTask[]> => {
     if (!isUserTurn(ctx)) return [];
-    const ref = await ownConversationLedger(ctx);
+    const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) return [];
     const finished: FinishedTask[] = [];
     // Rows this turn's snapshot shows still open or owing: an ending written

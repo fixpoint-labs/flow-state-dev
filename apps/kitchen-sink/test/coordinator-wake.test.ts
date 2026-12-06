@@ -59,7 +59,6 @@ async function bootApp(control?: string): Promise<Router> {
   vi.resetModules();
   vi.stubEnv("KITCHEN_SINK_TEST_MODE", "1");
   vi.stubEnv("STORE_TYPE", "memory");
-  vi.stubEnv("WORKFORCE_ADMIN_TOKENS", "");
   vi.stubEnv("GOAL_CONTROL", control ?? "");
   const flowstate = (await import("@/fsdev.config")).default as FlowState;
   return await flowstate.getRouter();

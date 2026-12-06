@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { estimateCostUsd } from "../src/benchmark/pricing";
+import { findModelEntry } from "@flow-state-dev/core";
+import { estimateCostUsd } from "../src/eval/cost";
 
 describe("estimateCostUsd", () => {
   it("prices a known cheap-paid model from token usage", () => {
@@ -37,6 +38,14 @@ describe("estimateCostUsd", () => {
     expect(estimateCostUsd("vercel:anthropic/claude-opus-5.5", usage)).toBeCloseTo(4.0 + 20.0, 6);
     expect(estimateCostUsd("openai/gpt-6.1-sol", usage)).toBeCloseTo(2.0 + 10.0, 6);
     expect(estimateCostUsd("openai/gpt-6-luna", usage)).toBeCloseTo(0.1 + 0.5, 6);
+  });
+
+  it("prices every model core's table prices, at core's rates", () => {
+    // One price table: a model core prices for a run's cost is priced for a benchmark budget too.
+    const usage = { promptTokens: 1_000_000, completionTokens: 1_000_000, totalTokens: 2_000_000 };
+    const pricing = findModelEntry("google/gemini-3.1-pro")?.pricing;
+    expect(pricing).toBeDefined();
+    expect(estimateCostUsd("google/gemini-3.1-pro", usage)).toBeCloseTo(pricing!.promptPer1M + pricing!.completionPer1M, 6);
   });
 
   it("returns 0 for an unknown model without throwing", () => {

@@ -16,6 +16,8 @@
  * for an address or headers.
  */
 
+import { errorText } from "@flow-state-dev/core/helpers";
+
 /** One tool the host serves to a run. */
 export interface ClaudeCodeMcpTool {
   /** The tool's name on its server; the run sees it as `mcp__<server>__<name>`. */
@@ -119,7 +121,7 @@ export function inProcessMcpServer(name: string, tools: readonly ClaudeCodeMcpTo
             }),
           );
         } catch (error) {
-          return errorResult(error instanceof Error ? error.message : String(error));
+          return errorResult(errorText(error));
         } finally {
           if (request.id !== undefined) calls.delete(request.id);
         }
@@ -141,7 +143,7 @@ export function inProcessMcpServer(name: string, tools: readonly ClaudeCodeMcpTo
       await transport?.send({ jsonrpc: "2.0", id: request.id, result });
     } catch (error) {
       const code = error instanceof RpcError ? error.code : -32603;
-      const text = error instanceof Error ? error.message : String(error);
+      const text = errorText(error);
       // Ignored: this already reports a failure, and a send that fails here means the
       // transport is gone, so there is no one left to tell.
       await transport?.send({ jsonrpc: "2.0", id: request.id, error: { code, message: text } }).catch(() => {});

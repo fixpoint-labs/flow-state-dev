@@ -37,7 +37,7 @@ import { useConversationTasks, type ConversationTask } from "./conversation-task
 import { useLab } from "./lab-data";
 import { useSessions } from "./directory";
 import { useBoardActions } from "./inbox";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 import { resolveRunFlow } from "./task-items";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
@@ -106,7 +106,7 @@ export type RunState =
   | { kind: "none" }
   | { kind: "resolving" }
   | { kind: "open"; run: OpenRun }
-  | { kind: "failed"; failure: Failure };
+  | { kind: "failed"; failure: ViewReadFailure };
 
 /** Where an Interrupt stands. */
 export type InterruptState = { kind: "idle" } | { kind: "pending" } | { kind: "refused"; message: string };
@@ -118,7 +118,7 @@ export type TaskView = {
   row: OpenTask | undefined;
   /** Every row on this task's board, from the same view as `row`. */
   boardRows: OpenTask[];
-  rowFailure: Failure | undefined;
+  rowFailure: ViewReadFailure | undefined;
   /** The screen waits for the row, or its run's link. */
   waiting: boolean;
   /** The board doesn't hold the task: its wait's deadline passed with no answer naming the row. */
@@ -174,7 +174,7 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
   const boardRows = useMemo(() => (tasks ?? []).map((task) => rowOf(boardRef, task)), [tasks, boardRef]);
   const row = boardRows.find((r) => r.id === taskId);
   const boardRead = tasks !== undefined;
-  const rowFailure: Failure | undefined =
+  const rowFailure: ViewReadFailure | undefined =
     stale && !boardRead ? { message: "This task's board didn't load. Shift Manager reads it again on its own." } : undefined;
 
   // The missing row's deadline: a timer only, from the view's first answer, and afresh from each Retry.
@@ -192,7 +192,7 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
 
   // ---- the run: the link's session and request, and the flow its session names.
   const link = row?.run ?? null;
-  const [runFlow, setRunFlow] = useState<{ sessionId: string; flowId: string } | { sessionId: string; failure: Failure } | undefined>();
+  const [runFlow, setRunFlow] = useState<{ sessionId: string; flowId: string } | { sessionId: string; failure: ViewReadFailure } | undefined>();
   const [retries, setRetries] = useState(0);
   const linkedSession = link?.sessionId;
   useEffect(() => {
@@ -201,7 +201,7 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
     setRunFlow(undefined);
     resolveRunFlow(client, linkedSession).then(
       (flowId) => live && setRunFlow({ sessionId: linkedSession, flowId }),
-      (error: unknown) => live && setRunFlow({ sessionId: linkedSession, failure: describeFailure(error) }),
+      (error: unknown) => live && setRunFlow({ sessionId: linkedSession, failure: failureOf(error) }),
     );
     return () => {
       live = false;
@@ -270,7 +270,7 @@ export function TaskProvider({ boardRef, taskId, devtoolUrl, children }: { board
     try {
       await workforce.stopRun(openRun.sessionId, openRun.requestId);
     } catch (error) {
-      setInterrupt({ kind: "refused", message: describeFailure(error).message });
+      setInterrupt({ kind: "refused", message: failureOf(error).message });
     }
   }, [workforce, openRun, interrupt.kind]);
 

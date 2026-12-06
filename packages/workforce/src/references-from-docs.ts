@@ -90,7 +90,7 @@ const DERIVED_KEYS = new Set<string>(DERIVED_REFERENCE_KEYS);
  * Applied per read, over the string the context already holds — no disk I/O, so
  * a grep across a hundred references costs what it costs today.
  */
-export function referenceBody(raw: string): string {
+function referenceBody(raw: string): string {
   return splitFrontmatter(raw).body;
 }
 

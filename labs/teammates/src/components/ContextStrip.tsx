@@ -18,9 +18,8 @@ function shortFolder(path: string): string {
 /** What the folder's tooltip says: the whole path, and what a coding worktree of it runs before and after its run. */
 function folderDetail(context: Pick<AppContext, "folder" | "setup" | "checks">): string {
   const lines = [`Working folder: ${context.folder}`, "Every coding task works in a worktree of it."];
-  // An older server sends neither: say nothing rather than a wrong "none".
-  if (context.setup !== undefined) lines.push(`Worktree setup: ${context.setup ?? "none"}`);
-  if (context.checks !== undefined) lines.push(`Run checks: ${context.checks.length === 0 ? "none" : context.checks.join("; ")}`);
+  lines.push(`Worktree setup: ${context.setup ?? "none"}`);
+  lines.push(`Run checks: ${context.checks.length === 0 ? "none" : context.checks.join("; ")}`);
   return lines.join("\n");
 }
 

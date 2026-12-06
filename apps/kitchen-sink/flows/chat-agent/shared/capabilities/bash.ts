@@ -1,22 +1,12 @@
 /**
- * Bash tool blocks — execute commands and manage files in a sandbox workspace.
- *
- * Uses the framework's `createBashBlocks` factory. No explicit collection
- * config — the blocks auto-discover every `ResourceCollectionRef` installed
- * on the block's runtime context (artifacts, skills, etc.) and mount each
- * at its pattern prefix. Writes route back per-collection; files under
- * `/workspace/tmp/` are scratch; anything else is dropped with a warning.
- *
- * The sandbox provider is selected per environment by `selectBashProvider`
+ * The bash sandbox provider, selected per environment by `selectBashProvider`
  * so the same code path works in local dev, on Vercel, and in
  * preview/sandbox environments without a real shell. `bashCap` (the bash
  * capability built from `selectBashProvider()`) lives in
  * `shared/capabilities/features.ts` alongside the other tool wiring.
  */
 import { Sandbox as VercelSandbox } from "@vercel/sandbox";
-import { createBashBlocks } from "@flow-state-dev/tools/bash";
 import type { SandboxProvider } from "@flow-state-dev/tools/bash";
-import path from "node:path";
 
 /**
  * Pick the bash sandbox provider based on the runtime environment.
@@ -114,10 +104,3 @@ function hasVercelSandboxCredentials(): boolean {
       process.env.VERCEL_PROJECT_ID,
   );
 }
-
-export const { bashCommand, bashReadFile, bashWriteFile } = createBashBlocks({
-  provider: selectBashProvider(),
-  createState: (relativePath) => ({
-    title: path.basename(relativePath),
-  }),
-});

@@ -28,6 +28,7 @@ import type { InboundDispatchHandle, InboundTransportHost } from "../transports/
 import type { DeliveryOrigin } from "../execution/delivery-origin";
 import { dispatchInternalAs } from "./dispatch-internal";
 import type { Principal } from "../context/principal";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A principal a service names or runs as: the identity half of the one principal. */
 type ServicePrincipal = Pick<Principal, "userId" | "orgId" | "tenantId">;
@@ -165,7 +166,7 @@ async function fireOne(host: Pick<InboundTransportHost, "dispatch" | "stores">, 
     const fired = await fireOwnerRunThrough(host, run, origin === undefined ? {} : { origin });
     return fired.fired ? { run, requestId: fired.requestId, finished: fired.finished } : { run, refused: fired.refused };
   } catch (error) {
-    return { run, failed: error instanceof Error ? error.message : String(error) };
+    return { run, failed: errorText(error) };
   }
 }
 
@@ -326,7 +327,7 @@ export function createServiceRouteOperation(
     try {
       started = startRouting(host, service, route.origin);
     } catch (error) {
-      return { ok: false, detail: `the routing was not accepted: ${error instanceof Error ? error.message : String(error)}` };
+      return { ok: false, detail: `the routing was not accepted: ${errorText(error)}` };
     }
     const requestId = started.handle.requestId;
     const accepted = Promise.resolve(started.handle.accepted);
@@ -343,7 +344,7 @@ export function createServiceRouteOperation(
             return Promise.allSettled(routed.ownerRuns.map((run) => run.finished));
           })
           .catch((error: unknown) => {
-            host.logger?.error?.("service routing failed", { provider: route.provider, requestId, error: error instanceof Error ? error.message : String(error) });
+            host.logger?.error?.("service routing failed", { provider: route.provider, requestId, error: errorText(error) });
           }),
       // Not accepted: the publisher hears it below.
       () => undefined
@@ -352,7 +353,7 @@ export function createServiceRouteOperation(
     try {
       await accepted;
     } catch (error) {
-      return { ok: false, detail: `the routing was not accepted: ${error instanceof Error ? error.message : String(error)}` };
+      return { ok: false, detail: `the routing was not accepted: ${errorText(error)}` };
     }
     return { ok: true, requestId: started.handle.requestId, sessionId: started.sessionId };
   };
@@ -362,7 +363,7 @@ export function createServiceRouteOperation(
 function reportRouting(host: Pick<InboundTransportHost, "logger">, provider: string, routed: RoutedServiceEvent): void {
   const context = { provider, requestId: routed.requestId };
   if (routed.error !== undefined) {
-    host.logger?.error?.("service routing failed", { ...context, error: routed.error instanceof Error ? routed.error.message : String(routed.error) });
+    host.logger?.error?.("service routing failed", { ...context, error: errorText(routed.error) });
     return;
   }
   if (routed.incomplete === true) {

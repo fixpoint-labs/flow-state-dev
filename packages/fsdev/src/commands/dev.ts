@@ -55,10 +55,11 @@ import {
 import { formatFailedImportSection } from "../resolve-flow";
 import { locateConfig } from "../load-config";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig } from "../resolve-runtime";
-import { forceModelResolver } from "../model-override";
+import { forceModelResolver } from "@flow-state-dev/core/internal";
 import { CliError } from "../resolve-block";
-import { collectValues } from "../cli-options";
-import { EXIT_SUCCESS, EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { cliAction, collectValues } from "../cli-options";
+import { EXIT_SUCCESS, EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR, EXIT_CONFIG_ERROR } from "../exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Options for {@link executeDevCommand}: the `fsdev dev` flags, plus programmatic extras. */
 export interface DevCommandOptions {
@@ -103,7 +104,7 @@ export interface DevCommandOptions {
 }
 
 /** Name of the meta tag that carries the DevTool's address to an app's pages. */
-export const DEVTOOL_URL_META = "fsdev-devtool-url";
+const DEVTOOL_URL_META = "fsdev-devtool-url";
 
 /** The running dev server, as {@link executeDevCommand} returns it. */
 export interface DevServer {
@@ -138,21 +139,9 @@ export function registerDevCommand(program: Command): void {
     .option("-m, --model <model>", "Override model for generator blocks run in this process")
     .option("--no-open", "Don't open the browser automatically")
     .option("--store <kind>", STORE_FLAG_HELP)
-    .action(async (options: DevCommandOptions) => {
-      try {
-        await executeDevCommand(options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (options: DevCommandOptions) => {
+      await executeDevCommand(options);
+    }));
 }
 
 /**
@@ -344,7 +333,7 @@ async function resolveDevRuntime(options: DevCommandOptions, host: string, loopb
       // rejected; dispose so connections aren't leaked until process exit.
       await resolved.flowState.dispose().catch(() => {});
       throw new CliError(
-        `Failed to initialize fsdev config ${resolved.configPath}: ${err instanceof Error ? err.message : String(err)}`,
+        `Failed to initialize fsdev config ${resolved.configPath}: ${errorText(err)}`,
         EXIT_CONFIG_ERROR,
       );
     }
@@ -501,7 +490,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
     if (appPages === undefined) throw err;
     process.stderr.write(
       `DevTool not served beside the app, so its pages get no ${DEVTOOL_URL_META}: ` +
-        `${err instanceof Error ? err.message : String(err)}\n`,
+        `${errorText(err)}\n`,
     );
   }
 
@@ -538,7 +527,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
       disposeOnClose: false,
     }).catch(async (err: unknown) => {
       await o.releaseRuntime();
-      throw new CliError(err instanceof Error ? err.message : String(err), EXIT_CONFIG_ERROR);
+      throw new CliError(errorText(err), EXIT_CONFIG_ERROR);
     });
   }
   const devtoolUrl = devtoolHandle === undefined ? undefined : `http://${urlHost(host)}:${devtoolHandle.port}/`;
@@ -594,7 +583,7 @@ async function startListeners(o: ListenerOptions): Promise<DevServer> {
     await devtoolHandle?.close().catch(() => {});
     await vite?.close().catch(() => {});
     await o.releaseRuntime();
-    throw new CliError(err instanceof Error ? err.message : String(err), EXIT_CONFIG_ERROR);
+    throw new CliError(errorText(err), EXIT_CONFIG_ERROR);
   }
 
   const url = `http://${urlHost(host)}:${handle.port}/`;

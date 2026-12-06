@@ -89,11 +89,12 @@ import {
   router,
   sequencer
 } from "@flow-state-dev/core";
-import { withOutcome } from "@flow-state-dev/core/helpers";
+import { withOutcome, errorText } from "@flow-state-dev/core/helpers";
 import { requestHostOf, dispatchThroughSeam, logicalBlockIdOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition, EvaluationModel, LLMMessage } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { defineFitCheck, failedFitSchema } from "../fit-check";
+import { defineFitCheck } from "../fit-check";
+import { failedCallSchema } from "../model-call-failed";
 import {
   needsBestFitCall,
   placeBestFit,
@@ -446,17 +447,11 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   // turn's filing on a turn routing a message.
   // -------------------------------------------------------------------------
 
-  // BP-030.
-  /** The open rounds, as saved. A round saved with the retired `ended` field reads without it. */
-  const roundsIn = (state: Readonly<Record<string, unknown>>) =>
-    (state[ROUNDS_STATE] as Array<OpenRound & { ended?: unknown }>).map(({ ended: _ended, ...open }): OpenRound => open);
-
   // FIX-2083.
   /**
    * The open rounds' tasks, read off the conversation's board before a write
    * that may close one: one read of the board, grouped by the message and
-   * round their briefs carry (a post row stored by an older version carries both
-   * too), after the rounds themselves are read, so the write can tell a
+   * round their briefs carry, after the rounds themselves are read, so the write can tell a
    * routing filed tasks since. A round the read didn't see (opened since)
    * can't close on it. An answer is a reply only when it says something, as
    * `routedEnded` reads it: an empty one is no answer, and holds no round.
@@ -551,12 +546,12 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     // it: a crash between leaves a wake with nothing to close, never a
     // deadline with no wake. A routing that sets none after all leaves an
     // extra wake, which closes nothing.
-    const planned = roundDeadline(roundsIn(ctx.session.state), request.messageRequestId, request.round, now, deadlineMs).deadlineAt;
+    const planned = roundDeadline(ctx.session.state[ROUNDS_STATE] as OpenRound[], request.messageRequestId, request.round, now, deadlineMs).deadlineAt;
     if (planned !== undefined) await oweRoundDeadline(ctx, planned);
     const timed = await withOutcome(
       ctx.session.atomicState,
       (state) => {
-        const rounds = roundsIn(state);
+        const rounds = state[ROUNDS_STATE] as OpenRound[];
         const deadline = roundDeadline(rounds, request.messageRequestId, request.round, now, deadlineMs);
         return {
           state: { ...(deadline.deadlineAt === undefined ? {} : { [ROUNDS_STATE]: deadline.rounds }) },
@@ -615,7 +610,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       return { routed: { ...named, outcome: "delivered" }, taskId: id };
     } catch (error) {
       if (ctx.signal.aborted) throw error;
-      return { routed: { ...named, outcome: "failed", reason: error instanceof Error ? error.message : String(error) } };
+      return { routed: { ...named, outcome: "failed", reason: errorText(error) } };
     }
   };
 
@@ -712,7 +707,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const begun = await withOutcome(
         ctx.session.atomicState,
         (state) => {
-          const result = beginRound(roundsIn(state), post.messageRequestId, post.round);
+          const result = beginRound(state[ROUNDS_STATE], post.messageRequestId, post.round);
           return { state: result.opened ? { [ROUNDS_STATE]: result.rounds } : {}, result: result.opened };
         }
       );
@@ -1045,7 +1040,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
   /** Keep the evaluator's error on the post before asking again, so the record says the call failed. */
   const noteEvaluationFailed = handler({
     name: "coordinator-route-note-failed",
-    inputSchema: failedFitSchema,
+    inputSchema: failedCallSchema,
     outputSchema: z.object({}),
     requestStateSchema,
     execute: async (evaluated, ctx) => {
@@ -1178,7 +1173,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       if (ctx.signal.aborted) throw error;
       const post = requirePost(ctx.request.state[POST_STATE]);
       const why = `best fit couldn't place it, and the coordinator's own turn failed: ${
-        error instanceof Error ? error.message : String(error)
+        errorText(error)
       }`;
       await emitCoordinatorRoute(ctx, {
         ...recordOf(post),
@@ -1426,7 +1421,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
     const swept = await withOutcome(
       ctx.session.atomicState,
       (state) => {
-        const result = closeOverdue(roundsIn(state), rows, now);
+        const result = closeOverdue(state[ROUNDS_STATE], rows, now);
         const due = result.rounds.flatMap((open) => (open.deadlineAt === undefined ? [] : [open.deadlineAt]));
         return {
           state: result.closed.length === 0 ? {} : { [ROUNDS_STATE]: result.rounds },
@@ -1503,7 +1498,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const closed = await withOutcome(
         ctx.session.atomicState,
         (state) => {
-          const rounds = roundsIn(state);
+          const rounds = state[ROUNDS_STATE];
           const ended = rounds.some(isThisRound)
             ? closeRound(endRound(rounds, post.messageRequestId, post.round), rows, post.messageRequestId, post.round, now, true)
             : { rounds };
@@ -1619,7 +1614,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       const outcome = await withOutcome(
         ctx.session.atomicState,
         (state): { state: Partial<CoordinatorSessionState>; result: Ended } => {
-          const rounds = roundsIn(state);
+          const rounds = state[ROUNDS_STATE];
           const hold = state[HOLD_STATE];
           const held =
             hold !== null && hold.messageRequestId === post.messageRequestId && sameDelegate(hold.delegate, post.delegate);

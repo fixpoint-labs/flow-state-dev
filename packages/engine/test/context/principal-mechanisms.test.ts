@@ -34,13 +34,14 @@ import { createInitialRequestRecord } from "../../src/context/initial-request-re
 import { RequestOwnerMismatchError } from "../../src/context/binding-errors";
 import { UnattributedOrgError } from "../../src/context/org-attribution";
 import { callerReachesRequest } from "../../src/routes/route-utils";
-import { recentTimes } from "../transports/scheduled/recent-times";
+import { pinClock, recentTimes } from "../transports/scheduled/recent-times";
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
 const ORG = "acme";
 const SECRET = "scheduler-secret";
 const HOURLY = "0 * * * *";
+pinClock();
 const { latest: LATEST } = recentTimes(HOURLY);
 const GATEWAY = { userId: "cron-gateway", orgId: ORG };
 const UNKNOWN = "nobody-holds-this";

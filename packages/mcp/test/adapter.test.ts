@@ -207,6 +207,14 @@ describe("toolInputJsonSchema", () => {
     expect(schema.type).toBe("object");
     expect(schema.properties).toMatchObject({ amount: { type: "number" } });
   });
+
+  it("writes an exclusive bound as a number, which every JSON Schema dialect since draft-06 requires", () => {
+    // MCP reads a tool's inputSchema as JSON Schema 2020-12 when it names no dialect. The draft-04
+    // form (`exclusiveMinimum: true` beside `minimum`) is not a valid schema there, so a client that
+    // compiles the schema refuses the tool.
+    const schema = toolInputJsonSchema(z.object({ count: z.number().int().gt(0).lt(10) }));
+    expect(schema.properties).toEqual({ count: { type: "integer", exclusiveMinimum: 0, exclusiveMaximum: 10 } });
+  });
 });
 
 describe("MCP adapter — route layout", () => {

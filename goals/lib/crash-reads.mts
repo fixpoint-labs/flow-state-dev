@@ -15,6 +15,7 @@
  */
 import type { Client } from "@flow-state-dev/client";
 import { sleep } from "./time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A task status that has ended. */
 const ENDED = new Set(["completed", "errored", "failed", "cancelled"]);
@@ -56,9 +57,9 @@ export async function readConversation(client: Client, sessionId: string, said: 
   let requests: Array<{ id: string }>;
   try {
     items = await sessionItems(client, sessionId);
-    requests = (await client.sessions.requests(sessionId, { limit: 100 })) as Array<{ id: string }>;
+    requests = await client.sessions.requests(sessionId, { limit: 100 });
   } catch (error) {
-    return `the conversation ${sessionId} can't be read after the restart: ${error instanceof Error ? error.message : String(error)}`;
+    return `the conversation ${sessionId} can't be read after the restart: ${errorText(error)}`;
   }
   const mine = items.some((item) => item.type === "message" && item.role === "user" && textOf(item).includes(said));
   if (!mine) return `the conversation lists no message of the person's holding "${said}" (${items.length} items)`;
@@ -84,10 +85,10 @@ export async function readCutTurn(client: Client, sessionId: string, requestId: 
   let status: string | undefined;
   for (const until = Date.now() + ms; status !== "interrupted" && Date.now() < until; await sleep(2_000)) {
     try {
-      const requests = (await client.sessions.requests(sessionId, { limit: 100 })) as Array<{ id: string; status: string }>;
+      const requests = await client.sessions.requests(sessionId, { limit: 100 });
       status = requests.find((r) => r.id === requestId)?.status;
     } catch (error) {
-      return `the cut turn's session ${sessionId} can't be read: ${error instanceof Error ? error.message : String(error)}`;
+      return `the cut turn's session ${sessionId} can't be read: ${errorText(error)}`;
     }
   }
   if (status !== "interrupted") {
@@ -97,7 +98,7 @@ export async function readCutTurn(client: Client, sessionId: string, requestId: 
   try {
     listed = await client.requests.interrupted();
   } catch (error) {
-    return `requests.interrupted() failed: ${error instanceof Error ? error.message : String(error)}`;
+    return `requests.interrupted() failed: ${errorText(error)}`;
   }
   return listed.some((r) => r.id === requestId) ? undefined : `the cut turn ${requestId} reads interrupted but requests.interrupted() does not list it`;
 }
@@ -117,7 +118,7 @@ export async function readTaskAfterCrash(read: () => Promise<CrashedRow>, attemp
     try {
       row = await read();
     } catch (error) {
-      return { failure: `the task can't be read after the restart: ${error instanceof Error ? error.message : String(error)}`, row };
+      return { failure: `the task can't be read after the restart: ${errorText(error)}`, row };
     }
     if (row === undefined) return { failure: "the task is gone after the restart", row };
     if ((row.attempts ?? 0) > attempts) return { row };

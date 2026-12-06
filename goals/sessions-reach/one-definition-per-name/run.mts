@@ -40,6 +40,7 @@ import {
 } from "@flow-state-dev/core";
 import { createFlowRegistry, createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // Model-free: an ambient model ladder would only make the host refuse to build its resolver.
 stripIntentOverrides();
@@ -194,8 +195,6 @@ function host(flows: unknown[]) {
   };
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 await runGoal(async (failures, tell) => {
   const evidence: string[] = [];
 
@@ -219,7 +218,7 @@ await runGoal(async (failures, tell) => {
       if (visitorOwn.includes(fixture.notes.fromVisitor)) failures.push("reach: the visitor's write landed in its own session's entries");
       evidence.push(`reach: both ways through "${PATTERN}"`);
     } catch (error) {
-      failures.push(`reach: ${message(error)}`);
+      failures.push(`reach: ${errorText(error)}`);
     }
   }
 
@@ -232,7 +231,7 @@ await runGoal(async (failures, tell) => {
       const act = host([owner, clashing]);
       await act(owner, "entry", { op: "read" }, OWNER_SESSION);
     } catch (error) {
-      refusal = message(error);
+      refusal = errorText(error);
     }
     const named = tell.over("clash · start refusals", refusal === undefined ? [] : [refusal], { emptyIs: "only under a broken check" });
     if (named.length === 0) failures.push(`clash: the app started with two shapes under session-scoped "${DEF}"`);
@@ -259,7 +258,7 @@ await runGoal(async (failures, tell) => {
       if (read[0] !== "one" || read[1] !== "two") failures.push(`isolated: each flow should read its own row, read ${JSON.stringify(read)}`);
       else evidence.push(`isolated: "${fixture.index.name}" at versions 1 and 2 started, each flow kept its own row`);
     } catch (error) {
-      failures.push(`isolated: ${message(error)}`);
+      failures.push(`isolated: ${errorText(error)}`);
     }
   }
 

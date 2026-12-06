@@ -172,7 +172,7 @@ import {
 import { STEER_TURN_NOT_STARTED, startOwedSteerTurn } from "./steer-turn-start";
 import { holdRoutedSession, routedSessionResources, sessionsHeldElsewhere } from "./routed-session";
 import { conversationDelivery } from "./delivery";
-import { filedProjectOf, filingProjectStampOf, isStamped, pieceOwnerOf } from "./held-task";
+import { filedProjectOf, filingProjectStampOf, isStamped, pieceOwnerOf, serverFieldsStamp } from "./held-task";
 import { PLAN_LEDGER_ID, STEP_ATTEMPTS, definePlanning, planLedgerAt, planLedgerResources, type PlanRequestState } from "./plan";
 import { verifiedWorkerOf } from "../workers/verified-worker";
 import type { TaskInputSchema, TaskInputRecord } from "../task-input/declaration";
@@ -1430,6 +1430,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
         ...(owner === undefined ? {} : { [PIECE_OF]: owner }),
         [FILED_HOP]: heldFromFiling(init) ? freshHopMark(ctx) : turnHopMark(ctx),
         [FILED_PROJECT]: project,
+        ...(await serverFieldsStamp(ctx, options.sessionFields ?? {})),
         // The links the user typed on this turn, for a coding run's replies (FIX-2831 D2).
         ...operatorLinksStamp(ctx),
         ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor })
@@ -1746,7 +1747,10 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     const fileReservedStep = async (init: TaskInit, reserved: { id: string; markAdded: () => Promise<void> }, checked?: CheckedInput): Promise<Task> => {
       const { id, markAdded } = reserved;
       const given = callerMetadata(init.metadata);
-      const metadata = checked === undefined ? given : { ...(given ?? {}), [FILLED_FOR]: checked.filledFor };
+      // A step carries its filer's server fields as a delegate's task does: its own session reads them off it.
+      const server = await serverFieldsStamp(ctx, options.sessionFields ?? {});
+      const metadata =
+        checked === undefined && Object.keys(server).length === 0 ? given : { ...(given ?? {}), ...server, ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor }) };
       // The project the step's own session is handed, so a guess in its input
       // matches it (FIX-2161).
       const input = checked !== undefined ? checked.input : ownProjectIn(init.input, (await filedProjectFor(ctx)).own);
@@ -2167,6 +2171,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       ...heldMarker(options.holdsFiling, ctx, filing),
       [FILED_HOP]: heldFromFiling(filing) ? freshHopMark(ctx) : turnHopMark(ctx),
       [FILED_PROJECT]: stamp,
+      ...(await serverFieldsStamp(ctx, options.sessionFields ?? {})),
       ...operatorLinksStamp(ctx),
       ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor })
     };

@@ -11,7 +11,6 @@
  * The refusals the load tool makes, and where each is proved:
  *
  *   - `disable-model-invocation`  → BR-7   ("refuses to load", below)
- *   - not `inline` mode           → BR-7a  (fork/pattern skills)
  *   - outside the binding's set   → BR-7a  (`allowed`)
  */
 import { describe, expect, it } from "vitest";
@@ -19,6 +18,7 @@ import { runForTest } from "@flow-state-dev/testing";
 import { buildLoadCatalogContext, createLoadSkillTool } from "../../src/skills/load-tool";
 import { skillsManifestSource } from "../../src/skills/manifest-source";
 import { createMockSkillsCollection } from "./mocks";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Collection = ReturnType<typeof createMockSkillsCollection>;
 
@@ -100,7 +100,7 @@ async function loadRefusal(ctx: never, name: string, allowed?: string[]): Promis
     await runForTest(tool as never, { name } as never, ctx);
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
 }
 
@@ -133,16 +133,6 @@ describe("the skills manifest source advertises only what loadSkill accepts", ()
 
     expect(await ids(skillsManifestSource(), ctx)).toEqual(["open"]);
     expect(await loadRefusal(ctx, "draft")).toMatch(/disable-model-invocation/);
-  });
-
-  it("BR-7a · withholds a fork/pattern skill, which loadSkill refuses", async () => {
-    const collection = createMockSkillsCollection();
-    put(collection, "inline-one", { description: "Loadable." });
-    put(collection, "forked", { description: "Dispatched.", contextMode: "fork" });
-    const ctx = buildCtx(collection);
-
-    expect(await ids(skillsManifestSource(), ctx)).toEqual(["inline-one"]);
-    expect(await loadRefusal(ctx, "forked")).toMatch(/cannot be loaded inline/);
   });
 
   it("BR-7a · withholds a skill outside the binding's allowed set, which loadSkill refuses", async () => {
@@ -191,30 +181,27 @@ describe("the skills manifest source advertises only what loadSkill accepts", ()
  * same set.
  *
  * `listEnabledSkills` is the reader, but it is NOT the answer: a loadable skill
- * is an enabled one that is also `inline` and also inside the binding's
- * `allowed` set. That second filter is applied by the discovery door, by the
+ * is an enabled one that is also inside the binding's `allowed` set. That second filter is applied by the discovery door, by the
  * ambient catalog listing, and by the load tool's own "Available:" line when it
  * is handed a name it cannot find. Three places, one rule — and the module
  * header names the failure when they drift: the catalog advertises a skill the
  * loader refuses.
  *
  * The case below is built so that each surface has something to get wrong: one
- * skill excluded by mode, one by `allowed`, one by `disable-model-invocation`.
- * A surface that skips either filter names a skill `loadSkill` would refuse,
+ * skill excluded by `allowed`, one by `disable-model-invocation`. A surface
+ * that skips either filter names a skill `loadSkill` would refuse,
  * and this goes red.
  */
 describe("every surface that lists loadable skills agrees on the set", () => {
   /** In `allowed` and absent from the collection — the "Unknown skill" path. */
   const GHOST = "ghost";
-  const ALLOWED = ["permitted", "forked", "disabled", GHOST];
+  const ALLOWED = ["permitted", "disabled", GHOST];
 
   function buildLibrary(): Collection {
     const collection = createMockSkillsCollection();
     put(collection, "permitted", { description: "Enabled, inline, allowed." });
     // Enabled and inline, but outside the binding's set.
     put(collection, "excluded", { description: "Not in the allowed set." });
-    // In the allowed set, but a dispatch route rather than a context injection.
-    put(collection, "forked", { description: "Dispatched.", contextMode: "fork" });
     // In the allowed set and inline, but withheld from the model entirely.
     put(collection, "disabled", { description: "Private.", disableModelInvocation: true });
     return collection;
@@ -241,7 +228,7 @@ describe("every surface that lists loadable skills agrees on the set", () => {
   it("the door, the catalog listing and the load tool's refusal name exactly the loadable set", async () => {
     const ctx = buildCtx(buildLibrary());
 
-    // `permitted` is the only skill that survives all three filters.
+    // `permitted` is the only skill that survives both filters.
     const loadable = ["permitted"];
 
     expect(await ids(skillsManifestSource({ allowed: ALLOWED }), ctx)).toEqual(loadable);
@@ -260,7 +247,6 @@ describe("every surface that lists loadable skills agrees on the set", () => {
     }
     // And each withheld name really is refused, for its own reason.
     expect(await loadRefusal(ctx, "excluded", ALLOWED)).toMatch(/not in this generator/);
-    expect(await loadRefusal(ctx, "forked", ALLOWED)).toMatch(/cannot be loaded inline/);
     expect(await loadRefusal(ctx, "disabled", ALLOWED)).toMatch(/disable-model-invocation/);
   });
 });

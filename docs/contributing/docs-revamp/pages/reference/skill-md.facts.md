@@ -319,7 +319,7 @@ Semantics (`evt:140-156,224-275`):
 - A hand-built evaluator that does not answer a `skill` choice question fails the activator with `Skill activator: evaluator "<block name>" did not answer a "skill" choice question. Build it with skillEvaluator(model), or pass skillQuestions as its questions.` (`evt:236-241`). **[test]** `T/sae:510`.
 - A cancelled request ends `aborted`, not failed (`T/sae:488`). The evaluator's trace row sits under the activator with the options it was offered and its answer (`T/sae:636`).
 - The block must be an evaluator block (section 9 refusals).
-- Exports: `skillEvaluator`, `skillQuestions`, `skillEvaluatorInputSchema`, types `RecentMessage`, `SkillEvaluatorBlock`, `SkillEvaluatorInput`, `SkillEvaluatorOptions`, `SkillQuestions` (`O/index.ts:100-111`).
+- Exports: `skillEvaluator`, `skillQuestions`, `skillEvaluatorInputSchema`, types `SkillEvaluatorBlock`, `SkillEvaluatorInput`, `SkillEvaluatorOptions`, `SkillQuestions` (`O/index.ts:100-111`).
 
 ## 11. Where skills sit for a worker (folder levels and worker `skills` settings)
 

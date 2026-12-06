@@ -5,10 +5,11 @@ import type { Command } from "commander";
 import type { BlockKind } from "@flow-state-dev/core/types";
 import { asRuntime } from "@flow-state-dev/core/types";
 import { createTestContext } from "@flow-state-dev/testing";
-import { resolveBlock, CliError } from "../resolve-block";
+import { resolveBlock } from "../resolve-block";
+import { cliAction } from "../cli-options";
 import { parseInputArg } from "../parse-input";
-import { formatOutput } from "../format-output";
-import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR } from "../exit-codes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Structured output shape for `fsdev block`. */
 export interface BlockExecResult {
@@ -59,26 +60,14 @@ export function registerBlockCommand(program: Command): void {
     .option("-f, --input-file <path>", "Path to JSON input file")
     .option("-m, --model <model>", "Model override for generator blocks")
     .option("--format <format>", "Output format", "json")
-    .action(async (specifier: string, options: {
+    .action(cliAction(async (specifier: string, options: {
       input?: string;
       inputFile?: string;
       model?: string;
       format?: string;
     }) => {
-      try {
-        await executeBlockCommand(specifier, options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+      await executeBlockCommand(specifier, options);
+    }));
 }
 
 /** Core execution logic for `fsdev block`, separated for testability. */
@@ -121,7 +110,7 @@ export async function executeBlockCommand(
   } catch (err) {
     success = false;
     error = {
-      message: err instanceof Error ? err.message : String(err),
+      message: errorText(err),
       stack: err instanceof Error ? err.stack : undefined,
     };
   }
@@ -150,7 +139,7 @@ export async function executeBlockCommand(
     ...(error !== undefined ? { error } : {}),
   };
 
-  process.stdout.write(formatOutput(result) + "\n");
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   process.exitCode = success ? EXIT_SUCCESS : EXIT_EXECUTION_ERROR;
 
   return result;

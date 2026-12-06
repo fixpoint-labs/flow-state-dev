@@ -20,8 +20,7 @@
  * the gate, so no `workerId` means no hook and no request. The host, not this component,
  * decides whether a `workerId` names a public roster row; a user-owned address
  * is never handed in as if it were one, and this component never derives a
- * roster topic from an address itself — see the file this issue's PLAN calls
- * out under "Reuse": hand-splitting `<org>.~<user>.<id>` can produce a short
+ * roster topic from an address itself: hand-splitting `<org>.~<user>.<id>` can produce a short
  * id that happens to equal a DIFFERENT, org-visible worker's key, which is
  * exactly the silent-partial failure a missing roster row must rule out.
  *

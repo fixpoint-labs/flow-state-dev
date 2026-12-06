@@ -81,7 +81,6 @@ export { payBoardDebts, settlePassWake, type BoardDebts, type PayBoardDebtsOptio
 
 // The lease-renewal async-context seam (Node-only: `node:async_hooks`).
 export {
-  openLeaseRenewalScope,
   withLeaseRenewalScope,
   stampLeaseRenewal,
   currentLeaseRenewal,
@@ -120,5 +119,5 @@ export { buildLoadCatalogContext } from "./skills/load-tool";
 export { splitFrontmatter, parseFrontmatterYaml } from "./shared/frontmatter";
 // FIX-2725 D2: the board's own list code, for a view another package serves
 // over a board it reads (the coding board).
-export { taskListEntriesFor, taskListEntriesOfBoard } from "./skills/task-tools-capability";
+export { taskListEntriesOfBoard } from "./skills/task-tools-capability";
 export { listedTaskSchema } from "./skills/task-listing";

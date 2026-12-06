@@ -83,6 +83,7 @@ import {
 } from "../../lib/index.mts";
 import { KILL_AFTER_ENDING, PATCHES } from "./controls.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER = "u_every_ending";
 const ORG = "org_every_ending";
@@ -184,7 +185,7 @@ function buildHost(filename: string) {
           }
           return { ok: false, error: "unknown op" };
         } catch (error) {
-          return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          return { ok: false, error: errorText(error) };
         }
       }
     });
@@ -378,7 +379,7 @@ await runGoal(async (failures, tell) => {
     try {
       await body();
     } catch (error) {
-      failures.push(`${name}:threw — ${error instanceof Error ? error.message : String(error)}`);
+      failures.push(`${name}:threw — ${errorText(error)}`);
     }
   };
   const once = (heard: Array<{ taskId: string }>, id: string) => heard.filter((n) => n.taskId === id).length;
@@ -485,8 +486,6 @@ await runGoal(async (failures, tell) => {
       if (once(heard, dependent) !== 0) failures.push(`d:no notice of its own for the cancelled dependent — heard ${once(heard, dependent)}`);
       const occurrences = lines<{ taskId?: string }>(INTAKE).filter((o) => o.taskId === failing);
       if (occurrences.length !== 1) failures.push(`d:one task occurrence at the intake — ${occurrences.length}`);
-      const marked = tell.over("d · stored rows", await h.rows()).filter((r) => Object.keys(r.metadata ?? {}).some((k) => k.startsWith("reportOwed:")));
-      if (marked.length > 0) failures.push(`d:no report marker on any row — ${marked.map((r) => r.id).join(", ")}`);
       notes.push(`d: one errored notice naming ${notice[0]?.cancelled?.join(", ")}; ${occurrences.length} occurrence at the intake`);
     });
   } finally {

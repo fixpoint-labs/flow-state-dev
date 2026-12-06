@@ -18,11 +18,12 @@ import { createFlowApiRouter, createFlowRegistry, disposeFlowApiRouter, type Sto
 import { createInboundTransportHost, createInMemoryStores } from "../src/host";
 import { asServerResourceSend } from "../src/resources/default-write-flow";
 import { scheduleSessionId } from "../src/transports/scheduled/schedule-session-id";
-import { recentTimes } from "./transports/scheduled/recent-times";
+import { pinClock, recentTimes } from "./transports/scheduled/recent-times";
 
 const ORG = "org-a";
 const SECRET = "scheduler-secret";
 const HOURLY = "0 * * * *";
+pinClock();
 const { latest: LATEST, previous: PREVIOUS } = recentTimes(HOURLY);
 
 /** Whether the next fire fails; cleared by the fire that reads it. */

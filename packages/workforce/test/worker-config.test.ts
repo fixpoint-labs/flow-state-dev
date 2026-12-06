@@ -16,6 +16,7 @@ import type { WorkerManifest } from "../src/manifest";
 import { INSTRUCTIONS_KEY, WORKER_SKILLS_KEY, WORKER_TOOLS_KEY, TEAM_INSTRUCTIONS_KEY } from "../src/manifest";
 import { workerConfigSchema, type WorkerConfig } from "../src/worker-config";
 import { workerDoor } from "./worker-door";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const inputSchema = z.object({ note: z.string() });
 
@@ -34,7 +35,7 @@ function refusalOf(manifests: WorkerManifest[], flows: Record<string, never>): s
   try {
     mintWorkers(manifests, { workerFlows: flows });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }

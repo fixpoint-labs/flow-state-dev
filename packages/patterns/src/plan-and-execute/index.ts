@@ -67,8 +67,6 @@ import { createSynthesize, planOutputSchema } from "./blocks/synthesize";
 // ---------------------------------------------------------------------------
 
 export {
-  PlanSchema,
-  PlanTaskSchema,
   planAndExecuteStateSchema,
   planAndExecuteInputSchema,
   iterationOutputSchema,
@@ -76,8 +74,6 @@ export {
 } from "./schemas";
 
 export type {
-  Plan,
-  PlanTask,
   PlanAndExecuteState,
   PlanAndExecuteInput,
   IterationOutput,
@@ -273,8 +269,8 @@ function createDefaultReplanner(config: {
     model: config.model ?? "openai/gpt-6-luna",
     ...(config.context !== undefined ? { context: config.context } : {}),
     ...(config.history !== undefined ? { history: config.history } : {}),
-    ...(config.tools !== undefined ? { tools: config.tools as any } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.tools !== undefined ? { tools: config.tools } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     outputSchema: replannerOutputSchema,
     sequencerStateSchema: planAndExecuteStateSchema,
     search: true,
@@ -351,7 +347,7 @@ function createDefaultExecutor(config: PlanAndExecuteConfig<any>) {
     outputSchema: executorOutputSchema,
     ...(config.context !== undefined ? { context: config.context } : {}),
     ...(config.tools !== undefined ? { tools: config.tools } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     ...(config.search !== undefined ? { search: config.search } : {}),
     ...(config.resources !== undefined ? { resources: config.resources } : {}),
     prompt: [config.instructions, basePrompt, config.executionInstructions],
@@ -570,7 +566,7 @@ function createDefaultSynthesizer(config: {
     ...(config.context !== undefined ? { context: config.context } : {}),
     ...(config.history !== undefined ? { history: config.history } : {}),
     ...(config.tools !== undefined ? { tools: config.tools } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     inputSchema: planOutputSchema,
     outputSchema: z.string(),
     prompt: [config.instructions, basePrompt, config.synthesizeInstructions],

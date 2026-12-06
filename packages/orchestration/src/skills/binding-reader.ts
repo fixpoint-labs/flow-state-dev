@@ -9,8 +9,7 @@
  *      step. These are fixed at build time.
  *   2. **Dynamic `activeState`** entries — skills activated at runtime (by the
  *      load tool, an upstream matcher, or code), read from the binding's
- *      {@link ActivationLocation}. Only `inline`-mode entries render;
- *      `fork` / `pattern` entries are dispatch concerns and are skipped.
+ *      {@link ActivationLocation}.
  *
  * The reader is a function-form context entry, so the generator's `prepareStep`
  * re-runs it before every tool-loop step. That is deliberate: a skill the load
@@ -79,9 +78,7 @@ export function buildSkillBindingReader(
     // `active` copy of the same skill does not. When a name appears in both, the
     // dynamic entry wins so the argument-bearing body is what renders — a static
     // copy rendered first would otherwise dedupe out the loaded arguments.
-    const dynamicEntries = readActivations(ctx, opts.location).filter(
-      (e) => e.mode === "inline",
-    );
+    const dynamicEntries = readActivations(ctx, opts.location);
     const dynamicNames = new Set(dynamicEntries.map((e) => e.name));
 
     const staticEntries = staticActive

@@ -12,10 +12,10 @@ import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness } from "@flow-state-dev/harness-manager";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
-import { operatorGitHub, projectSourceCapability } from "@flow-state-dev/workforce";
+import { operatorGitHub, projectSourceCapability, PROJECTS_FLOW } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { checkCommandsFrom, listedRepository, localWorkspaceHost, sessionRepositorySource, type RunSource, type WorkspaceSetup } from "@flow-state-dev/workspace";
-import { defineProjectsFlow, PROJECTS_FLOW } from "./flows/projects.mts";
+import { defineProjectsFlow } from "./flows/projects.mts";
 import { REPOSITORY_FIELD, sessionFields } from "./flows/session-repository.mts";
 
 /** What {@link openClaudeCodeStyle} builds the host from; the README's "The host" says what each sets. */

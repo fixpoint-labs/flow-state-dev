@@ -54,7 +54,6 @@ import {
   routedSpecialistsControlSchema,
   controllerOutputSchema,
   type ControllerOutput,
-  type RoutedSpecialistsControlState,
 } from "./schemas";
 import { createDispatchSpecialist } from "./blocks/dispatch-specialist";
 import { createCheckLoop } from "./blocks/check-loop";
@@ -188,7 +187,7 @@ function buildDefaultController(config: {
     sequencerStateSchema: routedSpecialistsControlSchema,
     itemVisibility: config.itemVisibility ?? { client: true, history: false },
     ...(config.context !== undefined ? { context: config.context } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     prompt: async (_input, ctx) => {
       const instructionsBlock = await overallInstructions(config.instructions, _input, ctx);
 
@@ -269,7 +268,7 @@ function buildDefaultSynthesizer(config: {
     itemVisibility: config.itemVisibility ?? { client: true, history: true },
     ...(config.outputSchema ? { outputSchema: config.outputSchema } : {}),
     ...(config.context !== undefined ? { context: config.context } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     prompt: [config.instructions, basePrompt],
     user: (input) => {
       const data = input as {
@@ -299,28 +298,6 @@ function getCollection(
     collectionId,
     state: ctx.sequencer!,
   });
-}
-
-/**
- * The ownership guard for an iteration's write-back: the claim's own ticket,
- * or, for a checkpoint saved before tickets, one fenced on its stored attempt.
- *
- * @see routedSpecialistsControlSchema for the legacy `currentAttempt` field.
- */
-function writeBackGuard(
-  state: Pick<RoutedSpecialistsControlState, "currentClaim" | "currentAttempt">,
-  collection: TaskCollectionRef,
-  taskId: string
-): { claim?: TaskClaimTicket } {
-  if (state.currentClaim != null) return { claim: state.currentClaim };
-  // TODO(FIX-1025): legacy pre-FIX-981 branch; remove with currentAttempt (see the schema field).
-  if (state.currentAttempt == null) return {};
-  const task = collection.get(taskId);
-  // A missing row has nothing to fence; the write itself reports it.
-  if (task === undefined) return {};
-  return {
-    claim: { ...ticketForClaim(collection.collectionId, task), attempt: state.currentAttempt },
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -422,8 +399,8 @@ export function routedSpecialists<
           currentTaskId = task.id;
           // Mint from the CLAIM, not from `task` — `createTask` returns the
           // pre-claim task, whose `attempts` is still 0 (FIX-951/FIX-981). Left
-          // undefined if the claim somehow lost, which skips the ownership guard
-          // rather than declining every write with a ticket nobody holds.
+          // undefined if the claim somehow lost, which skips the write-back:
+          // the row belongs to whoever holds it.
           currentClaim =
             claimed === null ? undefined : ticketForClaim(collection.collectionId, claimed);
           // FIX-1005: renew this claim's lease while the specialist runs. The
@@ -451,9 +428,6 @@ export function routedSpecialists<
           done: input.done,
           currentTaskId,
           currentClaim,
-          // A legacy checkpoint's attempt belongs to the iteration it was taken
-          // in; left set, it would fence this iteration's task on a stale number.
-          currentAttempt: undefined,
         });
 
         if (input.done) {
@@ -482,11 +456,13 @@ export function routedSpecialists<
         `[routedSpecialists:${name}] specialist failed: ${message}`
       );
       try {
-        if (state.currentTaskId) {
+        // No ticket (a checkpoint saved before tickets, or a lost claim) has
+        // nothing to fence on, so the row is left for its holder or a reclaim.
+        if (state.currentTaskId && state.currentClaim) {
           const collection = await getCollection(ctx, collectionId);
           await collection.fail(state.currentTaskId, message, {
             ifAllowed: true,
-            ...writeBackGuard(state, collection, state.currentTaskId),
+            claim: state.currentClaim,
           });
         }
       } finally {
@@ -522,11 +498,11 @@ export function routedSpecialists<
     execute: async (input, ctx) => {
       const state = ctx.sequencer!.state;
       try {
-        if (state.currentTaskId !== undefined && !ctx.wasRescued(dispatch)) {
+        if (state.currentTaskId !== undefined && state.currentClaim && !ctx.wasRescued(dispatch)) {
           const collection = await getCollection(ctx, collectionId);
           await collection.complete(state.currentTaskId, input, {
             ifAllowed: true,
-            ...writeBackGuard(state, collection, state.currentTaskId),
+            claim: state.currentClaim,
           });
         }
       } finally {

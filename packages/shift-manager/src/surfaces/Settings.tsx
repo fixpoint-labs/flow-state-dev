@@ -12,7 +12,7 @@ import type { ConnectorKeyStatus } from "@flow-state-dev/workforce/browser";
 import { EmptyState, SectionFailure } from "../components/ui";
 import { useLab } from "../lib/lab-data";
 import { useMcpKeys, writeMcpKey } from "../lib/mcp-credentials";
-import type { Failure } from "../lib/failure";
+import type { ViewReadFailure } from "../lib/failure";
 
 export function SettingsView() {
   const { read, reread } = useMcpKeys();
@@ -53,7 +53,7 @@ function ServerKey({ server, onChanged }: { server: ConnectorKeyStatus; onChange
   const { connection } = useLab();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<Failure | undefined>(undefined);
+  const [refused, setRefused] = useState<ViewReadFailure | undefined>(undefined);
 
   const write = async (value: string | null) => {
     setBusy(true);

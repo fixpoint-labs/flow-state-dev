@@ -136,15 +136,14 @@ import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
-import { defineReadOwnFacts, INSPECT_ENTRY, WORKER_FACTS_DATA_TYPE, workerOf, workerSettingsSchema } from "./worker-config.mts";
+import { defineReadOwnFacts, INSPECT_ENTRY, messageOf, WORKER_FACTS_DATA_TYPE, workerOf, workerSettingsSchema } from "./worker-config.mts";
 import { editedTree } from "./edited-tree.mts";
-import { defineAnswerPhase, defineImplementPhase, noteStartingFiles } from "./phase.mts";
+import { defineAnswerPhase, defineImplementPhase, featureIssueOfTask, noteStartingFiles } from "./phase.mts";
 import {
   DRAIN_ENTRY,
   EM_FLOW,
   FILE_ENTRY,
   defineEmWorkerFlow,
-  featureIssueOf,
 } from "./workforce/flows/workers/em.mts";
 import type { HarnessFeeds as LabHarnessFeeds } from "./harness.mts";
 import { coordinatorMemory } from "./memory.mts";
@@ -286,6 +285,20 @@ const labPrincipalResolver = (scheduler: PrincipalResolver): PrincipalResolver =
  */
 export async function readDevTeamTree(root: string = LAB_TREE): Promise<WorkforceFolder> {
   return readWorkforceFolder({ path: root, claim: () => undefined });
+}
+
+/**
+ * The coder a tree's EM files for: the EM's first delegate on the coder worker
+ * flow, as a profile or goal passes it to {@link openLab}'s `coderWorkerId`.
+ * Throws when the tree declares no EM, or the EM names no such delegate.
+ */
+export function labCoderWorkerId(roster: WorkforceFolder): string {
+  const flowOf = (id: string) => roster.workers.find((w) => w.id === id)?.declared.flow;
+  const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
+  if (em === undefined) throw new Error("the DevTeam tree declares no EM");
+  const coder = ((em.declared.delegates as string[] | undefined) ?? []).find((id) => flowOf(id) === CODER_FLOW);
+  if (coder === undefined) throw new Error(`the DevTeam's EM "${em.id}" names no delegate on the coder worker flow`);
+  return coder;
 }
 
 /**
@@ -1355,6 +1368,43 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   /** The session a worker's actions run in — one per worker, stable across a run. */
   const sessionFor = workerSessionId;
 
+  /**
+   * Run one action and hand back what it returned.
+   *
+   * `runAction` rather than the HTTP route, for one reason: the route is
+   * fire-and-forget (202 plus a request id) and the request record carries no
+   * output, so reading an action's result off it is not a thing that works.
+   * This is the same entry the route dispatches into.
+   */
+  const actOn = async (
+    flow: FlowInstance,
+    sessionId: string,
+    actionName: string,
+    input: unknown,
+    userId: string = LAB_USER_ID,
+  ): Promise<{ output?: unknown; error?: string; code?: string }> => {
+    try {
+      const result = (await runAction({
+        flow,
+        actionName,
+        input,
+        userId,
+        orgId: LAB_ORG_ID,
+        sessionId,
+        stores: runtime.stores,
+        runtimeConfig: { ...runtime.runtimeConfig },
+      }));
+      return result.error === undefined
+        ? { output: result.output }
+        : refusalOf(result.error);
+    } catch (error) {
+      // A refusal the substrate throws rather than returns. Returned like any
+      // other refusal, so a leg that expects one grades its wording instead of
+      // taking the run down.
+      return refusalOf(error);
+    }
+  };
+
   // The inventory, in-process, under the lab's organization. A problem fails
   // the open, naming it.
   if (options.inventory === true) {
@@ -1369,7 +1419,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
         source: request.source,
         stores: runtime.stores,
         runtimeConfig: runtime.runtimeConfig,
-      } as never)) as { error?: unknown };
+      }));
       if (result?.error !== undefined) throw new Error(messageOf(result.error));
       return result;
     };
@@ -1391,19 +1441,10 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   if (options.projects !== undefined) {
     projects = [];
     for (const input of options.projects) {
-      const result = (await runAction({
-        flow: projectsFlow,
-        actionName: "createProject",
-        input,
-        userId: LAB_USER_ID,
-        orgId: LAB_ORG_ID,
-        sessionId: PROJECTS_SESSION,
-        stores: runtime.stores,
-        runtimeConfig: runtime.runtimeConfig,
-      } as never)) as { output?: unknown; error?: unknown };
+      const result = await actOn(projectsFlow, PROJECTS_SESSION, "createProject", input);
       if (result.error !== undefined) {
         await state.dispose();
-        throw new Error(`openLab: project "${input.id}" was not created: ${messageOf(result.error)}`);
+        throw new Error(`openLab: project "${input.id}" was not created: ${result.error}`);
       }
       projects.push(result.output as CreateProjectOutput);
     }
@@ -1420,19 +1461,10 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   if (options.workstreams !== undefined) {
     workstreams = [];
     for (const { as, input } of options.workstreams) {
-      const result = (await runAction({
-        flow: projectsFlow,
-        actionName: "openWorkstream",
-        input,
-        userId: LAB_USERS[as].userId,
-        orgId: LAB_ORG_ID,
-        sessionId: projectsSessionOf(as),
-        stores: runtime.stores,
-        runtimeConfig: runtime.runtimeConfig,
-      } as never)) as { output?: unknown; error?: unknown };
+      const result = await actOn(projectsFlow, projectsSessionOf(as), "openWorkstream", input, LAB_USERS[as].userId);
       if (result.error !== undefined) {
         await state.dispose();
-        throw new Error(`openLab: workstream "${input.id}" was not opened: ${messageOf(result.error)}`);
+        throw new Error(`openLab: workstream "${input.id}" was not opened: ${result.error}`);
       }
       workstreams.push(result.output as OpenWorkstreamOutput);
     }
@@ -1449,42 +1481,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     );
   };
 
-  /**
-   * Run one action and hand back what it returned.
-   *
-   * `runAction` rather than the HTTP route, for one reason: the route is
-   * fire-and-forget (202 plus a request id) and the request record carries no
-   * output, so reading an action's result off it is not a thing that works.
-   * This is the same entry the route dispatches into.
-   */
-  const actOn = async (
-    flow: unknown,
-    sessionId: string,
-    actionName: string,
-    input: unknown,
-    userId: string = LAB_USER_ID,
-  ): Promise<{ output?: unknown; error?: string; code?: string }> => {
-    try {
-      const result = (await runAction({
-        flow,
-        actionName,
-        input,
-        userId,
-        orgId: LAB_ORG_ID,
-        sessionId,
-        stores: runtime.stores,
-        runtimeConfig: { ...runtime.runtimeConfig },
-      } as never)) as { output?: unknown; error?: unknown };
-      return result.error === undefined
-        ? { output: result.output }
-        : refusalOf(result.error);
-    } catch (error) {
-      // A refusal the substrate throws rather than returns. Returned like any
-      // other refusal, so a leg that expects one grades its wording instead of
-      // taking the run down.
-      return refusalOf(error);
-    }
-  };
 
   // The ask, last, once everything it runs over is registered. One EM worker is
   // what this tree declares; a tree with none, or two, has no single worker the
@@ -1581,8 +1577,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       // Every session's own rows (its boards), keyed `<session>/<key>`.
       if (scope === "sessions") {
         const out: Record<string, unknown> = {};
-        for (const record of await runtime.stores.session.list({ userId: LAB_USER_ID, orgId: LAB_ORG_ID, parentage: "all" } as never)) {
-          const id = (record as { id: string }).id;
+        for (const record of await runtime.stores.session.list({ userId: LAB_USER_ID, orgId: LAB_ORG_ID, parentage: "all" })) {
+          const id = record.id;
           for (const [key, value] of Object.entries(await runtime.stores.resourceState.getByPrefix("session", id, prefix))) {
             out[`${id}/${key}`] = (value as { state: unknown }).state;
           }
@@ -1772,7 +1768,7 @@ function checkoutSource(checkouts: LabWorkspaceHost["checkouts"]) {
 
 /** The row filed for `issue` among `rows`, by the issue its payload names. */
 function featureRowOf(rows: Record<string, Task>, issue: string): Task | undefined {
-  return Object.values(rows).find((row) => featureIssueOf(row) === issue);
+  return Object.values(rows).find((row) => featureIssueOfTask(row) === issue);
 }
 
 /** One wording for whatever a refusal turns out to be. */
@@ -1789,7 +1785,7 @@ function reportLinks(ids: { taskId?: string; session?: string }): Record<string,
 
 /** The newest few things said or failed in a session, as text a report can quote. */
 async function sessionSummary(runtime: Awaited<ReturnType<FlowState["getRuntime"]>>, sessionId: string): Promise<string[]> {
-  const requests = (await runtime.stores.request.list({ sessionId, withItems: true } as never)).sort((a, b) => a.startedAtMs - b.startedAtMs);
+  const requests = (await runtime.stores.request.list({ sessionId, withItems: true })).sort((a, b) => a.startedAtMs - b.startedAtMs);
   const lines: string[] = [];
   for (const request of requests.slice(-3)) {
     for (const item of (request.items ?? []) as Array<Record<string, any>>) {
@@ -1838,7 +1834,7 @@ async function drainReporter(reporter: ErrorReporter, runs: AbortController): Pr
  */
 function reporterHost(
   runtime: Awaited<ReturnType<FlowState["getRuntime"]>>,
-  flows: Record<string, unknown>,
+  flows: Record<string, FlowInstance>,
   conversationSessionId: string,
   signal: AbortSignal,
 ): ErrorReporterHost {
@@ -1856,17 +1852,17 @@ function reporterHost(
         stores: runtime.stores,
         runtimeConfig: { ...runtime.runtimeConfig },
         signal,
-      } as never)) as { output?: unknown; error?: unknown };
+      }));
       return result.error === undefined ? { output: result.output } : { error: messageOf(result.error) };
     },
     openSession: async (open) => {
-      const flow = flows[open.flowKind] as FlowInstance;
+      const flow = flows[open.flowKind];
       const now = Date.now();
       await ensureSessionRecord(
         runtime.stores,
         open.sessionId,
         {
-          flow: flow as never,
+          flow,
           sessionId: open.sessionId,
           principal: { userId: open.userId, orgId: open.orgId },
           state: { ...open.state },
@@ -1893,12 +1889,12 @@ function reporterHost(
         id: sessionId,
         flowKind: record.flowKind,
         userId: record.userId,
-        state: (record as { state?: Record<string, unknown> }).state ?? {},
+        state: record.state,
         summary: await sessionSummary(runtime, sessionId),
       };
     },
     readSessionState: async (sessionId) =>
-      ((await runtime.stores.session.get(sessionId)) as { state?: Record<string, unknown> } | undefined)?.state,
+      (await runtime.stores.session.get(sessionId))?.state,
     readRequest: async (requestId) => {
       const record = await runtime.stores.request.get(requestId);
       if (record === undefined) return undefined;
@@ -1914,13 +1910,13 @@ function reporterHost(
       };
     },
     recentSessions: async (userId, limit) => {
-      const sessions = (await runtime.stores.session.list({ userId } as never)).sort((a, b) => b.updatedAt - a.updatedAt);
+      const sessions = (await runtime.stores.session.list({ userId })).sort((a, b) => b.updatedAt - a.updatedAt);
       return Promise.all(
         sessions.slice(0, limit).map(async (record) => ({
           id: record.id,
           flowKind: record.flowKind,
           userId: record.userId,
-          state: (record as { state?: Record<string, unknown> }).state ?? {},
+          state: record.state,
           summary: await sessionSummary(runtime, record.id),
         })),
       );
@@ -1939,12 +1935,4 @@ function refusalOf(error: unknown): { error: string; code?: string } {
     .map((at) => (typeof at === "object" && at !== null ? (at as { code?: unknown }).code : undefined))
     .find((at): at is string => typeof at === "string");
   return { error: messageOf(error), ...(code === undefined ? {} : { code }) };
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return String(error);
 }

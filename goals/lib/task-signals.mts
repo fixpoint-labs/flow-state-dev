@@ -45,6 +45,7 @@ import { goalTmpDir } from "./paths.mts";
 import { launchChromium } from "./playwright.mts";
 import { sleep } from "./time.mts";
 import { runGoal } from "./verdict.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The pause before each of the scripted coder's steps: one step is the four minutes the alive leg watches. */
 export const STEP_MS = 240_000;
@@ -176,7 +177,7 @@ async function until<T>(check: () => Promise<T | undefined>, forMs: number, ever
   let logged = false;
   for (const end = Date.now() + forMs; Date.now() < end; await sleep(everyMs)) {
     const value = await check().catch((error: unknown) => {
-      if (!logged) console.warn(`  (a poll threw, retrying: ${error instanceof Error ? error.message : String(error)})`);
+      if (!logged) console.warn(`  (a poll threw, retrying: ${errorText(error)})`);
       logged = true;
       return undefined;
     });

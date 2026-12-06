@@ -22,6 +22,7 @@ import { redact } from "../../error-reporter/redact";
 import { githubSubscriptionProvider, type GitHubSubscriptionProvider } from "./provider";
 import { reviewReplies, type ReviewReplies } from "./review-replies";
 import { GITHUB_REVIEWERS_SCREEN, githubTrustedReviewersScreen, type GitHubTrustedReviewers } from "./trusted-reviewers";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long `gh auth token` may take before the host starts with no token. */
 const GH_TIMEOUT_MS = 10_000;
@@ -92,7 +93,7 @@ export async function checkGitHubToken(
     const login = ((await res.json()) as { login?: unknown }).login;
     return typeof login === "string" ? { ok: true, login } : { ok: false, reason: "GitHub named no login" };
   } catch (error) {
-    return { ok: false, reason: redact(`couldn't reach GitHub: ${error instanceof Error ? error.message : String(error)}`, [token]) };
+    return { ok: false, reason: redact(`couldn't reach GitHub: ${errorText(error)}`, [token]) };
   }
 }
 

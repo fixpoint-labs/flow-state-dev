@@ -475,6 +475,17 @@ describe("a plan run", () => {
     expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenPlan: true });
   });
 
+  // FIX-2879 D3 step 2. A task filed below a plan run, through any number of tasks that code
+  // nothing, runs as a plan run: the hand-over carries what the run's own session holds.
+  it("leaves its frozen run settings on its own session, for a hand-over below it to carry", async () => {
+    const app = await boot({}, { codex: { access: "read-only" } });
+    const done = await app.fileAndSettle();
+    expect(done.status, JSON.stringify(done)).toBe("completed");
+    const sessions = (await app.stores.session.list({ parentage: "all" } as never)) as { state?: Record<string, unknown> }[];
+    const own = sessions.find((session) => session.state?.taskId === done.id);
+    expect(own?.state?.codingRun).toEqual({ harness: "codex", plan: true });
+  });
+
   it("is what a read-only harness runs though the task's plan says false", async () => {
     const app = await boot({}, { codex: { access: "read-only" } });
     const held = await app.fileHeld("Skip archived rows");

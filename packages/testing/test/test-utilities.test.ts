@@ -125,7 +125,6 @@ describe("testing utilities", () => {
   it("testFlow executes one flow action end-to-end", async () => {
     const flow = defineFlow({
       kind: "test-flow",
-      requireUser: true,
       actions: {
         run: {
           inputSchema: passthroughSchema as any,
@@ -164,7 +163,6 @@ describe("testing utilities", () => {
 
     const flow = defineFlow({
       kind: "generator-flow",
-      requireUser: true,
       actions: {
         run: {
           inputSchema: passthroughSchema as any,
@@ -219,7 +217,6 @@ describe("testing utilities", () => {
 
     const flow = defineFlow({
       kind: "default-flow",
-      requireUser: true,
       actions: {
         run: {
           inputSchema: passthroughSchema as any,
@@ -255,7 +252,6 @@ describe("testing utilities", () => {
 
     const flow = defineFlow({
       kind: "stateful-flow",
-      requireUser: true,
       actions: { run: counter }
     })();
 

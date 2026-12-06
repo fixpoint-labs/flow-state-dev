@@ -1119,17 +1119,11 @@ describe("one job's state is isolated per principal", () => {
   });
 });
 
-describe("a run opened before the organization was part of its place", () => {
-  // Such a run's record names the branch derived without the organization.
-  // It keeps that branch and its tree, so the change does not strand the
-  // commits and uncommitted work a retry is meant to continue from.
+describe("the branch a run's record names", () => {
   const base = { principal: { orgId: "org_a", userId: "u" }, epic: EPIC, issue: "FIX-1", phase: "implement" };
-  const before = branchFor({ ...base, orgless: true });
 
-  it("keeps the branch and checkout its record names", () => {
-    const location = locationFor(base, before);
-    expect(branchFor(location)).toBe(before);
-    expect(branchFor(location)).not.toBe(branchFor(base));
+  it("is not read when it is not a run's name: the run derives afresh", () => {
+    expect(locationFor(base, "conductor/t0/h0/feature-board/fix-1--implement")).toEqual(base);
   });
 
   it("derives with the organization for a run with no record, or one on the new branch", () => {
@@ -2028,13 +2022,7 @@ describe("a run's name — short, readable, and its own", () => {
     expect(branchFor(await freeRunLocation(second, reserveFor(second)))).toBe(branchFor(b));
   });
 
-  it("keeps the branch and folder of a run already under way on the long name", () => {
-    const { title: _title, ...untitled } = deep;
-    const long = branchFor({ ...untitled, nested: true });
-    expect(long.length).toBeGreaterThan(200);
-    const kept = locationFor(deep, long);
-    expect(branchFor(kept)).toBe(long);
-    // And a record that names the short name keeps it after a retitle.
+  it("keeps the name its record names after a retitle", () => {
     expect(branchFor(locationFor({ ...deep, title: "Something else" }, branchFor(deep)))).toBe(branchFor(deep));
   });
 });
@@ -2059,12 +2047,6 @@ describe("a run's branch prefix", () => {
     // Another run's name under any prefix is not this run's: the hex still has to agree.
     const other = branchFor({ ...base, issue: "FIX-2", branchPrefix: "conductor/" });
     expect(branchFor(locationFor(now, other))).toBe(branchFor(now));
-  });
-
-  it("keeps the long shape under conductor/, whatever the app's prefix", () => {
-    const nested = { ...base, branchPrefix: "teammates/", nested: true as const };
-    expect(branchFor(nested).startsWith("conductor/")).toBe(true);
-    expect(branchFor(locationFor({ ...base, branchPrefix: "teammates/" }, branchFor(nested)))).toBe(branchFor(nested));
   });
 
   it("takes only a prefix a ref can carry", () => {

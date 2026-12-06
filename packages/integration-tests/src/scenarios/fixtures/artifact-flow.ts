@@ -90,7 +90,6 @@ const buildPipeline = sequencer({ name: "build-pipeline", inputSchema: buildInpu
 
 const artifactFlow = defineFlow({
   kind: "test-artifact",
-  requireUser: true,
   actions: {
     build: {
       inputSchema: buildInputSchema,

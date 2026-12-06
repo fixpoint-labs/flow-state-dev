@@ -28,6 +28,7 @@ import {
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { readPullRequest } from "@flow-state-dev/workspace";
 import { isIP } from "node:net";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The reason a task whose pull requests all closed without merging is cancelled with (D2). */
 export const CLOSED_WITHOUT_MERGING = "its pull request was closed without merging";
@@ -168,14 +169,12 @@ export async function readPullRequestStates(
     try {
       read.push(await readOne(pr, { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()) }));
     } catch (error) {
-      return { unreadable: reasonOf(error) };
+      return { unreadable: errorText(error) };
     }
   }
   await writeReads(ctx, read);
   return { read };
 }
-
-const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * `pr` as GitHub has it now, through the host's `gh`; throws when `gh` can't

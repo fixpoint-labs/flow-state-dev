@@ -345,7 +345,7 @@ export function digestRegeneratePersist(config: DigestRegenerateConfig) {
       const signature = semRef
         ? computeSourceSignature(semRef, epRef)
         : { semanticFactCount: 0, semanticReinforcementSum: 0, episodeCount: 0 }
-      const currentTurn = wmRef?.state?.currentTurn ?? 0
+      const currentTurn = wmRef.state.currentTurn
 
       const next: Digest = {
         content,

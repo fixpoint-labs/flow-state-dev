@@ -23,6 +23,7 @@ import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import { workerFlow, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { fixtureDir, installWorkers, loadFixture, readTree, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { defineFlows } from "./fixtures/flows.ts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Fixture = {
   orgId: string;
@@ -80,7 +81,7 @@ await runGoal(async (failures) => {
   try {
     brokenSeats = (await install(true)).copies;
   } catch (error) {
-    bootError = error instanceof Error ? error.message : String(error);
+    bootError = errorText(error);
   }
   if (brokenSeats !== undefined) {
     fail("a", `the app with ${withBroken.broken.join(", ")} registered ${brokenSeats.length} cop(ies)`);
@@ -275,7 +276,7 @@ await runGoal(async (failures) => {
         () => ({ id: sessionId, flowKind: flow.kind, flowId: flow.id, userId: fixture.bob, orgId: fixture.orgId, version: 0, createdAt: now, updatedAt: now, journal: [] })
       );
     } catch (error) {
-      refusal = error instanceof Error ? error.message : String(error);
+      refusal = errorText(error);
     }
     if (refusal === "") fail("c", `bob's own worker runs on the kept flow "${fixture.keptFlow}"`);
     else if (!refusal.includes(`"${fixture.keptFlow}"`) || !refusal.includes("declared workers")) {

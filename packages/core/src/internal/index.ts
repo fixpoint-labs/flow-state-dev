@@ -18,6 +18,9 @@
 /** The internal context type: the public `BlockContext` plus the runtime's wiring. */
 export type { InternalBlockContext } from "../types/block";
 
+/** The running session's identity, or `undefined` in a context that runs with none. */
+export { runningSessionOf } from "../helpers/running-session";
+
 // FIX-999.
 /**
  * The request host: how a framework package reaches facilities only
@@ -136,7 +139,6 @@ export { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, publishBoardChange, publishBoardIns
 export type { BoardChange, BoardInsert, BoardNoticeSeam, BoardRead, BoardReadSeam } from "../types/board-notice";
 
 /** The request's side-chain pool: detached work a request drains before it ends. */
-export { getRequestSideChainPool } from "../execution/request-side-chain-pool";
 export type {
   RequestSideChainPool,
   RequestSideChainPoolDrainAllOptions,
@@ -175,6 +177,8 @@ export { walkBlockGraph } from "../helpers/block-graph";
 export { resolveActiveStatusMessage } from "../blocks/internal/resolve-active-status-message";
 export { resolveAllowedActions } from "../errors/resolve-allowed-actions";
 export { cacheTokensOf } from "../helpers/cache-tokens";
+/** The in-memory tool-result cache store a task board binds for its run. */
+export { createInMemoryToolCacheStore } from "../blocks/tool-cache";
 export { firedRecordKey, isFiveFieldCron, latestScheduledTime, nextScheduledTime } from "../types/schedules";
 /** A once-per-process warning that, unlike `warnOnceDev`, still prints in production. */
 export { warnOnce } from "../helpers/deprecation";
@@ -210,6 +214,8 @@ export { serializeError } from "../errors/serialize-error";
 export { isTraceObservabilityEnabled } from "../helpers/trace-observability";
 // FIX-2894: a delegate's task input, as `listDelegates` shows it to a model.
 export { inlinedJsonSchema } from "../helpers/inlined-json-schema";
+/** Hold every generator to one model, for `fsdev --model` and the benchmark. */
+export { forceModelResolver } from "../models/force-model-resolver";
 
 /**
  * The change-notice and push-delivery wire the engine and the node host serve,

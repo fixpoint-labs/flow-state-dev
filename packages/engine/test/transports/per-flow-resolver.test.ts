@@ -25,12 +25,10 @@ import { createInboundTransportHost } from "../../src/host";
 
 function buildFlow(
   kind: string,
-  authentication?: Parameters<typeof defineFlow>[0]["authentication"],
-  extras?: { requireUser?: boolean }
+  authentication?: Parameters<typeof defineFlow>[0]["authentication"]
 ) {
   return defineFlow({
     kind,
-    requireUser: extras?.requireUser,
     authentication,
     actions: {
       run: {
@@ -124,8 +122,7 @@ describe("InboundTransportHost — per-flow authentication", () => {
   it("throws 500 when requireUser:false flow produces no userId at all", async () => {
     const flow = buildFlow(
       "no-user-no-default",
-      { requireUser: false, resolvePrincipal: () => null },
-      { requireUser: false }
+      { requireUser: false, resolvePrincipal: () => null }
     );
     const { host } = buildHost([flow]);
     await expect(

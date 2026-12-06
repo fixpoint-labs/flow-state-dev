@@ -80,7 +80,6 @@ const pipeline = sequencer({ name: "notes-pipeline", inputSchema }).step(editor)
 
 const flow = defineFlow({
   kind: "goal-resource-collection-content",
-  requireUser: true,
   actions: { run: { inputSchema, block: pipeline, userMessage: (i) => i.message } },
   resources,
   session: { stateSchema: z.object({}) },

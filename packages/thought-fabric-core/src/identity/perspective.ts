@@ -332,6 +332,20 @@ export const perspectivePositionsResource = createPerspectivePositionsResource('
 // Block I/O schemas (Phase B)
 // ---------------------------------------------------------------------------
 
+/** Confidence an observation or position gets when its caller gives none. */
+export const PERSPECTIVE_DEFAULT_CONFIDENCE = 0.7
+
+/** Category an observation gets when its caller gives none. */
+export const PERSPECTIVE_DEFAULT_CATEGORY = 'observation'
+
+/** One observation entry a caller records; the server fills id and addedAt. */
+export const perspectiveObservationEntryInputSchema = z.object({
+  content: z.string().min(1),
+  category: z.string().min(1).default(PERSPECTIVE_DEFAULT_CATEGORY),
+  confidence: z.number().min(0).max(1).default(PERSPECTIVE_DEFAULT_CONFIDENCE),
+  source: z.string().optional(),
+})
+
 /**
  * Input to `perspectiveObserve` — accepts either a raw observation batch
  * or a `PerspectiveAnalysis` whose `salienceNotes` will be promoted to
@@ -341,12 +355,7 @@ export const perspectiveObserveInputSchema = z.union([
   perspectiveAnalysisSchema,
   z.object({
     /** Explicit observation entries to record. */
-    observations: z.array(z.object({
-      content: z.string().min(1),
-      category: z.string().min(1).default('observation'),
-      confidence: z.number().min(0).max(1).default(0.7),
-      source: z.string().optional(),
-    })).min(1),
+    observations: z.array(perspectiveObservationEntryInputSchema).min(1),
   }),
 ])
 
@@ -364,7 +373,7 @@ export type PerspectiveObserveOutput = z.infer<typeof perspectiveObserveOutputSc
 export const perspectivePositionInputSchema = z.object({
   claim: z.string().min(1),
   reasoning: z.string().min(1),
-  confidence: z.number().min(0).max(1).default(0.7),
+  confidence: z.number().min(0).max(1).default(PERSPECTIVE_DEFAULT_CONFIDENCE),
   supportingObservations: z.array(z.string()).default([]),
 })
 

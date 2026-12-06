@@ -19,7 +19,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import { COORDINATOR_FLOW, deriveWorkerSessionId, type ProjectAddressRef } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReportFeedState } from "./feed-health";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { workerOf, type Worker } from "./workers";
 import { useLabSessionFeed } from "./session-feed";
 import { useWorkforce } from "./workforce";
@@ -69,7 +69,7 @@ interface Derived {
   /** `undefined` while it is computed, `null` when it can't be (no worker, no flow, no organization yet, or a failure). */
   id: string | null | undefined;
   /** Why it couldn't be computed: on a page served over plain HTTP from a host that isn't this machine, the browser has no Web Crypto to hash it with. */
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
 }
 
 /**
@@ -85,7 +85,7 @@ function useDerivedId(worker: Pick<Worker, "id" | "kind"> | undefined): Derived 
   workforce.current = current;
   const flow = worker?.kind ?? null;
   const id = worker?.id;
-  const [derived, setDerived] = useState<{ key: string; id: string | null; failure?: Failure } | null>(null);
+  const [derived, setDerived] = useState<{ key: string; id: string | null; failure?: ViewReadFailure } | null>(null);
   const key = flow === null || id === undefined ? null : `${client.userId}\n${flow}\n${id}`;
   useEffect(() => {
     if (key === null || flow === null || id === undefined) return;
@@ -98,7 +98,7 @@ function useDerivedId(worker: Pick<Worker, "id" | "kind"> | undefined): Derived 
           if (!closed) setDerived({ key, id: sessionId });
         },
         (error: unknown) => {
-          if (!closed) setDerived({ key, id: null, failure: describeFailure(error) });
+          if (!closed) setDerived({ key, id: null, failure: failureOf(error) });
         },
       );
     return () => {
@@ -125,7 +125,7 @@ export interface WorkerConversation {
    */
   read: { items: OutputItem[]; truncated: boolean; loadEarlier?: () => Promise<void> } | undefined;
   /** Why the first read failed; cleared by the next that succeeds. A failed later read keeps the last one. */
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
   /** The session's background work still running, as its stream names it; `null` until it has. */
   stillRunning: number | null;
   /** Read the session again from scratch after a failed first read (Retry): the page's feed for it opens anew. */
@@ -164,7 +164,7 @@ export function useWorkerConversation(
     [items, hasEarlier, loadEarlier],
   );
   // Only a first read that failed shows: once items landed, a lapse keeps them.
-  const failure = read === undefined && feed?.error != null ? describeFailure(feed.error) : undefined;
+  const failure = read === undefined && feed?.error != null ? failureOf(feed.error) : undefined;
   const retry = feed?.retry;
   // Only a feed with nothing read starts over: a live one already brings every change.
   const reread = useCallback(() => {

@@ -23,8 +23,6 @@ import { testBlock } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { defineTaskCollection, type TaskWorker } from "../../src/tasks";
 import { goalSeekLoop, taskBoard, taskWorkerInputSchema, type Verdict } from "../../src/task-board";
-import * as taskBoardExports from "../../src/task-board";
-import * as packageExports from "../../src";
 
 function inline(name: string): TaskWorker {
   return handler({
@@ -64,11 +62,6 @@ describe("mode — the declared choice, on the handle", () => {
       workers: { implement: dispatching() },
     });
     expect(board.mode).toBe("delegation");
-  });
-
-  it("no longer exports the assignee-derived predicate the mode replaces", () => {
-    expect("dispatchedTaskPredicate" in taskBoardExports).toBe(false);
-    expect("dispatchedTaskPredicate" in packageExports).toBe(false);
   });
 });
 

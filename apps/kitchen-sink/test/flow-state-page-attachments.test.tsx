@@ -116,7 +116,6 @@ for (const path of [
   "@/components/pull-requests-panel",
   "@/components/background-work-panel",
   "@/components/flow-state/stuck-request-banner",
-  "@/components/agent-response-card",
   "@/components/theme-toggle",
   "@/components/mode-rail-header",
   "@/components/resize-handle",

@@ -13,16 +13,9 @@ import { useView } from "@flow-state-dev/react";
 import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesOfView, routinesView, type ListedRoutine, type ViewedRoutine } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "./failure";
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
-
-/**
- * The routines a list read answered, in the order it answered them (clock
- * routines soonest next run first, then event routines). Each is parsed by
- * Workforce's own schema; one that doesn't parse is left out.
- */
-export const toRoutines = (output: unknown): ViewedRoutine[] => routinesOfView(output);
 
 /** A clock routine's cron, zone and next run; `null` for an event routine. */
 export function clockOf(routine: ListedRoutine): { cron: string; timezone: string; nextRunAt: string | null } | null {
@@ -53,7 +46,7 @@ export function taskOf(routine: ListedRoutine): { goal: string | null; assignee:
 export function useRoutineFollows(enabled: boolean): ViewedRoutine[] | undefined {
   const { client } = useLab();
   const { value } = useView(routinesView, {}, { client, enabled });
-  return useMemo(() => (value === undefined ? undefined : toRoutines(value)), [value]);
+  return useMemo(() => (value === undefined ? undefined : routinesOfView(value)), [value]);
 }
 
 /** What a pause, resume or delete came to: `undefined` when it went through, or why it didn't. */
@@ -67,14 +60,14 @@ export type RoutineChange = (change: { pause: string; paused: boolean } | { dele
  */
 export function useRoutines(): {
   routines: ListedRoutine[] | null | undefined;
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
   reread: () => void;
   change: RoutineChange;
 } {
   const { client } = useLab();
   const { value, failure, refresh } = useView(routinesView, {}, { client });
   useReadAgainOnR(refresh);
-  const routines = useMemo(() => (value === undefined ? (failure?.httpStatus === 404 ? null : undefined) : toRoutines(value)), [value, failure?.httpStatus]);
+  const routines = useMemo(() => (value === undefined ? (failure?.httpStatus === 404 ? null : undefined) : routinesOfView(value)), [value, failure?.httpStatus]);
   const change = useCallback<RoutineChange>(
     async (wanted) => {
       const [verb, input] = "delete" in wanted ? [ROUTINE_VERBS.delete, { id: wanted.delete }] : [ROUTINE_VERBS.pause, { id: wanted.pause, paused: wanted.paused }];
@@ -83,7 +76,7 @@ export function useRoutines(): {
         if (answer?.ok !== true) return typeof answer?.error === "string" ? answer.error : "The Lab gave no answer.";
         return undefined;
       } catch (error: unknown) {
-        return describeFailure(error).message;
+        return failureOf(error).message;
       } finally {
         // The change's own notice re-runs the view; reading now draws it without waiting on the push.
         refresh();

@@ -34,7 +34,7 @@
  * with its billing (`kind: "harness"`, `runs` counts runs).
  */
 import { defineCapability, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { updateStateWith, errorText } from "@flow-state-dev/core/helpers";
 import { addRequestSpendSource, requestSpendSources } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { RequestEndHook, RequestSpend, SessionRequestEndHook } from "@flow-state-dev/core/internal";
@@ -177,7 +177,7 @@ export const workerSpendHook: SessionRequestEndHook = (ctx) => {
     try {
       await recordWorkerSpend(ctx, worker, ending.spend);
     } catch (error) {
-      console.warn(`[workforce] could not record worker "${worker}"'s usage: ${error instanceof Error ? error.message : String(error)}`);
+      console.warn(`[workforce] could not record worker "${worker}"'s usage: ${errorText(error)}`);
     }
   };
   return hook;
@@ -225,17 +225,6 @@ export async function readWorkerUsage(
     });
 }
 
-const workerSourceSpendSchema = z.object({
-  source: z.string(),
-  kind: z.enum(["model", "harness"]),
-  billing: z.enum(["api-key", "subscription"]).nullable(),
-  inputTokens: z.number(),
-  outputTokens: z.number(),
-  costUsd: z.number().nullable(),
-  runs: z.number(),
-  unreported: z.number()
-});
-
 const workerUsageViewSchema = z.object({
   /** The worker's id. */
   worker: z.string(),
@@ -246,7 +235,7 @@ const workerUsageViewSchema = z.object({
   /** Billed cost across every source, or `null` when no source reported one. */
   costUsd: z.number().nullable(),
   /** Each source's spend, ordered by source, then billing. */
-  bySource: z.array(workerSourceSpendSchema)
+  bySource: z.array(taskSpendSourceSchema)
 });
 
 const workerUsageInputSchema = z.object({ days: z.number().int().min(1).max(WORKER_USAGE_MAX_DAYS).default(WORKER_USAGE_DEFAULT_DAYS) });

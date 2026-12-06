@@ -184,45 +184,6 @@ describe("a message to a task", () => {
     }
   });
 
-  it("lands though an older release's id markers are still in the store, one naming another conversation", async () => {
-    // BP-030: that release kept a `tasks__ids` marker per (task id,
-    // conversation), and a failed add could leave one naming a conversation
-    // that holds no row. Filing no longer writes them, and the lookup never
-    // reads the ones left behind.
-    const ids: { task?: string } = {};
-    const agentAnswer = mockGenerator({
-      script: [
-        { when: (input) => textOf(input).includes("Write the notes"), then: { text: "Notes written." } },
-        ...callsOnce("Please ask about the notes", () => [{ to: { task: ids.task }, text: "How are the notes?" }]),
-        fallback
-      ]
-    });
-    const h = bootBoardHost({ judgment: mockGenerator({ script: [fallback] }), standard: team(), agentAnswer });
-    try {
-      await fileTask(h, "alice", "chief", "Write the notes", "otto");
-      await h.settled();
-      const [task] = await h.rows("alice");
-      ids.task = task!.id;
-      const runtime = await h.state.getRuntime();
-      const cell = `alice:~org:${ORG}`;
-      expect(await runtime.stores.resourceState.getByPrefix("user", cell, "tasks__ids"), "a filing writes no marker").toEqual({});
-      // Markers as the older release left them: one per conversation, one of which holds no row.
-      const markerOf = (conversation: string) => `tasks__ids/${encodeURIComponent(task!.id)}/${encodeURIComponent(conversation)}`;
-      for (const conversation of [task!.run!.sessionId!, "conv_failed_add"]) {
-        const planted = await runtime.stores.resourceState.set("user", cell, markerOf(conversation), { partition: conversation } as never, "absent");
-        expect(planted.ok).toBe(true);
-      }
-
-      const curious = await h.client("alice").ensureWorkerSession({ worker: "curious" });
-      await h.post("alice", curious.id, "respond", { message: "Please ask about the notes" }, "agent");
-      await h.settled();
-      expect(await logRows(h, "alice")).toEqual([expect.objectContaining({ addressedBy: "task", toSession: task!.run!.sessionId, status: "delivered" })]);
-      expect(Object.keys(await runtime.stores.resourceState.getByPrefix("user", cell, "tasks__ids")), "the old markers stay, untouched").toHaveLength(2);
-    } finally {
-      await h.dispose();
-    }
-  });
-
   it("refuses an unknown id and another user's task alike, no_task_session, writing nothing", async () => {
     const ids: { bobs?: string } = {};
     const agentAnswer = mockGenerator({

@@ -217,7 +217,7 @@ describe("getOrCreateTaskCollection items() — undefined ctx.response", () => {
     const ctx = {
       response: undefined,
       emit: { data: () => undefined },
-      request: { state: { plan: {} } },
+      request: { state: { plan: {} }, identity: { type: "request", id: "req-1" } },
     } as unknown as BlockContext;
 
     const collection = await getOrCreateTaskCollection({

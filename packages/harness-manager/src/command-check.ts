@@ -103,11 +103,6 @@ export function commandChecksBriefSection(commands: readonly string[], decides: 
   ].join("\n");
 }
 
-/** Whether every check passed. An empty list passes. */
-export function commandChecksPassed(results: readonly CommandCheckResult[]): boolean {
-  return results.every(checkoutCommandPassed);
-}
-
 /** "Checks 2/3 passed": how many of `results` passed. */
 export function commandChecksSummary(results: readonly CommandCheckResult[]): string {
   return `Checks ${results.filter(checkoutCommandPassed).length}/${results.length} passed`;
@@ -125,7 +120,7 @@ function failureOf(result: CommandCheckResult): string {
  * The next attempt's words for the red checks: each command, why it is red,
  * and the end of its output. `undefined` when all passed.
  */
-export function commandChecksFailure(results: readonly CommandCheckResult[]): string | undefined {
+function commandChecksFailure(results: readonly CommandCheckResult[]): string | undefined {
   const red = results.filter((result) => !checkoutCommandPassed(result));
   if (red.length === 0) return undefined;
   const lines = [`${commandChecksSummary(results)}.`];

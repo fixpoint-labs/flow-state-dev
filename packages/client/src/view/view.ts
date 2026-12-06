@@ -117,7 +117,7 @@ export function viewInputOnWire(input: unknown): unknown {
  * inputs share a read exactly when they send the same request. `toJSON`
  * runs first, as it does on the wire, so two dates differ by their value.
  */
-export function canonicalViewInput(input: unknown): string {
+function canonicalViewInput(input: unknown): string {
   return JSON.stringify(viewInputOnWire(input), (_key, value: unknown) =>
     value !== null && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((k) => [k, (value as Record<string, unknown>)[k]]))

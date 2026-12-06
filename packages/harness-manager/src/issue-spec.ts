@@ -18,7 +18,8 @@
  * is ordinary, and the run still has its goal.
  */
 import { realpath } from "node:fs/promises";
-import { isAbsolute, join, normalize, relative } from "node:path";
+import { isAbsolute, join, normalize } from "node:path";
+import { isStrictlyInside } from "@flow-state-dev/workspace";
 import { openRegularFile } from "@flow-state-dev/workspace/internal";
 
 import { OWNED_SEGMENT } from "./identity";
@@ -52,7 +53,7 @@ export interface IssueSpecOptions {
 export type IssueSpecOption = boolean | IssueSpecOptions;
 
 /** The default spec path: this repository's convention. */
-export function defaultIssueSpecPath(issue: string): string {
+function defaultIssueSpecPath(issue: string): string {
   return `specs/issues/${issue}/SPEC.md`;
 }
 
@@ -82,8 +83,7 @@ export async function readIssueSpecSection(cwd: string, issue: string, options: 
   if (!isTrackerIssue(issue)) return `${heading}\n\n${TRACKER_ISSUE_REFUSED} No spec was read.`;
   const relativePath = normalize((options.path ?? defaultIssueSpecPath)(issue));
   const absolute = join(cwd, relativePath);
-  const inside = relative(cwd, absolute);
-  if (isAbsolute(relativePath) || inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
+  if (isAbsolute(relativePath) || !isStrictlyInside(absolute, cwd)) {
     return `${heading}\n\nIts spec path, ${relativePath}, is outside this checkout, so no spec was read.`;
   }
   const missing = `${heading}\n\nThere is no spec for it at ${relativePath} in this checkout. Work from the task as given.`;
@@ -91,8 +91,7 @@ export async function readIssueSpecSection(cwd: string, issue: string, options: 
   let resolved: string;
   try {
     const [realCwd, realFile] = await Promise.all([realpath(cwd), realpath(absolute)]);
-    const real = relative(realCwd, realFile);
-    if (real === "" || real.startsWith("..") || isAbsolute(real)) {
+    if (!isStrictlyInside(realFile, realCwd)) {
       return `${heading}\n\nIts spec path, ${relativePath}, is outside this checkout, so no spec was read.`;
     }
     resolved = realFile;

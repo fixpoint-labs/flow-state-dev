@@ -14,8 +14,7 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
-import { getPatternPrefix, isParameterizedPattern } from "@flow-state-dev/core/types";
-import type { BlockContext, JsonObject, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { harnessRunNamespace, type HarnessAccess, type HarnessResolver } from "@flow-state-dev/core/harness";
 import {
   collectionIdFor,
@@ -25,6 +24,7 @@ import {
   type Mount,
   type ProjectionSession,
 } from "@flow-state-dev/workspace";
+import { mountsOf } from "@flow-state-dev/workspace/internal";
 import { z } from "zod";
 import {
   claudeCodeAgent,
@@ -46,9 +46,9 @@ export interface ClaudeCodeWorkspaceCapabilityOptions
    * the result back. Give each run its own.
    *
    * **Handed the context and nothing else**, like `cwd`, `sandbox` and `resume`
-   * on the agent block, and for the same reason. This used to also receive the
-   * run's input — whose `prompt` is the one value a caller, or a model holding
-   * this capability's agent as a tool, controls. A host that could read it could
+   * on the agent block, and for the same reason. It is not handed the run's
+   * input, whose `prompt` is the one value a caller, or a model holding this
+   * capability's agent as a tool, controls. A host that could read it could
    * be written, in ordinary-looking code, to put the run's workspace wherever
    * the caller asked. `HarnessResolver` in `@flow-state-dev/core/types` carries
    * the full argument; this is the same hazard `cwd` has, under a different
@@ -114,22 +114,10 @@ const workspaceSequencerState = z.object({
 let nextWorkspaceId = 0;
 
 
-/** Duck-type check: is this entry on `ctx.resources` a collection ref? */
-function isCollectionRef(value: unknown): value is ResourceCollectionRef<JsonObject> {
-  if (value === null || typeof value !== "object") return false;
-  return "pattern" in value && typeof value.pattern === "string" && "list" in value && typeof value.list === "function";
-}
-
-const normalizeSpec = (spec: ClaudeCodeWorkspaceCollectionSpec) =>
-  typeof spec === "string" ? { key: spec } : spec;
-
 /**
- * Every collection on the block context that can be mounted somewhere.
- *
- * Deliberately its own copy of the shape the bash tool discovers with, rather
- * than a shared helper: the two read different context surfaces today, and
- * converging them belongs with the change that touches both consumers. Named
- * here so that change knows where to look.
+ * Every collection on the block context that can be mounted somewhere:
+ * workspace's {@link mountsOf} (the rule the bash tool mounts by), less the
+ * run's own outcome log, each with its durable collection id.
  */
 function discoverMounts(
   ctx: Parameters<typeof principalFromContext>[0] & { resources?: Record<string, unknown> },
@@ -137,55 +125,27 @@ function discoverMounts(
   exclude?: string[],
 ): Mount[] {
   const principal = principalFromContext(ctx);
-  const excluded = new Set(exclude ?? []);
-  const wanted = explicit
-    ? new Map(explicit.map((s) => [normalizeSpec(s).key, normalizeSpec(s)]))
-    : undefined;
-  const mounts: Mount[] = [];
-  const bag = ctx.resources;
-  if (bag === undefined || typeof bag !== "object") return mounts;
-
-  for (const [key, value] of Object.entries(bag)) {
-    if (typeof value === "function") continue;
-    // The run's own outcome log is not part of its workspace. Projecting it
-    // would lay this run's conflicts into the directory as files, and the next
-    // flush would read them back as the run's work.
-    if (key === CLAUDE_CODE_WORKSPACE_OUTCOMES) continue;
-    if (wanted ? !wanted.has(key) : excluded.has(key)) continue;
-    if (!isCollectionRef(value)) continue;
-    // A projected collection answers the duck-type — it has a `pattern` and a
-    // `list` — and is not projectable through either. Its `list` is paged, so
-    // hydrate's `for (const entry of await list())` throws before the run
-    // starts, and it carries no mutators for a writable mount to flush
-    // through. The brand is what separates them; the shape does not.
-    if ("projected" in value && value.projected === true) {
+  return mountsOf(ctx.resources, explicit, exclude, (key, pattern, why) => {
+    if (why === "projected") {
       console.warn(
         `[workspace-agent] collection "${key}" is a read-through projection, so it cannot be mounted into a directory — skipped.`,
       );
-      continue;
-    }
-    const prefix = getPatternPrefix(value.pattern);
-    if (!prefix) continue;
-    // A parameterized pattern's prefix stops at the first parameter, so
-    // `data/[topic]/observations` mounts at `data` and its entries come back
-    // addressed as `react/observations`. Core requires an object key for those
-    // patterns, so the flush's `getOptional` throws on the string and the run
-    // finishes having saved nothing. Skipped until a mount can carry the
-    // parameters it would need to address them.
-    if (isParameterizedPattern(value.pattern)) {
+    } else if (why === "parameterized") {
       console.warn(
-        `[workspace-agent] collection "${key}" has parameterized pattern "${value.pattern}", whose entries cannot be addressed from a directory path — skipped.`,
+        `[workspace-agent] collection "${key}" has parameterized pattern "${pattern}", whose entries cannot be addressed from a directory path — skipped.`,
       );
-      continue;
     }
-    mounts.push({
-      prefix,
-      collection: value as unknown as Mount["collection"],
-      collectionId: collectionIdFor(value, principal),
-      writable: wanted?.get(key)?.writable ?? true,
-    });
-  }
-  return mounts;
+  })
+    // The run's own outcome log is not part of its workspace. Projecting it
+    // would lay this run's conflicts into the directory as files, and the next
+    // flush would read them back as the run's work.
+    .filter((mount) => mount.key !== CLAUDE_CODE_WORKSPACE_OUTCOMES)
+    .map((mount) => ({
+      prefix: mount.prefix,
+      collection: mount.collection as unknown as Mount["collection"],
+      collectionId: collectionIdFor(mount.collection, principal),
+      writable: mount.writable,
+    }));
 }
 
 /** Test entry point for mount discovery. */

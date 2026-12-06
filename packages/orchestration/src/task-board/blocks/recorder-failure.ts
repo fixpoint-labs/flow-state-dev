@@ -34,7 +34,7 @@
  * after the run — and it is emitted through `ctx._emitDataAwaited`, which
  * rejects rather than discarding its promise. `ctx.emit.data` returns `void`
  * and voids both emitter calls, so a report emitted that way could fail in
- * exactly the silence this issue is about.
+ * silently.
  *
  * It is stamped with the task it was recording, which would otherwise make it
  * read as that worker's output; `task-attribution.ts` excludes this type for
@@ -42,17 +42,9 @@
  * and is a separate axis from whether a client sees it: the report is stamped
  * `{ client: false, history: false }`, so it reaches no client and no model.
  */
+import { TASK_BOARD_RECORDER_FAILURE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 import type { BlockContext } from "@flow-state-dev/core/types";
-
-/**
- * Data type for a recorder-failure report.
- *
- * Mirrored as a literal in `@flow-state-dev/contracts`'
- * `items/task-attribution.ts`, which cannot import this package. Changing it
- * here means changing it there.
- */
-export const TASK_BOARD_RECORDER_FAILURE_DATA_TYPE =
-  "task-board-recorder-failure";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * What the board could establish about the write it could not announce.
@@ -195,7 +187,7 @@ export class TaskBoardReportFailureError extends Error {
     super(
       `task board could not report a recorder failure on task ` +
         `"${report.taskId}" (${report.recorder}, ${report.verdict}): ` +
-        (cause instanceof Error ? cause.message : String(cause))
+        errorText(cause)
     );
     this.name = "TaskBoardReportFailureError";
     this.report = report;
@@ -250,7 +242,7 @@ export class HandedOverTaskError extends Error {
   constructor(boardId: string, taskId: string, cause: unknown) {
     super(
       `[task-board] "${boardId}" handed task "${taskId}" to a session of its own and then failed, so the plan ` +
-        `fails: ${cause instanceof Error ? cause.message : String(cause)}`
+        `fails: ${errorText(cause)}`
     );
     this.name = "HandedOverTaskError";
     this.cause = cause;

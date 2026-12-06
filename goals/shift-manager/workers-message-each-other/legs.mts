@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-manager.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
 export interface Person {
@@ -64,7 +65,6 @@ export function connect(shipped: Shipped, origin: string, person: Person): Conne
 
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const hex = () => randomBytes(3).toString("hex");
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 /** A held-out word, fresh per run. */
@@ -104,7 +104,7 @@ export async function act(who: Connected, flowKind: string, sessionId: string, a
     requestId = (await client.send(action, input, { sessionId })).id;
   } catch (error) {
     const status = (error as { status?: unknown }).status;
-    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error) };
+    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error) };
   }
   let status = "timed-out";
   for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(500)) {
@@ -760,7 +760,7 @@ export async function leg4(world: World, filedGoals: readonly string[], hireChec
   for (const worker of [SHIFT_COORDINATOR, RESEARCHER, HELPER_A, HELPER_B, HERALD, "shiftCoordinator2"]) {
     const session = world.conversation[worker];
     if (session === undefined) continue;
-    const board = await boardOf(alice, session.flowKind, session.id).catch((e: unknown) => [{ error: messageOf(e) }] as Array<Record<string, unknown>>);
+    const board = await boardOf(alice, session.flowKind, session.id).catch((e: unknown) => [{ error: errorText(e) }] as Array<Record<string, unknown>>);
     // Leg 3's ring hands each message on as a task for Helper B on Helper A's board, in the model's own words.
     const stray = board.filter(
       (row) => !filedGoals.some((goal) => String(row.goal ?? "").includes(goal)) && !(worker === HELPER_A && row.assignee === HELPER_B),

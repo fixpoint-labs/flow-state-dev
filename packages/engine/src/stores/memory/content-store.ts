@@ -8,13 +8,13 @@
  * development, testing, and single-process deployments where content does not
  * need to survive process restarts.
  *
- * It used to be one flat map keyed `scopeType:scopeId:resourceKey`, scanned by
+ * It is not one flat map keyed `scopeType:scopeId:resourceKey`, scanned by
  * string prefix. Concatenating three caller-supplied strings and then
  * re-splitting them by position is ambiguous, and instance-keyed scopes make the
- * ambiguity reachable: instance ids are now part of the `scopeId`, so a scope
+ * ambiguity reachable: instance ids are part of the `scopeId`, so a scope
  * `user:reviewer-a` and a scope `user:reviewer-a:b` share a string prefix. A
- * `getAll` / `deleteAll` / `getByPrefix` on the first would have listed and
- * deleted the second's rows. Nesting removes the encoding rather than escaping
+ * `getAll` / `deleteAll` / `getByPrefix` on the first would list and
+ * delete the second's rows. Nesting removes the encoding rather than escaping
  * it — there is no key to parse, so nothing can be parsed wrong.
  */
 import type { ContentScopeType, ContentStore } from "../types";

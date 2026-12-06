@@ -40,7 +40,7 @@ import { useLab } from "../lib/lab-data";
 import { workerLabel } from "../lib/shift";
 import { useReportFeedState } from "../lib/feed-health";
 import { collectionOfBoard } from "../lib/boards";
-import { describeFailure, type Failure } from "../lib/failure";
+import { failureOf, type ViewReadFailure } from "../lib/failure";
 import { readTaskClaims, taskItems } from "../lib/task-items";
 import { RouteLink } from "../components/RouteLink";
 import { useTask, type OpenRun } from "../lib/task";
@@ -124,7 +124,7 @@ function RunItems({ run }: { run: OpenRun }) {
     [sessionItems, session?.hasEarlier, session?.loadEarlier],
   );
   // Only a first read that failed shows: the feed reads again on its own, and a lapse keeps what it read.
-  const failure: Failure | undefined = stored === undefined && session?.error != null ? describeFailure(session.error) : undefined;
+  const failure: ViewReadFailure | undefined = stored === undefined && session?.error != null ? failureOf(session.error) : undefined;
 
   // A window that starts after the task was claimed holds no `task-change` naming it, and the
   // attribution would drop every step: read the board's claims in this session on their own.
@@ -132,7 +132,7 @@ function RunItems({ run }: { run: OpenRun }) {
   const windowed = stored?.truncated === true;
   const [claims, setClaims] = useState<readonly OutputItem[]>([]);
   // Its own failure: a feed update must not clear it while the steps it hides are still hidden.
-  const [claimsFailure, setClaimsFailure] = useState<Failure | undefined>(undefined);
+  const [claimsFailure, setClaimsFailure] = useState<ViewReadFailure | undefined>(undefined);
   useEffect(() => {
     setClaims([]);
     setClaimsFailure(undefined);
@@ -143,7 +143,7 @@ function RunItems({ run }: { run: OpenRun }) {
         if (!closed) setClaims(read);
       },
       (error: unknown) => {
-        if (!closed) setClaimsFailure(describeFailure(error));
+        if (!closed) setClaimsFailure(failureOf(error));
       },
     );
     return () => {

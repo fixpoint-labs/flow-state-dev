@@ -245,7 +245,7 @@ async function expectNoGrowth(h: Harness, before: Map<ShapeName, Measurement>): 
   }
 }
 
-describe("Postgres cost of the session stream's reads", () => {
+describe("Postgres cost of the session changes reads", () => {
   it("a caller bound to a tenant: its own long history, and another tenant's newer rows under the same ids, move neither read", async () => {
     const h = await harness();
     const shapes: ShapeName[] = ["recentRequestsBound", "recentRunsBound"];

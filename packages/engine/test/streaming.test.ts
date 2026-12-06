@@ -1,15 +1,14 @@
 import type { MessageItem, RequestCreatedEvent, RequestStreamEvent, RequestStatusEvent } from "@flow-state-dev/core/items";
 import { describe, expect, it } from "vitest";
 import { createResponseEmitter } from "../src/host";
-import { createStreamEventId } from "../src/streaming/encode-event";
-import { encodeStreamEvent } from "../src/internal";
+import { encodeStreamEvent } from "../src/streaming";
 import {
   parseSequence,
   parseStreamEventId,
   replayRequestEvents,
   resolveRequestReplayCursor
 } from "../src/streaming/resume";
-import { serializeSSEFrame, serializeSSEFrames } from "../src/streaming/sse";
+import { serializeSSEFrame } from "../src/streaming/sse";
 import type { RequestStreamEventWithId } from "../src/streaming/response-emitter";
 
 function makeMessageItem(options: {
@@ -166,15 +165,6 @@ describe("streaming runtime", () => {
       ": heartbeat\nid: req_1:4\nevent: debug\nretry: 2500\ndata: line-a\ndata: line-b\n\n"
     );
 
-    expect(
-      serializeSSEFrames([
-        { event: "ping", data: { ok: true } },
-        { event: "ping", data: { ok: false } }
-      ])
-    ).toBe(
-      "event: ping\ndata: {\"ok\":true}\n\nevent: ping\ndata: {\"ok\":false}\n\n"
-    );
-
     const created: RequestCreatedEvent = {
       stream: "request",
       type: "request.created",
@@ -183,8 +173,6 @@ describe("streaming runtime", () => {
       status: "in_progress",
       ts: 1
     };
-
-    expect(createStreamEventId(created)).toBe("req_1:4");
 
     const encoded = encodeStreamEvent(created);
     const lines = encoded.trimEnd().split("\n");

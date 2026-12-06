@@ -36,7 +36,7 @@ import { doorOf, waited, workerLabel } from "../lib/shift";
 import { useWorkers, type Workers } from "../lib/directory";
 import { suspensionHoldId, type InboxHold, type InboxAnswer, type InboxItem as OrchestrationInboxItem } from "@flow-state-dev/orchestration/inbox";
 import type { SuspensionItem } from "@flow-state-dev/core/items";
-import { describeFailure, type Failure } from "../lib/failure";
+import { failureOf, type ViewReadFailure } from "../lib/failure";
 import { useInbox, useInboxAnswer, type InboxAsk } from "../lib/inbox";
 import { groupedByWorker, itemAtRoute, sessionOfHold, workerOfHold } from "../lib/inbox-list";
 import { navigate } from "../lib/routes";
@@ -47,6 +47,7 @@ import { useWorkforce } from "../lib/workforce";
 import { nothingWaitingSentence } from "../lib/tasks";
 import { cn } from "../lib/utils";
 import type { Gaps } from "../gaps";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const FILTERS = ["All", "Approvals", "Questions"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -340,7 +341,7 @@ function HeldAnswer({ hold }: { hold: InboxHold<unknown> }) {
       await answerOne(hold, answer);
       setText("");
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(errorText(error));
     } finally {
       setSending(false);
     }
@@ -414,7 +415,7 @@ function clock(at: number): string {
 
 type AskSessionRead =
   | { ok: true; value: { calls: SessionCall[]; replies: SessionReply[] } | null; truncated: boolean }
-  | { ok: false; failure: Failure };
+  | { ok: false; failure: ViewReadFailure };
 
 // BR-18.
 /**
@@ -436,7 +437,7 @@ function AskSession({ hold }: { hold: InboxViewHold; reread?: number }) {
       const stop = items.find((item) => item.type === "suspension" && suspensionHoldId(item.requestId, (item as SuspensionItem).suspensionId) === hold.id);
       return { ok: true, value: stop === undefined ? null : askSessionOf(items, stop), truncated: hasEarlier };
     }
-    return error !== null ? { ok: false, failure: describeFailure(error) } : null;
+    return error !== null ? { ok: false, failure: failureOf(error) } : null;
   }, [items, hasEarlier, error, hold.id]);
   if (read === null) {
     return (

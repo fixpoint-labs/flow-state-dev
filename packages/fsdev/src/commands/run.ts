@@ -11,7 +11,7 @@ import {
   SessionCreateRefusedError,
   type SessionRecord
 } from "@flow-state-dev/engine/host";
-import { getReadonlyStateKeys } from "@flow-state-dev/core/helpers";
+import { getReadonlyStateKeys, errorText } from "@flow-state-dev/core/helpers";
 import { UNRESOLVED_INTENT_CODE } from "@flow-state-dev/core/errors/unresolved-intent-error";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, isAbsolute } from "node:path";
@@ -36,11 +36,11 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { FlowInstance, ModelResolver, JsonObject } from "@flow-state-dev/core/types";
 import { formatFailedImportSection } from "../resolve-flow";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig, createCliLogger, resolveLogLevel } from "../resolve-runtime";
-import { forceModelResolver } from "../model-override";
+import { forceModelResolver } from "@flow-state-dev/core/internal";
 import { parseInputArg } from "../parse-input";
 import { CliError } from "../resolve-block";
 import { CONFIG_FILENAMES } from "../load-config";
-import { collectValues } from "../cli-options";
+import { cliAction, collectValues } from "../cli-options";
 import {
   askFlowState,
   checkSessionOwner,
@@ -51,7 +51,7 @@ import {
   type PinOf,
 } from "../principal";
 import { openLocalStores, parseStoreFlag, STORE_FLAG_HELP, type LocalStoreKind } from "../local-store";
-import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR } from "../exit-codes";
 
 /** NDJSON event types emitted to stdout during flow execution. */
 export type FlowEvent =
@@ -147,21 +147,9 @@ export function registerRunCommand(program: Command): void {
     .option("--log-level <level>", "Stderr log level: debug | info | warn | error (default: info)")
     .option("--capture <path>", "Write the full structured run output to a JSON file")
     .option("--store <kind>", STORE_FLAG_HELP)
-    .action(async (flowKind: string, action: string, options: RunCommandOptions) => {
-      try {
-        await executeRunCommand(flowKind, action, options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (flowKind: string, action: string, options: RunCommandOptions) => {
+      await executeRunCommand(flowKind, action, options);
+    }));
 }
 
 export interface RunCommandOptions {
@@ -254,7 +242,7 @@ export async function executeRunCommand(
             await resolved.flowState.dispose();
           } catch (err) {
             process.stderr.write(
-              `Warning: failed to dispose fsdev config: ${err instanceof Error ? err.message : String(err)}\n`,
+              `Warning: failed to dispose fsdev config: ${errorText(err)}\n`,
             );
           }
         }
@@ -280,7 +268,7 @@ export async function executeRunCommand(
         runtime = await resolved.flowState.getRuntime();
       } catch (err) {
         throw new CliError(
-          `Failed to initialize fsdev config ${resolved.configPath}: ${err instanceof Error ? err.message : String(err)}`,
+          `Failed to initialize fsdev config ${resolved.configPath}: ${errorText(err)}`,
           EXIT_CONFIG_ERROR,
         );
       }
@@ -557,7 +545,7 @@ export async function executeRunCommand(
       success = false;
       result = { output: undefined, items: [], durationMs: Date.now() - startMs };
       error = {
-        message: err instanceof Error ? err.message : String(err),
+        message: errorText(err),
         stack: err instanceof Error ? err.stack : undefined,
       };
     }
@@ -623,7 +611,7 @@ export async function executeRunCommand(
         });
       } catch (err) {
         process.stderr.write(
-          `Failed to write --capture file: ${err instanceof Error ? err.message : String(err)}\n`
+          `Failed to write --capture file: ${errorText(err)}\n`
         );
       }
     }

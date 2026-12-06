@@ -14,6 +14,7 @@ import * as path from "node:path";
 import { splitFrontmatter } from "./frontmatter";
 import { extractLinkTargets, resolveLinkToConceptId } from "./links";
 import { RESERVED_FILENAMES, type OkfConcept, type ParsedOkfBundle } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Walk `dir` and return its concepts plus bundle-level metadata. `okfVersion`
@@ -49,7 +50,7 @@ export async function parseOkfBundle(dir: string): Promise<ParsedOkfBundle> {
       );
       concepts.push({ id, frontmatter: data, body, links });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = errorText(err);
       warnings.push(`${id}: failed to parse (${msg}); skipped`);
     }
   }

@@ -1,15 +1,6 @@
 import type { ZodTypeAny } from "zod";
 import type { AuthenticationConfig } from "./auth";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, RetryPolicy } from "./block";
-import type {
-  ResourceConfig,
-  ResourceRef
-} from "./resource";
-import type {
-  ResourceCollectionConfig,
-  ResourceCollectionRef
-} from "./resource-collection";
-import type { ProjectedResourceCollectionRef } from "./projected-resource-collection";
 import type { SchedulesConfig } from "./schedules";
 import type { ConcurrencyConfig } from "./concurrency";
 import type { WebhookConfig } from "./webhooks";
@@ -23,15 +14,6 @@ import type { SessionCreateCheck } from "./session-create";
 import type { ResourceVisibilityRule } from "./resource-visibility";
 import type { ViewDefinition } from "./view";
 import type { FileContent } from "../items/content";
-
-/** Legacy scope-keyed config alias preserved for type-internal usage. */
-export type ScopeResourceConfig = ResourceConfig | ResourceCollectionConfig;
-
-/** Union of handle types that can appear in a resource registry. */
-export type AnyResourceHandle =
-  | ResourceRef<any>
-  | ResourceCollectionRef<any>
-  | ProjectedResourceCollectionRef<any>;
 
 /**
  * Scope-level client config. Declares what state crosses the
@@ -581,10 +563,10 @@ export type FlowDefinition<
    */
   configSchema?: TConfigSchema;
   /**
-   * Top-level shorthand for `authentication.requireUser`. When both are set,
-   * `authentication.requireUser` wins. Default: true.
+   * Refused: set `authentication: { requireUser }` instead. `defineFlow`
+   * throws on it.
    */
-  requireUser?: boolean;
+  requireUser?: never;
 
   /**
    * Per-flow authentication hook. The framework owns the resolution contract
@@ -748,7 +730,8 @@ export type FlowInstanceOptions<
    * field refuses.
    */
   config?: FlowConfigInput<TConfigSchema>;
-  requireUser?: boolean;
+  /** Refused: set `authentication: { requireUser }` instead. The mint throws on it. */
+  requireUser?: never;
   authentication?: AuthenticationConfig;
   /**
    * Per-instance action overrides, merged over the definition's. Each is a
@@ -960,10 +943,3 @@ export type InferFlowBlockContext<TDefinition extends FlowDefinition> = BlockCon
 export type FlowActionInput<TAction extends ActionConfig> = TAction["block"]["inputSchema"]["_output"];
 
 export type FlowActionBlock<TAction extends ActionConfig> = TAction["block"];
-
-export type FlowToolContext<
-  TResources extends Record<string, AnyResourceHandle> = Record<string, AnyResourceHandle>
-> = {
-  resources?: TResources;
-  retry?: RetryPolicy;
-};

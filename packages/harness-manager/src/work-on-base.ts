@@ -7,6 +7,7 @@
  */
 import { existsSync } from "node:fs";
 import { headInBase, type WorkspaceHost } from "@flow-state-dev/workspace";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How users read a base: its branch, never `refs/heads/…`; `the base` when there is none. */
 export function baseNameOf(baseRef: string | null | undefined): string {
@@ -26,7 +27,7 @@ export async function workOnBase(
 ): Promise<{ readonly base: string; readonly commit: string } | null> {
   if (host.baseTip === undefined || !existsSync(cwd)) return null;
   const tip = await host.baseTip({ cwd, baseRef }).catch((error: unknown) => {
-    console.warn(`[harness-manager] the base ${baseNameOf(baseRef)} couldn't be fetched in ${cwd}: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`[harness-manager] the base ${baseNameOf(baseRef)} couldn't be fetched in ${cwd}: ${errorText(error)}`);
     return undefined;
   });
   const commit = tip === undefined ? null : await headInBase(cwd, tip);

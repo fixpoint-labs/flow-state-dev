@@ -59,7 +59,7 @@ export const builtinCrawlAdapter: CrawlProviderAdapter = {
 
         const html = await readBody();
 
-        const parsed = htmlToMarkdown(html, entry.url);
+        const parsed = htmlToMarkdown(html);
 
         pages.push({
           url: entry.url,

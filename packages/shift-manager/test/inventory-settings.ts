@@ -42,7 +42,6 @@ export const shiftManager: AppInventory = {
     ],
     "src/lib/directory.tsx": [{ name: "Workers", reason: "the worker directory a screen draws: the inventory joined with the roster (D1), a hook's output assembled from two reads" }],
     "src/lib/failure.ts": [
-      { name: "Failure", reason: "react's own ViewReadFailure, the reason useView and useResource give a failed read" },
       { name: "Section", reason: "UI state: a section's value, or the failure its read gave, as a screen draws it" },
     ],
     "src/lib/gate.ts": [{ name: "Gate", reason: "UI state: whether the shell is in, refused or not reaching the Lab, computed from the organization read" }],

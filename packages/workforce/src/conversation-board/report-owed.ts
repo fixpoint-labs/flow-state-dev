@@ -8,24 +8,11 @@
  *
  * A notice nobody can take (its conversation is gone) sends the report where
  * that refusal is handled. A routed task's report goes the same way.
- *
- * An older version kept an owed report as a `reportOwed:<attempt>` marker in
- * the row's metadata. Nothing writes or reads one now; a caller's metadata
- * still can't carry one ({@link withoutReportMarkers}).
  */
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY, INTAKE_SESSION_ID } from "../error-reporter/keys";
-
-// FIX-2078.
-/** The marker an owed report was kept under by an older version, in the row's metadata. */
-const REPORT_OWED_PREFIX = "reportOwed:";
-
-/** `metadata` without any owed-report marker: a caller can't forge or clear one. */
-export function withoutReportMarkers(metadata: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(metadata).filter(([key]) => !key.startsWith(REPORT_OWED_PREFIX)));
-}
 
 /** What the intake did with a report. */
 export type ReportOutcome = "taken" | "no-reporter" | "not-taken";

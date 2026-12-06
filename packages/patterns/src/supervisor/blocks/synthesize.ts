@@ -15,6 +15,24 @@ import { z } from "zod";
 import { getOrCreateTaskCollection } from "@flow-state-dev/orchestration/tasks";
 import { supervisorStateSchema } from "../schemas";
 
+/**
+ * What the synthesizer receives: the goal, each completed task's output, and
+ * each task's emitted items (`resultItems`), so a prompt can pick `source`,
+ * `tool_call` or `message` items directly. A custom synthesizer may ignore any
+ * field.
+ */
+export const synthesisInputSchema = z.object({
+  goal: z.string(),
+  results: z.array(z.unknown()),
+  resultItems: z.array(
+    z.object({
+      taskId: z.string(),
+      goal: z.string(),
+      items: z.array(z.unknown()),
+    }),
+  ),
+});
+
 export interface CreateSynthesizeOptions {
   name: string;
   synthesizer: BlockDefinition<any, any>;
@@ -28,23 +46,7 @@ export function createSynthesize(options: CreateSynthesizeOptions) {
   const buildResults = handler({
     name: `${name}-build-results`,
     inputSchema: z.unknown(),
-    // FIX-480 §3.3: `resultItems` exposes per-task emission slices so the
-    // synthesizer's user prompt can pick `source` / `tool_call` / `message`
-    // items directly. Field stays optional in the synthesizer-input
-    // contract — user-supplied synthesizers ignoring it keep working.
-    outputSchema: z.object({
-      goal: z.string(),
-      results: z.array(z.unknown()),
-      resultItems: z
-        .array(
-          z.object({
-            taskId: z.string(),
-            goal: z.string(),
-            items: z.array(z.unknown()),
-          }),
-        )
-        .optional(),
-    }),
+    outputSchema: synthesisInputSchema,
     sequencerStateSchema: supervisorStateSchema,
     execute: async (_input, ctx) => {
       const collection = await getOrCreateTaskCollection({

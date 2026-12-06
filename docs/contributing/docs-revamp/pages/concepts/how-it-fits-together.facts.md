@@ -42,7 +42,7 @@ Short forms (paths from the repo root): `core` = `packages/core/src`; `engine` =
 - A kit's folder is read at start-up; a file in it that no reader used rejects `ready()` and every request, naming each file. `engine/flowstate/types.ts:133-136`
 
 ### Flow
-- `defineFlow({ kind, requireUser, actions, session: { stateSchema, client: { expose } } })` returns a definition; calling it (`helloChatFlow()`) returns the instance you register. `hc-flow:78-95`
+- `defineFlow({ kind, actions, session: { stateSchema, client: { expose } } })` returns a definition; calling it (`helloChatFlow()`) returns the instance you register. `hc-flow:78-95`
 - A flow is the deployable unit: blocks, state and client visibility in one registerable object. `apps/docs/guides/anatomy-of-a-flow.md:44`
 - `kind` names the flow to the engine; its address is its id, the kind unless the instance was given another. `engine/flowstate/types.ts:119-123`
 - An action is a named entry point on a flow. It wraps one root block and adds an input schema, hooks, a token budget and durability settings. `docs/glossary.md:49`; `hc-flow:80-85`

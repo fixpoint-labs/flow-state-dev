@@ -25,6 +25,7 @@ import {
   parseRoleTaggedMarkdown,
   RoleTaggedMarkdownParseError,
 } from "../markdown/role-tagged";
+import { liquidPartialFs } from "../markdown/liquid-partial-fs";
 import { DEFAULT_PROMPT_FILE_FILTERS } from "./default-filters";
 
 export { DEFAULT_PROMPT_FILE_FILTERS } from "./default-filters";
@@ -213,26 +214,6 @@ function referencedPartials(body: string): string[] {
   return names;
 }
 
-/** In-memory Liquid filesystem backing `{% render %}` / `{% include %}` against
- * a partials map. Keys are partial names (filename without `.md`). */
-function makePartialFs(partials: PromptFilePartials) {
-  const lookup = (filepath: string): string | undefined => {
-    const key = filepath.replace(/\.md$/, "");
-    return partials[key];
-  };
-  return {
-    sep: "/",
-    dirname: (_p: string) => "",
-    resolve: (_root: string, file: string, _ext: string) => file.replace(/\.md$/, ""),
-    contains: async () => true,
-    containsSync: () => true,
-    exists: async (p: string) => lookup(p) !== undefined,
-    existsSync: (p: string) => lookup(p) !== undefined,
-    readFile: async (p: string) => lookup(p) ?? "",
-    readFileSync: (p: string) => lookup(p) ?? "",
-  };
-}
-
 /**
  * Parse `.md` prompt-file text into a {@link PromptFile}.
  *
@@ -294,7 +275,7 @@ export function parsePromptFile(
   // capability-contributed `config.context` map, and probing an absent key
   // (`{% if config.context.foo %}`) must not throw. Both engines keep
   // strictFilters so an unknown filter still fails at parse.
-  const partialFs = makePartialFs(partials);
+  const partialFs = liquidPartialFs(partials);
   const engine = new Liquid({
     extname: ".md",
     strictVariables: true,

@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
 import {
-  buildTaskToolsList,
+  buildTaskTools,
   createHoldTaskForUser,
   taskToolsForTurn,
 } from "../../src/skills/task-tools-capability";
@@ -32,7 +32,7 @@ const row = (id: string, patch: Partial<Task> = {}): Task =>
 /** A board seeded with `tasks`, its tools, and a reader for its rows. */
 async function board(tasks: Task[]) {
   const { ctx } = buildDelegationCtx({ self: false, preTasks: Object.fromEntries(tasks.map((t) => [t.id, t])) });
-  const tools = buildTaskToolsList(ownStateResolver);
+  const tools = buildTaskTools(ownStateResolver);
   const ref = (await ownStateResolver(ctx as never))!;
   const call = (name: string, input: unknown) => runForTest(toolNamed(tools, name), input, ctx) as Promise<any>;
   return { ctx, tools, ref, call, get: (id: string) => ref.get(id) as Task | undefined };
@@ -156,7 +156,7 @@ describe("createTask's followUpOf (S4)", () => {
       onChange: createCapturedChanges().onChange
     });
     await ranAndCompleted(ref, "root");
-    const tools = buildTaskToolsList(async () => ref);
+    const tools = buildTaskTools(async () => ref);
     const { ctx } = buildDelegationCtx({ self: false });
     const file = (goal: string) => runForTest(toolNamed(tools, "createTask"), { goal, followUpOf: "root" }, ctx) as Promise<any>;
     const [one, two] = await Promise.all([file("first"), file("second")]);

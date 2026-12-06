@@ -37,6 +37,7 @@ import { join } from "node:path";
 import { AGENT_FLOW, WORKER_ID_STATE_KEY, inventoryWorkers, type WorkerInstallation, type WorkerManifest } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const MODEL = process.env.GOAL_MODEL ?? "vercel:openai/gpt-5.4-mini";
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -285,7 +286,7 @@ async function main(): Promise<void> {
     returned = (await installWorkers(admitted)).copies;
   } catch (error) {
     threw = true;
-    refusal = error instanceof Error ? error.message : String(error);
+    refusal = errorText(error);
   }
   out.refusal = { threw, message: refusal, returnedCopyIds: threw ? null : returned.map((copy) => copy.id) };
 

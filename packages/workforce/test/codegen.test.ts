@@ -16,12 +16,12 @@ import { join } from "node:path";
 import fsp from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CODE_SLOTS,
   WorkforceCodeError,
   discoverWorkforceCode,
   renderWorkforceCode,
   type DiscoveredFile,
 } from "../src/codegen";
+import { CODE_SLOTS } from "../src/codegen/discover";
 
 const roots: string[] = [];
 
@@ -438,7 +438,7 @@ describe("staying in step", () => {
 
 describe("the locked folders themselves", () => {
   it("refuses a slot descriptor edit, so the walk cannot be steered out of the root", () => {
-    // `CODE_SLOTS` is published, and `dir` is joined onto the workforce root to
+    // `CODE_SLOTS` is shared module state, and `dir` is joined onto the workforce root to
     // decide what the walk reads. A mutable descriptor is a way to send the
     // walk outside the validated root and get `./../outside/...` into the
     // generated module — a path no refusal would ever see, because the walk

@@ -31,6 +31,7 @@ import {
   WORKER_ID_STATE_KEY,
   WORKSTREAM_STATE_KEY
 } from "./keys";
+import { sha256Hex } from "../sha256-hex";
 
 // FIX-1788; FIX-1791; FIX-1793; FIX-1794.
 /**
@@ -168,21 +169,6 @@ export type DeriveWorkerSessionIdInput = {
   criteria: WorkerSessionCriteria;
 };
 
-/** Hex of the first 20 bytes of the SHA-256 of `text`. */
-async function digest(text: string): Promise<string> {
-  const subtle = (globalThis as { crypto?: { subtle?: SubtleCrypto } }).crypto?.subtle;
-  if (subtle === undefined) {
-    throw new Error(
-      "A derived worker-session id needs Web Crypto (globalThis.crypto.subtle), which this runtime " +
-        "doesn't provide."
-    );
-  }
-  const bytes = new Uint8Array(await subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  let hex = "";
-  for (const byte of bytes.subarray(0, 20)) hex += byte.toString(16).padStart(2, "0");
-  return hex;
-}
-
 /**
  * The derived id for one worker session.
  *
@@ -205,7 +191,7 @@ export async function deriveWorkerSessionId(input: DeriveWorkerSessionIdInput): 
     )
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const canonical = JSON.stringify(["worker-session/1", input.userId, input.orgId, input.flow, criteria]);
-  return `${DERIVED_WORKER_SESSION_PREFIX}${await digest(canonical)}`;
+  return `${DERIVED_WORKER_SESSION_PREFIX}${await sha256Hex(canonical, 20)}`;
 }
 
 /**

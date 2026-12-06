@@ -13,7 +13,7 @@ import {
   SuspensionTimeoutError,
 } from "../errors/suspension-error";
 import { sleep } from "./sleep";
-import { toError } from "./to-error";
+import { toError } from "@flow-state-dev/contracts/helpers/to-error";
 
 /** Concrete retry settings after the policy merge, with defaults filled in. */
 export type ResolvedRetryPolicy = {

@@ -10,9 +10,8 @@
  * It was rewritten once, deliberately, when the organization became part of a
  * run's checkout and branch, and again when a run's branch and folder became
  * its short name, and once more when the branch's prefix became the app's
- * (`fsd/` by default, no longer `conductor/`); a run recorded before any of
- * these keeps its older place and branch (`org-place.spec.ts`,
- * `workspace.spec.ts`). A field added to the record (`landedPullRequests`)
+ * (`fsd/` by default, no longer `conductor/`). A run recorded on the long
+ * shape is not found again: it derives afresh (`workspace.spec.ts`). A field added to the record (`landedPullRequests`)
  * adds a line, and changes none of the keys; so did `effectiveCut`, `baseBranch`, `wakeNews`,
  * the run's chain, and the frozen run settings, which a fixed board never writes. `source` is no longer written.
  */

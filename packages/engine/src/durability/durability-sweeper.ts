@@ -87,6 +87,7 @@ import { owesRedrive, PARKED, redriveResolvedGate, stopSuspendedRequest } from "
 import { continueUnderLease, expireUnderLease, latestGateIdOf } from "./resume-under-lease";
 import { PARK_OWED_GIVE_UP_MS, owesPark, parkOwedRequestOf } from "./park-owed";
 import type { ResumeDeps } from "./resume-under-lease";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Retention policy for the durability sweeper. Every field is optional; the
@@ -243,9 +244,7 @@ export function createDurabilitySweeper(
     nextAt = Date.now() + delay;
     timer = setTimeout(tick, delay);
     // Don't keep a Node process alive solely for the sweeper.
-    if (typeof (timer as unknown as { unref?: () => void }).unref === "function") {
-      (timer as unknown as { unref: () => void }).unref();
-    }
+    timer.unref?.();
   };
 
   // When the next tick is due, from the pending gates with a deadline (the
@@ -273,7 +272,7 @@ export function createDurabilitySweeper(
       return due === Number.POSITIVE_INFINITY ? sweepIntervalMs : due - now;
     } catch (err) {
       logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: next tick read failed", {
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText(err)
       });
       return sweepIntervalMs;
     }
@@ -309,7 +308,7 @@ export function createDurabilitySweeper(
           logger,
           "error",
           "[flow-state] durability sweeper iteration failed",
-          { error: err instanceof Error ? err.message : String(err) }
+          { error: errorText(err) }
         );
         return undefined;
       })
@@ -429,7 +428,7 @@ export async function runTick(rawArgs: RunTickArgs): Promise<SuspensionRecord[] 
       .releaseLease(SWEEPER_LEASE_KEY, lease.leaseId)
       .catch((err) => {
         logRuntimeEvent(logger, "error", "[flow-state] durability sweeper lease release failed", {
-          error: err instanceof Error ? err.message : String(err)
+          error: errorText(err)
         });
       });
   }
@@ -497,7 +496,7 @@ async function enforceSuspensionExpiry(
     return stillPending;
   } catch (err) {
     logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: expiry enforcement failed", {
-      error: err instanceof Error ? err.message : String(err)
+      error: errorText(err)
     });
     return undefined;
   }
@@ -541,7 +540,7 @@ async function redriveResolvedGates(args: ResolvedTickArgs): Promise<void> {
       logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: re-drive failed", {
         requestId,
         suspensionId,
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText(err)
       });
     }
   };
@@ -578,7 +577,7 @@ async function redriveResolvedGates(args: ResolvedTickArgs): Promise<void> {
       } catch (err) {
         logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: carrying a recorded stop failed", {
           requestId: record.id,
-          error: err instanceof Error ? err.message : String(err)
+          error: errorText(err)
         });
         continue;
       }
@@ -590,7 +589,7 @@ async function redriveResolvedGates(args: ResolvedTickArgs): Promise<void> {
     for (const { requestId, suspensionId } of parked) await redriveOne(requestId, suspensionId);
   } catch (err) {
     logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: re-drive listing failed", {
-      error: err instanceof Error ? err.message : String(err)
+      error: errorText(err)
     });
   }
 }
@@ -612,7 +611,7 @@ async function fireDueWakes(args: ResolvedTickArgs, now: number): Promise<void> 
     due = await wakes.listDue(now, batchLimit);
   } catch (err) {
     logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: due wakes read failed", {
-      error: err instanceof Error ? err.message : String(err)
+      error: errorText(err)
     });
     return;
   }
@@ -636,7 +635,7 @@ async function fireDueWakes(args: ResolvedTickArgs, now: number): Promise<void> 
       logRuntimeEvent(logger, "warn", "[flow-state] durability sweeper: a due wake was not fired", {
         sessionId: wake.sessionId,
         entry: wake.entry,
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText(err)
       });
     }
   }
@@ -800,7 +799,7 @@ async function resumeOverdueWait(
     logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: overdue wait resume failed", {
       requestId: record.requestId,
       suspensionId: record.suspensionId,
-      error: err instanceof Error ? err.message : String(err)
+      error: errorText(err)
     });
   }
 }
@@ -822,7 +821,7 @@ async function pruneTerminalSuspensions(args: ResolvedTickArgs, now: number): Pr
     }
   } catch (err) {
     logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: suspension prune failed", {
-      error: err instanceof Error ? err.message : String(err)
+      error: errorText(err)
     });
   }
 }
@@ -834,7 +833,7 @@ async function pruneExpiredLeases(args: ResolvedTickArgs): Promise<void> {
     await stores.leases.pruneExpired();
   } catch (err) {
     logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: lease prune failed", {
-      error: err instanceof Error ? err.message : String(err)
+      error: errorText(err)
     });
   }
 }
@@ -892,7 +891,7 @@ async function pruneOrphanCheckpoints(args: ResolvedTickArgs, now: number): Prom
     } catch (err) {
       logRuntimeEvent(logger, "error", "[flow-state] durability sweeper: checkpoint prune failed", {
         status,
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText(err)
       });
     }
   };

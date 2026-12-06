@@ -4,25 +4,32 @@
  * carries `count` and/or `prefetched`; a single resource's carries
  * `clientData`/`content`. `kind` says which to find, so a single resource and
  * a collection under one key never answer for each other. Shared by
- * `useResource` and `useResourceContent`. Not exported from the package.
+ * `useResource`, `useResourceContent` and `useResourceCollection`. Not
+ * exported from the package.
  */
-import type { ResourceSnapshotEntry } from "@flow-state-dev/client";
+import type {
+  CollectionSnapshotEntry,
+  ResourceSnapshotEntry,
+  SessionStateSnapshotResponse,
+} from "@flow-state-dev/client";
 
-type SnapshotResources = Partial<Record<"session" | "user" | "org", Record<string, unknown> | undefined>>;
+type SnapshotEntry<K extends "single" | "collection"> = K extends "collection"
+  ? CollectionSnapshotEntry
+  : ResourceSnapshotEntry;
 
 /** The snapshot entry for `ref`, or `undefined` when the snapshot has none of that kind. */
-export function findSnapshotResource(
-  resources: SnapshotResources | undefined,
+export function findSnapshotResource<K extends "single" | "collection">(
+  resources: SessionStateSnapshotResponse["resources"],
   ref: string,
-  kind: "single" | "collection"
-): (ResourceSnapshotEntry & { count?: unknown; prefetched?: unknown }) | undefined {
+  kind: K
+): SnapshotEntry<K> | undefined {
   if (!resources) return undefined;
   for (const scope of ["session", "user", "org"] as const) {
     const scopeResources = resources[scope];
     if (!scopeResources || !(ref in scopeResources)) continue;
-    const candidate = scopeResources[ref] as ResourceSnapshotEntry & { count?: unknown; prefetched?: unknown };
+    const candidate = scopeResources[ref]!;
     const isCollection = "count" in candidate || "prefetched" in candidate;
-    if (isCollection === (kind === "collection")) return candidate;
+    if (isCollection === (kind === "collection")) return candidate as SnapshotEntry<K>;
   }
   return undefined;
 }

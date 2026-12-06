@@ -48,6 +48,7 @@ import { hostGit } from "./host-git";
 import { scratchDir } from "./held-work";
 import { addWorktreePullRequests, type WorktreeCollection } from "./worktrees";
 import { WorkspaceRefusedError } from "./refused";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long the whole check may take, by default: every command it runs shares this one deadline. */
 export const BRANCH_PULL_REQUESTS_TIMEOUT_MS = 30_000;
@@ -181,7 +182,7 @@ const CLOCK_SLACK_MS = 60_000;
 function reasonOf(err: unknown): string {
   const stderr = (err as { stderr?: unknown }).stderr;
   if (typeof stderr === "string" && stderr.trim() !== "") return stderr.trim().split("\n")[0] ?? stderr.trim();
-  return err instanceof Error ? err.message : String(err);
+  return errorText(err);
 }
 
 /** `host/owner/name` split, or `null` when it is absent or not that shape. */

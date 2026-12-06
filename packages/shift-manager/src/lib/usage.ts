@@ -20,7 +20,7 @@ import { harnessUsageViewRef, recheckHarnessUsage } from "@flow-state-dev/harnes
 import { workerUsageView } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "./failure";
 
 /** The harness usage view, read with no session. */
 const HARNESS_USAGE = harnessUsageViewRef();
@@ -43,7 +43,7 @@ export type WorkerSourceUsage = WorkerUsage["bySource"][number];
  * registered here (409 `runby_flow_missing`). Every other refusal is a failure
  * the screen shows.
  */
-function servesNone(failure: Failure, onRecheck: boolean): boolean {
+function servesNone(failure: ViewReadFailure, onRecheck: boolean): boolean {
   if (failure.httpStatus === 404) return true;
   return onRecheck && failure.httpStatus === 409 && failure.message === "runby_flow_missing";
 }
@@ -61,13 +61,13 @@ function servesNone(failure: Failure, onRecheck: boolean): boolean {
  */
 export function useHarnessUsage(): {
   rows: HarnessUsage[] | null | undefined;
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
   reread: () => void;
 } {
   const { client } = useLab();
   const { value, failure, refresh } = useView(HARNESS_USAGE, {}, { client });
   // What the last Re-check came to: none sent yet, gone through, serves none, or why it failed.
-  const [recheck, setRecheck] = useState<{ state: "sent" | "done" | "none" } | { state: "failed"; failure: Failure }>({ state: "sent" });
+  const [recheck, setRecheck] = useState<{ state: "sent" | "done" | "none" } | { state: "failed"; failure: ViewReadFailure }>({ state: "sent" });
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let closed = false;
@@ -75,7 +75,7 @@ export function useHarnessUsage(): {
       () => !closed && setRecheck({ state: "done" }),
       (error: unknown) => {
         if (closed) return;
-        const why = describeFailure(error);
+        const why = failureOf(error);
         setRecheck(servesNone(why, true) ? { state: "none" } : { state: "failed", failure: why });
       },
     );
@@ -115,7 +115,7 @@ export const USAGE_PERIODS = [
  */
 export function useWorkerUsage(days: number): {
   rows: WorkerUsage[] | null | undefined;
-  failure: Failure | undefined;
+  failure: ViewReadFailure | undefined;
   reread: () => void;
 } {
   const { client } = useLab();

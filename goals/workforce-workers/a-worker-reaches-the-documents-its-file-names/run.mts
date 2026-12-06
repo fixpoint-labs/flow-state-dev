@@ -23,6 +23,7 @@ import { workerFlow } from "@flow-state-dev/workforce";
 import { join } from "node:path";
 import { fixtureDir, installWorkers, loadFixture, readTree, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { DESK_FLOW, buildDesk } from "./fixtures/flows";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type SeatFixture = { id: string; reaches: string[]; writes: string[] };
 type Fixture = {
@@ -209,7 +210,7 @@ await runGoal(async (failures) => {
   try {
     registered = (await boot(tree(fixture.control.dir))).copies.length;
   } catch (error) {
-    refusal = error instanceof Error ? error.message : String(error);
+    refusal = errorText(error);
   }
   if (registered >= 0) failures.push(`a tree granting "${fixture.control.ref}" registered ${registered} copies instead of refusing`);
   else if (!refusal.includes(fixture.control.id) || !refusal.includes(fixture.control.ref) || !refusal.includes("nothing was registered")) {

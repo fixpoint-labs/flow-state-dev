@@ -13,7 +13,7 @@ import type {
 } from "@flow-state-dev/core/types";
 import { isValidOrgId } from "@flow-state-dev/core";
 import { OrgRequiredError, SessionRequiredError } from "../transports/errors";
-import { resolveActionCore } from "./resolve-action-core";
+import { resolveEntry } from "./resolve-entry";
 import { readDispatchStamp } from "./dispatch-metadata";
 import { isTerminalStartRefusal } from "./terminal-refusal";
 import { deliveryOriginMetadata, readDeliveryOrigin, withoutDeliveryOrigin } from "./delivery-origin";
@@ -29,7 +29,6 @@ import {
   type BackgroundFailure,
   type RequestEnding,
   type RequestSpendSeam,
-  getRequestSideChainPool,
   WAIT_DEADLINE_ENTRY,
   isWaitGate,
   continuesAtExpiry,
@@ -70,7 +69,7 @@ import { normalizeError, displayCause } from "../errors/normalize-error";
 import { safeCaptureError, toFinalErrorCaptureEvent } from "../errors/error-capture";
 import type { RequestRecord, StoreRegistry, WakeKey } from "../stores/types";
 import { mergeItemsById } from "../stores/shared";
-import { createResponseEmitter } from "../streaming/response-emitter";
+import { createResponseEmitter, type ResponseEmitter } from "../streaming/response-emitter";
 import { executeBlock } from "./executeBlock";
 import { recordOutput, settledRecordFields, type RecordedOutput, type RequestSettlement } from "./request-action-result";
 import { getResponseItems, getResponseItemCount } from "./internal/response";
@@ -114,6 +113,7 @@ import { holdInterruptedEnding } from "./request-spend-ledger";
 import { isUserSuspension } from "@flow-state-dev/core/types";
 import { clearParkOwed, parkOwedKey } from "../durability/park-owed";
 import { withChangeBus } from "../bus/publish-writes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type RunActionInternalOptions<
   TFlow extends FlowInstance = FlowInstance,
@@ -166,7 +166,7 @@ function serializeAbortReason(reason: unknown): string {
  * runActionInternal.
  */
 export async function drainRequestSideChainPool(ctx: ExecutionContext): Promise<void> {
-  const pool = getRequestSideChainPool(ctx);
+  const pool = ctx._requestSideChainPool;
   if (pool === undefined) {
     return;
   }
@@ -217,12 +217,12 @@ async function backgroundFailuresOf(
   ctx: ExecutionContext,
   cancelled: () => Promise<boolean>
 ): Promise<{ backgroundFailures?: BackgroundFailure[] }> {
-  const failed = getRequestSideChainPool(ctx)?.failures() ?? [];
+  const failed = ctx._requestSideChainPool?.failures() ?? [];
   if (failed.length === 0 || (await cancelled())) return {};
   return {
     backgroundFailures: failed.map((f) => ({
       step: f.meta.name,
-      message: f.reason instanceof Error ? f.reason.message : String(f.reason)
+      message: errorText(f.reason)
     }))
   };
 }
@@ -385,7 +385,7 @@ function assertDispatchersRoutable(
  * is resolved from the flow: a genuine event dispatch (`source === "webhook" |
  * "scheduled"`) carries its coordinate in `metadata.<transport>`, so
  * the handler is found on the matching transport map rather than `flow.actions`.
- * See `resolveActionCore` — the source gate is what stops a caller-addressed
+ * See `resolveEntry` — the source gate is what stops a caller-addressed
  * request from pivoting into an event handler via injected metadata.
  */
 function resolveAction(
@@ -400,7 +400,7 @@ function resolveAction(
     return carriedCore;
   }
 
-  const action = resolveActionCore(flow, actionName, source, metadata);
+  const action = resolveEntry<ActionCore>(flow, actionName, source, metadata);
   if (action === undefined) {
     throw new ValidationError(
       `Flow "${flow.kind}" does not define action "${actionName}"`
@@ -885,29 +885,22 @@ function requestTaskStamp(taskId: string | undefined): { taskId?: string } {
   return taskId !== undefined ? { taskId } : {};
 }
 
+/** Emit an item the runtime builds itself, whole: added, then done. */
+async function emitRuntimeItem(response: ResponseEmitter, item: RuntimeItem): Promise<void> {
+  await response.emitItemAdded(item);
+  await response.emitItemDone(item);
+}
+
 /**
- * Emits an internal terminal error item when the response emitter supports item events.
+ * Emits an internal terminal error item.
  * `taskId` is the request's task (the action's `taskOf`), stamped on the item.
  */
 async function emitTerminalError(
-  ctx: ExecutionContext,
+  response: ResponseEmitter,
+  requestId: string,
   error: FlowError,
   taskId?: string
 ): Promise<void> {
-  if (
-    typeof ctx.response !== "object" ||
-    ctx.response === null ||
-    typeof (ctx.response as { emitItemAdded?: unknown }).emitItemAdded !== "function" ||
-    typeof (ctx.response as { emitItemDone?: unknown }).emitItemDone !== "function"
-  ) {
-    return;
-  }
-
-  const response = ctx.response as unknown as {
-    emitItemAdded: (item: ErrorItem) => Promise<unknown>;
-    emitItemDone: (item: ErrorItem) => Promise<unknown>;
-  };
-
   // Fold the error cause chain into details so intermediate failures aren't
   // swallowed on the terminal error item. `displayCause` unwraps the synthetic
   // layer normalizeError adds for plain throws, matching the tool-output seam.
@@ -919,8 +912,8 @@ async function emitTerminalError(
     id: `item_error_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     type: "error",
     status: "failed",
-    requestId: ctx.requestRuntime.requestId,
-    itemIndex: getResponseItemCount(ctx.response),
+    requestId,
+    itemIndex: response.getItemCount(),
     provenance: RUNTIME_PROVENANCE,
     ts: Date.now(),
     message: error.message,
@@ -929,8 +922,7 @@ async function emitTerminalError(
     ...requestTaskStamp(taskId)
   };
 
-  await response.emitItemAdded(item);
-  await response.emitItemDone(item);
+  await emitRuntimeItem(response, item);
 }
 
 
@@ -951,31 +943,18 @@ function getActionTokenBudget(action: ActionCore): {
 }
 
 async function emitBudgetWarning(
-  ctx: ExecutionContext,
+  response: ResponseEmitter,
+  requestId: string,
   message: string,
   taskId?: string
 ): Promise<void> {
-  if (
-    typeof ctx.response !== "object" ||
-    ctx.response === null ||
-    typeof (ctx.response as { emitItemAdded?: unknown }).emitItemAdded !== "function" ||
-    typeof (ctx.response as { emitItemDone?: unknown }).emitItemDone !== "function"
-  ) {
-    return;
-  }
-
-  const response = ctx.response as unknown as {
-    emitItemAdded: (item: any) => Promise<unknown>;
-    emitItemDone: (item: any) => Promise<unknown>;
-  };
-
-  const item = {
+  const item: StatusItem = {
     id: `item_status_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     type: "status",
     status: "completed",
     transient: true,
-    requestId: ctx.requestRuntime.requestId,
-    itemIndex: getResponseItemCount(ctx.response),
+    requestId,
+    itemIndex: response.getItemCount(),
     provenance: RUNTIME_PROVENANCE,
     ts: Date.now(),
     message,
@@ -983,8 +962,7 @@ async function emitBudgetWarning(
     ...requestTaskStamp(taskId)
   };
 
-  await response.emitItemAdded(item);
-  await response.emitItemDone(item);
+  await emitRuntimeItem(response, item);
 }
 
 /**
@@ -992,29 +970,16 @@ async function emitBudgetWarning(
  * `taskId` is the request's task (the action's `taskOf`), stamped on the item.
  */
 async function emitAbortedMessage(
-  ctx: ExecutionContext,
+  response: ResponseEmitter,
+  requestId: string,
   taskId?: string
 ): Promise<void> {
-  if (
-    typeof ctx.response !== "object" ||
-    ctx.response === null ||
-    typeof (ctx.response as { emitItemAdded?: unknown }).emitItemAdded !== "function" ||
-    typeof (ctx.response as { emitItemDone?: unknown }).emitItemDone !== "function"
-  ) {
-    return;
-  }
-
-  const response = ctx.response as unknown as {
-    emitItemAdded: (item: StatusItem) => Promise<unknown>;
-    emitItemDone: (item: StatusItem) => Promise<unknown>;
-  };
-
   const item: StatusItem = {
     id: `item_status_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     type: "status",
     status: "completed",
-    requestId: ctx.requestRuntime.requestId,
-    itemIndex: getResponseItemCount(ctx.response),
+    requestId,
+    itemIndex: response.getItemCount(),
     provenance: RUNTIME_PROVENANCE,
     ts: Date.now(),
     message: "Request was stopped.",
@@ -1022,8 +987,7 @@ async function emitAbortedMessage(
     ...requestTaskStamp(taskId)
   };
 
-  await response.emitItemAdded(item);
-  await response.emitItemDone(item);
+  await emitRuntimeItem(response, item);
 }
 
 // BP-031.
@@ -2287,7 +2251,7 @@ async function runActionAttempt<
             requestId,
             suspension.blockInstanceId
           );
-          (ctx as any)._resumeState = {
+          ctx._resumeState = {
             state: checkpoint?.state as Record<string, unknown> | undefined,
             suspensionId: checkpoint?.suspensionId,
             blockInstanceId: suspension.blockInstanceId
@@ -2311,7 +2275,7 @@ async function runActionAttempt<
           rootInstanceId
         );
         if (checkpoint !== null) {
-          (ctx as any)._resumeState = {
+          ctx._resumeState = {
             state: checkpoint.state as Record<string, unknown> | undefined,
             suspensionId: checkpoint.suspensionId
           };
@@ -2347,7 +2311,7 @@ async function runActionAttempt<
   // return below: the run stops before its action block executes.
   let endedBeforeRun = false;
   if (isReplayMode && replayLog !== undefined) {
-    (ctx as any)._replayLog = replayLog;
+    ctx._replayLog = replayLog;
 
     // Point of no return: suspended / interrupted → in_progress.
     // A run is writing under this id again, so an earlier run's finalization
@@ -2702,7 +2666,7 @@ async function runActionAttempt<
           } catch (err) {
             logRuntimeEvent(logger, "warn", "[flow-state] a wait's deadline that passed during its park wasn't owed again: the sweep retries it later", {
               requestId,
-              error: err instanceof Error ? err.message : String(err)
+              error: errorText(err)
             });
           }
         }
@@ -2780,7 +2744,8 @@ async function runActionAttempt<
         }
 
         await emitBudgetWarning(
-          ctx,
+          response,
+          requestId,
           `Token budget exceeded: consumed ${consumed} of ${tokenBudget.maxTotalTokens}`,
           requestTaskId
         );
@@ -2790,7 +2755,8 @@ async function runActionAttempt<
         }
       } else if (warningThreshold !== undefined && consumed >= warningThreshold) {
         await emitBudgetWarning(
-          ctx,
+          response,
+          requestId,
           `Token budget warning: consumed ${consumed} of ${tokenBudget.maxTotalTokens}`,
           requestTaskId
         );
@@ -3105,7 +3071,7 @@ async function runActionAttempt<
       // work has settled. A hook's failure is logged, never in place of the error.
       await drainRequestSideChainPool(ctx);
       const endFailure = await requestEndRegistryOf(ctx)?.run(
-        { status: "failed", error: { message: error instanceof Error ? error.message : String(error) } },
+        { status: "failed", error: { message: errorText(error) } },
         { requestId, logger }
       );
       if (endFailure !== undefined) {
@@ -3165,19 +3131,17 @@ async function runActionAttempt<
         );
 
     // Everything from here to the heartbeat clear runs with the heartbeat
-    // still live. The `finally` is what makes that safe: before this change
-    // the timer was cleared on the first line of the catch, so a throwing
-    // emit or TTS cancel could not leak it. Now that it has to outlive the
-    // drain, an unguarded throw in this section would leave a timer polling
-    // the request store for the life of the process.
+    // still live. The `finally` is what makes that safe: the timer has to
+    // outlive the drain, so an unguarded throw in this section would leave a
+    // timer polling the request store for the life of the process.
     try {
       // --- Client-visible outcome item, before the drain ---
       // The item, not the status event: the status event ends the stream for
       // every subscriber, so it has to wait until the record is written.
       if (wasIntentionalAbort) {
-        await emitAbortedMessage(ctx, requestTaskId);
+        await emitAbortedMessage(response, requestId, requestTaskId);
       } else if (!signalAborted) {
-        await emitTerminalError(ctx, normalizedError!, requestTaskId);
+        await emitTerminalError(response, requestId, normalizedError!, requestTaskId);
       }
 
       // Stop synthesis before the drain, not after the record write. The drain

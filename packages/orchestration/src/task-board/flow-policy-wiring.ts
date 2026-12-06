@@ -22,11 +22,8 @@
  * which is a tasks-package concept.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import {
-  handler,
-  createInMemoryToolCacheStore,
-  type ToolCacheStore,
-} from "@flow-state-dev/core";
+import { handler } from "@flow-state-dev/core";
+import { createInMemoryToolCacheStore } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { generateId } from "../tasks/generate-id";
@@ -107,7 +104,6 @@ function getRequestResolverBag(ctx: BlockContext): Record<string, unknown> {
  * and observation entries to B.
  */
 interface BoardRunFlowState {
-  cacheStore?: ToolCacheStore;
   ledger?: ObservationLedger;
   policy?: TaskFlowPolicy;
   collectionId: string;
@@ -255,7 +251,6 @@ export function createInstallBoardFlowState(
 
       if (cacheEnabled) {
         const store = createInMemoryToolCacheStore();
-        runState.cacheStore = store;
         state[SLOT_TOOL_CACHE_STORE_RESOLVER] = () => store;
       } else {
         // Explicit clear — a previous board run in the same request

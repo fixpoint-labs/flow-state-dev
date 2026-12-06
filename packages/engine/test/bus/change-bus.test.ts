@@ -86,8 +86,8 @@ function message(requestId: string, id: string) {
 
 describe("the in-memory bus", () => {
   // The in-memory bus is for an app that runs as one process: every change is
-  // made where its subscribers are, so it covers them and the session stream
-  // and the client drop their timed reads. An app that writes from several
+  // made where its subscribers are, so it covers them and the session changes
+  // read and the client drop their timed reads. An app that writes from several
   // processes uses a bus that crosses (the Postgres bus).
   it("says it crosses processes, since it serves an app that runs as one", () => {
     expect(createInMemoryBus().crossesProcesses).toBe(true);

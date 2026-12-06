@@ -27,7 +27,7 @@
  * `hireWorkforce` has run, so every flow that declares it declares the same one.
  */
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import { defineScheduleCollection, type ScheduleCollectionState, type ScheduleIndex } from "@flow-state-dev/scheduled/collection";
+import { defineScheduleCollection, type ScheduleCollectionState, type ScheduleIndex } from "@flow-state-dev/scheduled";
 import { z } from "zod";
 import { ROUTINE_CADENCES } from "../routines/keys";
 import { SUBSCRIPTION_POLL_HANDLER, SUBSCRIPTION_POLLS_PATTERN, SUBSCRIPTION_POLLS_RESOURCE } from "./keys";

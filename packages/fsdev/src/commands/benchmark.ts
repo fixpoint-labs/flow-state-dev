@@ -23,14 +23,15 @@ import {
   type ComparePatternsConfig,
 } from "@flow-state-dev/testing/benchmark";
 import { CliError } from "../resolve-block";
+import { cliAction } from "../cli-options";
 import {
   EXIT_SUCCESS,
   EXIT_EXECUTION_ERROR,
   EXIT_INVALID_ARGS,
   EXIT_DISCOVERY_ERROR,
-  EXIT_INTERNAL_ERROR,
 } from "../exit-codes";
 import { loadEnvFiles, loadExplicitEnvFiles } from "../load-env";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Raw commander options for `fsdev benchmark`. */
 export interface BenchmarkCommandOptions {
@@ -157,7 +158,7 @@ export async function loadBenchmarkDefinition(file: string): Promise<BenchmarkDe
     mod = (await import(pathToFileURL(filePath).href)) as Record<string, unknown>;
   } catch (err) {
     throw new CliError(
-      `Cannot load benchmark file: ${filePath}\n${err instanceof Error ? err.message : String(err)}`,
+      `Cannot load benchmark file: ${filePath}\n${errorText(err)}`,
       EXIT_DISCOVERY_ERROR,
     );
   }
@@ -264,20 +265,8 @@ export function registerBenchmarkCommand(program: Command): void {
       undefined,
     )
     .option("--format <format>", "Output format: table | markdown | json", "table")
-    .action(async (file: string, options: BenchmarkCommandOptions) => {
-      try {
-        const report = await executeBenchmarkCommand(file, options);
-        process.exitCode = report.budgetExceeded ? EXIT_EXECUTION_ERROR : EXIT_SUCCESS;
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (file: string, options: BenchmarkCommandOptions) => {
+      const report = await executeBenchmarkCommand(file, options);
+      process.exitCode = report.budgetExceeded ? EXIT_EXECUTION_ERROR : EXIT_SUCCESS;
+    }));
 }

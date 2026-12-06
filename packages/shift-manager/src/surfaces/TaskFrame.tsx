@@ -17,7 +17,6 @@
  * One Esc only dismisses, and an Esc in the composer is the composer's.
  */
 import { interruptChordLabel, useInterruptKeys } from "@flow-state-dev/react";
-import { useEffect, useState } from "react";
 import { EmptyState, ScreenTitle, SectionFailure, StateSquare, Tabs } from "../components/ui";
 import { columnFor } from "../lib/columns";
 import { doorOf, workerFor, workerLabel, waited } from "../lib/shift";
@@ -29,7 +28,8 @@ import { RouteLink } from "../components/RouteLink";
 import { useDeliverLine } from "../lib/deliver";
 import { useWorkforce } from "../lib/workforce";
 import { useTask } from "../lib/task";
-import { distinctTitle, legacyTaskDraftKey, taskDraftKey } from "../lib/tasks";
+import { distinctTitle, taskDraftKey } from "../lib/tasks";
+import { clockTime, useNow } from "../lib/shell";
 import { TurnComposer } from "../components/TurnComposer";
 import type { Gaps } from "../gaps";
 import { TaskSession } from "./TaskSession";
@@ -128,18 +128,8 @@ export function TaskFrame({ tab, gaps }: { tab: TaskTab; gaps: Gaps }) {
 // BR-4.
 /** Elapsed time from the row's start, by a clock rather than a read, stopped while the server is gone. */
 function Elapsed({ since, running }: { since: number; running: boolean }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [running]);
+  const now = useNow(running);
   return <span data-testid="task-elapsed"> · running {waited(since, now)}</span>;
-}
-
-/** A record's time on the user's wall clock, HH:MM. */
-function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 /** What the run's request record says, in the screen's words. */
@@ -333,7 +323,6 @@ function Composer({ gaps, worker, workerId }: { gaps: Gaps; worker: string | nul
     <TurnComposer
       testId="task-composer"
       draftKey={taskDraftKey(task.boardRef, task.taskId)}
-      legacyDraftKey={legacyTaskDraftKey(task.taskId)}
       label={`Message ${worker ?? "this worker"}`}
       placeholder={`Message ${worker ?? "this worker"}…`}
       blocked={blocked}

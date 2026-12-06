@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-capability";
 import { leaseLapsed, ticketForClaim, type Task } from "../../src/tasks";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
 
@@ -59,7 +59,7 @@ describe("listTasks and a running row's lease", () => {
     expect(lapsed(byId[claimed.id]!, 1_160_000)).toBe(true);
     expect(leaseLapsed(ref.get(claimed.id)!, 1_160_000)).toBe(true);
 
-    const told = (await runForTest(toolNamed(buildTaskToolsList(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
+    const told = (await runForTest(toolNamed(buildTaskTools(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
     expect(told.tasks).toHaveLength(2);
     for (const row of told.tasks) expect("leaseUntil" in row).toBe(false);
   });

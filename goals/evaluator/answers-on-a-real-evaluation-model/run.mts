@@ -35,6 +35,7 @@ import { createModelResolver } from "@flow-state-dev/core";
 import { createResponseEmitter } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { fail, loadFixture, runGoal, stripIntentOverrides } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Fixture = {
   ticket: string;
@@ -168,7 +169,7 @@ await runGoal(async (failures) => {
   try {
     evaluator({ name: "triage", model: openai("gpt-5.4-mini") as never, questions });
   } catch (err) {
-    refusal = err instanceof Error ? err.message : String(err);
+    refusal = errorText(err);
   } finally {
     globalThis.fetch = realFetch;
   }

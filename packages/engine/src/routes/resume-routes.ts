@@ -34,6 +34,29 @@ export function isResumeAction(value: string | undefined): value is ResumeAction
 }
 
 /**
+ * The 409 for an action outside the suspension's permitted set (`allow`), or
+ * for a record stored without `allow`, which older versions wrote and which is
+ * not resolved; `undefined` when the action is permitted. The set is the
+ * suspension's contract, not a malformed request, hence a 409.
+ */
+export function actionRefusal(
+  suspension: { readonly allow?: readonly ResumeAction[] },
+  suspensionId: string,
+  action: ResumeAction
+): Response | undefined {
+  const allowed = suspension.allow;
+  if (allowed === undefined) {
+    return jsonResponse(409, {
+      error: `Suspension "${suspensionId}" was stored without \`allow\` by an older version and can't be resolved`
+    });
+  }
+  if (allowed.includes(action)) return undefined;
+  return jsonResponse(409, {
+    error: `Action "${action}" not permitted for this suspension (allowed: ${allowed.join(", ")})`
+  });
+}
+
+/**
  * Validate a resume `data` payload against the suspension's persisted JSON
  * Schema. Returns `null` when valid (or when there is no schema to check
  * against); otherwise a path-keyed error map (JSON-pointer field → message)
@@ -192,15 +215,8 @@ export async function handleResumeSuspension(
     });
   }
 
-  // The action must be in the suspension's permitted set. This is the
-  // suspension's contract (not a malformed request), so an out-of-set action is
-  // a 409. Records persisted before `allow` existed are treated as binary.
-  const allowed = suspension.allow ?? ["approve", "reject"];
-  if (!allowed.includes(action)) {
-    return jsonResponse(409, {
-      error: `Action "${action}" not permitted for this suspension (allowed: ${allowed.join(", ")})`
-    });
-  }
+  const refused = actionRefusal(suspension, suspensionId, action);
+  if (refused !== undefined) return refused;
 
   // Validate the submitted payload against the persisted resumeSchema before any
   // state transition, so an invalid submission is a clean 400 and the suspension
@@ -258,8 +274,6 @@ export async function handleResumeSuspension(
       status: 200,
       headers: {
         ...SSE_HEADERS,
-        "cache-control": "no-cache, no-transform",
-        "x-accel-buffering": "no",
         "x-request-id": handle.requestId
       }
     });

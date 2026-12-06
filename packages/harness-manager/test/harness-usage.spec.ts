@@ -16,7 +16,6 @@ import type {
 } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import {
-  HARNESS_USAGE,
   applyReading,
   applyRunWindow,
   harnessUsageCollection,
@@ -27,6 +26,7 @@ import {
   type HarnessUsageView,
   type HarnessUsageState,
 } from "../src/harness-usage";
+import { HARNESS_USAGE } from "../src/usage-keys";
 
 const NOW = Date.now();
 const SIGNED_IN: HarnessUsageReading = {

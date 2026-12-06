@@ -11,7 +11,7 @@ import { createFlowState, runAction } from "@flow-state-dev/engine";
 import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { routeServiceEvent } from "@flow-state-dev/engine/internal";
 import { type InboundTransportHost } from "@flow-state-dev/engine/host";
-import { defaultParseScheduleId } from "@flow-state-dev/scheduled/collection";
+import { defaultParseScheduleId } from "@flow-state-dev/scheduled";
 import { createSQLiteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { createMockModelResolver } from "@flow-state-dev/testing";
 import {
@@ -35,6 +35,7 @@ import { z } from "zod";
 import { REPO_ROOT, goalTmpDir, runGoal, silentLogger, workforceTree } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(HERE, "../delivers-each-event-once-to-its-subscribers/fixtures");
@@ -549,7 +550,7 @@ await runGoal(async (failures, tell) => {
   const evidence: string[] = [];
   // A rejection nothing handled (a re-entered fire whose run throws, say) fails the run with a verdict, not a crash before one.
   const stray: string[] = [];
-  process.on("unhandledRejection", (error) => void stray.push(error instanceof Error ? error.message : String(error)));
+  process.on("unhandledRejection", (error) => void stray.push(errorText(error)));
   /** (a): each session's delivered messages equal its oracle exactly, once each. */
   const gradeMessages = (leg: string, landed: Awaited<ReturnType<App["landed"]>>, sessions: Map<string, string>, oracle: (sub: FixtureSubscription) => string[]) => {
     tell.over(`${leg} · a · messages landed`, landed);

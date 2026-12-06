@@ -28,6 +28,7 @@ import { isProviderError } from "../../lib/provider.mts";
 import { routedDeliveries, type RoutedDelivery } from "../../lib/routed-tasks.mts";
 import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-manager.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
 export interface Person {
@@ -87,7 +88,6 @@ function connect(shipped: Shipped, origin: string, person: Person): Connected {
 }
 
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const hex = () => randomBytes(3).toString("hex");
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 /** A held-out word, fresh per run. */
@@ -108,7 +108,7 @@ async function act(who: Connected, flowKind: string, sessionId: string, action: 
     requestId = (await client.send(action, input, { sessionId })).id;
   } catch (error) {
     const status = (error as { status?: unknown }).status;
-    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error) };
+    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error) };
   }
   let status = "timed-out";
   for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(400)) {

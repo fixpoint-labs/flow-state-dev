@@ -156,7 +156,7 @@ export function createKeyedAsyncGate(): KeyedAsyncGate {
             reject(new ConcurrencyQueueTimeoutError(key, waitTimeoutMs));
           }, waitTimeoutMs);
           // Don't keep the event loop alive solely for a queued wait.
-          (timer as { unref?: () => void }).unref?.();
+          timer.unref?.();
         }
       });
 

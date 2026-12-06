@@ -31,6 +31,7 @@ import type { RuntimeConfig } from "../runtime-config";
 import { ownResolverVerdict, type InstanceCallerResolver } from "./instance-caller";
 import { principalOwns } from "../context/principal";
 import { isOrgAttributed } from "../context/org-attribution";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type RecoveryRouteContext = {
   registry: FlowRegistry;
@@ -167,7 +168,7 @@ export async function handleRetryRequest(
         : undefined
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     return jsonResponse(500, { error: message });
   }
 }
@@ -273,8 +274,6 @@ export async function handleContinueRequest(
         status: 200,
         headers: {
           ...SSE_HEADERS,
-          "cache-control": "no-cache, no-transform",
-          "x-accel-buffering": "no",
           "x-request-id": handle.requestId
         }
       });
@@ -288,7 +287,7 @@ export async function handleContinueRequest(
     // Setup failed before the detached run took ownership of the lease release;
     // free it so a retry isn't blocked until the TTL.
     await ctx.stores.leases.release(route.requestId, lease.leaseId).catch(() => {});
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     return jsonResponse(500, { error: message });
   }
 }

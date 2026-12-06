@@ -12,7 +12,6 @@ const passthroughSchema = {
 function createTestFlowInstance(): FlowInstance {
   return defineFlow({
     kind: "eval-test-flow",
-    requireUser: true,
     actions: {
       echo: {
         inputSchema: passthroughSchema as any,

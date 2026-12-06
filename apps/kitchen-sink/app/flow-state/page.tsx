@@ -46,9 +46,9 @@ import { RequestGroupRenderer } from "@/components/flow-state/request-group";
 import { SessionConversationLoading } from "@/components/session-conversation-loading";
 import { StuckRequestBanner } from "@/components/flow-state/stuck-request-banner";
 
-import { AgentResponseCard } from "@/components/agent-response-card";
 import { ModeSelector, type Mode } from "@/components/mode-selector";
-import { ThinkingStyleSelector, type ThinkingStyle } from "@/components/thinking-style-selector";
+import { ThinkingStyleSelector } from "@/components/thinking-style-selector";
+import type { ThinkingStyle } from "@/flows/chat-agent/shared/schemas";
 import { ModelSelector, type ModelId } from "@/components/model-selector";
 import { ThinkingToggle } from "@/components/thinking-toggle";
 import { DEFAULT_KITCHEN_SINK_MODEL } from "@/lib/models";
@@ -88,7 +88,6 @@ import { BASE_PATH } from "@/lib/base-path";
 const chatAgentRenderers: RendererRegistry = {
   ...chatAssistantRenderers,
   message: ChatAgentMessage,
-  block_trace: AgentResponseCard,
   // A failed turn and a stopped one are the registry's lines, as in the other apps.
   error: FailedLine,
   stopped: StoppedLine,

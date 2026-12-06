@@ -36,6 +36,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HarnessLineSender } from "@flow-state-dev/client";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { testBlock, testFlow } from "@flow-state-dev/testing";
 
@@ -43,7 +44,7 @@ import { claudeCodeSessionFlow } from "@/lib/claude-code-mode";
 import { codexSessionFlow } from "@/lib/codex-mode";
 import { cursorSessionFlow } from "@/lib/cursor-mode";
 import { resetModeAvailabilityForTests } from "@/lib/harness-gate";
-import { sendLine, type LineSender } from "@/lib/harness-line";
+import { sendLine } from "@/lib/harness-line";
 import { scriptedReceived } from "@/lib/scripted-received";
 import { scriptedClaudeCode, scriptedPauses } from "@/lib/scripted-claude-code";
 import { scriptedCodex, scriptedCodexPauses } from "@/lib/scripted-codex";
@@ -217,7 +218,7 @@ describe.each(HARNESSES)("$mode, a line sent while a turn runs (FIX-2254)", (har
     const line = `Also rename the flag (${harness.mode}).`;
     let steered: { taken: boolean; live: boolean } | undefined;
     const turns: Promise<unknown>[] = [];
-    const sender: LineSender = {
+    const sender: HarnessLineSender = {
       steer: async (text) => {
         const result = await run("steer", { prompt: text });
         expect(result.error, `${harness.mode} steer`).toBeUndefined();
@@ -621,12 +622,6 @@ describe("the contract every harness owes a host", () => {
       expect(answer.ready, JSON.stringify(answer)).toBe(false);
       expect(answer.remedy).toContain(harness.sdk);
     });
-  });
-
-  it("Kitchen Sink keeps no hand list of Cursor's models", () => {
-    const source = readFileSync(join(import.meta.dirname, "..", "lib/cursor-mode.ts"), "utf8");
-    expect(source).not.toMatch(/CURSOR_MODELS\s*[:=]/);
-    expect(source).toMatch(/listCursorModels/);
   });
 
   /**

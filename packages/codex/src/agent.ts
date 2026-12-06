@@ -29,18 +29,14 @@
 import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
-import type { DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import {
-  OBSERVED_PLAN,
-  OBSERVED_PLAN_LIST,
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
   harnessAbortRace,
   harnessRunInputSchema,
-  observedPlanCollection,
-  observedPlanListCollection,
   observedPullRequestsCollection,
   openHarnessPlanWriter,
+  planRecordResources,
   promptWithTurnText,
   readHarnessTurnFiles,
   recordPullRequests as startPullRequestRecorder,
@@ -88,6 +84,7 @@ import {
   type CodexTurnInput,
   type ResolveCodexClient,
 } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The name Codex's usage is kept under, as its usage reader's record is. */
 const CODEX_HARNESS = "codex";
@@ -256,12 +253,6 @@ interface InternalTestSeams {
 const REFUSED_THREAD_KEYS = ["workingDirectory", "signal"] as const;
 const REFUSED_CLIENT_KEYS = ["signal"] as const;
 
-const planRecordResources: Record<string, DeclaredResourceEntry> = {
-  [OBSERVED_PLAN]: observedPlanCollection,
-  [OBSERVED_PLAN_LIST]: observedPlanListCollection,
-};
-
-// BP-031.
 /**
  * Refuse a forwarded option group carrying something the block owns.
  *
@@ -649,7 +640,7 @@ function toRunFailure(
   // "Codex run failed:" prefix and tells a caller nothing new.
   if (err instanceof CodexSdkNotInstalledError) return err;
   if (err instanceof CodexAgentRunError) return err;
-  const reason = err instanceof Error ? err.message : String(err);
+  const reason = errorText(err);
   // Codex refusing the thread this run asked for, before naming any thread, is
   // the one failure classified in core's vocabulary: a host shows it refused
   // and keeps the id. Every other failure, early or late, is an ordinary error.

@@ -32,6 +32,7 @@
  * with the leg's name in front.
  */
 import { join } from "node:path";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { fileURLToPath } from "node:url";
 import { goalTmpDir } from "./paths.mts";
 import { runPatchedGoal, type ModulePatch } from "./module-patch.mts";
@@ -210,14 +211,14 @@ class Goal<S extends object = object> {
           await leg.body({ ...base(leg.id), ...shared });
         }
       } catch (error) {
-        if (verdict !== undefined) verdict.threw = error instanceof Error ? error.message : String(error);
+        if (verdict !== undefined) verdict.threw = errorText(error);
         throw error;
       } finally {
         for (const teardown of teardowns.reverse()) {
           try {
             await teardown();
           } catch (error) {
-            say(`teardown threw: ${error instanceof Error ? error.message : String(error)}`);
+            say(`teardown threw: ${errorText(error)}`);
           }
         }
       }

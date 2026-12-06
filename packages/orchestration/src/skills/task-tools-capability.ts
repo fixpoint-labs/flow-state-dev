@@ -109,11 +109,11 @@ import { cancelAndResume } from "../tasks/helpers/user-stop";
 import { taskToolSuffix } from "./task-tool-suffix";
 import { listedTaskSchema, listTasksOutputSchema, waitingShape } from "./task-listing";
 import { taskTitle } from "../tasks/derived-title";
+import { errorText } from "@flow-state-dev/core/helpers";
 
-/** A filing's question as the board keeps it: a plain string is a question. */
-function askOf(question: string | { kind: "question" | "confirm"; prompt: string; onNo?: "cancel" | "continue" }): QuestionInit {
-  if (typeof question === "string") return { kind: "question", prompt: question };
-  return { kind: question.kind, prompt: question.prompt, ...(question.onNo !== undefined ? { onNo: question.onNo } : {}) };
+/** A filing's question as the board keeps it: a plain string is a question; a parsed object is kept as it is. */
+function askOf(question: string | QuestionInit): QuestionInit {
+  return typeof question === "string" ? { kind: "question", prompt: question } : question;
 }
 
 // FIX-2133 D1; BP-031.
@@ -685,8 +685,8 @@ async function claimedRowOf(
     return { claim: stamped, ledger, row: ledger.get(stamped.taskId) };
   }
   const sessionId = ctx.session?.identity?.id;
-  const requestId = ctx.request?.identity?.id;
-  if (sessionId === undefined || requestId === undefined) return undefined;
+  const requestId = ctx.request.identity.id;
+  if (sessionId === undefined) return undefined;
   // Any status: a row this turn held and that has since settled or been
   // cancelled is still this turn's, and a write declines naming it.
   const row = ledger
@@ -1144,7 +1144,21 @@ export function taskListEntriesFor(
   return listedTaskEntries(collection.list(filter), board, true);
 }
 
-function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskToolsOptions = {}) {
+/**
+ * Build the `taskTools` handler tools directly (for pushing into a
+ * generator's `tools:` array rather than composing the capability via `uses:`).
+ *
+ * These are a model's tools: only a generator's turn should call them. A
+ * cancel through them counts as the model's own, so it owes the
+ * filing session no notice. An app's or a person's move goes through
+ * {@link taskToolActions}, whose cancel does owe one.
+ *
+ * `options.roster` is an optional roster of the board's workers, fixed or read
+ * per call from the running context ({@link AssigneeRosterSource}). Supply it and
+ * `createTask` and `updateTask` reject an assignee it does not name.
+ * Omit it and assignment is unvalidated.
+ */
+export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskToolsOptions = {}) {
   const { roster, nameSuffix, uses, claimless = false, wait = false, dispatches = false } = options;
   const defineTool = uses === undefined ? handler : handler.withDefaults({ uses: [...uses] });
   /**
@@ -1531,7 +1545,7 @@ function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskTools
         if (!result.ok) await discardAttachmentsForUser(ctx, kept.files);
         return result;
       };
-      return input.followUpOf === undefined ? oneFilingAtATime(`${ctx.request?.identity?.id ?? ""}\u0000${collection.collectionId}\u0000${collection.session ?? ""}`, file) : file();
+      return input.followUpOf === undefined ? oneFilingAtATime(`${ctx.request.identity.id}\u0000${collection.collectionId}\u0000${collection.session ?? ""}`, file) : file();
     },
   });
 
@@ -1554,7 +1568,7 @@ function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTaskTools
       const files = call !== undefined && ctx.runOnce !== undefined ? await ctx.runOnce(`fsd.briefFiles:${call.logicalId}`, keep) : await keep();
       return { files };
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
+      const why = errorText(error);
       return {
         ok: false as const,
         error: `task_files_not_kept: the files sent with this message couldn't be kept with the task: ${why} Nothing was filed.`,
@@ -2276,32 +2290,6 @@ function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: 
       }
       return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed or was cancelled is retried. Cancel it, or send it a message, while it is open.`);
   }
-}
-
-// FIX-2078 D2.
-/**
- * Build the `taskTools` handler tools directly (for pushing into a
- * generator's `tools:` array rather than composing the capability via `uses:`).
- *
- * These are a model's tools: only a generator's turn should call them. A
- * cancel through them counts as the model's own, so it owes the
- * filing session no notice. An app's or a person's move goes through
- * {@link taskToolActions}, whose cancel does owe one.
- *
- * @param roster Optional roster of the board's workers, fixed or read per call
- *   from the running context ({@link AssigneeRosterSource}). Supply it and
- *   `createTask` and `updateTask` reject an assignee it does not name.
- *   Omit it and assignment is unvalidated, as before.
- */
-export function buildTaskToolsList(
-  resolveCollection: TaskCollectionResolver,
-  roster?: AssigneeRosterSource,
-  nameSuffix?: string,
-) {
-  return buildTaskTools(resolveCollection, {
-    ...(roster !== undefined ? { roster } : {}),
-    ...(nameSuffix !== undefined ? { nameSuffix } : {}),
-  });
 }
 
 // ---------------------------------------------------------------------------

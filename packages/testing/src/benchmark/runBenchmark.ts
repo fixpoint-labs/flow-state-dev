@@ -18,6 +18,7 @@
  * a real provider under test.
  */
 import { createModelResolver } from "@flow-state-dev/core";
+import { forceModelResolver } from "@flow-state-dev/core/internal";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { testBlock } from "../test-utilities/testBlock";
 import { analyzerScorer } from "../eval/analyzerScorer";
@@ -46,21 +47,20 @@ export function withoutSearch(model: GeneratorModel): GeneratorModel {
 }
 
 /**
- * Builds a resolver that forces every model reference to `modelId`, wrapping the
- * default resolver. Mirrors the `fsdev run --model` override (run.ts) so the
- * benchmark holds the executor model fixed across all subjects. When
- * `disableSearch` is set, resolved models have provider-native web search
+ * Builds a resolver that forces every generator onto `modelId`, wrapping the
+ * default resolver with core's `forceModelResolver`, the one `fsdev --model`
+ * uses, so the benchmark holds the executor model fixed across all subjects.
+ * When `disableSearch` is set, resolved models have provider-native web search
  * stripped (see {@link withoutSearch}).
  */
-function forceModelResolver(modelId: string, disableSearch = false): ModelResolver {
-  const base = createModelResolver();
-  const resolver = ((_modelId: string, blockName?: string, options?: unknown) => {
-    const model = base(modelId, blockName, options as never);
-    return disableSearch ? withoutSearch(model) : model;
-  }) as ModelResolver;
-  resolver.resolveId = (_id: string, options?: { preferProvider?: string | string[] }) =>
-    base.resolveId(modelId, options);
-  return resolver;
+function benchmarkResolver(modelId: string, disableSearch = false): ModelResolver {
+  const forced = forceModelResolver(createModelResolver(), modelId);
+  if (!disableSearch) return forced;
+  // The forced resolver's hooks (`resolveId`, `providerOf`, the evaluation hook) carry over as they are.
+  return Object.assign(
+    ((id: string, blockName?: string) => withoutSearch(forced(id, blockName))) as ModelResolver,
+    forced,
+  );
 }
 
 interface Cell {
@@ -112,13 +112,13 @@ export async function runBenchmark(
     const subjectModel = subject.model ?? model;
     let resolver = resolverCache.get(subjectModel);
     if (resolver === undefined) {
-      resolver = forceModelResolver(subjectModel, disableSearch);
+      resolver = benchmarkResolver(subjectModel, disableSearch);
       resolverCache.set(subjectModel, resolver);
     }
     return resolver;
   };
 
-  const judgeResolver = config.judgeResolver ?? forceModelResolver(judgeModelId, disableSearch);
+  const judgeResolver = config.judgeResolver ?? benchmarkResolver(judgeModelId, disableSearch);
 
   // The cost budget relies on the pricing table; an unpriced model estimates to
   // $0 and never trips `maxCostUsd`. Warn so a budget isn't silently ignored —

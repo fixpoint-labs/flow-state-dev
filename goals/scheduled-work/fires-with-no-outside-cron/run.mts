@@ -7,6 +7,7 @@ import { REPO_ROOT, freePort, goalTmpDir, runGoal, startHost, stopProcessGroup, 
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
 import { CRON_SECRET, PLAIN_FLOW, SCHEDULE_KEY, readLedger, type ClaimRow, type FireRow } from "./app.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOST = join(HERE, "host.mts");
@@ -374,12 +375,11 @@ async function jobQueue(failures: string[], tell: { over<T>(n: string, v: readon
 // ---------------------------------------------------------------------------
 const REMOVED: Record<string, string[]> = {
   "@flow-state-dev/scheduled": ["formatScheduleId", "runScheduleTick", "startScheduleTick", "scheduleDispatchRequest"],
-  "@flow-state-dev/scheduled/collection": ["runScheduleTick", "startScheduleTick", "scheduleDispatchRequest", "formatScheduleId"],
   "@flow-state-dev/node": ["serveScheduleTicks"],
   "@flow-state-dev/bullmq": ["registerStaticSchedules", "createScheduleDispatchProcessor", "createBullmqScheduleIndex"],
   "@flow-state-dev/vercel": ["createGetToPostCronShim", "createScheduleTickHandler"]
 };
-const REMOVED_ENTRIES = ["@flow-state-dev/bullmq/schedules", "@flow-state-dev/vercel/schedules"];
+const REMOVED_ENTRIES = ["@flow-state-dev/bullmq/schedules", "@flow-state-dev/vercel/schedules", "@flow-state-dev/scheduled/collection"];
 
 async function onePath(failures: string[]) {
   const found: string[] = [];
@@ -434,7 +434,7 @@ async function oneWay(failures: string[]) {
         // Only an entry that loads under a test runner alone (`./testing` imports vitest) is read
         // from source instead; any other entry that fails to load fails the goal.
         if (!TEST_RUNNER_ENTRIES.has(sub)) {
-          found.push(`${entry} fails to load: ${error instanceof Error ? error.message : String(error)}`);
+          found.push(`${entry} fails to load: ${errorText(error)}`);
           continue;
         }
         const target = manifest.exports[sub] as string | { default?: string };

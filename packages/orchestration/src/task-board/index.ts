@@ -54,7 +54,7 @@
  *   two outcomes apart without inspecting `counts`.
  *
  * - `onIdle: 'complete'`: exit only when no `pending` or `in_progress`
- *   tasks remain. Legacy default. Use when a pending task with a
+ *   tasks remain. Use when a pending task with a
  *   non-completed dep is a transient state an external pump will
  *   eventually resolve.
  *
@@ -79,6 +79,7 @@
 import { handler, sequencer, defineCapability, utility } from "@flow-state-dev/core";
 import { z } from "zod";
 import { whenBoardClaimable } from "./predicates";
+import type { BoardQuiescenceOptions } from "./quiescence";
 import type { DefinedCapability, SequencerDefinition } from "@flow-state-dev/core";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type {
@@ -1027,13 +1028,9 @@ export function taskBoard<
     runId: (ctx: BlockContext) => currentBoardRunId(name, ctx),
   });
 
-  const checkBoard = createCheckBoard({
-    name: `${name}-worker-check-board`,
-    collection: collectionFactory,
-    onIdle,
-    shouldExit,
-    ...(runsElsewhere !== undefined ? { runsElsewhere } : {}),
-  });
+  // The exit question's options, one object for the exit check and the wake test.
+  const quiescence: BoardQuiescenceOptions = { onIdle, shouldExit, ...(runsElsewhere !== undefined ? { runsElsewhere } : {}) };
+  const checkBoard = createCheckBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
 
   // Worker body: the worker block runs directly (BP-011 conformance —
   // no handler wrapping). The body sequencer owns its own state with
@@ -1126,8 +1123,7 @@ export function taskBoard<
       // its signal. Without this the driver would go on renewing an
       // `in_progress` row for as long as the host lives — the task would be
       // held by a worker that is parked, and no other worker could ever
-      // recover it. That is the exact deadlock this issue exists to remove,
-      // rebuilt out of a park.
+      // recover it: a deadlock, built out of a park.
       //
       // ONLY on that exit. This hook fires on the returned and threw paths as
       // well, and on both of those a recorder further down still owes the
@@ -1201,11 +1197,7 @@ export function taskBoard<
         (items) =>
           cell.collection === undefined
             ? false
-            : whenBoardClaimable(cell.collection, {
-                onIdle,
-                shouldExit,
-                ...(runsElsewhere !== undefined ? { runsElsewhere } : {}),
-              })(items),
+            : whenBoardClaimable(cell.collection, quiescence)(items),
         // Long timeout: a quiet board still wakes on task-change items.
         // The timeout is the upper bound on starvation if the wake
         // signal is somehow missed — the worker's outer `loopBack`

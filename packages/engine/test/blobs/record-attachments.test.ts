@@ -19,6 +19,7 @@ import { createMemoryBlobStore } from "../../src/blobs/memory-blob-store";
 import { createInMemoryStores } from "../../src/host";
 import { retryRequest } from "../../src/execution/request-recovery";
 import { makePdf } from "./pdf-fixture";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 const PDF = makePdf(["the report"]);
@@ -61,7 +62,7 @@ function setup(options: Options = {}) {
           try {
             await write();
           } catch (err) {
-            refusals.push(err instanceof Error ? err.message : String(err));
+            refusals.push(errorText(err));
           }
         }
       }

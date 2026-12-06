@@ -20,6 +20,7 @@ import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 function record(over: Partial<WorkerManifest> & { id: string }): WorkerManifest {
   return { declared: {}, body: "", ...over };
@@ -43,7 +44,7 @@ function refusalOf(manifests: WorkerManifest[], flows: HireOptions["workerFlows"
   try {
     mintWorkers(manifests, { workerFlows: flows });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }

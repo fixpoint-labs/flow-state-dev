@@ -43,9 +43,9 @@ vi.mock("../src/conversation-board/ledger", async (original) => {
     ...actual,
     // A process that dies between the dedupe write and the acknowledgement, in
     // a user's turn: the clear of a notice's marker never lands.
-    ownConversationLedger: async (ctx: Parameters<typeof actual.ownConversationLedger>[0]) => {
-      const ref = await actual.ownConversationLedger(ctx);
-      if (ref === undefined || !seams.failAckInUserTurn || !isUserTurn(ctx)) return ref;
+    conversationLedgerAt: async (ctx: Parameters<typeof actual.conversationLedgerAt>[0], session?: string) => {
+      const ref = await actual.conversationLedgerAt(ctx, session);
+      if (ref === undefined || session !== undefined || !seams.failAckInUserTurn || !isUserTurn(ctx)) return ref;
       return new Proxy(ref, {
         get(target, key, receiver) {
           if (key !== "patchMetadata") return Reflect.get(target, key, receiver);
@@ -68,7 +68,7 @@ import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { defineSessionBoard, finishedTasksAnswerAgain, MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
-import { ownConversationLedger } from "../src/conversation-board/ledger";
+import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { takesNotice } from "../src/conversation-board/take-finished";
 import { TASK_RESULT_DATA_TYPE } from "../src/messages/keys";
 import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
@@ -265,7 +265,7 @@ describe("a user's turn hears a task that finished while it answered (FIX-2159)"
       outputSchema: z.object({ message: z.string().optional() }),
       execute: async (_input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        const ref = await ownConversationLedger(ctx);
+        const ref = await conversationLedgerAt(ctx);
         const row = ref === undefined ? undefined : await readCommittedTask(ref, "t-1");
         const said = (ctx.request.state as Record<string, unknown> | undefined)?.readOnlySaid === true;
         if (said || row === undefined || row.status !== "completed") return {};

@@ -10,7 +10,7 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { toBlobRef } from "@flow-state-dev/core/attachments";
 import { TurnComposer } from "../src/components/TurnComposer";
 import { TurnNotDelivered } from "../src/lib/deliver";
-import { legacyTaskDraftKey, taskDraftKey } from "../src/lib/tasks";
+import { taskDraftKey } from "../src/lib/tasks";
 
 afterEach(() => {
   cleanup();
@@ -276,7 +276,6 @@ describe("a task's draft belongs to its board as well as its id", () => {
       placeholder=""
       blocked={null}
       draftKey={taskDraftKey(boardRef, taskId)}
-      legacyDraftKey={legacyTaskDraftKey(taskId)}
       send={send}
     />
   );
@@ -303,30 +302,13 @@ describe("a task's draft belongs to its board as well as its id", () => {
     expect(input().value).toBe("ship it");
     expect(screen.getByTestId("t-error").textContent).toBe("the connection dropped");
   });
-
-  it("a draft stored under the old id-only key opens on the first board's task, once", () => {
-    const old = render(
-      <TurnComposer testId="t" label="Message worker" placeholder="" blocked={null} draftKey={legacyTaskDraftKey("t-1")} send={() => new Promise(() => {})} />,
-    );
-    fireEvent.change(input(), { target: { value: "written before the key named the board" } });
-    old.unmount();
-
-    const first = render(taskComposer("lead.tasks", "t-1"));
-    expect(input().value).toBe("written before the key named the board");
-    first.unmount();
-    // Adopted by one task only: the other board's t-1 doesn't inherit it too.
-    const other = render(taskComposer("reviewer.tasks", "t-1"));
-    expect(input().value).toBe("");
-    other.unmount();
-    render(taskComposer("lead.tasks", "t-1"));
-    expect(input().value).toBe("written before the key named the board");
-  });
 });
 
-describe("adopting an old task draft when storage is full", () => {
+// A project's first line opens its session, and its draft moves from the project's key to the session's.
+describe("moving a draft to its new key when storage is full", () => {
   it("keeps the draft under the old key when the copy can't be written", () => {
     const old = render(
-      <TurnComposer testId="t" label="Message worker" placeholder="" blocked={null} draftKey={legacyTaskDraftKey("t-1")} send={() => new Promise(() => {})} />,
+      <TurnComposer testId="t" label="Message worker" placeholder="" blocked={null} draftKey="project:shared/p1" send={() => new Promise(() => {})} />,
     );
     fireEvent.change(screen.getByTestId("t-input"), { target: { value: "kept through a full storage" } });
     old.unmount();
@@ -338,7 +320,7 @@ describe("adopting an old task draft when storage is full", () => {
     });
     Object.defineProperty(storage, "setItem", { value: setItem, configurable: true, writable: true });
     const full = render(
-      <TurnComposer testId="t" label="Message worker" placeholder="" blocked={null} draftKey={taskDraftKey("lead.tasks", "t-1")} legacyDraftKey={legacyTaskDraftKey("t-1")} send={() => new Promise(() => {})} />,
+      <TurnComposer testId="t" label="Message worker" placeholder="" blocked={null} draftKey="session:s1" legacyDraftKey="project:shared/p1" send={() => new Promise(() => {})} />,
     );
     full.unmount();
     Object.defineProperty(storage, "setItem", { value: realSet, configurable: true, writable: true });
@@ -346,7 +328,7 @@ describe("adopting an old task draft when storage is full", () => {
 
     // Space again: the next open adopts it.
     render(
-      <TurnComposer testId="t" label="Message worker" placeholder="" blocked={null} draftKey={taskDraftKey("lead.tasks", "t-1")} legacyDraftKey={legacyTaskDraftKey("t-1")} send={() => new Promise(() => {})} />,
+      <TurnComposer testId="t" label="Message worker" placeholder="" blocked={null} draftKey="session:s1" legacyDraftKey="project:shared/p1" send={() => new Promise(() => {})} />,
     );
     expect((screen.getByTestId("t-input") as HTMLInputElement).value).toBe("kept through a full storage");
   });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { dispatcher, handler } from "@flow-state-dev/core";
 import { defineTaskCollection, type TaskWorker } from "@flow-state-dev/orchestration/tasks";
 import { goalSeekLoop, taskBoard, taskWorkerInputSchema, type Verdict } from "@flow-state-dev/orchestration/task-board";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { goal } from "../../lib/goal.mts";
 
 const inline = (name: string) =>
@@ -57,7 +58,7 @@ function refusalOf(build: () => unknown): string | undefined {
     build();
     return undefined;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
 }
 

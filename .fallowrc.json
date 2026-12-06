@@ -16,8 +16,6 @@
 
   "entry": [
     "scripts/*.mjs",
-    // Committed one-shot codemods, run by path with tsx (scripts/codemod/README.md).
-    "scripts/codemod/*.ts",
     ".omp/extensions/*.ts",
     ".omp/test/*.mjs",
     // Claude Code hook scripts, run by path from .claude/settings.json. Hidden, so only

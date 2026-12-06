@@ -744,9 +744,9 @@ function releaseAtRequestEnd(ctx: BlockContext, collection: TaskCollectionRef, t
  * run that makes neither leaves its slots to the filer's pass.
  */
 function rearmLapsed(ctx: BlockContext): void {
-  const requestId = ctx.request?.identity?.id;
-  const entry = requestId === undefined ? undefined : lapsedByRequest.get(requestId);
-  if (entry !== undefined) arm(ctx, requestId!, entry);
+  const requestId = ctx.request.identity.id;
+  const entry = lapsedByRequest.get(requestId);
+  if (entry !== undefined) arm(ctx, requestId, entry);
 }
 
 function arm(ctx: BlockContext, requestId: string, entry: { readonly tasks: Map<string, TaskCollectionRef>; armed: boolean }): void {
@@ -869,8 +869,8 @@ export async function releaseEndedWaits(
  */
 export async function deliverHeldEnding(ctx: BlockContext, collection: TaskCollectionRef, task: Task): Promise<boolean> {
   rearmLapsed(ctx);
-  const requestId = ctx.request?.identity?.id;
-  if (requestId === undefined || task.wait?.lapsed !== true || task.wait.requestId !== requestId) return false;
+  const requestId = ctx.request.identity.id;
+  if (task.wait?.lapsed !== true || task.wait.requestId !== requestId) return false;
   if (!isTerminalStatus(task.status) && !holdsAnEnding(task)) return false;
   const released = await collection.releaseWait?.(task.id, { requestId, read: true });
   forgetLapsed(requestId, task.id);

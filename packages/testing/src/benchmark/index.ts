@@ -137,7 +137,7 @@ export function defineBenchmark(def: BenchmarkDefinition): BenchmarkDefinition {
 export { runBenchmark } from "./runBenchmark";
 export { buildBenchmarkReport, renderScorecard } from "./report";
 export type { BuildBenchmarkReportMeta } from "./report";
-export { estimateCostUsd } from "./pricing";
+export { estimateCostUsd } from "../eval/cost";
 export type {
   BenchmarkCategory,
   BenchmarkTask,

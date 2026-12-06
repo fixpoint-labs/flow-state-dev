@@ -164,7 +164,7 @@ scheduled — carries the core inline on its transport binding and never enters
 `flow.actions`, so it has no caller surface. The runtime dispatches, runs, and
 records all forms identically; it only differs in how it finds the core.
 
-`resolveActionCore` is that seam. For an event dispatch it reads a
+The engine's `resolveEntry` is that seam. For an event dispatch it reads a
 **namespaced** coordinate out of metadata — `metadata.webhook`
 or `metadata.schedule.scheduleId` — gated on the
 `source` the adapter set, and looks the binding up on the matching transport
@@ -475,7 +475,7 @@ and the trace channel can distinguish a scheduled run: `source =
 "scheduled"` plus the namespaced `metadata.schedule = { scheduleId,
 origin, cron, nominalFireTime, dispatchedAt, timezone }`. Each transport
 namespaces its provenance the same way — `metadata.webhook`,
-`metadata.schedule` — and `resolveActionCore` reads the
+`metadata.schedule` — and the engine's `resolveEntry` reads the
 event coordinate from that slot. See
 [`scheduled-actions.md`](./scheduled-actions.md) for the full design
 notes.
@@ -535,7 +535,7 @@ notification adapters plug into the same harness.
 ## Related
 
 - [Action forms](./action-forms.md) — the shared `ActionCore` model, the
-  `resolveActionCore` seam and its source gate, and the carried-core
+  engine's `resolveEntry` seam and its source gate, and the carried-core
   mechanism for dynamic schedules.
 - `docs/architecture/authentication.md` — `resolvePrincipal` contract,
   per-flow auth config, `requireUser` semantics, convenience verifiers.

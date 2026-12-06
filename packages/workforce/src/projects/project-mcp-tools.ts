@@ -45,6 +45,7 @@ import { isMcpServerName } from "./mcp-server-name";
 import { MCP_CREDENTIALS_RESOURCE, type McpCredential } from "./mcp-credentials";
 import { collectionAt, type MissingCollection } from "../declared-collection";
 import { runProjectOf, type RunProject } from "./run-project";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One MCP server a host offers: its HTTP address, and the variable that seeds the operator's key. */
 export interface ProjectMcpServerConfig {
@@ -274,7 +275,7 @@ export async function connectProjectMcp(
         // A failed call's message reaches the run and its session: the address and keys are taken out first.
         call: (args, { signal }) =>
           manager.callTool(tool.name, args, signal === undefined ? {} : { signal }).catch((error: unknown) => {
-            throw new Error(scrub(error instanceof Error ? error.message : String(error), hidden));
+            throw new Error(scrub(errorText(error), hidden));
           })
       }))
     });

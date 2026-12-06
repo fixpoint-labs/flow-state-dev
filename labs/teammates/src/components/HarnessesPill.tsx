@@ -15,6 +15,7 @@ import { Popover } from "radix-ui";
 import { useState } from "react";
 import { HARNESS_DOT, HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import type { HarnessReadinessChipRow, HarnessReadinessProps } from "@flow-state-dev/ui/components/harness-readiness.tsx";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The `data-ready` value each state is marked with. */
 const READY_MARK = { ready: "true", "not-ready": "false", unknown: "unknown" } as const;
@@ -82,7 +83,7 @@ export function HarnessesPill({ rows, recheck, className }: HarnessReadinessProp
     try {
       await recheck();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorText(failure));
     } finally {
       setBusy(false);
     }

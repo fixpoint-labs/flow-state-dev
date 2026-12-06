@@ -15,7 +15,7 @@
  * when the tick rejects (a schedule index's claim threw), so the next beat
  * retries with those schedules still pending.
  */
-import { timingSafeEqual } from "node:crypto";
+import { constantTimeStringEqual } from "@flow-state-dev/engine/internal";
 import type { SchedulerAdapter, ScheduleTicker } from "@flow-state-dev/engine/host";
 
 /** Options for {@link vercelScheduler}. */
@@ -76,20 +76,5 @@ function authorize(req: Request, secret: string): boolean {
   if (secret.length === 0) return false;
   const header = req.headers.get("authorization");
   if (header === null) return false;
-  return bearerEquals(header, `Bearer ${secret}`);
-}
-
-/**
- * Constant-time string compare. Always runs `timingSafeEqual` against a
- * same-length buffer so a length mismatch does not return faster than a
- * content mismatch, which would let a caller probing input lengths recover
- * the expected token's length.
- */
-function bearerEquals(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  const ref = Buffer.alloc(bb.length, 0);
-  ab.copy(ref, 0, 0, Math.min(ab.length, ref.length));
-  const match = timingSafeEqual(ref, bb);
-  return ab.length === bb.length && match;
+  return constantTimeStringEqual(header, `Bearer ${secret}`);
 }

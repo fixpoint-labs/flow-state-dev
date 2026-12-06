@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { requests } from "./store.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The Shift Coordinator's worker id. */
 export const SHIFT_COORDINATOR = "shift-coordinator";
@@ -42,7 +43,6 @@ export async function loadShipped(root: string): Promise<Shipped> {
 }
 
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${randomBytes(3).toString("hex")}`;
 
@@ -78,7 +78,7 @@ async function act(who: Connected, flowKind: string, sessionId: string, action: 
     requestId = (await client.send(action, input, { sessionId })).id;
   } catch (error) {
     const status = (error as { status?: unknown }).status;
-    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error) };
+    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error) };
   }
   let status = "timed-out";
   for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(400)) {

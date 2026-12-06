@@ -9,6 +9,7 @@
  * chain survives to the transcript.
  */
 import { FlowError } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Failure category surfaced in `error.details.errorType`.
@@ -153,7 +154,7 @@ export function transportFetchError(provider: string, url: string, cause: unknow
  * a bare `Error` that consumers branching on that shape cannot classify.
  */
 export function blockedUrlFetchError(provider: string, url: string, cause: unknown): FlowError {
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = errorText(cause);
   return new FlowError(`${provider} fetch blocked: ${message}`, {
     code: "fetch_blocked_url",
     retryable: false,
@@ -191,7 +192,7 @@ export function providerFetchError(provider: string, url: string, message: strin
  * providers' byte cap. Never retryable: the same page is the same size.
  */
 export function responseTooLargeFetchError(provider: string, url: string, cause: unknown): FlowError {
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = errorText(cause);
   return new FlowError(`${provider} fetch failed: ${message}`, {
     code: "fetch_response_too_large",
     retryable: false,

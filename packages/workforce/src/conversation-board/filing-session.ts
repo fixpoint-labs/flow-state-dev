@@ -17,6 +17,7 @@ import {
   WORKSTREAM_STATE_KEY
 } from "../workers/keys";
 import { parseProjectRef, parseWorkstreamRef, type ProjectAddressRef } from "../projects/workstream-ref";
+import { sha256Hex } from "../sha256-hex";
 
 /**
  * The workstream a session works for, from its server-written fields: the one
@@ -86,9 +87,7 @@ const digests = new Map<string, string>();
 async function shortDigest(text: string): Promise<string> {
   const kept = digests.get(text);
   if (kept !== undefined) return kept;
-  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  let hex = "";
-  for (const byte of bytes.subarray(0, 8)) hex += byte.toString(16).padStart(2, "0");
+  const hex = await sha256Hex(text, 8);
   if (digests.size >= DIGESTS_KEPT) digests.delete(digests.keys().next().value!);
   digests.set(text, hex);
   return hex;

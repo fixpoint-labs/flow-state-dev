@@ -161,6 +161,10 @@ describe("external dispatch — enqueue-time stream discoverability (FIX-828)", 
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
+    // A proxy that buffers or compresses the attach stream holds its events
+    // back, so it carries the same anti-buffering headers as a POST's stream.
+    expect(response.headers.get("cache-control")).toBe("no-cache, no-transform");
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
     expect(activeGetSpy).not.toHaveBeenCalled();
     controller.abort();
   });
@@ -295,6 +299,7 @@ describe("external dispatch — enqueue failure at the route boundary (FIX-828)"
       actionName: "run",
       userId: "u_1",
       reason: "user_approval",
+      allow: ["approve", "reject"],
       message: "Approve?",
       status: "pending",
       blockInstanceId: "b1",

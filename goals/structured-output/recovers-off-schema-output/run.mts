@@ -4,7 +4,7 @@ import { createModelResolver, defineFlow, DEFAULT_ORG_ID } from "@flow-state-dev
 import { runAction } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { planAndExecute } from "@flow-state-dev/patterns/plan-and-execute";
-import { forceModelResolver } from "../../../packages/fsdev/src/model-override.ts";
+import { forceModelResolver } from "../../../packages/core/src/models/force-model-resolver.ts";
 import { goalSessionId, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 

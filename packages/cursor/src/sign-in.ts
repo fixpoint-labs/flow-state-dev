@@ -15,6 +15,7 @@ import type { HarnessReadiness } from "@flow-state-dev/core/harness";
 import { sdkVersionReadiness, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { readInstalledCursorSdkVersion } from "./cursor-client";
 import { TESTED_CURSOR_SDK } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The sign-in `cursorSignIn` found. */
 export type CursorSignIn =
@@ -71,7 +72,7 @@ export async function checkCursorReadiness(
   } catch (error) {
     return {
       ready: false,
-      reason: `The Cursor SDK didn't load or answer: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `The Cursor SDK didn't load or answer: ${errorText(error)}`,
       remedy: "Install @cursor/sdk",
     };
   }

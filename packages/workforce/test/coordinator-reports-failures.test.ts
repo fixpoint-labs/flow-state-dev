@@ -54,7 +54,6 @@ describe("a coordinator's failures reach the Error Reporter", () => {
     await quiet(host);
     const [row] = await host.routedRows("alice");
     // Nothing is owed, so no later touch of the board sends it either.
-    expect(Object.keys(row.metadata ?? {}).filter((key) => key.startsWith("reportOwed:"))).toEqual([]);
     expect(taken).toEqual([]);
     expect(row).toMatchObject({ status: "cancelled", assignee: "eng.coder" });
   });

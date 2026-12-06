@@ -41,6 +41,7 @@ import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/t
 import { operatorLinked, parseCommentLink, prKey, type CommentLink } from "../../conversation-board/operator-links";
 import { isListedBot } from "./reviewers-document";
 import { canWriteTo } from "./trusted-reviewers";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One reply a run drafted: the link to the comment it answers, and what it says. */
 export interface ReviewReplyDraft {
@@ -238,7 +239,7 @@ export function reviewReplies(options: ReviewRepliesOptions): ReviewReplies {
           const url = (posted as { html_url?: unknown }).html_url;
           done({ posted: typeof url === "string" ? url : draft.link });
         } catch (error) {
-          done({ refused: error instanceof Error ? error.message : String(error) });
+          done({ refused: errorText(error) });
         }
       }
       return outcomes;

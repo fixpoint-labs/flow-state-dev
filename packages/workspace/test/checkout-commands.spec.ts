@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  CHECK_OUTPUT_TAIL_CHARS,
   checkCommandsFrom,
   checkoutCommandPassed,
   checkoutCommandProblem,
@@ -16,6 +15,7 @@ import {
   setupCommandFrom,
   splitCheckoutCommand,
 } from "../src/index";
+import { CHECK_OUTPUT_TAIL_CHARS } from "../src/checkout-commands";
 
 describe("a setting's checks", () => {
   it("are its `;`-separated commands, trimmed, blanks dropped", () => {

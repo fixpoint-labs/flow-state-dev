@@ -36,27 +36,16 @@ export function steerLineMetadata(line: SteerLine): { [STEER_LINE_KEY]: SteerLin
 const isSender = (value: unknown): value is SteerLineSender => value === "filer" || value === "board";
 
 /**
- * The steer a message item's line is, or `undefined` for any other item.
+ * The steer a message item's line is, read from its marker, or `undefined` for
+ * any other item, including a line with no marker.
  *
- * Legacy: a line stored before its item carried the marker is read from what
- * it was written with then, an assistant line named `filer` or `board` whose
- * text opens with that sender's lead. Both have to hold, so a worker whose
- * name happens to be `board` never reads as a steer.
- *
- * @param item A stored or streamed item: a message's `metadata`, else its role, name and text.
+ * @param item A stored or streamed item.
  */
 export function steerLineOf(item: {
   readonly type?: string;
-  readonly role?: string;
-  readonly agentName?: string;
   readonly metadata?: Readonly<Record<string, unknown>> | undefined;
-  readonly content?: ReadonlyArray<unknown>;
 }): SteerLine | undefined {
   if (item.type !== undefined && item.type !== "message") return undefined;
   const marked = item.metadata?.[STEER_LINE_KEY] as { from?: unknown; words?: unknown } | null | undefined;
-  if (marked != null) return isSender(marked.from) && typeof marked.words === "string" ? { from: marked.from, words: marked.words } : undefined;
-  if (item.role === "user" || !isSender(item.agentName)) return undefined;
-  const text = (item.content ?? []).map((part) => (typeof part === "object" && part !== null && typeof (part as { text?: unknown }).text === "string" ? (part as { text: string }).text : "")).join("");
-  const lead = steerLineLead(item.agentName);
-  return text.startsWith(lead) ? { from: item.agentName, words: text.slice(lead.length) } : undefined;
+  return marked != null && isSender(marked.from) && typeof marked.words === "string" ? { from: marked.from, words: marked.words } : undefined;
 }

@@ -137,15 +137,3 @@ export interface RequestSideChainPool {
    */
   failures(): ReadonlyArray<RequestSideChainPoolResult["failed"][number]>;
 }
-
-/**
- * Read the per-request side-chain pool off a `BlockContext`. Centralised so the
- * field name and the underscore-prefixed cast pattern live in one spot.
- * Returns `undefined` in unit-test contexts where no pool was constructed
- * (sequencer DSL falls back to per-sequencer auto-await in that case).
- */
-export function getRequestSideChainPool(
-  ctx: { _requestSideChainPool?: RequestSideChainPool } | object
-): RequestSideChainPool | undefined {
-  return (ctx as { _requestSideChainPool?: RequestSideChainPool })._requestSideChainPool;
-}

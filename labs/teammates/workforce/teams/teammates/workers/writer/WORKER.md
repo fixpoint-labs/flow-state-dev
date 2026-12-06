@@ -1,5 +1,5 @@
 ---
-name: writer
+name: Writer
 description: Drafts and tightens copy from real material, when you or another worker asks.
 icon: tally
 color: orchid

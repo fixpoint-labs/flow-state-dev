@@ -34,7 +34,7 @@
  * Nothing here knows which.
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHECKOUT_CLEANUP_TIMEOUT_MS } from "./exec";
 import { hostGit } from "./host-git";
 import { WorkspaceRefusedError } from "./refused";
@@ -185,6 +185,25 @@ export function remainingBudget(deadline: number, now: () => number): number {
 }
 
 /**
+ * Run `operation` after every earlier one queued in `queues` under `key` has
+ * settled, whatever its outcome.
+ */
+export function queueBehind<T>(queues: Map<string, Promise<unknown>>, key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  queues.set(key, next);
+  void next
+    .catch(() => undefined)
+    .finally(() => {
+      if (queues.get(key) === next) queues.delete(key);
+    });
+  return next;
+}
+
+/** The tail of each repository's queue of `worktree add`s, in this process. */
+const adds = new Map<string, Promise<unknown>>();
+
+/**
  * Did git answer **no**, or did the probe itself fail?
  *
  * A ref probe (`show-ref --verify --quiet`) and an ignore probe (`check-ignore
@@ -324,9 +343,15 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   // Up before the call that creates the tree and down only once it returns,
   // so it covers exactly the window in which a kill leaves a partial tree. A
   // failed `add` leaves it: the next provision is the one entitled to clear.
+  //
+  // **Git does not keep two `worktree add`s on one repository apart**: one can
+  // read the other's half-written `.git/worktrees/<id>/commondir` and die
+  // ("failed to read ...: Success"). So this process makes one at a time per
+  // repository; the rest of a provision runs at once, and a run's wait is the
+  // other's `add` alone. The time queued counts against the deadline.
   mkdirSync(dirname(checkout), { recursive: true });
   writeFileSync(marker, "");
-  await git(repo, args, left());
+  await queueBehind(adds, resolve(repo), () => git(repo, args, left()));
   rmSync(marker, { force: true });
 
   // **A refusal here undoes what this call just made**, the one place clearing

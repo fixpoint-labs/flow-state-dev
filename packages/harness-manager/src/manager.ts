@@ -35,6 +35,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
+  SuspensionError,
   SuspensionTimeoutError,
   defineCapability,
   handler,
@@ -68,7 +69,7 @@ import {
   narrowestAccess,
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
-import { withTimeout } from "@flow-state-dev/core/helpers";
+import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, StateRef } from "@flow-state-dev/core/types";
 import {
   currentLeaseRenewal,
@@ -171,10 +172,11 @@ import {
   type TaskPullRequest,
 } from "./await-pull-requests";
 import { withSettledState } from "./landed-work";
-import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { HARNESS_USAGE } from "./usage-keys";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
-import { screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
+import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
 import { keepReport } from "./run-report";
@@ -220,8 +222,8 @@ import {
   refreshCheckout,
   releaseCheckout,
   runBoardSegment,
-  worktreeNameFor,
   runIdentityKey,
+  runName,
   taskIssueSegment,
   followUpRootId,
   type RunLocation,
@@ -287,7 +289,7 @@ export interface AnsweredQuestion {
  *
  * Separate from `ModeRunContext` rather than optional fields on it. The
  * done-condition needs none of them, and a field that is sometimes absent is the
- * silent-partial shape this lab exists to remove — a builder cannot tell "no
+ * silent-partial shape this package exists to remove — a builder cannot tell "no
  * answers" from "nobody read them" if the same `undefined` means both.
  */
 export interface PromptRunContext extends ModeRunContext {
@@ -1242,7 +1244,7 @@ export class HarnessAttemptSuperseded extends Error {
  * it.
  *
  * This is the same shape as the SDK reporting an errored verdict that nobody
- * reads — the defect decision 1 exists to remove, occurring inside this lab's
+ * reads — the defect decision 1 exists to remove, occurring inside this package's
  * own fence.
  */
 async function fenced(
@@ -1275,7 +1277,7 @@ export function requestTenant(ctx: RequestIdentityContext): string | undefined {
 }
 
 /** How a tenant reads in a message. Absence is a fact, so it gets words. */
-export function describeTenant(tenantId: string | undefined): string {
+function describeTenant(tenantId: string | undefined): string {
   return tenantId === undefined ? "no tenant" : `"${tenantId}"`;
 }
 
@@ -1501,7 +1503,7 @@ async function recordLandedPullRequest(ctx: BlockContext, landed: Extract<Landed
       onRecorded: pullRequestRecordedOf(ctx.response),
     });
   } catch (error) {
-    ctx.emit.status(`The pull request was not recorded: ${error instanceof Error ? error.message : String(error)}`, { transient: false });
+    ctx.emit.status(`The pull request was not recorded: ${errorText(error)}`, { transient: false });
   }
 }
 
@@ -1564,7 +1566,7 @@ function managerState<TState extends Record<string, unknown>>(state: TState | un
  * person reading the feedback is being told the hook did not answer, not that a
  * timer expired.
  */
-export async function withDeadline<T>(
+async function withDeadline<T>(
   work: () => Promise<T>,
   ms: number,
   what: string,
@@ -1940,12 +1942,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   // **The mode's own preconditions, at the manager's door.**
   //
-  // This used to live in one host's flow builder, which meant a host
-  // constructing this manager directly — the documented way — silently skipped
-  // it. What that costs is exactly what `validate` exists to prevent: a
-  // permanent precondition failure landing AFTER a paid agent run, once per
-  // retry, until the budget is gone. A preflight only one caller runs is not a
-  // preflight.
+  // Here rather than in a host's flow builder, so a host constructing this
+  // manager directly runs it too. Skipping it costs exactly what `validate`
+  // exists to prevent: a permanent precondition failure landing AFTER a paid
+  // agent run, once per retry, until the budget is gone.
   //
   // **Captured, not left on the mode.** What `validate` learns belongs to THIS
   // manager; a mode that stored it on itself would hand it to the next one.
@@ -2201,7 +2201,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const board = await runBoard(ctx);
       await board.reportProgress?.(taskId, { statusNote }, { claim });
     } catch (error) {
-      console.warn(`[harness-manager] noting the run's phase failed: ${error instanceof Error ? error.message : String(error)}`);
+      console.warn(`[harness-manager] noting the run's phase failed: ${errorText(error)}`);
     }
   };
 
@@ -2279,7 +2279,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const report = await host.save(place);
       leftAlone = [...report.conflicts, ...report.contested].map((outcome) => outcome.path);
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      error = errorText(cause);
     }
     if (state?.topic != null && state.taskId != null && state.attempt != null) {
       await fenced(
@@ -2326,7 +2326,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         host.checkpoint(place, recorded === null ? null : { snapshot: recorded.snapshot, sha256: recorded.sha256, bytes: previous!.bytes ?? 0 }),
       );
     } catch (cause) {
-      const failed = failedHeldRecord(previous, identity.attempt, Date.now(), cause instanceof Error ? cause.message : String(cause));
+      const failed = failedHeldRecord(previous, identity.attempt, Date.now(), errorText(cause));
       await writeHeld(failed, "a failed hold was recorded");
       await ctx.sequencer!.patchState({ held: failed });
       return false;
@@ -2393,7 +2393,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     const before = recordedHost ?? (holding ? host.hostId() : null);
     if (holding) await recordPlace(ctx, before!, "provisioning");
     const worktrees = worktreesOf(ctx);
-    const name = worktreeNameFor(location);
     try {
       const place = await host.provision(answer, {
         ...(worktrees !== undefined
@@ -2402,7 +2401,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
                 collection: worktrees,
                 owner: { kind: "run" as const, id: state.taskId ?? placeFor(location).join("/") },
                 // Its entry in the worktrees resource reads as the branch and folder do (FIX-2657).
-                ...(name !== undefined ? { name } : {}),
+                name: runName(location),
               },
             }
           : {}),
@@ -2728,7 +2727,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         },
         recorded?.branch,
       );
-      if (recorded?.branch == null && host.reserve !== undefined) {
+      // Reserve unless the record's branch was adopted: a recorded branch that
+      // is not a run's name derives afresh, and a fresh name must be reserved.
+      if (branchFor(location) !== recorded?.branch && host.reserve !== undefined) {
         const reserve = host.reserve;
         const holder = runIdentityKey(location);
         location = await freeRunLocation(location, (candidate) =>
@@ -2894,7 +2895,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // A null read means the place has no row.
       return read === null ? null : worktreeKey(host.hostId(), place);
     } catch (error) {
-      ctx.emit.status(`The run's worktree resource was not updated: ${error instanceof Error ? error.message : String(error)}`, {
+      ctx.emit.status(`The run's worktree resource was not updated: ${errorText(error)}`, {
         transient: false,
       });
       return null;
@@ -2925,7 +2926,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       try {
         await onPullRequestRecorded(ctx, pr, run);
       } catch (error) {
-        ctx.emit.status(`The pull request ${pr.url} is not being followed: ${error instanceof Error ? error.message : String(error)}`, {
+        ctx.emit.status(`The pull request ${pr.url} is not being followed: ${errorText(error)}`, {
           transient: false,
         });
       }
@@ -3463,34 +3464,42 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
         }
         const verdict = readVerdict(doneAnswer);
-        // **The checks it ran go on the run record, whatever the verdict**, so
-        // a failed attempt's row says which command was red and how.
-        if (verdict.checks !== undefined) {
-          await fenced(writeRunRecord(ctx, identity, { checks: verdict.checks }), "the checks were recorded");
-        }
-        notDoneReason = verdict.done ? undefined : verdict.reason;
-        if (verdict.done) {
-          // **Not completed on files it could not save.** Completing is the
-          // last save point a run has, so a failed save here would settle the
-          // row with the run's work only on this machine. Failing the attempt
-          // makes the retry the next save point (`lastSave` names why).
-          if (!saved) {
-            throw new HarnessAttemptFailed(
-              `the ${state.phase} phase is done, but the run's kept files could not be saved, ` +
-                `so it is not completed on work that exists only in its workspace`,
-            );
+        // FIX-3074: a done verdict's screenshots are kept already, but on no state until `keep` writes them:
+        // a throw before that (a failed save, work held nowhere) deletes them, as no review will ever show them.
+        try {
+          // **The checks it ran go on the run record, whatever the verdict**, so
+          // a failed attempt's row says which command was red and how.
+          if (verdict.checks !== undefined) {
+            await fenced(writeRunRecord(ctx, identity, { checks: verdict.checks }), "the checks were recorded");
           }
-          // **Nor on work held nowhere** (BR-8): the retry holds it.
-          if (!held) {
-            throw new HarnessAttemptFailed(
-              `the ${state.phase} phase is done, but the run's work could not be held, ` +
-                `so it is not completed on work that exists only on this machine`,
-            );
+          notDoneReason = verdict.done ? undefined : verdict.reason;
+          if (verdict.done) {
+            // **Not completed on files it could not save.** Completing is the
+            // last save point a run has, so a failed save here would settle the
+            // row with the run's work only on this machine. Failing the attempt
+            // makes the retry the next save point (`lastSave` names why).
+            if (!saved) {
+              throw new HarnessAttemptFailed(
+                `the ${state.phase} phase is done, but the run's kept files could not be saved, ` +
+                  `so it is not completed on work that exists only in its workspace`,
+              );
+            }
+            // **Nor on work held nowhere** (BR-8): the retry holds it.
+            if (!held) {
+              throw new HarnessAttemptFailed(
+                `the ${state.phase} phase is done, but the run's work could not be held, ` +
+                  `so it is not completed on work that exists only on this machine`,
+              );
+            }
+            // Arm 1 returned on every run that asked, so reaching here with a
+            // succeeded verdict means the marker was empty. The row is completed
+            // by `settle`.
+            // Awaited, so a throw inside `keep` before its state write (the fenced cut record, the write itself) reaches the catch.
+            return await keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
           }
-          // Arm 1 returned on every run that asked, so reaching here with a
-          // succeeded verdict means the marker was empty. The row is completed
-          // by `settle`.
-          return keep("complete", await commitsOf(), verdict.checks ?? null, verdict.screenshots ?? null);
+        } catch (error) {
+          await discardScreenshots(ctx, verdict.screenshots);
+          throw error;
         }
       }
 
@@ -3593,7 +3602,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
       await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorText(error);
       const state = ctx.sequencer?.state;
       // **A run held on its owner's question is waiting, not failed.** The
       // task is already held, and a held row settles only by cancel; the
@@ -4099,6 +4108,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerCapability],
+    // FIX-3074: a round's kept screenshots live only while its review waits. Every other way out of
+    // this step (an answer, an end, a review not asked, a failure) deletes them; a wait keeps them.
+    onCompleted: (_output, ctx) => discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots),
+    onErrored: (error, ctx) => (error instanceof SuspensionError ? undefined : discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots)),
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided;
@@ -4148,7 +4161,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const ours = link !== null && landed.includes(pullRequestKey(link));
           return ours ? { open, unread: null, notOurs: null } : { open: null, unread: null, notOurs: open };
         } catch (error) {
-          return { open: null, unread: error instanceof Error ? error.message : String(error), notOurs: null };
+          return { open: null, unread: errorText(error), notOurs: null };
         }
       };
       const probed =
@@ -4680,7 +4693,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         return { landed };
       } catch (error) {
         return {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorText(error),
           ...(error instanceof WorkspaceRefusedError ? { reason: error.reason } : {}),
         };
       }
@@ -4902,7 +4915,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             const fired = harnessStops.takeFired(ctx.request.identity.id);
             if (watch?.stopped !== true) {
               // FIX-2878: a plan turn that wrote and then threw is named, its own error kept beside it.
-              const failed = await planWriteFailure(ctx as ManagerContext, fired?.message ?? (error instanceof Error ? error.message : String(error)));
+              const failed = await planWriteFailure(ctx as ManagerContext, fired?.message ?? errorText(error));
               if (failed !== undefined) throw failed;
             }
             if (fired !== undefined && watch?.stopped !== true) throw new HarnessAttemptFailed(fired.message);
@@ -5233,7 +5246,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             const ref = found === null || found.branch !== state.branch ? null : pullRequestRefFromUrl(found.url);
             if (ref !== null) open = { host: ref.host, repository: `${ref.owner}/${ref.name}`, number: ref.number };
           } catch (error) {
-            say(`Couldn't tell whether a pull request is open from ${state.branch}, so replies go only to one this task landed on: ${error instanceof Error ? error.message : String(error)}`);
+            say(`Couldn't tell whether a pull request is open from ${state.branch}, so replies go only to one this task landed on: ${errorText(error)}`);
           }
         }
         const prs = [...landed, ...(open === null ? [] : [open])].filter((pr) => pr.host.toLowerCase() === "github.com");
@@ -5246,7 +5259,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           say(outcome.posted !== undefined ? `Replied to ${outcome.link}: ${outcome.posted}` : `Reply to ${outcome.link} was not posted: ${outcome.refused ?? "no reason given"}.`);
         }
       } catch (error) {
-        say(`The run's replies were not posted: ${error instanceof Error ? error.message : String(error)}.`);
+        say(`The run's replies were not posted: ${errorText(error)}.`);
       }
     },
   });
@@ -5302,7 +5315,7 @@ function assertFeatureRowIdentity(
   // run record while the CONFIGURED phase supplies the prompt and the
   // done-condition — so a row seeded `review` would be handed implement's
   // instructions, judged by implement's completion check, and settled as a
-  // completed review. That is the silent wrong success this lab exists to
+  // completed review. That is the silent wrong success this package exists to
   // remove, wearing the phase surface as a disguise.
   //
   // Refused here as well as at `seed`, because a task can reach this board

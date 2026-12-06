@@ -20,11 +20,12 @@ import type {
   InferBlockResources,
   InferFlowConfigFromSchema,
   InferStateFromSchema,
+  InternalBlockContext,
   RetryPolicy
 } from "../types/block";
 import { asRuntime } from "../types/block";
 import type { ItemQuery } from "../types/scope";
-import type { ItemVisibility } from "../items/types";
+import type { GeneratorStepItem, ItemVisibility } from "../items/types";
 import type { AnyResourceRef } from "../types/resource";
 import type { DeclaredResourceEntry } from "../types/block";
 import type {
@@ -88,7 +89,6 @@ import {
   type PromptFileBrand,
 } from "../prompt/prompt-file";
 import { getEmitterItemCount, toError } from "./internal/utils";
-import type { ReplayLog } from "./internal/replay-log";
 import type { RuntimeItem } from "../items/internal";
 import { ROOT_BLOCK_PATH } from "./internal/block-instance-id";
 import {
@@ -107,6 +107,7 @@ import {
 } from "./internal/message-assembly";
 import { buildToolExecutor } from "./internal/tool-executor";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 const DEFAULT_MAX_ITERATIONS = 8;
 const DEFAULT_REPAIR_ATTEMPTS = 1;
@@ -1145,7 +1146,7 @@ async function attemptCoercionRepair(
   } catch (err) {
     if (isAbortLike(err)) throw err;
     console.warn(
-      `[generator:repair] "${blockName}" coercion repair failed: ${err instanceof Error ? err.message : String(err)}`
+      `[generator:repair] "${blockName}" coercion repair failed: ${errorText(err)}`
     );
     return undefined;
   }
@@ -1228,7 +1229,7 @@ function buildSourceItem(
 function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: string): never {
   if (isAbortLike(err) && ctx.signal?.aborted) {
     const root = rootCause(err);
-    const message = root instanceof Error ? root.message : String(root);
+    const message = errorText(root);
     // eslint-disable-next-line no-console
     console.warn(`[generator] "${blockName}" model call aborted: ${message}`);
     throw new Error(message, { cause: err });
@@ -1348,8 +1349,6 @@ function remapStepToolCalls(
   return calls.map((call) => ({ ...call, toolName: frameworkToolName(call.toolName, toolset) }));
 }
 
-/** Sums per-step usage into the run aggregate the legacy SDK-owned path
- * reports (the SDK accumulates usage across internal steps the same way). */
 // FIX-2145.
 /**
  * Count one finished step of a framework-owned loop in the request's spend
@@ -1374,6 +1373,8 @@ function reportStepSpend(
   });
 }
 
+/** Sums per-step usage into the run aggregate the legacy SDK-owned path
+ * reports (the SDK accumulates usage across internal steps the same way). */
 function addGeneratorUsage(
   total: GeneratorModelUsage | undefined,
   step: GeneratorModelUsage | undefined
@@ -1611,10 +1612,10 @@ async function emitGeneratorStep(
   const identity = ctx._blockIdentity;
   const blockInstanceId = identity?.blockInstanceId ?? identity?.blockName ?? "generator";
   const itemId = `item_generator_step_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  const item: any = {
+  const item: GeneratorStepItem = {
     id: itemId,
-    type: "generator_step" as const,
-    status: "completed" as const,
+    type: "generator_step",
+    status: "completed",
     requestId: ctx.request.identity.id,
     itemIndex: getEmitterItemCount(ctx.response),
     provenance: {
@@ -1762,7 +1763,7 @@ async function runResumeStep(
             // model is told, and the run goes on. The tool executor already
             // recorded it as a failed `tool_output`, so a later resume replays
             // the same text.
-            const message = err instanceof Error ? err.message : String(err);
+            const message = errorText(err);
             output = { type: "error-text", value: failedToolResultText(c.toolName, message) };
           }
         }
@@ -1885,12 +1886,11 @@ async function applyGeneratorResume(args: {
   ctx: BlockContext;
   blockName: string;
   toolset: OwnedLoopToolset;
-  initialPrelude: unknown[];
   onMessages: (messages: unknown[]) => void;
   onStep: (step: GeneratorStepResult) => void;
 }): Promise<number | undefined> {
-  const { ctx, blockName, toolset, initialPrelude, onMessages, onStep } = args;
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const { ctx, blockName, toolset, onMessages, onStep } = args;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog === undefined) return undefined;
 
   const generatorPath = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
@@ -1906,12 +1906,9 @@ async function applyGeneratorResume(args: {
   });
   if (reconstruction === undefined) return undefined;
 
-  // Seed the conversation. When the step-0 prelude was persisted, it is the
-  // authoritative prompt/context (dynamic slots are NOT re-resolved). When
-  // absent (older records), fall back to the freshly-assembled prelude.
-  const seeded = reconstruction.preludeIncluded
-    ? [...reconstruction.messages]
-    : [...initialPrelude, ...reconstruction.messages];
+  // Seed the conversation. The persisted step-0 prelude is the authoritative
+  // prompt/context (dynamic slots are NOT re-resolved).
+  const seeded = [...reconstruction.messages];
 
   for (const s of reconstruction.priorSteps) onStep(s);
 
@@ -2005,7 +2002,6 @@ async function runOwnedGenerateLoop(params: {
     ctx,
     blockName,
     toolset,
-    initialPrelude,
     onMessages: (m) => { messages = m; },
     onStep: (s) => { steps.push(s); },
   });
@@ -2593,7 +2589,6 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     ctx,
     blockName,
     toolset,
-    initialPrelude,
     onMessages: (m) => { messages = m; },
     onStep: (st) => { steps.push(st); },
   });
@@ -3108,7 +3103,7 @@ export function generator<
         // `systemPrefixCount`, which a dynamic prompt/context could have changed
         // during the approval wait (FIX-814). Falls back to the fresh count on a
         // normal (non-resume) run.
-        const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+        const replayLog = (ctx as InternalBlockContext)._replayLog;
         const persistedPrefixCount = replayLog !== undefined
           ? readPersistedPreludePrefixCount(
               replayLog.items() as readonly RuntimeItem[],

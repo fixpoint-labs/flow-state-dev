@@ -1,7 +1,7 @@
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
-  searchInputSchema,
+  searchInputSchemaFor,
   searchOutputSchema,
   searchTiers,
   type SearchConfig,
@@ -22,10 +22,11 @@ import { resolveProvider } from "./resolver";
  */
 export function search(config: SearchConfig = {}) {
   const defaultTier = config.tier ?? "balanced";
+  const baseSchema = searchInputSchemaFor(config);
   // When the agent controls depth, surface `tier` on the tool's input schema so
   // the model can choose per query; otherwise it stays invisible (config-only).
   const inputSchema = config.agentControlsTier
-    ? searchInputSchema.extend({
+    ? baseSchema.extend({
         tier: z
           .enum(searchTiers)
           .default(defaultTier)
@@ -33,7 +34,7 @@ export function search(config: SearchConfig = {}) {
             "How thorough vs. fast the search should be: 'fast' for quick lookups, 'balanced' for most queries, 'deep' for thorough research. Use 'deep' when the user asks for in-depth, comprehensive, or research-grade results."
           ),
       })
-    : searchInputSchema;
+    : baseSchema;
 
   return handler({
     name: "search",

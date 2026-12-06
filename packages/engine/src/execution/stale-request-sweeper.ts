@@ -22,6 +22,7 @@ import {
   logRuntimeEvent,
   type RuntimeLogger
 } from "./logging";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 export type CreateStaleRequestSweeperOptions = {
   stores: StoreRegistry;
@@ -130,7 +131,7 @@ export function createStaleRequestSweeper(
           logger,
           "error",
           "[flow-state] stale-request sweeper iteration failed",
-          { error: err instanceof Error ? err.message : String(err) }
+          { error: errorText(err) }
         );
       })
       .finally(() => {
@@ -140,9 +141,7 @@ export function createStaleRequestSweeper(
 
   const timer = setInterval(tick, intervalMs);
   // Don't keep a Node process alive solely for the sweeper.
-  if (typeof (timer as unknown as { unref?: () => void }).unref === "function") {
-    (timer as unknown as { unref: () => void }).unref();
-  }
+  timer.unref?.();
 
   return {
     async dispose(): Promise<void> {

@@ -12,11 +12,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 
 /** Where the gate stands: reading, in under an organization, refused, or the Lab not reached. */
-export type Gate = { state: "reading" } | { state: "in"; orgId: string } | { state: "refused"; failure: Failure } | { state: "unreachable"; failure: Failure };
+export type Gate = { state: "reading" } | { state: "in"; orgId: string } | { state: "refused"; failure: ViewReadFailure } | { state: "unreachable"; failure: ViewReadFailure };
 
 /**
  * What the Lab answers a call on a flow it doesn't serve, for the roster
@@ -33,7 +33,7 @@ function noOrganization(userId: string, why = "it serves no roster flow to ask i
 /** The gate for `userId`, from one organization read's outcome. */
 function gateOf(userId: string, read: { orgId: unknown } | { error: unknown }): Exclude<Gate, { state: "reading" }> {
   if ("error" in read) {
-    const failure = describeFailure(read.error);
+    const failure = failureOf(read.error);
     if (failure.httpStatus === 404 && failure.message === NO_ROSTER_FLOW) return { state: "refused", failure: { message: noOrganization(userId) } };
     return failure.httpStatus === 401 || failure.httpStatus === 403 ? { state: "refused", failure } : { state: "unreachable", failure };
   }

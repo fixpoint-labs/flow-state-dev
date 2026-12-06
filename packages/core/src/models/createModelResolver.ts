@@ -35,6 +35,7 @@ import { markEvaluationModelGateway } from "./evaluationModelGateway";
 import { reorderByPreference, normalizePreference } from "./reorderByPreference";
 import { warnOnceDev } from "../helpers/deprecation";
 import { UnresolvedIntentError } from "../errors/unresolved-intent-error";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -572,7 +573,7 @@ function validateOverrideValue(
   try {
     parsed = parseConfigModelString(value, options);
   } catch (err) {
-    const inner = err instanceof Error ? err.message : String(err);
+    const inner = errorText(err);
     throw new Error(`createModelResolver: ${envKey}: ${inner}`);
   }
   if (parsed.type === "intent") {

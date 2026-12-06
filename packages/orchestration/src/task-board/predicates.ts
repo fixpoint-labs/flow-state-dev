@@ -11,8 +11,8 @@
  */
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type { TaskCollectionRef } from "../tasks";
-import { boardQuiescence } from "./quiescence";
-import { hasClaimableTask, type RunsElsewhere } from "./shared";
+import { boardQuiescence, type BoardQuiescenceOptions } from "./quiescence";
+import { hasClaimableTask } from "./shared";
 
 // FIX-2131; FIX-990; FIX-982, FIX-2076.
 /**
@@ -48,7 +48,7 @@ import { hasClaimableTask, type RunsElsewhere } from "./shared";
  * folded into it. A board holding newly claimable work is `continue` by
  * design (the drain should not end), so a wake test written as the verdict
  * alone would leave a worker asleep on claimable work until its timeout —
- * exactly the promptness defect this issue set out to fix.
+ * a promptness defect.
  *
  * A delegation board passes `runsElsewhere`, and it
  * reaches the verdict half only. The claimable disjunct needs no adjustment for
@@ -59,17 +59,7 @@ import { hasClaimableTask, type RunsElsewhere } from "./shared";
  */
 export function whenBoardClaimable(
   collection: TaskCollectionRef,
-  options: {
-    onIdle: "wait" | "complete" | "complete-or-blocked";
-    shouldExit?: (collection: TaskCollectionRef) => boolean;
-    // FIX-982.
-    /**
-     * Rows a child session is running. Forwarded verbatim to
-     * `boardQuiescence`; this predicate adds no reading of its own, so the
-     * wake test and the exit check keep answering out of one definition.
-     */
-    runsElsewhere?: RunsElsewhere;
-  }
+  options: BoardQuiescenceOptions
 ): (items: readonly OutputItem[]) => boolean {
   return () =>
     hasClaimableTask(collection) ||

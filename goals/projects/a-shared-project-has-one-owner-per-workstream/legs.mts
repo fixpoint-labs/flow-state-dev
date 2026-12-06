@@ -26,6 +26,7 @@ import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-mana
 import { ENTRY_WRITER_KIND } from "./controls/patches.mts";
 import { ENTRY_WRITER_ACTION } from "./flows/entry-writer.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
 export interface Person {
@@ -52,7 +53,6 @@ const OWNER_RULE = "A resource in an owner-writes collection is written only by 
 
 const ROSTER_KIND = "workforce-roster";
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const pick = <T,>(list: readonly T[]): T => list[randomBytes(1)[0]! % list.length]!;
 const hex = () => randomBytes(3).toString("hex");
 const withTag = <T extends { id: string },>(x: T, tag: string): T => ({ ...x, id: `${x.id}-${tag}` });
@@ -315,7 +315,7 @@ export async function runLegs(o: LegsOptions): Promise<Record<string, LegResult>
         const s = await who.workforce.ensureWorkerSession({ worker: "project-coordinator", projectId } as never);
         return { ok: true as const, id: s.id };
       } catch (error) {
-        return { ok: false as const, error: messageOf(error).slice(0, 200) };
+        return { ok: false as const, error: errorText(error).slice(0, 200) };
       }
     };
     const bobPriv = await coordinatorFor(bob, priv);
@@ -383,7 +383,7 @@ export async function runLegs(o: LegsOptions): Promise<Record<string, LegResult>
     // Found as an app finds it: the owner's session with the lead, for this workstream (its readonly workerId and workstreamId).
     const found = await who.workforce
       .findWorkerSession({ worker: ws.lead, workstreamId: { project: shared, id: input.id } } as never)
-      .then((x) => x?.id ?? null, (error: unknown) => `refused: ${messageOf(error).slice(0, 120)}`);
+      .then((x) => x?.id ?? null, (error: unknown) => `refused: ${errorText(error).slice(0, 120)}`);
     if (!listed || ownRead.status !== 200 || found !== v.sessionId) {
       r.failures.push(`b:session-owner — ${who.person.label}'s workstream session ${v.sessionId}: listed ${listed}, read ${ownRead.status}, found with the lead and the workstream as ${show(found)}`);
     }

@@ -9,12 +9,12 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
-import { describeFailure, type Failure } from "./failure";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { useLab } from "./lab-data";
 import { useWorkforce } from "./workforce";
 
 /** The roster read: its entries, its failure, or `undefined` until the first read lands. */
-export type RosterRead = { entries: RosterEntry[] } | { failure: Failure } | undefined;
+export type RosterRead = { entries: RosterEntry[] } | { failure: ViewReadFailure } | undefined;
 
 /**
  * The user's roster, followed through Workforce's client. `undefined` until
@@ -38,7 +38,7 @@ export function useRoster(): RosterRead {
     setRead({ client, read: undefined });
     return workforceRef.current.watchRoster((entries) => tell({ entries }), {
       onError: (error) => {
-        if (last === undefined || "failure" in last) tell({ failure: describeFailure(error) });
+        if (last === undefined || "failure" in last) tell({ failure: failureOf(error) });
       },
     });
   }, [client]);
