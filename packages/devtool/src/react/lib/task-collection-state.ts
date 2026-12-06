@@ -16,11 +16,9 @@
  * fold over items with no rendering in it, so it belongs beside the wire shapes
  * it produces rather than inside one of its two consumers.
  */
+import { TASK_CHANGE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type { DevtoolItem } from "./item-types";
-
-/** Data-item type emitted on every per-task lifecycle event. */
-const TASK_CHANGE_DATA_TYPE = "task-change";
 
 /** Data-item type emitted at board start / end. */
 const TASK_BOARD_META_DATA_TYPE = "task-board-meta";
