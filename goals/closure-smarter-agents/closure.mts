@@ -309,7 +309,7 @@ export async function heldSkills(tree: string, workerId: string): Promise<string
 const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled"]);
 
 /** Every message and tool item of a session, oldest first. */
-export async function itemsOf(fsd: Fsd, sessionId: string): Promise<OutputItem[]> {
+async function itemsOf(fsd: Fsd, sessionId: string): Promise<OutputItem[]> {
   const items: OutputItem[] = [];
   for (let offset = 0; ; ) {
     const page = await fsd.sessions.state(sessionId, { includeItems: true, itemTypes: ["message", "tool_output"], offset, limit: 100 });
@@ -356,7 +356,7 @@ async function answerWaiting(fsd: Fsd, user: string, named: Set<string>, own: Se
  * A request from before the ask (an app's seeded stop, an earlier ask's
  * leftover) is neither waited on nor answered.
  */
-export async function untilQuiet(fsd: Fsd, user: string, budgetMs: number, quietMs = 20_000, since = 0): Promise<void> {
+async function untilQuiet(fsd: Fsd, user: string, budgetMs: number, quietMs = 20_000, since = 0): Promise<void> {
   const named = new Set<string>();
   for (let waited = 0, quiet = 0; waited < budgetMs && quiet < quietMs; waited += 2_000) {
     const all = await fsd.sessions.list({ userId: user, include: "dispatch-runs" });
@@ -448,7 +448,7 @@ export function foldFillersPassed(sent: number, window: number | undefined): boo
 }
 
 /** A turn's items as a {@link Turn}: one request, the reply, and each tool call. */
-export function turnOf(items: readonly OutputItem[], askedAt: Date, answeredAt: Date): Turn {
+function turnOf(items: readonly OutputItem[], askedAt: Date, answeredAt: Date): Turn {
   const reply = items
     .filter((item): item is MessageItem => item.type === "message" && item.role === "assistant")
     .map((item) => item.content.map((part) => (part.type === "output_text" ? part.text : "")).join(""))
