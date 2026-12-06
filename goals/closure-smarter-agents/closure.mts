@@ -14,8 +14,8 @@
  * - {@link askWorker}: one line to a worker's conversation over the public
  *   client, waited until every conversation of the person's goes quiet, and
  *   recorded as a {@link Turn}: the reply, the tool calls, the clock.
- * - {@link settledRunChecks}, {@link turnChecks}: the checks record a coder grader reads
- *   beside a reply (a settled run record's, or a harness session turn's); the fold
+ * - {@link settledRunChecks}: the checks record a coder grader reads beside a
+ *   reply (a settled run record's); the fold
  *   is read by `goals/lib/history.mts`'s `foldOf`, as `history-window` reads it.
  * - {@link runClosure}: the loop every app runs: 3 runs, each ask its app
  *   counts in, graded, written to the pass's sheet, and reported through
@@ -27,10 +27,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createClient, type SessionStateSnapshotResponse } from "@flow-state-dev/client";
+import { createClient } from "@flow-state-dev/client";
 import type { MessageItem, OutputItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { harnessSessionStateSchema, runRecordStateSchema, type RunRecordState } from "@flow-state-dev/harness-manager";
+import { runRecordStateSchema, type RunRecordState } from "@flow-state-dev/harness-manager";
 import { checkoutFor } from "../lib/checkout.mts";
 import { foldOf, goalTmpDir, sessionWindow, intentFreeEnv, onClosed, readTree, refuseIfAnswering, runGoal, sleep, stopProcessGroup, type SessionReads } from "../lib/index.mts";
 import {
@@ -508,25 +508,6 @@ export async function settledRunChecks(dbFile: string, timeoutMs = CODER_SETTLE_
       return { unsettled: `the coding run did not settle within ${Math.round(timeoutMs / 1000)}s (${seen})` };
     }
   }
-}
-
-/**
- * The checks a harness session's turn recorded (harness-manager's
- * `harnessSessionFlow` with `verify`, which Kitchen Sink's coding modes run),
- * normalized by {@link checksFrom}. Kitchen Sink keeps checks on the turn, not
- * on a run. The state route serves the session's exposed state (`turns`
- * among it) under `clientData.session`, read through harness-manager's own
- * schema, so a change to either shape fails here, not as a silent `null`.
- */
-export async function turnChecks(fsd: Fsd, sessionId: string, requestId: string): Promise<Turn["checks"]> {
-  return turnChecksOf(await fsd.sessions.state(sessionId), requestId);
-}
-
-/** {@link turnChecks} over a snapshot already read. */
-export function turnChecksOf(snapshot: SessionStateSnapshotResponse, requestId: string): Turn["checks"] {
-  const state = harnessSessionStateSchema.pick({ turns: true }).safeParse(snapshot.clientData.session ?? {});
-  if (!state.success) throw new Error(`setup: the session's state is not a harness session's: ${state.error.message}`);
-  return checksFrom(state.data.turns?.[requestId]?.checks);
 }
 
 /** A git repository at `dir` holding `files`, committed once on `main`: a project's repository or a working folder. */

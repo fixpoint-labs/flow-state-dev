@@ -28,7 +28,7 @@ export interface Turn {
   /** Wall clock at the ask and at the last reply, read by the driver at run time. */
   askedAt: Date;
   answeredAt: Date;
-  /** The coder leg only: the run record's `checks`, or the turn's when the app uses `verify`, through {@link checksFrom}. `null` is no record. */
+  /** The coder leg only: the run record's `checks`, through {@link checksFrom}. `null` is no record. */
   checks?: { command: string; ok: boolean }[] | null;
   /** The coder leg only: why the coding run the turn filed was not settled when the record was read. Set, the coder ask fails on it. */
   unsettled?: string;
