@@ -217,7 +217,7 @@ const envelope: InboundRequestEnvelope = {
 ```
 
 `action` is never used to resolve the handler. Static schedules
-resolve through `resolveActionCore` via
+resolve through the engine's `resolveEntry` via
 `metadata.schedule.scheduleId` gated on `source === "scheduled"`
 (see [Action forms](./action-forms.md)). Dynamic schedules carry
 `resolvedActionCore` on the envelope; that field is not persisted.
@@ -401,7 +401,7 @@ user's fastest subscription's cadence (5, 10, 15, 20, 30 or 60 minutes).
 
 ## Related
 
-- [Action forms](./action-forms.md) — `ActionCore`, `resolveActionCore`,
+- [Action forms](./action-forms.md) — `ActionCore`, the engine's `resolveEntry`,
   carried-core for dynamic schedules.
 - [Inbound Transports](./inbound-transports.md) —
   `InboundTransportAdapter`.

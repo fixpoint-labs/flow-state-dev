@@ -54,14 +54,14 @@ import {
   segmentDigest,
 } from "@flow-state-dev/workspace";
 import type { ProjectedEntryExtra, ProjectionSession, ScopeName, ScopePrincipal } from "@flow-state-dev/workspace";
+import { collectionMountSpec } from "@flow-state-dev/workspace/internal";
 import { KEEP_MARKER, TMP_DIR, isScratch } from "./sandbox-place";
 import { holdRunFolder, releaseRunFolder, sweepRunFoldersOnce } from "./run-folders";
 import {
+  bashMountsOf,
   createBashProjection,
   createMountedProjection,
   flushWithDiagnostics,
-  mountsOf,
-  normalizeSpec,
   refusalReason,
   seedWorkspaceMarkers,
 } from "./projection-setup";
@@ -449,17 +449,17 @@ function workspaceFolder(scope: WorkspaceScope, identity: ScopePrincipal): strin
 // Mount discovery
 // ---------------------------------------------------------------------------
 
-/** Every collection mount on the block context (see {@link mountsOf}), with its durable collection id. */
+/** Every collection mount on the block context (see {@link bashMountsOf}), with its durable collection id. */
 function discoverMounts(
   ctx: BlockContext,
   explicit: BashCollectionSpec[] | undefined,
   exclude: string[] | undefined,
 ): Mount[] {
   const principal = principalFromContext(ctx);
-  const mounts = mountsOf(ctx?.resources, explicit, exclude).map((m) => ({ ...m, collectionId: collectionIdFor(m.collection, principal) }));
+  const mounts = bashMountsOf(ctx?.resources, explicit, exclude).map((m) => ({ ...m, collectionId: collectionIdFor(m.collection, principal) }));
   // Warn on explicit keys that weren't found in ctx — usually a config mistake.
   for (const spec of explicit ?? []) {
-    const { key } = normalizeSpec(spec);
+    const { key } = collectionMountSpec(spec);
     if (!mounts.some((m) => m.key === key)) {
       console.warn(`[bash] collection "${key}" was requested but not found on ctx.resources — skipped`);
     }

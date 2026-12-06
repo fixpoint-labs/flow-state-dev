@@ -93,7 +93,7 @@ async function ask(fsd: Fsd, worker: string, line: string) {
     const all = (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>;
     let running = 0;
     for (const { id } of all) {
-      const listed = (await fsd.sessions.requests(id, { limit: 50 })) as Array<{ status?: string }>;
+      const listed = await fsd.sessions.requests(id, { limit: 50 });
       running += listed.filter((request) => !ENDED.has(String(request.status))).length;
     }
     quiet = running === 0 ? quiet + 2_000 : 0;

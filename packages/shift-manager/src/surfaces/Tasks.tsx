@@ -14,7 +14,7 @@
  * The rows are workforce's inbox view's (`lib/inbox.ts`), the same answer the
  * Inbox and its count read, each with its board owner's label.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { COLUMNS, columnFor } from "../lib/columns";
 import { workerFor, workerLabel } from "../lib/shift";
 import { useWorkers } from "../lib/directory";
@@ -24,6 +24,7 @@ import { elapsed, isQueued, summaryLine } from "../lib/tasks";
 import { EmptyState, Meta, ScreenTitle, SectionFailure, STATE_OF_COLUMN, StateSquare } from "../components/ui";
 import { RouteLink, isPlainClick } from "../components/RouteLink";
 import { useLab } from "../lib/lab-data";
+import { useNow } from "../lib/shell";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { cn } from "../lib/utils";
 import { costAmount, spendLine } from "@flow-state-dev/ui/components/spend.tsx";
@@ -32,17 +33,6 @@ import type { Gaps } from "../gaps";
 
 /** The columns Tasks groups by State, done excluded. */
 const OPEN_COLUMNS = COLUMNS.filter((c) => c !== "DONE");
-
-/** The time now, ticking each second while `running`: TIME is read by a clock, not a refresh. */
-function useNow(running: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return now;
-}
 
 /** A row's task screen, at its session tab. */
 function taskRoute(row: InboxBoardTask): Route {

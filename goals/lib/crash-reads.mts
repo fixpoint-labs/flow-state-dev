@@ -57,7 +57,7 @@ export async function readConversation(client: Client, sessionId: string, said: 
   let requests: Array<{ id: string }>;
   try {
     items = await sessionItems(client, sessionId);
-    requests = (await client.sessions.requests(sessionId, { limit: 100 })) as Array<{ id: string }>;
+    requests = await client.sessions.requests(sessionId, { limit: 100 });
   } catch (error) {
     return `the conversation ${sessionId} can't be read after the restart: ${errorText(error)}`;
   }
@@ -85,7 +85,7 @@ export async function readCutTurn(client: Client, sessionId: string, requestId: 
   let status: string | undefined;
   for (const until = Date.now() + ms; status !== "interrupted" && Date.now() < until; await sleep(2_000)) {
     try {
-      const requests = (await client.sessions.requests(sessionId, { limit: 100 })) as Array<{ id: string; status: string }>;
+      const requests = await client.sessions.requests(sessionId, { limit: 100 });
       status = requests.find((r) => r.id === requestId)?.status;
     } catch (error) {
       return `the cut turn's session ${sessionId} can't be read: ${errorText(error)}`;

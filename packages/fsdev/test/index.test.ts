@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   program,
-  resolveBlock,
-  parseInputArg,
-  formatOutput,
   EXIT_SUCCESS,
   EXIT_EXECUTION_ERROR,
   EXIT_INVALID_ARGS,
@@ -20,12 +17,6 @@ describe("@flow-state-dev/fsdev", () => {
   it("exports the commander program", () => {
     expect(program).toBeDefined();
     expect(program.name()).toBe("fsdev");
-  });
-
-  it("exports shared infrastructure", () => {
-    expect(typeof resolveBlock).toBe("function");
-    expect(typeof parseInputArg).toBe("function");
-    expect(typeof formatOutput).toBe("function");
   });
 
   it("exports all exit codes with correct values", () => {

@@ -23,11 +23,12 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type {
-  ToolOutputItem,
-  MessageItem,
-  OutputItem,
-  ReasoningItem,
+import {
+  attributeItemsToTasks,
+  type ToolOutputItem,
+  type MessageItem,
+  type OutputItem,
+  type ReasoningItem,
 } from "@flow-state-dev/core/items";
 import Markdown from "react-markdown";
 import { extractToolCallSummary } from "./tool-summaries";
@@ -52,7 +53,6 @@ import {
   type TaskStatus,
   type StatusGroup,
   type Task,
-  extractTaskItemWindows,
   extractTaskPlanState,
   groupTasksByAssignee,
   groupTasksByStatus,
@@ -229,7 +229,7 @@ export function TaskPlan({
   );
 
   const taskWindows = useMemo(
-    () => extractTaskItemWindows(items, collectionId),
+    () => attributeItemsToTasks(items, collectionId),
     [items, collectionId]
   );
 

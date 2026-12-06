@@ -17,12 +17,8 @@ import {
   Hourglass,
   ChevronDownIcon,
 } from "lucide-react";
-import type { ThinkingStyleInput } from "@/flows/chat-agent/shared/schemas";
-
-// Action-input shape is the source of truth: the selector lets users
-// pick any value the chat-agent flow accepts on input.
 // `import type` keeps the runtime schema out of the client bundle.
-export type ThinkingStyle = ThinkingStyleInput;
+import type { ThinkingStyle } from "@/flows/chat-agent/shared/schemas";
 
 interface StyleOption {
   value: ThinkingStyle;
@@ -33,13 +29,7 @@ interface StyleOption {
   color: string;
 }
 
-/**
- * The styles a person can pick, in menu order.
- *
- * `default` is first, which is also what {@link getStyleOption} falls back to
- * for a value this app no longer has — a session that last ran one of the
- * removed coordination styles opens on the direct answer rather than blank.
- */
+/** The styles a person can pick, in menu order. */
 export const STYLE_OPTIONS: StyleOption[] = [
   {
     value: "default",
@@ -60,19 +50,9 @@ export const STYLE_OPTIONS: StyleOption[] = [
   },
 ];
 
-/**
- * The menu entry for `value`, falling back to the first — `Default` — for a
- * style this app no longer offers.
- *
- * The parameter is a bare `string` on purpose: the values that can be stale
- * are the ones that arrive from outside the type system, such as a style
- * stored on a session written before FIX-1478 removed it. The server folds
- * those to `default` in its `modeStatus` projection before they reach the
- * browser; this fallback is what keeps the first one that ever slips past
- * harmless instead of rendering nothing.
- */
-export function getStyleOption(value: string): StyleOption {
-  return STYLE_OPTIONS.find((o) => o.value === value) ?? STYLE_OPTIONS[0];
+/** The menu entry for `value`. */
+function getStyleOption(value: ThinkingStyle): StyleOption {
+  return STYLE_OPTIONS.find((o) => o.value === value)!;
 }
 
 interface ThinkingStyleSelectorProps {

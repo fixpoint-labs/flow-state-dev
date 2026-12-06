@@ -27,7 +27,7 @@ import {
   createInMemoryStores
 } from "@flow-state-dev/engine/host";
 import { createMockModelResolver } from "@flow-state-dev/testing";
-import { approvalGate, approvalGateInput } from "../flows/chat-agent/approval-gate";
+import { approvalGate, approvalGateInputSchema } from "../flows/chat-agent/approval-gate";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 
 // The approval pipeline calls no model. A mock resolver keeps runAction from
@@ -53,7 +53,7 @@ const approvalFlow = defineFlow({
   actions: {
     requestApproval: {
       block: approvalGate,
-      inputSchema: approvalGateInput,
+      inputSchema: approvalGateInputSchema,
       durable: true
     }
   }

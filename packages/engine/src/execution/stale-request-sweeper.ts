@@ -141,9 +141,7 @@ export function createStaleRequestSweeper(
 
   const timer = setInterval(tick, intervalMs);
   // Don't keep a Node process alive solely for the sweeper.
-  if (typeof (timer as unknown as { unref?: () => void }).unref === "function") {
-    (timer as unknown as { unref: () => void }).unref();
-  }
+  timer.unref?.();
 
   return {
     async dispose(): Promise<void> {

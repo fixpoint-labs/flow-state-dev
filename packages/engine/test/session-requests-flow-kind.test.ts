@@ -136,7 +136,7 @@ async function seedRequest(
     state: {},
     version: 0,
     createdAt: 1,
-    // Recent, so the session stream's first read reaches it.
+    // Recent, so the session changes read's first page reaches it.
     updatedAt: Date.now()
   };
   await stores.request.set(id, record, "any");

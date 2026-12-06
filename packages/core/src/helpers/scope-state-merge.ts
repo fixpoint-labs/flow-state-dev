@@ -33,7 +33,7 @@
  * only: writes still validate against the schema each declarer gave.
  */
 import { z, type ZodTypeAny } from "zod";
-import { deepEqual } from "./deep-equal";
+import { deepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
 import {
   containsZodLazy,
   dynamicDefaultFactories,

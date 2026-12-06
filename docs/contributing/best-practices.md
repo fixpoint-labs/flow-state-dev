@@ -126,7 +126,7 @@ Update policy:
 
 ### BP-030: Tolerate the old shape when you change a persisted or in-flight field
 
-- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). No dual-read, no alias, no nullable-for-compat field.
+- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). Its tolerance rule is retired: no dual-read, no alias, no nullable-for-compat field. Before 1.0 an old stored shape is abandoned or refused by name; after 1.0 it gets a migration path (BP-034).
 - Date: 2026-06-27
 
 ### BP-031: Never make authorization or control-flow decisions from caller-controllable input
@@ -136,7 +136,7 @@ Update policy:
 - Scope: Universal — any auth, routing, or trust decision.
 - Rule:
   - Decide *who may do what* and *what kind of request this is* from a source the caller cannot forge — a server-set identity, a verified token, the framework's trusted transport `source` — never from `body`, `metadata`, query params, headers, or any caller-supplied field.
-  - When a branch must read a caller-supplied coordinate, gate it on the trusted value first. (FSD: the inbound seam classifies events vs public actions off the trusted transport `source`, mirroring `resolveActionCore`, not off `body.metadata`.)
+  - When a branch must read a caller-supplied coordinate, gate it on the trusted value first. (FSD: the inbound seam classifies events vs public actions off the trusted transport `source`, mirroring the engine's `resolveEntry`, not off `body.metadata`.)
   - Scope dedup / uniqueness / attribution keys to the authenticated identity and the full tenant tuple, never to a bare name an unrelated caller could collide with.
 - Why: Anything the caller can set, the caller can forge — trust must come from the transport, not the payload.
 
@@ -148,7 +148,7 @@ Update policy:
 - Rule:
   - A move that compiles isn't done. Update what the move invalidated: file-header comments naming the old home, architecture/dependency diagrams, and doc examples / cross-link anchors.
   - Re-export moved public types from every documented import path, including subpath barrels (`@flow-state-dev/core/types`), not just the package root. A moved *published* export breaks: the old path goes with no alias, and the changeset names the new home.
-  - Changing a stored or config shape: no dual-read and no alias. An old record is abandoned, or refused by name where it is read; a dead config key is refused by name, never silently ignored.
+  - Changing a stored or config shape: no dual-read and no alias. Before 1.0 an old record carries no weight: it is abandoned, or refused by name where a refusal already exists, with no migration and no tolerance code; a dead config key is refused by name, never silently ignored. After 1.0, a changed stored shape ships with a migration path.
 - Why: The compiler verifies the code, not the prose, diagrams, or subpath barrels — those are the move's blind spots.
 
 ### BP-035: Walk the second-path checklist before declaring a change done

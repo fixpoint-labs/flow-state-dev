@@ -36,7 +36,6 @@ import type {
   DeclaredResourceEntry,
   ResourceScope,
   InitialSkill,
-  SkillContextMode,
   ToolCatalog,
 } from "@flow-state-dev/core/types";
 import type { CapabilityConfigResolveCtx } from "@flow-state-dev/core/capability";
@@ -164,7 +163,6 @@ export interface SkillsBindingConfig {
 
 interface IndexedSkill {
   allowedTools?: string[];
-  contextMode: SkillContextMode;
   /** `disable-model-invocation` — the skill can't be exposed to the model. */
   disableModelInvocation?: boolean;
 }
@@ -184,7 +182,6 @@ function indexInitialSkills(
       const parsed = parseSkillMd(skill.skillMd, { expectedName: skill.name });
       index.set(skill.name, {
         allowedTools: parsed.state.allowedTools,
-        contextMode: parsed.state.contextMode ?? "inline",
         disableModelInvocation: parsed.state.disableModelInvocation,
       });
     } catch {
@@ -262,8 +259,6 @@ export function createSkillsLibrary(
   // requires a bundled catalog to validate against — if none parsed (no
   // `initialSkills`, or every bundled skill was malformed), that's an author
   // error, not a reason to silently skip validation and widen the tool surface.
-  // After FIX-918 every skill is inline, so there is no non-inline mode to
-  // reject here — the surface is inline-by-construction.
   const assertKnownSkill = (name: string, where: "active" | "allowed"): void => {
     // Refused LOUDLY rather than skipped. Validation is what keeps a binding
     // from widening the tool surface with a name nothing answers to, and under
@@ -374,7 +369,7 @@ export function createSkillsLibrary(
     // make every catalog tool callable before any skill is selected.
     if (dynamic && !cfg.allowed) {
       for (const [name, entry] of index) {
-        if (entry.contextMode !== "inline" || entry.disableModelInvocation) continue;
+        if (entry.disableModelInvocation) continue;
         validateDeclaredTools(name);
       }
     }

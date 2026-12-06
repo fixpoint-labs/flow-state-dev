@@ -18,9 +18,14 @@ import {
   TelescopeIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import Markdown from "react-markdown";
 import { useSessionItems } from "./session-items-context";
+import { EntryMarkdown } from "./entry-markdown";
 import { Shimmer } from "./shimmer";
+import {
+  extractToolCallSummary,
+  formatToolName,
+  type ToolCallSummary,
+} from "./tool-summaries";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -32,27 +37,12 @@ type EventedActorsEntry = {
   body?: string;
 };
 
-type ToolCall = {
-  name: string;
-  query?: string;
-  /** Summarized output — first few result titles/URLs for search, truncated text for others. */
-  resultSummary?: string[];
-};
-
 /** Tool calls grouped by tool name for display as separate steps. */
 type ToolGroup = {
   name: string;
   displayName: string;
-  calls: ToolCall[];
+  calls: ToolCallSummary[];
 };
-
-/** Converts camelCase/kebab-case tool names to Title Case (e.g. "fetchWeb" → "Fetch Web"). */
-function formatToolName(name: string): string {
-  return name
-    .replace(/[-_]/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
 
 type StepStatus = "complete" | "active" | "pending";
 
@@ -132,54 +122,13 @@ export function EventedActors({ item }: { item: ContainerItem }) {
 
   // Group tool calls by tool name for per-tool steps.
   const toolGroups = useMemo(() => {
-    const calls: ToolCall[] = [];
+    const calls: ToolCallSummary[] = [];
     for (const i of scopedItems) {
       if (i.type !== "tool_output") continue;
-      const tool = i as ToolOutputItem;
-      let query: string | undefined;
-      let resultSummary: string[] | undefined;
-      try {
-        const args = JSON.parse(tool.toolCall.arguments);
-        query = typeof args.query === "string" ? args.query : undefined;
-      } catch {
-        /* ignore */
-      }
-
-      // Extract result summaries from tool output.
-      try {
-        const out = tool.output;
-        if (typeof out === "string") {
-          // Plain text output — take first line as summary.
-          const first = out.split("\n")[0].trim();
-          if (first) resultSummary = [first.slice(0, 120)];
-        } else if (Array.isArray(out)) {
-          // Array of results (common for search) — extract titles/URLs.
-          resultSummary = out.slice(0, 5).map((r: any) => {
-            if (typeof r === "string") return r.slice(0, 120);
-            const title = r.title ?? r.name ?? r.url ?? "";
-            const url = r.url ? ` — ${new URL(r.url).hostname}` : "";
-            return `${title}${url}`.slice(0, 120);
-          }).filter(Boolean);
-        } else if (out && typeof out === "object") {
-          // Object with results array (e.g. { results: [...] }).
-          const results = (out as any).results ?? (out as any).items ?? (out as any).data;
-          if (Array.isArray(results)) {
-            resultSummary = results.slice(0, 5).map((r: any) => {
-              if (typeof r === "string") return r.slice(0, 120);
-              const title = r.title ?? r.name ?? r.url ?? "";
-              const url = r.url ? ` — ${new URL(r.url).hostname}` : "";
-              return `${title}${url}`.slice(0, 120);
-            }).filter(Boolean);
-          }
-        }
-      } catch {
-        /* ignore parse errors */
-      }
-
-      calls.push({ name: tool.toolCall.name, query, resultSummary });
+      calls.push(extractToolCallSummary(i as ToolOutputItem));
     }
 
-    const groupMap = new Map<string, ToolCall[]>();
+    const groupMap = new Map<string, ToolCallSummary[]>();
     for (const tc of calls) {
       const group = groupMap.get(tc.name) ?? [];
       group.push(tc);
@@ -421,7 +370,7 @@ function StepItem({ isLast, children }: { isLast?: boolean; children: React.Reac
 // Entry
 // ---------------------------------------------------------------------------
 
-function ToolCallItem({ call }: { call: ToolCall }) {
+function ToolCallItem({ call }: { call: ToolCallSummary }) {
   const label = call.query ?? call.name;
   const hasResults = call.resultSummary && call.resultSummary.length > 0;
 
@@ -480,40 +429,5 @@ function EntryItem({ entry }: { entry: EventedActorsEntry }) {
         <EntryMarkdown text={entry.body} />
       </div>
     </details>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Markdown
-// ---------------------------------------------------------------------------
-
-const headingComponent = ({ children }: { children?: React.ReactNode }) => (
-  <p className="font-semibold">{children}</p>
-);
-
-function EntryMarkdown({ text }: { text: string }) {
-  return (
-    <div
-      className={cn(
-        "prose-none text-xs leading-snug text-muted-foreground",
-        "[&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4 [&_li]:my-0.5",
-        "[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs",
-        "[&_pre]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2",
-        "[&_blockquote]:border-l-2 [&_blockquote]:border-muted-foreground/30 [&_blockquote]:pl-2 [&_blockquote]:italic"
-      )}
-    >
-      <Markdown
-        components={{
-          h1: headingComponent,
-          h2: headingComponent,
-          h3: headingComponent,
-          h4: headingComponent,
-          h5: headingComponent,
-          h6: headingComponent,
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
   );
 }

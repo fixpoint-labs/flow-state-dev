@@ -134,7 +134,7 @@ async function rowsOf(fsd: Fsd, board: Board): Promise<Row[]> {
 async function act(fsd: Fsd, board: Board, action: string, input: unknown): Promise<any> {
   const sent = await fsd.flow(board.flow).send(action, input, { sessionId: board.sessionId });
   await sent.wait({ timeoutMs: 60_000 });
-  const requests = (await fsd.sessions.requests(board.sessionId, { limit: 100, includeResultOutput: true })) as Array<{ id: string; result?: { output?: unknown } }>;
+  const requests = await fsd.sessions.requests(board.sessionId, { limit: 100, includeResultOutput: true });
   return requests.find((request) => request.id === sent.id)?.result?.output;
 }
 
@@ -160,7 +160,7 @@ async function stepsOf(fsd: Fsd, runSession: string): Promise<number> {
 }
 
 const inProgress = async (fsd: Fsd, sessionId: string) =>
-  ((await fsd.sessions.requests(sessionId, { limit: 50 })) as Array<{ id: string; status: string }>).filter((r) => r.status === "in_progress");
+  (await fsd.sessions.requests(sessionId, { limit: 50 })).filter((r) => r.status === "in_progress");
 
 /** A press's last outcome or refusal, once it has ended: in the action row, or in the popup part `where` names. */
 async function pressed(page: Page, where = '[data-testid="task-action-row"]'): Promise<{ outcome?: string; refusal?: string }> {

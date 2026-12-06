@@ -5,13 +5,12 @@
  * happy-dom render for cases that are entirely about data shape.
  */
 import { describe, it, expect } from "vitest";
-import type { DataItem, OutputItem } from "@flow-state-dev/core/items";
+import { attributeItemsToTasks, type DataItem, type OutputItem } from "@flow-state-dev/core/items";
 import {
   TASK_BOARD_META_DATA_TYPE,
   TASK_CHANGE_DATA_TYPE,
   collectTaskOwnedItemIds,
   discoverCollections,
-  extractTaskItemWindows,
   extractTaskPlanState,
   groupTasksByAssignee,
   groupTasksByStatus,
@@ -352,7 +351,7 @@ describe("humanizeStatus", () => {
 });
 
 // ---------------------------------------------------------------------------
-// extractTaskItemWindows / collectTaskOwnedItemIds (FIX-658)
+// attributeItemsToTasks / collectTaskOwnedItemIds (FIX-658)
 // ---------------------------------------------------------------------------
 
 function makeSideChainMessage(text: string, taskId?: string): OutputItem {
@@ -370,7 +369,7 @@ function makeSideChainMessage(text: string, taskId?: string): OutputItem {
   } as OutputItem;
 }
 
-describe("extractTaskItemWindows / collectTaskOwnedItemIds", () => {
+describe("attributeItemsToTasks / collectTaskOwnedItemIds", () => {
   it("attributes a concurrent sibling's items to itself, not the queueing task", () => {
     resetItemCounters();
     const disc = makeTask({ id: "discoverer" });
@@ -385,7 +384,7 @@ describe("extractTaskItemWindows / collectTaskOwnedItemIds", () => {
       makeTaskChange("c", disc, { kind: "completed" }),
     ];
 
-    const windows = extractTaskItemWindows(items, "c");
+    const windows = attributeItemsToTasks(items, "c");
     expect(windows.get("discoverer")).toHaveLength(2);
     expect(windows.get("analyzer")).toHaveLength(1);
 

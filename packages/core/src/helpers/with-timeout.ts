@@ -9,7 +9,7 @@
  * than an inline race per call site.
  */
 
-import { toError } from "./to-error";
+import { toError } from "@flow-state-dev/contracts/helpers/to-error";
 
 /** Default rejection: `"<label> timed out after <ms>ms"`. */
 function defaultTimeoutError(label: string, timeoutMs: number): Error {

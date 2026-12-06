@@ -8,7 +8,7 @@
  */
 import type { ZodObject, ZodRawShape, ZodTypeAny } from "zod";
 import { isZodObject } from "../helpers/zod-introspect";
-import { deepEqual } from "../helpers/deep-equal";
+import { deepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
 import type { BlockKind, DeclaredResourceEntry, DeclaredResources } from "../types/block";
 import type {
   GeneratorTool,

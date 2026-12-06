@@ -7,8 +7,6 @@ import {
   hasInjectedUserId,
   readSessionHint,
   writeSessionHint,
-  readLegacySingletonSessionHint,
-  clearLegacySingletonSessionHint,
   readLastAction,
   writeLastAction,
   readDebugMode,
@@ -82,14 +80,6 @@ describe("config — localStorage helpers", () => {
     it("does not let a crafted id collide with another scope", () => {
       writeSessionHint({ baseUrl: undefined, userId: "u1", flowId: "a" }, "sess-a");
       expect(readSessionHint({ baseUrl: undefined, userId: "u1|a", flowId: "" })).toBeNull();
-    });
-
-    it("reads and clears a legacy kind-keyed hint", () => {
-      localStorage.setItem("fsd.devtool.activeSession.reports", "sess-legacy");
-      expect(readLegacySingletonSessionHint("reports")).toBe("sess-legacy");
-
-      clearLegacySingletonSessionHint("reports");
-      expect(readLegacySingletonSessionHint("reports")).toBeNull();
     });
   });
 

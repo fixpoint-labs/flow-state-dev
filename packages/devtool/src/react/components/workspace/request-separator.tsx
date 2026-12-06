@@ -145,7 +145,7 @@ export function RequestSeparator({
   // `/continue` route rejects webhook-sourced requests server-side, so this
   // client-side gate avoids a guaranteed 404 from the menu. A dynamic
   // schedule's handler core is carried only on its original dispatch
-  // envelope (`resolveActionCore` can re-resolve only `flow.schedules.static`
+  // envelope (the engine's `resolveEntry` can re-resolve only `flow.schedules.static`
   // on recovery), so it also can't be re-entered — gate on `origin` too.
   const showContinue =
     status === "interrupted" &&

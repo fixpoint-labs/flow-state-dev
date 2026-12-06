@@ -1,9 +1,10 @@
 /**
- * Shared `--model` override helper for the CLI commands. Both `fsdev run` and
- * `fsdev dev` force every generator onto a single model id when `--model` is
- * passed, while keeping the base resolver's gateways/providers in play.
+ * The one way our packages hold every generator to a single model: `fsdev`'s
+ * `--model` (run, dev, chat) and `@flow-state-dev/testing`'s benchmark both
+ * wrap a resolver with it, keeping the base resolver's gateways/providers in
+ * play. Reached through `@flow-state-dev/core/internal`.
  */
-import type { ModelResolver } from "@flow-state-dev/core/types";
+import type { ModelResolver } from "../types/model";
 
 /**
  * Wraps a model resolver so every generator resolves to `modelId`, delegating

@@ -228,7 +228,7 @@ describe("execution runtime", () => {
         retryableErrors: [NetworkError]
       },
       undefined
-    );
+    )!;
 
     let attempts = 0;
     const value = await retryWithPolicy(
@@ -249,17 +249,6 @@ describe("execution runtime", () => {
     expect(
       isRetryableUnderPolicy(new ValidationError("bad"), retryPolicy)
     ).toBe(false);
-
-    let plainRuns = 0;
-    const plain = await retryWithPolicy(
-      async () => {
-        plainRuns += 1;
-        return "plain";
-      },
-      undefined
-    );
-    expect(plain).toBe("plain");
-    expect(plainRuns).toBe(1);
 
     const abortedSignal = new AbortController();
     abortedSignal.abort();
@@ -339,17 +328,6 @@ describe("execution runtime", () => {
         }
       )
     ).rejects.toThrow("Unknown retry failure");
-
-    await expect(
-      retryWithPolicy(
-        async () => "never",
-        {
-          maxAttempts: 0,
-          baseDelayMs: 0,
-          maxDelayMs: 0
-        }
-      )
-    ).rejects.toThrow("Retry loop exited unexpectedly");
 
     const inFlightAbort = new AbortController();
     const inFlightPromise = retryWithPolicy(

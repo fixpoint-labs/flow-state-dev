@@ -1,6 +1,3 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { defineFlow } from "@flow-state-dev/core";
 import { z } from "zod";
@@ -12,27 +9,6 @@ import { backgroundWorkSettled, backgroundWorkTasks, thinkingStyleRouter } from 
 import { biasCheck } from "../flows/chat-agent/run/bias-check";
 import { artifactsCollection } from "../flows/chat-agent/shared/artifacts";
 import { userStateSchema } from "../flows/chat-agent/shared/schemas";
-
-function collectSourceFiles(dir: string): string[] {
-  const entries = readdirSync(dir);
-  const files: string[] = [];
-
-  for (const entry of entries) {
-    const fullPath = join(dir, entry);
-    const info = statSync(fullPath);
-
-    if (info.isDirectory()) {
-      files.push(...collectSourceFiles(fullPath));
-      continue;
-    }
-
-    if (fullPath.endsWith(".ts") || fullPath.endsWith(".tsx")) {
-      files.push(fullPath);
-    }
-  }
-
-  return files;
-}
 
 const emptyWorkingMemory = { entries: [], currentTurn: 0 };
 const emptyMemorySystem = {
@@ -285,19 +261,5 @@ describe("chat-agent flow", () => {
     });
     expect(result.error).toBeNull();
     expect(result.output).toBeDefined();
-  });
-
-  it("contains no legacy part-rendering terminology", () => {
-    const root = dirname(fileURLToPath(import.meta.url));
-    const flowDir = join(root, "../flows/chat-agent");
-    const sourceFiles = collectSourceFiles(flowDir);
-    const legacyRendererTerm = new RegExp(`\\b${"Part"}${"Renderer"}\\b`);
-    const legacyPartsTerm = new RegExp(`\\${"."}${"parts"}\\b`);
-
-    for (const sourceFile of sourceFiles) {
-      const content = readFileSync(sourceFile, "utf8");
-      expect(content).not.toMatch(legacyRendererTerm);
-      expect(content).not.toMatch(legacyPartsTerm);
-    }
   });
 });

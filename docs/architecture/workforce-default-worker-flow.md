@@ -361,20 +361,10 @@ catalog on turn 1.)
 
 Seeding writes a *copy* into the worker's drawer and records the name in `_meta.seededNames`
 (`seeding.ts:58,84`), so a later edit to the company copy's **body** does not reach a worker that
-already holds one. A deliberate deletion is not undone either, and that half is stronger than a
-convention: `needsResed` returns `false` when the manifest is gone, preserving the decision on
-purpose (`packages/orchestration/src/skills/seeding.ts:116-117`).
+already holds one. A deliberate deletion is not undone either: a name already in
+`seededNames` is never written again by `ensureSeeded`, whether or not its manifest is still there.
 
-**One exception, and it is not a body edit.** `ensureSeeded` re-seeds an already-seeded name when
-`needsResed` finds the persisted record stale against the FIX-918 migration shape — it still
-carries a legacy non-inline `contextMode` the source dropped, or the source's `contextMode` changed
-(`seeding.ts`, `needsResed`). Those replace a
-worker's copy without anyone refreshing it. FIX-1362 left that reseeding as it is for worker copies:
-it fires on a *schema* mismatch between the persisted record and the current parser, never on a
-body edit, so it repairs records the renderer would otherwise skip rather than propagating an
-upstream rewording. Narrowing it would leave a worker quietly holding a skill that never renders.
-
-Refreshing a running worker *otherwise* is a deliberate act, and **FIX-1362 built the mechanism**:
+Refreshing a running worker is a deliberate act, and **FIX-1362 built the mechanism**:
 `refreshSeededSkills` rewrites a named skill's folder from a source set. It replaces a touched
 folder **whole** — deleting keys the new source does not carry — so a supporting file withdrawn
 upstream cannot outlive the withdrawal; it touches only names whose manifest still exists, so a

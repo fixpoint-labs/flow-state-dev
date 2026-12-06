@@ -34,6 +34,16 @@ describe("model lookup", () => {
     expect(family?.keyword).toBe("gemini");
   });
 
+  it("prices a Haiku or Sonnet id with no version at the family's rate, not as unpriced", () => {
+    // An unpriced model estimates to 0, so a cost budget never trips on it.
+    const usage = { prompt: 1_000_000, completion: 1_000_000, total: 2_000_000, cacheReadTokens: 0, cacheCreationTokens: 0 };
+    const estimator = modelPricingEstimator();
+    expect(findModelEntry("anthropic/claude-haiku-latest")?.keyword).toBe("claude-haiku");
+    expect(estimator.estimate(usage, "anthropic/claude-haiku-latest")).toBeCloseTo(0.8 + 4.0, 6);
+    expect(findModelEntry("anthropic/claude-sonnet-latest")?.keyword).toBe("claude-sonnet");
+    expect(estimator.estimate(usage, "anthropic/claude-sonnet-latest")).toBeCloseTo(3.0 + 15.0, 6);
+  });
+
   it("estimates counts using model-specific ratios", async () => {
     const counter = createEstimateTokenCounter();
     const estimated = await counter.count("12345678", "openai/gpt-5-mini");

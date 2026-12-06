@@ -3,13 +3,9 @@
  *
  * Five in-request coordination routes, the `auto` entry and the intent
  * classifier behind it were removed. What is left is the direct answer and
- * the durable dispatch — and the two doors an old value can arrive through,
- * which answer it differently on purpose:
- *
- * - **A caller-sent style is refused** (BP-031). An input is a live claim.
- * - **A stored style is folded to `default`** (BP-030). History is tolerated,
- *   because a person whose last turn used a removed style has no action to
- *   take and their session must still open.
+ * the durable dispatch. A removed style is refused by name on the action
+ * input, and a stored one is abandoned when the session is read: it reads as
+ * never stored.
  *
  * Every check below names the change that makes it fail. Each red state was
  * produced before the check was committed — a deletion pass is exactly where
@@ -28,12 +24,11 @@ import { resolveThinkingStyle } from "../flows/chat-agent/run/steps";
 import { artifactsCollection } from "../flows/chat-agent/shared/artifacts";
 import {
   RESOLVED_THINKING_STYLES,
-  coalesceThinkingStyle,
   inputSchema,
   sessionStateSchema,
   userStateSchema,
 } from "../flows/chat-agent/shared/schemas";
-import { STYLE_OPTIONS, getStyleOption } from "../components/thinking-style-selector";
+import { STYLE_OPTIONS } from "../components/thinking-style-selector";
 
 /** The styles this app used to offer, in the order the menu listed them. */
 const REMOVED_STYLES = [
@@ -126,19 +121,17 @@ describe("a style named on the action input", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The stored value — a session written before the shed (BR-5, BR-6)
+// The stored value (BR-5)
 // ---------------------------------------------------------------------------
 
-describe("a style stored on a session written before the shed", () => {
+describe("a style stored on a session", () => {
   /**
    * The real view off the real flow, not a copy of it.
    *
    * `modeStatus` is the one surface that reads `session.state.thinkingStyle`
-   * raw: the engine fills in `stateSchema`'s defaults on load but keeps a
-   * stored value as stored, and `resolveThinkingStyle` overwrites the value
-   * every turn before the router reads it. So a check aimed at a turn
-   * would pass whether or not the fold exists. This one is aimed at the
-   * view, which is where the stored value actually escapes to a browser.
+   * as loaded: the engine fills in `stateSchema`'s defaults on load and
+   * abandons a stored value that fails its schema, and `resolveThinkingStyle`
+   * overwrites the value every turn before the router reads it.
    */
   const view = chatAgentFlow.views?.modeStatus;
 
@@ -178,16 +171,6 @@ describe("a style stored on a session written before the shed", () => {
     const fresh = await modeStatus({ mode: "ask" });
     expect(fresh.thinkingStyle).toBeNull();
   });
-
-  it("folds a corrupt value instead of making the session unopenable", () => {
-    // Different from the persisted-model precedent, which throws on a
-    // non-string. This one runs on every session read, so a corrupt value
-    // costs a person their conversation rather than a log line.
-    expect(coalesceThinkingStyle(42)).toBe("default");
-    expect(coalesceThinkingStyle({})).toBe("default");
-    expect(coalesceThinkingStyle(null)).toBeNull();
-    expect(coalesceThinkingStyle(undefined)).toBeNull();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -198,16 +181,6 @@ describe("the menu above the prompt", () => {
   it("offers exactly the direct answer and the durable dispatch", () => {
     expect(STYLE_OPTIONS.map((o) => o.value)).toEqual(["default", "background-work"]);
     // Red state: restore any removed entry and the list is longer.
-  });
-
-  it("opens on the direct answer for a style it no longer has", () => {
-    for (const style of REMOVED_STYLES) {
-      expect(getStyleOption(style).value).toBe("default");
-      expect(getStyleOption(style).label).toBe("Default");
-    }
-    // Red state: reorder STYLE_OPTIONS so `background-work` is first, and a
-    // person returning from a removed style opens on the dispatch — which
-    // files their next message instead of answering it.
   });
 
   it("agrees with the schema about what a person can pick", () => {

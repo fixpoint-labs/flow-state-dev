@@ -1,7 +1,7 @@
 /**
  * `resolveActiveDispatchRuns` answers "which of these runs are unfinished" for
  * many runs at once, and must answer exactly as `resolveDispatchRunStatus`
- * does run by run: a session stream that opened on the batched answer and
+ * does run by run: a session follow that opened on the batched answer and
  * then refreshed run by run would otherwise flip a run on and off.
  *
  * It exists for its cost, so the read count is asserted too: run by run, an

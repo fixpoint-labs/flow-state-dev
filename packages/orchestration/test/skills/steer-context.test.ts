@@ -149,14 +149,14 @@ describe("a steer's line on screen", () => {
       { from: "filer", words: "Use the North America numbers" },
       { from: "board", words: "Pause until the review lands." },
     ]);
-    // The same line read without its marker, as one stored before it, reads the same.
-    expect(items.map(({ metadata: _drop, ...item }) => steerLineOf(item))).toEqual(items.map((item) => steerLineOf(item)));
+    // Without its marker the same line is not a steer: the text's lead is for the run, not the screen.
+    expect(items.map(({ metadata: _drop, ...item }) => steerLineOf(item))).toEqual([undefined, undefined]);
   });
 
   it("is no worker's own line, even one whose name is the board's", () => {
-    const line = (text: string, extra: Record<string, unknown> = {}) => ({ type: "message", role: "assistant", agentName: "board", content: [{ type: "output_text", text }], ...extra });
+    const line = (text: string) => ({ type: "message", role: "assistant", agentName: "board", content: [{ type: "output_text", text }] });
     expect(steerLineOf(line("Reviewed the plan."))).toBeUndefined();
-    expect(steerLineOf({ ...line("Message from the board: hi"), role: "user" })).toBeUndefined();
+    expect(steerLineOf(line("Message from the board: hi"))).toBeUndefined();
     expect(steerLineOf({ type: "data", metadata: steerLineMetadata({ from: "board", words: "x" }) })).toBeUndefined();
   });
 });

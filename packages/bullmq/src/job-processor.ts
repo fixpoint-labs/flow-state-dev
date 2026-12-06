@@ -45,6 +45,7 @@ import type {
 import type { StoreRegistry } from "@flow-state-dev/engine";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { resolveProcessorConnection } from "./connection";
+import { errorTerminal } from "./stream-bridge";
 import type { JobLeaseBackend, JobLeaseTakeInput } from "./lease-backend";
 import type { BullmqConnectionOptions, FlowJobData } from "./types";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -123,7 +124,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
   const publishFailure = async (requestId: string, error: Error): Promise<void> => {
     if (!bridge) return;
     const publisher = bridge.createPublisher(requestId);
-    await publisher.publishTerminal({ error: { message: error.message } } as any).catch(() => {});
+    await publisher.publishTerminal(errorTerminal(error.message)).catch(() => {});
     await publisher.close().catch(() => {});
   };
 
@@ -330,11 +331,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
     if (typeof data.sessionId !== "string" || data.sessionId.length === 0) {
       const refused = new LegacySessionlessRequestError("this queued job");
       if (data.requestId !== undefined) await settleUnstartedRequest(stores, data.requestId, { status: "failed", cause: refused });
-      if (bridge) {
-        const publisher = bridge.createPublisher(data.requestId ?? job.id ?? "unknown");
-        await publisher.publishTerminal({ error: { message: refused.message } } as any).catch(() => {});
-        await publisher.close().catch(() => {});
-      }
+      await publishFailure(data.requestId ?? job.id ?? "unknown", refused);
       // A custom key could still give such a job a place; it never runs, so
       // the place goes back here instead of lapsing with its lease.
       await giveBack(data.leasePlace ?? undefined);
@@ -499,10 +496,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
         await settleUnstartedRequest(stores, data.requestId, { status: "failed", cause: caught });
       }
       if (publisher && !terminalPublished && !willRetry) {
-        const errorResult = {
-          error: { message: errorText(err) }
-        };
-        await publisher.publishTerminal(errorResult as any).catch(() => {});
+        await publisher.publishTerminal(errorTerminal(errorText(err))).catch(() => {});
       }
       throw err;
     } finally {

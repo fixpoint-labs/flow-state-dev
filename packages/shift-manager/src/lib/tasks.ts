@@ -21,11 +21,6 @@ export function taskDraftKey(boardRef: string, taskId: string): string {
   return `task:${encodeURIComponent(boardRef)}/${encodeURIComponent(taskId)}`;
 }
 
-/** The key {@link taskDraftKey} replaced, which named the task id alone: read once, then dropped. */
-export function legacyTaskDraftKey(taskId: string): string {
-  return `task:${taskId}`;
-}
-
 /** Whether the Queued toggle hides the row: every row in the QUEUED column, blocked ones included. */
 export function isQueued(row: BoardTaskView): boolean {
   return columnFor(row.status) === "QUEUED";

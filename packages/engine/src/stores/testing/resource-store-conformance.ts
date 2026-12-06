@@ -3,8 +3,7 @@
  * (string bodies) and `ResourceStateStore` (`JsonObject` state).
  *
  * The two stores share an addressing scheme — `(scopeType, scopeId,
- * resourceKey)` — but no longer share a concurrency model, so they no longer
- * share one suite. `ContentStore` stays last-write-wins and keeps the generic
+ * resourceKey)` — but not a concurrency model, so not one suite. `ContentStore` stays last-write-wins and keeps the generic
  * keyed-store core below. `ResourceStateStore` is compare-and-swap, with
  * versioned reads and a delete that tombstones rather than removes, so it gets
  * its own suite covering the CAS, lifecycle and ABA behaviour that the generic

@@ -34,7 +34,8 @@ import type { ProjectedEntryExtra } from "@flow-state-dev/workspace";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import type { SandboxProvider } from "./types";
 import { createBashBlocks, defaultDestinationFor, releaseBashSandbox, type BashCollectionSpec } from "./blocks";
-import { mountsOf, type CollectionMount } from "./projection-setup";
+import type { CollectionMount } from "@flow-state-dev/workspace/internal";
+import { bashMountsOf } from "./projection-setup";
 import path from "node:path";
 
 // ---------------------------------------------------------------------------
@@ -208,7 +209,7 @@ export function createBashCapability(options: CreateBashCapabilityOptions = {}) 
         tools: [bashCommand, bashReadFile, bashWriteFile],
       },
       guidance: {
-        context: [(_input: unknown, ctx) => buildGuidance(provider, resolvedDestination, mountsOf(ctx?.resources, collections, exclude))],
+        context: [(_input: unknown, ctx) => buildGuidance(provider, resolvedDestination, bashMountsOf(ctx?.resources, collections, exclude))],
       },
       default: ["tools", "guidance"],
     },

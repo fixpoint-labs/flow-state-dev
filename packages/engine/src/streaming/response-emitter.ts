@@ -696,9 +696,8 @@ export class ResponseEmitter implements ResponseEmitterHandle {
    *
    * The backing `Map` preserves first-insert order and re-`set`s (item.done /
    * item.updated) keep an item's original slot, so iteration order already
-   * matches the emission sequence that `itemIndex` encodes. No read-time sort
-   * — the previous `Array.from(...).sort()` ran on every emit via
-   * `getItemCount`'s former `getItems().length`, compounding to O(N² log N).
+   * matches the emission sequence that `itemIndex` encodes, with no read-time
+   * sort.
    *
    * Done transient items beyond the newest `maxBufferSize` are not retained;
    * their events still reached the wire and the events log.
@@ -798,7 +797,7 @@ export class ResponseEmitter implements ResponseEmitterHandle {
     }
 
     // Mutate the in-flight item snapshot for streaming-text deltas
-    // (FIX-479). The events log no longer carries content.delta entries,
+    // (FIX-479). The events log carries no content.delta entries,
     // so the items snapshot is the durable source of in-flight text.
     if (withId.type === "content.delta") {
       this.applyDelta(withId.itemId, withId.contentIndex, withId.delta);

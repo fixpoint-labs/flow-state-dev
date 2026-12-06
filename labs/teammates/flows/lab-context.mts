@@ -40,18 +40,18 @@ const appContextSchema = z.object({
   folder: z.string(),
   /** Why a coding run's checkout of the folder would be refused, or `null` when it wouldn't. */
   folderProblem: z.string().nullable(),
-  /** Why the lab can't poll GitHub (no token at start, or one GitHub refused), or `null` when it can. Absent from an older server. */
-  githubProblem: z.string().nullable().optional(),
+  /** Why the lab can't poll GitHub (no token at start, or one GitHub refused), or `null` when it can. */
+  githubProblem: z.string().nullable(),
   /** The model the teammates answer on. */
   model: z.string(),
-  /** The models a teammate may reply with (`TEAMMATES_MODELS`, and always `model`), each with where its calls would go or why they can't. Absent from an older server. */
-  models: z.array(z.object({ id: z.string(), available: z.boolean(), via: z.string().optional(), reason: z.string().optional() })).optional(),
+  /** The models a teammate may reply with (`TEAMMATES_MODELS`, and always `model`), each with where its calls would go or why they can't. */
+  models: z.array(z.object({ id: z.string(), available: z.boolean(), via: z.string().optional(), reason: z.string().optional() })),
   /** The harness a coding worker whose file names none runs on. */
   harness: z.string(),
-  /** The command each fresh coding worktree runs before its run (`TEAMMATES_SETUP`), or `null` when none. Display only: its arguments joined by spaces, quoting lost, so never run it. Absent from an older server. */
-  setup: z.string().nullable().optional(),
-  /** The commands a coding run's worktree must pass before its task is done (`TEAMMATES_CHECKS`). Display only, like `setup`. Absent from an older server. */
-  checks: z.array(z.string()).optional(),
+  /** The command each fresh coding worktree runs before its run (`TEAMMATES_SETUP`), or `null` when none. Display only: its arguments joined by spaces, quoting lost, so never run it. */
+  setup: z.string().nullable(),
+  /** The commands a coding run's worktree must pass before its task is done (`TEAMMATES_CHECKS`). Display only, like `setup`. */
+  checks: z.array(z.string()),
   /** Each worker's declared delegates, by worker id: ids, or `"all"`. A worker with none is absent. */
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),
 });
@@ -60,11 +60,11 @@ const appContextSchema = z.object({
 export type AppContext = z.infer<typeof appContextSchema>;
 
 /** What the host hands the view: the model list as ids, which the view gives routes. */
-export type AppContextInput = Omit<AppContext, "models"> & { models?: readonly string[] };
+export type AppContextInput = Omit<AppContext, "models"> & { models: readonly string[] };
 
 /** The host's answer with each model given its route from this server's keys, by name only. */
 export function withModelRoutes({ models, ...rest }: AppContextInput, env?: Record<string, string | undefined>): AppContext {
-  return { ...rest, ...(models === undefined ? {} : { models: models.map((id) => ({ id, ...describeModelRoute(id, env) })) }) };
+  return { ...rest, models: models.map((id) => ({ id, ...describeModelRoute(id, env) })) };
 }
 
 /** The lab's context view, answering `read()`. */

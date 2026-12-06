@@ -102,6 +102,7 @@ export {
   observedPlanListStateSchema,
   openHarnessPlanWriter,
   planKeySegment,
+  planRecordResources,
   planResourcesPrefix,
   readPlanTarget,
   replacePlanList,

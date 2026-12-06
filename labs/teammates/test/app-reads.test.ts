@@ -136,7 +136,7 @@ describe("the lab-context view", () => {
   };
 
   it("answers a second user and a second org the host's settings, and makes no session for any of them", async () => {
-    const settings = { folder: "/work", folderProblem: null, model: "openai/gpt-6-luna", harness: "codex", delegates: { lead: "all" as const } };
+    const settings = { folder: "/work", folderProblem: null, githubProblem: null, setup: null, checks: [], model: "openai/gpt-6-luna", models: [], harness: "codex", delegates: { lead: "all" as const } };
     const flow = defineFlow({
       kind: "lab-context",
       views: { context: appContextViewOf(async () => settings) },

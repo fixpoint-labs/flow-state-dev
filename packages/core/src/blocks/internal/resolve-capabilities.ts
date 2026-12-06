@@ -11,7 +11,7 @@ import type { BlockKind, DeclaredResources } from "../../types/block";
 import type { CapabilityRef, UsesEntry } from "../../capability/types";
 import type { MergedCapabilitySurface, DynamicUsesResolver } from "../../capability/merge";
 import type { ItemVisibility } from "../../items/types";
-import { deepEqual } from "../../helpers/deep-equal";
+import { deepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
 import {
   flattenCapabilities,
   mergeCapabilities,
