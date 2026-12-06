@@ -608,12 +608,7 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
       }
       const sender = await resolveExistingSession(stamp.from.sessionId, targetFlow);
       if (!sender.ok) return sender;
-      // Present only on stamps written after this field shipped. A legacy
-      // record without it keeps the `{ id }` guards alone (BP-030).
-      if (
-        stamp.from.lineageId !== undefined &&
-        sender.recipientLineageId !== stamp.from.lineageId
-      ) {
+      if (sender.recipientLineageId !== stamp.from.lineageId) {
         return refuse(
           "session-not-addressable",
           `session "${stamp.from.sessionId}" is not the incarnation that dispatched this request`

@@ -308,7 +308,7 @@ describe("the stamp is trusted only under a seam-stamped source", () => {
       dispatch: {
         type: "internal",
         action: "work",
-        from: { block: "x", sessionId: "s" },
+        from: { block: "x", sessionId: "s", lineageId: "lin_sender" },
         recipientLineageId: "lin_victim"
       }
     };
@@ -316,19 +316,15 @@ describe("the stamp is trusted only under a seam-stamped source", () => {
     expect(readDispatchStamp("internal", forged)?.recipientLineageId).toBe("lin_victim");
   });
 
-  it("reads a pre-rename stamp that stored the entry as target", () => {
-    const legacy = {
-      dispatch: {
-        type: "internal",
-        target: "work",
-        from: { block: "x", sessionId: "s" }
-      }
-    };
-    expect(readDispatchStamp("internal", legacy)).toMatchObject({
-      type: "internal",
-      action: "work",
-      from: { block: "x", sessionId: "s" }
-    });
+  it("reads a stamp in an earlier release's shape as none, so it is not a dispatched request", () => {
+    const action = { type: "internal", action: "work", from: { block: "x", sessionId: "s", lineageId: "lin_s" } };
+    expect(readDispatchStamp("internal", { dispatch: action })).toMatchObject({ action: "work" });
+    // The entry stored as `target`, before it was renamed `action`.
+    const target = { type: "internal", target: "work", from: { block: "x", sessionId: "s", lineageId: "lin_s" } };
+    expect(readDispatchStamp("internal", { dispatch: target })).toBeUndefined();
+    // A sender stamped with no incarnation.
+    const noLineage = { type: "internal", action: "work", from: { block: "x", sessionId: "s" } };
+    expect(readDispatchStamp("internal", { dispatch: noLineage })).toBeUndefined();
   });
 
   it("types a dispatch by the door it came through, and a caller-facing door as public", () => {
