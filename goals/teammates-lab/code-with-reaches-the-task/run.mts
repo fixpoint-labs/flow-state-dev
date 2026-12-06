@@ -2,28 +2,27 @@
  * Goal check: the coder a person picks in *Code with* is the coder their
  * conversation's coding tasks run on (FIX-2879). Against the Teammates lab
  * over HTTP, through the public client; the coders are scripted, Lead answers
- * on a real model. See goal.md for the contract, and for the two signals of
- * the spec this check does not grade yet.
+ * on a real model. See goal.md for the contract.
  *
  * Each grade reads the stored task (`getTask`), the run's record (the run
  * session's `codingRun`) and the scripted coder's own answer, which names the
  * harness id, model and access it ran with. Never Lead's reply.
  *
  * Run:      pnpm tsx goals/teammates-lab/code-with-reaches-the-task/run.mts
- * Controls: GOAL_CONTROL=text-line | no-fill | use-carried, same command (goal.md → Controls).
+ * Controls: GOAL_CONTROL=text-line | no-fill | use-carried | drop-ancestry, same command (goal.md → Controls).
  */
 import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClientHttpError, createClient } from "@flow-state-dev/client";
+import { ClientHttpError } from "@flow-state-dev/client";
 import { harnessModelsViewRef } from "@flow-state-dev/harness-manager/browser";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { createWorkforceClient, ROSTER_FLOW, ROUTINE_VERBS } from "@flow-state-dev/workforce/browser";
 import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, repoPath, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { itemsOf, signedInClient, sleep, startTeammates, type Fsd } from "../lab.mts";
 
-const fixture = loadFixture<{ lead: string; coder: string; researcher: string; default: string; pick: string; other: string; asks: string[]; again: string[]; named: string[] }>(import.meta.url);
+const fixture = loadFixture<{ lead: string; coder: string; researcher: string; default: string; pick: string; other: string; planner: string; asks: string[]; again: string[]; named: string[]; routines: string[]; delegated: string[] }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const USER = "u_goal";
@@ -33,6 +32,9 @@ const BOARD = "tasks";
 /** A request in one of these has ended; any other is still owed. */
 const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled"]);
 const FILL = "packages/harness-manager/src/kit/code-with.ts";
+const STAMP = "packages/workforce/src/conversation-board/held-task.ts";
+/** What the plan run's task names, so the lab's plan harness knows the run that files below itself. */
+const DELEGATE_MARK = "[hand-on]";
 const PICK_READ = String.raw`codeWithSchema\.safeParse\(trace\.state\[CODE_WITH_FIELD\]\)`;
 
 const CONTROLS: Record<string, ModulePatch[]> = {
@@ -43,6 +45,8 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "no-fill": [{ module: FILL, from: PICK_READ, to: "codeWithSchema.safeParse(undefined)" }],
   // The filler reads the filing session's own copy, never the conversation's current pick.
   "use-carried": [{ module: FILL, from: PICK_READ, to: "codeWithSchema.safeParse((trace.through[0] ?? trace.state)[CODE_WITH_FIELD])" }],
+  // A task filed below a coding run carries none of the run's settings.
+  "drop-ancestry": [{ module: STAMP, from: String.raw`if \(value !== undefined\) values\[name\] = value;`, to: "" }],
 };
 if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).filter(Boolean).join(", ")}`);
 const PATCHES = CONTROLS[CONTROL]!;
@@ -50,12 +54,12 @@ const PATCHES = CONTROLS[CONTROL]!;
 type Pick = { harness: string; model?: string };
 type Row = { id: string; assignee?: string; status: string; run?: { sessionId: string } | null };
 /** One coding task as the three reads show it: what the server stored on it, what its run froze, and what the scripted coder says it ran with. */
-type Ran = { id: string; stored: Pick; record: Pick | undefined; report: Pick | undefined };
+type Ran = { id: string; stored: Pick; record: Pick | undefined; report: Pick | undefined; plan: { stored: unknown; record: unknown; access: string | undefined } };
 type Session = { id: string; flowKind: string; flowId?: string; state?: Record<string, unknown> };
 
 const pick = <T,>(list: readonly T[]) => list[randomInt(0, list.length)]!;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const names = (ran: Ran) => `${ran.id} stored ${JSON.stringify(ran.stored)}, record ${JSON.stringify(ran.record)}, report ${JSON.stringify(ran.report)}`;
+const names = (ran: Ran) => `${ran.id} stored ${JSON.stringify(ran.stored)}, record ${JSON.stringify(ran.record)}, report ${JSON.stringify(ran.report)}, plan ${JSON.stringify(ran.plan)}`;
 /** Whether all three reads of `ran` name `want`'s harness, and its model when it names one. */
 const ranOn = (ran: Ran, want: Pick) =>
   [ran.stored, ran.record, ran.report].every((read) => read?.harness === want.harness && (want.model === undefined || read.model === want.model));
@@ -99,10 +103,10 @@ async function codingTasks(fsd: Fsd, session: Session): Promise<Ran[]> {
   };
   const read = async (row: Row): Promise<Ran> => {
     const whole = await act(fsd, session, `getTask_${BOARD}`, { id: row.id });
-    const input = ((whole?.task ?? whole)?.input ?? {}) as { harness?: string; model?: unknown };
+    const input = ((whole?.task ?? whole)?.input ?? {}) as { harness?: string; model?: unknown; plan?: unknown };
     const model = typeof input.model === "string" ? input.model : (input.model as { id?: string } | undefined)?.id;
     const runSession = row.run?.sessionId;
-    const record = runSession === undefined ? undefined : ((await sessionOf(fsd, runSession)).state?.codingRun as Pick | undefined);
+    const record = runSession === undefined ? undefined : ((await sessionOf(fsd, runSession)).state?.codingRun as (Pick & { plan?: unknown }) | undefined);
     const said = runSession === undefined ? "" : JSON.stringify(await itemsOf(fsd, runSession));
     const report = /Ran as (\S+), model (\S+), access (\S+?)\./.exec(said);
     return {
@@ -110,6 +114,7 @@ async function codingTasks(fsd: Fsd, session: Session): Promise<Ran[]> {
       stored: { harness: String(input.harness), ...(model === undefined ? {} : { model }) },
       record: record === undefined ? undefined : { harness: record.harness, ...(record.model === undefined ? {} : { model: typeof record.model === "string" ? record.model : (record.model as { id: string }).id }) },
       report: report === null ? undefined : { harness: report[1]!, ...(report[2] === "none" ? {} : { model: report[2]! }) },
+      plan: { stored: input.plan, record: record?.plan, access: report?.[3] },
     };
   };
   let tasks: Ran[] = [];
@@ -165,7 +170,8 @@ await runGoal(async (failures, tell) => {
     git("init", "-q");
     git("add", "-A");
     git("commit", "-q", "-m", "start");
-    const lab = await startTeammates(dir, USER, { TEAMMATES_TREE: tree, ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}) }, workdir, undefined, undefined, CONFIG);
+    const gate = join(dir, "delegate-gate");
+    const lab = await startTeammates(dir, USER, { TEAMMATES_TREE: tree, GOAL_DELEGATE_MARK: DELEGATE_MARK, GOAL_DELEGATE_GATE: gate, GOAL_DELEGATE_ASK: pick(fixture.delegated), GOAL_DELEGATE_TO: fixture.researcher, ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}) }, workdir, undefined, undefined, CONFIG);
     try {
       const me = signedInClient(USER, lab.origin);
       const workforce = createWorkforceClient(me);
@@ -233,6 +239,29 @@ await runGoal(async (failures, tell) => {
         else if (!ranOn(task, other)) fail(`Words: a task filed with ${fixture.other} picked didn't run on it: ${names(task)}`);
       }
 
+      // ---- No person: a routine files in the conversation, and its task runs on the pick ----------
+      const otherModels = (await me.view(harnessModelsViewRef(), { harness: fixture.other })).value;
+      if (otherModels.list.status !== "models") throw new Error(`setup: ${fixture.other} lists no models: ${JSON.stringify(otherModels)}`);
+      const away: Pick = { harness: fixture.other, model: otherModels.list.models.find((model) => !model.isDefault)!.id };
+      await workforce.setSessionFields(lead.id, { codeWith: away });
+      const roster = { ...((await me.flow(ROSTER_FLOW).createSession({})) as Session), flowKind: ROSTER_FLOW };
+      const known = new Set((await codingTasks(me, lead)).map((task) => task.id));
+      const saved = await act(me, roster, ROUTINE_VERBS.save, {
+        name: `goal-routine-${randomInt(1e9)}`,
+        trigger: { clock: { cron: "* * * * *" } },
+        task: { filer: fixture.lead, assignee: fixture.coder, goal: pick(fixture.routines) },
+      });
+      if (saved?.ok !== true) throw new Error(`setup: the routine wasn't saved: ${JSON.stringify(saved)}`);
+      // The served app's own clock fires it: due every minute, so a fire is a tick or two away.
+      const firedNow = async () => (await codingTasks(me, lead)).filter((task) => !known.has(task.id));
+      for (const until = Date.now() + 200_000; (await firedNow()).length === 0 && Date.now() < until; ) await sleep(3_000);
+      const removed = await act(me, roster, ROUTINE_VERBS.delete, { id: saved.routine.id });
+      if (removed?.ok !== true) throw new Error(`setup: the routine wasn't deleted: ${JSON.stringify(removed)}`);
+      await quiet(me);
+      const fired = await firedNow();
+      if (fired.length === 0) fail("No person: the routine filed no coding task in the conversation");
+      for (const task of fired) if (!ranOn(task, away)) fail(`No person: a task the routine filed didn't run on the conversation's pick ${JSON.stringify(away)}: ${names(task)}`);
+
       // ---- Filed task: a filing below the conversation reads its current pick, not a copy ---------
       await workforce.setSessionFields(lead.id, { codeWith: { harness: fixture.default } });
       const filed = await act(me, lead, `createTask_${BOARD}`, { assignee: fixture.researcher, title: "Stand by", goal: "Reply with the one word ready. File nothing and change nothing." });
@@ -256,7 +285,41 @@ await runGoal(async (failures, tell) => {
       const moved = await filing(`Add a line to SECOND-${randomInt(1e6)}.md`);
       if (moved.length !== 1 || !ranOn(moved[0]!, { harness: fixture.pick })) fail(`Filed task: after the pick moved to ${fixture.pick}, the next filing below ran ${moved.map(names).join(" | ") || "nothing"}`);
 
-      notes.push(`run ${n}: pick ${first.map(names).join(" | ") || "no task"}; reload read ${JSON.stringify(held)}, ${second.length} task(s); words ${worded.length} task(s) ${worded.map((t) => t.report?.harness).join(",")}; below ${under[0]?.report?.harness} then ${moved[0]?.report?.harness}`);
+      // ---- Delegated: coding work filed below a plan run is a plan run on that run's harness ------
+      await workforce.setSessionFields(lead.id, { codeWith: { harness: fixture.planner } });
+      const parent = await act(me, lead, `createTask_${BOARD}`, { assignee: fixture.coder, title: "Plan the hand-over", goal: `${DELEGATE_MARK} Plan how HANDOVER.md gets added. Change nothing.` });
+      if (parent?.ok !== true) throw new Error(`setup: the plan task wasn't filed: ${JSON.stringify(parent)}`);
+      const leadRows = async () => (await me.view(taskListViewRef(flowOf(lead), BOARD), {}, { sessionId: lead.id })).value as Row[];
+      // The plan run has started once its session holds what it runs with.
+      let running: (Pick & { plan?: unknown }) | undefined;
+      for (const until = Date.now() + 120_000; running === undefined && Date.now() < until; await sleep(500)) {
+        const session = (await leadRows()).find((row) => row.id === parent.taskId)?.run?.sessionId;
+        if (session != null) running = (await sessionOf(me, session)).state?.codingRun as typeof running;
+      }
+      // A control that breaks the pick breaks the parent too; the leg ends there, and the run's other grades still land.
+      let lower: Ran[] = [];
+      if (running?.harness !== fixture.planner || running.plan !== true) fail(`Delegated: a task filed with ${fixture.planner} picked isn't a plan run on it: ${JSON.stringify(running)}`);
+      else {
+      // The conversation's pick moves to a coder that writes, and only then does the plan run file: nothing but the run's own settings keeps the work a plan run.
+      await workforce.setSessionFields(lead.id, { codeWith: { harness: fixture.pick } });
+      const before = new Set([...(await leadRows()).map((row) => row.id), ...(await codingTasks(me, below)).map((task) => task.id)]);
+      writeFileSync(gate, "");
+      let handed: Row | undefined;
+      for (const until = Date.now() + 120_000; handed?.run?.sessionId == null && Date.now() < until; await sleep(1_000)) {
+        handed = (await leadRows()).find((row) => !before.has(row.id) && row.assignee === fixture.researcher);
+      }
+      if (handed?.run?.sessionId == null) throw new Error(`setup: the plan run's task for ${fixture.researcher} never got a session: ${JSON.stringify(handed)}`);
+      await quiet(me);
+      const delegate = await sessionOf(me, handed.run.sessionId);
+      if (delegate.id === lead.id) throw new Error(`setup: ${fixture.researcher}'s task ran in the conversation, not a session of its own`);
+      // Only what was filed below the plan run: the researcher's own board. Lead, woken by a report, may file on its own board too, and that runs on the conversation's pick, as **Pick** grades.
+      lower = (await codingTasks(me, delegate)).filter((task) => !before.has(task.id));
+      const planRun = (task: Ran) => ranOn(task, { harness: fixture.planner }) && task.plan.stored === true && task.plan.record === true && task.plan.access === "read-only";
+      if (lower.length === 0) fail(`Delegated: ${fixture.researcher}, asked by a plan run to file coding work, filed none`);
+      for (const task of lower) if (!planRun(task)) fail(`Delegated: coding work filed below a plan run on ${fixture.planner} isn't a plan run on it: ${names(task)}`);
+      }
+
+      notes.push(`run ${n}: pick ${first.map(names).join(" | ") || "no task"}; reload read ${JSON.stringify(held)}, ${second.length} task(s); words ${worded.length} task(s) ${worded.map((t) => t.report?.harness).join(",")}; routine ${fired.map((t) => `${t.report?.harness}/${t.report?.model}`).join(",") || "no task"}; below ${under[0]?.report?.harness} then ${moved[0]?.report?.harness}; delegated ${lower.map((t) => `${t.report?.harness}/${t.plan.access}`).join(",") || "no task"}`);
       if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
     } finally {
       stopProcessGroup(lab.child);

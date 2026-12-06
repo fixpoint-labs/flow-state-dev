@@ -224,7 +224,7 @@ await runGoal(async (failures, tell) => {
           nameOf: (id: string) => id,
           lookOf: (id: string) => lookOf({ id, name: id }),
           isCoding: (id: string) => id === fixture.coder,
-          coders: [],
+          harnesses: [],
           onClose: () => {},
           onOpen: (next: unknown) => void opened.push(next),
         }),

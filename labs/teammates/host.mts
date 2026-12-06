@@ -43,6 +43,8 @@ export interface TeammatesOptions {
   checks?: readonly string[];
   screenshots?: ScreenshotCommand;
   scriptedHarnessStepMs?: number;
+  /** Harnesses beside the lab's own: a check's, such as a scripted plan harness. */
+  moreHarnesses?: readonly Harness[];
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
   github?: OperatorGitHubTokenRead;
@@ -143,7 +145,7 @@ export async function openTeammates(options: TeammatesOptions) {
       }),
     ],
     // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
-    fill: { [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")] },
+    fill: { [workforce.slots.flows]: { inventory: (on: WorkerInstallation) => ((installation = on), [inventoryWriterFlow]) }, [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] },
     flows: [appContextFlow(async () => ({ folder: workdir, folderProblem: await folderProblem, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, harness, delegates }))],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,

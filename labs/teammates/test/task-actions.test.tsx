@@ -176,6 +176,17 @@ describe("a coding task's popup has its buttons", () => {
     expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]);
   });
 
+  it("offers no Re-run for a failed task whose worker left the roster: nothing can be filed for it, so no pick moves", async () => {
+    // A task filed for a coding worker the lab no longer has: a re-run copies its assignee, and nothing runs for a worker that is gone.
+    const server = onBoard([coding("t1", "cursor", { assignee: "teammates.cursor", status: "errored", error: "Cursor isn't set up on this machine." })]);
+    window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}&task=t1`);
+    render(<TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}><App /></TestProvider>);
+    const popup = await screen.findByRole("dialog", undefined, POPUP_READ);
+    await within(popup).findByRole("alert", { name: "Error" }, { timeout: 2000 });
+    expect(buttons(popup).filter((label) => label.startsWith("Re-run"))).toEqual([]);
+    expect(server.posts.map(actionOf).map((sent) => sent.action)).not.toContain("setSessionFields");
+  });
+
   it("Re-run moves the conversation's Code with to that harness, then files one new task with the brief whole, the old one unchanged; pressed again, the board's refusal shows", async () => {
     const server = onBoard([coding("t1", "codex", { status: "errored", error: "Codex has no credential." })]);
     const popup = await openTask(server);

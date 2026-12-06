@@ -194,6 +194,12 @@ export interface TaskInputSource {
   declarationOf(flow: string): TaskInputSchema | undefined;
   /** The flow and declared configuration of a worker on the session user's roster. */
   workerOf(ctx: BlockContext, id: string): Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
+  /**
+   * The metadata a task filed now in `ctx`'s session carries of the app's
+   * server-written session fields, as the board's own filing stamps it
+   * (`serverFieldsStamp`); empty for none.
+   */
+  serverStamp?(ctx: BlockContext): Promise<Record<string, unknown>>;
 }
 
 const bySession = new WeakMap<object, TaskInputSource>();
@@ -318,8 +324,14 @@ export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project
     const { [FILLED_FOR]: _stamp, ...metadata } = write.metadata;
     return { ...write, metadata };
   };
+  // A task filed through a raw handle carries its filer's server fields as one the board files does:
+  // a coding run's flow keeps no board, and work filed below its task reads the run's settings off it.
+  const serverStamped = async (init: TaskInit): Promise<TaskInit> => {
+    const stamp = (await sourceOfSession(ctx.session)?.serverStamp?.(ctx)) ?? {};
+    return Object.keys(stamp).length === 0 ? init : { ...init, metadata: { ...init.metadata, ...stamp } };
+  };
   const checkInit = async (given: TaskInit): Promise<TaskInit> => {
-    const init = withRootWorker(ref, unstamped(given));
+    const init = await serverStamped(withRootWorker(ref, unstamped(given)));
     if (init.assignee === undefined) return init;
     // A follow-up's project is its root's, as the guarded board reads it.
     const named = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);

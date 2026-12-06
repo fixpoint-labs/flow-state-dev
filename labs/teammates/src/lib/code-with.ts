@@ -39,8 +39,10 @@ export function useCodeWith(sessionId: string): CodeWith | null | undefined {
   const { client, conversations } = useAppClient();
   useEffect(() => {
     let live = true;
+    const before = conversations.pickOf(sessionId);
     client.sessions.get(sessionId).then(
-      (session) => live && conversations.setPick(sessionId, pickIn(session.state)),
+      // A pick written while the read was out (a send, a re-run) is newer than what the read found.
+      (session) => live && conversations.pickOf(sessionId) === before && conversations.setPick(sessionId, pickIn(session.state)),
       // A failed read leaves it unread: the picker shows the lab's default, and the next send still says what it picked.
       () => {},
     );

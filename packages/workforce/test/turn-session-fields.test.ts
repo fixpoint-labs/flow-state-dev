@@ -220,6 +220,30 @@ describe("a session field written on each turn", () => {
     expect((await h.stateOf(session)).coder).toEqual({ harness: "codex" });
   });
 
+  it("is waited for by the client's `setSessionFields` for as long as the turn in front of it runs: it gives up on no clock", { timeout: 30_000 }, async () => {
+    // The write is held until a turn in flight ends, and a caller that stopped waiting could not take it back:
+    // a re-run that gave up at half a minute would report a failure, and the pick would still move later.
+    const h = await boot();
+    const session = await h.openSession("alice", "probe", { workerId: "prober" });
+    const fsd = createClient({ userId: "alice", fetcher: h.fetcherFor("alice") });
+    const waits: Array<number | undefined> = [];
+    const watched = {
+      ...fsd,
+      flow: (name: string) => {
+        const flow = fsd.flow(name);
+        return {
+          ...flow,
+          send: async (...sent: Parameters<typeof flow.send>) => {
+            const handle = await flow.send(...sent);
+            return { ...handle, result: (options?: { timeoutMs?: number }) => (waits.push(options?.timeoutMs), handle.result(options)) };
+          },
+        };
+      },
+    } as typeof fsd;
+    await createWorkforceClient(watched).setSessionFields(session, { coder: { harness: "codex" } });
+    expect(waits).toEqual([undefined]);
+  });
+
   it("is written by `setSessionFields` only once a turn in flight has settled: the running turn keeps the value it started with", { timeout: 30_000 }, async () => {
     let open!: () => void;
     const gate = new Promise<void>((resolve) => (open = resolve));

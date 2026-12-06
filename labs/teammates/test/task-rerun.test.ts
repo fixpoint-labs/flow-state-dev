@@ -118,6 +118,19 @@ describe("a task's buttons act on the board of the conversation that filed it", 
     expect(actions.shown()).toBeUndefined();
   });
 
+  it("re-run files nothing when a newer turn's pick won over its own: the task would run on that coder, not the one pressed", async () => {
+    // The pick write waits for a turn in flight; a turn sent meanwhile with its own pick keeps it, and the write answers that it wrote nothing.
+    const { client, sent } = boardClient({ ok: true, taskId: "task_2" }, failedRow);
+    const superseded = { ...client, flow: (flow: string) => ({ ...client.flow(flow), send: async (action: string, input: Record<string, unknown>, at: { sessionId: string }) => {
+      const handle = await client.flow(flow).send(action as never, input as never, at as never);
+      return action === "setSessionFields" ? { ...handle, result: async () => ({ status: "completed", output: { fields: {} } }) } : handle;
+    } }) } as unknown as Client;
+    const actions = actionsOn(superseded);
+    await expect(actions.rerun(listed(), "claude-code")).rejects.toThrow(/Code with changed.*Nothing was re-run/);
+    expect(sent.map((s) => s.action)).toEqual(["getTask_tasks", "setSessionFields"]);
+    expect(actions.shown()).toBeUndefined();
+  });
+
   it("cancel, steer, release and retry go to the same board's own actions", async () => {
     const { client, sent } = boardClient({ ok: true });
     const actions = actionsOn(client);

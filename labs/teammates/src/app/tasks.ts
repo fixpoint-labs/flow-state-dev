@@ -129,12 +129,13 @@ export function useTaskActions(sessionId: string) {
       steer: async (taskId: string, message: string) => (await board()).steer(taskId, message),
       release: async (taskId: string) => (await board()).release(taskId),
       retry: async (taskId: string) => (await board()).retry(taskId),
-      /** Move the conversation's *Code with* to `harness`, then file `task` again as a new task, its whole brief kept and a line naming the task it re-runs added. Resolves to the new task's id. */
+      /** Move the conversation's *Code with* to `harness`, then file `task` again as a new task, its whole brief kept and a line naming the task it re-runs added. Files nothing when a turn sent meanwhile kept its own pick. Resolves to the new task's id. */
       rerun: async (task: CodingBoardTask, harness: string) => {
         const actions = await board();
         const brief = await actions.get(task.id);
         const moved = pickIn(await workforce.setSessionFields(sessionId, { [CODE_WITH_FIELD]: { harness } }));
-        if (moved !== null) conversations.setPick(sessionId, moved);
+        if (moved === null) throw new Error("Code with changed while this waited for the reply in flight. Nothing was re-run.");
+        conversations.setPick(sessionId, moved);
         return actions.refile(brief, rerunOverrides(task, brief.context));
       },
       /** Answer what `task` waits on you for (the hold `holdId` when given): a question's words, or a review's verdict. */

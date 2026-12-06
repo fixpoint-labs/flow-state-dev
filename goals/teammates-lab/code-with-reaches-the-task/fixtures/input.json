@@ -16,5 +16,14 @@
   "named": [
     "Have Codex add a line to README.md that says the office opens at nine.",
     "Get Codex to do this one: add a line to README.md, \"Lunch is at noon.\""
+  ],
+  "planner": "claude-code-plan",
+  "routines": [
+    "Add a line to README.md that says the lint runs every night.",
+    "Add a file NIGHTLY.md with one line, \"The nightly job ran.\""
+  ],
+  "delegated": [
+    "A coding run needs one more piece of coding work done. File one task for teammates.coder now: add a file HANDOVER.md with the one line \"Handed over.\" and commit it. File it yourself with your task tool, do not do the work yourself, and reply with the one word filed.",
+    "File exactly one coding task for teammates.coder: create HANDOVER.md holding the line \"Handed over.\" and commit it. Use your task tool to file it. Do none of the work yourself. Then answer filed."
   ]
 }
