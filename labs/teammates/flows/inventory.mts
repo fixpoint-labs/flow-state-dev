@@ -20,7 +20,7 @@ export const inventoryWriterFlow = defineFlow({ kind: "inventory-writer", intern
  *
  * @throws Naming what could not be written: a lab whose inventory is empty refuses every pick a message carries.
  */
-export async function openLabInventory(state: ReturnType<typeof createFlowState>, installed: () => WorkerInstallation | undefined, who: { userId: string; orgId: string }): Promise<void> {
+export async function openAppInventory(state: ReturnType<typeof createFlowState>, installed: () => WorkerInstallation | undefined, who: { userId: string; orgId: string }): Promise<void> {
   const runtime = await state.getRuntime();
   const installation = installed();
   if (installation === undefined) throw new Error("teammates: the workforce kit hired no workers, so there is no inventory to write");

@@ -18,7 +18,7 @@ vi.mock("@flow-state-dev/engine", async (importOriginal) => ({
 // No app is built here, so there is no runtime to write the worker inventory through.
 vi.mock("../flows/inventory.mts", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  openLabInventory: async () => undefined,
+  openAppInventory: async () => undefined,
 }));
 vi.mock("../../../packages/claude-code/src/sdk/agent", async (importOriginal) => ({
   ...(await importOriginal<object>()),

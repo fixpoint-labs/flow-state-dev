@@ -16,7 +16,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { readWorkforceFolder } from "@flow-state-dev/workforce/loader";
 import { checkCommandsFrom, localRepoWorkspaceHost, remoteDefaultBranch, setupCommandFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { inventoryWriterFlow, openLabInventory } from "./flows/inventory.mts";
+import { inventoryWriterFlow, openAppInventory } from "./flows/inventory.mts";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -155,6 +155,6 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
   });
   // Each worker's door, where the page reads it: a message that carries a *Code with* pick is sent only to a door listed as taking one.
-  await openLabInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });
+  await openAppInventory(state, () => installation, { userId: INVENTORY_WRITER, orgId: LAB_ORG });
   return state;
 }
