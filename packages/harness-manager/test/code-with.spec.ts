@@ -193,7 +193,7 @@ describe("a coding task filed from a session no user writes to", () => {
         },
       },
     }) as unknown as BlockContext;
-  const fill = (ctx: BlockContext) => declaration.fill!({ ctx, at: "filing", assignee: "core.coder", worker: { id: "core.coder", config: {} }, flow: "coder" });
+  const fill = (ctx: BlockContext) => declaration.fill!({ ctx, at: "filing", input: {}, assignee: "core.coder", worker: { id: "core.coder", config: {} }, flow: "coder" });
   const link = (id: string, lineageId: string) => filingSessionIdOf({ identity: { id }, lineageId });
 
   it("runs on the root conversation's current pick, walked through every session between", async () => {

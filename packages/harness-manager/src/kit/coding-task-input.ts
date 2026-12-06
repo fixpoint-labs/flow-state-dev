@@ -17,7 +17,10 @@
  *   below it (`carriedRun`), once the filing traces to its conversation; otherwise the conversation's *Code with* pick
  *   (`conversationPick`), and with none the server's default, the kit's
  *   `defaultHarness`, its default model and the plan setting it implies (on
- *   only for a plan harness, {@link isPlanHarness}). A plan harness runs every
+ *   only for a plan harness, {@link isPlanHarness}). A follow-up carries none
+ *   of those when it continues its chain's run: it carries what the task that
+ *   opened that run stores ({@link chainSettings}), so a stored task names the
+ *   coder it runs on. A plan harness runs every
  *   task as a plan run, and a task asking for plan on another harness is
  *   refused at its claim. The model's choice of worker is honoured: the filler,
  *   not the worker, decides the coder. A claim that finds a row filled under
@@ -37,7 +40,7 @@
  */
 import { toolCallOf } from "@flow-state-dev/orchestration/internal";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
-import { taskInputSchema, type TaskInputRecord, type TaskInputSchema } from "@flow-state-dev/workforce";
+import { taskInputSchema, type TaskInputFollowUp, type TaskInputRecord, type TaskInputSchema } from "@flow-state-dev/workforce";
 import { stampMatches } from "@flow-state-dev/workforce/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -374,11 +377,42 @@ async function filledSettings(
 }
 
 /**
+ * The run settings a follow-up filed in `mode` carries when it continues its
+ * chain's run: the ones stored on the first task of its chain in that mode,
+ * its root or, in another mode than its root's, the earliest follow-up filed
+ * in it. That task's first claim froze the run's settings from them, and a
+ * follow-up in its mode runs on what it froze, whatever its own filing would
+ * resolve to. Read as stored, a missing value too, and only off a row
+ * `stamped` says this check filled. `undefined` when no such task is on the
+ * board: the follow-up opens a run of its own.
+ */
+function chainSettings(
+  { of, board }: TaskInputFollowUp,
+  mode: string,
+  resolved: ResolvedModes,
+  stamped: (task: Task) => boolean,
+): RunSettings | undefined {
+  const named = board.get(of);
+  const root = named?.followUpOf === undefined ? named : board.get(named.followUpOf);
+  if (root === undefined) return undefined;
+  const inMode = (task: Task) => stamped(task) && modeIn((task.input ?? {}) as TaskInputRecord, resolved) === mode;
+  const opener = inMode(root)
+    ? root
+    : board
+        .list()
+        .filter((task) => task.followUpOf === root.id && inMode(task))
+        .sort((a, b) => a.createdAt - b.createdAt)[0];
+  if (opener === undefined) return undefined;
+  const stored = (opener.input ?? {}) as RunSettings;
+  return Object.fromEntries(RUN_SETTINGS.filter((name) => stored[name] !== undefined).map((name) => [name, stored[name]]));
+}
+
+/**
  * The coder flow's task-input declaration, for its `work` entry.
  */
 export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchema {
   const { modes: resolved } = options;
-  return taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
+  const declaration: TaskInputSchema = taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
       // A silent drop would turn feature work into the default mode; a translation would keep a name that is going.
@@ -387,7 +421,13 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       }
     },
     // An unmarked value is absent: a claim fills nothing, so the task runs on its worker's harness, then the kit's.
-    fill: async ({ ctx, at }) => (at === "claim" ? {} : { ...(await filledSettings(ctx, options)) }),
+    fill: async ({ ctx, at, input, followUp }) => {
+      if (at === "claim") return {};
+      // Resolved first, so a filing with no root is refused as any other is.
+      const own = await filledSettings(ctx, options);
+      const chain = followUp === undefined ? undefined : chainSettings(followUp, modeIn(input, resolved), resolved, (task) => stampMatches(task, CODER_FLOW, declaration));
+      return { ...(chain ?? own) };
+    },
     check: (input, { worker }) => {
       // One order: the default mode, then the registered set and `requires`, then the lock, all on the resolved mode.
       const checked: TaskInputRecord = { ...input, mode: modeIn(input, resolved) };
@@ -402,4 +442,5 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
     },
     ...(options.project === true ? { project: "required" as const } : {}),
   });
+  return declaration;
 }

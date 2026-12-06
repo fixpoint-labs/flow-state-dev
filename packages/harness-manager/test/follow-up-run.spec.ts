@@ -123,6 +123,10 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
     }
     return task;
   };
+  /** Move the conversation's *Code with* pick, with no line sent. */
+  const pick = (harness: string) => send(["agent", conversation, "actions", "setSessionFields"], { fields: { codeWith: { harness } } });
+  /** The one run record. */
+  const runRecord = async () => Object.values(await stores.resourceState.getByPrefix("user", userKey, "runs/"))[0]!.state as Record<string, unknown>;
   /** Rewrite the one run record. */
   const rewriteRecord = async (change: (record: Record<string, unknown>) => Record<string, unknown>) => {
     const [[key, entry]] = Object.entries(await stores.resourceState.getByPrefix("user", userKey, "runs/"));
@@ -167,7 +171,7 @@ async function boot(modes: Partial<typeof twoModes> = {}) {
     await fileAndSettle({ goal: "Which rows does the nightly export read?", assignee: "core.coder" });
     return settled(taskId);
   };
-  return { stub, other, logs, send, fileAndSettle, rewriteRecord, rewriteTask, settled, board, file, deleteTask, release };
+  return { stub, other, logs, send, pick, runRecord, fileAndSettle, rewriteRecord, rewriteTask, settled, board, file, deleteTask, release };
 }
 
 describe("a follow-up of a finished coding task, on the harness kit's coder", () => {
@@ -207,6 +211,45 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect(stub.runs).toHaveLength(1);
     expect(other.runs).toHaveLength(1);
     expect(other.runs[0]!.resume).toBe(stub.runs[0]!.session);
+  }, 60_000);
+
+  // The run settings a task stores and the ones its run takes name one coder: a follow-up continues its chain's
+  // run, so the pick in force when it is filed is never its coder, and a stored task that named it would lie.
+  it("stores the run settings its chain froze, never the pick in force when it is filed", async () => {
+    const { stub, other, pick, fileAndSettle, runRecord } = await boot();
+    expect((await pick("stub")).status).toBe("completed");
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    expect(root.input).toMatchObject({ harness: "stub" });
+    // The person moves the pick; the follow-up is filed after.
+    expect((await pick("other")).status).toBe("completed");
+    const followUp = await fileAndSettle({ goal: "Now also skip archived records", followUpOf: root.id });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    // Ran: the chain's run, on the chain's harness.
+    expect(other.runs).toHaveLength(0);
+    expect(stub.runs).toHaveLength(2);
+    expect((await runRecord()).frozenHarness).toBe("stub");
+    // Stored: the same coder.
+    expect(followUp.input.harness, "the follow-up ran on its chain's harness, and stores another").toBe("stub");
+  }, 60_000);
+
+  it("stores the pick when it opens a run in another mode than its root's, and the next follow-up in that mode stores the same", async () => {
+    const { other, pick, fileAndSettle } = await boot(twoModes);
+    await pick("stub");
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    expect(root.status, JSON.stringify(root)).toBe("completed");
+    await pick("other");
+    const followUp = await fileAndSettle({ goal: "Now say what else reads it", followUpOf: root.id, input: { mode: "second" } });
+    expect(followUp.status, JSON.stringify(followUp)).toBe("completed");
+    expect(followUp.input.harness).toBe("other");
+    expect(other.runs).toHaveLength(1);
+    // The next follow-up in that mode continues that run, whatever the pick is by then.
+    await pick("stub");
+    const next = await fileAndSettle({ goal: "And what writes it", followUpOf: root.id, input: { mode: "second" } });
+    expect(next.status, JSON.stringify(next)).toBe("completed");
+    expect(other.runs).toHaveLength(2);
+    expect(other.runs[1]!.resume).toBe(other.runs[0]!.session);
+    expect(next.input.harness).toBe("other");
   }, 60_000);
 
   it("keeps a follow-up that froze its own mode on it, and its session, though it now reads as the mode its root froze", async () => {
