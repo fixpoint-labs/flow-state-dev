@@ -240,7 +240,7 @@ export interface ModeRunContext {
    */
   epic: string;
   issue: string;
-  /** The segment the run is keyed by: its mode's name, or the spelling a run was found under before the key folded. */
+  /** The segment the run is keyed by: its mode's name. */
   mode: string;
   /**
    * The tracker issue the task names (`ENG-142`), or `null` when it names
