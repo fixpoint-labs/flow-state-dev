@@ -2,17 +2,11 @@
  * Ask Claude Code, before anything is started on it, whether it has a
  * credential to run on: `probeClaudeCodeAccount()`.
  *
- * A host that runs Claude Code calls it once at start, so a person with no
- * credential is told then rather than at their first run. It opens one
- * streaming-input `query()` whose input never yields, so no user message is
- * sent and no model turn starts, asks the SDK's `accountInfo()`, and closes.
- * About half a second on Linux.
- *
- * A sign-in is found the way the run finds it (a file under the home folder,
- * or the keychain on macOS), which is why this asks Claude Code instead of
- * checking variables. Hand it the same environment the run gets, so the two
- * see one account. It checks where a credential would come from, not that the
- * credential works: a key that is set but rejected reads as `account`.
+ * A host calls it once at start. It opens a `query()` whose input never
+ * yields, so no model turn starts, asks `accountInfo()`, and closes. It asks
+ * Claude Code rather than checking variables because a sign-in may live in a
+ * file or the keychain; hand it the run's environment. It checks where a
+ * credential comes from, not that it works.
  *
  * `checkClaudeCodeReadiness()` gives the same answer as core's neutral
  * `HarnessReadiness`, with the remedy the user follows.

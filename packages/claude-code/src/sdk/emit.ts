@@ -1,18 +1,10 @@
 /**
  * Emission layer: drives `ctx.response.emit` from {@link TranslatedEvent}s.
  *
- * Each translated event becomes one or more canonical FSD item lifecycle
- * emissions, built with core's shared harness item helpers (base fields derived
- * from `_blockIdentity`, fresh `itemIndex` per item). The pure interpretation
- * lives in `translate.ts`; this module owns the side effects and the small
- * amount of cross-event streaming state (the open message/reasoning item being
- * accumulated via deltas).
- *
- * Visibility: conversational items carry `{ client: true, history: true }`.
- * Sub-agent activity surfaces as container open/close pairs, and the
- * sub-agent's own assistant/tool items nest inside it via `ownedBy` (keyed off
- * the message's `parent_tool_use_id`); tools surface as `tool_output` items
- * correlated by SDK tool-use id.
+ * Each translated event becomes canonical item lifecycle emissions built with
+ * core's harness item helpers; `translate.ts` holds the pure interpretation.
+ * Sub-agents surface as containers whose items nest via `ownedBy`; tools
+ * surface as `tool_output` items correlated by SDK tool-use id.
  */
 import {
   appendHarnessText,
@@ -33,11 +25,8 @@ import { itemScope, type BlockContext } from "@flow-state-dev/core/types";
 import type { TranslatedEvent } from "./types";
 
 /**
- * Streaming bookkeeping for the emit pass. Tracks the message/reasoning item
- * currently being accumulated via deltas (so a run of `message_delta`s coalesce
- * into one item), the open `tool_output` item ids keyed by SDK tool-use id, and
- * the open container item ids for sub-agents. Distinct from the translation
- * state — this is about emission, not interpretation.
+ * Streaming bookkeeping for the emit pass: the item being accumulated from
+ * deltas, and the open tool and sub-agent items.
  */
 export interface EmitState {
   /** The in-progress streamed message and its text so far, if any; its close keeps the index and owner it opened with. */
@@ -47,11 +36,9 @@ export interface EmitState {
   /** Open tool_output items keyed by SDK tool-use callId. */
   readonly openTools: Map<string, HarnessOpenTool>;
   /**
-   * Open sub-agent containers keyed by sub-agent callId. Carries the container
-   * item id, the synthetic `provenance.blockInstanceId` stamped on the container
-   * (the framework's ownership key — inner items set `ownedBy` to it, see
-   * `docs/architecture/items.md` and react `useContainerItems`), and the fields
-   * the close emission must preserve.
+   * Open sub-agent containers keyed by sub-agent callId, with the synthetic
+   * `blockInstanceId` inner items set `ownedBy` to, and the fields the close
+   * must preserve.
    */
   readonly openSubagents: Map<
     string,
@@ -79,13 +66,8 @@ export function createEmitState(): EmitState {
 }
 
 /**
- * Resolve the `ownedBy` value for an item. `parentCallId` is the sub-agent's
- * tool-use id (from the SDK message's `parent_tool_use_id`); when a container
- * is open for it, the item nests under that container by carrying its
- * `provenance.blockInstanceId` (the framework's container-ownership key). The
- * sub-agent's owner wins inside it; every other item takes the owner of the
- * container this run sits in, as the runtime describes it, so a run inside a
- * container shows its steps inside that container
+ * Resolve an item's `ownedBy`: the open sub-agent container for
+ * `parentCallId`, else the container this run sits in
  * (`docs/architecture/streaming.md` → "Container Ownership").
  */
 function resolveOwnedBy(
@@ -98,11 +80,7 @@ function resolveOwnedBy(
   return subAgentOwner ?? itemScope(ctx).ownedBy;
 }
 
-/**
- * Apply one {@link TranslatedEvent} to the response stream, mutating `state`.
- * Returns nothing — the observable result is the emitted items and the updated
- * `state` (final message text, observed tools, open containers).
- */
+/** Apply one {@link TranslatedEvent} to the response stream, mutating `state`. */
 export async function emitTranslatedEvent(
   event: TranslatedEvent,
   ctx: BlockContext,
@@ -133,16 +111,12 @@ export async function emitTranslatedEvent(
     case "error":
       return emitHarnessError(ctx, provenance, event);
     case "result":
-      // The result event mutates the handle, not the stream. Handled by the
-      // agent block from the returned TranslatedEvent; nothing to emit here.
+      // Mutates the handle, not the stream; the agent block handles it.
       return;
     case "file_op_observed":
     case "plan_item_observed":
     case "work_gap_observed":
-      // Same shape as `result` above: these carry data to a non-stream consumer
-      // (the work recorder), not to the item stream. The run's tool activity
-      // already surfaces as `tool_output` items; emitting again here would
-      // double it.
+      // For the work recorder; the tool activity is already on the stream.
       return;
   }
 }
@@ -164,11 +138,9 @@ async function emitMessageDelta(
 }
 
 /**
- * Close any open streaming message/reasoning items. In the partials-ON path the
- * whole `assistant` message is the turn's close boundary: text/thinking already
- * streamed as deltas (translate skips re-emitting them), so the agent loop calls
- * this once it has translated that whole message. Without it, a later turn's
- * deltas would append to the prior turn's still-open item and coalesce into one.
+ * Close any open streaming message/reasoning items. With partials on, the whole
+ * `assistant` message is the turn boundary; without this a later turn's deltas
+ * would append to the prior turn's item.
  */
 export async function closeStreamingItems(
   ctx: BlockContext,
@@ -280,18 +252,13 @@ async function emitSubagentOpen(
 ): Promise<void> {
   await closeStreamingMessage(ctx, state);
   await closeStreamingReasoning(ctx, state);
-  // Each sub-agent container needs a distinct `blockInstanceId` — the handler's
-  // own id is shared across every sub-agent in the run, so two containers would
-  // be indistinguishable and the framework's ownership filter (which keys off
-  // `provenance.blockInstanceId`) could not separate their items. Stamp a
-  // synthetic per-sub-agent id and make that the `ownedBy` value inner items use.
+  // A distinct `blockInstanceId` per sub-agent: the handler's own is shared, and
+  // the ownership filter keys off it.
   const instanceId = `${provenance.blockInstanceId}:subagent:${event.callId}`;
   const base = harnessItemBase(ctx, { ...provenance, blockInstanceId: instanceId }, "container");
   const label = `Sub-agent: ${event.name}`;
   const startedAt = Date.now();
-  // A sub-agent box is a nested container: its own item carries the OUTER owner
-  // (harnessItemBase's runtime owner); the items inside it carry the box's id
-  // (resolveOwnedBy).
+  // The container carries the OUTER owner; items inside carry its id.
   const item = {
     ...base,
     type: "container" as const,

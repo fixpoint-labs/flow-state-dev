@@ -2,31 +2,16 @@
  * A spawn hook for the Agent SDK that keeps hold of the Claude Code process, so
  * an aborted run can wait for that process to actually exit.
  *
- * It can also kill that process ({@link TrackedProcess.kill}), which an
- * aborted run does once its grace for the exit runs out.
+ * Off Windows the process leads its own group, so a stop reaches what the
+ * agent started too: abort sends the group `SIGTERM`, {@link TrackedProcess.kill}
+ * `SIGKILL`. On Windows both reach the one process.
  *
- * Off Windows the process leads its own process group, so a stop reaches what
- * the agent started too (a `tsc`, a test worker, a dev server): the forwarded
- * abort sends the group `SIGTERM`, and {@link TrackedProcess.kill} sends it
- * `SIGKILL`. A process that exits on its own signals nothing. On Windows there
- * is no group to signal; both reach the one process, as before.
- *
- * The SDK's own stream is not a reliable exit signal: on abort it gives the
- * process ~2s and then ends its stream (and resolves `return()`) whether or not
- * the process has gone. The process writes the session's transcript until it
- * exits, so a run resumed in that window is told its conversation does not
- * exist. The SDK's documented `spawnClaudeCodeProcess` hook is the one place a
- * caller can see the real process, so this module supplies it.
- *
- * It spawns as the SDK's default local spawn does (same command, args, cwd,
- * env, piped stdio, and on abort `SIGTERM` plus the `error` node emits), except
- * that the abort reaches the process group rather than the one pid. What the
- * default adds and a custom spawn loses is the stderr tail in the SDK's exit
- * errors; this module keeps its own bounded tail so a failed run can still say
- * why.
- *
- * A process in its own group no longer receives a terminal's Ctrl-C aimed at
- * the server. It ends when the server does because its stdin closes.
+ * Needed because the SDK ends its stream ~2s after abort whether or not the
+ * process has gone, and the process writes the transcript until it exits: a
+ * run resumed in that window finds no conversation. Otherwise it spawns as the
+ * SDK's default does, keeping its own bounded stderr tail since a custom spawn
+ * loses the SDK's. A grouped process misses a terminal's Ctrl-C and ends when
+ * its stdin closes.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { signalProcessGroup } from "@flow-state-dev/workspace/internal";

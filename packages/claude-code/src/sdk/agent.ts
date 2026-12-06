@@ -1,24 +1,10 @@
 /**
  * `claudeCodeAgent` — handler block running the Claude Code Agent SDK in-process.
  *
- * This is a "Level 2 agent adapter": the SDK owns its own agentic
- * loop and built-in tools; FSD observes, translates, and persists. The block
- * resumes a prior SDK session (via the session provider + persisted
- * `sdkSessionId`), runs `query()` to completion, pipes each streamed message
- * through `translate` → `emit` to produce canonical FSD items, records the new
- * session id, appends the run handle to session state, and returns the handle.
- *
- * HITL degrades to the SDK's own `permissionMode` / `canUseTool`; an optional
- * `onToolApproval` seam adapts onto `canUseTool` and notes its decision via a
- * status item. Sub-agents surface as container items (see `emit.ts`).
- *
- * `detached: true` turns the conversation-state half off — see the option.
- *
- * By default the block also records each pull request the run opens in core's
- * pull-request record (`recordPullRequests`): it declares the collection and
- * starts core's recorder, which reads the run's `Bash` and MCP calls as they
- * settle. It is a session resource, not session state, so `detached: true`
- * still leaves a block a task board dispatches.
+ * The SDK owns its agentic loop and built-in tools; FSD observes, translates,
+ * and persists. The block resumes a prior SDK session, runs `query()` to
+ * completion, pipes each streamed message through `translate` → `emit` into
+ * FSD items, records the new session id and run handle, and returns the handle.
  */
 import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
@@ -112,34 +98,25 @@ import type { BindingProvider } from "@flow-state-dev/core/types";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
- * Claude Code's to-do tools, added to every run's `allowedTools`. Outside its
- * terminal, Claude Code on its current models offers them only when one is
- * named there; without them a run keeps no list and the plan record stays
- * empty. They ask no permission, so naming them allows nothing more.
+ * Claude Code's to-do tools, added to every run's `allowedTools`: outside its
+ * terminal it offers them only when named, and without them the plan record
+ * stays empty. They ask no permission, so naming them allows nothing more.
  */
 const TODO_TOOLS = ["TaskCreate", "TaskUpdate", "TaskGet", "TaskList"] as const;
 
 /**
- * Claude Code's search tools, added to `allowedTools` under `bypassPermissions`
- * only. Outside its terminal it offers them only when they are named there.
- * They check paths for permission, so naming them for a host that prompts
- * would approve searches outside the working directory; under
- * `bypassPermissions` every tool is already allowed.
+ * Claude Code's search tools, added under `bypassPermissions` only. They check
+ * paths for permission, so naming them for a host that prompts would approve
+ * searches outside the working directory.
  */
 const SEARCH_TOOLS = ["Grep", "Glob"] as const;
 
-/**
- * What Claude Code reads as a turn's files: images, as image blocks, and
- * PDFs, as document blocks, on the turn's user message. A text-like file
- * reaches it as text after the prompt.
- */
+/** A turn's files Claude Code reads as blocks: images and PDFs. Text-like files go after the prompt. */
 const CLAUDE_CODE_ACCEPTS: AttachmentAccepts = [...ATTACHMENT_IMAGE_TYPES, ...ATTACHMENT_DOCUMENT_TYPES];
 
 /**
- * The query's prompt: the text alone, or, with files, one user message on
- * the SDK's streaming input, the text then each file as a base64 block (an
- * image block, or a document block for a PDF). The input ends after that
- * message, so the run is one turn as with text.
+ * The query's prompt: the text alone, or, with files, one user message on the
+ * SDK's streaming input carrying the text then each file as a base64 block.
  */
 function queryPrompt(text: string, files: ReadonlyArray<HarnessAttachmentBytes>): string | AsyncIterable<unknown> {
   if (files.length === 0) return text;
@@ -176,17 +153,13 @@ export const claudeCodeSessionStateSchema = z.object({
   [CLAUDE_CODE_AGENT_RUNS_KEY]: z.array(claudeCodeAgentHandleSchema).default([]),
 });
 
-/** Options for {@link claudeCodeAgent}. */
-
 /**
- * The Agent SDK's sandbox settings, as this package sees them.
- *
- * An open object, not the SDK's own type: the Agent SDK is an optional peer
- * here, so its types are not imported. The settings are forwarded verbatim,
- * and the SDK validates them.
+ * The Agent SDK's sandbox settings, forwarded verbatim for the SDK to validate.
+ * An open object because the SDK is an optional peer and its types are not imported.
  */
 export type ClaudeCodeSandboxSettings = Record<string, unknown>;
 
+/** Options for {@link claudeCodeAgent}. */
 export interface ClaudeCodeAgentOptions {
   /** Host hook resolving the SDK `query`. Default: lazy SDK import. */
   resolveClaudeAgent?: ResolveClaudeCodeAgent;
@@ -196,35 +169,23 @@ export interface ClaudeCodeAgentOptions {
   prompt?: (input: { prompt: string }, ctx: HarnessCallbackContext) => string;
   /**
    * Which model the run uses: a fixed id, or a resolver called once per
-   * invocation, like `cwd` and `resume`, so one block can run a different
-   * model for each run (each session of a host, say). Forwarded to the SDK as
-   * its `model`, on a fresh run and a resumed one alike.
-   *
-   * `null`, `""` and `undefined` from the resolver all mean "no model named":
-   * the SDK runs Claude Code's own default. The resolver is handed the context
-   * alone, never the prompt, for the reason `cwd` is.
+   * invocation with the context alone (like `cwd`). Forwarded to the SDK on a
+   * fresh run and a resumed one alike. `null`, `""` and `undefined` all mean
+   * Claude Code's own default.
    */
   model?: string | HarnessResolver<string | null | undefined>;
   /**
-   * The system prompt the run starts from, forwarded to the SDK as given; the
-   * shapes are on {@link ClaudeCodeSystemPrompt}. Omitted, the run starts from
-   * Claude Code's own prompt, the one the `claude` CLI uses.
-   *
-   * No prompt makes the agent keep a to-do list. `recordWork`'s plan half fills
-   * only when the agent chooses to use its to-do tools, which every run is
-   * offered (see `allowedTools`).
+   * The system prompt the run starts from, forwarded as given (shapes on
+   * {@link ClaudeCodeSystemPrompt}). Omitted, the run starts from Claude Code's
+   * own prompt, the one the `claude` CLI uses. No prompt makes the agent keep a
+   * to-do list, so `recordWork`'s plan half fills only when it chooses to.
    */
   systemPrompt?: ClaudeCodeSystemPrompt;
   /**
-   * Tools the run may use without asking, forwarded to the SDK with Claude
-   * Code's to-do tools (`TaskCreate`, `TaskUpdate`, `TaskGet`, `TaskList`)
-   * added. Outside its terminal, Claude Code offers those on its current
-   * models only when they are named here, and they need no permission, so
-   * naming them allows nothing else. Under `bypassPermissions` its search
-   * tools (`Grep`, `Glob`) are added too, which Claude Code also offers only
-   * when named; in other modes naming them would skip path prompts, so they
-   * are left to the host. To keep a run from any of them, list them in
-   * `disallowedTools`.
+   * Tools the run may use without asking, forwarded with Claude Code's to-do
+   * tools added, and its search tools (`Grep`, `Glob`) under
+   * `bypassPermissions` (see `TODO_TOOLS`, `SEARCH_TOOLS`). To keep a run from
+   * any of them, list them in `disallowedTools`.
    */
   allowedTools?: string[];
   /** Disallowed tool names forwarded to the SDK. */
@@ -238,144 +199,98 @@ export interface ClaudeCodeAgentOptions {
   /** Whether to request partial-message deltas. Default: true. */
   includePartialMessages?: boolean;
   /**
-   * Optional approval seam. When set, it is adapted onto the SDK `canUseTool`
-   * callback: each tool call routes through it, and the decision is noted via a
-   * status item. When unset, HITL degrades to the SDK's own `permissionMode`.
-   * A tool in `allowedTools` is pre-allowed by the SDK and never reaches it.
-   * A `held` decision stops the turn with the call unrun, for a host that
-   * waits for a person outside the run (`approveTools` on a harness manager).
-   * The run's stop after a held call is that wait, not a failure: the run
-   * still throws its signal's reason, but leaves no error item.
+   * Optional approval seam, adapted onto the SDK's `canUseTool`: each tool call
+   * routes through it and the decision is noted as a status item. Unset, the
+   * SDK's own `permissionMode` decides. A tool in `allowedTools` never reaches
+   * it. A `held` decision stops the turn with the call unrun, for a host that
+   * waits for a person outside the run; that stop still throws the signal's
+   * reason but leaves no error item.
    */
   onToolApproval?: (
     req: ClaudeCodeToolApprovalRequest,
     ctx: HarnessCallbackContext,
   ) => ClaudeCodeToolApprovalDecision | Promise<ClaudeCodeToolApprovalDecision>;
   /**
-   * Run the agent as **dispatched background work** — the block a task board
-   * worker's `dispatcher({ type: "task" })` targets, declared on the flow under
-   * `task: { actions }` and run in a child session. Default `false`: an
-   * in-session agent that keeps conversation state — the `sdkSessionId` resume
-   * handle and the `sdkAgentRuns` log — which is the behaviour every existing
-   * caller has.
-   *
-   * **This is the canonical explanation; everywhere else links here.**
+   * Run the agent as **dispatched background work**: the block a task board
+   * worker's `dispatcher({ type: "task" })` targets, run in a child session.
+   * Default `false`: an in-session agent that keeps conversation state (the
+   * `sdkSessionId` resume handle and the `sdkAgentRuns` log).
    *
    * `defineFlow` refuses a dispatched entry whose block authors a
-   * `sessionStateSchema` (`assertDispatchEntrySupported`), because the block
-   * runs in a child session it may share with other rows, where two blocks
-   * choosing the same key with different shapes corrupt each other silently.
+   * `sessionStateSchema`, because the child session may be shared and two
+   * blocks choosing one key with different shapes corrupt each other silently.
+   * So `true` drops three things as one decision: the state **declaration**,
+   * its **reads and writes**, and the SDK **`resume`** (the session provider is
+   * not consulted at all, so a custom provider cannot silently resume a prior
+   * conversation).
    *
-   * A background job is one run in one child session, so nothing on that path
-   * reads the resume handle back and the run log's job belongs to the child
-   * session's own item stream. `true` therefore suppresses three things
-   * together, and they are one decision rather than three: the **declaration**,
-   * the **reads and writes** that go with it (a value written under an
-   * undeclared key is not a smaller version of the same behaviour), and the
-   * SDK **`resume`** — the session provider is not consulted at all, so a
-   * custom provider cannot hand back a saved id that silently resumes a prior
-   * conversation.
-   *
-   * Everything else is identical: the items the run emits, the handle it
-   * returns, and how failures surface. The one deliberate consequence is that a
-   * second task addressed to the same child session starts the agent fresh, while
-   * the child session's own item history continues as normal.
+   * Everything else is identical: items, handle, and failures. A second task
+   * addressed to the same child session starts the agent fresh.
    */
   detached?: boolean;
   /**
    * Record what the run DID, alongside the items that record what it said.
-   * Default `false`, which is byte-identical to the behaviour every existing
-   * caller has: nothing recorded, no resources declared.
+   * Default `false`: nothing recorded, no resources declared.
    *
-   * **This is the canonical explanation; everywhere else links here.**
+   * Set `true` and the block declares three session-scoped collections and
+   * writes into them as the run goes, keyed under the run so a reused child
+   * session answers "what did this run do":
    *
-   * Set `true` and the block declares three session-scoped resource collections
-   * and writes into them as the run goes:
-   *
-   * - `observed-file-ops` — one entry per path the run's file-writing and
-   *   file-editing tools touched: how, when, and how the attempt settled. Not
-   *   the contents.
-   * - `observed-plan` — one entry per item on the run's own to-do list,
-   *   carrying its wording and its current and previous status. Deliberately
-   *   NOT the work queue that dispatched the run, so a run that decides to do
-   *   five more things cannot start five more jobs by writing a to-do list.
+   * - `observed-file-ops` — one entry per path the run's file tools wrote or
+   *   edited: how, when, and how the attempt settled. Not the contents.
+   * - `observed-plan` — one entry per item on the run's own to-do list.
+   *   Deliberately NOT the work queue that dispatched the run, so writing a
+   *   to-do list cannot start more jobs.
    * - `observed-gaps` — one entry per mutation the recorder recognised and
-   *   could not record, so a missing row is never confused with a mutation that
-   *   never happened.
+   *   could not record, so a missing entry is never confused with no mutation.
    *
-   * All three are readable over the resource route that already ships, keyed
-   * under the run's own request id so a child session reused across runs answers
-   * "what did this run do" rather than "what has this child session ever done".
+   * The file record logs what the run's file TOOLS did, not everything that
+   * changed on disk: an edit through the shell (`sed -i`, a redirect, `mv`)
+   * records nothing.
    *
-   * **What the file record is, precisely.** It is a log of the file operations
-   * the run's file TOOLS performed, not an index of everything that changed on
-   * disk. A run that edits a file through the shell — a `sed -i`, a redirect, a
-   * `mv`, a formatter — performs no file-tool call, so nothing is recorded and
-   * the file does not appear.
-   *
-   * Recording never fails the run: anything the recorder cannot handle is
-   * skipped, written to `observed-gaps`, and noted as a status item. The gap
-   * ROW is the durable half — a status note dedupes on its own message and
-   * renders into a latest-wins slot, so two identical skips collapse to one.
+   * Recording never fails the run: what the recorder cannot handle is
+   * skipped, written to `observed-gaps`, and noted as a status item.
    */
   recordWork?: boolean;
   /**
    * Record each pull request the run opens in core's pull-request record
-   * (`observed-pull-requests`). Default `true`: the block declares the
-   * collection and starts core's recorder. A `gh pr create` or a
-   * create-pull-request tool whose result names a pull request is a row; a
+   * (`observed-pull-requests`). Default `true`. A `gh pr create` or a
+   * create-pull-request tool whose result names a pull request is recorded; a
    * `gh pr view` is not. `false` declares nothing and records nothing.
    */
   recordPullRequests?: boolean;
   /**
    * Which filesystem settings this run loads — `"user"`, `"project"`,
-   * `"local"`. Default: unset, which loads all three, exactly as today.
+   * `"local"`. Default: unset, which loads all three; `[]` loads none.
    *
-   * **This is the canonical explanation; everywhere else links here.**
-   *
-   * `"project"` is the load-bearing one: it is what makes the run read
-   * `CLAUDE.md` and `.claude/settings.json` **out of its working directory**.
-   * When that directory is one the server assembled from an application's own
-   * resources, its contents are caller-controllable input, and a run reading
-   * configuration out of them means callers configure the agent. Pass
-   * `[]` to load none.
-   *
-   * Left unset by default deliberately: this option is the plumbing, not the
-   * policy. Nothing changes for a caller who does not set it.
+   * `"project"` makes the run read `CLAUDE.md` and `.claude/settings.json`
+   * **out of its working directory**. When the server assembled that directory
+   * from an application's resources, its contents are caller-controllable, and
+   * loading them lets callers configure the agent.
    */
   settingSources?: ClaudeCodeSettingSource[];
   /**
    * Settings for this run, in Claude Code's `settings.json` shape, handed to
-   * the SDK on top of `{ disableAllHooks: true }`. Default: unset, which hands
-   * the SDK only that: **every hook off**.
+   * the SDK on top of `{ disableAllHooks: true }`. Default: **every hook off**.
    *
-   * They sit above every source `settingSources` loads, so a key here beats
-   * the same key in the repository's `.claude/settings.json`. That is why hooks
-   * are off by default: a repository's hooks run by themselves and show in no
-   * transcript, and a run that loads `"project"` settings (the default loads
-   * all three sources) would otherwise run whatever hooks the repository it
-   * works in declares. A host that trusts the repository sets
-   * `settingSources: ["project"]` to load its `CLAUDE.md` and skills, and the
-   * hooks stay off. A host that wants them passes
-   * `settings: { disableAllHooks: false }`; a key given here always wins.
+   * They beat every source `settingSources` loads. Hooks are off by default
+   * because a repository's hooks run by themselves and show in no transcript.
+   * A host that trusts the repository can load its `CLAUDE.md` and skills with
+   * `settingSources: ["project"]` and the hooks stay off; to turn them on, pass
+   * `settings: { disableAllHooks: false }`.
    *
    * With `mcpTools` set, the run's settings also carry
-   * `disableClaudeAiConnectors: true`, whatever this says: `mcpTools` is the
-   * run's whole MCP set. The object is not modified.
+   * `disableClaudeAiConnectors: true`, whatever this says. The object is not modified.
    */
   settings?: Record<string, unknown>;
   /**
    * Environment variables for the run's own process. Default: unset, which
-   * hands the run only Claude Code's pass list,
-   * `harnessEnv({ pass: CLAUDE_CODE_PASS })`, read when each run starts. A
-   * server variable outside that list (a database URL, another service's key)
-   * never reaches the run, whose model has a shell.
+   * hands the run only `harnessEnv({ pass: CLAUDE_CODE_PASS })`, read when
+   * each run starts, so no other server variable reaches a model with a shell.
    *
-   * Setting it REPLACES the environment rather than adding to it, which is the
-   * SDK's own behaviour. To pass more, build your own list:
-   * `env: harnessEnv({ pass: [...CLAUDE_CODE_PASS, "MY_VAR"] })`. Name `PATH`
-   * in it: the run's shell commands and git are found through it. Passing
-   * `process.env` hands the run the server's whole environment.
+   * Setting it REPLACES the environment, as the SDK does. To pass more:
+   * `env: harnessEnv({ pass: [...CLAUDE_CODE_PASS, "MY_VAR"] })`, keeping
+   * `PATH` in it. Passing `process.env` hands over the whole environment.
    *
    * The pass list covers signing in with `ANTHROPIC_API_KEY` or
    * `CLAUDE_CODE_OAUTH_TOKEN` only. A host that signs in any other way adds
@@ -391,27 +306,16 @@ export interface ClaudeCodeAgentOptions {
    */
   defaultAuth?: ClaudeCodeAuthPreference;
   /**
-   * The SDK's sandbox settings, forwarded verbatim. Default: unset — no
-   * sandbox, as today.
+   * The SDK's sandbox settings, forwarded verbatim. Default: unset, no sandbox.
    *
-   * **A value or a resolver**, and the resolver is not a convenience. The
-   * settings that confine a run to its own directory name that directory —
-   * `filesystem.allowWrite` is a list of paths — and the directory is per run
-   * while one flow build serves many. A build-time constant can express
-   * "sandboxed" but not "sandboxed to THIS run's workspace", which is the only
-   * form of it that contains anything. Same reason `cwd` is a resolver.
+   * **A value or a resolver.** Settings that confine a run name its directory
+   * (`filesystem.allowWrite`), and the directory is per run, so only a
+   * resolver can say "sandboxed to THIS run's workspace". It is handed the
+   * context alone: these settings are the fence, and a fence derived from the
+   * prompt is one the caller drew (see `HarnessResolver`).
    *
-   * **The resolver is handed the context alone**, like `cwd` and `resume` and
-   * for the sharper version of their reason: these settings are the FENCE, and
-   * a fence derived from the prompt is a fence the caller drew. See
-   * `HarnessResolver` in `@flow-state-dev/core/types`, which carries the
-   * argument once.
-   *
-   * Loosely typed for the same reason `agents` is: this package treats the
-   * Agent SDK as an optional peer, so its types are not imported here. An
-   * open object rather than `unknown`, because `unknown | fn` collapses to
-   * `unknown` and the resolver form — the one that matters — would then get
-   * no contextual typing and its parameter would be an implicit `any`.
+   * An open object rather than `unknown`, because `unknown | fn` collapses to
+   * `unknown` and the resolver's parameter would be an implicit `any`.
    */
   sandbox?:
     | ClaudeCodeSandboxSettings
@@ -419,9 +323,7 @@ export interface ClaudeCodeAgentOptions {
   /**
    * Tools this process serves to the run, grouped by server name: a value, or
    * a resolver called once per run with the run's context only (like `cwd`).
-   * Default: unset, which hands the SDK exactly today's options.
-   *
-   * **This is the canonical explanation; everywhere else links here.**
+   * Default: unset.
    *
    * Each entry becomes an MCP server inside this process, named by its key;
    * the run calls its tools as `mcp__<server>__<tool>`. A tool is a name, a
@@ -442,52 +344,28 @@ export interface ClaudeCodeAgentOptions {
   mcpTools?:
     | ClaudeCodeMcpTools
     | ((ctx: HarnessCallbackContext) => ClaudeCodeMcpTools | Promise<ClaudeCodeMcpTools>);
-  /**
-   * Capabilities installed on the block this factory returns — the same `uses`
-   * slot any other block takes, forwarded to `handler()`.
-   *
-   * Without it, a caller who wants the agent to carry a capability has to stop
-   * using this factory and hand-roll the block. That is the whole reason the
-   * slot is here rather than a wrapper around it.
-   */
+  /** Capabilities installed on the block, forwarded to `handler()`'s `uses`. */
   uses?: UsesSlot;
   /**
-   * Ran after this block's execution threw, with the error and the block's own
-   * context — the standard block lifecycle hook, forwarded.
-   *
-   * Reachable only through this option because nothing else can supply it: a
-   * capability contributes resources, state and tools, never lifecycle hooks,
-   * so anything that has to run when a run FAILS has nowhere else to hook.
-   * Releasing something the run was holding is the case that made it
-   * necessary.
-   *
-   * It does not swallow the error; the run still fails.
+   * The standard block lifecycle hook, run after execution threw. A capability
+   * cannot contribute lifecycle hooks, so this is the only place to release
+   * something a failed run held. The run still fails.
    */
   onErrored?: (error: Error, ctx: HarnessCallbackContext) => Promise<void> | void;
   /**
-   * The directory this run works in. Default: unset, which is the directory the
-   * server process itself is running in — byte for byte what every existing
-   * caller has today.
+   * The directory this run works in. Default: unset, the server process's own
+   * directory.
    *
-   * **This is the canonical explanation; everywhere else links here.**
+   * The run's file tools address paths inside it, and `recordWork`'s index is
+   * keyed there too: **two halves of one value**. Forwarding the directory to
+   * the SDK without threading it into the record indexes a checkout the run
+   * never touched (see `canonicalFilePathKey`).
    *
-   * Set it and the run's file tools address paths inside that directory, and
-   * `recordWork`'s index of what the run touched is keyed there too. Those are
-   * **two halves of one thing, and doing only the first is the trap**: forward
-   * the directory to the SDK without threading it into the record and the index
-   * describes a checkout the run never touched — nothing throws, nothing is
-   * empty, the rows are simply keyed somewhere else. See
-   * `canonicalFilePathKey`, which is where the second half lands.
-   *
-   * **A resolver, not a constant**, because one flow build serves many runs. It
-   * is called once per invocation, before `query`, and is handed the block's
-   * context and nothing else.
-   *
-   * **The prompt is deliberately not reachable from here.** The prompt is the
-   * one value a caller — or a model holding this block as a tool — controls, so
-   * a resolver that could see it could be written to put the run's directory
-   * wherever the caller asked. `HarnessResolver` in
-   * `@flow-state-dev/core/types` carries the full argument.
+   * **A resolver, not a constant**, because one flow build serves many runs.
+   * It is called once per invocation, before `query`, with the block's context
+   * alone. **The prompt is deliberately not reachable**: it is the one value a
+   * caller or a tool-using model controls, so a resolver that saw it could put
+   * the directory wherever the caller asked (see `HarnessResolver`).
    *
    * ```ts
    * import { mkdir, mkdtemp } from "node:fs/promises";
@@ -511,9 +389,7 @@ export interface ClaudeCodeAgentOptions {
    * })
    * ```
    *
-   * **Reusing a directory across runs is the harder case**, and it is where the
-   * sharp edges are. This is the example to copy — the guard is part of it
-   * rather than a footnote, because a snippet is what actually gets pasted:
+   * **Reusing a directory across runs** is the harder case; copy the guard too:
    *
    * ```ts
    * import { createHash } from "node:crypto";
@@ -549,108 +425,62 @@ export interface ClaudeCodeAgentOptions {
    * })
    * ```
    *
-   * Five rules, one line each; the **guide carries the derivation** so it lives
-   * in one place and three copies cannot drift into contradicting each other:
+   * The rules (the guide carries the derivation):
    *
-   * - **Derive, never validate.** A grammar of forbidden shapes is a list
-   *   nobody finishes — separators, `..`, Windows' stripped trailing dots,
-   *   reserved device names, case folding.
-   * - **Bound the output; never truncate to bound it.** Filenames stop at 255
-   *   characters and a reversible encoding grows with its input, so a digest is
-   *   fixed-width where hex is not. Trimming a reversible encoding instead
-   *   would map two long ids onto one directory — the collision the derivation
-   *   exists to prevent. The honest cost: distinctness rests on SHA-256 rather
-   *   than on arithmetic, and the path stops being readable.
-   * - **Hash UTF-16 code units, not UTF-8 bytes.** UTF-8 cannot represent a
-   *   lone surrogate, so transcoding through it maps every one of them onto the
-   *   replacement character and distinct session ids would share a tree.
-   * - **Tag presence; never substitute a stand-in.** A `?? "default"` fallback
-   *   merges an un-tenanted host with a tenant named `default`. The tag also
-   *   keeps each segment non-empty, since `join` discards an empty one.
-   * - **One segment per value, and confirm containment** with `path.relative`
-   *   rather than a string prefix, which rejects every valid value on Windows.
-   * - **Serialize runs that share a checkout.** Deriving the same directory
-   *   twice is the point; two live runs in it is not. Actions run concurrently
-   *   by default, so declare `concurrency: "queue"` (or `"reject"`) on the
-   *   action — it arbitrates on the session, the same value the checkout is
-   *   derived from. It arbitrates DISPATCHES, so it does not cover two
-   *   invocations in one dispatch (a model calling this tool twice in one step),
-   *   nor two external workers unless their queue adapter supplies a shared
-   *   lease backend (`JobQueueAdapter.leaseBackend`). Reuse a checkout for one
-   *   agent step per run on a single-instance host, or on workers sharing a
-   *   lease backend; derive a fresh directory otherwise.
+   * - **Derive, never validate**: a list of forbidden shapes is never finished.
+   * - **Bound the output with a digest; never truncate**, which would map two
+   *   long ids onto one directory.
+   * - **Hash UTF-16 code units, not UTF-8 bytes**: UTF-8 maps every lone
+   *   surrogate onto one replacement character.
+   * - **Tag presence; never substitute a stand-in**: `?? "default"` merges an
+   *   un-tenanted host with a tenant named `default`.
+   * - **One segment per value, and confirm containment** with `path.relative`,
+   *   not a string prefix.
+   * - **Serialize runs that share a checkout** with `concurrency: "queue"` (or
+   *   `"reject"`) on the action. It arbitrates dispatches, not two invocations
+   *   in one dispatch, nor external workers without a shared lease backend
+   *   (`JobQueueAdapter.leaseBackend`); otherwise derive a fresh directory.
    *
-   * The authenticated tenant is `ctx.session.identity.tenantId`;
-   * `ctx.session.identity.id` is deliberately bare, because two tenants can
-   * hold one session id. Prefer a key the server assigned over one that
-   * arrived with the request — both reach the server from the caller, so the
-   * encoding is what makes an untrusted one safe to build a path from.
+   * `ctx.session.identity.id` is bare because two tenants can hold one session
+   * id, so pair it with `tenantId`.
    *
-   * The resolver may be async, for a directory that has to be looked up or
-   * provisioned first.
+   * **An option, never a field on the block's input**: the block is also a
+   * model-facing tool, so a directory reachable from the input is one the model
+   * can choose.
    *
-   * **An option, never a field on the block's input** — a correctness
-   * constraint rather than a style preference. The same block is exposed as a
-   * model-facing tool through the agent capability, so a working directory
-   * reachable from the input is one the model can choose. The block's
-   * input stays the prompt.
-   *
-   * It is a working directory, not a boundary: the run can still address paths
-   * outside it, and the file record is a log of what its tools did rather than
-   * a fence around where they may go.
+   * A working directory, not a boundary: the run can still address paths
+   * outside it.
    */
   cwd?: HarnessResolver<string>;
   /**
-   * Which conversation this background run continues. Default: unset — a fresh
-   * session, byte for byte today's `detached: true` behaviour.
+   * Which conversation this background run continues. Default: unset, a fresh
+   * session.
    *
-   * **Background path only** (`detached: true`), and set it in-session and this
-   * factory throws. In-session the block's own conversation state already owns
-   * continuity — it reads the last run's id off session state and resumes it —
-   * so an explicit id would be a second owner of one decision, and which of the
-   * two won would depend on the order two lines happen to run in. Refused at
-   * construction rather than resolved and ignored, because a host that asked
-   * for a resume and silently did not get one has no way to find out.
+   * **Background path only** (`detached: true`); set in-session, this factory
+   * throws. In-session the block's own state already owns continuity, so an
+   * explicit id would be a second owner of one decision, and a resume silently
+   * ignored is one a host cannot detect.
    *
-   * A resolver, not a value, for the reason {@link ClaudeCodeAgentOptions.cwd}
-   * gives: one flow build serves many runs, and the session to continue is
-   * per run. It is called once per invocation, before `query`.
+   * A resolver, called once per invocation before `query`, for the reason
+   * {@link ClaudeCodeAgentOptions.cwd} is. **`null` and `""` both mean "start
+   * fresh"** and reach the SDK as no `resume` at all.
    *
-   * **`null` and `""` both mean "start fresh"** and reach the SDK as no
-   * `resume` at all. That matters more than it reads: a host's state carries
-   * `null` on the first attempt, an over-eager `?? ""` produces the other, and
-   * an empty `resume` key is a value the SDK is entitled to interpret.
-   *
-   * Pair it with {@link ClaudeCodeAgentOptions.onSession}. A host that resumes
-   * without recording the id the run confirms cannot continue a run that died
-   * mid-flight — which is the case resume mostly exists for.
-   *
-   * An option and never a field on the block's input, for the same reason
-   * `cwd` is one: the input schema is model-facing through the agent
-   * capability's tool preset, so a session id reachable from it is a session a
-   * model could choose to continue.
+   * Pair it with {@link ClaudeCodeAgentOptions.onSession}: without recording
+   * the id the run confirms, a host cannot continue a run that died mid-flight.
+   * An option, never an input field, for the reason `cwd` is.
    */
   resume?: HarnessResolver<string | null | undefined>;
   /**
    * Called the moment the SDK names the session this run is in, so a host can
    * record the id it will later hand back through
-   * {@link ClaudeCodeAgentOptions.resume}. Default: unset.
+   * {@link ClaudeCodeAgentOptions.resume}. Default: unset. **Background path
+   * only**, for the reason `resume` is.
    *
-   * **Background path only**, refused in-session for the reason `resume` is:
-   * the block already persists the id to session state there, and a second
-   * writer racing it is two owners of one field.
-   *
-   * **It fires DURING the run, before the next streamed message is consumed** —
-   * not after it, and not from the returned handle. The distinction is the
-   * whole reason the hook exists: a run the host's deadline kills returns no
-   * handle at all, and a run that ends in a throw returns none either, so a
-   * host that only learned the id at the end has nothing to continue in exactly
-   * the case it wanted to. Called once per distinct session id rather than once
-   * per message, because every message carries one and the host's write is
-   * durable.
-   *
-   * It is not a place to do work. Whatever it does happens inline on the
-   * stream, so a slow hook slows the run and a throwing one fails it.
+   * **It fires DURING the run, before the next streamed message is consumed**:
+   * a run killed by a deadline or ending in a throw returns no handle, and
+   * that is the run a host most needs to continue. Called once per distinct
+   * session id. It runs inline on the stream, so a slow hook slows the run and
+   * a throwing one fails it.
    */
   onSession?: HarnessSessionHook;
   /**
@@ -674,14 +504,11 @@ export interface ClaudeCodeAgentOptions {
    * subscription is left. Default: unset, and the events are dropped.
    *
    * The report names `claude-code`, the window, when it was observed, when the
-   * run started, and the account the run is signed in as (its `accountInfo()`
-   * email, asked once at the first event; `null` when it names none). An event
-   * that names no window, as on an API key, is not reported.
+   * run started, and the run's account email (`null` when it names none). An
+   * event that names no window, as on an API key, is not reported.
    *
-   * Awaited like `onSession`, so no write lands after the run ends, but **a
-   * throw is logged and swallowed**: a usage write never fails the run. Unlike
-   * `onSession`, it is allowed in-session too: it owns no part of the
-   * conversation, so it races nothing.
+   * Awaited, so no write lands after the run ends, but **a throw is logged and
+   * swallowed**. Allowed in-session too: it owns no part of the conversation.
    */
   onUsage?: HarnessUsageHook;
   /**
@@ -701,23 +528,18 @@ export interface ClaudeCodeAgentOptions {
 }
 
 /**
- * A terminal subtype counts as an errored outcome unless it is exactly
- * `"success"`. `null` here means the SDK reported a subtype this version does
- * not recognize (`normalizeSubtype` only nulls unknown values — `"success"` is
- * always recognized), so it is a failure, not a silent success.
- *
- * `isError` is the result's `is_error` flag: a `"success"` carrying it is the
- * SDK's shape for a turn that ended on an API error, so it errored too.
+ * A terminal subtype is errored unless it is exactly `"success"`; `null` (a
+ * subtype this version does not recognize) is a failure, not a silent success.
+ * A `"success"` with `is_error` is a turn that ended on an API error.
  */
 function isErroredSubtype(subtype: ClaudeCodeResultSubtype | null, isError: boolean): boolean {
   return subtype !== "success" || isError;
 }
 
 /**
- * Create an {@link AbortController} that mirrors the block's `ctx.signal`, so an
- * aborted request stops the in-process SDK run. Tolerates an absent signal
- * (returns a live, un-aborted controller). Forwards an already-aborted signal
- * synchronously, and a later abort via a one-shot listener.
+ * An {@link AbortController} mirroring `ctx.signal`, so an aborted request
+ * stops the SDK run. An absent signal yields a live controller; an
+ * already-aborted one is forwarded synchronously.
  */
 export function forwardSignalToController(
   signal: AbortSignal | undefined,
@@ -732,25 +554,14 @@ export function forwardSignalToController(
 }
 
 /**
- * Open a {@link ClaudeCodeWorkRecorder} against the three collections the block declared,
- * or return `null` with a status note when the two records are not on the
- * context.
+ * Open a {@link ClaudeCodeWorkRecorder} against the collections the block
+ * declared, or return `null` with a status note when the file and plan
+ * collections are not on the context. That case is real (declaration and run
+ * are wired at different layers), and throwing would kill a coding run over
+ * bookkeeping. A missing `observed-gaps` only degrades skips to status notes.
  *
- * The absent case is real rather than defensive: the declaration and the run
- * are wired at different layers, and a flow that reaches this block without the
- * refs registered would otherwise throw here — killing a coding run over
- * bookkeeping, which is the one thing this feature must never do. A note makes
- * the gap visible; the run continues unrecorded.
- *
- * `observed-gaps` is the one that may be absent without stopping recording: a
- * run whose file and plan records still land is worth having, and the skips
- * degrade to status notes alone. The two records are not optional that way —
- * without them there is nothing to record into.
- *
- * File and gap entries are keyed under {@link harnessRunNamespace}, which is what keeps
- * a reused child session's runs apart. Plan rows go under the conversation the
- * SDK confirms (`bindConversation`), so a plan lasts as long as its
- * conversation, and the run's marker points there.
+ * File and gap entries are keyed under {@link harnessRunNamespace}; plan
+ * entries go under the conversation the SDK confirms (`bindConversation`).
  */
 function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecorder | null {
   const upsertable = (accessor: string): UpsertableCollection | undefined => {
@@ -776,46 +587,31 @@ function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecord
     plan,
     ...(planList !== undefined ? { planList } : {}),
     ...(gaps !== undefined ? { gaps } : {}),
-    // The second half of the working directory. Absent when no resolver is
-    // configured, which keys against this process's directory exactly as before.
+    // The second half of the working directory (see `cwd`).
     ...(cwd !== undefined ? { cwd } : {}),
-    // Non-transient so the note survives into the request record. It is still
-    // only a note: `emit.status` dedupes on the message and renders into a
-    // latest-wins slot, so the durable record of a skip is the gap ROW.
+    // Non-transient so the note survives into the request record.
     onSkipped: (message) => ctx.emit.status(message, { transient: false }),
   });
 }
 
 /**
  * How long an aborted run waits for the agent's process to exit before the
- * block settles. The process keeps writing the session's transcript until it
- * exits, so a run stopped early and resumed straight away would otherwise be
- * told its conversation does not exist. Bounded so a process that never exits
- * cannot hold the block: past it, the block sends the process `SIGKILL` and
- * waits for it to exit, so the block never returns while its
- * process still runs. Off Windows that `SIGKILL`, and the SDK's `SIGTERM`
- * before it, go to the process's whole group, so the commands it started end
- * with it (see `process-exit.ts`).
+ * block settles. The process writes the session's transcript until it exits,
+ * so a run resumed straight after an early stop would otherwise be told its
+ * conversation does not exist. Past the bound the process is sent `SIGKILL`
+ * and waited for, so the block never returns while it still runs; off Windows
+ * the signals reach its whole group (see `process-exit.ts`).
  *
- * Sized against the SDK's own shutdown: on abort it closes the process's input
- * and gives it 2s to exit before sending `SIGTERM`. A process that exits on
- * its own, or on that signal, lands inside this bound.
+ * Sized against the SDK's shutdown, which gives the process 2s before
+ * `SIGTERM`. It bounds the wait on the vendor (stream and exit), not the
+ * block's own in-flight write, which is awaited after it so no item is left
+ * open.
  *
- * **What it bounds:** the wait on the vendor — the SDK's stream and the
- * process's exit, together. **What it does not:** the block's own in-flight
- * write (an item persist, or the host's `onSession` hook), awaited to
- * completion after it, because finalizing items past that write leaves them
- * open with nobody to close them.
- *
- * Internal and mutable only as a test seam — not re-exported from the package.
- * Read at abort time, so a test can shorten it for a vendor that never exits.
+ * Mutable only as a test seam; not re-exported. Read at abort time.
  */
 export const abortExitGrace = { ms: 5_000 };
 
-/**
- * Resolve once `promise` settles (either way) or `ms` elapses, whichever is
- * first. Never rejects, and clears its timer so a settled wait holds no handle.
- */
+/** Resolve once `promise` settles or `ms` elapses. Never rejects; clears its timer. */
 async function settledWithin(promise: Promise<unknown>, ms: number): Promise<void> {
   if (ms <= 0) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -835,6 +631,19 @@ async function settledWithin(promise: Promise<unknown>, ms: number): Promise<voi
 }
 
 /**
+ * The version gate's test seam, keyed by a symbol no public entry exports.
+ * Not an option: a host able to substitute the version reader could run an
+ * untested wire, so a consumer can reach only the real gate. A host's own
+ * check passes a reader to `checkClaudeCodeReadiness`.
+ */
+export const INTERNAL_CLAUDE_CODE_SDK_VERSION_READER = Symbol("claude-code.internal.readInstalledSdkVersion");
+
+/** The shape the specs pass through the symbol above. */
+interface InternalTestSeams {
+  [INTERNAL_CLAUDE_CODE_SDK_VERSION_READER]?: InstalledSdkVersionReader;
+}
+
+/**
  * Create the in-process Agent SDK handler block.
  *
  * On success it appends an {@link ClaudeCodeAgentHandle} to
@@ -845,40 +654,15 @@ async function settledWithin(promise: Promise<unknown>, ms: number): Promise<voi
  * wrapped in {@link ClaudeCodeAgentRunError}, surfaced as an error item, and
  * rethrown.
  *
- * **A fired `ctx.signal` stops the race against the vendor stream right away**
- * — `query()`'s loop is raced against the signal rather than awaited
- * outright, so the block's deadline is not bounded by whenever the SDK's stream
- * happens to settle. The rejection itself can arrive up to
- * {@link abortExitGrace} later, plus the moment a kill takes: the already-wired
- * `abortController` (below) tells the SDK to stop, and the block then waits,
- * bounded, for the agent's process to exit (observed through the SDK's spawn
- * hook — the SDK's own stream can end first), so the session's transcript is
- * complete before anyone can resume it. A process still running at the bound
- * is sent `SIGKILL` and waited for. Off Windows both signals reach the
- * process's whole group, so a command the agent's process started (a `Bash`
- * tool command) ends with the abort too; one that moved itself into a group of
- * its own is outside that reach. On Windows the signals reach the agent's
- * process alone, and its commands can outlive the abort.
+ * **A fired `ctx.signal` stops the race against the vendor stream right away.**
+ * The rejection can arrive up to {@link abortExitGrace} later, while the block
+ * waits for the agent's process to exit so the session's transcript is
+ * complete before anyone resumes it. Off Windows the stop reaches the
+ * process's whole group, so a `Bash` tool command ends with it; on Windows
+ * those commands can outlive the abort.
  *
  * See {@link ClaudeCodeAgentOptions.detached} for the background-work mode.
  */
-/**
- * The version gate's test seam, keyed by a symbol no public entry exports.
- *
- * It is deliberately not a field on {@link ClaudeCodeAgentOptions}. A host able
- * to substitute its own version reader could answer with a tested version and
- * run an untested wire, which would make the refusal a claim rather than a
- * guarantee. The specs import this symbol from the module directly; a consumer
- * of the package cannot name it, so the only reachable behaviour is the real
- * gate. A host's own check passes a reader to `checkClaudeCodeReadiness`.
- */
-export const INTERNAL_CLAUDE_CODE_SDK_VERSION_READER = Symbol("claude-code.internal.readInstalledSdkVersion");
-
-/** The shape the specs pass through the symbol above. */
-interface InternalTestSeams {
-  [INTERNAL_CLAUDE_CODE_SDK_VERSION_READER]?: InstalledSdkVersionReader;
-}
-
 export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
   // Refused when the block is built: an SDK outside the tested range would
   // run an untested wire and show it as malformed items.
@@ -918,17 +702,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
   } = options;
   const runSettings: Record<string, unknown> = { disableAllHooks: true, ...settings };
 
-  // **Two owners of one decision, refused where a host can still act on it.**
-  //
-  // In-session this block resumes from its own conversation state and writes
-  // the new id back to it. A `resume` resolver beside that is a second answer
-  // to "which session", and an `onSession` hook is a second writer of the id —
-  // in both cases which one wins depends on the order two lines happen to run
-  // in, which is not a thing a host can reason about or a test can pin.
-  //
-  // At construction rather than at run time, and not silently ignored: a host
-  // that asked for a resume and quietly did not get one finds out when a run
-  // starts over in a tree it has never seen.
+  // In-session, the block's own state owns which session a run continues, so
+  // `resume` or `onSession` would be a second owner racing it. Refused at
+  // construction, where a host can still act on it, never silently ignored.
   const inSessionOnly = [
     ...(resolveResume !== undefined ? ["resume"] : []),
     ...(onSession !== undefined ? ["onSession"] : []),
@@ -945,29 +721,22 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     );
   }
 
-  // Declares `stopsOnAbort` (core's harness contract): when its
-  // abort signal fires, the block returns only after its agent process has
-  // exited (killed past `abortExitGrace`), so a host may stop this run and
-  // start the next in its checkout.
+  // Declares `stopsOnAbort` (core's harness contract): on abort the block
+  // returns only after its agent process has exited, so a host may start the
+  // next run in its checkout.
   return Object.assign(handler({
     name,
     description:
       "Run the Claude Code Agent SDK in-process, translating its streamed messages into FSD items.",
-    // The contract's own schema, not a local copy of it. The type-level
-    // conformance assertion cannot catch input drift — parameter bivariance
-    // accepts a block whose input carries extra required fields — so a
-    // hand-rolled duplicate here would sit exactly in that blind spot and stay
-    // silent if the contract's input ever grows.
+    // The contract's own schema, not a copy: parameter bivariance means the
+    // type-level conformance check cannot catch a drifted input.
     inputSchema: harnessRunInputSchema,
     outputSchema: claudeCodeAgentHandleSchema,
-    // Decided HERE rather than at run time, and that is forced: `defineFlow`
-    // inspects this static definition (`assertDispatchEntrySupported`) and
-    // rejects the dispatch before any `execute` callback receives a context.
+    // Static, because `defineFlow` inspects the definition to refuse a
+    // dispatch before any `execute` runs.
     ...(detached ? {} : { sessionStateSchema: claudeCodeSessionStateSchema }),
-    // Also static, and for a related reason: `defineFlow` collects declared
-    // resources off block definitions at build time. A collection nobody
-    // declared is not registered on the flow, so `findResourceConfig` misses and
-    // the read route answers 404 — at read time, on a build that succeeded.
+    // Static too: `defineFlow` collects resources at build time, and an
+    // undeclared collection 404s on read.
     ...(recordWork || recordPullRequests
       ? {
           resources: {
@@ -993,18 +762,11 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       const turnFiles = await readHarnessTurnFiles("Claude Code", ctx, CLAUDE_CODE_ACCEPTS, input.attachments);
       if (recordPullRequests) startPullRequestRecorder(ctx);
 
-      // With conversation state off, the provider is NOT CONSULTED AT ALL —
-      // not merely handed an empty key. Resolving anyway is the hole that
-      // hides: a provider whose `resolve("")` returns a saved session would
-      // become the SDK's `resume` below, so the run would resume a prior
-      // conversation while every declared-schema assertion still passed. The
-      // shipped default provider returns nothing for an empty key, which is
-      // exactly why nothing would have caught it.
+      // Detached, the provider is NOT CONSULTED AT ALL: one whose `resolve("")`
+      // returned a saved session would silently resume a prior conversation.
       //
-      // Resolve, but intentionally do NOT release per run: the session must
-      // survive across requests for resume-by-id to work, so its lifecycle is
-      // the host's (cache TTL/eviction or session end), not this block's. The
-      // default provider's `release` is a no-op for exactly this reason.
+      // Not released per run: the session must survive across requests for
+      // resume-by-id, so its lifecycle is the host's.
       let session: ClaudeCodeSession = { sdkSessionId: null };
       if (!detached) {
         const priorSessionId = ctx.session.state[CLAUDE_CODE_SESSION_ID_KEY];
@@ -1013,39 +775,18 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         );
       }
 
-      // **No resolver on this block is told the prompt.**
-      //
-      // The prompt is the one value a caller or a tool-using model controls, and
-      // every one of these three resolvers decides where a run writes, what
-      // fences it, or which conversation it continues. Handing it to them at all
-      // would let caller input decide routing, the defect the resolver exists
-      // to prevent. A host cannot
-      // derive a directory or a session from the caller's text, because it does
-      // not have the caller's text.
+      // **No resolver on this block is told the prompt**: each decides where a
+      // run writes, what fences it, or which conversation it continues, and the
+      // prompt is caller-controlled.
 
-      // Resolved ONCE per invocation, before the query and before the recorder
-      // is opened, so the directory the SDK is handed and the directory the
-      // record is keyed against cannot be two different answers from one
-      // resolver.
+      // Resolved ONCE, before the query and the recorder, so the SDK and the
+      // record cannot get two different directories.
       const workingDirectory = normalizeWorkingDirectory(
         resolveCwd === undefined ? undefined : await resolveCwd(ctx),
       );
 
-      // Resolved beside the working directory, from the same input, and for
-      // the same reason: the paths that confine a run are the paths it works
-      // in, and a sandbox resolved at build time cannot name them.
-      // **Which conversation this run continues, on the background path only.**
-      //
-      // Resolved beside the working directory because the two are one
-      // instruction — continue THIS run in THIS checkout — and a host that
-      // resolved them at different moments could hand the SDK a session that
-      // belongs to a different tree.
-      //
-      // Both spellings of "start fresh" collapse to `undefined` here rather
-      // than at the spread below, so there is one place the distinction is
-      // made: `null` is what a host's state carries before any run has named a
-      // session, `""` is what an over-eager `?? ""` produces, and an empty
-      // `resume` key is a value the SDK is entitled to interpret.
+      // Background path only, resolved beside the directory: continue THIS run
+      // in THIS checkout. `null` and `""` both collapse to "start fresh" here.
       const resumeSessionId =
         detached && resolveResume !== undefined
           ? ((await resolveResume(ctx)) ?? "")
@@ -1072,17 +813,13 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // SDK's stream ends ~2s into its shutdown whether or not it has.
       const agentProcess = trackProcess();
 
-      // Set once the host held a call for a person's answer. The turn then stops
-      // for that wait, by the SDK's interrupt or the host's own stop, and a stop
-      // that lands after it is the wait, not a failure: no error item for it.
+      // Set once the host held a call for a person's answer; a stop after it
+      // is that wait, not a failure, so it leaves no error item.
       let heldACall = false;
       let queryOptions: ClaudeCodeQueryOptions = {
         model: runModel,
-        // The one place the default is decided, so every path that reaches the
-        // SDK (in-session, detached, resumed, through a capability) gets it.
         // Left absent, the SDK sends an EMPTY custom prompt rather than Claude
-        // Code's own, so the run would not start the way the CLI starts it.
-        // `undefined` only: `""` is a host asking for that blank start.
+        // Code's own. `undefined` only: `""` is a host asking for a blank start.
         systemPrompt: systemPrompt ?? { type: "preset", preset: "claude_code" },
         // Added to the host's list: see `TODO_TOOLS` and `SEARCH_TOOLS`.
         allowedTools: [
@@ -1100,18 +837,14 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         abortController,
         spawnClaudeCodeProcess: agentProcess.spawn,
         ...(workingDirectory !== undefined ? { cwd: workingDirectory } : {}),
-        // Spread conditionally rather than passed as `undefined`. For
-        // `settingSources` the two are different instructions — absent means
-        // "load all of them", `[]` means "load none" — and the same care costs
-        // nothing for the others.
+        // Absent means "load all", `[]` means "load none".
         ...(settingSources !== undefined ? { settingSources } : {}),
         settings: runSettings,
         // `FSD_CLAUDE_CODE_AUTH` may hold the key back so a sign-in is used.
         env: await applyClaudeCodeAuthPreference(env ?? harnessEnv({ pass: CLAUDE_CODE_PASS }), defaultAuth === undefined ? {} : { defaultPreference: defaultAuth }),
         ...(sandboxSettings !== undefined ? { sandbox: sandboxSettings } : {}),
-        // In-session, from the block's own conversation state; detached, from
-        // the host's resolver. Never both — construction refused that pairing
-        // above, so exactly one of these two is ever a non-empty string.
+        // In-session from the block's state, detached from the host's resolver;
+        // construction refused both at once.
         ...(session.sdkSessionId ? { resume: session.sdkSessionId } : {}),
         ...(resumeSessionId ? { resume: resumeSessionId } : {}),
         // Not on a read-only run: nothing there needs approving, and it is offered no tool that would.
@@ -1122,64 +855,42 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
 
       const translateState = createTranslateState({
         partialMessages: includePartialMessages,
-        // Only this seam can hand the SDK an input other than the one the
-        // `tool_use` block showed, so it is the only reason a call-time value
-        // might not be what actually executed.
+        // Only this seam can revise a tool's input before it runs.
         inputsMayBeRevised: onToolApproval !== undefined,
       });
       const emitState = createEmitState();
       const recorder = recordWork ? openWorkRecorder(ctx, workingDirectory) : null;
 
       let resultSubtype: ClaudeCodeResultSubtype | null = null;
-      // Tracked beside the subtype, not derived from it: `resultSubtype` is
-      // `null` both when no terminal result arrived and when one arrived
-      // carrying a subtype this package does not recognize. Only this flag
-      // tells those apart, and `outcome` depends on the difference.
+      // Not derivable from `resultSubtype`, which is `null` both with no result
+      // and with an unrecognized subtype; `outcome` needs the difference.
       let terminalResultArrived = false;
-      // The result's `is_error` flag, read beside the subtype: a `success` can
-      // still be a failed turn.
+      // A `success` with `is_error` is still a failed turn.
       let resultIsError = false;
       let finalMessage: string | null = null;
       let newSessionId: string | null = session.sdkSessionId;
       /**
-       * The last id handed to `onSession`, so the hook fires on a CHANGE rather
-       * than on every message that carries one.
-       *
-       * **Starts empty even when we were told to resume an id, deliberately.**
-       * Seeding it with the requested id would suppress the hook on exactly the
-       * run that resumed successfully — and what the hook reports is not "an id
-       * exists" but "the vendor CONFIRMED this run is in this session", which is
-       * a different fact from the one the host sent and the only one worth
-       * persisting. A host whose durable record is cleared per attempt (the
-       * shape a manager has, so a refused resume self-heals) would otherwise
-       * record nothing for a run that continued perfectly.
+       * The last id handed to `onSession`, so the hook fires on a CHANGE.
+       * **Starts empty even on a resume**: the hook reports that the vendor
+       * CONFIRMED the session, and a host that clears its record per attempt
+       * would otherwise record nothing for a run that resumed fine.
        */
       let announcedSessionId: string | null = null;
       let usage: ClaudeCodeAgentHandle["usage"] = null;
       let spentTokens: ClaudeCodeAgentHandle["usage"] = null;
       let costUsd: number | null = null;
-      // The loop's currently-awaited item write, if any — tracked so the
-      // abort branch can wait for OUR OWN write to settle (never the vendor
-      // stream) before it finalizes `emitState`. See the abort branch below.
-      // A ref object rather than a bare `let`: TS over-narrows a `let`
-      // reassigned inside the `loop` closure to `null` at the sibling
-      // `catch` read site (treating the IIFE's last assignment as settled
-      // there, even on the rejection path that skips it) — `.current` on an
-      // object isn't tracked that way.
+      // The loop's in-flight write, so the abort branch can wait for OUR write
+      // (never the vendor stream) before finalizing `emitState`. A ref object
+      // because TS over-narrows a `let` reassigned inside the closure.
       const inFlightRef: { current: Promise<unknown> | null } = { current: null };
-      // The account the run is signed in as, asked of the running query once,
-      // at its first usage event, so its windows are bound to it.
+      // The run's account, asked once at its first usage event.
       let runAccount: Promise<string | null | undefined> | undefined;
-      // How the run is paid for, asked of the running query as it starts and
-      // read, without waiting, when the run reports its spend.
-      // `undefined` until the query has started: a run that never started
-      // spent nothing and reports nothing.
+      // How the run is paid for; `undefined` until the query starts, so a run
+      // that never started reports no spend.
       let runBilling: { value: HarnessBilling | null } | undefined;
-      // What the run has spent so far, reported as it goes, under
-      // one id for the run: its model as Claude Code's init message names it,
-      // and each model message's usage, kept once per message id (the SDK
-      // repeats it on every assistant message a parallel tool call splits one
-      // into). The result's whole-query count replaces the sum at the end.
+      // Spend reported as it goes, under one id: usage kept once per message id
+      // (a parallel tool call repeats it), replaced at the end by the result's
+      // whole-query count.
       const spendRunId = `claude-code:${randomUUID()}`;
       let spendModel: string | null = runModel ?? null;
       const usageByMessage = new Map<string, { inputTokens: number; outputTokens: number }>();
@@ -1208,20 +919,11 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // after the race below has been lost to the signal.
       let loop: Promise<void> | undefined;
 
-      // Recorder shutdown is STRUCTURAL, not per-path. Written out per path, it
-      // is one more step that anything running before it can skip: a throwing
-      // report hook, an unanswered plan create, or `finalizeOpenItems` rejecting
-      // while persisting an incomplete item.
-      //
-      // One `finally` covers the whole class. It runs on the success path, the
-      // SDK-throw path, an abort, and a throw from anything between the loop and
-      // the return — and it cannot drift out of sync with a sibling copy,
-      // because there isn't one.
+      // Recorder shutdown is STRUCTURAL: one `finally` runs on success, SDK
+      // throw, abort, and any throw before the return, so nothing can skip it.
       try {
-        // Resolved once per run, as late as possible, and raced against the
-        // run's signal: an abort stops waiting on a stalled connect, and what
-        // the resolver answers after that is closed when it arrives.
-        // A read-only run relays no MCP tools: nothing is resolved, so nothing is connected.
+        // Resolved late and raced against the signal (`resolveMcpTools`). A
+        // read-only run relays no MCP tools, so nothing is connected.
         handedTools = readOnly
           ? undefined
           : typeof mcpTools === "function"
@@ -1238,29 +940,18 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         // The level's limits, over everything the block built (`./access`).
         queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, () => mcpQueryOptions({}, runSettings));
         try {
-          // The loop runs as its own promise so it can be RACED against the
-          // block's own signal rather than awaited outright — the
-          // vendor's stream may not close promptly on abort (a POC
-          // found the same shape in the Codex CLI), so waiting on it directly
-          // would bound the deadline by the vendor instead of by the caller.
+          // The loop is RACED against the block's signal, not awaited: the
+          // vendor's stream may not close promptly on abort, which would bound
+          // the deadline by the vendor instead of the caller.
           //
-          // `ctx.signal.aborted` flips synchronously the instant `abort()` is
-          // called — before any microtask runs — so it's already true by the
-          // time the `catch` block below runs `finalizeOpenItems`/
-          // `recorder.stop()`, with no ordering to reason about. Every
-          // iteration checks it before touching
-          // `emitState`/`translateState`/`recorder`: those are state the
-          // abort branch is about to finalize and tear down, and a vendor
-          // stream that keeps yielding buffered messages after the kill would
-          // otherwise write into it concurrently — orphaned items with no
-          // terminal `item.done`, or a recorder observation landing after
-          // `stop()` and never flushed.
+          // `ctx.signal.aborted` flips synchronously on `abort()`. Every
+          // iteration checks it before touching `emitState`, `translateState`
+          // or `recorder`, which the abort branch finalizes: a stream still
+          // yielding buffered messages would otherwise write into them
+          // concurrently.
           loop = (async () => {
-            // Starting Claude Code can take a while on a busy host and the SDK
-            // says nothing until it is up, so the person is told it is starting.
-            // This covers the gap before `query()` only: the MCP tools set up above
-            // run before it. A status records no work, so the recorder is not
-            // handed it. The first output from Claude Code clears it.
+            // The SDK says nothing until Claude Code is up, so the person is
+            // told it is starting. Not recorded; the first output clears it.
             if (!ctx.signal.aborted) {
               translateState.quietStatus = true;
               inFlightRef.current = emitTranslatedEvent({ kind: "status", message: STARTING_STATUS }, ctx, emitState, name);
@@ -1274,10 +965,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               prompt: queryPrompt(promptWithTurnText(promptText, turnFiles), turnFiles.files),
               options: queryOptions,
             });
-            // One `accountInfo()` answers both how the run is billed and, for
-            // usage windows, whose account it is. A failed lookup is asked
-            // again on the next window, never read as a different account,
-            // and whichever lookup answers first says how the run is billed.
+            // One `accountInfo()` answers both billing and whose account a usage
+            // window is. A failed lookup is asked again, never read as a
+            // different account.
             const billing: { value: HarnessBilling | null } = { value: null };
             runBilling = billing;
             const lookUpAccount = () =>
@@ -1289,48 +979,25 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
             for await (const message of running) {
               // Every message the SDK sends, partial ones included, says the run is still working.
               reportHarnessEvent(onEvent, ctx);
-              // Capture the SDK session id from any message that carries it (the
-              // `system` init message does, well before the terminal result), so an
-              // aborted or failed run is still resumable.
+              // Captured from any message (init carries it early), so an aborted
+              // or failed run is still resumable.
               const sid = (message as { session_id?: string }).session_id;
               if (typeof sid === "string" && sid !== "") {
                 newSessionId = sid;
-                // The plan is the conversation's: key it under the session the
-                // SDK confirmed, so the next turn of it updates the same plan.
-                // A no-op after the first message names it.
+                // The plan is the conversation's; a no-op once bound.
                 recorder?.bindConversation(sid);
               }
 
-              // **Tell the host, before this message is translated or the next
-              // one is read.**
+              // **Tell the host before anything below can throw or abort**: a
+              // killed run returns no handle, so this hook is the only way its id
+              // reaches the host. Fired on CHANGE, not per message.
               //
-              // Everything below can throw and the whole loop can be cut off by
-              // an abort — which is precisely the run whose id a host most needs,
-              // because a killed run returns no handle to read it off. So the
-              // hook fires at the first point the id is known and before anything
-              // that could prevent it.
+              // **Deliberately ABOVE the abort guard below**: capture, announce,
+              // THEN bail (see the already-fired-signal test in `agent.spec.ts`).
               //
-              // Guarded on CHANGE rather than on presence: every message carries
-              // the session id, and the host's write is durable, so firing per
-              // message would put one write per streamed token on the hot path.
-              //
-              // **Deliberately ABOVE the abort guard below.**
-              // Capture, announce, THEN bail. The guard exists to stop a buffered
-              // post-abort message writing into item/record state the abort branch
-              // has torn down; naming the session is the one thing that still has
-              // to happen on that path, because a killed run returns no handle and
-              // this hook is the only way its id reaches the host. Moving this
-              // below the guard compiles, reads clean, and silently kills the case
-              // the hook exists for — see the already-fired-signal test in
-              // `agent.spec.ts`.
-              //
-              // Tracked in `inFlightRef` like the item writes for the same reason
-              // they are: the loop is ABANDONED on abort, not cancelled, so an
-              // untracked hook can land a durable session-id write after the abort
-              // branch has finalized. For a manager whose next attempt resumes
-              // from that row, a late write is worse than a lost one — it
-              // re-persists an id from a run that has already ended. (Which is
-              // also why this is not a bare `void onSession(...)`.)
+              // Tracked in `inFlightRef` because the loop is abandoned on abort,
+              // not cancelled: an untracked write could land after the abort
+              // branch finalized and re-persist an id from an ended run.
               if (
                 onSession !== undefined &&
                 newSessionId !== null &&
@@ -1347,8 +1014,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
 
               if (ctx.signal.aborted) return;
 
-              // **A usage window, handed to the host and never failing the run.**
-              // Tracked like `onSession`, so it can't land after the run ends.
+              // A usage window: tracked like `onSession`, never failing the run.
               if (onUsage !== undefined && message.type === "rate_limit_event") {
                 const window = usageWindowOf(message.rate_limit_info);
                 if (window !== null) {
@@ -1376,9 +1042,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 }
               }
 
-              // **What the run has spent so far**: its model as the
-              // init message names it, before any token, then each model
-              // message's usage as it lands.
+              // Spend so far: the model from init, then each message's usage.
               if (message.type === "system" && message.subtype === "init") {
                 if (typeof message.model === "string" && message.model !== "") spendModel = message.model;
                 reportSpend();
@@ -1390,9 +1054,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 if (was === undefined || was.inputTokens !== tokens.inputTokens || was.outputTokens !== tokens.outputTokens) reportSpend();
               }
 
-              // **Exactly the handed servers.** The init message lists every MCP
-              // server the run connected to; one this block didn't hand it came
-              // from somewhere the strict flags were meant to keep out.
+              // A server in init this block didn't hand the run got past the strict flags.
               if (handedServers !== undefined && message.type === "system" && message.subtype === "init") {
                 for (const server of message.mcp_servers ?? []) {
                   if (handedServers.has(server.name)) continue;
@@ -1404,10 +1066,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 }
               }
 
-              // **Activity reads the whole message, in either streaming mode.**
-              // With partial messages on, the translator hands text on only as
-              // deltas, and it turns a sub-agent launch into a container rather
-              // than a tool call, so neither would reach the hook from its events.
+              // Activity reads the whole message: translated events carry text
+              // only as deltas and sub-agents as containers.
               if (onActivity !== undefined && message.type === "assistant") {
                 for (const block of message.message?.content ?? []) {
                   if (block.type === "text") {
@@ -1421,23 +1081,13 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               }
 
               const events = translateSdkMessage(message, translateState);
-              // DELIVERY IS STRUCTURAL, like shutdown. Translation consumed this
-              // whole message and cleared its correlation maps for every call in
-              // it, so the events are now the only remaining record of what those
-              // calls did. Interleaving delivery with the emission `await` below
-              // made every event after the first one conditional on item
-              // persistence succeeding: one rejection and the rest were lost with
-              // nothing left to reconstruct them from — a settled `TaskCreate`
-              // would vanish from `observed-plan` AND `observed-gaps`, because the
-              // end-of-run drain finds no open create either.
-              //
-              // `observe` is synchronous and never throws, so handing it the whole
-              // batch first closes the window rather than guarding it. No `await`
-              // separates the `ctx.signal.aborted` check above from this line, so
-              // nothing can flip it in between.
+              // The whole batch goes to the recorder BEFORE any emission `await`:
+              // translation cleared its correlation maps, so these events are the
+              // only record left, and a failed item write must not lose the rest.
+              // `observe` is synchronous and never throws, and no `await`
+              // separates it from the abort check above.
               for (const event of events) recorder?.observe(event);
-              // What the run spent, taken from its result before any event is
-              // written: a failed write below must not lose known spend.
+              // Spend first, so a failed write below cannot lose it.
               for (const event of events) {
                 if (event.kind !== "result") continue;
                 if (event.spentTokens !== null) spentTokens = event.spentTokens;
@@ -1465,9 +1115,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 }
               }
               if (ctx.signal.aborted) return;
-              // Partials path: the whole `assistant` message is the turn's close
-              // boundary. translate skips its text/thinking (already streamed), so
-              // close the open streaming items here before the next turn's deltas.
+              // With partials, the whole `assistant` message closes the turn's
+              // streaming items before the next turn's deltas.
               if (includePartialMessages && message.type === "assistant") {
                 inFlightRef.current = closeStreamingItems(ctx, emitState);
                 try {
@@ -1479,11 +1128,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               }
             }
           })();
-          // If the signal below wins the race, `loop` is abandoned rather than
-          // cancelled — it may still be running against the vendor's stream
-          // (see the docblock above). The abort branch waits for it only up to
-          // `abortExitGrace.ms`, so a rejection from it can still land with
-          // nobody racing it, and must never become an unhandled rejection.
+          // An abandoned `loop` can still reject with nobody awaiting it.
           loop.catch(() => {});
           const abortRace = harnessAbortRace(ctx.signal, (reason) => new ClaudeCodeAgentAbortedError(null, reason));
           try {
@@ -1492,40 +1137,28 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
             abortRace.dispose();
           }
         } catch (err) {
-          // Which racer won decides this branch — `ctx.signal.aborted`,
-          // never the caught error's shape. A caller can supply any signal
-          // (the conductor's is `AbortSignal.timeout(...)`, whose reason is
-          // a `TimeoutError` DOMException; a lease-loss cancel uses a plain
-          // `Error`), and `isAbortLike` only recognizes an `AbortError`
-          // name/code — so gating on it here missed every other reason
-          // shape despite OUR signal having fired and won the race.
+          // Decided by `ctx.signal.aborted`, never the error's shape: a signal's
+          // reason can be a `TimeoutError` or a plain `Error`, which
+          // `isAbortLike` does not recognize.
           const abortedByOurSignal = ctx.signal.aborted;
           if (abortedByOurSignal && loop !== undefined) {
-            // Bounded wait for the process to exit — see `abortExitGrace`. The
-            // loop first: once it settles the SDK has spawned if it ever will,
-            // so `exited()` is read after it rather than before.
+            // Bounded wait (`abortExitGrace`). The loop first: once it settles
+            // the SDK has spawned if it ever will, so `exited()` is read after.
             const deadline = Date.now() + abortExitGrace.ms;
             await settledWithin(loop, deadline - Date.now());
             const exited = agentProcess.exited();
             if (exited !== null) await settledWithin(exited, deadline - Date.now());
-            // Past the grace, the process is killed and waited for, so the
-            // block never returns while its process still runs:
-            // `stopsOnAbort` promises a host the checkout is free.
+            // `stopsOnAbort` promises the checkout is free: kill and wait.
             await agentProcess.kill();
           }
           if (abortedByOurSignal && inFlightRef.current) {
-            // The abandoned loop can still be mid-`await` on its own
-            // `emitTranslatedEvent`/`closeStreamingItems` call when the race
-            // above is lost. Waiting for THAT write — never the vendor
-            // stream itself — keeps the deadline bound intact while
-            // still letting `finalizeOpenItems` below run only once nothing
-            // is left writing into `emitState` concurrently with it.
+            // The abandoned loop may be mid-write. Waiting for THAT write, never
+            // the vendor stream, keeps the deadline bound and lets
+            // `finalizeOpenItems` run with nothing else writing `emitState`.
             await inFlightRef.current.catch(() => {});
           }
           await finalizeOpenItems(ctx, emitState, name);
-          // Persist the session id even on failure so the next request can resume
-          // the conversation the SDK actually created. This is what keeps a
-          // session id observed just before an abort resumable.
+          // Persisted even on failure, so the next request can resume it.
           if (!detached && newSessionId !== null) {
             await ctx.session.patchState(
               CLAUDE_CODE_SESSION_ID_KEY,
@@ -1533,13 +1166,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
             );
           }
           if (abortedByOurSignal) {
-            // A stop, never `ClaudeCodeAgentRunError`: abort-like to core's
-            // reader whatever the signal's reason (a deadline's
-            // `TimeoutError`, a plain `Error` for a steer), with the reason on
-            // it for a caller that wants to know why, and the session to
-            // resume. `err` itself may not be this reason (the loop could have
-            // already thrown something else in the same tick our signal
-            // fired), so read it from the signal directly.
+            // A stop, never `ClaudeCodeAgentRunError`: abort-like whatever the
+            // signal's reason. Read from the signal, since `err` may be
+            // something the loop threw in the same tick.
             const reason =
               ctx.signal.reason ?? new DOMException("This operation was aborted.", "AbortError");
             const stopped = new ClaudeCodeAgentAbortedError(newSessionId, ctx.signal.reason);
@@ -1561,9 +1190,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           // The SDK's own exit errors carry the process's stderr only when the
           // SDK spawned it; this block does, so it carries the tail instead.
           const stderrTail = agentProcess.stderrTail();
-          // The one failure a host has to tell from every other: the
-          // conversation this run asked to continue is unknown to Claude Code.
-          // Classified here, in core's vocabulary, so a host never reads the
+          // An unknown conversation, classified here so a host never reads the
           // vendor's message.
           const askedToResume = resumeSessionId || session.sdkSessionId || "";
           const wrapped = new ClaudeCodeAgentRunError(
@@ -1585,8 +1212,6 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
 
         await finalizeOpenItems(ctx, emitState, name);
 
-        // Prefer the coalesced/whole assistant text the emitter tracked; fall
-        // back to the SDK result's text.
         finalMessage = emitState.finalMessage ?? finalMessage;
 
         const errored = isErroredSubtype(resultSubtype, resultIsError);
@@ -1599,16 +1224,14 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           outcome: outcomeFromResultSubtype(resultSubtype, terminalResultArrived, resultIsError),
           finalMessage,
           usage,
-          // The SDK reports its own total, so the basis is `reported` whenever
-          // there is one at all — this path never derives a number.
+          // The SDK's own total; this path never derives a number.
           cost: costUsd === null ? null : { usd: costUsd, basis: "reported" },
           resultSubtype,
           toolsObserved: emitState.toolsObserved,
         };
 
-        // Skipped wholesale when conversation state is off — a value written
-        // under an undeclared key is a silent corruption. The handle is still
-        // RETURNED; that is this block's output, not persisted state.
+        // Detached, nothing is written under the undeclared keys; the handle
+        // is still returned.
         if (!detached) {
           if (newSessionId !== null) {
             await ctx.session.patchState(
@@ -1633,20 +1256,11 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
 
         return handle;
       } finally {
-        // What the run spent, into the request, however it ended:
-        // whatever Claude Code had reported by now, replacing the run's
-        // earlier reports. A run stopped before any usage reports
-        // one run with nothing counted.
+        // What the run spent, however it ended, replacing earlier reports.
         reportSpend();
-        // The last recording window, and anything still in flight. A clean run
-        // can still end with a plan create unanswered (`error_max_turns` ends
-        // the stream mid-exchange), so this is not a failure-path concern.
-        //
-        // Wrapped, because a throw HERE would replace the run's real outcome
-        // with a bookkeeping error — the precise inversion this feature exists
-        // to prevent, and the one place where "watching the work must never
-        // break the work" would be violated by the code that enforces it.
-        // Neither call is expected to throw; both are proved not to.
+        // The last recording window. A clean run can still end with a plan
+        // create unanswered (`error_max_turns`). Wrapped: a throw here would
+        // replace the run's real outcome with a bookkeeping error.
         try {
           for (const event of drainUnsettledObservations(translateState)) {
             recorder?.observe(event);
@@ -1661,12 +1275,6 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
   }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesAccess: CLAUDE_CODE_ACCESS });
 }
 
-/**
- * Call a `mcpTools` resolver, racing it against the run's signal. When the
- * signal wins, the run stops waiting and throws the signal's reason, and what
- * the resolver answers later is closed then, so a connection it was still
- * opening isn't left open.
- */
 /** What a running query's `accountInfo()` answers, as far as a run reads it. */
 type AccountInfo = Record<string, unknown>;
 
@@ -1722,6 +1330,11 @@ function emailFrom(info: AccountInfo | undefined): string | null | undefined {
   return typeof info.email === "string" && info.email !== "" ? info.email : null;
 }
 
+/**
+ * Call a `mcpTools` resolver, racing it against the run's signal. When the
+ * signal wins, the run throws the signal's reason, and what the resolver
+ * answers later is closed, so a connection it was opening isn't left open.
+ */
 async function resolveMcpTools(
   resolve: (ctx: HarnessCallbackContext) => ClaudeCodeMcpTools | Promise<ClaudeCodeMcpTools>,
   ctx: HarnessCallbackContext,
@@ -1754,12 +1367,9 @@ async function closeMcpTools(tools: ClaudeCodeMcpTools | undefined): Promise<voi
 
 /**
  * The SDK options `mcpTools` sets: each server in-process, nothing else.
- *
  * `strictMcpConfig` keeps out `.mcp.json`, settings-file and plugin servers;
- * it does not keep out the signed-in account's claude.ai connectors, which
- * `disableClaudeAiConnectors` does, read from the run's settings. That switch
- * is merged into the host's own `settings`, last, so no host value turns the
- * connectors back on.
+ * `disableClaudeAiConnectors`, merged last over the host's settings, keeps
+ * out the account's claude.ai connectors.
  */
 function mcpQueryOptions(
   tools: ClaudeCodeMcpTools,
@@ -1786,14 +1396,10 @@ function relayedToolNames(tools: ClaudeCodeMcpTools): string[] {
 
 /**
  * Adapt an {@link ClaudeCodeAgentOptions.onToolApproval} seam onto the SDK's
- * `canUseTool` callback. The SDK invokes `canUseTool(toolName, input, extra)`
- * where `extra = { signal, suggestions }`; the `extra.signal` is forwarded to
- * the approval request so a host UI can cancel a pending prompt. Each decision
- * is recorded as a DURABLE, non-colliding status item (auditable: it replays on
- * history reload, and a per-decision sequence number defeats `ctx.emit.status`'s
- * same-string dedupe so repeated approvals of one tool aren't swallowed). A deny
- * continues the run (the SDK surfaces the denial to the model). A held call is
- * recorded as waiting on a person, and stops the turn (`interrupt`) unrun.
+ * `canUseTool`, forwarding `extra.signal` so a host UI can cancel a pending
+ * prompt. Each decision is a durable status item numbered per decision, so
+ * `ctx.emit.status`'s same-string dedupe cannot swallow a repeat. A deny
+ * continues the run; a held call stops the turn (`interrupt`) unrun.
  */
 function buildCanUseTool(
   onToolApproval: NonNullable<ClaudeCodeAgentOptions["onToolApproval"]>,
