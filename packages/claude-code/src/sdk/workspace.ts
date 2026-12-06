@@ -1,4 +1,3 @@
-// BP-011.
 /**
  * `createClaudeCodeWorkspaceCapability` — a coding run whose files are resources.
  *
@@ -62,7 +61,6 @@ export interface ClaudeCodeWorkspaceCapabilityOptions
   collections?: ClaudeCodeWorkspaceCollectionSpec[];
   /** Accessor keys to skip during auto-discovery. */
   exclude?: string[];
-  // BP-031, FIX-2997.
   /**
    * How far the run reaches. Default `"contained"`: the run writes inside the
    * workspace it was given and nowhere else, through the file tools and the

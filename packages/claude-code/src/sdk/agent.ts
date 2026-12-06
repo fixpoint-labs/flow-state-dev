@@ -1,4 +1,3 @@
-// FIX-671.
 /**
  * `claudeCodeAgent` — handler block running the Claude Code Agent SDK in-process.
  *
@@ -129,7 +128,6 @@ const TODO_TOOLS = ["TaskCreate", "TaskUpdate", "TaskGet", "TaskList"] as const;
  */
 const SEARCH_TOOLS = ["Grep", "Glob"] as const;
 
-// FIX-2519, FIX-2520.
 /**
  * What Claude Code reads as a turn's files: images, as image blocks, and
  * PDFs, as document blocks, on the turn's user message. A text-like file
@@ -196,7 +194,6 @@ export interface ClaudeCodeAgentOptions {
   sessionProvider?: BindingProvider<ClaudeCodeSession>;
   /** Derive the prompt from input/ctx. Default: `input.prompt`. */
   prompt?: (input: { prompt: string }, ctx: HarnessCallbackContext) => string;
-  // BP-031.
   /**
    * Which model the run uses: a fixed id, or a resolver called once per
    * invocation, like `cwd` and `resume`, so one block can run a different
@@ -330,7 +327,6 @@ export interface ClaudeCodeAgentOptions {
    * `gh pr view` is not. `false` declares nothing and records nothing.
    */
   recordPullRequests?: boolean;
-  // BP-031.
   /**
    * Which filesystem settings this run loads — `"user"`, `"project"`,
    * `"local"`. Default: unset, which loads all three, exactly as today.
@@ -468,7 +464,6 @@ export interface ClaudeCodeAgentOptions {
    * It does not swallow the error; the run still fails.
    */
   onErrored?: (error: Error, ctx: HarnessCallbackContext) => Promise<void> | void;
-  // BP-031.
   /**
    * The directory this run works in. Default: unset, which is the directory the
    * server process itself is running in — byte for byte what every existing
@@ -605,7 +600,6 @@ export interface ClaudeCodeAgentOptions {
    * a fence around where they may go.
    */
   cwd?: HarnessResolver<string>;
-  // BP-031.
   /**
    * Which conversation this background run continues. Default: unset — a fresh
    * session, byte for byte today's `detached: true` behaviour.
@@ -659,7 +653,6 @@ export interface ClaudeCodeAgentOptions {
    * stream, so a slow hook slows the run and a throwing one fails it.
    */
   onSession?: HarnessSessionHook;
-  // FIX-2900, FIX-2997.
   /**
    * How far this run reaches, resolved once per run, a resumed one included.
    * `undefined` (or no resolver) is this block's options as they are. Each
@@ -691,14 +684,12 @@ export interface ClaudeCodeAgentOptions {
    * conversation, so it races nothing.
    */
   onUsage?: HarnessUsageHook;
-  // FIX-2290.
   /**
    * Called with each completed assistant message and each tool call the run
    * starts, so a host can say how the run is doing. Default: unset.
    * Not awaited, and a throw is logged and swallowed.
    */
   onActivity?: HarnessActivityHook;
-  // FIX-2794.
   /**
    * Called on every event the run sends, of any kind, so a host can tell a
    * working run from a silent one. Not awaited, and a throw is logged and
@@ -795,7 +786,6 @@ function openWorkRecorder(ctx: BlockContext, cwd?: string): ClaudeCodeWorkRecord
   });
 }
 
-// FIX-2312.
 /**
  * How long an aborted run waits for the agent's process to exit before the
  * block settles. The process keeps writing the session's transcript until it
@@ -844,7 +834,6 @@ async function settledWithin(promise: Promise<unknown>, ms: number): Promise<voi
   }
 }
 
-// FIX-1301.
 /**
  * Create the in-process Agent SDK handler block.
  *
@@ -956,7 +945,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     );
   }
 
-  // Declares `stopsOnAbort` (core's harness contract, FIX-2312): when its
+  // Declares `stopsOnAbort` (core's harness contract): when its
   // abort signal fires, the block returns only after its agent process has
   // exited (killed past `abortExitGrace`), so a host may stop this run and
   // start the next in its checkout.
@@ -1029,7 +1018,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // The prompt is the one value a caller or a tool-using model controls, and
       // every one of these three resolvers decides where a run writes, what
       // fences it, or which conversation it continues. Handing it to them at all
-      // would be the BP-031 defect the resolver exists to prevent. A host cannot
+      // would let caller input decide routing, the defect the resolver exists
+      // to prevent. A host cannot
       // derive a directory or a session from the caller's text, because it does
       // not have the caller's text.
 
@@ -1062,7 +1052,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           : "";
 
       const runModel = (typeof model === "function" ? await model(ctx) : model) || undefined;
-      // FIX-2900, FIX-2997: once per run, beside the directory and the session it continues.
+      // Once per run, beside the directory and the session it continues.
       const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
       const readOnly = level === "read-only";
 
@@ -1181,11 +1171,11 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // at its first usage event, so its windows are bound to it.
       let runAccount: Promise<string | null | undefined> | undefined;
       // How the run is paid for, asked of the running query as it starts and
-      // read, without waiting, when the run reports its spend (FIX-2145).
+      // read, without waiting, when the run reports its spend.
       // `undefined` until the query has started: a run that never started
       // spent nothing and reports nothing.
       let runBilling: { value: HarnessBilling | null } | undefined;
-      // What the run has spent so far, reported as it goes (FIX-2288), under
+      // What the run has spent so far, reported as it goes, under
       // one id for the run: its model as Claude Code's init message names it,
       // and each model message's usage, kept once per message id (the SDK
       // repeats it on every assistant message a parallel tool call splits one
@@ -1249,8 +1239,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, () => mcpQueryOptions({}, runSettings));
         try {
           // The loop runs as its own promise so it can be RACED against the
-          // block's own signal (FIX-1301) rather than awaited outright — the
-          // vendor's stream may not close promptly on abort (LAB-153's POC
+          // block's own signal rather than awaited outright — the
+          // vendor's stream may not close promptly on abort (a POC
           // found the same shape in the Codex CLI), so waiting on it directly
           // would bound the deadline by the vendor instead of by the caller.
           //
@@ -1324,7 +1314,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               // the session id, and the host's write is durable, so firing per
               // message would put one write per streamed token on the hot path.
               //
-              // **Deliberately ABOVE the abort guard below** (LAB-154 × FIX-1301).
+              // **Deliberately ABOVE the abort guard below.**
               // Capture, announce, THEN bail. The guard exists to stop a buffered
               // post-abort message writing into item/record state the abort branch
               // has torn down; naming the session is the one thing that still has
@@ -1386,7 +1376,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
                 }
               }
 
-              // **What the run has spent so far** (FIX-2288): its model as the
+              // **What the run has spent so far**: its model as the
               // init message names it, before any token, then each model
               // message's usage as it lands.
               if (message.type === "system" && message.subtype === "init") {
@@ -1447,12 +1437,12 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               // nothing can flip it in between.
               for (const event of events) recorder?.observe(event);
               // What the run spent, taken from its result before any event is
-              // written: a failed write below must not lose known spend (FIX-2145).
+              // written: a failed write below must not lose known spend.
               for (const event of events) {
                 if (event.kind !== "result") continue;
                 if (event.spentTokens !== null) spentTokens = event.spentTokens;
                 if (event.costUsd !== null) costUsd = event.costUsd;
-                // The whole query's count replaces the running sum (FIX-2288).
+                // The whole query's count replaces the running sum.
                 reportSpend();
               }
               for (const event of events) {
@@ -1519,15 +1509,15 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
             const exited = agentProcess.exited();
             if (exited !== null) await settledWithin(exited, deadline - Date.now());
             // Past the grace, the process is killed and waited for, so the
-            // block never returns while its process still runs (FIX-2312:
-            // `stopsOnAbort` promises a host the checkout is free).
+            // block never returns while its process still runs:
+            // `stopsOnAbort` promises a host the checkout is free.
             await agentProcess.kill();
           }
           if (abortedByOurSignal && inFlightRef.current) {
             // The abandoned loop can still be mid-`await` on its own
             // `emitTranslatedEvent`/`closeStreamingItems` call when the race
             // above is lost. Waiting for THAT write — never the vendor
-            // stream itself — keeps FIX-1301's deadline bound intact while
+            // stream itself — keeps the deadline bound intact while
             // still letting `finalizeOpenItems` below run only once nothing
             // is left writing into `emitState` concurrently with it.
             await inFlightRef.current.catch(() => {});
@@ -1535,7 +1525,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           await finalizeOpenItems(ctx, emitState, name);
           // Persist the session id even on failure so the next request can resume
           // the conversation the SDK actually created. This is what keeps a
-          // session id observed just before an abort (FIX-1301) resumable.
+          // session id observed just before an abort resumable.
           if (!detached && newSessionId !== null) {
             await ctx.session.patchState(
               CLAUDE_CODE_SESSION_ID_KEY,
@@ -1643,9 +1633,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
 
         return handle;
       } finally {
-        // What the run spent, into the request, however it ended (FIX-2145):
+        // What the run spent, into the request, however it ended:
         // whatever Claude Code had reported by now, replacing the run's
-        // earlier reports (FIX-2288). A run stopped before any usage reports
+        // earlier reports. A run stopped before any usage reports
         // one run with nothing counted.
         reportSpend();
         // The last recording window, and anything still in flight. A clean run
@@ -1706,7 +1696,6 @@ async function accountInfoOf(running: unknown): Promise<AccountInfo | undefined>
 /** How long a run waits for its own query to name its account. */
 const ACCOUNT_TIMEOUT_MS = 5_000;
 
-// FIX-2145.
 /**
  * How a run is paid for, from its account: `api-key` when it names
  * an API key source, `subscription` when it names a token source or a

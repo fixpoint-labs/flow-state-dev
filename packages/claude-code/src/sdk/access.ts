@@ -1,4 +1,3 @@
-// FIX-2900, FIX-2997.
 /**
  * How each {@link HarnessAccess} level reaches Claude Code: the one place this
  * package writes a sandbox, tool or hook option for a level. `claudeCodeAgent`

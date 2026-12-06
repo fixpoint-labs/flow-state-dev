@@ -63,7 +63,6 @@ export interface ClaudeCodeHarnessOptions {
    * explicit value in the server's environment always wins. Default `api-key`.
    */
   defaultAuth?: ClaudeCodeAuthPreference;
-  // FIX-2997.
   /**
    * The value's own level: every run is narrowed to at most it, whatever its
    * place sets (`narrowestAccess`); it never widens one. Absent: no narrowing.
@@ -87,7 +86,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
   const env = () => ({ ...harnessEnv({ pass: CLAUDE_CODE_PASS }), ...options.extraEnv });
   // Every Claude Code process the value starts (run, readiness, models) signs in under one preference.
   const auth = options.defaultAuth === undefined ? {} : { defaultAuth: options.defaultAuth };
-  // FIX-2878, FIX-2900: the plan value is read-only on its own level, the mark a host reads to know
+  // The plan value is read-only on its own level, the mark a host reads to know
   // its runs are plan runs, and no level asked of it widens that.
   const own = plan ? "read-only" : options.access;
   return {
@@ -97,7 +96,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
     agent: ({ model, ...feeds }) =>
       claudeCodeAgent({
         ...feeds,
-        // FIX-2878: the fed model's id (a task's frozen one); with none fed, Claude Code's own default.
+        // The fed model's id (a task's frozen one); with none fed, Claude Code's own default.
         ...(model === undefined ? {} : { model: async (ctx) => harnessModelId(await model(ctx)) }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
         ...ownLevelAccess(feeds.access, own),

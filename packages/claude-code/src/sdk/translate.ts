@@ -894,7 +894,6 @@ function translateResult(msg: Extract<ClaudeCodeSdkMessage, { type: "result" }>)
   return events;
 }
 
-// FIX-2145.
 /**
  * What a whole query spent, cached input counted as input. The
  * result's `usage` is the main agent loop only, so `modelUsage` (every model

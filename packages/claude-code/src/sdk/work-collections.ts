@@ -43,7 +43,6 @@ export type ClaudeCodeFileOpKind = z.infer<typeof claudeCodeFileOpKindSchema>;
 /** Runtime validator for {@link ClaudeCodeFileOpKind}. */
 const claudeCodeFileOpKindSchema = z.enum(["created", "edited"]);
 
-// BP-023.
 /**
  * One observed file operation, keyed by `<runId>/<canonical path>`.
  *
