@@ -1,5 +1,164 @@
 # @flow-state-dev/orchestration
 
+## 0.8.0
+
+### Minor Changes
+
+- e799484: A task filed without a title is now called by a short one (FIX-3020), so lists, headers and notices no longer show a task's whole brief.
+
+  - **New: `taskTitle(task)`** from `@flow-state-dev/orchestration/tasks`: the title the filer chose, else the goal's derived title, else the goal. Every place the framework names a task uses it: inbox and task views, notices, waits, the task tools, Workforce's board lines, plan list and board components, and Shift Manager's task list. It applies when a task is read, so tasks stored before this change get a short title too. Nothing stored is rewritten.
+  - **New: `derivedTitle(goal)` and `DERIVED_TITLE_MAX_LENGTH`.** The rule: the goal's first line, cut at its first sentence of at least three words (so "e.g." or "Dr." don't end it), then past 80 characters at the last space, with an ellipsis. `undefined` for a goal with no text.
+  - `title` still holds only what the filer chose. Workforce's routed tasks name themselves from the user's message by the same rule.
+
+  Docs: apps/docs task-board page, where it says a task's title falls back to its goal; the rule is `taskTitle`.
+
+- 687faa6: A board kept per session can be reached in another session through its own capability (FIX-2946, D1).
+
+  - **`ctx.cap.<name>.at({ session })`** answers the board in another of the owner's sessions, with the same verbs as the session's own accessor: `createTask`, `getTask`, `listTasks`, `countTasks` and `tasks()`. The session is admitted as `ctx.resources.at` admits it: a session of another user, organization or tenant, or one nobody holds, rejects every verb with `SessionNotFoundError`.
+  - **`ctx.cap.<name>.acrossSessions().list({ after, where })`** reads the board in every session the owner has, one page at a time, each row with the session that holds it. `where: { taskId }` finds one task by its id in whichever session holds it, answered by the row's key in the store's query. Read-only; in a view it is heard on the owner's change topic.
+  - **Only a board on a durable, session-scoped collection has them**, by type: `defineTaskCollection({ scope: "session" })` passed to `taskBoard({ collection })`. A user- or org-scoped board, a request or sequencer board, and a factory board have no other session's board to name, and calling either method on them is a compile error. `defineTaskCollection` now carries its declared scope in its type (`DefinedTaskCollection<"session">`).
+
+  Docs: apps/docs/docs/reference/task-board.md (the capability's methods gain `at` and `acrossSessions`, and which boards have them) and apps/docs/docs/concepts/tasks-and-boards.md (a board kept per session is reached by naming the session).
+
+- bad8114: Task boards are kept per session (FIX-2946). A conversation's board and a worker's plan are its session's own, and another session reaches one by naming it.
+
+  - **Breaking: `partitionBy` is gone.** A board kept per conversation is a session-scoped ledger: `defineTaskCollection({ id, scope: "session" })`. A ledger declared with `partitionBy` is refused by name. `findTaskPartitions`, the `byTaskId` index, `TaskPartitionContext` and `TaskPartitionFn` are gone.
+  - **A session-scoped board can hand its rows to other sessions.** A dispatching board on a session-scoped ledger is no longer refused: the claim names the session whose board holds the row (`TaskClaimTicket.session`, `TaskCollectionRef.session`, and `session` on the task dispatch envelope, in place of `partition`), and the receiving gate reads the row on that session's board through `ctx.resources.at`. A dispatch naming a `partition`, from an older release, is refused by name.
+  - **`ctx.cap.<name>.task()`** names the task a claimed worker runs and the session whose board holds it, set by the claim gate from the row it verified. Settle there: `ctx.cap.<name>.at({ session: ctx.cap.<name>.task()!.session })`.
+  - **`ctx.cap.<name>.acrossSessions().list({ where: { session } })`** reads one session's board; `{ session, taskId }` one row there.
+  - **Only a board kept per session has the reach**, by type: a lineage-shared session board (`sharedToLineage: true`) has no `at`, `acrossSessions` or `task`, since its rows aren't kept per session. `PerSessionLedger` names the shape.
+  - **The filer of a row is `Task.filer`.** `DeclaredDelivery.legacyFiler` and `filerResolver` are gone.
+  - **Workforce**: the conversation and plan ledgers are session-scoped. The coding board, the worker sessions view and the Inbox read across the user's sessions. A message to a task by id finds its board with one read filtered by the row's key. `backfillBoardWakes` is gone. Rows the earlier partitioned ledgers stored are not moved: reset that data.
+  - **Harness manager**: a claim names its board's `session`, not a `partition` (`harnessClaimSchema`, `HarnessLedgers`); a run's identity is keyed by the board's session.
+
+  Docs: apps/docs/docs/reference/task-board.md and apps/docs/docs/concepts/tasks-and-boards.md (where a board lives: one per session, reached by naming the session; `task()` on the capability; `partitionBy` gone), apps/docs/docs/reference/task-collections.md (no `partitionBy`; a session-scoped ledger can be dispatched from), packages/workforce/README.md (boards per session; reset stored boards).
+
+- 933b24c: askMidway takes a prompt per question and nothing else (FIX-3099).
+
+  - **askMidway no longer accepts `kind`, `title` or `onNo` on a question.** No caller passed them. Each question is `{ prompt }` and opens a plain question hold, as it did when those fields were left out. To file a confirm question with `onNo`, file it on the task with `createTask({ questions })`; there is no replacement for a midway confirm.
+
+  Docs: apps/docs/docs/reference/task-collections.md already shows each question as `{ prompt }`; no page change needed.
+
+- 498c0bb: `@flow-state-dev/orchestration/internal` no longer exports `openLeaseRenewalScope` or `taskListEntriesFor`, which nothing outside the package used; use `withLeaseRenewalScope` and `taskListEntriesOfBoard`. The root no longer exports the `RecentMessage` type, which only the skill evaluator reads (FIX-3099).
+- f3caacb: Stored skills and steer lines are read only in their current shape (FIX-3099).
+
+  - **Retired skill modes are no longer read.** The skills collection schema accepts `contextMode: "inline"` only and no longer declares `patternBinding` or `outputSchema`; a stored manifest still carrying `fork` or `pattern` is read as stored and loads as an inline skill, like every other skill. The client snapshot no longer carries `pattern`, `workerCount` or `initialTaskCount`. `ensureSeeded` no longer re-seeds an already-seeded skill whose stored `contextMode` differs from its source: a name in `seededNames` is never written again (use `refreshSeededSkills` to rewrite one). `activeSkillsArraySchema` accepts only `mode: "inline"` and no longer rewrites `fork`/`pattern` entries to `inline`.
+  - **`steerLineOf` (`@flow-state-dev/orchestration/steer-line`, re-exported by `@flow-state-dev/workforce/browser`) reads the `steerLine` marker only.** An assistant line named `filer` or `board` with no marker is no longer read as a steer from its text; its parameter is now `{ type?, metadata? }`.
+
+  Docs: apps/docs/docs/reference/skill-md.md needs a release docs-fix (its "Stored skills" paragraph describes the `contextMode` re-seed).
+
+- 591c4b2: Removes unused public API (FIX-3099).
+
+  - **`resolveCatalogTools` is removed from the package root.** Nothing outside its own test called it. Look tool keys up in your catalog directly (FIX-3099).
+  - **The legacy skills capability is removed.** `createSkillsCapability`, `SkillsCapabilityOptions`, the `runSkill` router (`createRunSkillTool`, `RunSkillToolOptions`) and `inlineActivate` are gone. Use `createSkillsLibrary` and bind it per generator with `skills.with({ ... })`: `with({ allowed, dynamicActivation: true })` gives the model a `loadSkill` tool in place of `runSkill`. `createSkillActivator` still writes to `session.state.activeSkills` by default; bind the generator with `skills.with({ activeState: { scope: "session", field: "activeSkills" } })` to read it (FIX-3099).
+  - **`taskBoard({ toolCache })` takes a boolean only.** The object form and `TaskBoardToolCacheConfig` are removed. The cache is still on when a worker tool declares `cacheable`, and `toolCache: false` turns it off; set a tool's own TTL and scope with `cacheable: { ttl, scope }` (FIX-3099).
+
+- 45650b1: A stopped request now gives back every steer it took, whatever its read was named: `takeSteers` records the request that took each steer, so the board no longer has to find the request id inside the `takenIn` label (FIX-2899).
+
+  - **Breaking: `takeSteers(id, { claim, takenIn, requestId })` needs `requestId`**, the id of the request taking the steers. `takeRunningSteers(running, takenIn, requestId, show?)` takes it too, before `show`.
+  - A taken steer carries the new `takenFor` field. A steer taken before this release has none, and is still matched on its `takenIn` label, so a task that was mid-attempt during an upgrade keeps working.
+
+  Docs: apps/docs reference for task collections (the `takeSteers` options and the steer record's `takenFor` field).
+
+### Patch Changes
+
+- 8bc3845: A message the task's filer or the board sends into a running task folds to one line under who sent it (FIX-3033).
+
+  In a task's session, such a message reads _From the task's filer_ (or _From the board_) with its first line beside it, and opens to the whole message, instead of showing as the worker's own words led by _Message from the task's filer:_. Sessions written before this release draw the same way. What the run is told is unchanged. A message a user sends into a task still shows as their own line.
+
+  - **`steerLineOf` / `steerLineMetadata`** (`@flow-state-dev/orchestration/steer-line`, re-exported by `@flow-state-dev/workforce/browser`): the marker a filer's or the board's message into a running task carries in its message item's `metadata`, `{ from, words }`, and its browser-safe reader. A line stored before the marker reads by its sender name and lead.
+
+  Docs: none
+
+- bc19c3d: A session whose worker was fired no longer starts a new request every 30 seconds forever. A refused session is terminal and is never retried (FIX-2849).
+
+  - **engine:** a request whose `request.onStarted` throws now ends the way a request whose action throws does. It is recorded `failed`, with the error, and `request.onErrored` and `request.onFinished` run. `runAction` still rejects with the error. Before, it stayed `in_progress` until the stale sweep marked it interrupted. A resumed request is still left for the stale sweep to retry, unless the start was refused for good. A stop accepted while `onStarted` ran ends the request `aborted`, as the caller was told. A refusal for good is an error whose `code`, or its `cause`'s, is `worker-turn-refused`. A wake whose run is refused that way is cleared instead of fired again, once it is past its fence (`landBy`). Inside the fence it fires once more, so a debt that lands late keeps a wake. A debt owed after the fire also keeps its wake. Any other failure is still retried.
+  - **workforce:** when a turn is refused, the session first settles every notice its board still owes it as undeliverable. This happens whether its worker was fired ("its worker was fired") or can no longer run there (for example, it was moved to another flow). The record is the same one a conversation that is gone gets, A task that failed for good is reported to the Error Reporter once, under the board it is on, before its notice is settled. A report the intake doesn't take leaves the notice owed. Every other debt is paid by the board's own repair, as its pass would: a cancel owed, a cascade, a resume owed (the resumed turn is then refused for good and ends `failed`), and reports an older version stored. So are the messages the session sent or owes an answer to. The session then lets its own `dispatch` wake go. A claimed task's lease end keeps no wake: its ending owes a wake of its own. Before, those notices stayed owed. This also covers a task that ends after the refusal started. If the notices can't all be settled, the turn fails with an ordinary error instead, and the wake stays, so the next turn tries again. `WorkerTurnRefusedError` gains `fired`.
+  - **orchestration:** `undeliverableRecord` is exported from `@flow-state-dev/orchestration/internal`. `payBoardDebts` takes `leases: false`, which leaves a claimed row's lease end out of the next due time it answers.
+
+  A store already stuck in the loop needs no migration. The next time the wake fires, the refused turn settles what it is owed and the wake is cleared.
+
+  Docs: none for users; the behaviour change is in the fired-worker note on the Workforce page, which already says a new turn on a fired worker's session is refused.
+
+- c30a1d9: The Inbox client's `board(at).steer(id, message)` now resolves to the board's note when the words were kept but no turn could start for them, and to `undefined` otherwise (FIX-2863). It resolved to nothing before, so a screen could only say the words were sent. Callers that ignore the result are unaffected.
+
+  Docs: packages/orchestration/README.md (the Inbox client's `steer` line, if it names its return)
+
+- 5c9acb4: The Inbox keys a stop by its request and its suspension (FIX-2850). A suspension id is unique only within its request, so two requests that both stop on `suspend({ suspensionId: "approve-deploy" })` are now two Inbox items, each answered in its own request. Before, one of the two was dropped.
+
+  - **Breaking: a suspension hold's id.** `InboxHold.id` for a stop, and the item id of a stop no task holds, is `suspensionHoldId(requestId, suspensionId)`, newly exported from `@flow-state-dev/orchestration/inbox`. It was the bare suspension id. Read `hold.source.suspensionId` for the suspension itself. The Inbox check's `TaskTruth.suspensionHolds` and `closed` take the same hold ids.
+  - **Shift Manager's Inbox links.** `/inbox/<id>` opens an item by its id or by one of its holds' ids. A link naming a bare suspension id opens nothing.
+
+  Docs: none; no page names a suspension hold's id.
+
+- 8828dd9: The Inbox client now rejects a refused answer or board action with the server's own words (the response body's `error`), not the transport's `Request failed (409)`. A round already answered, for example, reads as the server describes it. A 5xx still rejects as it came (FIX-2835).
+
+  Docs: none.
+
+- d714b9f: A coding task's review of work already on a pull request now ends when that pull request merges or closes (FIX-3008).
+
+  - **Merged:** the review settles as accepted and the task completes. Nothing more is pushed or opened.
+  - **Closed without merging:** the review is asked again without that pull request, offering every way to land the work.
+  - **A follow-up task hears its session's pull requests.** Each run follows the session's open pull requests again for its own task, so a follow-up hears their reviews, CI and merge. A pull request whose close the session already heard isn't followed again.
+  - **`suspendForUser({ closedBy })`.** A stop can name events that end it unanswered (`{ event, key }`). The task's hold carries them (`source.closedBy`), and a followed pull request's close (`closes` on the message) ends a stop that names the same; the call then returns `{ cancelled: true }` with the task still running.
+  - **`PULL_REQUEST_EVENT` moved to `@flow-state-dev/core/harness`.** It is no longer exported from `@flow-state-dev/harness-manager` or its `./browser` entry; import it from `@flow-state-dev/core/harness`.
+
+  Docs: packages/harness-manager/README.md (the review's pull-request behaviour), packages/core/README.md (`PULL_REQUEST_EVENT` on `./harness`, and `suspendForUser`'s `closedBy`).
+
+- aec3d83: A worker flow says what its tasks take on its `work` entry: `workerTaskEntry({ name, block, inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })` (FIX-2894). Every write that files a task for one of its workers is checked against it before anything is written: `createTask`, a batch (refused whole), a routed task, a step filed `session: "new"`, `updateTask` (its input, and a move to another worker), and the raw ledger handles `filingConversationBoard()` and `conversationLedgers()` hand a task session. A misfit is refused `input_refused`, naming the delegate, its flow, the field and what was expected; nothing is filed. A field named in `serverOwned` is dropped from what a filer sends and written by the flow's `fill`; `updateTask` keeps its stored value; a `check` that changes one is refused as a bug in the flow. A value that would not survive being stored as JSON is refused by name, and a schema that can break the round trip (`.transform`, `.preprocess`, `.pipe`, `.catch`, `z.coerce.*`, `z.date`, `z.bigint`, `z.map`, `z.set`) is refused when the flow is built. Assigning an unassigned task, or moving one onto a worker on another declared flow, is a filing for that flow, its filler included. The claim parses the stored row again, fills the server-owned fields again when the row was filled under another declaration or flow (`fill` is called with `at: "claim"`), and hands the worker block the parsed input; a row that no longer fits fails its attempt, `Nothing ran.` A flow that declares nothing takes any object, as before. `listDelegates` gains `inputSchema` on each delegate: `{ jsonSchema, project }`, the fields a filer may write as JSON Schema draft-07 with every reference inlined, or `null`. A rule only `check` or `refuse` enforces belongs in the field's `.describe()` text, so a model reads it before it is refused.
+
+  **Breaking (pre-1.0):** the `needsProject` hire option is removed from `workerFlows` entries and `workerFlow(build, options)`, with no alias; passing it throws, naming the replacement. Declare `taskInputSchema(schema, { project: "required" })` on the flow's `work` entry instead (an open flow: `taskInputSchema(z.record(z.string(), z.unknown()), { project: "required" })`). The harness kit's `project: true` now does this for the `coder` flow. Code that wrote a misfit through a raw ledger handle is now refused.
+
+  Orchestration: `TaskSettingsPatch.ifRevision` writes an edit only while the row is still at that revision, else it is declined `revision-moved`; `TaskWriteRefusedError` is exported from `@flow-state-dev/orchestration/tasks`, for a flow's task-input hooks to throw.
+
+  Docs: apps/docs/docs/workforce/delegating-work.md (new section "What a delegate takes": the declaration, the refusal, `listDelegates`'s `inputSchema`, and the rule that a `check`-only rule goes in the field's description), apps/docs/docs/workforce/projects.md (where it registers the coding flow with `needsProject: true`: declare `project: "required"` on the work entry), packages/workforce/README.md (the `workerTaskEntry`, `workerFlow` and `listDelegates` rows; `taskInputSchema` added), packages/orchestration/README.md (`ifRevision` on `patchSettings`).
+
+- bf6962d: A worker block with a typed payload or output now goes into `taskBoard({ workers })`, and into `defaultWorker`, in an app compiled with `strict: true` (FIX-2732). Before, every such worker was refused with TS2322 and needed a cast. Types only; the board behaves the same. A value that is not a block is still refused.
+
+  Docs: apps/docs/docs/build/research-team.md (drop the `as TaskAssigneeRegistry` cast on `workers` and the sentence explaining it; the example now compiles under `strict` without it)
+
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [6f2338e]
+- Updated dependencies [a79076d]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [07a0422]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/client@0.7.0
+
 ## 0.7.0
 
 ### Minor Changes

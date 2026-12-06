@@ -1,5 +1,85 @@
 # @flow-state-dev/devtool
 
+## 0.5.0
+
+### Minor Changes
+
+- df943f1: The DevTool header shows how much space the store takes ("DB 42.3 MB"), with the store kind and what was measured in its tooltip (FIX-2975).
+
+  - **`StoreRegistry.storageSize()`**, optional: a store answers its own size as `{ kind, bytes, location? }` (`StorageSize`, from `@flow-state-dev/engine/host`). An adapter that leaves it out keeps compiling, and the readout stays hidden for it.
+  - **SQLite** counts the database file plus its `-wal` and `-shm` files; `location` is the file's path. A `:memory:` database offers no reading.
+  - **Filesystem** (`filesystemStores` / `createFilesystemStores`) counts every file under `rootDir`, attachments under `<rootDir>/blobs` included; `location` is the folder.
+  - **Postgres** sums `pg_total_relation_size` (table, indexes and TOAST) over the store's own tables only, never other tables in the same database; `location` is the database name, never the connection string.
+  - **In memory**: no reading, and the DevTool shows nothing rather than a number.
+  - **`GET /api/flows/debug/storage`** answers `200 { storage }` (`null` when the store can't measure itself). It sits behind the same debug gate as the other debug routes (`debugEndpointsEnabled` / `FSDEV_DEBUG_ENDPOINTS=1`, loopback or allow-listed origin) and the host's authentication. `client.debug.storage()` reads it (`DebugStorageResponse`).
+  - The DevTool reads it on open, when its tab regains focus, and once a minute.
+
+  Docs: apps/docs/docs/reference/stores.md (the optional `storageSize()` on a registry, what each built-in store counts), apps/docs/docs/reference/http-api.md (the `/api/flows/debug/storage` row under the debug routes), apps/docs/docs/reference/client.md (`client.debug.storage()`), apps/docs/docs/build/embed-the-devtool.md (the header's store-size readout and when it is hidden).
+
+### Patch Changes
+
+- a5be901: In the dark theme, the dim layer behind a DevTools dialog is now a dark, see-through layer instead of a light tan one (FIX-2922). Every DevTools dialog paints its dim layer from one theme token, `--fs-scrim`; the light and draft themes look as before.
+
+  Docs: none (a visual fix; no API change)
+
+- d845fdc: A block's detail panel in the DevTool trace now shows its input when the block runs inside a sequencer (FIX-3016). Such a step records its input as a ref to the step before it, and the panel used to show input only when it was recorded inline. The input resolves the ref and links to the step it came from. For an evaluator the Input section opens by default, above the questions and answers, since it is the value the questions were asked about.
+
+  Docs: none (a DevTool display fix; no API change)
+
+- eb0661f: The DevTool right rail no longer shows block or item inspection; it keeps token usage and session resources only. Choosing a row in Stream or a ref badge switches to the Trace tab and opens the same inline detail under the row.
+- a9b3497: In the Trace tab, clicking a block's row now opens that block's detail directly beneath the row, indented to its depth, instead of at the bottom of the right-hand panel under the session's resources (FIX-2981). Clicking the row again closes it; Enter and Space do the same from the keyboard. One block's detail is open at a time, and opening another closes the first. The detail is the same as before (kind, status, start, duration, input, output, error, the copy button), its Output section is now open by default, and long values scroll inside a bounded height. The right-hand panel keeps Session Context and Resources, and still shows a block selected from another tab, such as a ref badge in the Stream.
+
+  Docs: apps/docs/docs/build/debug-a-run.md (step "Click `draft-reply`. The right-hand panel opens…", the Output "closed by default" line, and the four-panels figure's "block detail" box on the right) and apps/docs/docs/build/see-resource-loads.md (step 2, "The block's detail opens in the right-hand panel") now open under the row.
+
+- 023a3d4: In the Trace tab, clicking an item row (a tool call, reasoning, a message, an error) now opens that item's detail directly beneath the row, like a block's, instead of in the right-hand panel (FIX-3017). Clicking the row again closes it, and Enter and Space do the same from the keyboard. One detail is open at a time across block and item rows. Under a coding harness block, such as Cursor, Codex or Claude Code, its tool calls and reasoning now read in place. The right-hand panel still shows an item selected from the Stream tab.
+
+  Docs: none. The pages that click an item do it on the Stream tab, which still opens the right-hand panel.
+
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [6f2338e]
+- Updated dependencies [a79076d]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [20c2c80]
+- Updated dependencies [07a0422]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+- Updated dependencies [4380b06]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/client@0.7.0
+  - @flow-state-dev/react@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes

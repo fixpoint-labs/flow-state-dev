@@ -1,5 +1,303 @@
 # @flow-state-dev/workspace
 
+## 0.6.0
+
+### Minor Changes
+
+- 59e8192: A worktree's long-running process (a dev server, say) belongs to the workspace host now, and one user's runs can work in the live checkout (FIX-2251).
+
+  - **Host processes.** `localWorkspaceHost({ processes })` declares the commands a host may run in its worktrees, by name: `{ dev: { command: ["pnpm", "dev"], port: true, pass: [...] } }`. `host.startProcess(target, name)` starts one in a worktree the host lists, in a process group of its own, on a free loopback port it is told as `PORT`, with its output in a log. It keeps running after the caller (and the host process) ends, until `host.stopProcess(target, name)` or the worktree's removal. Its environment is the host's child environment plus the names `pass` lists, never the server's whole environment. `host.processes()` lists what runs, from a registry under the host's root, so a restarted host and `fsdev worktrees` see it; a process that ended, or whose id now names another process, is dropped. A name the host does not declare is refused, `undeclared-process`.
+  - **Removal stops them first.** `host.remove` stops the worktree's processes (SIGTERM, then SIGKILL) once every refusal check has passed, then removes the worktree. A refused removal stops nothing.
+  - **`fsdev worktrees <root> --serve <dir> --name <name>`** starts the process a host on that root declared, and **`--stop <dir> --name <name>`** ends it. The listing shows each worktree's processes with their port and log, and `--json` adds them as `processes`.
+  - **The live checkout.** A run source can answer `{ kind: "repo", repo, live: true }` for a repository the host lists: the run works in that checkout itself, with no worktree and no branch cut. It is refused while the checkout is on a preview branch (`preview-on`), and `host.remove` refuses the checkout (`live-checkout`). `projectWorkspace`'s checkout entries take `live: { userId }`, naming the one user whose runs work there, matched on the run's verified user; every other user still gets a worktree. The preview build is refused, `checkout-in-use`, while a run holds the checkout in use.
+  - **The turn's brief.** A harness session's place carries the session's verified `userId`, and `HarnessSessionWorkspace.processes(place)` names what the host runs where the session works, with its address, in each turn's brief.
+  - **`stopProcessGroups` and `signalProcessGroup`** are exported from `@flow-state-dev/workspace`; the local bash sandbox stops its background jobs through them.
+
+  Docs: apps/docs/docs/reference/cli.md (`fsdev worktrees --serve`, `--stop`, and the processes in the listing) and apps/docs/docs/reference/harness-runs.md (host-owned processes, and the live checkout)
+
+- 990ebc5: Where a bash scope keeps its files, and how a projection is opened and flushed, are each written once, in `@flow-state-dev/workspace` (FIX-2935).
+
+  - **New in `@flow-state-dev/workspace`:** `scopeFolder(root, scope, principal)`, the folder one scope instance keeps its files in (`root/.fsdev/workspaces/<scope>/…`). The bash tools use it, and every existing bash folder resolves to the same path as before.
+  - **New:** `projectionSession({ place, mounts })` opens a projection, hydrates it, and flushes it back. A place that could not be read settles as `{ readable: false, error }`; a store failure rejects. Bash and the Claude Code workspace use it.
+  - **New:** `encodeSegment` and `tenantSegment` (the harness checkout encoder, unchanged), `readableSegment`, and `segmentDigest` (the 12-hex digest in a bash folder and MOAT run name) are exported from `@flow-state-dev/workspace`. `@flow-state-dev/harness-manager/checkout` still exports the first two.
+  - **Breaking:** `FileEntryState` is removed from `@flow-state-dev/tools` and `@flow-state-dev/tools/bash`. Use `ProjectedEntryState` from `@flow-state-dev/workspace`; it is the same shape. No alias.
+
+  Docs: packages/workspace/README.md (`scopeFolder`, `projectionSession`) · packages/tools/README.md and apps/docs/docs/tools/bash.md (`FileEntryState` becomes `ProjectedEntryState` from workspace)
+
+- 1c21194: Coding agents can act on GitHub as an account of their own instead of as the user whose machine runs them (FIX-2979). Nothing changes for a host that sets none of these.
+
+  - **`gitHubAccountEnv({ token, name, email })`** (`@flow-state-dev/core/harness`) builds the variables that make a run's git and `gh` act on github.com as that account: `GH_TOKEN` and `GITHUB_TOKEN`, the commit author and committer, github.com's credential helpers replaced by one that answers with the token, and `git@github.com:` / `ssh://git@github.com/` remotes reached over https so the user's ssh key isn't used. `GH_TOKEN_CREDENTIAL_HELPER` is that helper. `gitHubAccountFrom(settings, names)` reads an account from three named settings, all or none, and throws naming the missing ones when only some are set.
+  - **`extraEnv`** on `claudeCodeHarness`, `cursorHarness` and `codexHarness`: variables set on every run over the harness's pass-list, such as `gitHubAccountEnv(account)`.
+  - **`pullRequestsAs: { token }`** on `localWorkspaceHost` and `localRepoWorkspaceHost`: `land` pushes a run's branch to its pull request's repository over https with that token, and `gh` opens the pull request with it. github.com only: a pull request whose repository is on any other host is refused as `pull-request-host` before anything is pushed or `gh` starts. A local merge is unchanged.
+  - **`agentToken`** on `operatorGitHub`: a subscription's self is the account that token belongs to, so the own screen drops the agents' comments and hears the operator's. Reads still use the operator's token. A follow saved before this keeps the self it was saved with.
+
+  Docs: packages/core/README.md and apps/docs/docs/concepts/coding-harnesses.md (`gitHubAccountEnv` beside `harnessEnv`; a host giving its agents their own GitHub account) · packages/claude-code, cursor and codex READMEs and apps/docs/docs/catalog/harnesses/ (`extraEnv`) · packages/workspace/README.md (`pullRequestsAs`) · packages/workforce/README.md (`operatorGitHub`'s `agentToken`) · apps/docs/docs/catalog/starters/teammates.md (the `TEAMMATES_AGENT_*` settings and adding the operator to the trusted reviewers)
+
+- 8ddda9c: A run's commits come with their log, and a git read in a run's checkout runs none of the checkout's commands (FIX-2983).
+
+  - **A commit log beside the subjects.** `readRunCommits(cwd, base, cut, { log: true })` adds `log`: each commit newest first as `{ sha, subject, author, at, merge }` (`RunCommitEntry`, `runCommitEntrySchema`). The run changes view's `commits` and the stored review data (`ReviewDetail.log`, `round.log`, as `ReviewCommit`) carry it. A review stored before this reads `log: null`; fall back to `subjects`.
+  - **No command from the checkout runs on a read.** A coding run can write its checkout's git config and attributes at any moment, and some git reads run a command named there. Every read harness-manager makes in a run's checkout (the diff, each file's patch, the working-tree reads, the commit log, and the coder flow's end-of-run check of whether a run changed files) now runs only commands that never read a working-tree file through git, each command taking only the argument shapes these reads use (a bundled, abbreviated or later-wins flag is refused), with every diff and log under `--no-ext-diff --no-textconv`, the excludes file, diff order file and submodule diffs pinned, fsmonitor, signature checks and transports switched off, and no system or global config. The working tree is read from disk, raw and never through a link, and its lines are counted in a scratch directory with no repository. Before, opening a run's changes, or a run ending, could run a command the run had named, in the server process.
+  - **Working-tree reads are bounded.** A file whose size differs from its blob's counts as changed unread; the rest are hashed up to 50,000 files, 512 MB and 8 seconds a read (kept between reads while a file is unchanged, so a large checkout is finished over the next polls). Past a limit, the changes view answers `verified: false`, and the coder flow's run-end check counts the run as having changed files, so its checks run. A file copied for its lines is read no further than 4 MB.
+  - **Working-tree reads count raw content.** A checkout that converts line endings on commit (`core.autocrlf`, an `eol` attribute) can read a file as changed where `git status` wouldn't.
+  - **workspace: `runBytes`.** `run`, with standard output as bytes, for output that isn't text (a blob's content). Same wall clock and environment allowlist as `run`.
+  - **Where these live.** The run reader is in `@flow-state-dev/workspace` (see the FIX-2930 note), so `readRunCommits`, `readRunDiff`, `readRunFilePatch`, `RunFileNotChanged`, `MAX_COUNTED_FILES`, `runCommitEntrySchema` and `RunCommitEntry` are imported from there, not from harness-manager.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (`log` on `readRunCommits`, the view's `commits` and the review data; the note that reads in a run's checkout run no checkout-named command); packages/workspace/README.md (`runBytes`)
+
+- 3cc2bc2: A host sets how far a coding run reaches once, on the place, and every harness and bash provider holds it with its own limit or runs nothing (FIX-2997).
+
+  - **The levels.** `HarnessAccess` is `"read-only" | "contained" | "full"`. `contained` writes only inside the place; `read-only` changes nothing; `full` is unfenced. No level set means no level fed: each harness keeps the options it had. `narrowestAccess(place, ...asks)` composes a run's level: asks only narrow, and an ask of `full` narrows nothing, so only the place names `full`.
+  - **Breaking:** `HarnessBlock.enforcesReadOnly` is replaced by `enforcesAccess: readonly HarnessAccess[]`, the levels a harness holds with its vendor's own limit, with no alias. A host checks `enforcesAccess.includes(level)`; a level not listed gets no run. Claude Code and Codex list all three; Cursor lists `read-only` and `full`.
+  - **The place carries the level.** `@flow-state-dev/workspace`: `PlaceRequest.access`, and `localWorkspaceHost({ access })` / `localRepoWorkspaceHost({ access })` as the host's default. `WorkspacePlace.access` records it (`null` when unset; a place recorded before reads as unset). `WorkspacePlace.repo.gitDir` records the git directory the worktree was made with.
+  - **The host commits a contained turn.** `commitTurn(place, { message })` (options `CommitTurnOptions`, result `TurnCommit`) commits a turn's changes as one commit, with git's own ignore rules, pinned to the recorded git directory, with no hook, filter, fsmonitor or signing program from the shared clone's config. It never looks inside a submodule, so a run's changes in one are not committed, and runs no filter, whatever scope configured it (a Git LFS file is committed as it is). When the host's git names no author, the commit is authored `fsdev host <host@fsdev.invalid>`. It refuses (`WorkspaceRefusedError`) a worktree whose `.git` file was pointed elsewhere, a place with no git directory recorded, and a git older than 2.31.
+  - **Each harness maps the level in one place.**
+    - Claude Code: `contained` is its containment sandbox on the working directory, required (`failIfUnavailable`), with no setting sources, no worktree tools, and a check that refuses a file tool's write outside the directory (the file tools run outside the sandbox, and the check runs when the tool is called, so a shell command that swaps a folder for a link out of the place in between can still make a file tool write outside; MCP servers the host hands the run are the host's own code, outside the sandbox); `full` runs with no sandbox. `createClaudeCodeWorkspaceCapability`'s `contain` option is replaced by `access` (default `contained`). `claudeCodeContainmentSandbox` is no longer exported: set `access: "contained"` instead.
+    - Codex: `contained` is `workspace-write` with no approval prompts, no additional directories, and `/tmp` and `$TMPDIR` left out of what it may write; `full` is `danger-full-access`, no prompts. A custom `resolveCodexClient` is handed the level's client config as its second argument and must build its client with `createDefaultResolveCodexClient(options)(ctx, config)`, which lays the level's keys after the host's `configOverrides` too; a contained run on a client built any other way is refused before its thread starts.
+    - Cursor holds `read-only` and `full` only (`enforcesAccess: ["read-only", "full"]`). Its sandbox keeps the shell inside the place, but its file tool still writes under `/tmp`, and the SDK offers no hook before an edit to refuse one, so a contained place gets no Cursor run and the task settles with a note naming the level and Cursor; a run fed `contained` directly fails before it starts. `full` turns the sandbox off.
+    - Each harness value (`claudeCodeHarness`, `codexHarness`, `cursorHarness`) takes `access`, its own level, which narrows every run and never widens one.
+  - **The harness manager** feeds each turn the narrowest of the place's level, the harness value's own and the turn's ask, and settles a task its harness can't hold with a note naming the level and the harness. Under `contained` it commits the turn's changes with `commitTurn` before reading the run's commits, and the run's brief says the host commits. Under FIX-2900's rule, a turn on a place that sets no level is now fed nothing rather than `full`. A harness session's turn is fed its place's level (`HarnessSessionProvisioned.access`), and a session attached to another's worktree is fed the owner's (return `{ worktree, access }` from `HarnessSessionWorkspace.attach`, typed `HarnessSessionAttached`).
+  - **Bash.** `createBashCapability({ access })` and `createBashBlocks({ access })`. The just-bash emulator holds every level: under `read-only` no command or write changes anything, under `contained` nothing outside the workspace folder changes, a symlink out of it included. The host shell holds only `full`. MOAT, Vercel and Upstash hold `contained`, not `read-only`; a custom sandbox holds only `full`. A level the provider can't hold refuses every call with the reason. `BASH_ACCESS` lists what each provider holds.
+  - `contained` is not a secrets boundary: a contained run still reads what its OS user can read, and keeps its vendor's network default.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (access as a property of the place, one table of what each harness does at each level, the host's commit under `contained`, and that `contained` is not a secrets boundary), apps/docs/docs/catalog/tools/bash.md (the levels each provider holds), and packages/core/README.md, packages/workspace/README.md, packages/tools/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md.
+
+- bb38c77: What a run committed and changed is read by one reader, in the workspace package, and a worktree row counts what a review counts (FIX-2930).
+
+  - **The reader is in `@flow-state-dev/workspace`.** `readRunCommits`, `readRunDiff`, `readRunFilePatch`, `readRunChanges`, `effectiveCut`, `headCommit`, `mergedBaseOf` and `turnDiffStart`, with `runDiffSchema`, `runFilePatchSchema`, `runChangesSchema`, `MAX_COMMIT_SUBJECTS`, `MAX_DIFF_FILES`, `MAX_PATCH_CHARS` and the `RunCommits`, `RunDiff`, `RunDiffFile`, `RunDiffOptions`, `RunFilePatch` and `RunChanges` types. A host built without the harness manager reads a run's work the same way the manager does. What each read returns, and its limits, are unchanged.
+  - **Breaking: harness-manager no longer exports them.** `MAX_DIFF_FILES`, `MAX_PATCH_CHARS`, `runChangesSchema`, `runDiffSchema`, `runFilePatchSchema`, `RunChanges`, `RunDiff`, `RunDiffFile` and `RunFilePatch` come from `@flow-state-dev/workspace`, with no alias.
+  - **A worktree row's commit count leaves out a merged-in base.** `WorkspaceHost.recordCheckout` takes the run's `baseRef` beside its `place`. Given it, the host moves the row's cut to its own fetched tip of that branch first, so a run that merged the moved-on base counts only its own commits, the same number its review shows. The harness manager passes the run's base. Without `baseRef`, or when the host can't fetch the tip, the row counts from the cut as before. Stored rows need no migration.
+
+  Docs: packages/workspace/README.md gains the run reader (commits, diff, one file's patch, and the base rule); packages/harness-manager/README.md points the diff schemas and limits at workspace; the worktree list docs say a row's count is the run's own commits, base merges left out.
+
+- c8a703f: One preview of every in-flight branch, in the repository's primary checkout (FIX-2905).
+
+  - **`fsdev worktrees <root> --preview`** moves the primary checkout to a local-only `preview/<user>` branch, resets it to a fresh fetch of `main` (`--base`), and merges each in-flight branch: those listed in `git config preview.branch`, then each worktree under the root, less any whose work merged. Uncommitted edits in the primary are kept; a rebuild stops rather than overwrite one.
+  - **Each branch left out is named, with why:** it holds a commit made on the preview (cut from the preview, not from `main`), it changes a lockfile (install owed; `--opt-in <branch>` brings it in with the app stopped, and the tool never installs), its checks (`--checks`, `;`-separated) are red at its tip, it conflicts with what merged before it, or the merged tree doesn't boot with it in.
+  - **The boot:** `--boot <module>` names a module whose `PREVIEW_BOOTS` export lists the apps to boot on the merged tree, each on a free port with a scratch folder for its store. The module is read once the primary holds the fresh base, so a branch that breaks it can't stop the next build; one that can't be read is reported and the build goes on unbooted. When the combination fails to load, the branch that breaks it is found by merging one at a time; when the base alone doesn't load, no branch is blamed and the preview stays where it was.
+  - **One writer.** A second build while one runs is refused, naming who holds it and since when. A rebuild is refused while the preview holds a commit no listed branch and no build made. `--preview --status` reports the last build against the branches now, and changes nothing.
+  - The branch the primary was on when the preview turns on is added to `preview.branch`, so it stays in flight with no checkout holding it.
+  - Only green check results are kept by tip; a red or timed-out one runs again next build.
+  - From code: `buildPreview` and `previewStatus`, with `PreviewBoot`, `PreviewOptions`, `PreviewReport`, `PreviewLeftOut`, `PreviewLeftOutReason` and `PreviewStatus`; and `remoteDefaultBranch(root, repository)`, the pinned remote's default branch as the remote names it now (`origin/main`), or `undefined` when the repository pins no remote; it throws when the remote doesn't answer. It never reads `origin/HEAD`, which any worktree can repoint.
+  - A conflict git's recorded resolutions replay is committed only when each file holds what a merge made on the preview holds; a resolution planted in the shared `rr-cache` leaves the branch out as a conflict.
+
+  Docs: packages/workspace/README.md (the preview: `buildPreview`, `previewStatus` and their types; `remoteDefaultBranch`) and packages/fsdev/README.md (`fsdev worktrees --preview` and its options)
+
+- a29ccea: Removing a worktree can now take the agent state Cursor and Claude Code kept for its path (FIX-2252).
+
+  - **`onRemoved` on `localWorkspaceHost` and `localRepoWorkspaceHost`.** A list of hooks `remove` calls with the removed directory, after git has removed it and while it still holds the place. `RemovedWorktree` gains `leftBehind: { path, reason }[]`: what a hook could not take, and any hook that threw. A hook never fails a removal that already happened. `removeMergedWorktrees` reports each removed worktree's `leftBehind`.
+  - **`cursorStateRemover({ env? })`** from `@flow-state-dev/cursor`: deletes the agent store Cursor's SDK names for that exact path (and for the short link a deep path reached Cursor through), the transcripts of that store's agents, and the link. A path that flattens to the same project folder (`/a/b` and `/a-b`) keeps its state. `env` is the environment the runs get; their `HOME` is where the store is. Default: this process's environment.
+  - **`claudeCodeStateRemover({ env? })`** from `@flow-state-dev/claude-code`: deletes Claude Code's project folder for the path (under `CLAUDE_CONFIG_DIR`, or `.claude` in `HOME`) only when every transcript in it ran in that path or below it. A folder that another path's transcripts share, or one with no transcript that says, is kept and named as left behind.
+  - **`fsdev worktrees --remove` and `--remove-merged`** register both removers, under the account's own home, and print each `left behind` path with its reason.
+  - Codex keeps its sessions by date rather than by path, so it has no remover. A worktree removed with plain `git worktree remove` keeps its state.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (what removing a worktree takes for each harness, and how a host registers `onRemoved`), and the CLI reference for `fsdev worktrees` (`--remove` reports anything left behind).
+
+- 2df01e0: Reclaim worktrees whose work has merged (FIX-2904). `fsdev worktrees <root> --remove-merged` removes every worktree a workspace host made whose branch has merged, keeping the branch so a later run can cut the worktree again, and lists every worktree it keeps with the reason. `--dry-run` says what it would remove and removes nothing; `--gh <path>` names the `gh` it asks GitHub with.
+
+  A worktree is removed only on proof: its branch has a commit of its own past where it was cut, no pull request on it is open, and either a merge commit on the default branch brought its tip in, or a pull request on it merged into the default branch with nothing past its head. Everything else stays: a worker that has just started, a branch cut at another branch's tip, commits added after the merge, a fast-forward merge (it leaves no merge to see), uncommitted changes, a worktree a run is using, the directory the command runs from. Nothing is fetched. A merge commit counts only if it is on the default branch's tip as GitHub reports it, or as the remote does when GitHub can't be read; for a host's clone, the tip its last fetch recorded. The repository's own `origin/main` is never trusted, since any run's worktree can move it. A tip the repository hasn't fetched yet proves nothing. With neither GitHub nor the remote answering, nothing is removed, and the output says how many it couldn't read.
+
+  From code, `@flow-state-dev/workspace` exports `workMerged` (the proof, per branch), `mergeTarget` (what a host's repository is judged against) and `removeMergedWorktrees` (the sweep over a host's `list` and `remove`). New branches a host cuts now keep a reflog entry for where they were cut, which the proof reads.
+
+  Docs: packages/workspace/README.md (a "Removing merged worktrees" section: `workMerged` with `WorkMergedOptions` and the `MergedProof` it returns, including each `UnmergedCode`; `mergeTarget` and its `MergeTarget`; `removeMergedWorktrees` with `RemoveMergedOptions`, its `RemoveMergedReport` and each `SweptWorktree`), and the fsdev command reference for `fsdev worktrees --remove-merged`, `--dry-run` and `--gh`.
+
+- 3da55a3: A coding run's review no longer offers a push onto a pull request that already holds the run's work (FIX-2986).
+
+  - **`ExistingPullRequest.tip`** (`@flow-state-dev/workspace`): the pull request open from a run's branch now says how the branch's tip stands against its head, as the new `PullRequestTip` type: `pushed` when the head is the tip or already contains it, `ahead` when the tip has commits the head lacks, `diverged` when the head has commits the tip lacks (or one the repository doesn't have). Absent when GitHub gives no head.
+  - **`ReviewDetail.openPullRequestTip`** (`@flow-state-dev/harness-manager`), with the new `ReviewPullRequestTip` type: the same answer on the review's data, `null` when no pull request is open or it couldn't be told.
+  - **The review offers no way to land when the tip is `pushed` or `diverged`.** Neither a push nor a local merge is offered; the review's prompt says the work is already on the pull request, or that the pull request has commits the branch lacks. A plain accept completes the task, and Request changes stays. A tip that is `ahead` is offered the push as before. A pull request this task landed on before is no longer pushed to unasked when it diverged; the person is asked instead.
+
+  Docs: apps/docs/docs/reference/harness-runs.md and apps/docs/docs/catalog/starters/teammates.md (the review's landing choices: no push when the open pull request already holds the work or has diverged, and `openPullRequestTip` on `ReviewDetail`); packages/workspace/README.md (`ExistingPullRequest.tip`).
+
+- cd1678c: A coding run's changes can be read while it works, uncommitted ones included (FIX-2983).
+
+  - **`uncommitted` on the run changes view.** `{ uncommitted: true }` reads the run's working tree too: tracked files edited since the last commit and new files git doesn't ignore, each marked `uncommitted: true` in the diff's `files`. A patch read with it opens those files too, and still refuses any path outside that list. A file only committed takes its lines from its commits, so it always counts in the totals; a file changed in the working tree has its lines counted in up to `MAX_COUNTED_FILES` (200) such files and files up to 4 MB, and past either is listed with no lines. A changed file too large to copy opens as `verified: false` rather than as an empty patch. A new symlink reads as the name it points at, never the file. `readRunDiff` and `readRunFilePatch` take the same option. Without it, nothing changes: a review still reads only what was committed.
+  - **Overlapping reads share one.** Two reads of the same checkout and input at once share one read, so a view polled while a run works can't stack them.
+  - **Commits beside the diff.** The view's answer without `path` now carries `commits` (`count`, newest-first `subjects`, `verified`), read live from the checkout; `null` beside a patch.
+  - **Reads take no index lock.** Every git read in a run's checkout runs with optional locks off, so a read never holds the lock a harness's own commit needs.
+  - **shift-manager's Files list** marks a file "uncommitted", and an open file reads its diff again when its counts change.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (the view's `uncommitted` input and `commits` output, `MAX_COUNTED_FILES`)
+
+- e4575bc: A coding run's review can open each changed file to its diff (FIX-2983).
+
+  - **A patch read opens only the change's own files.** `readRunFilePatch` (and the changes views of a board run and a session turn) now refuses a path the run's commits didn't change, throwing `RunFileNotChanged`: a file the run never touched, a folder, a glob, or a path outside the checkout. It used to answer an empty patch.
+  - **A cut patch says how long it is.** A file patch now carries `lines`, the whole patch's line count, counted past the `MAX_PATCH_CHARS` cut.
+  - **shift-manager's Files list** draws a file's diff with tinted added and removed lines, scrolls long lines inside the diff, says in one line when a file is binary, deleted or renamed, says "Diff too large, N lines" for a cut patch, and "Diff no longer available" when the run's checkout can't be read.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (the `RunFileNotChanged` refusal and the patch's `lines`)
+
+- 7a70d2e: A session's worktree row now leaves out the base commits a turn merged in, as the turn's diff does (FIX-3015). `HarnessSessionWorkspace.recordCheckout` is handed the turn's `baseTip` when the host gave one, and `WorkspaceHost.recordCheckout` takes it as `baseTip` in place of a base name. A host that wires the session `recordCheckout` should forward it.
+
+  Docs: the harness-manager README's session workspace section and the workspace README's `recordCheckout` entry name the new `baseTip` field.
+
+- 9930b5e: The package has one entry point (FIX-2934). `refreshLock` and `privateTempRoot` are on the root export, and the `@flow-state-dev/workspace/internal` subpath is gone, with no alias.
+
+  - **`refreshLock(lease)`** marks a held lock live now, beside `acquireLock` and `releaseLock`. For a holder that refreshes as its work goes rather than on a timer.
+  - **`privateTempRoot(name, purpose)`** returns a temp folder private to this OS user, for files a harness hands its agent outside any checkout.
+  - **Breaking:** import both from `@flow-state-dev/workspace`.
+
+  Docs: apps/docs/docs/tools/workspace.md (the two functions, in its API list) and packages/workspace/README.md
+
+- a8c9519: One way to hand the harness manager a workspace (FIX-2933).
+
+  - **New: `localRepoWorkspaceHost({ root, repo, baseRef?, setup?, pullRequestRepo?, provisionTimeoutMs? })`** in `@flow-state-dev/workspace` returns a workspace host whose every run is a worktree of one repository on this machine, its branch kept in that repository. A relative `repo` is resolved. A host whose source changes per run, or that cuts from several repositories, still calls `localWorkspaceHost`.
+  - **Breaking:** `harnessManager({ workspace })` takes a `WorkspaceHost` only. The `{ root, sourceRepo, baseRef }` object form is gone: pass `localRepoWorkspaceHost({ root, repo: sourceRepo, baseRef })`. `WorkspaceConfig` and `hostForConfig` are removed, with no alias. A mode's `doneWhen.validate` receives the host.
+  - **Breaking:** in `@flow-state-dev/harness-manager/checkout`, `checkoutPathFor(root, location)` takes the host's root, and `provisionCheckout(host, answer, location)` takes the host and the run source's answer.
+
+  Docs: packages/workspace/README.md (the new helper) · packages/harness-manager/README.md (its `workspace: { root, sourceRepo, baseRef }` example becomes `localRepoWorkspaceHost({ root, repo, baseRef })`)
+
+- 83a3f9d: Removes root exports nothing outside `@flow-state-dev/workspace` used (FIX-3099). The package still uses each one inside. No replacement for any of them:
+
+  - `runToEnd` and its `RunToEndResult` type. Run a command with `run` or `runBytes`, or run a project's checks with `runCheckoutCommands`.
+  - `identityFromCommonDir`. Use `repositoryIdentity(dir)`.
+  - `worktreeName`, `worktreeAttachedSchema`, `worktreePullRequestSchema` and `worktreeStatusSchema`. A worktree row's shape is `worktreeResourceStateSchema`, and its key is `worktreeKey`.
+  - The constants `BRANCH_PULL_REQUESTS_TIMEOUT_MS` (30 000 ms, `recordBranchPullRequests`'s default `timeoutMs`), `CHECK_OUTPUT_TAIL_CHARS` and `SOURCE_READ_FRESH_MS`.
+
+- 096f58d: `sleep` is no longer exported from `@flow-state-dev/workspace`; import it from `@flow-state-dev/core/helpers`, which takes the same `(ms, signal)` and also an option to reject on abort (FIX-3099).
+
+  `abortableSleep` is no longer exported from `@flow-state-dev/engine/host`; use `sleep` from `@flow-state-dev/core/helpers`, which resolves on abort the same way (FIX-3099).
+
+  Docs: packages/core/README.md (name `SuspensionRejectedError` beside `ctx.suspend`: a reject, an expired gate or a cancel throws it, and `ctx.suspendForUser` catches it for you).
+
+- e2837fe: `workspacesRoot(root)` returns the folder every scope's folder sits under, `root/.fsdev/workspaces` (FIX-3014). `scopeFolder` builds on it, and so does the bash run ledger, so a package that keeps its own records beside the scope folders reads the root from one place. No folder moves on disk.
+
+  Docs: packages/workspace/README.md names `workspacesRoot` beside `scopeFolder`.
+
+### Patch Changes
+
+- a31b3ec: The turn-end pull-request check no longer runs `gh` inside a run's checkout (FIX-2890).
+
+  - `recordBranchPullRequests` takes a new `repository` option (`host/owner/name`). `gh` runs in an empty directory and is told that repository, the way landing a run already does, so a run can't steer which repository the host's credentials are used against by changing its checkout's remotes. Without `repository`, nothing is asked and the check returns `unavailable`. Before, `gh` read the repository from the checkout.
+  - New optional `WorkspaceHost.pullRequestRepository({ cwd, baseRef, remote? })`: the GitHub repository for a checkout, or `undefined`. For a worktree of a listed repository it is the one the host pinned for the base. For a worktree of the host's clone of a remote it is `remote`, the run record's remote, when that remote is allowed and the checkout is a worktree of its clone. `localWorkspaceHost` implements it. The harness manager passes it to the check.
+  - New optional `HarnessSessionWorkspace.pullRequestRepository(place)`. A session workspace without it skips the turn-end check, with a note. Implement it with the host's `pullRequestRepository` to keep the check.
+
+  Docs: packages/workspace/README.md (`recordBranchPullRequests` options, `WorkspaceHost.pullRequestRepository`) and packages/harness-manager/README.md (`HarnessSessionWorkspace.pullRequestRepository`)
+
+- 57512a6: A Codex coding run can now commit, fetch and push in its own checkout (FIX-3001).
+
+  - **`codexHarness()` runs under a permission profile of its own, with network on (a default change).** It no longer passes `sandboxMode: "workspace-write"`. Each run gets a Codex permission profile built for it: it reads everything, and writes its checkout, `/tmp` and `$TMPDIR`, and the git dirs its runner feeds. Network is on, so a run can reach the remote, as a Claude Code or Cursor run can; Codex offers network on or off only, so it is not limited to the git remote. Pass `thread: { networkAccessEnabled: false }` to turn it off. Pass `thread: { sandboxMode }` to use a Codex sandbox mode instead, with the git dirs added as writable directories. A run fed `read-only` or `full` gets that level's sandbox mode, and neither the profile nor the git dirs apply. The profile reaches the client through `resolveCodexClient`'s second argument (`configOverrides`); a client built without it gets no run. The `codexAgent` block on its own is unchanged.
+  - **A `contained` Codex run can now do git work too, and reaches GitHub only (a behaviour change).** `contained` used to be `workspace-write` with network as the host set it, and its run couldn't commit. It is now a per-run permission profile: it writes its checkout and the git dirs its runner feeds, never `/tmp`, `$TMPDIR` or `thread.additionalDirectories`. Its network goes through Codex's network proxy with a domain allowlist: `github.com`, `*.github.com`, and the host in `GH_HOST` (with its subdomains) when the run's environment sets one, for example through `extraEnv`. A direct connection, and any other domain, is refused; a command that reaches a refused domain fails. `thread: { networkAccessEnabled: false }` turns network off entirely. A host's own `resolveCodexClient` must build the client with what it is handed, as before. A contained run can also write the shared object store's loose objects, as any `codexHarness()` run can; landing re-hashes the objects the branch adds, not ones its base already reaches. That gap is accepted for now; a per-run object store is planned to close it.
+  - **A run may write the git dirs its branch needs, and no more.** A run's checkout is a git worktree, whose index, objects and refs live in the repository's git dir. The harness manager now feeds a run's harness those directories (`gitDirs` on `HarnessFeeds`): the worktree's own git dir, `objects`, the folder holding the run's branch (`refs/heads/teammates/` for `teammates/abc123`), and one remote's tracking refs, with their reflogs. Never the repository's `config`, `hooks`, `main`, or `refs` as a whole. Task runs and talk turns are fed them; a session flow's are fed when its workspace names them (the new optional `HarnessSessionWorkspace.gitDirs`).
+  - **What a run can't write even there:** the checkout's `.git` and `.codex`; its worktree git dir's `commondir`, `gitdir` and `config.worktree`; and the object store's `info` (alternates) and `pack`. A run's git keeps fetched objects loose and never repacks (`GIT_CONFIG_*` on the run's environment, after any the host sets).
+  - **Landing checks what it lands.** `landRun` re-hashes every object the run's branch reaches past its base and refuses `corrupt-object` when one doesn't match its name, for a run of any harness. It doesn't cover an object the base already reaches, or one changed between the check and the merge or push.
+  - **What still fails in a Codex run:** creating a branch outside the run's folder, `git stash`, deleting a branch, and recording an upstream with `push -u` (the push itself goes through). Another run's branch in the same folder is writable, and so are loose objects (landing catches a swapped one only among the branch's own objects).
+  - New: `codexAgent({ writableDirectories, runConfig })`, per-run resolvers for directories added after `thread.additionalDirectories` and for raw `--config` overrides (handed to `resolveCodexClient` in its second argument); `checkoutGitDirs({ repository, checkout, branch })` from `@flow-state-dev/workspace`, which finds those directories from the filesystem without reading the checkout's own `.git` file, and makes a ref folder packing removed; and the run record's `repository` field.
+
+  Docs: apps/docs/docs/catalog/harnesses/codex.md (a run's sandbox: its permission profile, network on, the git dirs it may write, and a contained run's GitHub-only network)
+
+- 9937129: A lock left behind by a process that has exited no longer holds the next taker until it ages out (FIX-2995).
+
+  - **A lock names its process.** `acquireLock` now writes the host, the pid namespace (on Linux) and the process's start time beside the pid. A waiter on the same host and in the same pid namespace takes the lock at once when that pid is gone, or now names a process that started at another time (a reused pid). A lock written on another host or in another pid namespace (a container, `unshare --pid`), or in the old shape without a host, still waits for `staleAfterMs` as before. Start times are read in UTC and the C locale, so a holder and a waiter in different timezones agree.
+  - **`AcquireOptions.onHeld(holder)`** is called once, with the new `LockHolder` (owner, pid, host, start time, when taken), when a live holder makes a waiter wait. `acquireCheckout` passes it through as a new optional last argument.
+  - **A coding run waiting on its worktree says so.** harness-manager notes `Waiting for the worktree, held by <owner>` on the task while another live run holds the checkout, and `Preparing worktree…` again once it has it. A server restarted mid-run no longer leaves the next attempt on `Preparing worktree…` for the whole stale window.
+
+  Docs: apps/docs's harness-manager page (the wait note among a task's `statusNote` phases) and the workspace lock reference (a dead holder is taken over at once on the same host).
+
+- fad1db5: When a coding agent switches to a branch of its own, landing the run now lands the agent's commits instead of pushing an empty branch.
+
+  - **`landRun` catches the run's branch up.** The checkout may be on another branch, or a detached HEAD, whose commits sit on top of the run's branch. If every one of those commits was made in the run's checkout, the run's branch is fast-forwarded to it and that lands, for both a merge and a pull request.
+  - **When the move is refused.** Each refusal leaves the branch where it was:
+
+    - commits the checkout didn't make (another branch's, checked out or detached onto): `off-branch`;
+    - branches that each hold commits the other lacks: `off-branch`;
+    - the run's branch is checked out in another checkout: `branch-checked-out`.
+
+    A checkout left behind the run's branch lands the branch as before.
+
+  - **A refused landing puts the branch back.** When a landing is refused or fails after the fast-forward, the run's branch is moved back to where it was.
+  - **A pull request the run opened itself is the landing.** The run may have pushed its checkout's branch and opened a pull request from it, with a head that holds HEAD. If that pull request is one of the run's own (`LandTarget.ownPullRequests`), landing returns it (`existing: true`) and moves and pushes nothing. Any other is refused `foreign-pull-request`.
+  - **An empty run is refused before anything is pushed.** A branch with no commits over the run's base commit is refused `no-commits` ("The run made no commits on <branch>"). It used to reach GitHub and fail with "No commits between".
+  - **The coding brief says to stay on the branch.** `codingBrief` now tells the agent to commit on the branch it was given and not to create or switch branches.
+
+  Docs: packages/workspace/README.md (landing: the catch-up rule and the `off-branch`, `branch-checked-out` and `no-commits` refusals)
+
+- 0103b70: A run whose own branch is gone no longer pushes onto a branch that already exists on the remote (FIX-2992). When the branch its checkout is on has no pull request of the run's open from it, landing first asks the remote whether that branch is already there. If it is, nothing is pushed, no pull request is opened, and the landing is refused `foreign-branch`, naming the branch: it may be someone else's work in progress. If the remote can't be asked, nothing is pushed either (`foreign-branch`). The push itself also only creates the branch (`--force-with-lease` with no expected value), so a branch that appears after the check, or one the check couldn't see, is left as it is and refused the same way.
+
+  - A renamed branch the run never pushed still lands as before.
+  - A branch the run renamed and pushed itself is refused too, since nothing records it as the run's. One of the run's own pull requests open from it (`LandTarget.ownPullRequests`) is that record, and lands as before.
+
+  Docs: packages/workspace/README.md (landing: the moved-branch fallback and the `foreign-branch` refusal reason)
+
+- d75ab56: A run whose own branch is gone no longer lands onto someone else's pull request (FIX-2973). When a run's branch no longer exists, landing pushes the branch its checkout is on, as before, but first asks GitHub which pull requests are open from that branch, into any base. If one of them isn't the run's own, nothing is pushed and the landing is refused `foreign-pull-request`, naming the pull request and the branch. If GitHub can't be asked, nothing is pushed either (`pull-request-failed`).
+
+  - **`LandTarget.ownPullRequests`** names the run's own pull requests by `pullRequestKey`. It is read only for a branch the run moved its work to. Absent, no pull request open from such a branch is the run's.
+  - **The harness manager** passes the pull requests an accept on the task already landed on (`landedPullRequests`). A pull request the coding session opened itself from a renamed branch is refused like any other, since nothing records it as the run's: keep the run's own branch, or rename it without opening a pull request, to land.
+  - A renamed branch with no pull request open from it still lands as before.
+
+  Docs: packages/workspace/README.md (landing: the moved-branch fallback and the new refusal reason)
+
+- a763ebb: A local merge of a run whose branch is gone now lands the branch its checkout is on only when the run's branch was renamed to it. Any other branch, which may be someone else's, is refused `moved-branch` and nothing is merged; the message says to rename the branch back or open a pull request (FIX-2991).
+- 74392c1: A run's commits and files are read against the base its pull request goes to (FIX-3018).
+
+  - `effectiveCut` also takes the base branch's tip when the run merged the base in after a cut the base never had (a run cut from a preview branch). Before, it took the tip only when the tip had the recorded cut in its history, so such a run counted every commit the base brought in. A run that never merged the base keeps its cut.
+  - `readRunCommits` takes `cut`, the recorded cut, and leaves its history out beside the effective one: a run counts only its own commits, never the preview's.
+  - `WorkspaceHost.baseTip` (and `recordCheckout`) take `baseBranch`, the branch the base named at the cut. A base named only as `HEAD` whose branch has no upstream (a local preview branch, or none recorded) is read as the pinned remote's default branch, asked once per repository. It never reads the branch the repository has checked out now.
+
+  Docs: packages/workspace/README.md (`baseTip`'s `baseBranch` and the `HEAD` fallback; `effectiveCut`'s rule; `readRunCommits`'s `cut`).
+
+- f876503: A run that switched to a branch of its own and opened its pull request there is reviewed on that pull request (FIX-3021).
+
+  - **`existingPullRequest` looks at the branch the checkout switched to.** When no pull request is open from the run's branch and its checkout is on a branch it named, a pull request open from that branch is returned with `branch` set to it and the new `unreachable: true`: a landing pushes the run's branch, so it never reaches that pull request.
+  - **`switchedBranch(target)`** (on `@flow-state-dev/workspace/internal`, for FSD's own packages) names the branch a run's checkout switched to beside the run's branch, read as a landing reads it (`null` when that branch diverged, HEAD is detached, or the run's branch is gone).
+  - **The review offers no push to it and opens no second one.** An `unreachable` pull request takes no pull-request landing, whatever its tip. A recorded pull request whose head is the run's `switchedBranch` now counts as the work's pull request (`pullRequest` on the review data).
+  - **No local merge beside an open pull request.** The review's `lands` no longer includes `merge` while a pull request open from the run's branch, or the work's pull request, is open (or its state couldn't be read).
+
+- e84541a: A coding run's review reads as its pull request would (FIX-2920).
+
+  - **A run cut from the checked-out branch is read against that branch's tip.** A host that names no base cuts each run from whichever branch the repository has checked out (`baseRef: "HEAD"`). A review of such a run that had merged the moved-on base in counted the base's commits and files as the run's own. The workspace host now records the branch `HEAD` was on at the cut (`WorkspacePlace.repo.baseBranch`), the run record keeps it, and the review reads the base's tip from that branch. A run recorded before this keeps the old reading.
+  - **The review names the pull request the work is already on.** `ReviewDetail.pullRequest` is the pull request open from the run's branch, else a recorded one verified against the checkout's repository and run branch, as GitHub has it when the review is asked: its `state` (`open`, `merged` or `closed`), `null` when it couldn't be read. `ReviewDetail.lands` offers no new pull request beside one that is merged or closed, and a push only onto the branch's open PR.
+
+  Custom `WorkspaceHost` implementations must return `WorkspacePlace.repo.baseBranch` when cutting a branch from `HEAD` to use the updated diff comparison. Without it, reviews keep the previous behavior.
+
+- 538a19f: An open review of a coding run settles on the work's landing when the task's pull request merges outside it, or when it is accepted after the work reached its base (FIX-3022, FIX-3062).
+
+  - The review's stop names what ends it: every pull request recorded on the task, and the one open from the run's branch. When a pull request's news ends the stop, the manager reads again. A pull request of the task's that merged after the review was asked closes the review with no answer, and the task completes; so does finding, on that read, the run's head on its base branch's tip (`WorkspaceHost.baseTip`) when it wasn't there at the ask. Otherwise the review is asked again.
+  - An accept of a review whose work reached its base after it was asked, by whichever way to land the card offered, lands nothing more: the review settles as accepted with `landed: { kind: "in-base", base, commit }`. A review whose work reached its base with no pull request, and that nobody answers, stays open.
+  - Whether a merged pull request holds the run's head is asked of GitHub, which has commits the run's checkout never fetched. Only GitHub saying its head lacks the run's head keeps the review; a head that can't be read (no checkout, a removed one, `gh` failing) closes it on the merge.
+  - Only a landing that appears while the review waits counts. Work already on the base, or a pull request already merged, when the review is asked gets the review as normal: the run holds the credentials that push and merge, so that landing may be its own.
+  - A review closed unanswered records no accept: the task's output has `review: null` with `landed` set, as an unasked landing has. A merged pull request is `landed: { kind: "pull-request", ..., existing: true, state: "merged" }`, the base's case `landed: { kind: "in-base", base, commit }`. `landedOf` reads `in-base`, and the review card's done state says "Landed on <base>".
+  - A pull request the review names that reads closed without merging is dropped from what ends it, and the review is asked again without it. A cancelled task's review never closes as landed.
+  - `@flow-state-dev/workspace`: new `headInBase(cwd, tip)`, the run's head commit when a base tip already has it in its history. `readPullRequest` also names the branch a pull request merges into (`base`) and when it merged (`mergedAt`).
+
+  Docs: packages/harness-manager/README.md (`reviewChanges`: the review closes when the task's pull request merges elsewhere, and an accept of work already on its base settles there); packages/workspace/README.md (`headInBase`, `readPullRequest`'s `base` and `mergedAt`).
+
+- 923f1f6: Two runs on one listed repository no longer fail now and then with `fatal: failed to read .git/worktrees/<id>/commondir`. Git does not keep two concurrent `git worktree add` calls on one repository apart, so a local workspace host now runs them one at a time per repository; the rest of each provision still runs at once. The queue lives in one process: two separate host processes on one repository can still collide (FIX-3099).
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+  - @flow-state-dev/core@0.7.0
+
 ## 0.5.0
 
 ### Minor Changes

@@ -1,5 +1,597 @@
 # @flow-state-dev/harness-manager
 
+## 0.7.0
+
+### Minor Changes
+
+- ebe2165: The coding board view's task names its requests (FIX-3019).
+
+  - **`requests` on `CodingBoardTask`.** On the task the input's `taskId` names, the requests its runs were admitted under, every attempt's, once each; `null` on every other task. A run session can hold several tasks' work (a follow-up runs in the same session), so a screen filters the session's items to these requests to show one task's own work. Optional: a client reading a server from before it treats a missing field as unknown.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (`requests` on the coding board's task, and why a popup filters its run session's items by it).
+
+- f2d4221: A coding run's phase is now its mode (FIX-2877). The public word is mode; the old names are gone, with no alias.
+
+  - **Breaking: the renames.** `PhaseSpec` is `ModeSpec`, `PhaseDoneVerdict` is `ModeDoneVerdict`, `PhaseRunContext` is `ModeRunContext`, and the kit's `codingPhase` is `codingMode`. `harnessManager`'s `phase` option is `mode`, and a run context's `phase` field is `mode`.
+  - **Breaking: the shape.** A mode is `{ name, instructions, doneWhen }`. `name` was `phase`. `instructions` was `buildPrompt`. `doneWhen` holds what was three fields: `check` (was `isDone`), `timeoutMs` (was `doneTimeoutMs`) and `validate`. `commandCheck(mode, options)` takes and returns a mode. A session door's `runOf(task)` answers `{ issue, mode }`, `mode` being the name the run is keyed by.
+  - **Breaking: the kit's mode is `default`.** A run of the harness kit's `coder` flow is now keyed `<epic>/<issue>/default`, and its branch and checkout end in `default`. Its runs were keyed `code` before. A run stored under `code` is not read: a task in flight on one starts a fresh run under `default`.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (every `PhaseSpec`, `phase:` option, `buildPrompt` and `isDone` example becomes the mode shape)
+
+- 3df6bf8: A coding task runs on the run settings its first claim froze, for its whole life (FIX-2878).
+
+  - **The run starts on the task's harness.** The harness kit's coding flow now runs a task on the harness the server filled on it at filing. It falls back to its worker's `harness:` line, then the kit's `defaultHarness`, only for a task that carries none. A no-pick filing to a worker whose own `harness:` names another harness runs on the default.
+  - **The first claim freezes the settings.** It writes the harness, the model, the plan setting, the review mode and the task's mode on the run record (`frozenHarness`, `frozenModel`, `frozenPlan`, `frozenReview`, `frozenMode`). Every later attempt, a steer, a message, a line typed in the run's session, and the `harness` action read them. A change to a worker's file or to the kit's defaults reaches only tasks not yet claimed. A frozen harness the app no longer has fails the task by name (`harness_removed`). The worker's `lock:` is checked against the frozen settings at every claim.
+  - **Breaking: a run from before this change starts a fresh session, once.** A run record that froze no settings and holds a session is not resumed at its next claim, because that session may be another harness's. That claim freezes the settings. A line into a finished task whose record froze none is refused (`SessionDoorRefused`, reason `before-run-settings`) and says to file a new task.
+  - **`harnessManager`'s input takes `runSettings`**: the settings a host resolved for the task, which an attempt whose record froze none writes. Without it nothing is frozen, as before.
+  - **`source` is no longer written** on the run record. It can't tell two harnesses apart. A stored one still parses.
+  - **The coding board** shows a task's filled harness before any run reports one.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (the run settings a task keeps once claimed, the fresh session at upgrade, and the `before-run-settings` refusal)
+
+- fd82133: A coding task names the mode it runs in, and the server writes its run settings at filing (FIX-2878).
+
+  - **Breaking: `mode` and `issue` replace the feature marker.** A task for the harness kit's `coder` flow names the work it is as `input.mode`, one of the modes the app registered, and the tracker issue it works on as `input.issue`: `{ mode: "implement", issue: "FIX-2165" }` where `harnessFeature: { issue }` was. A task that names no mode gets the app's `defaultMode` written in at filing. The filing is refused by name, and nothing is filed, when the mode isn't registered (`mode_unknown`, naming the modes there are; an inherited name such as `constructor` is no mode), when the mode's `requires` names a field the task lacks (`mode_needs_input`), and when `issue` isn't a tracker key (`issue_malformed`).
+  - **Breaking: `harnessFeature` is refused on any write.** A filing or an update that sends it is refused with `legacy_marker`, never translated. A task stored before this change that carries it is refused at claim by name (`legacy_marker`), and nothing runs: file it again with `mode` and `issue`. On any other row stored before this change, a `mode` or `issue` was whatever a model wrote, so it is ignored: the row runs the app's default mode on no issue, as it did before. One whose `mode` or `issue` isn't a non-empty string is refused at claim (`input_refused`, naming the field) and nothing runs.
+  - **Breaking: the marker's names are gone, with no alias.** `HARNESS_FEATURE_KEY`, `harnessFeatureSchema`, `namesHarnessFeature` and `harnessFeatureOf` are no longer exported. `harnessManager` takes `trackerIssueOf(input)` for a board read from the claim: the issue a task names, which its run works on. With none given, no task names one, and a task stored with the old `harnessFeature` key runs as a task that names no issue.
+  - **The run settings are the server's.** A coding task's `harness`, `model` and `plan` are written only by the server: a filer's are dropped, as are a `doneWhen` and a `workspace`, which are a mode's. A task filed from inside a coding run carries that run's harness; any other carries the kit's `defaultHarness`, on whatever worker the filer chose. Decided once per call, so a replayed call stores what its first attempt filled. Runs still start on their worker's `harness:` line until the settings are read at claim, in a later change.
+  - **A worker's `lock:`.** A coding worker's file can fix the `harness` and `mode` its tasks run with: `lock: { mode: answer }`. A filing or a move that differs is refused (`mode_locked`, `harness_locked`), naming the worker, its value and the one asked for, and is never swapped to fit. A task filed before the lock was set is refused at its claim, and nothing runs.
+  - **`isCheckedCodingTask(task)`**, from `@flow-state-dev/harness-manager/kit`: whether the coder flow's filing check wrote a stored task's input. A reader of stored coding tasks outside the flow asks it before it trusts the task's `mode` or `issue`.
+  - **Shift Manager's EM** files feature work as `{ mode: "implement", issue }`.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (replace the `harnessFeature` paragraph with the coding task's input: `mode`, `issue`, the server-written run settings and `lock:`); the harness kit's docs gain where a coding task's harness comes from, and `isCheckedCodingTask` for apps that read stored coding tasks.
+
+- 837c908: A coding task runs on the model its first claim froze (FIX-2878).
+
+  - **A harness value names its default model.** `Harness` takes `defaultModel`: the model a run fed none uses. `codexHarness({ model })` and `cursorHarness({ model })` set it from a model their options name outright; `cursorHarness()` with none names `"default"`, Cursor's own pick. `claudeCodeHarness()` names none.
+  - **Breaking: `HarnessFeeds.model` carries a model selection.** It resolves a `HarnessModel` (exported from `@flow-state-dev/core/harness`, with `harnessModelSchema`, `harnessModelId` and `harnessModelLabel`): an id, or an id with params. A host that hands the feed to a block taking a model id maps it with `harnessModelId`. The harness values hand the fed model to their vendor in place of their own `model` option; with none fed, the option stands.
+  - **The server writes a coding task's model at filing.** A filing outside any coding run carries the default harness's `defaultModel` beside its harness; one from a coding run carries that run's model.
+  - **The first claim freezes the model and feeds it to every run.** The task's model, else its harness's `defaultModel`, else the default the harness's `models()` list marks at that claim, is frozen as `frozenModel` and fed to each attempt, steer and talk through the `model` feed. A later change to the default reaches only tasks not yet claimed.
+  - **A model the harness can't run is refused by name.** At the first claim, a task's model must be one the harness's `models()` lists, a variant's params included. Otherwise the run uses the harness's default, and the refusal, naming the model and why, is on the run record (`frozenModelRefusal`) and the coding board row (`modelRefused`).
+  - **A worker's `lock:` can pin `model`.** Compared whole: the same id with other params is refused, at filing and at claim (`model_locked`).
+  - **`codexHarness({ thread: { model } })` and `cursorHarness({ agent: { model } })` keep working.** A model named in the Codex thread options, or in Cursor's `agent` or `send` options, is handed to the block as its one model setting, so the block's "set together" refusal no longer fires.
+  - **`listClaudeCodeModels` takes a `signal`**, and `claudeCodeHarness().models` passes its caller's: a stopped list closes Claude Code at once.
+  - **`harnessStub` records the model** each run was fed (`StubRun.model`).
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (where a coding task's model comes from: the task, then the harness's `defaultModel`; the model check at the first claim; `lock: model`), and the core harness reference (`Harness.defaultModel`, `HarnessFeeds.model`, `HarnessModel`)
+
+- 7fc2a86: A coding task runs in plan mode exactly when its harness is a plan harness, and a plan run that writes fails by name (FIX-2878).
+
+  - **A plan harness is one whose own level is `read-only`** (`Harness.access`). Its runs are plan runs whatever a task's `plan` says. No host checks a harness id for this.
+  - **Breaking: `claudeCodeHarness({ plan: true })` is read-only.** Its `access` is always `"read-only"`, so every run of it gets Claude Code's reading tools only (`Read`, `Grep`, `Glob`) in `dontAsk`, no MCP servers and no checkout settings.
+  - **The server writes a coding task's `plan` at filing**: the filing run's, else what the default harness implies. A filer's `plan` is dropped.
+  - **The first claim freezes it** (`frozenPlan`). A task asking for plan on a harness that isn't a plan harness is refused at its claim, by name (`plan_unsupported`).
+  - **A worker's `lock:` can pin `plan`** (`plan_locked`), at filing and at claim. `WorkerLock` gains `plan`.
+  - **A plan run that wrote fails its attempt, by name.** After every turn of a plan harness (`harnessManager`'s `harnessAccess: "read-only"`), an errored or thrown one included, the manager checks the run's own checkout against the commit its branch was cut at: its files, HEAD, its branch and its index. It never reads the shared git directory, so other tasks' refs, a `fetch` or a `gc` never fail it.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (where a coding task's plan setting comes from: a plan harness, `lock: plan`, `plan_unsupported`, and the plan-run check), and the Claude Code harness reference (`claudeCodeHarness({ plan: true })` is read-only)
+
+- a773670: A coding run's review shows the screens it changed, before and after (FIX-3045).
+
+  - **`commandCheck(mode, { screenshots })`** runs the project's screenshot command once the checks pass, at the run's head in its checkout and at its base in a copy, and keeps the PNGs it wrote in the user's files. Each command names `{ command, paths }`, and runs only when a file the run changed matches one of its `paths` globs. The command is told where to write in `FSD_SCREENSHOTS_DIR`, and screens are matched by file name. A screen is `changed`, `unchanged`, `added` or `removed`, with changed screens first and at most 12 kept; the rest are counted. A command that fails, times out or writes nothing gives the reason as `problem`, and never changes the verdict. `screenshots.timeoutMs` is added to the check's time.
+  - **The review carries them.** `ModeDoneVerdict.screenshots` is kept on the run's decision and put on the review as references, and `reviewDetail(...)` reads them as `screenshots: { screens, leftOut, problem } | null`. A review kept before this release reads as `null`.
+  - **The coder kit's `screenshots` option** (`{ commands?, timeoutMs?, env? }`, default time 10 minutes): the commands to run, or, on a project host, the project's own (`projectScreenshots()`). The time is reserved in the drain budget only on a host that names it.
+  - **A project names its screenshot commands.** A project gets `screenshots: [{ command, paths }]` (default none), set when it is created or with the new `setScreenshots` action, refused `invalid-screenshot` when a command is empty or one a shell would read as more than one program, or names no paths.
+  - **`keepBytesForUser(ctx, files)`** (core, `@flow-state-dev/core/internal`) keeps bytes a block made in the user's files, all or nothing, and returns their references. The engine refuses a file over the attachment size limit before it keeps any.
+
+  Only the user who started the run can load its images. On an organization board, everyone else sees "Couldn't load".
+
+  Docs: packages/harness-manager/README.md (the `screenshots` option on `commandCheck`), packages/workforce/README.md (`projectScreenshots()`, a project's screenshot commands for `commandCheck`), apps/docs/docs/reference/kits.md (the coder kit's `screenshots` option), apps/docs/docs/reference/workforce.md (a project's `screenshots` setting)
+
+- fc5d2d4: A coding run's report is read whole, and a long answer keeps it (FIX-3019).
+
+  - **`runReport` gains `lead` and `extra`.** `lead` is the prose before the report's first section; `extra` is every other section the answer has (such as "Next steps"), in order, as `{ heading, text }`. A sub-heading (`###` and deeper) stays in the lead, What changed or the other section it sits in. The new `RunReportSection` type is exported from the package root and `/browser`.
+  - **The report is the one at the end.** When an answer names one of the report's sections earlier (a plan's "Checks"), the report is the run of the brief's sections at its end; the earlier one is read as an `extra` section.
+  - **Changed: the lead no longer joins What changed.** An answer that opens with prose and has no What changed section now reads with that prose as `lead` and `changed: null`. A heading the reader doesn't know now opens an `extra` section instead of being dropped.
+  - **`reviewDetail` carries `report`.** It is `runReport(answer)`, read on every call, so a review stored before this release gets one too; `null` when the answer has none of the report's headings.
+  - **The coding board view's task carries `report`.** On the task the input's `taskId` names, its ended answer read as the run's report; `null` elsewhere. It is a required, nullable field on `CodingBoardTask`: a task built by hand (a test fixture) sets `report: null`.
+  - **A long final message keeps its end.** The answer on a run's output and review stop is still at most 8,000 characters, but a longer message now keeps its report (the end) whole when it fits, with as much of the head as fits before it and one line saying the middle was left out. A message with no report keeps its head, as before.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (`report` on the coding board's task; a long answer keeping its end) and packages/harness-manager/README.md (the run report: `runReport`, `lead`, `extra`, `reviewDetail`'s `report`).
+
+- c5e6759: A running coding task's note says what its run is doing now, in words a person reads, the same for every harness (FIX-2984).
+
+  - **`HarnessActivity` gains `{ kind: "thinking" }`.** A harness reports a whole block of reasoning as thinking, with no text: a host can say the run is thinking, never what the model reasoned. `harnessActivityOf` maps Codex's and Cursor's `reasoning` event and Claude Code's `reasoning_complete` to it; reasoning deltas are still not activity. Claude Code reports each thinking block, and Cursor its reasoning, beside the tool calls they already reported. A host that switches over `activity.kind` handles a third kind.
+  - **The task's `statusNote` reads as a sentence.** harness-manager writes a tool call as what the run is doing to what: `Running pnpm test`, `Editing src/a.ts`, `Reading README.md`, `Searching "codename"`, `Fetching https://…`, `Updating the plan`, else `Using <tool>` and what it touches. Thinking reads `Thinking…`; a message still reads as its first line. It was `<tool>: <what it touches>` (`Edit: src/a.ts`).
+  - **The run's own phases are noted too.** A run notes `Preparing worktree…` as it starts, and `Checking the work…` while its mode's completion check runs, through the same fenced write, so a replaced attempt's note still declines. A retried task no longer shows its last attempt's note while the new one starts, and a completed task's last note is its last phase.
+
+  Docs: packages/core's harness reference (`HarnessActivity`, the `thinking` kind and what each harness reports) and apps/docs's harness-manager page (what a task's `statusNote` says while it runs, with the phase notes).
+
+- 59e8192: A worktree's long-running process (a dev server, say) belongs to the workspace host now, and one user's runs can work in the live checkout (FIX-2251).
+
+  - **Host processes.** `localWorkspaceHost({ processes })` declares the commands a host may run in its worktrees, by name: `{ dev: { command: ["pnpm", "dev"], port: true, pass: [...] } }`. `host.startProcess(target, name)` starts one in a worktree the host lists, in a process group of its own, on a free loopback port it is told as `PORT`, with its output in a log. It keeps running after the caller (and the host process) ends, until `host.stopProcess(target, name)` or the worktree's removal. Its environment is the host's child environment plus the names `pass` lists, never the server's whole environment. `host.processes()` lists what runs, from a registry under the host's root, so a restarted host and `fsdev worktrees` see it; a process that ended, or whose id now names another process, is dropped. A name the host does not declare is refused, `undeclared-process`.
+  - **Removal stops them first.** `host.remove` stops the worktree's processes (SIGTERM, then SIGKILL) once every refusal check has passed, then removes the worktree. A refused removal stops nothing.
+  - **`fsdev worktrees <root> --serve <dir> --name <name>`** starts the process a host on that root declared, and **`--stop <dir> --name <name>`** ends it. The listing shows each worktree's processes with their port and log, and `--json` adds them as `processes`.
+  - **The live checkout.** A run source can answer `{ kind: "repo", repo, live: true }` for a repository the host lists: the run works in that checkout itself, with no worktree and no branch cut. It is refused while the checkout is on a preview branch (`preview-on`), and `host.remove` refuses the checkout (`live-checkout`). `projectWorkspace`'s checkout entries take `live: { userId }`, naming the one user whose runs work there, matched on the run's verified user; every other user still gets a worktree. The preview build is refused, `checkout-in-use`, while a run holds the checkout in use.
+  - **The turn's brief.** A harness session's place carries the session's verified `userId`, and `HarnessSessionWorkspace.processes(place)` names what the host runs where the session works, with its address, in each turn's brief.
+  - **`stopProcessGroups` and `signalProcessGroup`** are exported from `@flow-state-dev/workspace`; the local bash sandbox stops its background jobs through them.
+
+  Docs: apps/docs/docs/reference/cli.md (`fsdev worktrees --serve`, `--stop`, and the processes in the listing) and apps/docs/docs/reference/harness-runs.md (host-owned processes, and the live checkout)
+
+- bad8114: Task boards are kept per session (FIX-2946). A conversation's board and a worker's plan are its session's own, and another session reaches one by naming it.
+
+  - **Breaking: `partitionBy` is gone.** A board kept per conversation is a session-scoped ledger: `defineTaskCollection({ id, scope: "session" })`. A ledger declared with `partitionBy` is refused by name. `findTaskPartitions`, the `byTaskId` index, `TaskPartitionContext` and `TaskPartitionFn` are gone.
+  - **A session-scoped board can hand its rows to other sessions.** A dispatching board on a session-scoped ledger is no longer refused: the claim names the session whose board holds the row (`TaskClaimTicket.session`, `TaskCollectionRef.session`, and `session` on the task dispatch envelope, in place of `partition`), and the receiving gate reads the row on that session's board through `ctx.resources.at`. A dispatch naming a `partition`, from an older release, is refused by name.
+  - **`ctx.cap.<name>.task()`** names the task a claimed worker runs and the session whose board holds it, set by the claim gate from the row it verified. Settle there: `ctx.cap.<name>.at({ session: ctx.cap.<name>.task()!.session })`.
+  - **`ctx.cap.<name>.acrossSessions().list({ where: { session } })`** reads one session's board; `{ session, taskId }` one row there.
+  - **Only a board kept per session has the reach**, by type: a lineage-shared session board (`sharedToLineage: true`) has no `at`, `acrossSessions` or `task`, since its rows aren't kept per session. `PerSessionLedger` names the shape.
+  - **The filer of a row is `Task.filer`.** `DeclaredDelivery.legacyFiler` and `filerResolver` are gone.
+  - **Workforce**: the conversation and plan ledgers are session-scoped. The coding board, the worker sessions view and the Inbox read across the user's sessions. A message to a task by id finds its board with one read filtered by the row's key. `backfillBoardWakes` is gone. Rows the earlier partitioned ledgers stored are not moved: reset that data.
+  - **Harness manager**: a claim names its board's `session`, not a `partition` (`harnessClaimSchema`, `HarnessLedgers`); a run's identity is keyed by the board's session.
+
+  Docs: apps/docs/docs/reference/task-board.md and apps/docs/docs/concepts/tasks-and-boards.md (where a board lives: one per session, reached by naming the session; `task()` on the capability; `partitionBy` gone), apps/docs/docs/reference/task-collections.md (no `partitionBy`; a session-scoped ledger can be dispatched from), packages/workforce/README.md (boards per session; reset stored boards).
+
+- 21518ef: A review's accept can close the task now (FIX-3023).
+
+  - **`harnessReviewAnswerSchema` takes `close: true` on an accept that lands nothing.** The task completes at once instead of waiting for its pull requests to merge or close; the pull requests are left as they are. Without it, an accept on a task with a pull request still waits on it, as before. `close` together with `land` is refused when it is given.
+  - **The review's data carries `awaitsPullRequests`** (`ReviewDetail.awaitsPullRequests`): whether an accept that lands nothing waits on the task's pull requests, so a card offers closing only then. `reviewDetail` reads it as `false` on a review recorded before it.
+
+  Docs: packages/harness-manager/README.md (the review answer's `close`, and `awaitsPullRequests` on the review data).
+
+- e8c6a5c: _Code with_: a user picks the coder and model for their conversation's coding work, and every coding task filed from it runs on that pick (FIX-2879).
+
+  - **`codeWith`, the harness kit's session field.** The harness kit fills workforce's `sessionFields` slot with `codeWith: { harness, model?, plan? }`, written by each of the user's turns (`written: "turn"`): send it as `client.send(sessionId, text, { fields: { codeWith: { harness: "codex", model: "gpt-6-luna" } } })`, or write it with `setSessionFields`. It stays on the conversation, so a reload, and a turn no user started, read it. The kit exports `CODE_WITH_FIELD`, `codeWithSchema` and the `CodeWith` type from `@flow-state-dev/harness-manager/kit`. `plan` is stored but not read yet.
+  - **Checked where it is written.** A harness the app didn't fill, a model its harness doesn't list (a variant's params included), or a `plan` that isn't a boolean refuses the whole request: neither the pick nor the message is stored. A harness's own `defaultModel` is taken without asking its list.
+  - **The run settings a coding task carries** now come from the pick. Filed from the user's conversation, a task carries its `codeWith`; filed from a task's or a delegate's session, it carries the current `codeWith` of the conversation that session's work traces to, not a copy taken when the session opened. With no pick, the server's default applies as before. A filing whose conversation can no longer be found (deleted, or made again under its id) is refused with `no_root`, and nothing is filed. Inside a coding run, a task still carries that run's settings. Below one (a task a coding run filed, directly or through tasks and plan steps that code nothing), it carries that run's settings too, `plan` included, whatever the conversation's pick: the run writes them on its session in the session field `codingRun`, which no request can set, and each task filed below it carries them. A filing below a run whose conversation can no longer be found is still refused with `no_root`. A filing from a workstream lead's or project coordinator's session still takes the default.
+  - **The harnesses flow's `models` view** answers one harness's model list and its own default model, for a picker: `client.view(harnessModelsViewRef(), { harness })` from `@flow-state-dev/harness-manager/browser`, `refresh: true` to read the list again. A harness whose list failed offers only its default. A harness the app didn't fill is refused.
+  - **The coordinator's context names the pick.** Under the readiness rows, the conversation's pick replaces the default coder's line, by the harness's label: coding work runs there, and a coder the user names in words is picked in _Code with_.
+  - **An action's input is parsed asynchronously** (engine), so a schema with an async check refuses the input before the user's line is stored.
+  - **`ctx.requestRuntime.startedAtMs`** (core): when the running request started, the same on each attempt and resume.
+
+  Docs: harness-manager README and its docs page (_Choosing the harness_: a user's pick reaches the task through `codeWith`; _Which harnesses can run here_: the `models` view), the workforce overview's _Serving it to your users_ (`codeWith` as an example of a turn field)
+
+- 8ddda9c: A run's commits come with their log, and a git read in a run's checkout runs none of the checkout's commands (FIX-2983).
+
+  - **A commit log beside the subjects.** `readRunCommits(cwd, base, cut, { log: true })` adds `log`: each commit newest first as `{ sha, subject, author, at, merge }` (`RunCommitEntry`, `runCommitEntrySchema`). The run changes view's `commits` and the stored review data (`ReviewDetail.log`, `round.log`, as `ReviewCommit`) carry it. A review stored before this reads `log: null`; fall back to `subjects`.
+  - **No command from the checkout runs on a read.** A coding run can write its checkout's git config and attributes at any moment, and some git reads run a command named there. Every read harness-manager makes in a run's checkout (the diff, each file's patch, the working-tree reads, the commit log, and the coder flow's end-of-run check of whether a run changed files) now runs only commands that never read a working-tree file through git, each command taking only the argument shapes these reads use (a bundled, abbreviated or later-wins flag is refused), with every diff and log under `--no-ext-diff --no-textconv`, the excludes file, diff order file and submodule diffs pinned, fsmonitor, signature checks and transports switched off, and no system or global config. The working tree is read from disk, raw and never through a link, and its lines are counted in a scratch directory with no repository. Before, opening a run's changes, or a run ending, could run a command the run had named, in the server process.
+  - **Working-tree reads are bounded.** A file whose size differs from its blob's counts as changed unread; the rest are hashed up to 50,000 files, 512 MB and 8 seconds a read (kept between reads while a file is unchanged, so a large checkout is finished over the next polls). Past a limit, the changes view answers `verified: false`, and the coder flow's run-end check counts the run as having changed files, so its checks run. A file copied for its lines is read no further than 4 MB.
+  - **Working-tree reads count raw content.** A checkout that converts line endings on commit (`core.autocrlf`, an `eol` attribute) can read a file as changed where `git status` wouldn't.
+  - **workspace: `runBytes`.** `run`, with standard output as bytes, for output that isn't text (a blob's content). Same wall clock and environment allowlist as `run`.
+  - **Where these live.** The run reader is in `@flow-state-dev/workspace` (see the FIX-2930 note), so `readRunCommits`, `readRunDiff`, `readRunFilePatch`, `RunFileNotChanged`, `MAX_COUNTED_FILES`, `runCommitEntrySchema` and `RunCommitEntry` are imported from there, not from harness-manager.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (`log` on `readRunCommits`, the view's `commits` and the review data; the note that reads in a run's checkout run no checkout-named command); packages/workspace/README.md (`runBytes`)
+
+- 019b156: A harness is a core value, and the harness packages no longer depend on the harness manager (FIX-2928).
+
+  - **`@flow-state-dev/core/harness` exports `Harness`, `harnessSchema` and `HarnessFeeds`**, beside `HarnessBlock`, plus the tool-approval feed's types (`HarnessToolApprovalHook`, `HarnessToolApprovalRequest`, `HarnessToolApprovalDecision`). A harness package, or a harness of your own, imports these from core.
+  - **One feed type.** A task run and a session turn both hand a harness `HarnessFeeds`. Required: `cwd`, `resume`, `onSession`, `onUsage` and `worktree` (the run's directory, for a fence that names it; a task run now hands it too). Optional: `model` (a session turn's pick), `onSteerable`, `onActivity`, `onEvent`, `onToolApproval`.
+  - **Breaking:** `@flow-state-dev/harness-manager` no longer exports `Harness`, `HarnessFeeds`, `HarnessSessionFeeds` or the tool-approval feed types. Import them from `@flow-state-dev/core/harness`; `HarnessSessionFeeds` is `HarnessFeeds`. No alias.
+  - **Breaking: `claudeCode()` is gone; fill `claudeCodeHarness()` instead,** the way you fill `codexHarness()` and `cursorHarness()`: `fill: { [harnesses.slots.harnesses]: [claudeCodeHarness(), claudeCodeHarness({ plan: true })] }`. `plan: true` gives the `claude-code-plan` value. A run's work collections (`observed-file-ops`, `observed-gaps`, the plan record) are served by the flow that runs it, so there is no `claude-code` flow.
+  - `@flow-state-dev/codex` and `@flow-state-dev/cursor` drop their dependency on `@flow-state-dev/harness-manager`.
+
+  Docs: packages/claude-code/README.md · packages/harness-manager/README.md · apps/docs/docs/reference/kits.md, apps/docs/docs/reference/harness-runs.md and apps/docs/docs/build/webhooks/github-reviews.md (every `claudeCode()` becomes `claudeCodeHarness()` in the `harnesses` fill; the `claude-code` flow is gone)
+
+- 0d4c5fe: - **`run`, `RunOptions`, `GIT_TIMEOUT_MS` and `CHECKOUT_CLEANUP_TIMEOUT_MS` are no longer re-exported from `@flow-state-dev/harness-manager/checkout`.** Import them from `@flow-state-dev/workspace` (FIX-3099).
+- f6909fd: A coding run is found again only by its named branch (FIX-3099).
+
+  - **Runs recorded before runs were named are no longer found.** A run record whose branch is the long `conductor/<tenant>/<org>/<user>/<board>/<issue>--<phase>` shape, or the older shape without the organization, is no longer read: the run derives a new name, branch and checkout from its task, and the old tree is left where it is.
+  - **Removed from `@flow-state-dev/harness-manager/checkout`:** `worktreeNameFor` (use `runName`, which is the name every run's worktree entry carries), and the `orgless` and `nested` fields of `RunLocation`.
+
+- d86c8b4: Removes unused root exports from `@flow-state-dev/harness-manager` (FIX-3099).
+
+  - **`repositoryIdentity` is no longer re-exported.** Import it from `@flow-state-dev/workspace`, which declares it.
+  - **Twenty helper functions are no longer exported from the root.** Nothing outside the package called them; the manager, the session flow and the coder still use them inside. No replacement: `describeTenant`, `withDeadline`, `progressNoteOf`, `commandChecksFailure`, `commandChecksSummary`, `harnessSessionTitle`, `harnessSessionAttachedTo`, `defaultIssueSpecPath`, `isTrackerIssue`, `readIssueSpecSection`, `grantMatches`, `heldToolCallOf`, `heldToolDecision`, `toolApprovalOutcome`, `toolApprovalStop`, `runOwnerOf`, `runTopicPrefix`, `readHarnessUsage`, `recordHarnessUsage`, and the marker reader readAskMarker.
+  - **`shellWord` leaves the root.** Import it from `@flow-state-dev/harness-manager/browser` or `@flow-state-dev/harness-manager/work-place`, which still export it.
+  - **`commandChecksPassed` is removed.** Nothing called it. Use `checkoutCommandPassed` from `@flow-state-dev/workspace` on each result: `results.every(checkoutCommandPassed)`.
+
+- b8bc878: A harness's readiness now says what its runs sign in with (FIX-3002).
+
+  - **core:** a ready `HarnessReadiness` carries `credential` (`"login"` or `"api-key"`, the new `HarnessCredential` type) when the harness can tell, and for a login `account`, who is signed in (an email or a plan name) when the harness reports it. Absent means unknown. Neither field ever holds a key or token value.
+  - **claude-code:** `checkClaudeCodeReadiness` answers `api-key` when Claude Code names a key source (it takes a key over a sign-in), else `login` with the signed-in email, or the plan when there is no email. It is read from the same account probe, over the environment a run gets, so it follows `FSD_CLAUDE_CODE_AUTH`. `claudeCodeHarness`, `claudeCodeAgent`, `probeClaudeCodeAccount` / `checkClaudeCodeReadiness` and `listClaudeCodeModels` take `defaultAuth`, the host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an explicit value in the environment always wins. `readClaudeCodeAuthPreference(source, fallback)` takes that fallback.
+  - **codex:** `checkCodexReadiness` answers `api-key` for `CODEX_API_KEY` or a key saved with `codex login --with-api-key`, and `login` for a ChatGPT sign-in. A saved login Codex calls neither stays unknown. `probeCodexAccount`'s saved-login answer carries the same `credential`.
+  - **cursor:** `checkCursorReadiness` answers `api-key` for `CURSOR_API_KEY`, else `login` with the stored login's email when the SDK reports one. `cursorSignIn`'s `login` answer carries `email`.
+  - **harness-manager:** each readiness entry has `credential` and `account`, `null` when unknown or not ready. The in-process read (`harnessReadiness(…).read()`) always carries `account`. The readiness view gives every caller `credential` but gives `account` only when the host opts in: `harnessReadinessView(readiness, { exposeAccount: true })`, or `exposeAccount: true` on the `harnesses` kit. Every user the flow signs in reads that view, so only a host whose one user is the machine's owner should turn it on. `formatHarnessReadiness` (the start log and coordinator context) is unchanged.
+
+  Docs: the harness readiness sections of packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md and packages/harness-manager/README.md (what `credential` and `account` mean; for harness-manager, the `exposeAccount` opt-in on `HarnessReadinessViewOptions` and why it defaults off), and the harness pages under apps/docs.
+
+- 3cc2bc2: A host sets how far a coding run reaches once, on the place, and every harness and bash provider holds it with its own limit or runs nothing (FIX-2997).
+
+  - **The levels.** `HarnessAccess` is `"read-only" | "contained" | "full"`. `contained` writes only inside the place; `read-only` changes nothing; `full` is unfenced. No level set means no level fed: each harness keeps the options it had. `narrowestAccess(place, ...asks)` composes a run's level: asks only narrow, and an ask of `full` narrows nothing, so only the place names `full`.
+  - **Breaking:** `HarnessBlock.enforcesReadOnly` is replaced by `enforcesAccess: readonly HarnessAccess[]`, the levels a harness holds with its vendor's own limit, with no alias. A host checks `enforcesAccess.includes(level)`; a level not listed gets no run. Claude Code and Codex list all three; Cursor lists `read-only` and `full`.
+  - **The place carries the level.** `@flow-state-dev/workspace`: `PlaceRequest.access`, and `localWorkspaceHost({ access })` / `localRepoWorkspaceHost({ access })` as the host's default. `WorkspacePlace.access` records it (`null` when unset; a place recorded before reads as unset). `WorkspacePlace.repo.gitDir` records the git directory the worktree was made with.
+  - **The host commits a contained turn.** `commitTurn(place, { message })` (options `CommitTurnOptions`, result `TurnCommit`) commits a turn's changes as one commit, with git's own ignore rules, pinned to the recorded git directory, with no hook, filter, fsmonitor or signing program from the shared clone's config. It never looks inside a submodule, so a run's changes in one are not committed, and runs no filter, whatever scope configured it (a Git LFS file is committed as it is). When the host's git names no author, the commit is authored `fsdev host <host@fsdev.invalid>`. It refuses (`WorkspaceRefusedError`) a worktree whose `.git` file was pointed elsewhere, a place with no git directory recorded, and a git older than 2.31.
+  - **Each harness maps the level in one place.**
+    - Claude Code: `contained` is its containment sandbox on the working directory, required (`failIfUnavailable`), with no setting sources, no worktree tools, and a check that refuses a file tool's write outside the directory (the file tools run outside the sandbox, and the check runs when the tool is called, so a shell command that swaps a folder for a link out of the place in between can still make a file tool write outside; MCP servers the host hands the run are the host's own code, outside the sandbox); `full` runs with no sandbox. `createClaudeCodeWorkspaceCapability`'s `contain` option is replaced by `access` (default `contained`). `claudeCodeContainmentSandbox` is no longer exported: set `access: "contained"` instead.
+    - Codex: `contained` is `workspace-write` with no approval prompts, no additional directories, and `/tmp` and `$TMPDIR` left out of what it may write; `full` is `danger-full-access`, no prompts. A custom `resolveCodexClient` is handed the level's client config as its second argument and must build its client with `createDefaultResolveCodexClient(options)(ctx, config)`, which lays the level's keys after the host's `configOverrides` too; a contained run on a client built any other way is refused before its thread starts.
+    - Cursor holds `read-only` and `full` only (`enforcesAccess: ["read-only", "full"]`). Its sandbox keeps the shell inside the place, but its file tool still writes under `/tmp`, and the SDK offers no hook before an edit to refuse one, so a contained place gets no Cursor run and the task settles with a note naming the level and Cursor; a run fed `contained` directly fails before it starts. `full` turns the sandbox off.
+    - Each harness value (`claudeCodeHarness`, `codexHarness`, `cursorHarness`) takes `access`, its own level, which narrows every run and never widens one.
+  - **The harness manager** feeds each turn the narrowest of the place's level, the harness value's own and the turn's ask, and settles a task its harness can't hold with a note naming the level and the harness. Under `contained` it commits the turn's changes with `commitTurn` before reading the run's commits, and the run's brief says the host commits. Under FIX-2900's rule, a turn on a place that sets no level is now fed nothing rather than `full`. A harness session's turn is fed its place's level (`HarnessSessionProvisioned.access`), and a session attached to another's worktree is fed the owner's (return `{ worktree, access }` from `HarnessSessionWorkspace.attach`, typed `HarnessSessionAttached`).
+  - **Bash.** `createBashCapability({ access })` and `createBashBlocks({ access })`. The just-bash emulator holds every level: under `read-only` no command or write changes anything, under `contained` nothing outside the workspace folder changes, a symlink out of it included. The host shell holds only `full`. MOAT, Vercel and Upstash hold `contained`, not `read-only`; a custom sandbox holds only `full`. A level the provider can't hold refuses every call with the reason. `BASH_ACCESS` lists what each provider holds.
+  - `contained` is not a secrets boundary: a contained run still reads what its OS user can read, and keeps its vendor's network default.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (access as a property of the place, one table of what each harness does at each level, the host's commit under `contained`, and that `contained` is not a secrets boundary), apps/docs/docs/catalog/tools/bash.md (the levels each provider holds), and packages/core/README.md, packages/workspace/README.md, packages/tools/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md.
+
+- e74debe: The harness kit names its default coder in the coordinator's context, and workforce can retire a worker setting (FIX-2877).
+
+  - **The default coder in context.** When the kit has a `defaultHarness`, the readiness rows it puts in a coordinator's context are followed by a line naming the default coder, by its label. The coordinator starts coding work on the coding worker that runs on it unless the user names another. `harnessReadinessCapability(readiness, defaultHarness?)` takes the default as a second argument. With no default, there is no line.
+  - **Workforce: `retiredSettings`.** A worker flow registration (`workerFlow(build, { retiredSettings })` or the `{ flow, retiredSettings }` entry) and the kit's `agent` config can retire a setting. A worker stored with that setting is read without it and keeps running. A hire or an edit that names it is refused by name, and nothing is written. An edit of such a worker drops the setting from what is stored.
+
+  Docs: packages/harness-manager/README.md (the readiness capability's second argument) and packages/workforce/README.md (`retiredSettings`)
+
+- bb38c77: What a run committed and changed is read by one reader, in the workspace package, and a worktree row counts what a review counts (FIX-2930).
+
+  - **The reader is in `@flow-state-dev/workspace`.** `readRunCommits`, `readRunDiff`, `readRunFilePatch`, `readRunChanges`, `effectiveCut`, `headCommit`, `mergedBaseOf` and `turnDiffStart`, with `runDiffSchema`, `runFilePatchSchema`, `runChangesSchema`, `MAX_COMMIT_SUBJECTS`, `MAX_DIFF_FILES`, `MAX_PATCH_CHARS` and the `RunCommits`, `RunDiff`, `RunDiffFile`, `RunDiffOptions`, `RunFilePatch` and `RunChanges` types. A host built without the harness manager reads a run's work the same way the manager does. What each read returns, and its limits, are unchanged.
+  - **Breaking: harness-manager no longer exports them.** `MAX_DIFF_FILES`, `MAX_PATCH_CHARS`, `runChangesSchema`, `runDiffSchema`, `runFilePatchSchema`, `RunChanges`, `RunDiff`, `RunDiffFile` and `RunFilePatch` come from `@flow-state-dev/workspace`, with no alias.
+  - **A worktree row's commit count leaves out a merged-in base.** `WorkspaceHost.recordCheckout` takes the run's `baseRef` beside its `place`. Given it, the host moves the row's cut to its own fetched tip of that branch first, so a run that merged the moved-on base counts only its own commits, the same number its review shows. The harness manager passes the run's base. Without `baseRef`, or when the host can't fetch the tip, the row counts from the cut as before. Stored rows need no migration.
+
+  Docs: packages/workspace/README.md gains the run reader (commits, diff, one file's patch, and the base rule); packages/harness-manager/README.md points the diff schemas and limits at workspace; the worktree list docs say a row's count is the run's own commits, base merges left out.
+
+- e82ff38: A coding run is no longer read by a goal judge before it settles (FIX-3097). It settles on its mode's own check, its review and its pull requests, as before, with no evaluation-model call after the check.
+
+  - **harness-manager:** `goalJudge`, `GOAL_JUDGE_MODEL`, `GOAL_JUDGE_FLOOR`, `GOAL_JUDGE_QUESTION`, `GOAL_JUDGE_WHY_QUESTION`, `GoalJudgeOptions`, `harnessJudgeInputSchema`, `harnessJudgeVerdictSchema`, `HarnessJudge`, `HarnessJudgeInput` and `HarnessJudgeVerdict` are removed, with the manager's `judge` option and `harnessDrainBudgetMs`'s `judge`. A run is never failed, sent back or held on a question by a judge, and its task no longer notes _Judge reviewing…_.
+  - **harness-manager:** the manager's output has no `judged` field, the review stop's `data` has no `judge`, and `reviewDetail` returns no `judge`. A review's prompt and the pull request an accept opens no longer quote a judge.
+  - **harness-manager kit:** the harness kit's and `coderFlow`'s `judge` option is removed; the kit refuses a config that still names it.
+  - **shift-manager:** the Inbox's review card no longer shows a judge's line, and the Lab's `withoutJudge` option is removed.
+
+  Docs: packages/harness-manager/README.md and the coding harness pages (a coding run is not read by a judge; nothing to configure), and packages/ui/README.md (`review-hold`: the card draws a run's commits, checks and files, with no judge's verdict).
+
+- 7c6f8ae: A coding run's review opens a changed file's diff in place, with no pull request needed (FIX-2796).
+
+  - **harness-manager:** the harness kit's `coder` flow serves the `changes` session view (`harnessRunChangesView`) on each run's session. `runChangesViewRef()` from `@flow-state-dev/harness-manager/browser` addresses it: `client.view(runChangesViewRef(), { path }, { sessionId })` answers one file's patch.
+  - **shift-manager:** the review card in Inbox, the Shift Coordinator summary and a task's session opens each changed file into its patch, read when the file is opened. A review raised by a flow other than `coder` lists its files without opening them, as before.
+
+  Docs: packages/harness-manager/README.md (the coder flow's views, and `runChangesViewRef` in the browser entry)
+
+- 3da55a3: A coding run's review no longer offers a push onto a pull request that already holds the run's work (FIX-2986).
+
+  - **`ExistingPullRequest.tip`** (`@flow-state-dev/workspace`): the pull request open from a run's branch now says how the branch's tip stands against its head, as the new `PullRequestTip` type: `pushed` when the head is the tip or already contains it, `ahead` when the tip has commits the head lacks, `diverged` when the head has commits the tip lacks (or one the repository doesn't have). Absent when GitHub gives no head.
+  - **`ReviewDetail.openPullRequestTip`** (`@flow-state-dev/harness-manager`), with the new `ReviewPullRequestTip` type: the same answer on the review's data, `null` when no pull request is open or it couldn't be told.
+  - **The review offers no way to land when the tip is `pushed` or `diverged`.** Neither a push nor a local merge is offered; the review's prompt says the work is already on the pull request, or that the pull request has commits the branch lacks. A plain accept completes the task, and Request changes stays. A tip that is `ahead` is offered the push as before. A pull request this task landed on before is no longer pushed to unasked when it diverged; the person is asked instead.
+
+  Docs: apps/docs/docs/reference/harness-runs.md and apps/docs/docs/catalog/starters/teammates.md (the review's landing choices: no push when the open pull request already holds the work or has diverged, and `openPullRequestTip` on `ReviewDetail`); packages/workspace/README.md (`ExistingPullRequest.tip`).
+
+- d714b9f: A coding task's review of work already on a pull request now ends when that pull request merges or closes (FIX-3008).
+
+  - **Merged:** the review settles as accepted and the task completes. Nothing more is pushed or opened.
+  - **Closed without merging:** the review is asked again without that pull request, offering every way to land the work.
+  - **A follow-up task hears its session's pull requests.** Each run follows the session's open pull requests again for its own task, so a follow-up hears their reviews, CI and merge. A pull request whose close the session already heard isn't followed again.
+  - **`suspendForUser({ closedBy })`.** A stop can name events that end it unanswered (`{ event, key }`). The task's hold carries them (`source.closedBy`), and a followed pull request's close (`closes` on the message) ends a stop that names the same; the call then returns `{ cancelled: true }` with the task still running.
+  - **`PULL_REQUEST_EVENT` moved to `@flow-state-dev/core/harness`.** It is no longer exported from `@flow-state-dev/harness-manager` or its `./browser` entry; import it from `@flow-state-dev/core/harness`.
+
+  Docs: packages/harness-manager/README.md (the review's pull-request behaviour), packages/core/README.md (`PULL_REQUEST_EVENT` on `./harness`, and `suspendForUser`'s `closedBy`).
+
+- cd1678c: A coding run's changes can be read while it works, uncommitted ones included (FIX-2983).
+
+  - **`uncommitted` on the run changes view.** `{ uncommitted: true }` reads the run's working tree too: tracked files edited since the last commit and new files git doesn't ignore, each marked `uncommitted: true` in the diff's `files`. A patch read with it opens those files too, and still refuses any path outside that list. A file only committed takes its lines from its commits, so it always counts in the totals; a file changed in the working tree has its lines counted in up to `MAX_COUNTED_FILES` (200) such files and files up to 4 MB, and past either is listed with no lines. A changed file too large to copy opens as `verified: false` rather than as an empty patch. A new symlink reads as the name it points at, never the file. `readRunDiff` and `readRunFilePatch` take the same option. Without it, nothing changes: a review still reads only what was committed.
+  - **Overlapping reads share one.** Two reads of the same checkout and input at once share one read, so a view polled while a run works can't stack them.
+  - **Commits beside the diff.** The view's answer without `path` now carries `commits` (`count`, newest-first `subjects`, `verified`), read live from the checkout; `null` beside a patch.
+  - **Reads take no index lock.** Every git read in a run's checkout runs with optional locks off, so a read never holds the lock a harness's own commit needs.
+  - **shift-manager's Files list** marks a file "uncommitted", and an open file reads its diff again when its counts change.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (the view's `uncommitted` input and `commits` output, `MAX_COUNTED_FILES`)
+
+- e4575bc: A coding run's review can open each changed file to its diff (FIX-2983).
+
+  - **A patch read opens only the change's own files.** `readRunFilePatch` (and the changes views of a board run and a session turn) now refuses a path the run's commits didn't change, throwing `RunFileNotChanged`: a file the run never touched, a folder, a glob, or a path outside the checkout. It used to answer an empty patch.
+  - **A cut patch says how long it is.** A file patch now carries `lines`, the whole patch's line count, counted past the `MAX_PATCH_CHARS` cut.
+  - **shift-manager's Files list** draws a file's diff with tinted added and removed lines, scrolls long lines inside the diff, says in one line when a file is binary, deleted or renamed, says "Diff too large, N lines" for a cut patch, and "Diff no longer available" when the run's checkout can't be read.
+
+  Docs: packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (the `RunFileNotChanged` refusal and the patch's `lines`)
+
+- 7a70d2e: A session's worktree row now leaves out the base commits a turn merged in, as the turn's diff does (FIX-3015). `HarnessSessionWorkspace.recordCheckout` is handed the turn's `baseTip` when the host gave one, and `WorkspaceHost.recordCheckout` takes it as `baseTip` in place of a base name. A host that wires the session `recordCheckout` should forward it.
+
+  Docs: the harness-manager README's session workspace section and the workspace README's `recordCheckout` entry name the new `baseTip` field.
+
+- d9e9b78: Shift Manager's coder is the harness kit's `coder` flow (FIX-2877). It no longer runs a coding flow of its own.
+
+  - **Breaking: `openLab`'s harness options.** `openLab` takes `harnesses` (harness values, the one list) and `defaultHarness`. `harness`, `harnessName`, the named-harness record, `harnessValues` and `stopsOnAbort` are gone, with no alias: pass the slot as a harness value (`readyHarness(slot, id)` for a scripted one), and declare stop-on-steer on the harness block (`stopsOnAbort`). `selectHarness(...)` returns the coder as `value`, a harness value, in place of `slot`; `startHarness(...)` returns every harness as `harnesses`.
+  - **One list of coders.** The DevTeam and `fsd` profiles hand the kit all four harnesses: the scripted coder, Claude Code, Codex and Cursor. The readiness view now lists all four, not only Claude Code, and the scripted coder always reads ready. `DEVFORCE_LAB_HARNESS` still picks the coder a worker naming none runs on; a `coder` worker with `harness: cursor` (or `codex`, `claude-code`) still runs on that one.
+  - **A task on a harness this machine can't run is refused at once**, saying why, before any run starts. Before, a Codex or Cursor run with no sign-in failed inside the run.
+  - **A hire naming a harness Shift Manager doesn't run** is refused by the kit's setting check, listing exactly the harnesses the coder runs, in place of Shift Manager's own wording.
+  - **One run budget.** Every run may take `DEVFORCE_LAB_RUN_MINUTES` minutes, 20 by default, whichever harness runs it; the scripted coder's one-minute budget at start is gone.
+  - **Same tasks, same keys.** A task carrying the feature marker still implements it (the `implement` mode, needing a commit) and any other is answered (the `answer` mode). Runs keep the keys, branches and checkouts they were stored under, so a run in flight across the upgrade is found where it was. Block names in a run's trace now name the shared flow (`coder-<harness>-implement`, `coder-<harness>-answer`).
+  - **harness-manager: a mode can work in its task's project on its own.** A mode registered on the harness kit takes `project` (`modes: { answer: { project: true } }`): its runs hold the project collections their workspace reads and run the project's checks, whatever the kit's `project` is. Whether a filing needs a project stays the kit's. Shift Manager's `answer` mode sets it, so a Lab on one fixed repository still answers in a task's project.
+  - **harness-manager: the kit's `review` is a floor.** A worker's `review:` line can turn review on when the kit's is off, and can no longer turn it off when the kit's is on: a worker hired with `review: false` on an app with `review: true` still waits for a user's review before a run with commits completes.
+  - **harness-manager:** the coder flow refuses at start a harness that keeps session state beneath its task entry, naming the entry; and `hostForConfig`, the workspace host a fixed repository runs through, is exported from `@flow-state-dev/harness-manager/checkout`.
+
+  Docs: packages/shift-manager/README.md, where it describes running from a checkout and `DEVFORCE_LAB_HARNESS` (`DEVFORCE_LAB_HARNESS`: readiness lists every coder; a task on one not set up here is refused at once; one run budget); packages/harness-manager/README.md (the kit's `modes`: a mode's own `project`)
+
+- ea5582c: The harness kit's `coder` flow takes an app's modes, tool approval, and the app's own worker settings, documents and actions (FIX-2877). An app that sets none of them runs as before: the same one mode, the same manager names, the same run keys.
+
+  - **`modes`.** A map from a name to `{ instructions, doneWhen, workspace?, requires? }`: how a run is told what to do, when it counts as done, where it works (a workspace host, as the kit's `workspace` is; absent: the kit's), and the task-input fields a task in that mode needs (`"issue"`, `"project"`). `doneWhen` takes the full `{ check, timeoutMs?, validate? }` or a bare check function. Absent, the kit has its one mode, `default`. A `default` entry is completed from the kit's own, so `modes: { default: { instructions } }` keeps the kit's done check and workspace; any other entry needs `instructions` and `doneWhen`. The kit's `checks` wrap every mode. A mode other than `default` names its managers `coder-<harness>-<mode>`.
+  - **`defaultMode`.** The mode a task that names none runs. Default `default`.
+  - **Refused at start, naming the mode:** a `defaultMode` that isn't registered (with the modes there are), a mode name that can't key a run, a mode other than `default` with no `instructions` or `doneWhen`, a mode workspace that isn't a workspace host, and a `requires` field a task doesn't carry.
+  - **`approveTools`.** Forwarded to every run's manager: a run asks the user before its tool calls.
+  - **`worker: { settings?, resources?, actions? }`.** The app's own part of the flow, which the flow carries and never reads: settings a worker's file may set beside `harness` and `review` (a schema shape by key), documents installed at flow level, and actions built on the installation (`(installation) => ({ … })`). A setting or action the flow already declares (`harness`, `review`, `respond`) is refused, and so is a document under an accessor the flow already declares for a different resource.
+  - `codingDrainBudgetMs` takes `modes` and waits for the longest done check of any mode.
+
+  Docs: packages/harness-manager/README.md (the kit's options)
+
+- a8c9519: One way to hand the harness manager a workspace (FIX-2933).
+
+  - **New: `localRepoWorkspaceHost({ root, repo, baseRef?, setup?, pullRequestRepo?, provisionTimeoutMs? })`** in `@flow-state-dev/workspace` returns a workspace host whose every run is a worktree of one repository on this machine, its branch kept in that repository. A relative `repo` is resolved. A host whose source changes per run, or that cuts from several repositories, still calls `localWorkspaceHost`.
+  - **Breaking:** `harnessManager({ workspace })` takes a `WorkspaceHost` only. The `{ root, sourceRepo, baseRef }` object form is gone: pass `localRepoWorkspaceHost({ root, repo: sourceRepo, baseRef })`. `WorkspaceConfig` and `hostForConfig` are removed, with no alias. A mode's `doneWhen.validate` receives the host.
+  - **Breaking:** in `@flow-state-dev/harness-manager/checkout`, `checkoutPathFor(root, location)` takes the host's root, and `provisionCheckout(host, answer, location)` takes the host and the run source's answer.
+
+  Docs: packages/workspace/README.md (the new helper) · packages/harness-manager/README.md (its `workspace: { root, sourceRepo, baseRef }` example becomes `localRepoWorkspaceHost({ root, repo, baseRef })`)
+
+### Patch Changes
+
+- 1b91026: A coder hired on a harness is locked to it (FIX-2878).
+
+  - **Hiring a coder on a harness also locks it there.** A hire on the harness kit's coding flow with `settings: { harness: "cursor" }` writes `lock: { harness: "cursor" }` too, and an edit that changes its harness moves the lock with it. A task's harness is the server's to fill, so a task for that worker carries the default harness, and the lock refuses it at filing, naming both harnesses (`harness_locked: worker "<id>" always runs with harness cursor; this task asked for <default>.`). A task filled with the hired harness runs on it. A coder hired before this release, stored with a `harness` and no lock, stays unlocked until its next edit. In Shift Manager, asking the Shift Coordinator to "hire Cursor, a new engineer that runs on the Cursor harness" gives that refusal, by name, for a task that would run on the Lab's default coder, rather than running it there.
+  - **`settingsOnSave` on a worker flow** (`workerFlow(build, { settingsOnSave })`, and the object form of a `workerFlows` entry): what a save of a user's own worker on the flow, its hire and each edit, writes for its settings. What it adds or changes is checked as the save's own: against the flow's schema, for anything shaped like a credential, and for a model the app doesn't run workers on. A standard worker's copy is never rewritten.
+
+  Docs: packages/workforce/README.md (the `settingsOnSave` option), packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (a coder hired on a harness is locked to it)
+
+- 9e42908: The coding board view carries each task's pull requests, and a run's review stops can be read once (FIX-3093).
+
+  - **`recordedPullRequests` on `CodingBoardTask`.** The pull requests the task's run session recorded, each with its link, title and state as last seen: what `readSessionPullRequests` reads of that session. The board's read is woken when a record changes (a merge, a close), so a screen that lists a conversation's tasks shows their pull requests with no read, and no poll, per run session. Empty with no run. Optional: a client reading a server from before it treats a missing field as none.
+  - **`readReviewStops(client, runSessionId)`** from `@flow-state-dev/harness-manager/browser`. A run session's review stops, oldest first, in one read with no stream. Use it for a card in a list of waiting tasks; a browser allows six connections to a host, so a stream per card stops every other request on the page.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (`recordedPullRequests` on the coding board's task; `readReviewStops` beside the review rounds).
+
+- a739475: A follow-up of a coding task (`followUpOf`) now continues its root task's run (FIX-2274): the same checkout and branch, with the root's commits in place, and the root's coding session. A follow-up of a follow-up continues the same root. The mode stays part of the run: a follow-up run in another mode than its root's has a run of its own. One task of a run runs at a time. The new `followUpChainClaimOrder()` (`taskBoard({ claimOrder })`) leaves a task pending and uncharged while another task of its run (its chain, in its mode) runs, and claims it once that task ends; `runOwnerClaimOrder()` does the same. A follow-up in another mode than its running root's is claimed without waiting. A running task whose lease lapsed keeps a pending task of its run waiting, but not another lapsed task of it, so lease reclaim still recovers one of them. On a board wired with neither, nor a one-open-task start test, a follow-up claimed while another task of its run is still running fails that attempt, naming the running task. A run record another task of the chain has taken over takes no further writes from an earlier task's attempt. A session's changes view and talk read a task's run as any task of its chain recorded it. A task with no `followUpOf` keeps its run where it was. A host's own session door keys a task's run the same way with the new `runIssueSegment(task, lookup)`. It reads that run with `readRunRecord(ctx, runTopic(runBoardSegment(ledgerId, session), runIssueSegment(task, lookup), mode))`, where `ctx` is a `CollectionHoldingContext`; the record is a `RunRecordState` (`runRecordStateSchema`).
+
+  Docs: packages/harness-manager/README.md (a host's own session door keys `runOf` with `runIssueSegment(task, lookup)`, not `taskIssueSegment(task.id)`, so a follow-up reads its root's run)
+
+- 4b347b6: A coding follow-up continues its chain's run by the chain it was filed with (FIX-2878).
+
+  - **The harness kit's run record names the root of the chain of the task that opened it** (`chainRoot`). A follow-up takes the frozen run settings and the coding session of a record only when it names the same root, so deleting a follow-up in the chain no longer breaks it. A root deleted and filed again under a caller-chosen id is the same chain: its follow-ups take what the new one froze.
+  - **Breaking: a run record stored before this starts fresh.** It carries no chain, so a follow-up's next claim freezes its own run settings and starts a new coding session, once.
+
+  Docs: apps/docs/docs/orchestration/harness-manager.md (a follow-up continues the run of the chain it was filed with; a follow-up from before this release starts fresh once)
+
+- 60c2c3f: A message on a coding task whose pull request merged or closed is answered by a read-only run, held by the harness itself, not by the prompt (FIX-2900).
+
+  - **Harness access.** `@flow-state-dev/core/harness` adds `HarnessAccess` (`"full" | "read-only"`), an optional `access` feed on `HarnessFeeds`, and `HarnessBlock.enforcesReadOnly`: a harness's word that it holds a `read-only` run with its vendor's own limit. With no feed, or `"full"`, every harness builds the options it built before.
+  - **The harness manager** feeds `read-only` to the run that answers a person's message on a task whose pull requests merged or closed, and to a retry of that turn. An open pull request, a first turn, and a wake whose pull request couldn't be read from GitHub keep full access. A harness that doesn't declare `enforcesReadOnly` gets no run there: the task settles with a note that a change needs a new task. The scripted stub harness declares it, and does nothing in its checkout on a read-only run.
+  - **Claude Code** (`claudeCodeAgent({ access })`): a read-only run is offered `Read`, `Grep` and `Glob` only, in `dontAsk`, with no approval seam, no relayed or checkout MCP server and no checkout settings (`settingSources: []`), so it doesn't load the checkout's `CLAUDE.md` either.
+  - **Codex** (`codexAgent({ access })`): a read-only run runs in Codex's `read-only` sandbox, never asks, and has no network. Its shell can still read (`git log`).
+  - **Cursor** (`cursorAgent({ access })`): a read-only run is offered reading tools only (`read`, `grep`, `glob`, `ls`, `semSearch`, `readLints`, `readTodos`), with no MCP server, custom tool, subagent or checkout settings.
+  - On a read-only run, each harness's limit wins over anything its own options set. The three shipped harnesses declare `enforcesReadOnly` and take the feed from the harness kit.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (_Talking to a run_: a message once the work is done is answered read-only, and what each harness can still do; _Per-agent options_: `access` on each agent, `enforcesReadOnly`), and the core, harness-manager, claude-code, codex and cursor READMEs.
+
+- a31b3ec: The turn-end pull-request check no longer runs `gh` inside a run's checkout (FIX-2890).
+
+  - `recordBranchPullRequests` takes a new `repository` option (`host/owner/name`). `gh` runs in an empty directory and is told that repository, the way landing a run already does, so a run can't steer which repository the host's credentials are used against by changing its checkout's remotes. Without `repository`, nothing is asked and the check returns `unavailable`. Before, `gh` read the repository from the checkout.
+  - New optional `WorkspaceHost.pullRequestRepository({ cwd, baseRef, remote? })`: the GitHub repository for a checkout, or `undefined`. For a worktree of a listed repository it is the one the host pinned for the base. For a worktree of the host's clone of a remote it is `remote`, the run record's remote, when that remote is allowed and the checkout is a worktree of its clone. `localWorkspaceHost` implements it. The harness manager passes it to the check.
+  - New optional `HarnessSessionWorkspace.pullRequestRepository(place)`. A session workspace without it skips the turn-end check, with a note. Implement it with the host's `pullRequestRepository` to keep the check.
+
+  Docs: packages/workspace/README.md (`recordBranchPullRequests` options, `WorkspaceHost.pullRequestRepository`) and packages/harness-manager/README.md (`HarnessSessionWorkspace.pullRequestRepository`)
+
+- fe4b4bd: A coding run's replies to review comments now go through one checked poster instead of `gh` in the run's shell (FIX-2831).
+
+  - **harness-manager:** `harnessManager({ replies })` (and the harness kit's `replies` config) takes a poster. Set, a run's brief names its reply folder, `<checkout>/.fsdev/replies/<attempt>-<run>/`, and the run writes one `.md` file per reply: the link to the comment on the first line, the reply after it. When the turn ends, after its push or landing, the manager reads the drafts and hands them to the poster, with the task's pull requests: the one GitHub reports open from the run's branch on the remote pinned before the run started, and any a landing opened or pushed to, on github.com (never one taken from the run's own command output); each ends as a line in the run's session, its reply's link or why it wasn't posted. A draft that is a link, resolves outside the checkout's `.fsdev/`, or is longer than 32 KB is refused unread. A turn that only answers on a merged or closed pull request posts nothing. New type exports: `ReviewReplyPoster`, `ReplyDraft`. A prompt builder's run context has `replyFolder` when a poster is set.
+  - **workforce:** `operatorGitHub(…)` now also returns `reviewReplies`, the poster to hand the manager (types `OperatorGitHub`, `ReviewReplies` and its draft, pull-request, task and outcome shapes). It posts only in the operator's session, only on the task's own pull request or one the operator linked, only to a comment it reads from that pull request on GitHub, only when the author is a trusted reviewer (a listed bot, or a listed user who can push) or the operator linked the comment, with the body as a JSON field. An inline review comment gets GitHub's reply to that comment; a conversation comment or review summary gets a comment on the same pull request linking it. "The operator linked it" means a GitHub link in the message the user typed to start the filing turn (stamped on the task, `operatorLinks`, which a caller's metadata can't set), or in a steer that user sent the task. A pull request the operator linked is the only way a reply reaches a repository other than the task's own: it can then post on any repository the operator's token can write to. A link to an inline review comment that is itself a reply is answered on the top-level comment it replies to, the only one GitHub takes a reply to.
+
+  Docs: apps/docs/docs/build/webhooks/github-reviews.md (a section on the coder's replies and what is refused), reference/workforce.md (`reviewReplies` beside `operatorGitHub`), reference/harness-runs.md (the reply folder beside the ask marker).
+
+- 57512a6: A Codex coding run can now commit, fetch and push in its own checkout (FIX-3001).
+
+  - **`codexHarness()` runs under a permission profile of its own, with network on (a default change).** It no longer passes `sandboxMode: "workspace-write"`. Each run gets a Codex permission profile built for it: it reads everything, and writes its checkout, `/tmp` and `$TMPDIR`, and the git dirs its runner feeds. Network is on, so a run can reach the remote, as a Claude Code or Cursor run can; Codex offers network on or off only, so it is not limited to the git remote. Pass `thread: { networkAccessEnabled: false }` to turn it off. Pass `thread: { sandboxMode }` to use a Codex sandbox mode instead, with the git dirs added as writable directories. A run fed `read-only` or `full` gets that level's sandbox mode, and neither the profile nor the git dirs apply. The profile reaches the client through `resolveCodexClient`'s second argument (`configOverrides`); a client built without it gets no run. The `codexAgent` block on its own is unchanged.
+  - **A `contained` Codex run can now do git work too, and reaches GitHub only (a behaviour change).** `contained` used to be `workspace-write` with network as the host set it, and its run couldn't commit. It is now a per-run permission profile: it writes its checkout and the git dirs its runner feeds, never `/tmp`, `$TMPDIR` or `thread.additionalDirectories`. Its network goes through Codex's network proxy with a domain allowlist: `github.com`, `*.github.com`, and the host in `GH_HOST` (with its subdomains) when the run's environment sets one, for example through `extraEnv`. A direct connection, and any other domain, is refused; a command that reaches a refused domain fails. `thread: { networkAccessEnabled: false }` turns network off entirely. A host's own `resolveCodexClient` must build the client with what it is handed, as before. A contained run can also write the shared object store's loose objects, as any `codexHarness()` run can; landing re-hashes the objects the branch adds, not ones its base already reaches. That gap is accepted for now; a per-run object store is planned to close it.
+  - **A run may write the git dirs its branch needs, and no more.** A run's checkout is a git worktree, whose index, objects and refs live in the repository's git dir. The harness manager now feeds a run's harness those directories (`gitDirs` on `HarnessFeeds`): the worktree's own git dir, `objects`, the folder holding the run's branch (`refs/heads/teammates/` for `teammates/abc123`), and one remote's tracking refs, with their reflogs. Never the repository's `config`, `hooks`, `main`, or `refs` as a whole. Task runs and talk turns are fed them; a session flow's are fed when its workspace names them (the new optional `HarnessSessionWorkspace.gitDirs`).
+  - **What a run can't write even there:** the checkout's `.git` and `.codex`; its worktree git dir's `commondir`, `gitdir` and `config.worktree`; and the object store's `info` (alternates) and `pack`. A run's git keeps fetched objects loose and never repacks (`GIT_CONFIG_*` on the run's environment, after any the host sets).
+  - **Landing checks what it lands.** `landRun` re-hashes every object the run's branch reaches past its base and refuses `corrupt-object` when one doesn't match its name, for a run of any harness. It doesn't cover an object the base already reaches, or one changed between the check and the merge or push.
+  - **What still fails in a Codex run:** creating a branch outside the run's folder, `git stash`, deleting a branch, and recording an upstream with `push -u` (the push itself goes through). Another run's branch in the same folder is writable, and so are loose objects (landing catches a swapped one only among the branch's own objects).
+  - New: `codexAgent({ writableDirectories, runConfig })`, per-run resolvers for directories added after `thread.additionalDirectories` and for raw `--config` overrides (handed to `resolveCodexClient` in its second argument); `checkoutGitDirs({ repository, checkout, branch })` from `@flow-state-dev/workspace`, which finds those directories from the filesystem without reading the checkout's own `.git` file, and makes a ref folder packing removed; and the run record's `repository` field.
+
+  Docs: apps/docs/docs/catalog/harnesses/codex.md (a run's sandbox: its permission profile, network on, the git dirs it may write, and a contained run's GitHub-only network)
+
+- 9937129: A lock left behind by a process that has exited no longer holds the next taker until it ages out (FIX-2995).
+
+  - **A lock names its process.** `acquireLock` now writes the host, the pid namespace (on Linux) and the process's start time beside the pid. A waiter on the same host and in the same pid namespace takes the lock at once when that pid is gone, or now names a process that started at another time (a reused pid). A lock written on another host or in another pid namespace (a container, `unshare --pid`), or in the old shape without a host, still waits for `staleAfterMs` as before. Start times are read in UTC and the C locale, so a holder and a waiter in different timezones agree.
+  - **`AcquireOptions.onHeld(holder)`** is called once, with the new `LockHolder` (owner, pid, host, start time, when taken), when a live holder makes a waiter wait. `acquireCheckout` passes it through as a new optional last argument.
+  - **A coding run waiting on its worktree says so.** harness-manager notes `Waiting for the worktree, held by <owner>` on the task while another live run holds the checkout, and `Preparing worktree…` again once it has it. A server restarted mid-run no longer leaves the next attempt on `Preparing worktree…` for the whole stale window.
+
+  Docs: apps/docs's harness-manager page (the wait note among a task's `statusNote` phases) and the workspace lock reference (a dead holder is taken over at once on the same host).
+
+- 35e4de9: A run's question file and an issue's spec are read without following a link (FIX-3069).
+
+  - **A run's question file is refused when it is a link, sits in a folder reached through a link out of the checkout, is not a regular file, or is longer than 32 KB.** Its read throws, naming the file and why, where it used to read through a link and had no size limit. A missing or blank file still reads as no question. The manager already turns a thrown read into a failed attempt with the reason on the task.
+  - **The issue spec brief (`issueSpec`) opens the spec without following a link at the file, and only when it is a regular file.** A FIFO or other special file at the spec path is reported in the brief as not a regular file instead of stalling it. A spec linked to another file inside the checkout still reads, and a long spec is still cut at 64 KB.
+  - **Reply drafts are refused when the checkout's `.fsdev` folder is itself a link out of the checkout.** A run folder is now checked against the checkout's real path rather than `.fsdev`'s.
+
+  Docs: packages/harness-manager/README.md (the question file's limits)
+
+- ecc44c5: Read a coding run's review rounds in the browser (FIX-3028).
+
+  - **`reviewRounds(items)`** on `@flow-state-dev/harness-manager/browser` splits a run session's items into review rounds. A revise continues the same request, so a round ends at its review stop, not at its request. Each round carries its items and its stop, or `null` while it has not stopped. Items after the last stop with no message (a landing after Accept) belong to the round they follow. A stop is a `ReviewStop`: its suspension item, the board's hold id for it (`holdId`, the same id `suspensionHoldId` gives), the request it stopped in, and its review read with `reviewDetail` (`null` when the stop's data isn't a review's).
+  - **`latestReviewStop(items)`** is the run's latest review stop, the one a review card answers, or undefined before the first. A run sent back for changes stops again, and the latest wins even when its data can't be read.
+
+  Docs: packages/harness-manager/README.md (the browser entry's readers)
+
+- febd58f: A harness session's tool call held for approval now survives its host dying before the turn starts waiting (FIX-2445). When the interrupted turn is continued on another host, it waits on the same approval, and Allow lets the call through. Before, the continued turn ended as if the run had finished, and the call was never asked about.
+- fad1db5: When a coding agent switches to a branch of its own, landing the run now lands the agent's commits instead of pushing an empty branch.
+
+  - **`landRun` catches the run's branch up.** The checkout may be on another branch, or a detached HEAD, whose commits sit on top of the run's branch. If every one of those commits was made in the run's checkout, the run's branch is fast-forwarded to it and that lands, for both a merge and a pull request.
+  - **When the move is refused.** Each refusal leaves the branch where it was:
+
+    - commits the checkout didn't make (another branch's, checked out or detached onto): `off-branch`;
+    - branches that each hold commits the other lacks: `off-branch`;
+    - the run's branch is checked out in another checkout: `branch-checked-out`.
+
+    A checkout left behind the run's branch lands the branch as before.
+
+  - **A refused landing puts the branch back.** When a landing is refused or fails after the fast-forward, the run's branch is moved back to where it was.
+  - **A pull request the run opened itself is the landing.** The run may have pushed its checkout's branch and opened a pull request from it, with a head that holds HEAD. If that pull request is one of the run's own (`LandTarget.ownPullRequests`), landing returns it (`existing: true`) and moves and pushes nothing. Any other is refused `foreign-pull-request`.
+  - **An empty run is refused before anything is pushed.** A branch with no commits over the run's base commit is refused `no-commits` ("The run made no commits on <branch>"). It used to reach GitHub and fail with "No commits between".
+  - **The coding brief says to stay on the branch.** `codingBrief` now tells the agent to commit on the branch it was given and not to create or switch branches.
+
+  Docs: packages/workspace/README.md (landing: the catch-up rule and the `off-branch`, `branch-checked-out` and `no-commits` refusals)
+
+- d75ab56: A run whose own branch is gone no longer lands onto someone else's pull request (FIX-2973). When a run's branch no longer exists, landing pushes the branch its checkout is on, as before, but first asks GitHub which pull requests are open from that branch, into any base. If one of them isn't the run's own, nothing is pushed and the landing is refused `foreign-pull-request`, naming the pull request and the branch. If GitHub can't be asked, nothing is pushed either (`pull-request-failed`).
+
+  - **`LandTarget.ownPullRequests`** names the run's own pull requests by `pullRequestKey`. It is read only for a branch the run moved its work to. Absent, no pull request open from such a branch is the run's.
+  - **The harness manager** passes the pull requests an accept on the task already landed on (`landedPullRequests`). A pull request the coding session opened itself from a renamed branch is refused like any other, since nothing records it as the run's: keep the run's own branch, or rename it without opening a pull request, to land.
+  - A renamed branch with no pull request open from it still lands as before.
+
+  Docs: packages/workspace/README.md (landing: the moved-branch fallback and the new refusal reason)
+
+- 51b4b3e: A message sent to a coding task that waits on its pull request is always answered, even when the pull request has already merged or closed (FIX-2884).
+
+  - **harness-manager:** with `awaitPullRequests`, a user's message (a line in the task's session, or a steer) that wakes a task whose pull requests have merged or closed now runs the harness on the same session. The brief tells the run what became of each pull request, in place of the lead for one still open, and asks it to answer rather than push. The settle after that run completes or cancels the task as before. Before, the message was taken with no run and never answered. A wake carrying only the pull request's own news (a delivery from GitHub, a deadline) still settles with no run.
+  - **harness-manager:** that turn only answers: it asks for no review of the run's changes. A message sent while the wake reads GitHub is answered the same way.
+  - **harness-manager:** when a task settles on its pull request, the output's `landed` pull request records `state: "merged" | "closed"` (matched by the pull request's address). `landedOf` reads it, so the coding board's `landed` carries it too.
+  - **shift-manager:** a finished task's landed pull request says "It has merged." or "It was closed without merging." in place of "Next: review and merge it."
+
+  Docs: packages/harness-manager/README.md (`awaitPullRequests`: a user's message on a merged or closed pull request runs the harness)
+
+- d12e899: A pull request merged or closed after its coding task ended now reads that way in the run session's record. The session already follows each pull request it records, through the same subscription (the routines' poll, or the webhook) that brings it reviews and CI; when that follow delivers the pull request's close, the coding flow reads it once from GitHub and writes its state, and its title when the record has none, back to the record. If GitHub can't be asked, the state the close named is written instead, so the record never stays `open` after its close was heard. Before, the record was written only by the run and by its task's wait, so a pull request merged after its task ended kept reading `open`, and one recorded from a bare link had no title (FIX-2990).
+
+  In `@flow-state-dev/workforce`, a task that fails or is cancelled no longer ends its session's pull-request follows: each is narrowed to hear only its pull request's close, and names no task. A close delivered to a task session whose tasks all failed or were cancelled lands without running a turn; a completed task's close runs one as before. A follow that commits after its task already failed is narrowed the same way and still gets its poll. `messageReceivedEntry` takes `onClosed: { resources?, run(ctx, closes) }`, called with a close no task wait or stop took, where `closes` carries the close's `outcome` when the provider named one; a throw is logged and the message lands as before.
+
+  Only a pull request on `github.com`, or on the host set as `GH_HOST`, is asked about; one on any other host, an IP address or `localhost` is never asked, and takes only the state its close named. The same rule holds for a task's wait on its pull requests: one on any other host reads as unreadable, and the task holds, rather than handing that host the operator's `gh` credentials.
+
+  In `@flow-state-dev/core`, `SubscriptionEvent` gains an optional `outcome`: with `closes`, how the closed subject ended, in the provider's word. GitHub's normalizer sets `merged` or `closed` on a pull request's close.
+
+- a8ba338: A coding run's review no longer offers to open a pull request when one is already open from its branch (FIX-2920).
+
+  - **harness-manager:** with `reviewChanges` on, a review asked about a run whose branch has a pull request open that no accept on this task landed on yet (for example, one the coding session opened itself) now names it. Its data carries `openPullRequest: { number, url }`, read by `reviewDetail` (`null` when none is open, or on data from before the field), the pull request is listed in `pullRequests`, and the prompt says "Pull request #N is already open from <branch>: <url>. An accept that lands as a pull request puts the work on it; no second pull request is opened." The ways to land are unchanged. A user's `pull-request` accept goes only onto that pull request: if it closed since, nothing is pushed or opened, and the review is asked again with the error and without it.
+  - **shift-manager:** the review card's accept onto that pull request reads "Accept: Push to PR #N" instead of "Accept: Open a PR".
+
+  Docs: packages/harness-manager/README.md (the `reviewChanges` section: a review on a branch with a pull request already open names it as `openPullRequest`, and an accept lands there)
+
+- f876503: A run that switched to a branch of its own and opened its pull request there is reviewed on that pull request (FIX-3021).
+
+  - **`existingPullRequest` looks at the branch the checkout switched to.** When no pull request is open from the run's branch and its checkout is on a branch it named, a pull request open from that branch is returned with `branch` set to it and the new `unreachable: true`: a landing pushes the run's branch, so it never reaches that pull request.
+  - **`switchedBranch(target)`** (on `@flow-state-dev/workspace/internal`, for FSD's own packages) names the branch a run's checkout switched to beside the run's branch, read as a landing reads it (`null` when that branch diverged, HEAD is detached, or the run's branch is gone).
+  - **The review offers no push to it and opens no second one.** An `unreachable` pull request takes no pull-request landing, whatever its tip. A recorded pull request whose head is the run's `switchedBranch` now counts as the work's pull request (`pullRequest` on the review data).
+  - **No local merge beside an open pull request.** The review's `lands` no longer includes `merge` while a pull request open from the run's branch, or the work's pull request, is open (or its state couldn't be read).
+
+- e84541a: A coding run's review reads as its pull request would (FIX-2920).
+
+  - **A run cut from the checked-out branch is read against that branch's tip.** A host that names no base cuts each run from whichever branch the repository has checked out (`baseRef: "HEAD"`). A review of such a run that had merged the moved-on base in counted the base's commits and files as the run's own. The workspace host now records the branch `HEAD` was on at the cut (`WorkspacePlace.repo.baseBranch`), the run record keeps it, and the review reads the base's tip from that branch. A run recorded before this keeps the old reading.
+  - **The review names the pull request the work is already on.** `ReviewDetail.pullRequest` is the pull request open from the run's branch, else a recorded one verified against the checkout's repository and run branch, as GitHub has it when the review is asked: its `state` (`open`, `merged` or `closed`), `null` when it couldn't be read. `ReviewDetail.lands` offers no new pull request beside one that is merged or closed, and a push only onto the branch's open PR.
+
+  Custom `WorkspaceHost` implementations must return `WorkspacePlace.repo.baseBranch` when cutting a branch from `HEAD` to use the updated diff comparison. Without it, reviews keep the previous behavior.
+
+- f0fccf7: A review's kept screenshots are now deleted when the review stops waiting (FIX-3074): on an answer, a cancel, a deadline, or when the run ends without asking for review. Asking for changes deletes the round's images; the next round takes its own. A screenshot link from an ended review now returns 404.
+- 538a19f: An open review of a coding run settles on the work's landing when the task's pull request merges outside it, or when it is accepted after the work reached its base (FIX-3022, FIX-3062).
+
+  - The review's stop names what ends it: every pull request recorded on the task, and the one open from the run's branch. When a pull request's news ends the stop, the manager reads again. A pull request of the task's that merged after the review was asked closes the review with no answer, and the task completes; so does finding, on that read, the run's head on its base branch's tip (`WorkspaceHost.baseTip`) when it wasn't there at the ask. Otherwise the review is asked again.
+  - An accept of a review whose work reached its base after it was asked, by whichever way to land the card offered, lands nothing more: the review settles as accepted with `landed: { kind: "in-base", base, commit }`. A review whose work reached its base with no pull request, and that nobody answers, stays open.
+  - Whether a merged pull request holds the run's head is asked of GitHub, which has commits the run's checkout never fetched. Only GitHub saying its head lacks the run's head keeps the review; a head that can't be read (no checkout, a removed one, `gh` failing) closes it on the merge.
+  - Only a landing that appears while the review waits counts. Work already on the base, or a pull request already merged, when the review is asked gets the review as normal: the run holds the credentials that push and merge, so that landing may be its own.
+  - A review closed unanswered records no accept: the task's output has `review: null` with `landed` set, as an unasked landing has. A merged pull request is `landed: { kind: "pull-request", ..., existing: true, state: "merged" }`, the base's case `landed: { kind: "in-base", base, commit }`. `landedOf` reads `in-base`, and the review card's done state says "Landed on <base>".
+  - A pull request the review names that reads closed without merging is dropped from what ends it, and the review is asked again without it. A cancelled task's review never closes as landed.
+  - `@flow-state-dev/workspace`: new `headInBase(cwd, tip)`, the run's head commit when a base tip already has it in its history. `readPullRequest` also names the branch a pull request merges into (`base`) and when it merged (`mergedAt`).
+
+  Docs: packages/harness-manager/README.md (`reviewChanges`: the review closes when the task's pull request merges elsewhere, and an accept of work already on its base settles there); packages/workspace/README.md (`headInBase`, `readPullRequest`'s `base` and `mergedAt`).
+
+- dd62641: A session turn that merges its base branch in now reads as only its own changes (FIX-2861), as a board run's review already does. Its `changes` view leaves out the files the merge brought, for a merge commit and a fast-forward alike.
+
+  - **New, optional: `HarnessSessionWorkspace.baseTip(place)`.** The commit the session's base branch is at now, from a source the run can't move (a `WorkspaceHost`'s `baseTip` is one). Read when a turn ends. A host without it reads a turn as before: everything between the commits it started and ended on.
+  - **A turn's record keeps `mergedBase`**: the newest base commit the turn merged in, or `null`. A turn recorded before it reads as before.
+  - A tip that already has the turn's own work, and a merge of the turn's start with the base that conflicts, both leave the turn read from its start: more than its own work, never less.
+
+  Docs: packages/harness-manager/README.md, where the session flow's workspace options are listed.
+
+- aec3d83: A worker flow says what its tasks take on its `work` entry: `workerTaskEntry({ name, block, inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })` (FIX-2894). Every write that files a task for one of its workers is checked against it before anything is written: `createTask`, a batch (refused whole), a routed task, a step filed `session: "new"`, `updateTask` (its input, and a move to another worker), and the raw ledger handles `filingConversationBoard()` and `conversationLedgers()` hand a task session. A misfit is refused `input_refused`, naming the delegate, its flow, the field and what was expected; nothing is filed. A field named in `serverOwned` is dropped from what a filer sends and written by the flow's `fill`; `updateTask` keeps its stored value; a `check` that changes one is refused as a bug in the flow. A value that would not survive being stored as JSON is refused by name, and a schema that can break the round trip (`.transform`, `.preprocess`, `.pipe`, `.catch`, `z.coerce.*`, `z.date`, `z.bigint`, `z.map`, `z.set`) is refused when the flow is built. Assigning an unassigned task, or moving one onto a worker on another declared flow, is a filing for that flow, its filler included. The claim parses the stored row again, fills the server-owned fields again when the row was filled under another declaration or flow (`fill` is called with `at: "claim"`), and hands the worker block the parsed input; a row that no longer fits fails its attempt, `Nothing ran.` A flow that declares nothing takes any object, as before. `listDelegates` gains `inputSchema` on each delegate: `{ jsonSchema, project }`, the fields a filer may write as JSON Schema draft-07 with every reference inlined, or `null`. A rule only `check` or `refuse` enforces belongs in the field's `.describe()` text, so a model reads it before it is refused.
+
+  **Breaking (pre-1.0):** the `needsProject` hire option is removed from `workerFlows` entries and `workerFlow(build, options)`, with no alias; passing it throws, naming the replacement. Declare `taskInputSchema(schema, { project: "required" })` on the flow's `work` entry instead (an open flow: `taskInputSchema(z.record(z.string(), z.unknown()), { project: "required" })`). The harness kit's `project: true` now does this for the `coder` flow. Code that wrote a misfit through a raw ledger handle is now refused.
+
+  Orchestration: `TaskSettingsPatch.ifRevision` writes an edit only while the row is still at that revision, else it is declined `revision-moved`; `TaskWriteRefusedError` is exported from `@flow-state-dev/orchestration/tasks`, for a flow's task-input hooks to throw.
+
+  Docs: apps/docs/docs/workforce/delegating-work.md (new section "What a delegate takes": the declaration, the refusal, `listDelegates`'s `inputSchema`, and the rule that a `check`-only rule goes in the field's description), apps/docs/docs/workforce/projects.md (where it registers the coding flow with `needsProject: true`: declare `project: "required"` on the work entry), packages/workforce/README.md (the `workerTaskEntry`, `workerFlow` and `listDelegates` rows; `taskInputSchema` added), packages/orchestration/README.md (`ifRevision` on `patchSettings`).
+
+- 0449739: Where a coding task's harness, model and plan come from, said once for the harness kit (FIX-2878).
+
+  A coding task's harness, model and plan are its run settings, and only the server writes them, at filing: a task filed from inside a coding run carries that run's, and any other carries the kit's default (`defaultHarness`, its `defaultModel`, and the plan setting it implies). A task carrying none runs on its worker's `harness:` line, then the kit's `defaultHarness`. The first claim freezes them for the task's whole life. A worker's `lock:` refuses a task that differs on a locked field, by name, at filing and at claim; it never swaps the task to fit.
+
+  Docs: apps/docs/docs/catalog/harnesses/index.md, "Slots it opens" (whose `defaultHarness` line reads as if a worker's `harness:` decides): this sentence on where a coding task's harness, model and plan come from, in that order, and the lock.
+
+- Updated dependencies [1b91026]
+- Updated dependencies [837c908]
+- Updated dependencies [8bc3845]
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [cd1f539]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [c30a1d9]
+- Updated dependencies [a67e107]
+- Updated dependencies [59e8192]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [838aafb]
+- Updated dependencies [e799484]
+- Updated dependencies [2a694b8]
+- Updated dependencies [990ebc5]
+- Updated dependencies [687faa6]
+- Updated dependencies [bad8114]
+- Updated dependencies [a31b3ec]
+- Updated dependencies [6f2338e]
+- Updated dependencies [a79076d]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [fe4b4bd]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [8ddda9c]
+- Updated dependencies [1eb6b3c]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [9937129]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [8111572]
+- Updated dependencies [ce105b1]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [5c9acb4]
+- Updated dependencies [8828dd9]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [fad1db5]
+- Updated dependencies [0103b70]
+- Updated dependencies [d75ab56]
+- Updated dependencies [07a0422]
+- Updated dependencies [a763ebb]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [e74debe]
+- Updated dependencies [4d46510]
+- Updated dependencies [bb38c77]
+- Updated dependencies [933b24c]
+- Updated dependencies [498c0bb]
+- Updated dependencies [f3caacb]
+- Updated dependencies [591c4b2]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [c8a703f]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [a29ccea]
+- Updated dependencies [2df01e0]
+- Updated dependencies [74392c1]
+- Updated dependencies [3da55a3]
+- Updated dependencies [f876503]
+- Updated dependencies [e84541a]
+- Updated dependencies [08600d4]
+- Updated dependencies [d714b9f]
+- Updated dependencies [538a19f]
+- Updated dependencies [cd1678c]
+- Updated dependencies [e4575bc]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a70d2e]
+- Updated dependencies [78e388d]
+- Updated dependencies [45650b1]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+- Updated dependencies [923f1f6]
+- Updated dependencies [bf6962d]
+- Updated dependencies [69db224]
+- Updated dependencies [498c0bb]
+- Updated dependencies [c2409ae]
+- Updated dependencies [9930b5e]
+- Updated dependencies [a8c9519]
+- Updated dependencies [83a3f9d]
+- Updated dependencies [096f58d]
+- Updated dependencies [e2837fe]
+  - @flow-state-dev/workforce@2.0.0
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/orchestration@0.8.0
+  - @flow-state-dev/workspace@0.6.0
+  - @flow-state-dev/client@0.7.0
+
 ## 0.6.0
 
 ### Minor Changes
