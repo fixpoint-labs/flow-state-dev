@@ -220,6 +220,7 @@ const rules: [string, boolean, boolean][] = [
   ["fold at the wrap needs both labs", passesEverywhere(sheet, "fold", "wrap"), false],
   ["the fold's control counts Teammates alone", controlFails(sheet, "fold"), false],
   ["fold counts in two labs at the wrap", cellsFor("wrap", "fold").length === 2, true],
+  ["coder counts in every app but Kitchen Sink, on every pass", (["control", "cut", "wrap"] as const).every((pass) => cellsFor(pass, "coder").length === 3 && !cellsFor(pass, "coder").includes("kitchen-sink")), true],
   ["a window is read off the record: 50 turns before the latest", historyWindowOf(requestsWithWindow(56, 50)) === 50, true],
   ["no historyStart yet, no window", historyWindowOf(requestsWithWindow(30, undefined)) === undefined, true],
   ["44 fillers do not pass a 50-turn window", foldFillersPassed(44, 50), false],
