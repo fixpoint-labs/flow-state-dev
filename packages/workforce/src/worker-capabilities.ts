@@ -498,7 +498,7 @@ export function resolveWorkerCapabilities(
     for (const preset of capability.declared) {
       overrides[preset] = additions.includes(preset);
     }
-    const ref = (capability.ref as { with(bag: unknown): CapabilityRef }).with(overrides);
+    const ref = capability.ref.with(overrides);
     // Cut the clone loose from what this capability COMPOSES, which the static
     // entry has already delivered in full.
     //

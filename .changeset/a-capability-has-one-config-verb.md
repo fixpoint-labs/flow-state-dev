@@ -17,7 +17,7 @@ A capability is configured with one verb, `.with({...})` (FIX-3119).
   ```
 
 - **A key that names neither a preset nor a config field throws** where `.with()` is called, naming the capability's presets and config fields. On a capability with no config, or with a closed object config schema, a misspelled preset name is caught there instead of being dropped.
-- **A chained `.with(a).with(b)`** keeps the half `b` leaves out: presets set in `b` replace `a`'s presets, and config set in `b` replaces `a`'s config.
+- **A chained `.with(a).with(b)`** keeps the half `b` leaves out: presets set in `b` replace `a`'s presets, and config set in `b` replaces `a`'s config. On a ref that already carries config, `b` may hold preset keys alone, even when the config has required fields: `skills.with({ allowed: ["research"] }).with({ dynamicActivation: true })` typechecks. A capability that has not been configured still needs its required config fields in the bag. `ConfigCarried`, the type-only marker on every `.with()` result, is exported.
 - **Error messages name `.with()`.** A capability whose config schema does not accept an absent value reads `requires configuration: call .with()`; a schemaless config reads `must be configured with .with()`; two uses of one capability with different config read `Conflicting config for capability "<name>"`.
 
 Docs: apps/docs's capability pages (reference, concepts, write-a-capability, type helpers) and the catalog pages that configure a capability (skills, memory, workforce, utility blocks, SKILL.md reference) show `.with()` in place of `.presets()` and `.config()`.

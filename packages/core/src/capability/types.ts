@@ -462,7 +462,9 @@ export interface DefinedCapability<
    * overrides. When the capability declares no config, the config half collapses
    * away, so `.with()` accepts preset overrides alone; when it declares no
    * presets, the preset half is empty, so `.with()` accepts the config value
-   * alone (including a scalar/array config, routed wholesale at runtime).
+   * alone (including a scalar/array config, routed wholesale at runtime). On a
+   * ref that already carries config (the result of an earlier `.with()`), a bag
+   * of preset keys alone is accepted too: the receiver's config is kept.
    * Polymorphic over `this`, so escape-hatch carriers survive chaining.
    */
   with<Self>(
@@ -478,7 +480,18 @@ export interface DefinedCapability<
     TTargetSchemas,
     TSequencerStateSchema,
     TOwnStateSchema
-  > & PreserveCarriers<Self>;
+  > & PreserveCarriers<Self> & ConfigCarried;
+}
+
+/**
+ * Type-only marker on every `.with()` result: the ref carries whatever config
+ * its capability requires. Sound because `.with()` only typechecks on an
+ * unconfigured capability whose config has required fields when the bag
+ * supplies them, and a later presets-only `.with()` keeps the receiver's
+ * config at runtime. Holds no runtime value.
+ */
+export interface ConfigCarried {
+  readonly __configCarried: true;
 }
 
 /**
@@ -489,7 +502,10 @@ export interface DefinedCapability<
  *   routed wholesale at runtime and can't share a bag with preset keys, so the
  *   preset overrides are not intersected (which would collapse to `never`).
  * - **Object config**: the config input intersected with the preset overrides,
- *   the flat mixed bag.
+ *   the flat mixed bag — or, on a ref that already carries config
+ *   ({@link ConfigCarried}) and whose capability declares presets, the preset
+ *   overrides alone. With no presets declared that alone would be `{}`, which
+ *   would let a partial config through to replace the receiver's whole.
  */
 export type WithArg<
   Self,
@@ -500,7 +516,13 @@ export type WithArg<
   : NonNullable<ConfigArgOf<Self>> extends readonly unknown[]
     ? NonNullable<ConfigArgOf<Self>>
     : NonNullable<ConfigArgOf<Self>> extends object
-      ? NonNullable<ConfigArgOf<Self>> & PresetOverrides<TNames, TPresets>
+      ? Self extends ConfigCarried
+        ? [TNames] extends [never]
+          ? NonNullable<ConfigArgOf<Self>>
+          :
+            | PresetOverrides<TNames, TPresets>
+            | (NonNullable<ConfigArgOf<Self>> & PresetOverrides<TNames, TPresets>)
+        : NonNullable<ConfigArgOf<Self>> & PresetOverrides<TNames, TPresets>
       : NonNullable<ConfigArgOf<Self>>;
 
 // ---------------------------------------------------------------------------

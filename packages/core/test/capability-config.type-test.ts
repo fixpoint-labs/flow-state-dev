@@ -91,3 +91,27 @@ schemaless.with({ id: "a" }); // ok
 
 // @ts-expect-error - `id` must be a string
 schemaless.with({ id: 1 });
+
+// ── Presets-only .with() needs config on the ref already ─────────────
+
+const shouting = defineCapability({
+  name: "shouting",
+  presets: { shout: {}, default: [] },
+  config: {
+    schema: z.object({ note: z.string() }),
+    resolve: (cfg) => ({ context: [cfg.note] }),
+  },
+});
+
+// @ts-expect-error - unconfigured, and the config's `note` is required
+shouting.with({ shout: true });
+
+// ok — the ref already carries config, so a bag of preset keys alone is enough
+shouting.with({ note: "x" }).with({ shout: true });
+shouting.with({ note: "x", shout: false }).with({ shout: true }).with({ shout: false });
+
+// @ts-expect-error - a partial config still has to be whole: it replaces the receiver's
+shouting.with({ note: "x" }).with({ shout: true, note: 1 });
+
+// @ts-expect-error - an unknown preset key is still refused on a configured ref
+shouting.with({ note: "x" }).with({ whisper: true });
