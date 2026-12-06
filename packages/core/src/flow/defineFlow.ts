@@ -89,8 +89,8 @@ function validateScopeClientConfig(
   const client = config.client;
   if (client === undefined) return;
 
-  // Refused loudly, not ignored: a flow written for `derived` would otherwise
-  // define cleanly and its values would never reach the client (BP-030).
+  // Refused by name, not ignored: a flow written for `derived` would otherwise
+  // define cleanly and its values would never reach the client (BP-034).
   if (Object.hasOwn(client, "derived")) {
     throw new Error(
       `Flow "${flowKind}" ${scope}.client declares "derived", which was removed. Declare a view instead: ` +
@@ -796,7 +796,7 @@ function typedEntries<TEntry extends { block: BlockDefinition }>(
   return toEntries<TEntry>(value.actions);
 }
 
-// FIX-2623; BP-030.
+// FIX-2623; BP-034.
 /**
  * A flow's `reads` is removed: views replace it. Refused by name, so a flow
  * written for it fails at definition rather than defining cleanly and serving

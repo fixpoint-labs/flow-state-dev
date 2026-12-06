@@ -52,7 +52,7 @@ describe("bare-block entries", () => {
   });
 
   // FIX-2623: a flow's `reads` is removed; views replace it. Refused by name, so a
-  // flow written for it fails at definition rather than serving nothing (BP-030).
+  // flow written for it fails at definition rather than serving nothing (BP-034).
   it("refuses a flow's reads, naming views", () => {
     expect(() => defineFlow({ kind: "old-read", actions: {}, reads: { board: plain } } as never)).toThrow( // retired-name-refusal: the removed key, refused
       /declares "reads", which was removed\. Declare each as a view/
