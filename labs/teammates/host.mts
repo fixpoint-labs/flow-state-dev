@@ -25,7 +25,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 /** The one organization every request of the lab is taken under, and its worker inventory is written in. */
 const LAB_ORG = "teammates-lab";
-/** Who the inventory is written as: never the person, whose own sessions stay the ones they opened. */
+/** Who the inventory is written as: never the user, whose own sessions stay the ones they opened. */
 const INVENTORY_WRITER = "teammates-inventory";
 
 /** What {@link openTeammates} builds the host from; the README's "The host" says what each sets. */

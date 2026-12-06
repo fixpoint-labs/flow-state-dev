@@ -1,10 +1,10 @@
 /**
- * The lab's worker inventory: one row per standard worker, written when the
- * lab opens. The row says what the worker's door takes, and the workforce
+ * The lab's worker inventory: one entry per standard worker, written when the
+ * lab opens. The entry says what the worker's door takes, and the workforce
  * client reads it before a send that carries turn `fields` (a *Code with*
- * pick): with no row, that send is refused before anything is sent.
+ * pick): with no entry, that send is refused before anything is sent.
  *
- * The rows are written from inside a flow ({@link inventoryWriterFlow}, an
+ * The entries are written from inside a flow ({@link inventoryWriterFlow}, an
  * internal action no request reaches), through the engine's own action door.
  */
 import { defineFlow } from "@flow-state-dev/core";
@@ -12,7 +12,7 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import { runAction, type createFlowState } from "@flow-state-dev/engine";
 import { inventoryWorkers, inventoryWriterActions, openInventory, type InventoryActionRequest, type WorkerInstallation } from "@flow-state-dev/workforce";
 
-/** The flow the worker rows are written through. It serves no request: its one action is internal. */
+/** The flow the worker entries are written through. It serves no request: its one action is internal. */
 export const inventoryWriterFlow = defineFlow({ kind: "inventory-writer", internal: { actions: { ...inventoryWriterActions() } } } as never)() as unknown as FlowInstance;
 
 /**
