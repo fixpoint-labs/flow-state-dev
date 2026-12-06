@@ -23,13 +23,12 @@ import { z } from "zod";
  */
 export const CLAUDE_CODE_WORKSPACE_OUTCOMES = "workspace-outcomes" as const;
 
-// BP-023; BP-030.
+// BP-023.
 /**
  * One outcome a flush could not settle, keyed by `<runId>/<path>`.
  *
- * Every field nullable with a null default so a row written by an
- * older or newer shape parses rather than throwing inside a flush that must not
- * break the run.
+ * Every field nullable with a null default, so a partial row parses rather
+ * than throwing inside a flush that must not break the run.
  */
 export const claudeCodeWorkspaceOutcomeStateSchema = z.object({
   /**

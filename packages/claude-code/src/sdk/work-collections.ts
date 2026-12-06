@@ -43,13 +43,13 @@ export type ClaudeCodeFileOpKind = z.infer<typeof claudeCodeFileOpKindSchema>;
 /** Runtime validator for {@link ClaudeCodeFileOpKind}. */
 const claudeCodeFileOpKindSchema = z.enum(["created", "edited"]);
 
-// BP-023; BP-030.
+// BP-023.
 /**
  * One observed file operation, keyed by `<runId>/<canonical path>`.
  *
- * Every field is nullable with a null default so a row written by an
- * older or newer shape still parses instead of throwing inside a recorder that
- * is required never to break the run.
+ * Every field is nullable with a null default, so a partial row parses
+ * instead of throwing inside a recorder that is required never to break the
+ * run.
  */
 export const claudeCodeFileOpStateSchema = z.object({
   /** How the path was last touched. */
@@ -58,7 +58,6 @@ export const claudeCodeFileOpStateSchema = z.object({
   outcome: observedOutcomeSchema.nullable().default(null),
   /** Epoch millis of the last touch. */
   lastTouchedAt: z.number().nullable().default(null),
-  // BP-030.
   /**
    * How many operations on this path the harness confirmed APPLIED.
    *
@@ -71,8 +70,8 @@ export const claudeCodeFileOpStateSchema = z.object({
    * with confirmations would leave nothing at all saying how many of a path's
    * touches actually landed.
    *
-   * Null on a row written before this field existed, which is NOT the
-   * same as `0`: zero means this run touched the path and nothing applied.
+   * Zero means this run touched the path and nothing applied; the recorder
+   * always writes a number.
    */
   appliedCount: z.number().nullable().default(null),
 });

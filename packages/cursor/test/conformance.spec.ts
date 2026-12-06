@@ -52,18 +52,11 @@ describe("harness conformance", () => {
     expect(parsed.failureMessage).toBeNull();
   });
 
-  it("a handle persisted before the extension's fields existed still parses (BP-030)", () => {
-    const legacy = {
-      source: CURSOR_SOURCE,
-      status: "completed",
-      sessionId: "agent-abc",
-      url: null,
-      dispatchedAt: 1,
-    };
-    const parsed = cursorAgentHandleSchema.parse(legacy);
-    expect(parsed.outcome).toBeNull();
-    expect(parsed.cursorUsage).toBeNull();
-    expect(parsed.failureMessage).toBeNull();
+  it("refuses a handle missing the extension's fields, naming them: an old handle is not filled in", () => {
+    const { cursorUsage: _usage, failureMessage: _failure, ...old } = MINIMAL;
+    const result = cursorAgentHandleSchema.safeParse(old);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["cursorUsage", "failureMessage"]);
   });
 
   it("the block declares the contract's own input schema, not a local copy", () => {
