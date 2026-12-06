@@ -205,7 +205,7 @@ const agent = generator({
 // Opt out of a preset
 const agentNoTools = generator({
   name: "agent-no-tools",
-  uses: [memoryCapability.presets({ tools: false })],
+  uses: [memoryCapability.with({ tools: false })],
   model: "intent/chat",
   prompt: "...",
 });

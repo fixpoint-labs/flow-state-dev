@@ -110,7 +110,7 @@ export async function openTeammates(options: TeammatesOptions) {
           retiredSettings: ["harness"],
           model: options.model,
           catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-          uses: [mem.capability.presets({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
+          uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.capability],
           afterAnswer: mem.captureFromItems,
           maxSteps: 100,
         },

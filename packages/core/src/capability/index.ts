@@ -20,6 +20,7 @@ export type {
   PresetOverrideFn,
   PresetOverrides,
   ConfigArgOf,
+  ConfigCarried,
   WithArg,
 } from "./types";
 export {

@@ -158,7 +158,7 @@ describe("generator with uses", () => {
     expect(gen.declaredResources?.res2).toBe(res2);
   });
 
-  it("active preset is skipped when opted out via .presets({ name: false })", () => {
+  it("active preset is skipped when opted out via .with({ name: false })", () => {
     const cap = defineCapability({
       name: "gen-optout",
       resources: { res1 },
@@ -169,7 +169,7 @@ describe("generator with uses", () => {
 
     const gen = generator({
       name: "test",
-      uses: [cap.presets({ extra: false })],
+      uses: [cap.with({ extra: false })],
       model: "intent/utility",
       prompt: "test",
     });
@@ -445,7 +445,7 @@ describe("preset end-to-end", () => {
     expect(block.declaredResources?.res2).toBeUndefined();
   });
 
-  it(".presets({ nonDefault: true }) adds non-default preset", () => {
+  it(".with({ nonDefault: true }) adds non-default preset", () => {
     const cap = defineCapability({
       name: "add-non-default",
       presets: {
@@ -457,7 +457,7 @@ describe("preset end-to-end", () => {
 
     const block = handler({
       name: "test",
-      uses: [cap.presets({ beta: true })],
+      uses: [cap.with({ beta: true })],
       execute: async () => ({}),
     });
 
@@ -466,7 +466,7 @@ describe("preset end-to-end", () => {
     expect(block.declaredResources?.res2).toBe(res2);
   });
 
-  it(".presets({ defaultPreset: false }) removes default preset", () => {
+  it(".with({ defaultPreset: false }) removes default preset", () => {
     const cap = defineCapability({
       name: "remove-default",
       presets: {
@@ -477,7 +477,7 @@ describe("preset end-to-end", () => {
 
     const block = handler({
       name: "test",
-      uses: [cap.presets({ alpha: false })],
+      uses: [cap.with({ alpha: false })],
       execute: async () => ({}),
     });
 

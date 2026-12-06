@@ -152,15 +152,15 @@ function buildTimeOnlySurface(preset: PresetDef): string[] {
 interface SelectableCapability {
   /**
    * The ref the app installed, presets and config as the app configured them.
-   * A worker's clone is made from THIS, so an app's own `.presets()` and
-   * `.config()` survive into the worker's copy.
+   * A worker's clone is made from THIS, so the presets and config an app set
+   * with `.with()` survive into the worker's copy.
    */
   ref: CapabilityRef;
   /** Every preset the capability declares, in declaration order. */
   declared: string[];
   /**
    * The presets already active for every worker on this flow — the capability's
-   * own defaults as the app's `.presets()` left them. A worker naming one of
+   * own defaults as the app's `.with()` left them. A worker naming one of
    * these is naming what it already has, so it is carried once: it stays on
    * the static path and never joins the delta.
    */
@@ -498,13 +498,11 @@ export function resolveWorkerCapabilities(
     for (const preset of capability.declared) {
       overrides[preset] = additions.includes(preset);
     }
-    const ref = (capability.ref as { presets(overrides: unknown): CapabilityRef }).presets(
-      overrides
-    );
+    const ref = capability.ref.with(overrides);
     // Cut the clone loose from what this capability COMPOSES, which the static
     // entry has already delivered in full.
     //
-    // `.presets()` returns `Object.create(base)`, so the clone inherits the
+    // `.with()` returns `Object.create(base)`, so the clone inherits the
     // capability's own `uses` — and the per-worker path walks that subtree rather
     // than stopping at the entry it was handed. Left on, a capability that
     // composes another would hand this worker the nested surface a second time,

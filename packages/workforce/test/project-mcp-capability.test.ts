@@ -268,7 +268,7 @@ describe("the capability", () => {
   it("offers one preset, off until it is picked, so a generator that merely holds it connects to nothing", () => {
     const capability = projectMcpCapability(SERVERS);
     expect(resolveActivePresets(capability)).toEqual([]);
-    expect(resolveActivePresets(capability.presets({ tools: true })).map((preset) => preset.name)).toEqual(["tools"]);
+    expect(resolveActivePresets(capability.with({ tools: true })).map((preset) => preset.name)).toEqual(["tools"]);
   });
 
   it("refuses a server entry the coding relay refuses, and an idle window that isn't a positive whole number", () => {
