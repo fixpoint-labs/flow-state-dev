@@ -1,5 +1,157 @@
 # @flow-state-dev/fsdev
 
+## 2.0.0
+
+### Minor Changes
+
+- 59e8192: A worktree's long-running process (a dev server, say) belongs to the workspace host now, and one user's runs can work in the live checkout (FIX-2251).
+
+  - **Host processes.** `localWorkspaceHost({ processes })` declares the commands a host may run in its worktrees, by name: `{ dev: { command: ["pnpm", "dev"], port: true, pass: [...] } }`. `host.startProcess(target, name)` starts one in a worktree the host lists, in a process group of its own, on a free loopback port it is told as `PORT`, with its output in a log. It keeps running after the caller (and the host process) ends, until `host.stopProcess(target, name)` or the worktree's removal. Its environment is the host's child environment plus the names `pass` lists, never the server's whole environment. `host.processes()` lists what runs, from a registry under the host's root, so a restarted host and `fsdev worktrees` see it; a process that ended, or whose id now names another process, is dropped. A name the host does not declare is refused, `undeclared-process`.
+  - **Removal stops them first.** `host.remove` stops the worktree's processes (SIGTERM, then SIGKILL) once every refusal check has passed, then removes the worktree. A refused removal stops nothing.
+  - **`fsdev worktrees <root> --serve <dir> --name <name>`** starts the process a host on that root declared, and **`--stop <dir> --name <name>`** ends it. The listing shows each worktree's processes with their port and log, and `--json` adds them as `processes`.
+  - **The live checkout.** A run source can answer `{ kind: "repo", repo, live: true }` for a repository the host lists: the run works in that checkout itself, with no worktree and no branch cut. It is refused while the checkout is on a preview branch (`preview-on`), and `host.remove` refuses the checkout (`live-checkout`). `projectWorkspace`'s checkout entries take `live: { userId }`, naming the one user whose runs work there, matched on the run's verified user; every other user still gets a worktree. The preview build is refused, `checkout-in-use`, while a run holds the checkout in use.
+  - **The turn's brief.** A harness session's place carries the session's verified `userId`, and `HarnessSessionWorkspace.processes(place)` names what the host runs where the session works, with its address, in each turn's brief.
+  - **`stopProcessGroups` and `signalProcessGroup`** are exported from `@flow-state-dev/workspace`; the local bash sandbox stops its background jobs through them.
+
+  Docs: apps/docs/docs/reference/cli.md (`fsdev worktrees --serve`, `--stop`, and the processes in the listing) and apps/docs/docs/reference/harness-runs.md (host-owned processes, and the live checkout)
+
+- a79076d: Root exports nothing imports are removed from `@flow-state-dev/fsdev` (FIX-3099): `program`, `resolveBlock`, `isBlockDefinition`, `resolveFlow`, `discoverFlows`, `getSearchedDirs`, `isFlowInstance`, `declaredDevtoolConfig`, `parseInputArg`, `formatOutput`, the `register*Command` functions, `executeGenCommand`, `executeServeCommand`, `executeChatCommand`, `executeWorktreesCommand`, `resolveGenerator`, `GENERATOR_SUBPATH`, `DEVTOOL_URL_META`, and the types `DiscoverFlowsOptions`, `FlowImportFailure`, `BlockExecResult`, `GenCommandOptions`, `GenResult`, `FlowRunResult`, `FlowEvent`, `ChatCommandOptions`, `ParsedInput`, `FlowActionTarget`, `ChatRenderer` and `WorktreesCommandOptions`. Run the `fsdev` command for what they did. The root keeps `loadFsdevConfig`, `locateConfig`, `executeDevCommand`, the `EXIT_*` codes, the generator contract types `FsdevGenerator` and `GeneratedModule` (a package exports its generator on `./fsdev-gen`), and the next-steps block (`CANONICAL_NEXT_STEPS`, `renderNextSteps`, `assertCanonicalNextSteps`).
+- c8a703f: One preview of every in-flight branch, in the repository's primary checkout (FIX-2905).
+
+  - **`fsdev worktrees <root> --preview`** moves the primary checkout to a local-only `preview/<user>` branch, resets it to a fresh fetch of `main` (`--base`), and merges each in-flight branch: those listed in `git config preview.branch`, then each worktree under the root, less any whose work merged. Uncommitted edits in the primary are kept; a rebuild stops rather than overwrite one.
+  - **Each branch left out is named, with why:** it holds a commit made on the preview (cut from the preview, not from `main`), it changes a lockfile (install owed; `--opt-in <branch>` brings it in with the app stopped, and the tool never installs), its checks (`--checks`, `;`-separated) are red at its tip, it conflicts with what merged before it, or the merged tree doesn't boot with it in.
+  - **The boot:** `--boot <module>` names a module whose `PREVIEW_BOOTS` export lists the apps to boot on the merged tree, each on a free port with a scratch folder for its store. The module is read once the primary holds the fresh base, so a branch that breaks it can't stop the next build; one that can't be read is reported and the build goes on unbooted. When the combination fails to load, the branch that breaks it is found by merging one at a time; when the base alone doesn't load, no branch is blamed and the preview stays where it was.
+  - **One writer.** A second build while one runs is refused, naming who holds it and since when. A rebuild is refused while the preview holds a commit no listed branch and no build made. `--preview --status` reports the last build against the branches now, and changes nothing.
+  - The branch the primary was on when the preview turns on is added to `preview.branch`, so it stays in flight with no checkout holding it.
+  - Only green check results are kept by tip; a red or timed-out one runs again next build.
+  - From code: `buildPreview` and `previewStatus`, with `PreviewBoot`, `PreviewOptions`, `PreviewReport`, `PreviewLeftOut`, `PreviewLeftOutReason` and `PreviewStatus`; and `remoteDefaultBranch(root, repository)`, the pinned remote's default branch as the remote names it now (`origin/main`), or `undefined` when the repository pins no remote; it throws when the remote doesn't answer. It never reads `origin/HEAD`, which any worktree can repoint.
+  - A conflict git's recorded resolutions replay is committed only when each file holds what a merge made on the preview holds; a resolution planted in the shared `rr-cache` leaves the branch out as a conflict.
+
+  Docs: packages/workspace/README.md (the preview: `buildPreview`, `previewStatus` and their types; `remoteDefaultBranch`) and packages/fsdev/README.md (`fsdev worktrees --preview` and its options)
+
+- a29ccea: Removing a worktree can now take the agent state Cursor and Claude Code kept for its path (FIX-2252).
+
+  - **`onRemoved` on `localWorkspaceHost` and `localRepoWorkspaceHost`.** A list of hooks `remove` calls with the removed directory, after git has removed it and while it still holds the place. `RemovedWorktree` gains `leftBehind: { path, reason }[]`: what a hook could not take, and any hook that threw. A hook never fails a removal that already happened. `removeMergedWorktrees` reports each removed worktree's `leftBehind`.
+  - **`cursorStateRemover({ env? })`** from `@flow-state-dev/cursor`: deletes the agent store Cursor's SDK names for that exact path (and for the short link a deep path reached Cursor through), the transcripts of that store's agents, and the link. A path that flattens to the same project folder (`/a/b` and `/a-b`) keeps its state. `env` is the environment the runs get; their `HOME` is where the store is. Default: this process's environment.
+  - **`claudeCodeStateRemover({ env? })`** from `@flow-state-dev/claude-code`: deletes Claude Code's project folder for the path (under `CLAUDE_CONFIG_DIR`, or `.claude` in `HOME`) only when every transcript in it ran in that path or below it. A folder that another path's transcripts share, or one with no transcript that says, is kept and named as left behind.
+  - **`fsdev worktrees --remove` and `--remove-merged`** register both removers, under the account's own home, and print each `left behind` path with its reason.
+  - Codex keeps its sessions by date rather than by path, so it has no remover. A worktree removed with plain `git worktree remove` keeps its state.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (what removing a worktree takes for each harness, and how a host registers `onRemoved`), and the CLI reference for `fsdev worktrees` (`--remove` reports anything left behind).
+
+- 2df01e0: Reclaim worktrees whose work has merged (FIX-2904). `fsdev worktrees <root> --remove-merged` removes every worktree a workspace host made whose branch has merged, keeping the branch so a later run can cut the worktree again, and lists every worktree it keeps with the reason. `--dry-run` says what it would remove and removes nothing; `--gh <path>` names the `gh` it asks GitHub with.
+
+  A worktree is removed only on proof: its branch has a commit of its own past where it was cut, no pull request on it is open, and either a merge commit on the default branch brought its tip in, or a pull request on it merged into the default branch with nothing past its head. Everything else stays: a worker that has just started, a branch cut at another branch's tip, commits added after the merge, a fast-forward merge (it leaves no merge to see), uncommitted changes, a worktree a run is using, the directory the command runs from. Nothing is fetched. A merge commit counts only if it is on the default branch's tip as GitHub reports it, or as the remote does when GitHub can't be read; for a host's clone, the tip its last fetch recorded. The repository's own `origin/main` is never trusted, since any run's worktree can move it. A tip the repository hasn't fetched yet proves nothing. With neither GitHub nor the remote answering, nothing is removed, and the output says how many it couldn't read.
+
+  From code, `@flow-state-dev/workspace` exports `workMerged` (the proof, per branch), `mergeTarget` (what a host's repository is judged against) and `removeMergedWorktrees` (the sweep over a host's `list` and `remove`). New branches a host cuts now keep a reflog entry for where they were cut, which the proof reads.
+
+  Docs: packages/workspace/README.md (a "Removing merged worktrees" section: `workMerged` with `WorkMergedOptions` and the `MergedProof` it returns, including each `UnmergedCode`; `mergeTarget` and its `MergeTarget`; `removeMergedWorktrees` with `RemoveMergedOptions`, its `RemoveMergedReport` and each `SweptWorktree`), and the fsdev command reference for `fsdev worktrees --remove-merged`, `--dry-run` and `--gh`.
+
+### Patch Changes
+
+- Updated dependencies [837c908]
+- Updated dependencies [7fc2a86]
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [59e8192]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [990ebc5]
+- Updated dependencies [4019a0d]
+- Updated dependencies [bad8114]
+- Updated dependencies [a31b3ec]
+- Updated dependencies [cd7d286]
+- Updated dependencies [c502c54]
+- Updated dependencies [35dd5bc]
+- Updated dependencies [2b53ca2]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [8ddda9c]
+- Updated dependencies [f442cb5]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [7ffd582]
+- Updated dependencies [bd13d50]
+- Updated dependencies [9937129]
+- Updated dependencies [3a21218]
+- Updated dependencies [a5be901]
+- Updated dependencies [d845fdc]
+- Updated dependencies [eb0661f]
+- Updated dependencies [df943f1]
+- Updated dependencies [a9b3497]
+- Updated dependencies [023a3d4]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [a79076d]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [c67075e]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [fad1db5]
+- Updated dependencies [0103b70]
+- Updated dependencies [d75ab56]
+- Updated dependencies [a763ebb]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [409cd9f]
+- Updated dependencies [4d46510]
+- Updated dependencies [2f1597b]
+- Updated dependencies [bb38c77]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [136e348]
+- Updated dependencies [c8a703f]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [a29ccea]
+- Updated dependencies [2df01e0]
+- Updated dependencies [74392c1]
+- Updated dependencies [3da55a3]
+- Updated dependencies [f876503]
+- Updated dependencies [e84541a]
+- Updated dependencies [d714b9f]
+- Updated dependencies [538a19f]
+- Updated dependencies [cd1678c]
+- Updated dependencies [e4575bc]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a70d2e]
+- Updated dependencies [7a6b090]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [93781d9]
+- Updated dependencies [60ea736]
+- Updated dependencies [e6236d8]
+- Updated dependencies [923f1f6]
+- Updated dependencies [9930b5e]
+- Updated dependencies [a8c9519]
+- Updated dependencies [83a3f9d]
+- Updated dependencies [096f58d]
+- Updated dependencies [e2837fe]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/claude-code@0.5.0
+  - @flow-state-dev/cursor@0.4.0
+  - @flow-state-dev/engine@0.7.0
+  - @flow-state-dev/workspace@0.6.0
+  - @flow-state-dev/store-sqlite@0.6.0
+  - @flow-state-dev/testing@0.4.1
+  - @flow-state-dev/devtool@0.5.0
+  - @flow-state-dev/node@0.4.1
+
 ## 1.0.0
 
 ### Patch Changes

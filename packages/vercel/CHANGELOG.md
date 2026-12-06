@@ -1,5 +1,64 @@
 # @flow-state-dev/vercel
 
+## 0.4.0
+
+### Minor Changes
+
+- a1ab21d: Removes unused public API from `@flow-state-dev/vercel` (FIX-3099).
+
+  - **`VercelHandlerOptions.onAbort` is removed.** Only `createVercelHandler` honoured it; `createVercelBareHandler` ignored it. No replacement: to react to a client disconnect, listen on the request's own `req.signal` in your route.
+  - **The `FlowApiRouter` type is no longer re-exported.** Import it from `@flow-state-dev/engine/host`, where it is declared.
+
+- 27212f5: - **`waitUntil` is removed from `VercelHandlerOptions`.** The handler never read it, so passing it kept nothing alive. Keep background work alive with `createFlowState({ onBackgroundWork })`, wired to Next's `after()` or Vercel's `waitUntil` (FIX-3099).
+
+### Patch Changes
+
+- a29aa99: A lost schedule index heals itself, and GitHub polling says why it stops (FIX-2920).
+
+  - **Kits get a start-up hook.** A kit's `install` may return `onStarted(host)`. It runs once per process, once the app serves (its router is built, or a job-queue worker starts processing), and never on `getRuntime()` alone. `host.userCells()` lists every user cell in the store and `host.readUserResources(cell, prefix)` reads one.
+  - **`ScheduleIndex.ensure(entry)` is required.** It inserts an entry only when the index holds none for its cell and key, so a row still there keeps its due fire. The SQLite, Postgres and Vercel indexes implement it, and the conformance suite checks it. A custom `ScheduleIndex` must add it. `reassertSchedules` puts every enabled schedule of one cell back into an index through it.
+  - **The workforce kit heals its indexes.** Once the app serves, every user's enabled clock routines and poll schedules go back into `routines.index` and `routines.poll.index`. A deleted or reset index file no longer leaves routines that never fire.
+  - **GitHub polling says why it stops.** `readOperatorGitHubToken` is `operatorGitHubToken` plus where the token came from (`GITHUB_TOKEN`, which wins, or `gh auth token`) and why `gh` gave none. `checkGitHubToken` makes one `GET /user` call and returns the login, or why GitHub refused. A failing poll logs its reason once, and logs again when it works.
+  - **The local cron logs a lease renewal that throws**, instead of idling without a word.
+
+  Docs: apps/docs/docs/reference/schedules.md (`ensure` on the `ScheduleIndex` contract, and `reassertSchedules`), packages/scheduled/README.md (the new export), apps/docs/docs/build/webhooks/github-reviews.md (`readOperatorGitHubToken` and `checkGitHubToken` beside `operatorGitHubToken`), apps/docs/docs/concepts/kits-and-slots.md (the `onStarted` hook)
+
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [73aa85a]
+- Updated dependencies [f442cb5]
+- Updated dependencies [df943f1]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [a79076d]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [c67075e]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [409cd9f]
+- Updated dependencies [2f1597b]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d714b9f]
+- Updated dependencies [736a2d2]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a6b090]
+- Updated dependencies [60ea736]
+- Updated dependencies [e6236d8]
+- Updated dependencies [096f58d]
+  - @flow-state-dev/engine@0.7.0
+  - @flow-state-dev/store-postgres@0.6.0
+  - @flow-state-dev/scheduled@0.5.0
+
 ## 0.3.0
 
 ### Minor Changes

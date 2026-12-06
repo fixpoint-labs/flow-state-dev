@@ -1,5 +1,41 @@
 # @flow-state-dev/node
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [73aa85a]
+- Updated dependencies [f442cb5]
+- Updated dependencies [df943f1]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [a79076d]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [c67075e]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [409cd9f]
+- Updated dependencies [2f1597b]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [16e6852]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a6b090]
+- Updated dependencies [60ea736]
+- Updated dependencies [e6236d8]
+- Updated dependencies [096f58d]
+  - @flow-state-dev/engine@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes

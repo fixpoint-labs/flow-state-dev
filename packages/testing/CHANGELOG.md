@@ -1,5 +1,76 @@
 # @flow-state-dev/testing
 
+## 0.4.1
+
+### Patch Changes
+
+- 4019a0d: `runBenchmark` holds subjects to their model the way `fsdev --model` does (FIX-3099).
+
+  - **An evaluator in a benchmark subject resolves its own model string.** The benchmark forced generators onto the subject's model with a resolver of its own that had no evaluation hook, so an evaluator whose `model` is a string refused to run. It now uses the same forcing as `fsdev --model`: generators run on the subject's model, and evaluator model strings go to the default resolver's evaluation hook unchanged.
+
+- 4d46510: One model price table (FIX-3099).
+
+  - **Core prices a Haiku or Sonnet id with no known version.** `DEFAULT_MODEL_LOOKUP` gains `claude-haiku` and `claude-sonnet` rows after the versioned ones, at the 4.x rates ($0.8/$4 and $3/$15 per 1M tokens). An id such as `anthropic/claude-sonnet-latest` was unpriced and estimated to $0; it now has a cost.
+  - **`estimateCostUsd` from `@flow-state-dev/testing/benchmark` reads core's table.** The benchmark and the LLM-judge scorer kept a shorter price table of their own. They now price every model core prices, at core's prompt and completion rates, so a `maxCostUsd` budget trips on models it used to count as free (Gemini, GPT-5, Claude Opus 4 and others).
+
+- c51d3e6: Stand-alone `testBlock` runs now fill missing session, user and org state fields from the defaults declared by the block, its children and their capabilities, just as a registered flow does (FIX-2576).
+- 93781d9: `testBlock` now seeds a sequencer under test directly or supplies an enclosing sequencer for a leaf block. It fills schema defaults and returns the resulting sequencer state (FIX-2039).
+- Updated dependencies [837c908]
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [f442cb5]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [a79076d]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [c67075e]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [409cd9f]
+- Updated dependencies [4d46510]
+- Updated dependencies [2f1597b]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a6b090]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+- Updated dependencies [e6236d8]
+- Updated dependencies [096f58d]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/engine@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes
