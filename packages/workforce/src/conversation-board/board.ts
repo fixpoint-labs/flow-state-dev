@@ -512,23 +512,32 @@ async function handedTitleOf(ctx: BlockContext, taskId: string): Promise<Record<
   return typeof title === "string" && title.length > 0 ? { [TASK_TITLE_STATE_KEY]: title } : {};
 }
 
-// FIX-2161.
+// FIX-2161; FIX-3099.
 /**
  * The project a row filed here runs in, as the stamp to write on
  * the row and the address to write over a project its input names, so a
  * guess is not refused `other-project`: a follow-up's root row's project,
  * then the session's own, then the one the filing inherits (a held task's
- * stamp in a delegate's ongoing session).
+ * stamp in a delegate's ongoing session), then the one a root row's `input`
+ * names. A follow-up keeps its root's, so it can't name its way into another
+ * project; the run checks the user may work in the stamped one.
  */
-async function filedProjectFor(ctx: BlockContext, root?: Task): Promise<{ stamp: string | null; own: ProjectAddressRef | undefined }> {
+async function filedProjectFor(ctx: BlockContext, root?: Task, input?: unknown): Promise<{ stamp: string | null; own: ProjectAddressRef | undefined }> {
   if (root !== undefined && !isStamped(root)) {
     const legacy = legacyProjectOf(ctx.session.state, root);
     return { stamp: legacy === undefined ? null : projectRef(legacy), own: legacy };
   }
-  const stamp = isStamped(root) ? (filedProjectOf(root) ?? null) : await filingProjectStampOf(ctx);
+  const named = root === undefined ? projectNamedIn(input) : undefined;
+  const stamp = isStamped(root) ? (filedProjectOf(root) ?? null) : ((await filingProjectStampOf(ctx)) ?? (named === undefined ? null : projectRef(named)));
   const inherited = stamp === null ? undefined : parseProjectRef(stamp);
   const own = isStamped(root) ? inherited : (filingProjectAddressOf(ctx.session.state) ?? inherited);
   return { stamp, own };
+}
+
+/** The project an `input` names in `project`, by visibility and id, or `undefined` for none or a malformed one. */
+function projectNamedIn(input: unknown): ProjectAddressRef | undefined {
+  const named = projectAddressSchema.safeParse((input as { project?: unknown } | null | undefined)?.project);
+  return named.success ? named.data : undefined;
 }
 
 // FIX-2161.
@@ -540,9 +549,7 @@ async function filedProjectFor(ctx: BlockContext, root?: Task): Promise<{ stamp:
  */
 function legacyProjectOf(state: unknown, row: Pick<Task, "input">): ProjectAddressRef | undefined {
   const conversation = filingProjectAddressOf(stateBeforeWorkProject(state));
-  if (conversation !== undefined) return conversation;
-  const named = projectAddressSchema.safeParse((row.input as { project?: unknown } | null | undefined)?.project);
-  return named.success ? named.data : undefined;
+  return conversation ?? projectNamedIn(row.input);
 }
 
 // FIX-2161; BP-030.
@@ -1421,7 +1428,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
       // A follow-up runs in its root's session, so it keeps the root's
       // project even after the conversation's changes (FIX-2161).
       const root = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
-      const { stamp: project, own } = await filedProjectFor(ctx, root);
+      const { stamp: project, own } = await filedProjectFor(ctx, root, init.input);
       // The filing turn's hop count, which the task's turn starts at
       // (FIX-2106); a task held from its filing starts a fresh chain (FIX-2238).
       const metadata = {
@@ -2163,7 +2170,7 @@ export function defineConversationBoard(options: ConversationBoardOptions) {
     // What a model asked beside the message is a caller's, as on any filing:
     // no board marker in its metadata, and the session's own project in its input.
     // The filing turn's hop count, which the task's turn starts at (FIX-2106).
-    const { stamp, own } = await filedProjectFor(ctx);
+    const { stamp, own } = await filedProjectFor(ctx, undefined, filing.input);
     // The routed filing goes through the same filing check as every other writer (FIX-2894).
     const checked = await checkInitInput(ctx, ref, filing, filing.assignee);
     const metadata = {
