@@ -345,11 +345,10 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
 /** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
 export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly incarnationId?: string };
 
-// BP-030.
 /**
  * The run settings `task`'s run froze, or `undefined` for a task whose run froze none. Read
- * under any of the app's modes (a row stored before this change keys its run by the mode its
- * first claim read).
+ * under any of the app's modes: a run is keyed by the mode its first claim read, which can
+ * differ from the one the task reads as now (an app's default mode changed since).
  *
  * Keyed as the manager keys the run: a follow-up by its chain's root. A record the task wrote
  * itself wins, under any mode. Only when there is none does a follow-up, which continues its
@@ -503,7 +502,7 @@ export function coderWorkerFlow(
           harness: harness.agent,
           reviewChanges,
           // The task's own `issue`, which the filing check validated; a stored row's plain field that isn't
-          // a tracker issue is a filer's word, as it was before tasks declared their input (BP-030).
+          // a tracker issue is a filer's word, and names none.
           trackerIssueOf: (input: unknown) => {
             const issue = (input as { issue?: unknown } | null | undefined)?.issue;
             return isTrackerIssue(issue) ? issue : undefined;

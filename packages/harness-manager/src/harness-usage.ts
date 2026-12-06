@@ -96,11 +96,8 @@ const storedUsageWindowSchema = harnessUsageWindowSchema.extend({
   origin: z.enum(["read", "run"]).default("read"),
 });
 
-// BP-023/BP-030.
-/**
- * One harness's usage record. Every field defaults, so a row
- * written under an older shape still parses rather than blanking.
- */
+// BP-023.
+/** One harness's usage record. Every field defaults. */
 export const harnessUsageStateSchema = z.object({
   /** `windows` holds numbers; the other three say why there are none. */
   status: z.enum(["windows", "api-key", "signed-out", "unavailable"]).default("unavailable"),

@@ -255,8 +255,8 @@ describe("a follow-up of a finished coding task", () => {
     expect(await lab.record(runTopic(segment, "t-again", PHASE))).toBeNull();
   }, 60_000);
 
-  // BP-030: a record written before runs recorded their task's incarnation
-  // reads as any task's, so a root's later attempt would fence its follow-up's first.
+  // A record that names no incarnation reads as any task's, so a root's later attempt
+  // must not fence its follow-up's first.
   it("continues a root whose record names no incarnation and a later attempt than the follow-up's", async () => {
     const lab = claimHost({ mode: "claim" });
     const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
@@ -273,8 +273,8 @@ describe("a follow-up of a finished coding task", () => {
     expect(await lab.record(topic)).toMatchObject({ taskId: "t-more", attempt: 1, outcome: "succeeded" });
   }, 60_000);
 
-  // BP-030: a record written before runs recorded their task reads as no task's. Under the root's key it is the
-  // root's, so its later attempt fences the follow-up's first no more than a record naming the root does.
+  // A record that names no task reads as no task's. Under the root's key it is the root's, so its later
+  // attempt fences the follow-up's first no more than a record naming the root does.
   it("continues a root whose record names no task and a later attempt than the follow-up's", async () => {
     const lab = claimHost({ mode: "claim" });
     const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };

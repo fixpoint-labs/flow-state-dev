@@ -1,4 +1,4 @@
-// FIX-2878; epic FIX-2876 ER-9, ER-10, ER-11; BP-030; BP-031.
+// FIX-2878; epic FIX-2876 ER-9, ER-10, ER-11; BP-031.
 /**
  * What a coding task takes: the coder flow's task-input declaration, on
  * workforce's filing check (`taskInputSchema`). Every write that files a task
@@ -193,7 +193,7 @@ const STAMPED_AS = (["required", "optional"] as const).map((project) =>
   taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, { serverOwned: SERVER_OWNED, project }),
 );
 
-// BP-030; BP-031.
+// BP-031.
 /**
  * Whether the filing check wrote this stored task's input for the coder
  * flow's current declaration, so its `mode` and `issue` are the checked ones.

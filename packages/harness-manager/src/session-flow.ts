@@ -205,22 +205,19 @@ export const harnessTurnRecordSchema = z.object({
     })
     .nullable()
     .default(null),
-  // BP-030.
   /**
    * The commit the session's checkout was on when the turn first reached it:
    * where the turn's changes start. `null` when the checkout isn't a git
-   * repository, and on a turn recorded before this field.
+   * repository.
    */
   base: z.string().nullable().default(null),
   /** The commit the checkout was on when the turn ended: where its changes end. `null` while it runs. */
   head: z.string().nullable().default(null),
-  // BP-030.
   /**
    * The newest commit of the base branch the turn merged in, read at its end
    * against the host's base tip (`HarnessSessionWorkspace.baseTip`), so its
    * changes leave out what the merge brought. `null` on a turn that merged
-   * none, for a host that can't say where its base is, and on a turn recorded
-   * before this field.
+   * none, and for a host that can't say where its base is.
    */
   mergedBase: z.string().nullable().default(null),
   /** The checks `verify` ran when the turn ended, in order; `null` when none ran. */
@@ -234,18 +231,15 @@ export const harnessTurnRecordSchema = z.object({
   spend: taskSpendViewSchema.nullable().default(null),
   /** When the turn ended, in epoch millis: its duration is `endedAt - at`. */
   endedAt: z.number().nullable().default(null),
-  // BP-030.
   /**
    * Whether the turn is waiting now for a user's answer about a tool call
    * (`approveTools`). No other turn of the session runs while it is. `null`
-   * on a turn that never waited, and on one recorded before this field.
+   * on a turn that never waited.
    */
   waitsOnApproval: z.boolean().nullable().default(null),
-  // BP-030.
   /**
    * Whether the turn ended because its harness ran past the flow's deadline
-   * (`turnTimeoutMs`) and was stopped. `null` on a turn that didn't, and on
-   * one recorded before this field.
+   * (`turnTimeoutMs`) and was stopped. `null` on a turn that didn't.
    */
   timedOut: z.boolean().nullable().default(null),
 });
@@ -272,13 +266,11 @@ export const harnessSessionStartSchema = z.union([
 /** Where a session starts. */
 export type HarnessSessionStart = z.infer<typeof harnessSessionStartSchema>;
 
-// BP-030.
 /**
  * Where a session works: a pointer to its worktree's row in the user's list
  * (`worktreesCollection`), which owns the path, branch, base, commit count,
  * owner and state. Nothing of the worktree is copied here, so the row is the
- * one owner. A record stored before this shape held copies of the path and
- * branch; they are dropped on read.
+ * one owner. Keys the schema doesn't declare are dropped on read.
  */
 export const harnessSessionWorkspaceRecordSchema = z.object({
   /**
@@ -1161,7 +1153,7 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
       if (record === undefined) throw new Error(`This session keeps no turn "${input.turn}".`);
       const cwd = options.workspace.locate(workPlaceOf(options.kind, ctx));
       // A turn that never reached a git checkout has no base: an unverified, empty answer.
-      // `== null`: a turn recorded before these fields has neither, and reads unverified (BP-030).
+      // `== null`: session state isn't re-parsed on read, so an absent base reads as none, unverified.
       const base = record.base ?? null;
       const checkout = existsSync(cwd) ? cwd : "";
       // From the commit the turn started on, with the base it merged in merged into it: what that merge brought isn't the turn's.
