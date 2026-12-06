@@ -91,18 +91,8 @@ export interface ClaudeCodeAgentHandle extends HarnessRunHandle {
   toolsObserved: string[];
 }
 
-// BP-030.
 /**
  * Runtime validator for {@link ClaudeCodeAgentHandle}.
- *
- * A handle persisted before `outcome`/`cost` existed picks them up as `null`
- * from the neutral schema's defaults.
- *
- * **`costUsd` is gone and is not rejected.** It was a dual carried beside the
- * neutral `cost` for one release, while the run manager still read it; the
- * manager reads `cost` now, so nothing reads the dual. Handles persisted with
- * it still parse — zod strips the unknown key rather than failing — which is
- * enough for a field that was only ever a copy of one still here.
  */
 export const claudeCodeAgentHandleSchema = harnessRunHandleSchema.extend({
   source: z.literal(CLAUDE_CODE_SOURCE),
@@ -178,7 +168,6 @@ export type ClaudeCodeSdkMessage =
       type: "user";
       session_id?: string;
       parent_tool_use_id?: string | null;
-      // BP-030.
       /**
        * The tool's full structured Output object — a MESSAGE-level sibling of
        * the content blocks below, not a field on one. The two carry different

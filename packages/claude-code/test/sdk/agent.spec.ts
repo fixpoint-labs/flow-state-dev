@@ -24,7 +24,6 @@ import { createDefaultResolveClaudeCodeAgent } from "../../src/sdk/sdk-client";
 import { ClaudeCodeSdkNotInstalledError, ClaudeCodeAgentRunError, ClaudeCodeAgentAbortedError } from "../../src/sdk/errors";
 import {
   CLAUDE_CODE_SOURCE,
-  claudeCodeAgentHandleSchema,
   type ClaudeCodeAgentHandle,
   type ClaudeCodeSdkMessage,
   type ResolveClaudeCodeAgent,
@@ -541,7 +540,7 @@ describe("claudeCodeAgent", () => {
   });
 
   it("forwards no working directory when none is configured", async () => {
-    // BP-030 / §9's first row. Asserted as ABSENT rather than as a default
+    // §9's first row. Asserted as ABSENT rather than as a default
     // value: handing the SDK an explicit `process.cwd()` would look identical
     // in a passing run and is a different call.
     const spy = vi.fn();
@@ -1744,7 +1743,7 @@ describe("claudeCodeAgent — detached", () => {
   }
 
   it("declares the conversation-state schema and resumes when the option is omitted", async () => {
-    // BP-030. A caller who never heard of this option must be unaffected, and
+    // A caller who never heard of this option must be unaffected, and
     // this is the assertion that fails if the default ever flips.
     expect(authoredSessionStateSchema(claudeCodeAgent())).toBeDefined();
     expect(await resumeHandedToSdk({})).toBe("sess_saved");
@@ -3392,30 +3391,6 @@ describe("claudeCodeAgent — the documented cwd examples", () => {
 
       expect(handle.resultSubtype).toBe("success");
       expect(handle).not.toHaveProperty("costUsd");
-    });
-
-    it("still parses a handle persisted WITH the retired cost dual", async () => {
-      // BP-030 from the other direction: the field is gone from the shape, and
-      // a run recorded while it existed is still in session state. Stripped
-      // rather than rejected — it was only ever a copy of `cost.usd`, which is
-      // still there.
-      const parsed = claudeCodeAgentHandleSchema.parse({
-        source: CLAUDE_CODE_SOURCE,
-        status: "completed",
-        sessionId: "sess_old",
-        url: null,
-        dispatchedAt: 1,
-        outcome: "finished",
-        resultSubtype: "success",
-        finalMessage: "hi",
-        toolsObserved: [],
-        usage: null,
-        cost: { usd: 0.02, basis: "reported" },
-        costUsd: 0.02,
-      });
-
-      expect(parsed.cost).toEqual({ usd: 0.02, basis: "reported" });
-      expect(parsed).not.toHaveProperty("costUsd");
     });
   });
 });

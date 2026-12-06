@@ -75,7 +75,7 @@ function memory(semantic: { flowIsolation?: boolean } | true = true) {
 function toolBearingFlow(mem: ReturnType<typeof memory>) {
   return defineAgentWorkerFlow({
     uses: [
-      mem.capability.presets({
+      mem.capability.with({
         recall: true,
         connect: true,
         semantic: true,
@@ -90,7 +90,7 @@ function toolBearingFlow(mem: ReturnType<typeof memory>) {
 function rememberingFlow(mem: ReturnType<typeof memory>, isolateUserState: boolean) {
   return defineAgentWorkerFlow({
     uses: [
-      mem.capability.presets({
+      mem.capability.with({
         recall: false,
         connect: false,
         semantic: true,
@@ -454,7 +454,7 @@ describe("memory attaches to the built-in agent worker flow by composition", () 
           skillMd: "---\ndescription: How we ship.\n---\n\nShip on Fridays."
         }
       ],
-      uses: [mem.capability.presets({ recall: false, connect: false, semantic: true, episodic: true })],
+      uses: [mem.capability.with({ recall: false, connect: false, semantic: true, episodic: true })],
       afterAnswer: mem.captureFromItems
     });
     const [worker] = hire([record({ id: "engineering.lead", body: "Lead." })], {

@@ -423,15 +423,19 @@ describe("a notice sent twice (BR-26)", () => {
       const filing = await host.filingOf("alice", conv);
       const filed = await file(host, "alice", conv, { goal: "once", assignee: "eng.tasker" });
       await host.settled();
-      // The marker back on the row, as a crash after the notice was acted on
-      // and before its marker cleared would leave it: the next touch sends it
-      // again.
+      // The marker back on the row, as its ending wrote it, as a crash after
+      // the notice was acted on and before its marker cleared would leave it:
+      // the next touch past its due time sends it again.
       const done = (await host.row("alice", filing, filed.taskId!))!;
       const { partition: _p, ...stored } = done;
       await host.writeRow("alice", filing, {
         ...(stored as Task),
-        metadata: { ...(stored.metadata ?? {}), "noticeOwed:1:completed": { attempt: 1, ending: "completed" } }
+        metadata: {
+          ...(stored.metadata ?? {}),
+          "noticeOwed:1:completed": { attempt: 1, ending: "completed", due: done.updatedAt + NOTICE_DUE_MS }
+        }
       });
+      await pastDue();
       await touch(host, "alice", conv);
       await touch(host, "alice", conv);
       expect(await linesAbout(host, conv, "once")).toHaveLength(1);

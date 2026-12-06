@@ -6,8 +6,8 @@
  *
  * 1. **Lifecycle.** Stamped inside the claim write, cleared wherever the claim
  *    ends, and deliberately KEPT across a park — a parked row keeps the
- *    coordinate of the request that will resume it. Absent on a legacy row, and
- *    nothing infers from absence (BP-030).
+ *    coordinate of the request that will resume it. Absent on a row never
+ *    claimed, and nothing infers from absence.
  * 2. **It never reaches a client.** Schema membership is itself a publication:
  *    the factory spreads the whole post-mutation row into a `task-change`
  *    data item and the delegation board marks that stream client-visible.
@@ -247,7 +247,7 @@ describe.each(backings)("claimedBy — %s", (_name, makeBacking) => {
  * when we have one" silently keeps whatever was already there — paired with a
  * fresh attempt and a fresh lease, which is a row that points at the previous
  * execution while claiming to be a new one. Absent is a documented state
- * readers handle (BP-030); stale-but-present is not, and reads as current.
+ * readers handle; stale-but-present is not, and reads as current.
  *
  * Asserted against `applyClaimToTask` directly because both backings route
  * their claim write through it, and because the guarantee being checked is
@@ -323,10 +323,9 @@ describe("claimedBy — a claim never inherits the previous coordinate", () => {
   });
 });
 
-describe("claimedBy — legacy rows (BP-030)", () => {
-  it("round-trips a row persisted before the upgrade as absent", () => {
-    // No `claimedBy` key at all — the shape an older writer persisted, and the
-    // shape a mixed-version normalize leaves behind.
+describe("claimedBy — a row never claimed", () => {
+  it("round-trips a row with no coordinate as absent", () => {
+    // No `claimedBy` key at all.
     const legacy = {
       id: "t1",
       goal: "do a thing",

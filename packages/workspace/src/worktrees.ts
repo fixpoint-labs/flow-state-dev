@@ -72,10 +72,9 @@ const worktreePullRequestSchema = z.object({
 /** A pull request on a worktree's branch. */
 export type WorktreePullRequest = z.infer<typeof worktreePullRequestSchema>;
 
-// BP-023, BP-030.
+// BP-023.
 /**
- * One worktree. Every field is nullable or defaulted, so a row written by an
- * older or newer shape still parses.
+ * One worktree. Every field is nullable or defaulted, so a partial row parses.
  */
 export const worktreeResourceStateSchema = z.object({
   /** The row's own key, as {@link worktreeKey} made it. */

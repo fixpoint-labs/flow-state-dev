@@ -180,7 +180,7 @@ export function defineTaskCollection<
   options: DefineTaskCollectionOptions<TInputSchema, TScope, TShared>
 ): DefinedTaskCollection<TScope, TShared> {
   assertSafeCollectionId(options.id);
-  // BP-030: a ledger kept per partition is now a session-scoped ledger, a board per session.
+  // BP-034: a ledger kept per partition is now a session-scoped ledger, a board per session.
   if ((options as { partitionBy?: unknown }).partitionBy !== undefined) {
     throw new Error(
       `[tasks] defineTaskCollection "${options.id}": partitionBy is gone. A board kept per conversation ` +

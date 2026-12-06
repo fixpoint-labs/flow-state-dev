@@ -468,7 +468,7 @@ export interface ClaudeCodeAgentOptions {
    * It does not swallow the error; the run still fails.
    */
   onErrored?: (error: Error, ctx: HarnessCallbackContext) => Promise<void> | void;
-  // BP-030; BP-031.
+  // BP-031.
   /**
    * The directory this run works in. Default: unset, which is the directory the
    * server process itself is running in — byte for byte what every existing
@@ -605,7 +605,7 @@ export interface ClaudeCodeAgentOptions {
    * a fence around where they may go.
    */
   cwd?: HarnessResolver<string>;
-  // BP-030; BP-031.
+  // BP-031.
   /**
    * Which conversation this background run continues. Default: unset — a fresh
    * session, byte for byte today's `detached: true` behaviour.

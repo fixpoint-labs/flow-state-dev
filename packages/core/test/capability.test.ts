@@ -77,7 +77,7 @@ describe("defineCapability", () => {
     expect(cap.fns).toBe(fnFactory);
   });
 
-  it(".presets() returns a new object via Object.create (does not mutate original)", () => {
+  it(".with() returns a new object via Object.create (does not mutate original)", () => {
     const cap = defineCapability({
       name: "preset-cap",
       presets: {
@@ -85,7 +85,7 @@ describe("defineCapability", () => {
       },
     });
 
-    const configured = cap.presets({ alpha: false });
+    const configured = cap.with({ alpha: false });
     expect(configured).not.toBe(cap);
     // Original should not have __presetOverrides
     expect("__presetOverrides" in cap).toBe(false);
@@ -100,7 +100,7 @@ describe("defineCapability", () => {
       },
     });
 
-    const configured = cap.presets({ beta: true });
+    const configured = cap.with({ beta: true });
     const base = getBaseCapability(configured);
     expect(base).toBe(cap);
   });
@@ -181,12 +181,12 @@ describe("flattenCapabilities", () => {
     );
   });
 
-  it("allows the same configured capability in multiple spots (diamond with .presets())", () => {
+  it("allows the same configured capability in multiple spots (diamond with .with())", () => {
     const shared = defineCapability({
       name: "shared",
       presets: { x: { resources: { data: testResource } } },
     });
-    const configuredShared = shared.presets({ x: true });
+    const configuredShared = shared.with({ x: true });
     const a = defineCapability({ name: "a", uses: [configuredShared] });
     const b = defineCapability({ name: "b", uses: [shared] });
 
@@ -247,7 +247,7 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const configured = cap.presets({ alpha: false });
+    const configured = cap.with({ alpha: false });
     const active = resolveActivePresets(configured);
     const names = active.map((a) => a.name);
     expect(names).not.toContain("alpha");
@@ -264,7 +264,7 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const configured = cap.presets({ beta: true });
+    const configured = cap.with({ beta: true });
     const active = resolveActivePresets(configured);
     const names = active.map((a) => a.name);
     expect(names).toContain("alpha");
@@ -284,7 +284,7 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const configured = cap.presets({
+    const configured = cap.with({
       alpha: (preset) => ({
         ...preset,
         resources: { ...preset.resources, extra: extraResource },
@@ -306,9 +306,9 @@ describe("resolveActivePresets", () => {
       },
     });
 
-    const configured = cap.presets({ nonexistent: true } as any);
-    expect(() => resolveActivePresets(configured)).toThrow(
-      'Unknown preset "nonexistent" on capability "unknown-preset"'
+    // `.with()` refuses the key at the call site, before any merge runs.
+    expect(() => cap.with({ nonexistent: true } as any)).toThrow(
+      /\[nonexistent\] that match neither a preset nor a config field/
     );
   });
 });
@@ -735,7 +735,7 @@ describe("mergeCapabilities", () => {
       },
     });
 
-    const configured = cap.presets({ alpha: false });
+    const configured = cap.with({ alpha: false });
     const surface = mergeCapabilities([configured], "handler");
     expect(surface.resources).toBeUndefined();
   });

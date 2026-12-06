@@ -32,7 +32,6 @@ export function createWorkspace<TStateSchema extends ZodTypeAny>(
   });
 }
 
-// BP-030.
 /**
  * Sequencer control state for a routedSpecialists instance.
  *

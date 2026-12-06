@@ -258,8 +258,8 @@ describe.each([
 
   it("a stored row with no link reads as no run linked", async () => {
     const { collection } = await claimed();
-    // BP-030: absent is the normal state for a legacy row and for an attempt
-    // whose run has not started; nothing is inferred from `claimedBy`.
+    // Absent is the normal state for an attempt whose run has not started;
+    // nothing is inferred from `claimedBy`.
     expect(collection.get("t")?.run).toBeUndefined();
   });
 

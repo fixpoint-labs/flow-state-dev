@@ -149,14 +149,14 @@ describe("splitResourceModules", () => {
     expect(Object.keys(resources)).toEqual(["teams/engineering/glossary"]);
   });
 
-  // The prototype-chain read, as its own spec. `.presets()` and `.config()`
-  // return a clone made with `Object.create(base)`, so a capability an author
+  // The prototype-chain read, as its own spec. `.with()`
+  // returns a clone made with `Object.create(base)`, so a capability an author
   // configured before exporting carries the brand on its prototype. An
   // own-property check sorts this one into the resource map — where it reaches
   // a flow as a declaration with no `ref` — and every assertion above still
   // passes, which is why this case is pinned separately.
   it("recognises a capability an author configured before exporting it", () => {
-    const configured = research.presets({ briefing: true });
+    const configured = research.with({ briefing: true });
 
     const { capabilities, resources } = splitResourceModules({
       "teams/engineering/research": configured,

@@ -287,9 +287,9 @@ describe("retry budget — the terminal settlement is honest", () => {
   });
 });
 
-describe("retry budget — legacy records (BP-030)", () => {
-  it("reads a task persisted before the field as zero granted, not `NaN`", async () => {
-    // A pre-upgrade record: `attempts` already high, and no retry ledger at all.
+describe("retry budget — a row with no ledger", () => {
+  it("reads a row that never failed as zero granted, not `NaN`", async () => {
+    // `attempts` already high from re-claims, and no retry ledger at all.
     const legacy = {
       id: "legacy",
       goal: "old",
@@ -301,8 +301,8 @@ describe("retry budget — legacy records (BP-030)", () => {
     };
     const collection = makeCollection({ maxTotalRetries: 1 }, { legacy });
 
-    // Counting begins at upgrade: the legacy record contributes zero, so this
-    // failure is granted rather than denied by a `NaN` comparison.
+    // The row contributes zero, so this failure is granted rather than denied
+    // by a `NaN` comparison.
     await collection.fail("legacy", "boom");
     expect(collection.get("legacy")?.status).toBe("pending");
   });
@@ -324,7 +324,7 @@ describe("retry budget — legacy records (BP-030)", () => {
     await collection.fail("legacy", "boom");
     await collection.claim("w1");
     await collection.fail("legacy", "boom");
-    // Two grants consumed post-upgrade; the third is the one that is refused.
+    // Two grants consumed; the third is the one that is refused.
     expect(collection.get("legacy")?.status).toBe("pending");
     await collection.claim("w1");
     await collection.fail("legacy", "boom");

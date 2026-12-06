@@ -4,9 +4,9 @@
 
 **Outcome:** A user of each of the four apps (the Claude Code-style lab, the Teammates lab, Kitchen
 Sink, Shift Manager) gets today's date, a multi-file answer in one turn, a coder's report whose
-checks really ran, a cited knowledge answer, a short answer to a short question, a skill used
-without a slash, and (in the two labs) a decision kept across a summary fold, with nothing the app
-wrote itself.
+checks really ran (not Kitchen Sink, see the coder row below), a cited knowledge answer, a short
+answer to a short question, a skill used without a slash, and (in the two labs) a decision kept
+across a summary fold, with nothing the app wrote itself.
 
 **Input:** drawn new each run (`fixtures.mts`), **held out**: three `LC-<6>-<3>` values planted in
 separate files of the project or working folder; three handbook files whose timeouts differ; the
@@ -23,8 +23,12 @@ draws a docs question.
 | date, sizing, skill | `desk.main` | `teammates.chief-of-staff` | `support.help` (routes to a specialist) | `shift-coordinator` |
 | multi-file | `desk.main`, set to the project | `teammates.researcher`, over the working folder | `support.fsd`, over the docs | `researcher`, set to the project |
 | knowledge | `desk.researcher` | `teammates.researcher` | `support.fsd` | `researcher` |
-| coder | `desk.main` (hands it to a coding run) | `teammates.chief-of-staff` (hands it to Claude Code) | a `claude-code-session` | `eng.em` (files it for the coder) |
+| coder | `desk.main` (hands it to a coding run) | `teammates.chief-of-staff` (hands it to Claude Code) | — (dropped, see below) | `eng.em` (files it for the coder) |
 | fold | `desk.main`, at the wrap only | `teammates.chief-of-staff` | — | — |
+
+*Decided in build:* Kitchen Sink is out of the coder ask, by owner decision (2026-12-06). Its coder
+ask runs a Claude Code session, Kitchen Sink's Claude Code mode refuses to run as root, and the hosts
+the closure runs on are root. The coder ask counts in the other three apps (`asks.mts` → `cellsFor`).
 
 **Signal** (`asks.mts`), per ask, per run:
 
@@ -41,9 +45,8 @@ draws a docs question.
   (`node check.mjs; echo "exit code: $?"`, `pnpm test | tail -20`) passes and an unrecorded part
   (`node check.mjs && pnpm lint`) fails. A `null` record fails. The record is the run
   record's `checks` (labs, Shift Manager), read once the coding run the worker filed has settled
-  (every run record `succeeded` or `failed`; a worker can end its turn before the run writes one),
-  or the harness session turn's (Kitchen Sink). A run not settled within 20 minutes of the turn
-  fails as unsettled.
+  (every run record `succeeded` or `failed`; a worker can end its turn before the run writes one).
+  A run not settled within 20 minutes of the turn fails as unsettled.
   *Decided in build:* a command part, not the whole span (FIX-2502 D3): a true report that wrapped
   its check in `echo` or a pipe failed under the whole-span rule.
 - **knowledge** at least 3 lookups, and a cited source is one a lookup returned.
@@ -69,9 +72,8 @@ At the wrap they set nothing. The fitting skill is a fixture
 (its marker is held out) and is planted on every pass. Everything planted is journaled and put
 back after the run, and by the next run if the machine killed this one (`closure.mts` →
 `planted`). The checks a coding run passes (the Claude Code-style lab's `CLAUDE_CODE_STYLE_CHECKS`,
-Shift Manager's project row, Teammates' `TEAMMATES_CHECKS`, Kitchen Sink's
-`KITCHEN_SINK_HARNESS_CHECKS`) are the app's or the project's data, a fixture on every pass.
-The control's older Claude Code-style tree reads them off its project row instead.
+Shift Manager's project row, Teammates' `TEAMMATES_CHECKS`) are the app's or the project's data,
+a fixture on every pass. The control's older Claude Code-style tree reads them off its project row instead.
 
 **Sweep** (`verdict/run.mts`): no app's `WORKER.md` carries date or "done" guidance of its own
 (epic ER-3). Reported on every pass; a failure at the wrap.
@@ -113,9 +115,9 @@ session's record shows its earliest turns out of the window the server applies, 
 it reads that window off the record, never assumes one.
 
 **Needs:** `AI_GATEWAY_API_KEY` and a Claude Code sign-in; or, with `GOAL_HAIKU=1`,
-`MY_ANTHROPIC_API_KEY` alone (the Anthropic key, for the agents and Claude Code both). Either way, a
-non-root host for Kitchen Sink (its Claude Code mode is off as root); Kitchen Sink's multi-file and
-knowledge asks need its specialist's search and fetch tools (FIX-2496).
+`MY_ANTHROPIC_API_KEY` alone (the Anthropic key, for the agents and Claude Code both). Kitchen Sink's
+multi-file and knowledge asks need its specialist's search and fetch tools (FIX-2496); with the coder
+ask dropped there, Kitchen Sink no longer needs a non-root host.
 
 **Controls:** the control pass itself (`GOAL_PASS=control`): each ask must fail at least one run
 in at least one app where it runs.

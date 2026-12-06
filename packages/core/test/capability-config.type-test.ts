@@ -2,13 +2,13 @@
  * Type-level tests for open config on capabilities (FIX-915).
  *
  * These validate that:
- * - `.config()` accepts a well-typed value and rejects a mistyped one.
- * - The `.config()` argument is `z.input` (a `.default()` field is optional at
- *   the call site) while the resolver's `config` param is `z.output` (that field
- *   is present/required).
- * - The `.config()` argument shape is preserved across `.presets()` chaining.
- * - The `sessionStateType` escape-hatch survives `.config().presets()`.
- * - `.config()` on a config-less capability is a compile error.
+ * - `.with()` accepts a well-typed config value and rejects a mistyped one.
+ * - The config half of `.with()` is `z.input` (a `.default()` field is optional
+ *   at the call site) while the resolver's `config` param is `z.output` (that
+ *   field is present/required).
+ * - The config argument shape is preserved across chained `.with()` calls.
+ * - The `sessionStateType` escape-hatch survives `.with().with()`.
+ * - A config key on a config-less capability is a compile error.
  */
 import { z } from "zod";
 import { defineCapability } from "../src/capability/define-capability";
@@ -29,25 +29,25 @@ const banner = defineCapability({
   },
 });
 
-// ── .config() argument is z.input (defaulted field optional) ─────────
+// ── .with() config is z.input (defaulted field optional) ─────────────
 
-banner.config({ note: "x" }); // ok — `loud` optional at the call site
-banner.config({ note: "x", loud: true }); // ok
+banner.with({ note: "x" }); // ok — `loud` optional at the call site
+banner.with({ note: "x", loud: true }); // ok
 
 // @ts-expect-error - `note` is required
-banner.config({ loud: true });
+banner.with({ loud: true });
 
 // @ts-expect-error - `note` must be a string
-banner.config({ note: 123 });
+banner.with({ note: 123 });
 
-// ── Argument shape preserved across .presets() chaining ──────────────
+// ── Argument shape preserved across chained .with() ──────────────────
 
-banner.presets({}).config({ note: "x" }); // ok after chaining
+banner.with({ note: "x" }).with({ note: "y" }); // ok after chaining
 
 // @ts-expect-error - `note` still required after chaining
-banner.presets({}).config({ loud: true });
+banner.with({ note: "x" }).with({ loud: true });
 
-// ── Escape-hatch carrier survives .config().presets() ────────────────
+// ── Escape-hatch carrier survives .with().with() ─────────────────────
 
 const escaped = defineCapability({
   name: "escaped",
@@ -60,7 +60,7 @@ const escaped = defineCapability({
   },
 });
 
-const chained = escaped.config({ n: "x" }).presets({});
+const chained = escaped.with({ n: "x" }).with({ n: "y" });
 type ChainedSessionState = InferCapabilitySessionState<readonly [typeof chained]>;
 
 // The escape-hatch type survives the chain — resolves to `{ exact: string }`.
@@ -71,12 +71,14 @@ void _survives;
 const _wrong: ChainedSessionState = { exact: 123 };
 void _wrong;
 
-// ── .config() on a config-less capability is a compile error ─────────
+// ── A config key on a config-less capability is a compile error ──────
 
-const noConfig = defineCapability({ name: "noconfig" });
+const noConfig = defineCapability({ name: "noconfig", presets: { extra: {} } });
 
-// @ts-expect-error - the capability declares no config
-noConfig.config({ anything: true });
+noConfig.with({ extra: true }); // ok — a preset key
+
+// @ts-expect-error - the capability declares no config, so a non-preset key is refused
+noConfig.with({ anything: true });
 
 // ── Schemaless config types the argument from the resolver param ─────
 
@@ -85,7 +87,31 @@ const schemaless = defineCapability({
   config: { resolve: (cfg: { id: string }) => ({ context: [cfg.id] }) },
 });
 
-schemaless.config({ id: "a" }); // ok
+schemaless.with({ id: "a" }); // ok
 
 // @ts-expect-error - `id` must be a string
-schemaless.config({ id: 1 });
+schemaless.with({ id: 1 });
+
+// ── Presets-only .with() needs config on the ref already ─────────────
+
+const shouting = defineCapability({
+  name: "shouting",
+  presets: { shout: {}, default: [] },
+  config: {
+    schema: z.object({ note: z.string() }),
+    resolve: (cfg) => ({ context: [cfg.note] }),
+  },
+});
+
+// @ts-expect-error - unconfigured, and the config's `note` is required
+shouting.with({ shout: true });
+
+// ok — the ref already carries config, so a bag of preset keys alone is enough
+shouting.with({ note: "x" }).with({ shout: true });
+shouting.with({ note: "x", shout: false }).with({ shout: true }).with({ shout: false });
+
+// @ts-expect-error - a partial config still has to be whole: it replaces the receiver's
+shouting.with({ note: "x" }).with({ shout: true, note: 1 });
+
+// @ts-expect-error - an unknown preset key is still refused on a configured ref
+shouting.with({ note: "x" }).with({ whisper: true });

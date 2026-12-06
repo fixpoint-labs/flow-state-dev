@@ -100,7 +100,6 @@ export interface ClaudeCodeWorkRecorderOptions {
    * produces the wrong design.
    */
   flushIntervalMs?: number;
-  // BP-030.
   /**
    * The directory the run was given, when the block forwarded one to the SDK.
    *

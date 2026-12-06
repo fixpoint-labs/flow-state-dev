@@ -242,9 +242,9 @@ describe("waitOnTask on a conversation-result task (FIX-2080)", () => {
   });
 });
 
-describe("a row filed before FIX-2078 names no filer (BP-030)", () => {
+describe("a row whose ledger stamps no filer", () => {
   it("is refused wait_not_filer, read as filer unknown, never as a match", async () => {
-    // A ledger that delivers nothing stamps no filer, as no row before FIX-2078 carried one.
+    // A ledger that delivers nothing stamps no filer.
     const store = Object.assign(createFakeResourceCollection<JsonObject>("waits/**"), {
       config: defineTaskCollection({ id: "waits", scope: "user" })
     });

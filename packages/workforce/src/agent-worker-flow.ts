@@ -308,7 +308,7 @@ export interface AgentWorkerFlowOptions {
    * displaced.
    *
    * Deliberately generic. This is the door an app composes memory through
-   * (`uses: [mem.capability.presets({ ... })]`); it is not a memory option,
+   * (`uses: [mem.capability.with({ ... })]`); it is not a memory option,
    * and this package knows nothing about memory.
    *
    * **A STATIC entry's resources reach the flow on their own**, through the

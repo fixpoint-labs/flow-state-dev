@@ -80,7 +80,7 @@ describe.each(BACKINGS)("a claimer with no start test of its own (%s)", (_name, 
     expect((await tasks.claim("w", { leaseDurationMs: 10_000 }))?.id).toBe("t");
   });
 
-  it("claims a row filed ready, as every row was before holds (BP-030)", async () => {
+  it("claims a row filed with no hold", async () => {
     const { tasks } = await makeBacking();
     await tasks.createTask({ id: "legacy", goal: "g", assignee: "ops" });
     expect((await tasks.claim("w", { leaseDurationMs: 10_000 }))?.id).toBe("legacy");

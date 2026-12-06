@@ -35,7 +35,7 @@ describe("sourceReadCapability", () => {
   const workspace = localWorkspaceHost({ root: join(scratch, "runs"), remotes: { allow: [] }, localRepositories: [repo], source: () => ({ kind: "repo", repo }) });
   const capability = sourceReadCapability({ workspace });
   type Tool = { name: string; description?: string; config: { execute: (input: unknown, ctx: unknown) => unknown } };
-  const tools = (resolveActivePresets(capability.presets({ read: true }))[0]?.preset.tools ?? []) as Tool[];
+  const tools = (resolveActivePresets(capability.with({ read: true }))[0]?.preset.tools ?? []) as Tool[];
 
   it("offers three reads under its read preset, naming no project", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(["globSource", "grepSource", "readSource"]);

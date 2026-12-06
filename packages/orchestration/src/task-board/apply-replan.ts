@@ -1,4 +1,4 @@
-// FIX-910; BP-030.
+// FIX-910.
 /**
  * `applyReplan` — adds replanner-produced tasks to a board's collection
  * during a replan iteration.
@@ -71,7 +71,7 @@ export interface ApplyReplanOptions {
    * custom enricher mid-loop is a documented fast-follow). Default `"goal"`.
    */
   taskContext?: TaskContextSupply;
-  // FIX-910; BP-030.
+  // FIX-910.
   /**
    * Board capability for backing-aware collection resolution. When
    * provided, the block declares it in `uses` and reads/writes the board's

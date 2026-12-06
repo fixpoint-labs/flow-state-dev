@@ -117,10 +117,9 @@ export function splitResourceModules(modules: ResourceModules): ResourceModuleHa
  * Whether a module's export is a capability rather than a resource.
  *
  * Read off the brand `defineCapability` stamps, and read **through the
- * prototype chain** on purpose: `.presets()`, `.config()` and `.with()` each
- * return a clone made with `Object.create(base)`, so a capability an author
- * configured before exporting it carries the brand on its prototype and not as
- * an own property. An own-property check would file such a capability as a
+ * prototype chain** on purpose: `.with()` returns a clone made with
+ * `Object.create(base)`, so a capability an author configured before exporting
+ * it carries the brand on its prototype and not as an own property. An own-property check would file such a capability as a
  * resource, and the resource map would then hold a thing with no `ref` and no
  * `stateSchema`.
  *
