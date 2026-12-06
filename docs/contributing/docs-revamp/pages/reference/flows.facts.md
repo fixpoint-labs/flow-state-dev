@@ -43,7 +43,7 @@ Imports the page's rows name:
 | `webhooks` | `WebhookConfig` | none | Event bindings per provider. Each binding is an action in webhook form and is not an entry of `actions`. Definition-only. Page owner: R-32. | `ft:649-656`; `df:628-647` |
 | `schedules` | `SchedulesConfig` | none | Three keys: `static`, `resolve`, `index`. See section 4b. Definition-only. | `ft:658-666`; `sch:210-248` |
 | `resourceVisibility` | `(ctx, resource) => "visible" \| "read-only" \| "hidden"` | every resource reachable as its own `llmReadable` and `llmWritable` flags allow | Which resources the model's resource tools reach each turn. It narrows only. A `"hidden"` resource answers like one that is not registered; `"read-only"` refuses a write exactly as a resource that is not `llmWritable` does. Block code that names a resource directly is not narrowed. Definition-only. | `ft:668-675`; `rv:1-40` |
-| `requireUser` | `never` | none | Refused by name: `defineFlow` (and an instance mint) throws "sets top-level \"requireUser\" ... Set \"authentication: { requireUser }\" instead." The user requirement is `authentication.requireUser`: instance, else definition, else `true`. With `false`, `defineFlow` throws if the flow declares `user.stateSchema`, a non-empty `user.client.expose`, or any user-scoped resource (the flow's own or a block's). | `ft:574-578`; `df:rejectTopLevelRequireUser`, `:1287-1316`; **[test]** `cft:133-250` |
+| `requireUser` | `never` | none | Refused by name: `defineFlow` throws "sets top-level \"requireUser\" ... Set \"authentication: { requireUser }\" instead."; a copy that passes it throws "instance options set \"requireUser\", which is not an instance option ... Set \"authentication: { requireUser }\" on defineFlow(...) instead." The user requirement is `authentication.requireUser`: the definition's, else `true`. With `false`, `defineFlow` throws if the flow declares `user.stateSchema`, a non-empty `user.client.expose`, or any user-scoped resource (the flow's own or a block's). | `ft:574-578`; `df:rejectTopLevelRequireUser`, `:1287-1316`; **[test]** `cft:133-250` |
 | `authentication` | `AuthenticationConfig` | none | `resolvePrincipal`, `defaultUserId`, `requireUser`. Definition only. Page owner: R-20. | `ft:580-585` |
 | `tokenCounter` | `TokenCounter` | `estimateTokenCounter` | The counter the engine packs history with and `ctx.tokenCounter` reads. | `ft:677`; `cec:3032`; `blk:436-443` |
 | `costEstimator` | `{ estimate(usage, model) => number }` | none | Custom USD cost from model usage. | `ft:109-112`, `:678` |
@@ -107,7 +107,7 @@ An action is a bare block, or an object. Every field below is optional except `b
 | `autoResume` | `boolean` | `true` | Whether a request on this entry becomes the session's auto-resume target, the session record's `latestRequestId` that a client attaching to the session reattaches to. `false`: the request is still recorded and listed, and `latestRequestId` stays on the request before it. Meant for a control action sent beside a running request. Also: a request that creates its session leaves `latestRequestId` unset when `autoResume` is false, and a dispatch delivered into an existing session does not stamp it either. | `ft:254-261`; `ra:1585-1620`; **[test]** `arm:44-65` |
 | `onCompleted`, `onErrored` | `BlockDefinition` | none | Action-level hooks. They are blocks, not functions. See section 8. | `ft:210-211` |
 
-`inputSchema` on a collection copy or override: an instance override of an action replaces fields one by one (section 1a).
+A copy cannot override an action: its actions, `inputSchema` included, are the definition's (section 1a).
 
 ### 2a. `tokenBudget`
 
@@ -285,7 +285,7 @@ What the flags decide. "Cell" is the stored user or org record the flag keys.
 | (no flag for a session-scoped resource) | | A session belongs to one flow instance. A session resource can instead be `sharedToLineage: true`, to share one copy across a session and the sessions dispatched under it; throws on user or org scope. | `df:1187-1193` |
 
 - The flow flag governs the scope **record** (`ctx.user.state`, `ctx.org.state`), which is one blob. A resource's own `flowIsolation` always wins over the flag for that resource, in both directions. A flag that is `false` does not undo a resource that sets `flowIsolation: true`. `sk:1-25`, `:403-410`.
-- The flow flag's value is the instance option, else the definition's, else `false` (`df:1456-1457`).
+- The flow flag's value is the definition's, else `false` (`df:1331-1332`).
 - "Isolated" for a collection is per instance id. For a singleton the instance id is its kind, so isolating it gives one record per user. `sk:26-41`.
 - There is no flag for sharing between copies other than `flowIsolation: false` on a resource. **[doc]** `cf:` "See also".
 - A shared declaration and an isolated one at the same `ref` occupy different cells and are not compared. Two declarations in one flow that resolve to one cell are compared and must agree. **[test]** `fiso:688-860`.
@@ -358,8 +358,8 @@ The list comes from `grep -rhE --include=*.record.md -e '→ R-05( \(corrected b
 | 5 | `internal.actions`: not callable by any client; reachable only through `dispatcher()` in the same flow | **Carried and corrected**, section 4a. A `dispatcher({ flowKind })` in another flow can reach this flow's `internal` entry, refused by name (`flow-not-found`, `no-entry`) when absent. "In the same flow" is the default and the only case `defineFlow` checks. |
 | 6 | `schedules` flow fields `resolve`, `index`, `static`; clock fires only an index the flow names | **Carried**, section 4b. Precise rule: the tick fires static schedules and index entries; a flow with only `resolve` is never ticked. `ScheduleConfig` field definitions belong to R-33 and are **not** carried here. |
 | 7 | `retention` and `historyWindow`: defaults, what is evicted and when | **Carried**, sections 5a and 5b. |
-| 8 | Top-level `requireUser` and its precedence against `authentication.requireUser` | **Carried**, section 1: the top-level field is now refused by name; `authentication.requireUser` is resolved instance, then definition, then `true`; `false` also forbids user-scope declarations. |
-| 9 | Per-field merge of `authentication` from instance over definition | **Carried**, section 1 (`authentication` row). **[source]** only: no test pins the merge. |
+| 8 | Top-level `requireUser` and its precedence against `authentication.requireUser` | **Carried**, section 1: the top-level field is now refused by name; `authentication.requireUser` is the definition's, else `true`; `false` also forbids user-scope declarations. |
+| 9 | Per-field merge of `authentication` from instance over definition | **Removed**: a copy cannot set `authentication`; it is the definition's (section 1a). |
 | 10 | Which flow governs a record (corrected by pass 5) | **Carried**, section 6d. Corrected once more: the ownerless-row rule is "the singleton whose id is its kind"; it is `migration-required` when the kind is a collection even with **one** member registered, not only "several instances" (`fio:446-497`). An organization-less record is also `migration-required`. |
 | 11 | Session settings: how an initial seed is checked; racing creates; refusal when initial state is required; the CLI keeps `--seed-session` | **Carried**, section 5a "Initial state". |
 | 12 | Running several copies: what a request must name; singleton kind versus member id | **Carried**, sections 6c and 9. |
@@ -409,7 +409,7 @@ The code wins. Each is something the old pages state that the code contradicts, 
 
 - Fires for a **caller** action (an entry of `actions`) whose block is itself a generator and whose config sets no `itemVisibility`: the generator emits no items, so a chat mounted on the action renders nothing. `df:547-573`.
 - Message: `Flow "<kind>" action "<name>" runs generator "<block name>" with no \`itemVisibility\`, so it emits no items and a chat on this action renders nothing. Set \`itemVisibility: { client: true, history: true }\` to show its reply in chat, or \`itemVisibility: { client: false, history: false }\` to keep it headless on purpose.`, prefixed `[flow-state-dev]`, via `console.warn`. `df:565-571`; `dep:11-37`.
-- When it fires: once per process per flow kind and action, when the flow is built (defining it, or calling the factory), including for an action an instance override adds. Not again for the same kind and action. **[test]** `sga:41-62`.
+- When it fires: once per process per flow kind and action, when the flow is built (defining it, or calling the factory). Not again for the same kind and action. **[test]** `sga:41-62`.
 - When it does not: a generator that sets `itemVisibility` in any form; a handler action; `internal`, `task`, webhook and schedule entries; a sequencer whose generator steps are silent (only a generator that **is** the action's block is checked, so "no warning" does not prove the action renders); `NODE_ENV=production`; `FSD_QUIET_WARNINGS=1`. **[test]** `sga:64-96`; `dep:11-37`; `df:547-559`.
 - A warning, never a throw: a headless generator action is legitimate.
 

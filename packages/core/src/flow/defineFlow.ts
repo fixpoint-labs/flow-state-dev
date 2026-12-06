@@ -13,7 +13,6 @@ import { generator, type GeneratorConfig } from "../blocks/generator";
 import { mergeDeclaredResources } from "../blocks/internal/build-block";
 import { isBlockDefinition } from "../blocks/internal/utils";
 import { isViewDefinition } from "./defineView";
-import type { AuthenticationConfig } from "../types/auth";
 import type { BlockDefinition, DeclaredResourceEntry, DeclaredResources } from "../types/block";
 import {
   addressEntries,
