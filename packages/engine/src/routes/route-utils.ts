@@ -37,9 +37,15 @@ export const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8"
 };
 
+/**
+ * Headers on every SSE response. `no-transform` and `x-accel-buffering: no`
+ * keep CDN and Nginx-style proxies (Vercel's edge among them) from buffering
+ * or compressing the stream.
+ */
 export const SSE_HEADERS = {
   "content-type": "text/event-stream; charset=utf-8",
-  "cache-control": "no-cache",
+  "cache-control": "no-cache, no-transform",
+  "x-accel-buffering": "no",
   connection: "keep-alive"
 };
 

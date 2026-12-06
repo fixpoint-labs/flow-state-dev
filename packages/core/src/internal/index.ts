@@ -211,6 +211,8 @@ export { serializeError } from "../errors/serialize-error";
 export { isTraceObservabilityEnabled } from "../helpers/trace-observability";
 // FIX-2894: a delegate's task input, as `listDelegates` shows it to a model.
 export { inlinedJsonSchema } from "../helpers/inlined-json-schema";
+/** Hold every generator to one model, for `fsdev --model` and the benchmark. */
+export { forceModelResolver } from "../models/force-model-resolver";
 
 /**
  * The change-notice and push-delivery wire the engine and the node host serve,

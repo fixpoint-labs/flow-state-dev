@@ -92,7 +92,7 @@ const client = createClient({ userId: KITCHEN_SINK_USER_ID, baseUrl: ORIGIN });
 
 /** The session's requests, newest first. An index only: what is graded is read on the page or on disk. */
 async function requests(sessionId: string): Promise<Array<{ id: string; status: string }>> {
-  return (await client.sessions.requests(sessionId, { limit: 20 })) as Array<{ id: string; status: string }>;
+  return client.sessions.requests(sessionId, { limit: 20 });
 }
 
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, ms: number): Promise<T> {

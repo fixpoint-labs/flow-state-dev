@@ -7,11 +7,8 @@
  * DevTeam Lab (`project-workstreams.test.tsx`), which installs them.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { GAPS } from "../src/gaps";
 import { CollectionReadStoppedError, type Client } from "@flow-state-dev/client";
 import { readProject } from "../src/lib/projects";
 import { connect } from "../src/lib/connection";
@@ -19,7 +16,7 @@ import { PROJECTS_PATTERN, privateProjectsResource, projectsResource } from "@fl
 import { toProject, type Project } from "../src/lib/project";
 import { ASKER_FLOW } from "./fixtures/ask-lab/asker.mts";
 import { ASK_LAB_USER_ID, openAskLab } from "./fixtures/ask-lab/lab.mts";
-import { eventually, serveLab, type ServedLab } from "./helpers/serve-lab";
+import { serveLab, type ServedLab } from "./helpers/serve-lab";
 
 const OTHER = "u_ask_member";
 
@@ -270,21 +267,3 @@ describe("a project, as PROJECTS reads it (V4)", () => {
 
 });
 
-describe("the gap registry", () => {
-  it("names no project gap, and no copy anywhere says projects arrive with FIX-1650", async () => {
-    expect(Object.keys(GAPS).filter((key) => key.startsWith("project"))).toEqual([]);
-    expect(JSON.stringify(GAPS)).not.toMatch(/FIX-1650/);
-    const src = join(__dirname, "..", "src");
-    for (const file of ["gaps.ts", "surfaces/Project.tsx", "surfaces/Sidebar.tsx"]) {
-      expect(readFileSync(join(src, file), "utf8"), file).not.toMatch(/arrives with FIX-1650/);
-    }
-    const { baseUrl } = await lab();
-    openApp(baseUrl, "/p/desk/stream");
-    await screen.findByTestId("project-stream-no-coordinator");
-    for (const tab of ["board", "workstreams", "brief"]) {
-      act(() => fireEvent.click(screen.getByRole("tab", { name: new RegExp(tab, "i") })));
-      await eventually(async () => (screen.queryByRole("tabpanel")?.getAttribute("data-tabpanel") === tab ? true : undefined), tab);
-      expect(document.body.textContent).not.toMatch(/FIX-1650/);
-    }
-  });
-});

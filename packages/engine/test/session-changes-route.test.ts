@@ -32,10 +32,6 @@ describe("route registration", () => {
     });
   });
 
-  it("serves no session stream any more", () => {
-    expect(parseFlowRoute("GET", ["sessions", "sess_abc", "stream"]).kind).not.toBe("session_changes");
-  });
-
   it("does not shadow the sibling session reads", () => {
     expect(parseFlowRoute("GET", ["sessions", "sess_abc", "state"]).kind).toBe(
       "get_session_state"

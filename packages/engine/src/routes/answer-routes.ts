@@ -170,7 +170,7 @@ export async function handleAnswerSuspension(
       if (accept.includes("text/event-stream") && handle.liveStream !== null) {
         return new Response(handle.liveStream.readable, {
           status: 200,
-          headers: { ...SSE_HEADERS, "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", "x-request-id": handle.requestId }
+          headers: { ...SSE_HEADERS, "x-request-id": handle.requestId }
         });
       }
       // Nobody reads the live stream past a 202 (the caller follows the

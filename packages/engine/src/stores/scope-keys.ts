@@ -45,10 +45,9 @@
  * data adds the instance, `<user>:~org:<org>:<flow>`. The org is the admitted
  * run's or the stored session's, never a request field's, and it is a
  * required argument: a missing or malformed one throws `OrgRequiredError`
- * rather than build a key that every org would read. The shared form is the
- * cell owner-pinned instances once had, so a hired worker's shared data
- * did not move; it now shares that cell with every other flow in the org, as
- * any two flows share user data. The pin no longer chooses a key.
+ * rather than build a key that every org would read. An owner pin chooses no
+ * key: a hired worker's shared data shares the cell with every other flow in
+ * the org, as any two flows share user data.
  *
  * The `~org` marker keeps the new forms apart from each other and from the
  * one- and two-part user keys older releases wrote, because the encoding is

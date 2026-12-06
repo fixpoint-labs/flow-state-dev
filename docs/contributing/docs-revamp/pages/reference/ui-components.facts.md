@@ -50,7 +50,7 @@ Package facts:
 | `task-signals` | `task-signals.tsx` | `orchestration` (value: `leaseLapsed`, `R/task-signals.tsx:4`) | 412 |
 | `approval` | `approval.tsx` | `core`, `react` (value: `useApproval`, `approveOptionsOf`, `R/approval.tsx:8`) | 426 |
 | `review-hold` | `review-hold.tsx` | `core`, `react` (value: `resolveApprovalOutcome`, `useSuspensionResolver`, `R/review-hold.tsx:6`) | 440 |
-| `chat-assistant` | `chat-assistant.tsx`, `debate.tsx`, `evented-actors.tsx`, `routed-specialists.tsx`, `suspension-card.tsx`, `suspension-card-shell.tsx`, `suspension-resolution.ts`, `question.tsx`, `selection.tsx`, `form.tsx` | `core`, `react` | 454 |
+| `chat-assistant` | `chat-assistant.tsx`, `debate.tsx`, `evented-actors.tsx`, `routed-specialists.tsx`, `entry-markdown.tsx`, `suspension-card.tsx`, `suspension-card-shell.tsx`, `suspension-resolution.ts`, `question.tsx`, `selection.tsx`, `form.tsx` | `core`, `react` | 454 |
 | `streaming-indicator` | `streaming-indicator.tsx` | none | 515 |
 | `request-group` | `request-group.tsx` | `core`, `react` (value: `conversationLines`, `ItemsRenderer`, `useFlowContext`, `R/request-group.tsx:19`) | 529 |
 | `stuck-request-banner` | `stuck-request-banner.tsx` | none | 543 |
@@ -119,7 +119,7 @@ Each row: install name, exported names, props. Props not listed pass through to 
 
 ### PromptInput (`prompt-input`, `R/prompt-input.tsx`; `attachments`, `R/attachments.tsx`)
 
-- `PromptInput` props (`:280-323`): `onSubmit(message: PromptInputMessage, event) => void | Promise<void>` (required); `attachments?: Attachments`; `client?: AttachmentUploader | null`; `sessionId?: string | null`; `accept?: string`; `multiple?: boolean` (default true); `globalDrop?: boolean`; `maxFiles?: number`; `maxFileSize?: number`; `onError?({ code: "max_files" | "max_file_size" | "accept" | "upload", message })`; `syncHiddenInput?` (kept so existing callers compile, no effect: drop it from the page). Plus `form` element props except `onSubmit` and `onError`. `client`, `sessionId`, `accept`, the limits and `onError` are ignored when `attachments` is passed, and inside a `PromptInputProvider` (`:281-296`).
+- `PromptInput` props (`:280-323`): `onSubmit(message: PromptInputMessage, event) => void | Promise<void>` (required); `attachments?: Attachments`; `client?: AttachmentUploader | null`; `sessionId?: string | null`; `accept?: string`; `multiple?: boolean` (default true); `globalDrop?: boolean`; `maxFiles?: number`; `maxFileSize?: number`; `onError?({ code: "max_files" | "max_file_size" | "accept" | "upload", message })`; Plus `form` element props except `onSubmit` and `onError`. `client`, `sessionId`, `accept`, the limits and `onError` are ignored when `attachments` is passed, and inside a `PromptInputProvider` (`:281-296`).
 - `PromptInputMessage = { text: string; attachments: FileContent[] }` (`:271-278`).
 - `AttachmentUploader` is anything with `upload({ data: Blob, mediaType?, filename? }): Promise<FileContent>`: a `@flow-state-dev/client` client, or a flow handle from one (`R/attachments.tsx:43-47`).
 - Enter sends, Shift+Enter is a new line, and an Enter that confirms an input method's word never sends. Send is skipped if the submit button is disabled (`:589-610`). Backspace in an empty box removes the last attached file (`:612-621`). Pasted files are attached, pasted text is left alone (`:633`). Placeholder default "What would you like to know?" (`:574`).
@@ -415,7 +415,7 @@ The page's components store nothing themselves. State a component holds is in Re
 
 ## Dropped or left out of the draft (pass 3)
 
-- `syncHiddenInput`, `working-status` rows, `tool-summaries`, `LineContext` beyond its field list: no behaviour to state; omitted.
+- `working-status` rows, `tool-summaries`, `LineContext` beyond its field list: no behaviour to state; omitted.
 - `p-gen:153` migration note, "about a second / 3 seconds" timings, "task list via `holds`", the type-erasure and guard-test narrative: dropped (outsider rule, not in source).
 - Open flag 1 (`@flow-state-dev/ui` is `private: true`): the page states the two import paths as the package exports them; owner to confirm.
 - `Reasoning` auto-open and the status-token "green, amber" colour names: not stated.

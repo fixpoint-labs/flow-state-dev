@@ -2,29 +2,14 @@
  * Vercel deployment adapter for flow-state-dev.
  *
  * Wraps a `FlowApiRouter` (from `createFlowApiRouter`) into Next.js App Router
- * handlers with Vercel-specific SSE response shaping and runtime configuration.
+ * handlers with Vercel-specific runtime configuration.
  *
- * SSE heartbeats are emitted by `@flow-state-dev/engine` for every live and
- * GET-attach stream — this adapter no longer injects them itself.
+ * `@flow-state-dev/engine` shapes every SSE response itself: heartbeats on
+ * every live and GET-attach stream, and the headers that stop Vercel's proxy
+ * from buffering it.
  */
 import { createNetworkAuthGuard, declareEphemeralDisk, type FlowApiRouter } from "@flow-state-dev/engine/host";
 import type { VercelHandlerInput, VercelHandlerOptions } from "./types";
-
-/**
- * Additional SSE headers for Vercel's proxy infrastructure.
- *
- * - `no-transform` prevents CDN/proxy layers from buffering or gzipping the stream.
- * - `X-Accel-Buffering: no` disables Nginx-level buffering (Vercel's edge uses Nginx).
- */
-const VERCEL_SSE_HEADERS: Record<string, string> = {
-  "cache-control": "no-cache, no-transform",
-  "x-accel-buffering": "no"
-};
-
-function isSSEResponse(response: Response): boolean {
-  const ct = response.headers.get("content-type") ?? "";
-  return ct.includes("text/event-stream");
-}
 
 /**
  * This host's runtime: on Vercel (`VERCEL` set, as the platform sets it), a
@@ -70,26 +55,14 @@ function createHandlerCore(
     return cachedRouter;
   }
 
-  function wrapResponse(response: Response): Response {
-    if (!isSSEResponse(response) || response.body === null) {
-      return response;
-    }
-    const headers = new Headers(response.headers);
-    for (const [key, value] of Object.entries(VERCEL_SSE_HEADERS)) {
-      headers.set(key, value);
-    }
-    return new Response(response.body, { status: response.status, headers });
-  }
-
-  return { getRouter, wrapResponse, guard };
+  return { getRouter, guard };
 }
 
 /**
  * Creates Next.js App Router handlers for deploying a flow-state-dev app to Vercel.
  *
- * Handles the Next.js 15 async params contract and injects Vercel-specific
- * SSE headers to prevent proxy buffering. SSE heartbeats are emitted by
- * `@flow-state-dev/engine` for every live and GET-attach stream.
+ * Handles the Next.js 15 async params contract. The router's SSE responses
+ * already carry the heartbeats and anti-buffering headers Vercel's proxy needs.
  *
  * ```ts
  * // app/api/fsd/[...path]/route.ts
@@ -112,15 +85,14 @@ export function createVercelHandler(
   PATCH: CatchAllHandler;
   DELETE: CatchAllHandler;
 } {
-  const { getRouter, wrapResponse, guard } = createHandlerCore(app, options);
+  const { getRouter, guard } = createHandlerCore(app, options);
 
   function makeHandler(method: keyof FlowApiRouter): CatchAllHandler {
     return async (req, ctx) => {
       const [router, params] = await Promise.all([getRouter(), ctx.params]);
       const refused = await guard(router);
       if (refused !== undefined) return refused;
-      const response = await router[method](req, { params });
-      return wrapResponse(response);
+      return router[method](req, { params });
     };
   }
 
@@ -154,15 +126,14 @@ export function createVercelBareHandler(
   GET: BareHandler;
   POST: BareHandler;
 } {
-  const { getRouter, wrapResponse, guard } = createHandlerCore(app, options);
+  const { getRouter, guard } = createHandlerCore(app, options);
 
   function makeBareHandler(method: keyof FlowApiRouter): BareHandler {
     return async (req) => {
       const router = await getRouter();
       const refused = await guard(router);
       if (refused !== undefined) return refused;
-      const response = await router[method](req, { params: { path: [] } });
-      return wrapResponse(response);
+      return router[method](req, { params: { path: [] } });
     };
   }
 

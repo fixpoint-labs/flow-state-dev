@@ -126,7 +126,7 @@ async function settled(client: ReturnType<typeof createClient>, ms: number): Pro
     const sessions = (await client.sessions.list({ userId: USER })) as Array<{ id: string }>;
     let running = 0;
     for (const { id } of sessions) {
-      const requests = (await client.sessions.requests(id, { limit: 50 })) as Array<{ status?: string }>;
+      const requests = await client.sessions.requests(id, { limit: 50 });
       running += requests.filter((request) => !ENDED.has(String(request.status))).length;
     }
     if (running === 0) return true;

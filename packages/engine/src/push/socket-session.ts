@@ -118,8 +118,8 @@ export function openPushSocket(options: OpenPushSocketOptions): PushSocket {
   );
   const ageTimer = setTimeout(() => close(PUSH_CLOSE_CODES.maxAge, "max age"), PUSH_SOCKET_TIMINGS.maxAgeMs);
   // Neither clock keeps a process alive on its own.
-  (ticketTimer as { unref?: () => void }).unref?.();
-  (ageTimer as { unref?: () => void }).unref?.();
+  ticketTimer.unref?.();
+  ageTimer.unref?.();
 
   const send = (frame: PushServerFrame): void => {
     if (!ended) io.send(frame);

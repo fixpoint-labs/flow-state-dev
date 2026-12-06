@@ -41,7 +41,9 @@ import {
   unknownRefusal
 } from "../resources/scope-address";
 import { ownerKeyAdmits } from "../resources/owner-private";
-import { applyClientData } from "./resource-routes";
+// A collection entry's projection, secrets dropped: the same one the
+// session-addressed collection routes give an entry, after its read gate.
+import { resolveClientData } from "@flow-state-dev/core/helpers";
 import {
   buildProjectedResourceContextFromSession,
   readExternalCollectionState
@@ -183,7 +185,7 @@ export async function handleReadScopeEntries(
   const shaped = async (storageKey: string, state: JsonObject, version: number) => ({
     topic: extractBareTopic(config.pattern, storageKey),
     storageKey,
-    value: await applyClientData(config, state),
+    value: await resolveClientData(config, state),
     version
   });
   const projected = isProjectedResourceCollection(config)
@@ -210,7 +212,7 @@ export async function handleReadScopeEntries(
       if (!ownerKeyAdmits(config, storageKey, caller.userId)) return jsonResponse(200, null);
       const state = await readExternalCollectionState(config, extractBareTopic(config.pattern, storageKey), projected);
       if (state === undefined) return jsonResponse(200, null);
-      const visible = await applyClientData(config, state);
+      const visible = await resolveClientData(config, state);
       return jsonResponse(200, { ...(await shaped(storageKey, state, 0)), version: contentVersion(visible) });
     }
     const found = await readEntry(ctx.stores, address, caller, storageKey);
@@ -250,7 +252,7 @@ export async function handleReadScopeEntries(
       projected
     );
     const admittedHits = hits.filter((hit) => ownerKeyAdmits(config, hit.storageKey, caller.userId));
-    const visible = await Promise.all(admittedHits.map(async (hit) => ({ hit, value: await applyClientData(config, hit.state as JsonObject) })));
+    const visible = await Promise.all(admittedHits.map(async (hit) => ({ hit, value: await resolveClientData(config, hit.state as JsonObject) })));
     const items = manifest
       ? visible.map(({ hit, value }) => ({ storageKey: hit.storageKey, version: contentVersion(value) }))
       : await Promise.all(visible.map(async ({ hit, value }) => ({ ...(await shaped(hit.storageKey, hit.state as JsonObject, 0)), version: contentVersion(value) })));
@@ -268,7 +270,7 @@ export async function handleReadScopeEntries(
     }
     // Newest order uses the `at` the client sees, the same value a named merge sorts by.
     const dated = await Promise.all(
-      matched.map(async (found) => ({ found, at: sentAtOf(await applyClientData(config, found.state)) }))
+      matched.map(async (found) => ({ found, at: sentAtOf(await resolveClientData(config, found.state)) }))
     );
     const ordered = dated
       .sort((left, right) => compareNewest({ storageKey: left.found.storageKey, at: left.at }, { storageKey: right.found.storageKey, at: right.at }))

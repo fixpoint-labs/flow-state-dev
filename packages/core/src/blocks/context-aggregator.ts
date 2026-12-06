@@ -16,7 +16,7 @@
  * aggregator and are returned in the order they were authored, ready to be
  * emitted as their own system messages.
  */
-import { normalizeTagName } from "../helpers/string-case";
+import { normalizeTagName } from "@flow-state-dev/contracts/helpers/string-case";
 import { validateTagName } from "../prompt/reserved-tags";
 import type { TagAccumulator, TagAccumulatorValue } from "../prompt/xml";
 import type { BlockContext } from "../types/block";

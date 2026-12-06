@@ -483,20 +483,21 @@ function messagesAfterWatermark(
   return allItems.filter((item, idx) => idx > lastProcessedIndex && item.type === 'message')
 }
 
-/** `[role] text` per message, one per line; `undefined` when there are none. */
+/**
+ * The text of a session `message` item: the engine joins a message's text
+ * parts into its `payload`. A message with no text part (a file-only reply)
+ * keeps its content parts there instead, and has no text: `''`.
+ */
+export function messageText(item: Record<string, any>): string {
+  return typeof item.payload === 'string' ? item.payload : ''
+}
+
+/** `[role] text` per message with text, one per line; `undefined` when there are none. */
 function formatMessages(messages: ReadonlyArray<Record<string, any>>): string | undefined {
-  if (messages.length === 0) return undefined
-  return messages
-    .map((item) => {
-      const label = item.role ?? item.type ?? 'unknown'
-      const text = typeof item.payload === 'string'
-        ? item.payload
-        : typeof item.content === 'string'
-          ? item.content
-          : JSON.stringify(item.payload ?? item.content ?? item)
-      return `[${label}] ${text}`
-    })
-    .join('\n')
+  const lines = messages
+    .filter((item) => messageText(item) !== '')
+    .map((item) => `[${item.role ?? item.type ?? 'unknown'}] ${messageText(item)}`)
+  return lines.length > 0 ? lines.join('\n') : undefined
 }
 
 /**
@@ -888,13 +889,12 @@ export function memorySystemReflect(
 /**
  * Creates the tick handler.
  *
- * Advances the decay clock. When semantic memory is NOT configured, also checks
- * consolidation triggers and resets counters. When semantic IS configured, counter
- * resets are handled by the consolidation persist handler.
+ * Advances the decay clock: the working-memory turn counter and salience.
+ * The consolidation counters are not its business: reflect counts toward a
+ * consolidation, and the semantic tier's consolidation persist resets them.
+ * Without semantic memory nothing reads them.
  */
 export function memorySystemTick(config: MemorySystemBlocksConfig) {
-  const hasSemantic = !!config.semantic
-
   const helperConfig: WorkingMemoryHelperConfig = {
     capacity: config.working.capacity,
     maxPinnedSlots: config.working.maxPinnedSlots,
@@ -906,35 +906,9 @@ export function memorySystemTick(config: MemorySystemBlocksConfig) {
     inputSchema: z.any(),
     resources: {
       workingMemory: workingMemoryResource,
-      memorySystem: memorySystemResource,
     },
     execute: async (_input, ctx) => {
-      const wmRef = ctx.resources.workingMemory
-      const sysRef = ctx.resources.memorySystem
-
-      // Advance working memory turn counter and recompute salience
-      await advance(wmRef, helperConfig)
-
-      // When semantic is configured, consolidation counters are managed by
-      // the consolidation persist handler — tick only advances decay.
-      if (hasSemantic) return
-
-      // Legacy behavior (no semantic): check trigger and reset counters here
-      const sysState = sysRef.state
-      const turnsSinceConsolidation = wmRef.state.currentTurn - sysState.lastConsolidationTurn
-
-      if (
-        turnsSinceConsolidation >= DEFAULT_CONSOLIDATION_CONFIG.minInterval &&
-        (sysState.episodicWritesSinceLastConsolidation >= DEFAULT_CONSOLIDATION_CONFIG.episodicThreshold ||
-          sysState.evictedPersistentSinceLastConsolidation > 0)
-      ) {
-        await sysRef.updateState((s) => ({
-          ...s,
-          episodicWritesSinceLastConsolidation: 0,
-          evictedPersistentSinceLastConsolidation: 0,
-          lastConsolidationTurn: wmRef.state.currentTurn,
-        }))
-      }
+      await advance(ctx.resources.workingMemory, helperConfig)
     },
   })
 }

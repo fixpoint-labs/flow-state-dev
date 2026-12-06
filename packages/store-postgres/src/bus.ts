@@ -414,7 +414,7 @@ function warnListenFailed(error: unknown): void {
   if (warnedListenFailed) return;
   warnedListenFailed = true;
   console.warn(
-    "[flow-state] the Postgres change bus could not open its listening connection; views on this process keep reading the store once a second while it retries. Later failures are not logged.",
+    "[flow-state] the Postgres change bus could not open its listening connection; views on this process keep reading the store every 3 seconds while it retries. Later failures are not logged.",
     error
   );
 }
@@ -423,7 +423,7 @@ function warnNeverHeard(): void {
   if (warnedNeverHeard) return;
   warnedNeverHeard = true;
   console.warn(
-    "[flow-state] the Postgres change bus never heard its own ping come back, so views on this process keep reading the store once a second. " +
+    "[flow-state] the Postgres change bus never heard its own ping come back, so views on this process keep reading the store every 3 seconds. " +
       "The likely cause is a transaction-mode pooler (PgBouncer, or Supabase's or Neon's pooled endpoint), which accepts LISTEN and delivers nothing. " +
       "To fix it, pass `liveTailPool` a pg.Pool on a direct (session-mode) connection string."
   );

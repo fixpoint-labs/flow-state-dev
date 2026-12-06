@@ -166,7 +166,6 @@ describe("resolveEntry — webhook/scheduled need their own coordinate, never a 
   it("resolves nothing for a coordinate that names no binding — never falls back to the name", () => {
     // Each mismatch on its own axis: an unknown provider, an unknown event
     // under a known provider, a null eventType, and an unknown schedule id. None of these fall through to `flow.actions[name]`
-    // — the old `resolveActionCore` fell back here; `resolveEntry` never does.
     expect(
       resolveEntry(flow, "run", WEBHOOK_SOURCE, {
         webhook: { provider: "paypal", eventType: "push" }

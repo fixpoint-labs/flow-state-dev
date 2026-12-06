@@ -8,12 +8,12 @@
  * to the resource key inside it. Suitable for development, testing, and
  * single-process deployments where state need not survive process restarts.
  *
- * It used to be one flat map keyed `scopeType:scopeId:resourceKey`, scanned by
+ * It is not one flat map keyed `scopeType:scopeId:resourceKey`, scanned by
  * string prefix. Concatenating three caller-supplied strings and re-splitting
  * them by position is ambiguous, and instance-keyed scopes make it reachable:
- * instance ids are now part of the `scopeId`, so scope `user:reviewer-a` and
+ * instance ids are part of the `scopeId`, so scope `user:reviewer-a` and
  * scope `user:reviewer-a:b` share a string prefix — one copy's `getAll`,
- * `deleteAll` or `purgeTombstones` would have listed, tombstoned or purged the
+ * `deleteAll` or `purgeTombstones` would list, tombstone or purge the
  * other's rows. Nesting removes the encoding rather than escaping it.
  *
  * Unlike the in-memory `ContentStore` this is a compare-and-swap store: each

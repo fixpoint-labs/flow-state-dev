@@ -7,9 +7,9 @@
  * live in `packages/core/src/index.ts`.
  */
 
-export { cloneValue } from "./clone";
-export { mapLimit } from "./concurrency";
-export { deepEqual, looseDeepEqual } from "./deep-equal";
+export { cloneValue } from "@flow-state-dev/contracts/helpers/clone";
+export { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
+export { deepEqual, looseDeepEqual } from "@flow-state-dev/contracts/helpers/deep-equal";
 export { deepMerge } from "./deep-merge";
 export { __resetDeprecationWarningsForTests } from "./deprecation";
 export { sanitizeToolName, ensureUniqueAlias, computeToolAliases } from "./tool-name";
@@ -50,10 +50,10 @@ export {
   type UpdateOutcome,
   type UpdateStateRunner,
 } from "./update-state-with";
-export { toError } from "./to-error";
-export { errorText } from "./error-text";
+export { toError } from "@flow-state-dev/contracts/helpers/to-error";
+export { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 export { stripAnsi } from "./strip-ansi";
-export { isWindowsReservedName } from "./windows-reserved-name";
+export { isWindowsReservedName } from "@flow-state-dev/contracts/helpers/windows-reserved-name";
 export { ONE_OFF_SESSION_PREFIX, isOneOffSessionId, oneOffSessionId } from "@flow-state-dev/contracts/helpers";
 export { MAX_SEGMENT_LENGTH, segmentNameProblem, type SegmentNameProblem } from "./segment-name";
 export { withTimeout } from "./with-timeout";
@@ -72,4 +72,4 @@ export {
   type ExpectedVersion,
   type VersionedRow,
   type VersionConflict,
-} from "./write-version";
+} from "@flow-state-dev/contracts/helpers/write-version";

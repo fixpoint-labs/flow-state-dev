@@ -172,7 +172,7 @@ export type {
 } from "./capability";
 export { contextFn } from "./context";
 export type { ContextFunction } from "./context";
-export { mapLimit } from "./helpers/concurrency";
+export { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 export { lifecycleSchema } from "./helpers/lifecycle-schema";
 export type { TracingLevel } from "./helpers/tracing-level";
 export { transientSlot } from "./helpers/transient-slot";

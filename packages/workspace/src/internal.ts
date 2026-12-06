@@ -32,3 +32,12 @@ export { openRegularFile, readRegularFileBounded, type RegularFileRefusal } from
 export { switchedBranch } from "./land";
 // FIX-3022: whether a merged pull request's head holds a run's head, as GitHub says; the harness manager asks it.
 export { commitInPullRequestHead, type CommitInPullRequestHeadOptions } from "./branch-pull-requests";
+
+// Which collections on a block context can be mounted: the bash tool's and the Claude Code workspace's one rule.
+export {
+  collectionMountSpec,
+  mountsOf,
+  type CollectionMount,
+  type CollectionMountSkip,
+  type CollectionMountSpec
+} from "./collection-mounts";

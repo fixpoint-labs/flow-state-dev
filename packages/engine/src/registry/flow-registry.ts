@@ -584,10 +584,6 @@ function storageRef(
  *     independently of the flow-level flag. An isolated resource is namespaced
  *     by its flow's instance id and therefore cannot collide with another
  *     flow's, so it does not participate.
- *
- * Before this was fixed the resource half read `flow.user.resources` /
- * `flow.org.resources` — maps that no longer exist — so it
- * iterated `undefined` and collected nothing for either scope.
  */
 function collectScopeDeclaration(
   flow: FlowInstance,

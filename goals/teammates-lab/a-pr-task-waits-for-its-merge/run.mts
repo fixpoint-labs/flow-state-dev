@@ -83,7 +83,7 @@ await runGoal(async (failures, tell) => {
     const act = async (action: string, input: unknown): Promise<any> => {
       const sent = await fsd.flow(flow).send(action, input, { sessionId: session.id });
       const ended = (await sent.wait()) as { id?: string };
-      const requests = (await fsd.sessions.requests(session.id, { limit: 50, includeResultOutput: true })) as Array<{ id: string; result?: { output?: unknown } }>;
+      const requests = await fsd.sessions.requests(session.id, { limit: 50, includeResultOutput: true });
       return requests.find((request) => request.id === ended.id)?.result?.output;
     };
     const rowOf = async (id: string): Promise<Row | undefined> => {

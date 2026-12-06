@@ -39,16 +39,13 @@ import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-st
 import { handler } from "@flow-state-dev/core";
 import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import {
-  OBSERVED_PLAN,
-  OBSERVED_PLAN_LIST,
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
   harnessAbortRace,
   harnessRunInputSchema,
-  observedPlanCollection,
-  observedPlanListCollection,
   observedPullRequestsCollection,
   openHarnessPlanWriter,
+  planRecordResources,
   promptWithTurnText,
   readHarnessTurnFiles,
   recordPullRequests as startPullRequestRecorder,
@@ -327,16 +324,6 @@ interface InternalTestSeams {
   [INTERNAL_CURSOR_SDK_VERSION_READER]?: InstalledSdkVersionReader;
   [INTERNAL_CHILD_SDK_MODULE]?: string;
 }
-
-/**
- * The plan record's two collections, declared on the block when `recordPlan`
- * is on. Declared statically because `defineFlow` collects resources off block
- * definitions at build time; a collection nobody declared is never registered.
- */
-const planRecordResources: Record<string, DeclaredResourceEntry> = {
-  [OBSERVED_PLAN]: observedPlanCollection,
-  [OBSERVED_PLAN_LIST]: observedPlanListCollection,
-};
 
 /** The pull-request record's collection, declared when `recordPullRequests` is on. */
 const pullRequestResources: Record<string, DeclaredResourceEntry> = {

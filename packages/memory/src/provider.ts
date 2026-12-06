@@ -3,10 +3,6 @@
  * context formatter returns.
  */
 
-import type { MemoryItem } from './tools/types'
-
-export type { MemoryItem }
-
 /** Source store of a ranked recall result. */
 export type RankedMemorySource = 'working' | 'episodic' | 'semantic'
 

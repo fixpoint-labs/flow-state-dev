@@ -45,7 +45,7 @@ import {
 import { resolveTracingLevel } from "../helpers/tracing-level";
 import { getTransientKeys, stripTransientKeys } from "../helpers/transient-slot";
 import { compareZodSchemasStructurally } from "../helpers/zod-introspect";
-import { mapLimit } from "../helpers/concurrency";
+import { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 
 const DEFAULT_MAX_LOOP_GUARD = 250;
 

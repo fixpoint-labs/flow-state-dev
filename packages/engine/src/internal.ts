@@ -12,6 +12,7 @@ export {
   createSchedulerPrincipalResolver,
   ensureCronSecret
 } from "./transports/auth/createSchedulerPrincipalResolver";
+export { constantTimeStringEqual } from "./transports/auth/constant-time";
 export {
   createHttpTransportAdapter,
   type CreateHttpTransportAdapterOptions,

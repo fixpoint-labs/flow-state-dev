@@ -154,7 +154,7 @@ await runGoal(async (failures, tell) => {
 
     // ── starter: a click fills the composer, and nothing is sent within 3s.
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD_ID });
-    const requestsBefore = ((await fsd.sessions.requests(session.id, { limit: 50 })) as unknown[]).length;
+    const requestsBefore = (await fsd.sessions.requests(session.id, { limit: 50 })).length;
     const lines = page.getByRole("list", { name: "Starter lines" });
     const first = lines.getByRole("button").first();
     const line = ((await first.textContent({ timeout: 15_000 }).catch(() => null)) ?? "").trim();
@@ -165,7 +165,7 @@ await runGoal(async (failures, tell) => {
       // The 3s it waits for a send is also how long the composer has to take the line.
       let value = "";
       for (const until = Date.now() + 3_000; Date.now() < until; await sleep(250)) value = await box.inputValue().catch(() => "");
-      const requestsAfter = ((await fsd.sessions.requests(session.id, { limit: 50 })) as unknown[]).length;
+      const requestsAfter = (await fsd.sessions.requests(session.id, { limit: 50 })).length;
       if (value !== line) failures.push(`starter: clicking ${JSON.stringify(line)} left the composer holding ${JSON.stringify(value)}`);
       else if (requestsAfter !== requestsBefore) failures.push(`starter: clicking ${JSON.stringify(line)} sent ${requestsAfter - requestsBefore} request(s) to ${fixture.lead}`);
       else notes.push(`starter: ${JSON.stringify(line)} in the composer, nothing sent`);

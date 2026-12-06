@@ -27,7 +27,7 @@ import { z } from "zod";
 import { MANIFEST_DOMAINS, isManifestDomain } from "@flow-state-dev/contracts";
 import type { ManifestDomain, ManifestEntry } from "@flow-state-dev/contracts";
 import { isAbortLike } from "../errors/abort";
-import { toError } from "../helpers/to-error";
+import { toError } from "@flow-state-dev/contracts/helpers/to-error";
 import { handler } from "../blocks/handler";
 import type { BlockContext } from "../types/block";
 import type { ManifestRegistry } from "./registry";
