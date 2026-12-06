@@ -87,7 +87,7 @@ await runGoal(async (failures) => {
       before = await readRow();
       const runSession = before?.run?.sessionId;
       if (before?.status !== "in_progress" || runSession == null) continue;
-      const running = ((await me.sessions.requests(runSession, { limit: 20 })) as Array<{ id: string; status: string }>).find((r) => r.status === "in_progress");
+      const running = (await me.sessions.requests(runSession, { limit: 20 })).find((r) => r.status === "in_progress");
       cut = running?.id;
       cutSession = runSession;
     }

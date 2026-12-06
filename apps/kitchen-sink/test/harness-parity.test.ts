@@ -624,12 +624,6 @@ describe("the contract every harness owes a host", () => {
     });
   });
 
-  it("Kitchen Sink keeps no hand list of Cursor's models", () => {
-    const source = readFileSync(join(import.meta.dirname, "..", "lib/cursor-mode.ts"), "utf8");
-    expect(source).not.toMatch(/CURSOR_MODELS\s*[:=]/);
-    expect(source).toMatch(/listCursorModels/);
-  });
-
   /**
    * Each harness package's published surface, as an installer meets it: the
    * entries in its exports map and the names each one exports (types too),

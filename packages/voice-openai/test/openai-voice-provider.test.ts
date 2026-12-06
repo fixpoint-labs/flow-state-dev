@@ -38,7 +38,7 @@ vi.mock("openai", async () => {
 
 import { OpenAIVoiceProvider } from "../src/openai-voice-provider";
 import { OPENAI_VOICE_CATALOG } from "../src/voice-catalog";
-import { mapOutputFormat, mediaTypeForFormat } from "../src/output-format";
+import { MEDIA_TYPES, mapOutputFormat } from "../src/output-format";
 
 beforeEach(() => {
   stubs.speechCreate.mockReset();
@@ -359,13 +359,13 @@ describe("output-format helpers", () => {
       pcm: "audio/pcm;rate=24000",
     };
     for (const [format, mime] of Object.entries(expected)) {
-      expect(mediaTypeForFormat(mapOutputFormat(format))).toBe(mime);
+      expect(MEDIA_TYPES[mapOutputFormat(format)]).toBe(mime);
     }
   });
 
   it("undefined → mp3 → audio/mpeg", () => {
     expect(mapOutputFormat(undefined)).toBe("mp3");
-    expect(mediaTypeForFormat("mp3")).toBe("audio/mpeg");
+    expect(MEDIA_TYPES.mp3).toBe("audio/mpeg");
   });
 
   it("unknown format throws format_unsupported", () => {

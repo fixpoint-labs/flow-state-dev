@@ -49,7 +49,7 @@ import {
 } from './formatter'
 import { createRecallTool } from './tools/recall-tool'
 import { createConnectTool } from './tools/connect-tool'
-import { createLlmFilterStrategy } from './tools/strategies/index'
+import { createLlmFilterStrategy } from './tools/strategies/llm-filter-strategy'
 import { buildRecall } from './internal/recall'
 import { resolveHygieneConfig } from './internal/hygiene-config'
 import { resolveMemoryConfigs } from './internal/config'

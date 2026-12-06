@@ -7,6 +7,7 @@
  * the pure reader for a stream a POST already returned (inline streaming).
  */
 import { toError } from "@flow-state-dev/contracts/helpers";
+import { ENDED_REQUEST_STATUSES, type RequestStatus } from "@flow-state-dev/contracts/types/request-status";
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type {
   ClientFetch,
@@ -169,14 +170,9 @@ const STREAM_GONE: ReadonlySet<number> = new Set([401, 403, 404]);
 
 /** A request status after which the server sends nothing more on the stream. */
 function endsRequestStream(event: RequestStreamEvent): boolean {
-  return (
-    event.type === "request.completed" ||
-    event.type === "request.incomplete" ||
-    event.type === "request.failed" ||
-    event.type === "request.suspended" ||
-    event.type === "request.interrupted" ||
-    event.type === "request.aborted"
-  );
+  if (!event.type.startsWith("request.")) return false;
+  const status = event.type.slice("request.".length) as RequestStatus;
+  return ENDED_REQUEST_STATUSES.has(status) || status === "suspended";
 }
 
 /**

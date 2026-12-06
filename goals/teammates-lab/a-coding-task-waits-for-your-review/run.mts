@@ -64,7 +64,7 @@ async function rows(fsd: Fsd, flow: string, sessionId: string): Promise<Row[]> {
 async function act(fsd: Fsd, flow: string, sessionId: string, action: string, input: unknown): Promise<unknown> {
   const sent = await fsd.flow(flow).send(action, input, { sessionId });
   const ended = (await sent.wait()) as { id?: string };
-  const requests = (await fsd.sessions.requests(sessionId, { limit: 50, includeResultOutput: true })) as Array<{ id: string; result?: { output?: unknown } }>;
+  const requests = await fsd.sessions.requests(sessionId, { limit: 50, includeResultOutput: true });
   return requests.find((request) => request.id === ended.id)?.result?.output;
 }
 

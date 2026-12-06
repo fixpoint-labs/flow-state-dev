@@ -25,6 +25,7 @@
  *     read via the persisted `modelOutput` so a `mapModelOutput` mapper is
  *     never recomputed on resume.
  */
+import { logicalIdOfInstance } from "@flow-state-dev/contracts/helpers/logical-id";
 import type { GeneratorStepItem, ToolOutputItem } from "../../items/types";
 import type { RuntimeItem } from "../../items/internal";
 import type { GeneratorStepResult } from "../../types/model";
@@ -171,7 +172,7 @@ function collectGeneratorItems(
       // the approved tool.
       if (
         to.toolCall.generatorBlock !== undefined &&
-        logicalIdOfInstance(to.provenance?.blockInstanceId ?? "") === generatorLogicalId
+        logicalIdOfInstance(to.provenance?.blockInstanceId) === generatorLogicalId
       ) {
         toolOutputs.push(to);
       }
@@ -201,12 +202,6 @@ export function readPersistedPreludePrefixCount(
     }
   }
   return undefined;
-}
-
-/** Strip the trailing `:attempt` to get `${requestId}:${path}`. */
-function logicalIdOfInstance(instanceId: string): string {
-  const last = instanceId.lastIndexOf(":");
-  return last === -1 ? instanceId : instanceId.slice(0, last);
 }
 
 /**

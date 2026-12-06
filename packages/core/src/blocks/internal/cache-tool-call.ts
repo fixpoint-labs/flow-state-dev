@@ -52,7 +52,7 @@ function readResolverBag(ctx: BlockContext): Record<string, unknown> | undefined
   return typeof bag === "object" && bag !== null ? (bag as Record<string, unknown>) : undefined;
 }
 
-/** Observation payload accepted by `_writeToolObservation` / its request-state fallback. */
+/** Observation payload accepted by the request-state observation writer. */
 export interface ToolObservationPayload {
   toolName: string;
   args: unknown;
@@ -208,18 +208,10 @@ export function resolveCacheSourceTask(
 }
 
 /**
- * Write a tool observation, preferring the per-ctx hook and falling
- * back to a request-state writer installed by Task Board wiring. Both
- * are best-effort: a missing writer is silent.
+ * Write a tool observation through the request-state writer installed by
+ * Task Board wiring. Best-effort: a missing writer is silent.
  */
 export function writeToolObservation(ctx: BlockContext, payload: ToolObservationPayload): void {
-  const fromCtx = (
-    ctx as { _writeToolObservation?: (p: ToolObservationPayload) => void }
-  )._writeToolObservation;
-  if (fromCtx !== undefined) {
-    fromCtx(payload);
-    return;
-  }
   const bag = readResolverBag(ctx);
   const writer = bag?.[SLOT_OBSERVATION_WRITER];
   if (typeof writer === "function") {

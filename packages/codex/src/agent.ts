@@ -29,18 +29,14 @@
 import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
-import type { DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import {
-  OBSERVED_PLAN,
-  OBSERVED_PLAN_LIST,
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
   harnessAbortRace,
   harnessRunInputSchema,
-  observedPlanCollection,
-  observedPlanListCollection,
   observedPullRequestsCollection,
   openHarnessPlanWriter,
+  planRecordResources,
   promptWithTurnText,
   readHarnessTurnFiles,
   recordPullRequests as startPullRequestRecorder,
@@ -257,12 +253,6 @@ interface InternalTestSeams {
 const REFUSED_THREAD_KEYS = ["workingDirectory", "signal"] as const;
 const REFUSED_CLIENT_KEYS = ["signal"] as const;
 
-const planRecordResources: Record<string, DeclaredResourceEntry> = {
-  [OBSERVED_PLAN]: observedPlanCollection,
-  [OBSERVED_PLAN_LIST]: observedPlanListCollection,
-};
-
-// BP-031.
 /**
  * Refuse a forwarded option group carrying something the block owns.
  *

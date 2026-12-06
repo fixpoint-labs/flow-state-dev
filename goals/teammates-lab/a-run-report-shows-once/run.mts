@@ -193,7 +193,7 @@ await runGoal(async (failures, tell) => {
     const act = async (action: string, input: unknown): Promise<any> => {
       const sent = await fsd.flow(flow).send(action, input, { sessionId: filer });
       const ended = (await sent.wait()) as { id?: string };
-      const requests = (await fsd.sessions.requests(filer, { limit: 50, includeResultOutput: true })) as Array<{ id: string; result?: { output?: unknown } }>;
+      const requests = await fsd.sessions.requests(filer, { limit: 50, includeResultOutput: true });
       return requests.find((request) => request.id === ended.id)?.result?.output;
     };
     const taskOf = async (id: string) => ((await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: filer })).value as BoardTask[]).find((task) => task.id === id);

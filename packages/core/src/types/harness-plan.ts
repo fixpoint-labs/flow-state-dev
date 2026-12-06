@@ -37,7 +37,7 @@
  * works, and a harness may do either without the other.
  */
 import { z } from "zod";
-import type { BlockContext } from "./block";
+import type { BlockContext, DeclaredResourceEntry } from "./block";
 import { defineResourceCollection } from "./resource-collection";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
@@ -158,6 +158,18 @@ export const observedPlanListCollection = defineResourceCollection({
     live: true,
   },
 });
+
+/**
+ * The plan record's two collections, for a harness block to declare when it
+ * records plans. Declared statically because `defineFlow` collects resources
+ * off block definitions at build time; a collection nobody declared is never
+ * registered. Typed as the widened entry map so the block's `ctx.resources`
+ * stays a plain `BlockContext`'s.
+ */
+export const planRecordResources: Record<string, DeclaredResourceEntry> = {
+  [OBSERVED_PLAN]: observedPlanCollection,
+  [OBSERVED_PLAN_LIST]: observedPlanListCollection,
+};
 
 /**
  * Escape one value into ONE key segment of the plan record: `/`, `\`, control

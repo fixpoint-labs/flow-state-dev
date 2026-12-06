@@ -28,6 +28,14 @@ export interface CreateRedisStreamBridgeOptions {
 const DEFAULT_CHANNEL_PREFIX = "fsd:stream";
 
 /**
+ * The error terminal published when a job ends without a result. Only the
+ * message crosses the bridge, so it is narrower than a full `ExecutionResult`.
+ */
+export function errorTerminal(message: string): ExecutionResult {
+  return { error: { message } } as unknown as ExecutionResult;
+}
+
+/**
  * Creates a Redis pub/sub StreamBridge. Each requestId gets its own
  * channel pair: one for events and one for abort signals.
  */
