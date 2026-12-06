@@ -20,7 +20,7 @@ import { isCopyOf, withFileLocked } from "./copy-settings";
 import { STANDARD_WORKERS_RESOURCE, WORKERS_RESOURCE } from "./keys";
 
 /** One worker on a user's roster, as the roster view answers it. */
-export const rosterEntrySchema = z.object({
+const rosterEntrySchema = z.object({
   /** The worker's id: what `ensureWorkerSession({ worker })` takes. */
   id: z.string(),
   /** The flow it runs on, and the flow its sessions are created on. */
