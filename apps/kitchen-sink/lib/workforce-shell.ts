@@ -84,23 +84,3 @@ export function workerAskFor(flow: string): WorkerAsk | undefined {
   return (WORKER_ASKS as Record<string, WorkerAsk | undefined>)[flow];
 }
 
-/**
- * The tag an earlier version of this page put on the assistant session its
- * "Hire another" ran on. The button is gone, but a store kept across the
- * upgrade still holds that session, and it must never be the conversation the
- * page opens by default (BP-030).
- */
-const LEGACY_WORKER_HIRES_TAG = "worker-hires";
-
-/**
- * The conversation the page opens on: the most recent of the assistant's
- * sessions, passing over one an earlier page's hire ran on. `undefined` when
- * there is none, and the page starts a new one.
- *
- * @param sessions The assistant's sessions, newest first.
- */
-export function defaultConversation<T extends { readonly tags?: readonly string[] }>(
-  sessions: readonly T[],
-): T | undefined {
-  return sessions.find((session) => !(session.tags?.includes(LEGACY_WORKER_HIRES_TAG) ?? false));
-}

@@ -23,7 +23,6 @@ import { serveWorkforce } from "./workforce-host";
 import {
   COORDINATOR_ASK,
   COORDINATOR_FLOWS,
-  defaultConversation,
   delegateOfRun,
   WORKER_ASKS,
   WORKER_FLOWS,
@@ -84,23 +83,6 @@ describe("a coordinator's composer sends to the coordinator flow's door", () => 
   it("names the action that takes exactly the post, one string field", async () => {
     const actions = await oneStringActions(COORDINATOR_FLOW);
     expect(actions[COORDINATOR_ASK.action], `the coordinator's one-string actions: ${JSON.stringify(actions)}`).toBe(COORDINATOR_ASK.field);
-  });
-});
-
-describe("the conversation the page opens on", () => {
-  // A store kept across the upgrade still holds the session an earlier page's
-  // "Hire another" ran on, tagged `worker-hires`. Opening it by default would
-  // put the user's turns in that administrative session.
-  it("is the most recent, passing over the session an earlier page's hire ran on", () => {
-    const hires = { id: "sess-hires", tags: ["worker-hires"] };
-    const chat = { id: "sess-chat", tags: [] };
-    expect(defaultConversation([hires, chat])?.id).toBe("sess-chat");
-    expect(defaultConversation([chat, hires])?.id).toBe("sess-chat");
-  });
-
-  it("is none when the hire session is all there is, so the page starts one", () => {
-    expect(defaultConversation([{ id: "sess-hires", tags: ["worker-hires"] }])).toBeUndefined();
-    expect(defaultConversation([])).toBeUndefined();
   });
 });
 
