@@ -10,6 +10,7 @@
  */
 import type { HarnessTurnRecord } from "@flow-state-dev/harness-manager";
 import type { RequestStatus } from "@flow-state-dev/core/types";
+import { REQUEST_STOPPED_CODE } from "@flow-state-dev/contracts/items/request-stopped";
 
 /** The classification a harness sets when it doesn't know the conversation it was asked to continue. */
 export const UNKNOWN_CONVERSATION = "unknown-conversation";
@@ -19,9 +20,6 @@ export const UNKNOWN_CONVERSATION = "unknown-conversation";
  * the request is suspended on a stop the user answers, such as a tool approval.
  */
 export type TurnStatus = "running" | "waiting" | "completed" | "failed" | "stopped";
-
-/** The code of the status item the framework writes when a request is stopped. */
-const STOP_CODE = "system.request_aborted";
 
 /** A session item, as far as finding the turns needs it. */
 export interface TurnItem {
@@ -57,7 +55,7 @@ function statusOf(status: RequestStatus): TurnStatus {
 
 function isStopItem(item: TurnItem): boolean {
   const detail = item.detail;
-  return item.type === "status" && typeof detail === "object" && detail !== null && (detail as { code?: unknown }).code === STOP_CODE;
+  return item.type === "status" && typeof detail === "object" && detail !== null && (detail as { code?: unknown }).code === REQUEST_STOPPED_CODE;
 }
 
 /**
