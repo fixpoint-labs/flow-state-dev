@@ -12,7 +12,7 @@
 import { ClientHttpError } from "@flow-state-dev/client";
 import type { Client, RequestResult, SentRequest } from "@flow-state-dev/client";
 import { newSessionId } from "../../src/lib/ids";
-import { failureOf } from "@flow-state-dev/react/internal";
+import { failureOf } from "../../src/lib/failure";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**

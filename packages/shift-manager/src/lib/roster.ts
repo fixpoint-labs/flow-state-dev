@@ -9,7 +9,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { useLab } from "./lab-data";
 import { useWorkforce } from "./workforce";
 

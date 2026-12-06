@@ -40,7 +40,7 @@ import {
 } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import type { ViewReadFailure } from "@flow-state-dev/react/internal";
+import type { ViewReadFailure } from "./failure";
 import { toProject, type Project, type ProjectVisibility } from "./project";
 
 /** A project's address: where it lives, and its id. */

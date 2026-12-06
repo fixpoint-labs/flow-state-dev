@@ -13,7 +13,7 @@ import { useView } from "@flow-state-dev/react";
 import { ROUTINE_VERBS, SCHEDULES_PATTERN, routinesOfView, routinesView, type ListedRoutine, type ViewedRoutine } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
 import { useReadAgainOnR } from "./page-reads";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "./failure";
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
 

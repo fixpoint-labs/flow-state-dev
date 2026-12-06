@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { StandingRulesActionOutput } from "@flow-state-dev/workforce/browser";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 
 /** One rule as the page draws it. */

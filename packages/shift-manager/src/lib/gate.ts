@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
 import { useLab } from "./lab-data";
-import { failureOf, type ViewReadFailure } from "@flow-state-dev/react/internal";
+import { failureOf, type ViewReadFailure } from "./failure";
 import { useWorkforce } from "./workforce";
 
 /** Where the gate stands: reading, in under an organization, refused, or the Lab not reached. */

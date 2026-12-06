@@ -169,14 +169,12 @@ export async function readPullRequestStates(
     try {
       read.push(await readOne(pr, { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()) }));
     } catch (error) {
-      return { unreadable: reasonOf(error) };
+      return { unreadable: errorText(error) };
     }
   }
   await writeReads(ctx, read);
   return { read };
 }
-
-const reasonOf = (error: unknown): string => errorText(error);
 
 /**
  * `pr` as GitHub has it now, through the host's `gh`; throws when `gh` can't
