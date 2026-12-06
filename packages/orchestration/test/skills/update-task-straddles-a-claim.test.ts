@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList } from "../../src/skills/task-tools-capability";
+import { buildTaskTools } from "../../src/skills/task-tools-capability";
 import {
   type Task,
   type TaskCollectionRef,
@@ -55,7 +55,7 @@ function startsInBetween(ref: TaskCollectionRef, id: string, before: Task): Task
 }
 
 const updateTaskOver = (ref: TaskCollectionRef): GeneratorTool => {
-  const tool = buildTaskToolsList(async () => ref).find((t) => (t as { config?: { name?: string } }).config?.name === "updateTask");
+  const tool = buildTaskTools(async () => ref).find((t) => (t as { config?: { name?: string } }).config?.name === "updateTask");
   return tool as GeneratorTool;
 };
 

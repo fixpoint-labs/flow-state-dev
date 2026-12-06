@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseRoute, pathFor } from "../src/lib/routes";
 import { ClientHttpError } from "@flow-state-dev/client";
-import { toRoutines } from "../src/lib/routines";
+import { routinesOfView } from "@flow-state-dev/workforce/browser";
 
 /** The view read: `(ref, input)`. */
 const view = vi.fn();
@@ -60,12 +60,12 @@ afterEach(() => cleanup());
 
 describe("the routine list", () => {
   it("keeps the order the list answered, clock and event together", () => {
-    expect(toRoutines({ routines: [off, weekly, review] }).map((r) => r.id)).toEqual(["clock:paused", "clock:adoption", "event:sub_1"]);
+    expect(routinesOfView({ routines: [off, weekly, review] }).map((r) => r.id)).toEqual(["clock:paused", "clock:adoption", "event:sub_1"]);
   });
 
   it("leaves out an answer that isn't a routine", () => {
-    expect(toRoutines({ routines: [weekly, { id: 1 }, null] }).map((r) => r.id)).toEqual(["clock:adoption"]);
-    expect(toRoutines(undefined)).toEqual([]);
+    expect(routinesOfView({ routines: [weekly, { id: 1 }, null] }).map((r) => r.id)).toEqual(["clock:adoption"]);
+    expect(routinesOfView(undefined)).toEqual([]);
   });
 
   it("says a paused routine is paused, whatever its cron, and names who made each", () => {

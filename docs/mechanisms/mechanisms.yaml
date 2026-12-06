@@ -780,7 +780,7 @@ mechanisms:
   - id: worker-door
     job: A worker's door, `respond`, the one public action a user's line enters any worker by, and whether it takes the task the line is sent from (doorTask). The hire's contract check and the inventory row both read it.
     package: "@flow-state-dev/workforce"
-    anchor: workerDoorOf
+    anchor: doorTask
     file: packages/workforce/src/worker-door.ts
     builtOn: [flow, workforce]
     overlaps:

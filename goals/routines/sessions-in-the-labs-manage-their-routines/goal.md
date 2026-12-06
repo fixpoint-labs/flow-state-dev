@@ -8,7 +8,7 @@
 
 **Signal:** per host, on one run:
 - **(a)** the worker's tools save an event routine on the PR, made by that worker for this session, and a clock routine `pr-sweep` (stored subscription and schedule rows);
-- **(b)** the roster's `listRoutines`, read through Shift Manager's own `toRoutines` (bundled from `packages/shift-manager/src/lib/routines.ts`), lists both as made by the worker;
+- **(b)** the roster's `listRoutines`, read through Workforce's `routinesOfView` (what Shift Manager's Routines view draws from), lists both as made by the worker;
 - **(c)** a stub review reaches the session exactly once within one poll period of `serve()`'s tick (stored message-log entries from `service:github`);
 - **(d)** paused, a review reaches nothing; resumed, the next one arrives once; deleted, the next one reaches nothing and the routine is not listed;
 - **(e)** at the clock's next due time, the clock routine files one task (none before);

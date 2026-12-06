@@ -40,7 +40,7 @@ import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { boardWorkers, bootBoardHost, ORG, SCHEDULER_SECRET, type BoardHostOptions } from "./conversation-board-harness";
-import { defaultParseScheduleId, parseNextFireAt, type ScheduleIndex, type ScheduleIndexEntry } from "@flow-state-dev/scheduled/collection";
+import { defaultParseScheduleId, parseNextFireAt, type ScheduleIndex, type ScheduleIndexEntry } from "@flow-state-dev/scheduled";
 import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { SUBSCRIPTION_POLLS_PATTERN } from "../src/subscriptions/keys";
 

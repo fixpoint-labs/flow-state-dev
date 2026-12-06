@@ -18,6 +18,9 @@
 /** The internal context type: the public `BlockContext` plus the runtime's wiring. */
 export type { InternalBlockContext } from "../types/block";
 
+/** The running session's identity, or `undefined` in a context that runs with none. */
+export { runningSessionOf } from "../helpers/running-session";
+
 // FIX-999.
 /**
  * The request host: how a framework package reaches facilities only

@@ -35,7 +35,7 @@ function graph(entry: string): Map<string, string[]> {
 }
 
 describe("the package's entries", () => {
-  it.each(["index.ts", "collection.ts", "testing.ts"])("%s loads no engine, at any depth", (entry) => {
+  it.each(["index.ts", "testing.ts"])("%s loads no engine, at any depth", (entry) => {
     const loaded = graph(entry);
     const engine = [...loaded].filter(([, packages]) => packages.some((p) => p.startsWith("@flow-state-dev/engine")));
     expect(engine.map(([file]) => file)).toEqual([]);

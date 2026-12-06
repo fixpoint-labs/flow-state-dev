@@ -11,7 +11,7 @@ import { createFlowState, runAction } from "@flow-state-dev/engine";
 import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { routeServiceEvent } from "@flow-state-dev/engine/internal";
 import { type InboundTransportHost } from "@flow-state-dev/engine/host";
-import { defaultParseScheduleId } from "@flow-state-dev/scheduled/collection";
+import { defaultParseScheduleId } from "@flow-state-dev/scheduled";
 import { createSQLiteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { createMockModelResolver } from "@flow-state-dev/testing";
 import {

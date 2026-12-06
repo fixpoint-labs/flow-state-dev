@@ -102,7 +102,6 @@ export {
   skillEvaluator,
   skillQuestions,
   skillEvaluatorInputSchema,
-  type RecentMessage,
   type SkillEvaluatorBlock,
   type SkillEvaluatorInput,
   type SkillEvaluatorOptions,

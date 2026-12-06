@@ -39,7 +39,7 @@
  * Every failure is a `WorkspaceRefusedError` whose message says what
  * happened and, where there is one, what clears it.
  */
-import { GH_TOKEN_CREDENTIAL_HELPER, pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
+import { appendGitConfigEnv, GH_TOKEN_CREDENTIAL_HELPER, pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { childEnv, HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
@@ -991,14 +991,9 @@ export async function programsOff(git: Git, cwd: string, inherited: Record<strin
     if (key === "core.fsmonitor") continue;
     overrides.push([key, trusted.get(key) ?? (key === "core.sshcommand" ? "ssh" : "")]);
   }
+  // Only the overrides, numbered after the inherited count (a negative or unreadable one counts as none).
   const already = Number.parseInt(inherited.GIT_CONFIG_COUNT ?? "0", 10);
-  const start = Number.isInteger(already) && already > 0 ? already : 0;
-  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(start + overrides.length) };
-  overrides.forEach(([key, value], i) => {
-    env[`GIT_CONFIG_KEY_${start + i}`] = key;
-    env[`GIT_CONFIG_VALUE_${start + i}`] = value;
-  });
-  return env;
+  return appendGitConfigEnv({ GIT_CONFIG_COUNT: String(already > 0 ? already : 0) }, overrides);
 }
 
 /**

@@ -108,7 +108,7 @@ import {
   type PollScheduleInput
 } from "../subscriptions/poll";
 import { routineDeclaredOf } from "../routines/routines-options";
-import { createResourceCollectionScheduleResolver } from "@flow-state-dev/scheduled/collection";
+import { createResourceCollectionScheduleResolver } from "@flow-state-dev/scheduled";
 
 /** The default cap: the most messages one subscription sends in an hour. */
 export const DEFAULT_SUBSCRIPTION_CAP_PER_HOUR = 30;

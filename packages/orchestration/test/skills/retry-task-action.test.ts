@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-capability";
 import { taskToolSuffix } from "../../src/skills/task-tool-suffix";
 import type { Task, TaskCollectionRef } from "../../src/tasks";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
@@ -27,7 +27,7 @@ function toolNamed(tools: readonly unknown[], name: string): GeneratorTool {
 /** An empty board, its filer's tools and a screen's actions, as user u1. */
 async function board() {
   const { ctx } = buildDelegationCtx({ self: false });
-  const tools = buildTaskToolsList(ownStateResolver);
+  const tools = buildTaskTools(ownStateResolver);
   const actions = taskToolActions("desk", ownStateResolver);
   const ref = (await ownStateResolver(ctx as never))!;
   const call = (name: string, input: unknown) => runForTest(toolNamed(tools, name), input, ctx) as Promise<any>;

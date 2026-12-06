@@ -9,14 +9,14 @@
  * filed, and the feature would never start. So a plain `mode` and `issue`
  * count only on a row the coder's filing check stamped.
  *
- * Graded on `featureIssueOf`, the reader the EM's filing door dedupes by.
+ * Graded on `featureIssueOfTask`, the reader the EM's filing door dedupes by.
  */
 import { describe, expect, it } from "vitest";
-import { featureIssueOf } from "../teams/devteam/workforce/flows/workers/em.mts";
+import { featureIssueOfTask } from "../teams/devteam/phase.mts";
 
 describe("the feature a stored coder row is for", () => {
   it("is none on a row the filing check never stamped, whatever its plain mode and issue say", () => {
-    expect(featureIssueOf({ input: { mode: "implement", issue: "FIX-123" } })).toBeUndefined();
-    expect(featureIssueOf({ input: { mode: "implement", issue: "FIX-123" }, metadata: { inputFilledFor: { flow: "coder", declaration: "an-older-declaration" } } })).toBeUndefined();
+    expect(featureIssueOfTask({ input: { mode: "implement", issue: "FIX-123" } })).toBeUndefined();
+    expect(featureIssueOfTask({ input: { mode: "implement", issue: "FIX-123" }, metadata: { inputFilledFor: { flow: "coder", declaration: "an-older-declaration" } } })).toBeUndefined();
   });
 });

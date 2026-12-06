@@ -100,8 +100,6 @@ import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
 import { treeChangedSince } from "@flow-state-dev/workspace/internal";
 
-export { CODER_FLOW };
-
 // FIX-2794.
 /**
  * How long a shutdown waits for a run's harness when the kit names no cap on
@@ -642,7 +640,7 @@ export function coderWorkerFlow(
               ...(settings.model === null ? {} : { model: settings.model }),
               ...(settings.plan === null ? {} : { plan: settings.plan }),
             };
-            noteRunSettings((ctx as { session: object }).session, run);
+            noteRunSettings(ctx.session, run);
             // What each hand-over below this run carries (FIX-2879 D3 step 2).
             if (!deepEqual(ctx.session.state[CODING_RUN_FIELD], run)) await ctx.session.patchState({ [CODING_RUN_FIELD]: run });
             return pick(chosen);
@@ -658,7 +656,7 @@ export function coderWorkerFlow(
        */
       const trusted = (name: string, block: BlockDefinition<any, any>) =>
         sequencer({ name, inputSchema: taskWorkerInputSchema.passthrough() }).step(
-          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; session?: string; incarnationId?: string } }, ctx: never) => {
+          async (task: { taskId: string; input?: unknown; claim?: { collectionId: string; session?: string; incarnationId?: string } }, ctx: Ctx) => {
             const claim = task.claim;
             const ledger = claim === undefined ? undefined : await conversationLedgers(claim.collectionId, ctx, claim.session, task.taskId);
             const stored = ledger?.get(task.taskId);
@@ -681,7 +679,7 @@ export function coderWorkerFlow(
                     stamped,
                   );
             const worker = await installation.resolveWorker(ctx, CODER_FLOW);
-            const runSettings = frozen ?? (await checkedSettings(resolveSettings(input, worker), (ctx as Ctx).signal));
+            const runSettings = frozen ?? (await checkedSettings(resolveSettings(input, worker), ctx.signal));
             const runs = { ...input, mode: runSettings.mode };
             // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
             const problem = modeProblem(runs, resolved);

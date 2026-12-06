@@ -28,7 +28,7 @@ import { defineCapability, defineView, handler, type ViewDefinition } from "@flo
 import { deepEqual, updateStateWith, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
 import { retryOnConflict } from "../projects/cas-retry";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
+import type { ScheduleIndex } from "@flow-state-dev/scheduled";
 import { z } from "zod";
 import { deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";

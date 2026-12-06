@@ -93,7 +93,6 @@ export {
 // (FIX-2159): the take, the pre-built `answerAgain` source, and the cap on
 // answers again in one request.
 export {
-  finishedTaskSchema,
   finishedTasksAnswerAgain,
   takeFinishedTasks,
   type FinishedTask,
@@ -102,7 +101,6 @@ export {
 // A delegate's answer, as its message item marks it (FIX-2378), and a completed task's answer text.
 export {
   answerTextOf,
-  delegateAnswerMetadata,
   delegateAnswerOf,
   type DelegateAnswer
 } from "./conversation-board/delegate-answer";
@@ -114,14 +112,13 @@ export {
   type WorkerLookupOptions
 } from "./worker-lookup";
 export { mergeWorkerFlows } from "./merge-worker-flows";
-export { doorTask, workerDoorOf, type WorkerDoor } from "./worker-door";
+export { doorTask } from "./worker-door";
 export type { SessionField, SessionFields, SessionFieldWritten } from "./workers/session-fields";
 export { resourcesFromDocs } from "./resources-from-docs";
 export { sourceReadCapability, type SourceReadCapabilityOptions } from "./source-read";
-export { referencesFromDocs, referenceBody } from "./references-from-docs";
+export { referencesFromDocs } from "./references-from-docs";
 export {
   clearShadowedReferences,
-  describeShadowedReferences,
   type ClearShadowedReferencesInput,
   type ClearShadowedReferencesResult,
   type ReferenceContentStore,
@@ -129,11 +126,7 @@ export {
   type ShadowedReference,
 } from "./clear-shadowed-references";
 export {
-  WORKER_REFERENCES_KEY,
   parseDeclaredWorkerId,
-  placeOfReference,
-  placeOfWorker,
-  referenceReachableByWorker,
   type DeclaredWorkerId,
   type TreePlace,
 } from "./worker-references";
@@ -147,7 +140,6 @@ export type { WorkerCapabilitySelection } from "./worker-capabilities";
 // Agent discovery (FIX-817) — the workforce's two domains, and the worker-file
 // key that narrows which of a scope's domains one worker reads.
 export {
-  workforceManifestSources,
   type DeclaredWorkforce,
   type InventoryKeys,
   type WorkforceManifestSourceOptions,
@@ -161,7 +153,6 @@ export { WORKER_DISCOVER_KEY } from "./worker-discovery";
 export {
   workerConfigSchema,
   workerSkillSchema,
-  workerPackageSchema,
   type WorkerConfig
 } from "./worker-config";
 export type { WorkerManifest, TeamManifest, ResourceDoc, PackageManifest } from "./manifest";

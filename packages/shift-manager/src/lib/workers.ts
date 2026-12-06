@@ -9,7 +9,7 @@
  * worker's harness rides on its roster entry, not on its inventory row.
  */
 import type { SessionSummary } from "@flow-state-dev/client";
-import { WORKER_ID_STATE_KEY, WORKSTREAM_STATE_KEY, type RosterEntry } from "@flow-state-dev/workforce/browser";
+import { WORKER_ID_STATE_KEY, WORKSTREAM_STATE_KEY, workerInventoryResourceStateSchema, type RosterEntry } from "@flow-state-dev/workforce/browser";
 
 /** A worker, as the inventory registers it and the roster adds to it. */
 export type Worker = {
@@ -101,18 +101,15 @@ function workerNames(
   };
 }
 
-/** A worker inventory row, as its browser read publishes it, grouped and named by {@link workerNames}. */
+/**
+ * A worker inventory row, as its browser read publishes it, parsed by Workforce's own schema (one that
+ * doesn't parse is left out) and grouped and named by {@link workerNames}.
+ */
 export function toWorker(value: unknown): Worker | undefined {
-  const id = text(field(value, "id"));
-  if (id === null) return undefined;
-  return {
-    id,
-    kind: text(field(value, "kind")),
-    door: text(field(value, "door")),
-    rules: field(value, "rules") === true,
-    doorTakesTask: field(value, "doorTakesTask") === true,
-    ...workerNames(id, text(field(value, "name")), text(field(value, "teamName"))),
-  };
+  const parsed = workerInventoryResourceStateSchema.safeParse(value);
+  if (!parsed.success) return undefined;
+  const { id, kind, door, rules, doorTakesTask, name, teamName } = parsed.data;
+  return { id, kind, door, rules, doorTakesTask, ...workerNames(id, name, teamName) };
 }
 
 /** The harness a roster entry's settings name, as a {@link Worker} field; nothing when it names none. */

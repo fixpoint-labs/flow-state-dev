@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, taskToolActions } from "../../src/skills/task-tools-capability";
 import { ticketForClaim } from "../../src/tasks";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
 
@@ -44,7 +44,7 @@ describe("listTasks and a task's spend", () => {
     const other = claimed.id === "t_ran" ? "t_waits" : "t_ran";
     expect(byId[other]!.spend).toBeNull();
 
-    const told = (await runForTest(toolNamed(buildTaskToolsList(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
+    const told = (await runForTest(toolNamed(buildTaskTools(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
     expect(told.tasks).toHaveLength(2);
     for (const row of told.tasks) expect("spend" in row).toBe(false);
   });
@@ -62,7 +62,7 @@ describe("listTasks and a task's spend", () => {
     const acted = (await runForTest(actions["listTasks_desk"]!.block as never, {} as never, caller as never)) as { tasks: Array<Record<string, unknown>> };
     expect(acted.tasks[0]!.updatedAt).toBe(stored.updatedAt);
 
-    const told = (await runForTest(toolNamed(buildTaskToolsList(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
+    const told = (await runForTest(toolNamed(buildTaskTools(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
     for (const row of told.tasks) expect("updatedAt" in row).toBe(false);
   });
 
@@ -94,7 +94,7 @@ describe("listTasks and a task's spend", () => {
     expect(byId[claimed.id]!.completedAt).toBe(ref.get(claimed.id)!.completedAt);
     expect(byId[claimed.id]!.completedAt).toBeTypeOf("number");
 
-    const told = (await runForTest(toolNamed(buildTaskToolsList(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
+    const told = (await runForTest(toolNamed(buildTaskTools(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
     for (const row of told.tasks) for (const field of ["createdAt", "startedAt", "completedAt"]) expect(field in row).toBe(false);
   });
 
@@ -116,7 +116,7 @@ describe("listTasks and a task's spend", () => {
     expect(byId["t_first"]).toMatchObject({ status: "errored", error: "The repository can't be read." });
     expect(byId["t_then"]).toMatchObject({ deps: ["t_first"], attachments: [file] });
 
-    const told = (await runForTest(toolNamed(buildTaskToolsList(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
+    const told = (await runForTest(toolNamed(buildTaskTools(ownStateResolver), "listTasks"), {} as never, ctx)) as { tasks: Array<Record<string, unknown>> };
     for (const task of told.tasks) for (const field of ["error", "deps", "attachments"]) expect(field in task).toBe(false);
   });
 });

@@ -42,7 +42,7 @@ import {
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
 // The read-only control's block reads its own conversation's ledger, as a lab with no take would.
-import { ownConversationLedger } from "../../../packages/workforce/src/conversation-board/ledger.ts";
+import { conversationLedgerAt } from "../../../packages/workforce/src/conversation-board/ledger.ts";
 import {
   gatewayModel,
   goalAttempts,
@@ -149,7 +149,7 @@ const readOnlySource = handler({
   outputSchema: z.object({ message: z.string().optional() }),
   requestStateSchema: z.object({ labSaid: z.array(z.string()).optional() }),
   execute: async (_input, ctx) => {
-    const ref = await ownConversationLedger(ctx);
+    const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) return {};
     const said = new Set(ctx.request.state.labSaid);
     const lines: string[] = [];

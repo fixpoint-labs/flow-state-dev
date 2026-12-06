@@ -30,6 +30,7 @@
  * first, and the filer's pass pays what its fast path missed (`./board`).
  */
 import type { AcrossSessionsCollection, AcrossSessionsEntry, AcrossSessionsWhere, BlockContext } from "@flow-state-dev/core/types";
+import { runningSessionOf } from "@flow-state-dev/core/internal";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -132,16 +133,6 @@ export const conversationLedger = Object.assign(
 /** The flow resources that install the ledger. */
 export const conversationLedgerResources = taskLedgerResources(conversationLedger);
 
-/** The running session's id, or `undefined` where there is none (a user view). */
-function runningSessionIdOf(ctx: BlockContext): string | undefined {
-  try {
-    return ctx.session?.identity?.id;
-  } catch (error) {
-    if (error instanceof Error && error.name === "NoSessionError") return undefined;
-    throw error;
-  }
-}
-
 /**
  * Ledger `ledgerId`'s board in session `session`, the running session's own
  * when omitted, or `undefined` when the running flow doesn't declare it.
@@ -149,7 +140,7 @@ function runningSessionIdOf(ctx: BlockContext): string | undefined {
  * only the running owner's sessions.
  */
 export async function ledgerIn(ctx: BlockContext, ledgerId: string, session?: string): Promise<TaskCollectionRef | undefined> {
-  const named = session !== undefined && session !== runningSessionIdOf(ctx) ? session : undefined;
+  const named = session !== undefined && session !== runningSessionOf(ctx)?.id ? session : undefined;
   const resources = named === undefined ? ctx.resources : (ctx.resources.at({ session: named }) as BlockContext["resources"]);
   const collection = resolveResourceCollection({ resources }, ledgerId);
   if (collection === undefined) return undefined;
@@ -226,11 +217,6 @@ export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session:
 export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, taskId: string): Promise<string[]> {
   if (taskId.length === 0) return [];
   return (await boardEntriesAcrossSessions(ctx, ledgerId, { key: `${ledgerId}/${taskId}` }, 2)).map((entry) => entry.session);
-}
-
-/** The running session's own board. */
-export async function ownConversationLedger(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
-  return conversationLedgerAt(ctx);
 }
 
 // FIX-1802 S4; FIX-2080; FIX-2106; FIX-2161; FIX-2894.

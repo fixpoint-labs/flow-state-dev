@@ -30,7 +30,6 @@ export {
 export { rosterView } from "./workers/roster-view-ref";
 export { workerUsageView } from "./workers/worker-usage-ref";
 export type { RosterView } from "./workers/roster-view";
-export { workerInstructionsView } from "./workers/worker-instructions-view-ref";
 export type { WorkerInstructionsView } from "./workers/worker-instructions-view";
 export type { WorkerInstructions } from "./workers/worker-instructions";
 export { sessionTurnsViewRef, workerSessionsViewRef } from "./workers/session-views-ref";
@@ -54,15 +53,12 @@ export type { DelegatesView } from "./delegates/worker-delegates";
 export { historySummaryResource } from "@flow-state-dev/core/types";
 export {
   deriveWorkerSessionId,
-  isDerivedWorkerSessionId,
   type WorkerSessionCriteria
 } from "./workers/derive-session-id";
 export {
   FILING_SESSION_STATE_KEY,
-  PROJECT_STATE_KEY,
   ROSTER_FLOW,
   SET_SESSION_FIELDS_ACTION,
-  SET_WORK_PROJECT_ACTION,
   TASK_ID_STATE_KEY,
   WORK_PROJECT_STATE_KEY,
   WORKER_ID_STATE_KEY,
@@ -72,14 +68,11 @@ export type { SetWorkProjectOutput } from "./projects/work-project";
 export { sessionIdOfFiling } from "./conversation-board/filing-session";
 export {
   parseProjectRef,
-  parseWorkstreamRef,
   PRIVATE_WORKSTREAMS_RESOURCE,
   projectRef,
   workstreamRef,
   WORKSTREAMS_PATTERN,
   WORKSTREAMS_RESOURCE,
-  workstreamsAccessor,
-  workstreamStorageKey,
   type ProjectAddressRef,
   type WorkstreamAddress
 } from "./projects/workstream-ref";
@@ -118,15 +111,13 @@ export type { ProjectSetup, ProjectSetupView } from "./projects/project-coordina
 export { CONNECTOR_KEYS_PATH, PROJECTS_FLOW, PROJECTS_PATTERN } from "./projects/project-keys";
 export type { ConnectorKeyStatus } from "./projects/mcp-credentials";
 // FIX-2775: the collections an app reads whole, typed by their client data.
-export { privateProjectsResource, projectsResource } from "./projects/collections";
-export { workerInventoryResource } from "./inventory/collections";
+export { privateProjectsResource, projectResourceStateSchema, projectsResource } from "./projects/collections";
+export { workerInventoryResource, workerInventoryResourceStateSchema } from "./inventory/collections";
 export { workerMessagesResource } from "./messages/message-log";
 export {
   listedRoutineSchema,
-  routineFollowSchema,
   routineMakerSchema,
   routinesOfView,
-  viewedRoutineSchema,
   type ListedRoutine,
   type RoutineFollow,
   type RoutineMaker,
@@ -148,7 +139,6 @@ export type { StandingRulesActionInput, StandingRulesActionOutput } from "./stan
 // And a completed task's answer, read off its output by the rule the server lands it by.
 export {
   answerTextOf,
-  delegateAnswerMetadata,
   delegateAnswerOf,
   type DelegateAnswer
 } from "./conversation-board/delegate-answer";

@@ -118,8 +118,8 @@ export async function runningTaskOf(
     return row === undefined ? undefined : { claim: stamped, ledger, row };
   }
   const sessionId = ctx.session?.identity?.id;
-  const requestId = ctx.request?.identity?.id;
-  if (sessionId === undefined || requestId === undefined) return undefined;
+  const requestId = ctx.request.identity.id;
+  if (sessionId === undefined) return undefined;
   const row = ledger
     .list({ status: "in_progress" })
     .find((task) => task.run?.sessionId === sessionId && task.run.requestId === requestId && task.run.attempt === task.attempts);
@@ -176,8 +176,8 @@ export interface SteerContextOptions {
 export function createSteerContext(options: SteerContextOptions) {
   return async (_input: unknown, ctx: BlockContext): Promise<string | null> => {
     const running = await runningTaskOf(options.resolve, ctx);
-    const requestId = ctx.request?.identity?.id;
-    if (running === undefined || requestId === undefined) return null;
+    const requestId = ctx.request.identity.id;
+    if (running === undefined) return null;
     const steers = await takeRunningSteers(running, `step:${requestId}`, requestId, ctx);
     return steers.length === 0 ? null : renderSteers(steers, STEERED_WHILE_RUNNING);
   };

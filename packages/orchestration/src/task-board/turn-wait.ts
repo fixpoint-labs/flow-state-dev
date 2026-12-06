@@ -24,10 +24,8 @@ export type PersonWaitTool = "holdTaskForUser" | "suspendForUser";
 /** The wait each running request's turn took, by request and turn. Each entry leaves at its request's end. */
 const taken = new Map<string, PersonWaitTool>();
 
-function keyOf(ctx: BlockContext, claim: TaskClaimTicket): string | undefined {
-  const requestId = ctx.request?.identity?.id;
-  if (requestId === undefined) return undefined;
-  return `${requestId}:${claim.collectionId}:${claim.taskId}:${claim.attempt}:${claim.turn}`;
+function keyOf(ctx: BlockContext, claim: TaskClaimTicket): string {
+  return `${ctx.request.identity.id}:${claim.collectionId}:${claim.taskId}:${claim.attempt}:${claim.turn}`;
 }
 
 /**
@@ -43,9 +41,6 @@ export function takeTurnWait(
 ): PersonWaitTool | undefined {
   if (askedOnTicket(held.row, held.claim)) return by === "holdTaskForUser" ? undefined : "holdTaskForUser";
   const key = keyOf(ctx, held.claim);
-  // Unreachable on a real turn: a held row means a claim, which only a request
-  // holds, and `BlockContext.request.identity` is required; the guard is for a hand-built test context.
-  if (key === undefined) return undefined;
   const already = taken.get(key);
   if (already !== undefined) return already === by ? undefined : already;
   taken.set(key, by);

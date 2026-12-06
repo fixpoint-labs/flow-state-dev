@@ -172,7 +172,8 @@ import {
   type TaskPullRequest,
 } from "./await-pull-requests";
 import { withSettledState } from "./landed-work";
-import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { HARNESS_USAGE } from "./usage-keys";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
@@ -288,7 +289,7 @@ export interface AnsweredQuestion {
  *
  * Separate from `ModeRunContext` rather than optional fields on it. The
  * done-condition needs none of them, and a field that is sometimes absent is the
- * silent-partial shape this lab exists to remove — a builder cannot tell "no
+ * silent-partial shape this package exists to remove — a builder cannot tell "no
  * answers" from "nobody read them" if the same `undefined` means both.
  */
 export interface PromptRunContext extends ModeRunContext {
@@ -1243,7 +1244,7 @@ export class HarnessAttemptSuperseded extends Error {
  * it.
  *
  * This is the same shape as the SDK reporting an errored verdict that nobody
- * reads — the defect decision 1 exists to remove, occurring inside this lab's
+ * reads — the defect decision 1 exists to remove, occurring inside this package's
  * own fence.
  */
 async function fenced(
@@ -1941,12 +1942,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   // **The mode's own preconditions, at the manager's door.**
   //
-  // This used to live in one host's flow builder, which meant a host
-  // constructing this manager directly — the documented way — silently skipped
-  // it. What that costs is exactly what `validate` exists to prevent: a
-  // permanent precondition failure landing AFTER a paid agent run, once per
-  // retry, until the budget is gone. A preflight only one caller runs is not a
-  // preflight.
+  // Here rather than in a host's flow builder, so a host constructing this
+  // manager directly runs it too. Skipping it costs exactly what `validate`
+  // exists to prevent: a permanent precondition failure landing AFTER a paid
+  // agent run, once per retry, until the budget is gone.
   //
   // **Captured, not left on the mode.** What `validate` learns belongs to THIS
   // manager; a mode that stored it on itself would hand it to the next one.
@@ -5316,7 +5315,7 @@ function assertFeatureRowIdentity(
   // run record while the CONFIGURED phase supplies the prompt and the
   // done-condition — so a row seeded `review` would be handed implement's
   // instructions, judged by implement's completion check, and settled as a
-  // completed review. That is the silent wrong success this lab exists to
+  // completed review. That is the silent wrong success this package exists to
   // remove, wearing the phase surface as a disguise.
   //
   // Refused here as well as at `seed`, because a task can reach this board

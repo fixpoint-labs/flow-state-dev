@@ -220,7 +220,7 @@ describe("retry budget — the board reports it honestly", () => {
     // about a limit the caller set deliberately. The reporter reads the limit
     // off the collection, where enforcement actually lives.
     const supplied = await getOrCreateTaskCollection({
-      ctx: { emit: { data: () => {} }, response: undefined } as never,
+      ctx: { emit: { data: () => {} }, response: undefined, request: { identity: { type: "request", id: "req-1" } } } as never,
       backing: "state",
       collectionId: "caller-built",
       state: createFakeSequencerState<{ tasks: Record<string, unknown> }>({ tasks: {} }),

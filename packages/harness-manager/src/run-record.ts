@@ -557,7 +557,7 @@ function readClaim(state: unknown): ClaimView | undefined {
  * both return `"lost-claim"`. A fence that mirrors only the status half admits
  * the write the substrate would reject, and the two then disagree in the one
  * direction that matters: the board row stays open while the run record reads
- * `succeeded`. That disagreement is the lying status row this lab exists to
+ * `succeeded`. That disagreement is the lying status row this package exists to
  * remove, so the conjunct is taken from the same rule rather than reasoned
  * about separately.
  *
@@ -568,7 +568,7 @@ function readClaim(state: unknown): ClaimView | undefined {
  * comparison, and a comparison needs one clock; the board collection's own is
  * the right one. It is not reachable here — the fence reads the board as a
  * plain resource collection, which exposes no `now()`. The board's clock
- * defaults to `Date.now` and this lab injects no other, so today the two agree.
+ * defaults to `Date.now` and this package injects no other, so today the two agree.
  * If one is ever injected, this comparison is what breaks: a live attempt would
  * read as lapsed and a lapsed one as live.
  */
@@ -614,7 +614,7 @@ function leaseHasLapsed(claim: ClaimView, now: number): boolean {
  * monotonic fence can accept a stale write from the old incarnation. Closing
  * that would need the task board to pass claim identity (`incarnationId`)
  * through to the worker, which it does not — `TaskWorkerInput` carries neither
- * that nor `createdAt`. Framework work, outside this lab's boundary. On a
+ * that nor `createdAt`. Framework work, outside this package's boundary. On a
  * board read from the claim it is closed where the row carries an
  * incarnation: the manager keeps the one its run opened on
  * ({@link AttemptIdentity.incarnationId}) and refuses a write to a row of
@@ -974,7 +974,7 @@ export function collectionRef(
     throw new Error(
       `[harness-manager] the "${accessor}" collection is not registered on this flow — ` +
         `the run record cannot be written, and a silent miss here is the lying ` +
-        `status row this lab exists to remove.`,
+        `status row this package exists to remove.`,
     );
   }
   return ref as ReadableCollection;

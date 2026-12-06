@@ -48,7 +48,7 @@ import { hasClaimableTask } from "./shared";
  * folded into it. A board holding newly claimable work is `continue` by
  * design (the drain should not end), so a wake test written as the verdict
  * alone would leave a worker asleep on claimable work until its timeout —
- * exactly the promptness defect this issue set out to fix.
+ * a promptness defect.
  *
  * A delegation board passes `runsElsewhere`, and it
  * reaches the verdict half only. The claimable disjunct needs no adjustment for
